@@ -120,7 +120,11 @@ function SourceCell({
   if (source.id !== row.source.documentId || source.page === null)
     return (
       <td>
-        <Link to="/documents/$id" params={{ id: source.id }}>
+        <Link
+          to="/documents/$id"
+          params={{ id: source.id }}
+          search={source.page === null ? {} : { page: source.page }}
+        >
           {text}
         </Link>
       </td>

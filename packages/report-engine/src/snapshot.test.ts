@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { D, addDays } from '@pb/calc';
+import type { StatedTotals } from '@pb/calc';
+import { AFTER_A_SALE, KNOWN_BY_TOTALS } from './fixtures/package-lines.js';
+import type { LineByHand } from './fixtures/package-lines.js';
 import { STALE_FOOTNOTE, qaPassed, runReportQa } from './qa.js';
 import type { QaFinding } from './qa.js';
 import {
@@ -24,11 +28,14 @@ const START = '2025-03-31';
 const SETTINGS = { toleranceUsd: '1', moversCount: 3 };
 /** How far a mark may be dated from the quarter end it reports for (priorYearPeriodEndToleranceDays). */
 const TOLERANCE_DAYS = 7;
+/** What every position was paid for with, on the day it was entered: before every mark and quarter below. */
+const BOUGHT = { date: '2022-01-15', kind: 'contribution', amount: '-60' } as const;
 
 const position = (ref: string, over: Partial<PositionRecord> = {}): PositionRecord => ({
   ref,
   vehicleRef: 'VEH-1',
   entryDate: '2022-01-15',
+  entryDateKnown: true,
   exitDate: null,
   marks: [
     { periodEnd: '2024-12-31', nav: '80' },
@@ -36,6 +43,7 @@ const position = (ref: string, over: Partial<PositionRecord> = {}): PositionReco
     { periodEnd: PERIOD, nav: '120' },
   ],
   flows: [
+    BOUGHT,
     // Before the quarter: not in it.
     { date: '2025-02-01', kind: 'contribution', amount: '-7' },
     { date: START, kind: 'distribution', amount: '3' },
@@ -47,6 +55,7 @@ const position = (ref: string, over: Partial<PositionRecord> = {}): PositionReco
     // After the quarter: not in it.
     { date: '2025-07-02', kind: 'contribution', amount: '-9' },
   ],
+  statements: [],
   ...over,
 });
 
@@ -138,7 +147,7 @@ describe('package snapshot: lines from Locked marks and approved flows', () => {
     const exited = position('INV-X', {
       exitDate: '2025-05-20',
       marks: [{ periodEnd: START, nav: '100' }],
-      flows: [{ date: '2025-05-20', kind: 'distribution', amount: '130' }],
+      flows: [BOUGHT, { date: '2025-05-20', kind: 'distribution', amount: '130' }],
     });
     expect(lineOf([exited], 'INV-X')).toMatchObject({
       beginNav: '100',
@@ -149,7 +158,11 @@ describe('package snapshot: lines from Locked marks and approved flows', () => {
       // No mark stands behind a zero: the position is gone.
       endNavMarkDate: null,
     });
-    const gone = position('INV-G', { exitDate: START });
+    const gone = position('INV-G', {
+      exitDate: START,
+      marks: [{ periodEnd: '2024-12-31', nav: '80' }],
+      flows: [BOUGHT, { date: START, kind: 'distribution', amount: '90' }],
+    });
     const later = position('INV-L', { entryDate: '2025-07-01' });
     expect(buildPackageSnapshot(request([exited, gone, later])).lines.map((l) => l.ref)).toEqual([
       'INV-X',
@@ -157,16 +170,16 @@ describe('package snapshot: lines from Locked marks and approved flows', () => {
     expect(failed(runReportQa(buildPackageSnapshot(request([exited])), SETTINGS))).toEqual([]);
   });
 
-  it('ends a position exited by the quarter end at zero whatever mark it has for the quarter', () => {
-    // The books closed three days early and the sale came two days after them. No later package
-    // has a line for the position, so the money is in this one: 100 + 0 - 130 + 30 = 0.
+  it('ends a position sold and paid by the quarter end at zero whatever mark it has for the quarter', () => {
+    // The books closed three days early and the sale came two days after them, with its money:
+    // 100 + 0 - 130 + 30 = 0.
     const soldAfterTheMark = position('INV-S', {
       exitDate: '2025-06-29',
       marks: [
         { periodEnd: START, nav: '100' },
         { periodEnd: '2025-06-27', nav: '120' },
       ],
-      flows: [{ date: '2025-06-29', kind: 'distribution', amount: '130' }],
+      flows: [BOUGHT, { date: '2025-06-29', kind: 'distribution', amount: '130' }],
     });
     // Sold on the quarter end and marked that day: the 130 is received, and not held as well.
     const soldOnTheDay = position('INV-T', {
@@ -175,7 +188,7 @@ describe('package snapshot: lines from Locked marks and approved flows', () => {
         { periodEnd: START, nav: '100' },
         { periodEnd: PERIOD, nav: '130' },
       ],
-      flows: [{ date: PERIOD, kind: 'distribution', amount: '130' }],
+      flows: [BOUGHT, { date: PERIOD, kind: 'distribution', amount: '130' }],
     });
     for (const sold of [soldAfterTheMark, soldOnTheDay]) {
       expect(lineOf([sold], sold.ref), sold.ref).toMatchObject({
@@ -195,7 +208,7 @@ describe('package snapshot: lines from Locked marks and approved flows', () => {
         { periodEnd: START, nav: '100' },
         { periodEnd: PERIOD, nav: '130' },
       ],
-      flows: [{ date: '2025-07-01', kind: 'distribution', amount: '130' }],
+      flows: [BOUGHT, { date: '2025-07-01', kind: 'distribution', amount: '130' }],
     });
     expect(lineOf([soldLater], 'INV-U')).toMatchObject({
       distributions: '0',
@@ -329,7 +342,7 @@ describe('package snapshot: lines from Locked marks and approved flows', () => {
         { periodEnd: START, nav: '200' },
         { periodEnd: PERIOD, nav: '300' },
       ],
-      flows: [],
+      flows: [BOUGHT],
     });
     const prior = { endNav: { 'INV-A': '100', 'INV-C': '200' }, explanations: {} };
     const snapshot = buildPackageSnapshot(
@@ -385,6 +398,7 @@ describe('package snapshot: a mark dated a few days off the quarter end it repor
         { periodEnd: '2025-06-27', nav: '120' },
       ],
       flows: [
+        BOUGHT,
         // Before the March close: the March mark holds it.
         { date: '2025-03-27', kind: 'contribution', amount: '-7' },
         // After the March close and before the calendar quarter end: the June line's.
@@ -430,7 +444,7 @@ describe('package snapshot: a mark dated a few days off the quarter end it repor
             { periodEnd: '2025-03-28', nav: '24572464.49' },
             { periodEnd: '2025-06-27', nav: '28234431.95' },
           ],
-          flows: [],
+          flows: [BOUGHT],
         }),
       ],
       'INV-0002',
@@ -506,6 +520,7 @@ describe('package snapshot: a mark dated a few days off the quarter end it repor
         { periodEnd: '2025-07-03', nav: '120' },
       ],
       flows: [
+        BOUGHT,
         { date: '2025-05-10', kind: 'contribution', amount: '-10' },
         // Before the sponsor's close of July the 3rd: the mark holds it, so the line does.
         { date: '2025-07-02', kind: 'contribution', amount: '-9' },
@@ -535,6 +550,7 @@ describe('package snapshot: a mark dated a few days off the quarter end it repor
 
   it('folds a mark on the edge of the tolerance and not one a day beyond it', () => {
     const flows: PositionRecord['flows'] = [
+      BOUGHT,
       { date: '2025-05-10', kind: 'contribution', amount: '-10' },
       { date: '2025-06-25', kind: 'contribution', amount: '-3' },
     ];
@@ -587,7 +603,7 @@ describe('package snapshot: a mark dated a few days off the quarter end it repor
         { periodEnd: '2025-06-27', nav: '119' },
         { periodEnd: PERIOD, nav: '120' },
       ],
-      flows: [],
+      flows: [BOUGHT],
     });
     expect(lineOf([two], 'INV-T')).toMatchObject({ endNav: '120', endNavMarkDate: PERIOD });
   });
@@ -626,15 +642,18 @@ const stored = (ref: string, over: Partial<PositionSource> = {}): PositionSource
   vehicleName: 'Vehicle One',
   sponsorName: 'Sponsor One',
   entryDate: '2022-01-15',
+  entryDateKnown: true,
   exitDate: null,
   valuations: [
     { periodEnd: START, state: 'Locked', fairValue: '100' },
     { periodEnd: PERIOD, state: 'Locked', fairValue: '120' },
   ],
   flows: [
+    { date: '2022-01-15', flowType: 'flow_type.contribution', amount: '-60' },
     { date: '2025-05-10', flowType: 'flow_type.contribution', amount: '-10' },
     { date: '2025-06-01', flowType: 'flow_type.distribution', amount: '5' },
   ],
+  statements: [],
   ...over,
 });
 
@@ -653,6 +672,18 @@ const source = (over: Partial<SnapshotSource> = {}): SnapshotSource => ({
   toleranceDays: TOLERANCE_DAYS,
   ...over,
 });
+
+/** A position of these tests as the record holds it: what a package reads of it is cut at its as-of date. */
+const onRecord = ({ marks, flows, ...p }: PositionRecord): PositionSource =>
+  stored(p.ref, {
+    ...p,
+    valuations: marks.map((m) => ({ periodEnd: m.periodEnd, state: 'Locked', fairValue: m.nav })),
+    flows: flows.map((f) => ({
+      date: f.date,
+      flowType: `flow_type.${f.kind}`,
+      amount: String(f.amount),
+    })),
+  });
 
 describe('package snapshot: a mark given before the first payment, and one the cash used up', () => {
   /** Closed on March the 31st, and paid for on April the 3rd. */
@@ -688,10 +719,13 @@ describe('package snapshot: a mark given before the first payment, and one the c
       endNavPeriodEnd: START,
       endNavMarkDate: START,
     });
-    // A package made before the payment knows nothing of it.
-    expect(
-      lineOf([paidLater(closing)], 'INV-C', { periodEnd: START, asOf: '2025-04-02' }),
-    ).toMatchObject({ contributions: '0', endNav: '40' });
+    // A package made before the payment knows nothing of it: open, and not a gain of 40.
+    const before = buildPackageSnapshot(
+      snapshotRequestOf(
+        source({ positions: [onRecord(paidLater(closing))], periodEnd: START, asOf: '2025-04-02' }),
+      ),
+    );
+    expect(before.lines).toMatchObject([{ contributions: null, gainLoss: null, endNav: '40' }]);
   });
 
   it('does not add that payment to the mark when it brings the mark forward', () => {
@@ -728,7 +762,7 @@ describe('package snapshot: a mark given before the first payment, and one the c
     // No mark for June, and 130 received since the March mark of 100: 100 + 0 - 130 + 30 = 0.
     const usedUp = position('INV-E', {
       marks: [{ periodEnd: START, nav: '100' }],
-      flows: [{ date: '2025-05-20', kind: 'distribution', amount: '130' }],
+      flows: [BOUGHT, { date: '2025-05-20', kind: 'distribution', amount: '130' }],
     });
     expect(lineOf([usedUp], 'INV-E', { label: 'preliminary' })).toMatchObject({
       beginNav: '100',
@@ -738,6 +772,136 @@ describe('package snapshot: a mark given before the first payment, and one the c
       endNavPeriodEnd: START,
       endNavMarkDate: START,
     });
+  });
+});
+
+/*
+ * The lines worked by hand (fixtures/package-lines.ts): after a sale, and where the payments are
+ * known by totals or not at all.
+ */
+describe.each([
+  ['after a sale', AFTER_A_SALE],
+  ['by the totals others state', KNOWN_BY_TOTALS],
+])('package snapshot: the lines of a position %s', (_, cases) => {
+  it.each(cases.map((c) => [c.name, c] as const))('%s', (_name, { position: p, packages }) => {
+    for (const { periodEnd, asOf, line, failed: stopped = [] } of packages) {
+      const stale = line !== null && line[5] !== null && line[5] < periodEnd;
+      const label = stale ? 'preliminary' : 'final';
+      const snapshot = buildPackageSnapshot(
+        snapshotRequestOf(source({ positions: [onRecord(p)], periodEnd, asOf, label })),
+      );
+      const byHand = (l: (typeof snapshot.lines)[number]): LineByHand => [
+        l.beginNav,
+        l.contributions,
+        l.distributions,
+        l.gainLoss,
+        l.endNav,
+        l.endNavPeriodEnd,
+        l.endNavMarkDate,
+      ];
+      expect(snapshot.lines.map(byHand), periodEnd).toEqual(line === null ? [] : [line]);
+      expect(snapshot.footnotes, periodEnd).toEqual(
+        stale ? [{ ref: p.ref, code: STALE_FOOTNOTE }] : [],
+      );
+      expect(failed(runReportQa(snapshot, SETTINGS)), periodEnd).toEqual(
+        stopped.map((rule) => `${rule} ${p.ref}`),
+      );
+    }
+  });
+});
+
+describe('package snapshot: the packages of a sold position, one after the other', () => {
+  const QUARTERS = ['2023-06-30', '2023-09-30', '2023-12-31', '2024-03-31', '2024-06-30'];
+  const PRICE = '14.4';
+  /** What the price came in as: days after the sale, and amounts. */
+  const PARTS: readonly (readonly [days: number, amount: string])[][] = [
+    [[0, PRICE]],
+    [[12, PRICE]],
+    [
+      [0, '13'],
+      [145, '1.4'],
+    ],
+    [
+      [5, '2'],
+      [80, '12.4'],
+    ],
+  ];
+
+  it('start where the last one ended and hold every payment once, whoever valued what was owed', () => {
+    let seen = 0;
+    for (const exitDate of ['2023-07-10', '2023-09-20', '2023-09-28', '2023-09-30', '2023-10-02'])
+      for (const parts of PARTS)
+        for (const valued of [true, false]) {
+          const came = parts.map(([days, amount]) => ({
+            date: addDays(exitDate, days),
+            kind: 'distribution' as const,
+            amount,
+          }));
+          const owedOn = (day: string): string =>
+            came
+              .filter((f) => f.date <= day)
+              .reduce((left, f) => left.minus(f.amount), D(PRICE))
+              .toString();
+          const p = position('INV-S', {
+            exitDate,
+            marks: QUARTERS.flatMap((q) =>
+              q < exitDate
+                ? [{ periodEnd: q, nav: '14' }]
+                : valued
+                  ? [{ periodEnd: q, nav: owedOn(q) }]
+                  : [],
+            ),
+            flows: [{ date: '2022-01-15', kind: 'contribution', amount: '-10' }, ...came],
+          });
+          const what = `${exitDate} ${JSON.stringify(parts)} ${valued ? 'valued' : 'not valued'}`;
+          let value = D('14');
+          let received = D('0');
+          let gain = D('0');
+          for (const periodEnd of QUARTERS.slice(1)) {
+            const [line] = buildPackageSnapshot(
+              request([p], { periodEnd, asOf: '2024-08-14', label: 'preliminary' }),
+            ).lines;
+            // No line: nothing owed and nothing moved.
+            expect(line?.beginNav ?? '0', `${what}: start of ${periodEnd}`).toBe(value.toString());
+            value = D(line === undefined ? '0' : line.endNav!);
+            received = received.plus(line === undefined ? '0' : line.distributions!);
+            gain = gain.plus(line === undefined ? '0' : line.gainLoss!);
+            seen += line === undefined ? 0 : 1;
+          }
+          // 14.0 at the start, 14.4 received, nothing left: a gain of 0.4.
+          expect([value, received, gain].map(String), what).toEqual(['0', PRICE, '0.4']);
+        }
+    expect(seen).toBeGreaterThan(60);
+  });
+
+  it('keep a line for one the last release showed a value for, to say where that value went', () => {
+    // September was released with 14.4 still owed. Since then the record says it came on the 29th.
+    const settled = position('INV-S', {
+      exitDate: '2023-09-28',
+      marks: [{ periodEnd: '2023-06-30', nav: '14' }],
+      flows: [
+        { date: '2022-01-15', kind: 'contribution', amount: '-10' },
+        { date: '2023-09-29', kind: 'distribution', amount: PRICE },
+      ],
+    });
+    const december = (endNav: Record<string, string>, explanations: Record<string, string> = {}) =>
+      buildPackageSnapshot(
+        request([settled], {
+          periodEnd: '2023-12-31',
+          asOf: '2024-02-15',
+          priorRelease: { endNav, explanations },
+        }),
+      );
+    const gone = december({ 'INV-S': PRICE });
+    expect(gone.lines).toMatchObject([
+      { beginNav: '0', contributions: '0', distributions: '0', gainLoss: '0', endNav: '0' },
+    ]);
+    expect(failed(runReportQa(gone, SETTINGS))).toEqual(['QA-TIE-01 INV-S']);
+    const said = december({ 'INV-S': PRICE }, { 'INV-S': 'The price came on September 29.' });
+    expect(failed(runReportQa(said, SETTINGS))).toEqual([]);
+    // Shown at nothing, or not at all: nothing is missing from this one.
+    expect(december({ 'INV-S': '0' }).lines).toEqual([]);
+    expect(december({ 'INV-B': '9' }).lines).toEqual([]);
   });
 });
 
@@ -753,15 +917,18 @@ describe('snapshot request: read from the record', () => {
           ref: 'INV-A',
           vehicleRef: 'VEH-1',
           entryDate: '2022-01-15',
+          entryDateKnown: true,
           exitDate: null,
           marks: [
             { periodEnd: START, nav: '100' },
             { periodEnd: PERIOD, nav: '120' },
           ],
           flows: [
+            BOUGHT,
             { date: '2025-05-10', kind: 'contribution', amount: '-10' },
             { date: '2025-06-01', kind: 'distribution', amount: '5' },
           ],
+          statements: [],
         },
       ],
       shares: [{ clientRef: 'CLIENT-1', vehicleRef: 'VEH-1', ownershipPct: '0.25' }],
@@ -830,8 +997,9 @@ describe('snapshot request: read from the record', () => {
       { periodEnd: '2025-03-28', state: 'Locked', fairValue: '24572464.49' },
       { periodEnd: '2025-06-27', state: 'Locked', fairValue: '28234431.95' },
     ];
+    const flows = [{ date: '2022-01-15', flowType: 'flow_type.contribution', amount: '-60' }];
     const request = snapshotRequestOf(
-      source({ positions: [stored('INV-0002', { valuations, flows: [] })] }),
+      source({ positions: [stored('INV-0002', { valuations, flows })] }),
     );
     expect(request.toleranceDays).toBe(TOLERANCE_DAYS);
     // The marks keep their own dates: which quarter each reports for is the snapshot's to say.
@@ -849,6 +1017,21 @@ describe('snapshot request: read from the record', () => {
     });
     expect(snapshot.footnotes).toEqual([]);
     expect(failed(runReportQa(snapshot, SETTINGS))).toEqual([]);
+  });
+
+  it('hands on the statements dated by the as-of date and none after it', () => {
+    const stated = (asOf: string): StatedTotals => ({
+      asOf,
+      source: 'schedule',
+      paidIn: '60',
+      cost: null,
+      distributions: '0',
+      recallable: null,
+      unfunded: null,
+    });
+    const statements = [stated('2025-06-30'), stated('2025-08-09'), stated('2025-08-10')];
+    const request = snapshotRequestOf(source({ positions: [stored('INV-A', { statements })] }));
+    expect(request.positions[0]?.statements).toEqual(statements.slice(0, 2));
   });
 
   it('reads flows up to the as-of date and none after it', () => {
@@ -1032,27 +1215,37 @@ describe('packagePriorRelease: the release a package of a quarter ties to', () =
 });
 
 /*
- * How many positions a package holds (decision 0031 S11): the snapshot's own rule, counted
- * without building the lines, so the generate step compares the count of the preparer's read
- * with the count on record (pb.client_position_counts counts the book by the same rule).
+ * How many positions a package is generated from (decision 0031 S11): every one of the client's
+ * vehicles entered by the quarter end, so the generate step compares the count of the preparer's
+ * read with the count on record (pb.client_position_counts counts the book by the same rule).
  */
-describe('packagePositionCount: the positions a package generated from a source holds', () => {
+describe('packagePositionCount: the positions a package is generated from', () => {
+  const soldFor100 = (ref: string, exitDate: string): PositionSource =>
+    stored(ref, {
+      exitDate,
+      valuations: [{ periodEnd: '2024-09-30', state: 'Locked', fairValue: '80' }],
+      flows: [
+        { date: '2022-01-15', flowType: 'flow_type.contribution', amount: '-60' },
+        { date: exitDate, flowType: 'flow_type.distribution', amount: '100' },
+      ],
+    });
   const book = [
     stored('INV-A'),
     // Entered on the quarter end, and after it.
     stored('INV-B', { entryDate: PERIOD }),
     stored('INV-C', { entryDate: '2025-07-01' }),
-    // Exited in the quarter, on the end of the quarter before, and before that.
-    stored('INV-D', { exitDate: '2025-04-01' }),
-    stored('INV-E', { exitDate: START }),
-    stored('INV-F', { exitDate: '2024-11-30' }),
+    // Sold in the quarter, on the end of the quarter before, and before that, each with its money.
+    soldFor100('INV-D', '2025-04-01'),
+    soldFor100('INV-E', START),
+    soldFor100('INV-F', '2024-11-30'),
     // A position of a vehicle the client is not committed to.
     stored('INV-X', { vehicleRef: 'VEH-9' }),
   ];
 
-  it('counts the lines the snapshot gives: the vehicles the client is committed to, entered by the quarter end and not exited before the quarter', () => {
+  it('counts every position of the vehicles the client is committed to entered by the quarter end, sold since or not', () => {
     const s = source({ positions: book });
-    expect(packagePositionCount(s)).toBe(3);
+    expect(packagePositionCount(s)).toBe(5);
+    // Two of them were sold and paid for before the quarter, so the package has no line for them.
     expect(buildPackageSnapshot(snapshotRequestOf(s)).lines.map((l) => l.ref)).toEqual([
       'INV-A',
       'INV-B',
@@ -1065,7 +1258,7 @@ describe('packagePositionCount: the positions a package generated from a source 
       { vehicleRef: 'VEH-1', ownershipPct: '0.25' },
       { vehicleRef: 'VEH-1', ownershipPct: null },
     ];
-    expect(packagePositionCount(source({ positions: book, commitments: twice }))).toBe(3);
+    expect(packagePositionCount(source({ positions: book, commitments: twice }))).toBe(5);
     expect(packagePositionCount(source({ positions: book, commitments: [] }))).toBe(0);
     expect(
       packagePositionCount(
@@ -1074,7 +1267,7 @@ describe('packagePositionCount: the positions a package generated from a source 
     ).toBe(1);
   });
 
-  it('agrees with the snapshot on every quarter end, whatever the commitments', () => {
+  it('is never less than the lines of the snapshot, whatever the quarter and the commitments', () => {
     const quarters = ['2024-09-30', '2024-12-31', START, PERIOD];
     const commitments = [
       [{ vehicleRef: 'VEH-1', ownershipPct: '0.25' }],
@@ -1087,7 +1280,7 @@ describe('packagePositionCount: the positions a package generated from a source 
     for (const periodEnd of quarters)
       for (const held of commitments) {
         const s = source({ periodEnd, commitments: held, positions: book });
-        expect(packagePositionCount(s), `${periodEnd} ${held.length}`).toBe(
+        expect(packagePositionCount(s), `${periodEnd} ${held.length}`).toBeGreaterThanOrEqual(
           buildPackageSnapshot(snapshotRequestOf(s)).lines.length,
         );
       }

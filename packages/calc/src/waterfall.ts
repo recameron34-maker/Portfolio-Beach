@@ -505,6 +505,24 @@ export function allocateWaterfall(input: WaterfallAllocationInput): WaterfallAll
   };
 }
 
+/**
+ * A claim's total (rule 15.7): what one class of a prepared stack is owed in all before the
+ * residual is shared, its units times its claim a unit (n x L), worked as step 1 of an allocation
+ * works it, so a claim paid whole and not converted is paid exactly this. A class that is no claim
+ * has none, whatever claim it states, as the allocation reads it.
+ */
+export function claimTotal(row: Pick<WaterfallClass, 'role' | 'units' | 'claim'>): Decimal | null {
+  const role = code(row.role, WATERFALL_ROLES, 'the roles of a waterfall');
+  const units = amount(row.units, 'units outstanding');
+  if (role === null || units === null) {
+    refuse('a class of a waterfall states its role and its units');
+  }
+  if (role !== CLAIM) return null;
+  const claim = amount(row.claim, 'a claim');
+  if (claim === null) refuse('a claim states its amount');
+  return narrow(wide(units).times(wide(claim)));
+}
+
 // ---- The stack of a company's record ----
 
 /** A right of a class as the record holds it: whether it changes what the waterfall pays. */

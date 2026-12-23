@@ -73,7 +73,7 @@ export function openBandNotes(
     lacking(NOTHING_SAID_RECEIVED, (p) => p.payments === 'stated' && p.distributions === null),
   ]);
   const undated = openNote(positions.length, [
-    lacking('what was paid in only as a total, without dates', (p) => p.payments === 'stated'),
+    lacking('payments known only as totals, without their dates', (p) => p.payments === 'stated'),
   ]);
   return [
     ...(open === null ? [] : [`${open}: a band that holds one has no MOIC and no IRR.`]),

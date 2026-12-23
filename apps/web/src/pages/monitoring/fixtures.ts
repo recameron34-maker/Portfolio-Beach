@@ -1,5 +1,6 @@
-import type { MonitoringBoard, MonitoringBoardRow } from '@pb/contracts';
+import type { MonitoringBoard, MonitoringBoardRow, UnderwritingWaitingCase } from '@pb/contracts';
 import { AS_OF, ID } from '../../test/fixtures.js';
+import { draftFixture } from '../deal/underwriting.fixtures.js';
 
 /* Contract-shaped synthetic fixtures for the monitoring board tests (docs/12 section 4: synthetic data only). */
 
@@ -112,4 +113,21 @@ export function boardFixture(
     if (row.approval === 'approved') counts.approved += 1;
   }
   return { asOf: AS_OF, periodEnd: AS_OF, rows, counts, ...overrides };
+}
+
+/** A Draft that the reader may confirm; override what a case needs. */
+export function waitingFixture({
+  case: draft,
+  ...overrides
+}: Partial<Omit<UnderwritingWaitingCase, 'case'>> & {
+  case?: Partial<UnderwritingWaitingCase['case']>;
+} = {}): UnderwritingWaitingCase {
+  return {
+    investmentNumber: 'INV-0001',
+    companyName: 'Meridian Data Partners',
+    vehicleName: 'Beach Co-Invest Fund I',
+    held: null,
+    ...overrides,
+    case: draftFixture(draft),
+  };
 }

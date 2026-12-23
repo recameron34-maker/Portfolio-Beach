@@ -24,15 +24,10 @@ const TYPES = {
 export const ORIGIN = 'https://cameroncastle.com';
 export const AREA = `${ORIGIN}/secret/team`;
 
-/** What a browser is started with, so that the site's own address leads to a Worker started here. */
-export const browserArguments = (port) => [
-  `--host-resolver-rules=MAP cameroncastle.com 127.0.0.1:${String(port)}`,
-  '--no-proxy-server',
-];
-
 /**
  * Starts the Worker over the built files of `dist` (apps/site/dist when it is not given). For a
- * browser it also listens on this machine, with a certificate made up for the run.
+ * browser it also listens on this machine, with a certificate made up for the run (way-in.mjs
+ * leads the browser to it).
  */
 export async function startPrivateWorker(
   dist = fileURLToPath(new URL('../../dist', import.meta.url)),

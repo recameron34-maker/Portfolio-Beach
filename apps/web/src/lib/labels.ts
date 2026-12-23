@@ -58,7 +58,7 @@ const IRR_FLAG_REASONS: Record<string, string> = {
   same_sign: 'the cash flows have the same sign',
   insufficient_flows: 'too few cash flows',
   no_convergence: 'the calculation did not converge',
-  no_valuation: 'a position still held has no Locked valuation',
+  no_valuation: 'a position has no Locked valuation',
   payments_missing: 'payments are missing from the record',
   undated_flows: 'payments are known only as totals, without their dates',
 };

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Link } from '@tanstack/react-router';
 import type { InvestmentDetail } from '@pb/contracts';
 import {
   Badge,
@@ -18,6 +19,7 @@ import {
   labelOf,
   MISSING,
 } from '../lib/format.js';
+import { headOfficeText } from '../lib/head-office.js';
 import { creditStatusTone, isFundPosition } from '../lib/labels.js';
 import { humanizeState, valuationTone } from '../lib/states.js';
 import { as, tableFile } from '../lib/table-file.js';
@@ -26,6 +28,7 @@ import { AsStatedCard } from './deal/AsStatedCard.js';
 import { CashFlowTable } from './deal/CashFlowTable.js';
 import { useDealDetail, versionsNewestFirst } from './deal/data.js';
 import { recordedVersionsFile } from './deal/versions-file.js';
+import { heldAs } from './securities/words.js';
 
 const SHOWN = { money: formatMoneyM, percent: formatPct, multiple: formatMultiple };
 type Figure = string | null | undefined;
@@ -180,7 +183,24 @@ export function InvestmentDetailPage(): ReactNode {
                   { label: 'Sponsor fund', value: d.sponsorFundName ?? MISSING },
                   { label: 'Sector', value: labelOf(d.sector) },
                   { label: 'Geography', value: labelOf(d.geography) },
+                  {
+                    label: 'Head office',
+                    value: d.hq === null ? MISSING : headOfficeText(d.hq),
+                  },
                   { label: 'Investment number', value: d.investmentNumber },
+                  // The classes of the company, for the roles that read them; a loan has none.
+                  ...(d.heldAs === null
+                    ? []
+                    : [
+                        {
+                          label: 'Held as',
+                          value: (
+                            <Link to="/portfolio/$id/securities" params={{ id: d.id }}>
+                              {heldAs(d.heldAs)}
+                            </Link>
+                          ),
+                        },
+                      ]),
                 ]
           }
         />

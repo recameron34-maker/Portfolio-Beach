@@ -19,7 +19,7 @@ const flow = (flowDate: string, flowType: string, amount: string): FlowRow => ({
   amount,
 });
 
-/** A position held with no statement of anybody's: what a case says nothing of. */
+/** A position still held, with no statement of anybody's: what a case says nothing of. */
 const position = (
   flows: FlowRow[],
   valuations: ValuationRow[],
@@ -28,7 +28,6 @@ const position = (
   flows,
   statements: [],
   valuations,
-  isActive: true,
   entryDate: '2020-01-15',
   entryDateBasis: 'stated',
   exitDate: null,
@@ -48,7 +47,7 @@ describe('pooledPositionMetrics: one answer for every pooled view', () => {
       flow('2023-06-30', 'distribution', '150'),
     ];
     const realized = pooledPositionMetrics(
-      [position(flows, [], { isActive: false })],
+      [position(flows, [], { exitDate: '2023-06-30' })],
       '2025-06-30',
     );
     expect(realized.count).toBe(1);
@@ -214,16 +213,55 @@ describe('value and cash on one date (docs/08 section 2, decision 0042)', () => 
   it('has no mark behind the zero of a realized position, nor behind a value there is not', () => {
     const exited = positionMetrics(
       position([paid, flow('2023-10-31', 'distribution', '15000000')], marked, {
-        isActive: false,
         exitDate: '2023-10-31',
       }),
       AS_OF,
     );
     expect(exited).toMatchObject({ nav: '0', navDate: null, reported: null, grossMoic: '1.5' });
+    // 760 days from the payment to the sale: what is counted after it is no holding period.
+    expect(exited.holdingPeriodYears).toBe('2.0849315068');
     expect(positionMetrics(position([paid], []), AS_OF)).toMatchObject({
       nav: null,
       navDate: null,
       reported: null,
+    });
+  });
+
+  it('counts what is still owed after a sale, and until the money comes the last value', () => {
+    const sold = { exitDate: '2023-10-31' };
+    // Marked at 14.4m and sold a month later: the exit date alone is no gain and no loss.
+    const waiting = positionMetrics(position([paid], marked, sold), AS_OF);
+    expect(waiting).toMatchObject({
+      nav: '14400000',
+      navDate: '2023-09-30',
+      grossMoic: '1.44',
+      grossIrr: '0.2',
+      payments: 'dated',
+    });
+    // 13m came, and 1.5m is held back: a value given after the sale says so.
+    const heldBack = positionMetrics(
+      position(
+        [paid, flow('2023-11-03', 'distribution', '13000000')],
+        [...marked, mark('2023-11-30', '1500000')],
+        sold,
+      ),
+      AS_OF,
+    );
+    expect(heldBack).toMatchObject({
+      distributions: '13000000',
+      nav: '1500000',
+      navDate: '2023-11-30',
+      grossMoic: '1.45',
+    });
+    // A year on with nothing on record, what the sale brought is missing: no loss of everything.
+    expect(positionMetrics(position([paid], marked, sold), '2024-12-31')).toMatchObject({
+      invested: '10000000',
+      distributions: null,
+      nav: '0',
+      grossMoic: null,
+      grossIrr: null,
+      irrFlag: 'payments_missing',
+      payments: 'missing',
     });
   });
 
@@ -237,22 +275,27 @@ describe('value and cash on one date (docs/08 section 2, decision 0042)', () => 
       recallable: null,
       unfunded: null,
     });
-    const cases: [string, FlowRow[], ValuationRow[], boolean, StatedTotals[]?][] = [
-      ['marked', [paid], marked, true],
-      ['received since', [paid, flow('2023-11-15', 'interest', '2400000')], marked, true],
-      ['called since', [paid, flow('2023-10-20', 'contribution', '-5000000')], marked, true],
-      ['a fee since', [paid, flow('2023-10-20', 'fee', '-100000')], marked, true],
-      ['used up', [paid, flow('2023-11-15', 'distribution', '15000000')], marked, true],
-      ['written off', [paid], [mark('2023-09-30', '0')], true],
-      ['unmarked', [paid], [], true],
-      ['realized', [paid, flow('2022-09-30', 'distribution', '12000000')], marked, false],
-      ['nothing yet', [], [], true],
-      ['closed today', [flow(AS_OF, 'contribution', '-1000')], [mark(AS_OF, '1000')], true],
-      ['known as totals', [], marked, true, [said('12000000')]],
-      ['no payment known', [], marked, true],
+    const back = flow('2023-10-31', 'distribution', '12000000');
+    const cases: [string, FlowRow[], ValuationRow[], (string | null)?, StatedTotals[]?][] = [
+      ['marked', [paid], marked],
+      ['received since', [paid, flow('2023-11-15', 'interest', '2400000')], marked],
+      ['called since', [paid, flow('2023-10-20', 'contribution', '-5000000')], marked],
+      ['a fee since', [paid, flow('2023-10-20', 'fee', '-100000')], marked],
+      ['used up', [paid, flow('2023-11-15', 'distribution', '15000000')], marked],
+      ['written off', [paid], [mark('2023-09-30', '0')]],
+      ['unmarked', [paid], []],
+      ['realized', [paid, back], marked, '2023-10-31'],
+      ['sold and not paid yet', [paid], marked, '2023-10-31'],
+      ['still owed', [paid, back], [...marked, mark('2023-11-30', '900000')], '2023-10-31'],
+      ['never paid', [paid], [mark('2023-06-30', '14000000')], '2023-07-31'],
+      ['sold after the day', [paid], marked, '2023-12-23'],
+      ['nothing yet', [], []],
+      ['closed today', [flow(AS_OF, 'contribution', '-1000')], [mark(AS_OF, '1000')]],
+      ['known as totals', [], marked, null, [said('12000000')]],
+      ['no payment known', [], marked],
     ];
-    for (const [name, flows, valuations, isActive, statements = []] of cases) {
-      const held = position(flows, valuations, { isActive, statements });
+    for (const [name, flows, valuations, exitDate = null, statements = []] of cases) {
+      const held = position(flows, valuations, { exitDate, statements });
       const alone = positionMetrics(held, AS_OF);
       const pool = pooledPositionMetrics([held], AS_OF);
       expect(
@@ -413,11 +456,12 @@ describe('lockedNavSeries: the NAV date rule at every quarter end', () => {
     ]);
   });
 
-  it('counts a position only at the quarter ends it was held at', () => {
+  it('counts a position from its entry until its sale is paid', () => {
     const exited = held(
       [mark('2024-12-31', '50'), mark('2025-03-31', '55')],
       '2020-01-15',
       '2025-05-10',
+      [flow('2020-01-15', 'contribution', '-40'), flow('2025-05-12', 'distribution', '60')],
     );
     const entered = held([mark('2025-06-30', '8')], '2025-04-20');
     const steady = held([
@@ -429,6 +473,53 @@ describe('lockedNavSeries: the NAV date rule at every quarter end', () => {
       { periodEnd: '2024-12-31', value: '51' },
       { periodEnd: '2025-03-31', value: '57' },
       { periodEnd: '2025-06-30', value: '11' },
+    ]);
+  });
+
+  it('counts what is still owed after a sale, and until the money comes the last value', () => {
+    const paid = flow('2020-01-15', 'contribution', '-40');
+    const marks = [mark('2025-03-31', '55')];
+    const series = (...position: Parameters<typeof held>) =>
+      lockedNavSeries([held(...position)], '2025-09-30', RULE).map((point) => point.value);
+    // Sold in May with nothing on record: June is 51 days on, September 143.
+    expect(series(marks, '2020-01-15', '2025-05-10', [paid])).toEqual(['55', '55', '0']);
+    // 50 came in May and 5 was held back, which came in August.
+    const flows = [
+      paid,
+      flow('2025-05-12', 'distribution', '50'),
+      flow('2025-08-04', 'distribution', '5'),
+    ];
+    const owed = [...marks, mark('2025-06-30', '5')];
+    expect(series(owed, '2020-01-15', '2025-05-10', flows)).toEqual(['55', '5', '0']);
+    // The administrator closes a few days late, and its value still reports for June.
+    const late = [...marks, mark('2025-07-03', '5')];
+    expect(series(late, '2020-01-15', '2025-06-28', flows.slice(0, 2))).toEqual(['55', '5', '5']);
+  });
+
+  it('reads a value given after a sale only from the sale on', () => {
+    // Sold two days after the quarter end, and the zero of that day reports for the quarter too:
+    // in June the position was held, at what it was last worth.
+    const marks = [mark('2025-03-31', '55'), mark('2025-07-02', '0')];
+    const flows = [
+      flow('2020-01-15', 'contribution', '-40'),
+      flow('2025-07-02', 'distribution', '60'),
+    ];
+    const sold = held(marks, '2020-01-15', '2025-07-02', flows);
+    expect(lockedNavSeries([sold], '2025-09-30', RULE)).toEqual([
+      { periodEnd: '2025-03-31', value: '55' },
+      { periodEnd: '2025-06-30', value: '55' },
+      { periodEnd: '2025-09-30', value: '0' },
+    ]);
+  });
+
+  it('leaves a quarter not calculable just after a sale with no value and nothing received', () => {
+    const paid = flow('2020-01-15', 'contribution', '-40');
+    const sold = held([], '2020-01-15', '2025-05-10', [paid]);
+    const steady = held([mark('2025-03-31', '2'), mark('2025-06-30', '3')]);
+    expect(lockedNavSeries([sold, steady], '2025-09-30', RULE).map((p) => p.value)).toEqual([
+      null,
+      null,
+      '3',
     ]);
   });
 

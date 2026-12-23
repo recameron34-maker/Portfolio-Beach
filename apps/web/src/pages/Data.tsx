@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { DataDictionary, DataHealth, ListAddress } from '@pb/contracts';
+import type { DataDictionary, DataHealth } from '@pb/contracts';
+import { privateMode } from '../app/env.js';
 import { ADMIN_TABS } from '../app/nav.js';
 import { dataDictionaryQuery, dataHealthQuery, meQuery } from '../app/queries.js';
 import { EverythingCard } from '../components/EverythingCard.js';
@@ -9,16 +10,20 @@ import { ListSearch } from '../components/ListSearch.js';
 import {
   Card,
   CheckList,
+  EmptyLine,
   EmptyState,
   ErrorState,
   PageHeader,
   PageSkeleton,
   SectionHeader,
+  Subhead,
   TableWrap,
   TabNav,
 } from '../components/ui.js';
 import type { CheckRow } from '../components/ui.js';
+import { figuresMatching } from '../lib/figures.js';
 import { formatDate, formatPct, plural } from '../lib/format.js';
+import { limitsInWords } from '../lib/limits.js';
 import { useListAddress } from '../lib/list-address.js';
 import { seesAllClients, WHO_READS_EVERY_CLIENT } from '../lib/roles.js';
 import { tableFile, underFilters } from '../lib/table-file.js';
@@ -94,7 +99,44 @@ export function DataHealthPage(): ReactNode {
 
 /* ---- Data dictionary ---- */
 
+/** Names with what is said of each: read across, and one under the other on a phone. */
+function Meanings({
+  rows,
+  testId,
+}: {
+  rows: readonly { name: string; also?: readonly string[]; is: string; open?: string | null }[];
+  testId: string;
+}): ReactNode {
+  return (
+    <div data-testid={testId}>
+      <dl className="pb-meanings">
+        {rows.map(({ name, also = [], is, open = null }) => (
+          <div key={name}>
+            <dt>
+              {name}
+              {also.length === 0 ? null : (
+                <span className="pb-meaning-also">Also {also.join(', ')}</span>
+              )}
+            </dt>
+            <dd>
+              {is}
+              {open === null ? null : <span className="pb-meaning-open">Left open: {open}</span>}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+/** What the page is narrowed by, for the file of a table on it. */
+type Narrowed = ReturnType<typeof underFilters>;
+
 type Line = ReturnType<typeof dictionaryLines>[number];
+interface Term {
+  key: string;
+  lines: Line[];
+}
 /** A setting stands under its term on the page; in the file each row says which one that is. */
 const DEFINITIONS: readonly FileColumn<{ term: Line | undefined; line: Line }>[] = [
   ['Term', 'text', ({ term }) => term?.name],
@@ -102,6 +144,64 @@ const DEFINITIONS: readonly FileColumn<{ term: Line | undefined; line: Line }>[]
   ['Definition or setting', 'text', ({ line }) => line.value],
 ];
 
+/** The configuration as it stands, for whoever runs the app: each term with its settings. */
+function Settings({ terms, narrowed }: { terms: readonly Term[]; narrowed: Narrowed }): ReactNode {
+  return (
+    <Card>
+      <SectionHeader aside={plural(terms.length, 'term')}>Settings</SectionHeader>
+      <TableWrap
+        label="Definitions"
+        tall
+        file={tableFile(
+          'definitions',
+          DEFINITIONS,
+          terms.flatMap(({ lines }) => lines.map((line) => ({ term: lines[0], line }))),
+          narrowed,
+        )}
+      >
+        <table className="pb-table is-dense pb-dict" aria-label="Definitions">
+          <thead>
+            <tr>
+              <th scope="col">Term</th>
+              <th scope="col">Definition or setting</th>
+            </tr>
+          </thead>
+          {terms.map(({ key, lines }) => (
+            <tbody key={key}>
+              {lines.map((l) => (
+                <tr key={l.path}>
+                  <th scope="row" className="pb-dict-name" data-depth={l.depth}>
+                    {l.name}
+                  </th>
+                  <td className="pb-dict-value">{l.value}</td>
+                </tr>
+              ))}
+            </tbody>
+          ))}
+        </table>
+      </TableWrap>
+    </Card>
+  );
+}
+
+/**
+ * The terms of the configuration that hold the words: in their own words, in their name as
+ * configured, or in anything under them. Names starting with "_" are notes for the build and are
+ * skipped at every level, the units note too: the page states nothing the terms do not.
+ */
+const termsMatching = (definitions: Readonly<Record<string, unknown>>, needle: string): Term[] =>
+  Object.entries(definitions)
+    .filter(([key]) => !key.startsWith('_'))
+    .map(([key, value]) => ({ key, lines: dictionaryLines(key, value) }))
+    .filter(
+      ({ key, lines }) =>
+        key.toLowerCase().includes(needle) ||
+        lines.some(
+          (l) => l.name.toLowerCase().includes(needle) || l.value.toLowerCase().includes(needle),
+        ),
+    );
+
+type Sheet = DataDictionary['everything']['sheets'][number];
 interface HeldColumn {
   sheet: string;
   name: string;
@@ -112,43 +212,33 @@ const COLUMNS: readonly FileColumn<HeldColumn>[] = [
   ['Column', 'text', ({ name }) => name],
   ['What it holds', 'text', ({ says }) => says],
 ];
+/** The columns of "Everything, for your own models" that hold the words, each with its sheet. */
+const columnsMatching = (sheets: readonly Sheet[], needle: string): HeldColumn[] =>
+  sheets
+    .flatMap(({ name: sheet, columns }) => columns.map(({ name, says }) => ({ sheet, name, says })))
+    .filter(({ sheet, name, says }) =>
+      [sheet, name, says].some((words) => words.toLowerCase().includes(needle)),
+    );
 
-/** What each column of "Everything, for your own models" holds, sheet by sheet, under the page's own search. */
+/** What each column of that file holds, sheet by sheet. */
 function ColumnsCard({
   sheets,
-  address,
+  columns,
+  narrowed,
 }: {
-  sheets: DataDictionary['everything']['sheets'];
-  address: ListAddress<'definitions'>;
+  sheets: readonly Sheet[];
+  columns: readonly HeldColumn[];
+  narrowed: Narrowed;
 }): ReactNode {
-  const needle = (address.q ?? '').toLowerCase();
-  const all = sheets.flatMap(({ name: sheet, columns }) =>
-    columns.map(({ name, says }) => ({ sheet, name, says })),
-  );
-  const shown = all.filter(({ sheet, name, says }) =>
-    [sheet, name, says].some((words) => words.toLowerCase().includes(needle)),
-  );
-  if (shown.length === 0) return null;
   return (
     <Card>
-      <SectionHeader
-        aside={
-          needle === ''
-            ? `${plural(all.length, 'column')} on ${plural(sheets.length, 'sheet')}`
-            : `${shown.length} of ${plural(all.length, 'column')} match`
-        }
-      >
+      <SectionHeader aside={plural(columns.length, 'column')}>
         What stands in that file
       </SectionHeader>
       <TableWrap
         label="Columns of the data file"
         tall
-        file={tableFile(
-          'definitions.columns',
-          COLUMNS,
-          shown,
-          underFilters('definitions.columns', address),
-        )}
+        file={tableFile('definitions.columns', COLUMNS, columns, narrowed)}
       >
         <table className="pb-table is-dense pb-dict" aria-label="Columns of the data file">
           <thead>
@@ -158,8 +248,8 @@ function ColumnsCard({
             </tr>
           </thead>
           {sheets.map(({ name, says }) => {
-            const columns = shown.filter(({ sheet }) => sheet === name);
-            return columns.length === 0 ? null : (
+            const held = columns.filter(({ sheet }) => sheet === name);
+            return held.length === 0 ? null : (
               <tbody key={name}>
                 <tr>
                   <th scope="row" className="pb-dict-name">
@@ -167,7 +257,7 @@ function ColumnsCard({
                   </th>
                   <td className="pb-dict-value">{says}</td>
                 </tr>
-                {columns.map((column) => (
+                {held.map((column) => (
                   <tr key={column.name}>
                     <th scope="row" className="pb-dict-name" data-depth={1}>
                       {column.name}
@@ -184,84 +274,84 @@ function ColumnsCard({
   );
 }
 
+/**
+ * How each figure is worked out, what it is judged by, what the file for models of one's own holds,
+ * and, where the app is run by its own administrators, the settings as configured. The figures are
+ * the page's own words (docs/08), so they are there whatever the portal answers.
+ */
 export function DataDictionaryPage(): ReactNode {
   const q = useQuery(dataDictionaryQuery);
   const [address, narrowBy] = useListAddress('definitions');
-  if (q.isPending) return <PageSkeleton rows={8} />;
-  if (q.isError) return <ErrorState title="Data dictionary unavailable" detail={q.error.message} />;
-  const terms = Object.entries(q.data.definitions)
-    .filter(([k]) => !k.startsWith('_'))
-    .map(([key, value]) => ({ key, lines: dictionaryLines(key, value) }));
   const needle = (address.q ?? '').toLowerCase();
-  // A term matches on its words, its name as configured, or anything shown under it.
-  const shown =
-    needle === ''
-      ? terms
-      : terms.filter(
-          ({ key, lines }) =>
-            key.toLowerCase().includes(needle) ||
-            lines.some(
-              (l) =>
-                l.name.toLowerCase().includes(needle) || l.value.toLowerCase().includes(needle),
-            ),
-        );
-  // Names starting with "_" are notes for the build and are skipped at every level, the units
-  // note too: the page states nothing the terms themselves do not.
+  const definitions = q.data?.definitions ?? {};
+  const sheets = q.data?.everything.sheets ?? [];
+  const groups = figuresMatching(needle);
+  const limits = limitsInWords(definitions).filter(({ name, says }) =>
+    `${name} ${says}`.toLowerCase().includes(needle),
+  );
+  const columns = columnsMatching(sheets, needle);
+  // What the build is configured with says nothing to a team that works in the private portal.
+  const terms = privateMode ? [] : termsMatching(definitions, needle);
+  const found =
+    groups.flatMap(({ figures }) => figures).length + limits.length + columns.length + terms.length;
   return (
     <>
-      <PageHeader title="Data dictionary" meta={`${plural(terms.length, 'term')}.`} />
+      <PageHeader
+        title="Data dictionary"
+        meta="How each figure is worked out, and what it is judged by"
+      />
       <TabNav label="Admin" items={ADMIN_TABS} />
       <EverythingCard />
       <Card>
+        <SectionHeader>How each figure is worked out</SectionHeader>
         <ListBar
           views="/data/dictionary"
           count={
-            // The count says how many match while a filter is set; the header has the whole.
             <span aria-live="polite" data-testid="dictionary-count">
-              {needle === '' ? '' : `${shown.length} of ${plural(terms.length, 'term')} match`}
+              {needle === '' ? '' : found === 1 ? '1 entry matches' : `${found} entries match`}
             </span>
           }
-          file={
-            shown.length === 0
-              ? null
-              : tableFile(
-                  'definitions',
-                  DEFINITIONS,
-                  shown.flatMap(({ lines }) => lines.map((line) => ({ term: lines[0], line }))),
-                  underFilters('definitions', address),
-                )
-          }
+          file={null}
         >
-          <ListSearch words={address.q} narrowBy={narrowBy} label="Filter terms" />
+          <ListSearch words={address.q} narrowBy={narrowBy} label="Find a figure" />
         </ListBar>
-        {shown.length === 0 ? (
-          <EmptyState title="No terms match" detail="Clear the filter to see every definition." />
+        {groups.map(({ title, figures }) => (
+          <section key={title} className="pb-meaning-group" aria-label={title}>
+            <Subhead>{title}</Subhead>
+            <Meanings
+              rows={figures}
+              testId={`figures-${title.toLowerCase().replace(/[^a-z]+/g, '-')}`}
+            />
+          </section>
+        ))}
+        {groups.length > 0 ? null : found === 0 ? (
+          <EmptyState title="Nothing matches" detail="Clear the field to see every figure." />
         ) : (
-          <TableWrap label="Definitions" tall file="above">
-            <table className="pb-table is-dense pb-dict" aria-label="Definitions">
-              <thead>
-                <tr>
-                  <th scope="col">Term</th>
-                  <th scope="col">Definition or setting</th>
-                </tr>
-              </thead>
-              {shown.map(({ key, lines }) => (
-                <tbody key={key}>
-                  {lines.map((l) => (
-                    <tr key={l.path}>
-                      <th scope="row" className="pb-dict-name" data-depth={l.depth}>
-                        {l.name}
-                      </th>
-                      <td className="pb-dict-value">{l.value}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              ))}
-            </table>
-          </TableWrap>
+          <EmptyLine title="No figure matches" detail="What does is below." />
         )}
       </Card>
-      <ColumnsCard sheets={q.data.everything.sheets} address={address} />
+      {q.isPending ? (
+        <Card>
+          <PageSkeleton rows={4} />
+        </Card>
+      ) : q.isError ? (
+        <ErrorState title="Limits unavailable" detail={q.error.message} />
+      ) : limits.length === 0 ? null : (
+        <Card>
+          <SectionHeader>What a figure is judged by</SectionHeader>
+          <Meanings rows={limits.map(({ name, says }) => ({ name, is: says }))} testId="limits" />
+        </Card>
+      )}
+      {columns.length === 0 ? null : (
+        <ColumnsCard
+          sheets={sheets}
+          columns={columns}
+          narrowed={underFilters('definitions.columns', address)}
+        />
+      )}
+      {terms.length === 0 ? null : (
+        <Settings terms={terms} narrowed={underFilters('definitions', address)} />
+      )}
     </>
   );
 }

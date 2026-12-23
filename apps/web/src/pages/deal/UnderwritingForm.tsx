@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Field as FluentField, Input, Option } from '@fluentui/react-components';
 import type { UnderwritingCaseBody, UnderwritingCaseVersion } from '@pb/contracts';
 import { previewMode } from '../../app/env.js';
-import { documentsOfInvestmentQuery } from '../../app/queries.js';
+import { documentsOfQuery } from '../../app/queries.js';
 import { KeyValueTable, NumCell, SimulatedBadge, TableWrap } from '../../components/ui.js';
 import { formatDate, MISSING } from '../../lib/format.js';
 import { AddFile } from '../documents/AddFile.js';
@@ -14,9 +14,11 @@ import { sourcePlace } from './underwriting.js';
 import {
   bodyOf,
   documentHint,
+  filledRows,
   formatDollars,
   formatRatePct,
   ISO_DATE,
+  planGapNote,
 } from './underwriting-form.js';
 import type { CaseDraft, CaseForm, DraftErrors, PlanRowDraft } from './underwriting-form.js';
 import { useSaveUnderwritingCase } from './underwriting-api.js';
@@ -83,6 +85,8 @@ function Review({
           .filter((part): part is string => part !== null && part !== undefined)
           .join(', ');
   const loan = form === 'credit';
+  const points = body.points ?? [];
+  const gap = planGapNote(form, { plannedExitDate: body.plannedExitDate, points });
   return (
     <div className="pb-deal-gap" data-testid="underwriting-review">
       <h3 ref={heading} tabIndex={-1} className="pb-deal-subhead">
@@ -124,7 +128,7 @@ function Review({
             : [{ label: 'Reason for the revision', value: body.revisionReason }]),
         ]}
       />
-      {loan ? null : (
+      {points.length === 0 ? null : (
         <div className="pb-deal-gap">
           <TableWrap label="Plan as it will be saved, in dollars" file={{ none: 'a form' }}>
             <table className="pb-table" aria-label="Plan as it will be saved, in dollars">
@@ -137,7 +141,7 @@ function Review({
                 </tr>
               </thead>
               <tbody>
-                {(body.points ?? []).map((p) => (
+                {points.map((p) => (
                   <tr key={p.periodEnd}>
                     <td className="pb-nowrap">{formatDate(p.periodEnd)}</td>
                     <NumCell>{formatDollars(p.revenueLtm) ?? MISSING}</NumCell>
@@ -150,6 +154,7 @@ function Review({
           </TableWrap>
         </div>
       )}
+      {gap === null ? null : <p className="pb-meta pb-deal-note">{gap}</p>}
       <p className="pb-meta pb-deal-note">
         {loan
           ? 'Saving records a draft: a second person confirms it before the loan is compared with it.'
@@ -207,7 +212,7 @@ export function UnderwritingForm({
   const [draft, setDraft] = useState<CaseDraft>(initial);
   const [asked, setAsked] = useState(false);
   const [reviewing, setReviewing] = useState<UnderwritingCaseBody | null>(null);
-  const documents = useQuery(documentsOfInvestmentQuery(investmentId));
+  const documents = useQuery(documentsOfQuery({ investmentId }));
   /** A document added from this form, named here until the list holds it. */
   const [added, setAdded] = useState<{ id: string; title: string } | null>(null);
   const [fileSaid, setFileSaid] = useState<FileSaid | null>(null);
@@ -274,7 +279,9 @@ export function UnderwritingForm({
       onSubmit={(event) => {
         event.preventDefault();
         setAsked(true);
-        if (checked.ok) setReviewing(checked.body);
+        if (!checked.ok) return;
+        set({ rows: filledRows(draft.rows) });
+        setReviewing(checked.body);
       }}
     >
       <h3 ref={heading} tabIndex={-1} className="pb-deal-subhead">
@@ -435,7 +442,7 @@ export function UnderwritingForm({
                       </td>
                     ))}
                     <td>
-                      {i === last || draft.rows.length <= 2 ? null : (
+                      {i === last ? null : (
                         <Button
                           size="small"
                           appearance="subtle"
@@ -481,8 +488,8 @@ export function UnderwritingForm({
           </div>
           <p className="pb-meta pb-deal-note">
             Figures in US$ millions: 200 is $200,000,000. Revenue and EBITDA are the twelve months
-            ending on the date, net debt is at the date; net cash is a net debt below zero. Leave a
-            figure empty where the plan has none.
+            ending on the date, net debt is at the date; net cash is a net debt below zero. Leave
+            empty what the plan does not give, the planned exit too.
           </p>
         </>
       )}

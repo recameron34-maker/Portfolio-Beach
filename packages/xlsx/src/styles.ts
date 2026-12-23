@@ -23,7 +23,13 @@ export type NumberStyleName = (typeof NUMBER_STYLES)[number];
 export type StyleName = TextStyleName | NumberStyleName;
 export type TableStyleName = (typeof TABLE_STYLES)[number];
 
-/** What a cell format is made of here; the layout reader compares the same five things read back. */
+/** The colours of a heading, each as six hexadecimal digits: what is behind the words, and the words. */
+export interface Shade {
+  fill: string;
+  text: string;
+}
+
+/** What a cell format is made of here; the layout reader compares the first five things read back. */
 export interface CellFormat {
   numberFormatId: number;
   bold: boolean;
@@ -31,6 +37,7 @@ export interface CellFormat {
   /** The font size in points, as the part stores it. */
   size: string;
   wrap: boolean;
+  shade?: Shade;
 }
 
 const PLAIN: CellFormat = {
@@ -133,34 +140,53 @@ export const XML_DECLARATION = '<?xml version="1.0" encoding="UTF-8" standalone=
 export const NS_MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 
 function fontKey(format: CellFormat): string {
-  return [format.bold, format.italic, format.size].join('|');
+  return [format.bold, format.italic, format.size, format.shade?.text ?? ''].join('|');
 }
 
+/** The place of a value in a list of different ones, where it is added when it is new. */
+function placeIn<T>(list: T[], value: T, keyOf: (value: T) => string): number {
+  const at = list.findIndex((one) => keyOf(one) === keyOf(value));
+  return at < 0 ? list.push(value) - 1 : at;
+}
+
+/** The two fills a styles part must list: none, and the gray125 pattern. */
+const REQUIRED_FILLS = 2;
+
 /**
- * A styles part with the cell formats given, in order, over the least a part can hold and still
- * open: the fonts those formats use, the two fills a part must list (none and the gray125
- * pattern), one empty border and the Normal cell style.
+ * A styles part with these cell formats, in order, over the least a part can hold and still open:
+ * the number formats that are its own, the fonts and the fills those formats use after the two fills
+ * a part must list, one empty border and the Normal cell style.
  */
 function stylesXml(cellFormats: readonly CellFormat[], numberFormats = ''): string {
   const fonts: CellFormat[] = [];
+  const fills: string[] = [];
   const formats = cellFormats.map((format) => {
-    let fontId = fonts.findIndex((font) => fontKey(font) === fontKey(format));
-    if (fontId < 0) fontId = fonts.push(format) - 1;
+    const fontId = placeIn(fonts, format, fontKey);
+    const fillId =
+      format.shade === undefined
+        ? 0
+        : placeIn(fills, format.shade.fill, (fill) => fill) + REQUIRED_FILLS;
     return (
-      `<xf numFmtId="${format.numberFormatId}" fontId="${fontId}" fillId="0" borderId="0" xfId="0"` +
+      `<xf numFmtId="${format.numberFormatId}" fontId="${fontId}" fillId="${fillId}" borderId="0" xfId="0"` +
       (format.numberFormatId === 0 ? '' : ' applyNumberFormat="1"') +
       (fontId === 0 ? '' : ' applyFont="1"') +
+      (fillId === 0 ? '' : ' applyFill="1"') +
       (format.wrap ? ' applyAlignment="1"><alignment wrapText="1"/></xf>' : '/>')
     );
   });
   const fontXml = fonts.map(
-    (font) =>
-      `<font>${font.bold ? '<b/>' : ''}${font.italic ? '<i/>' : ''}<sz val="${font.size}"/><name val="Calibri"/></font>`,
+    ({ bold, italic, size, shade }) =>
+      `<font>${bold ? '<b/>' : ''}${italic ? '<i/>' : ''}<sz val="${size}"/>` +
+      `${shade === undefined ? '' : `<color rgb="FF${shade.text}"/>`}<name val="Calibri"/></font>`,
+  );
+  const fillXml = fills.map(
+    (fill) =>
+      `<fill><patternFill patternType="solid"><fgColor rgb="FF${fill}"/><bgColor indexed="64"/></patternFill></fill>`,
   );
   return (
     `${XML_DECLARATION}<styleSheet xmlns="${NS_MAIN}">${numberFormats}` +
     `<fonts count="${fontXml.length}">${fontXml.join('')}</fonts>` +
-    '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>' +
+    `<fills count="${REQUIRED_FILLS + fillXml.length}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fillXml.join('')}</fills>` +
     '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
     `<cellXfs count="${formats.length}">${formats.join('')}</cellXfs>` +
@@ -169,15 +195,57 @@ function stylesXml(cellFormats: readonly CellFormat[], numberFormats = ''): stri
   );
 }
 
-/** The part `writeWorkbook` has always written: one format, plain text. */
-export const TEXT_ONLY_STYLES_XML = stylesXml([STYLE_FORMATS.text]);
 const CLOSED_LIST = STYLE_NAMES.map((name) => STYLE_FORMATS[name]);
+/** The closed list, then the styles of a table. */
+const TABLE_LIST = [...CLOSED_LIST, ...TABLE_STYLES.map((name) => TABLE_FORMATS[name])];
+const OWN_NUMBER_FORMATS_XML = `<numFmts count="${OWN_NUMBER_FORMATS.length}">${OWN_NUMBER_FORMATS.map(
+  ([id, code]) => `<numFmt numFmtId="${id}" formatCode="${escapeAttribute(code)}"/>`,
+).join('')}</numFmts>`;
+
+/** The part `writeWorkbook` has always written: one format, plain text. */
+export const TEXT_ONLY_STYLES_XML = stylesXml([PLAIN]);
 /** The part `writeStyledWorkbook` writes: the whole closed list, whichever styles a workbook uses. */
 export const STYLED_STYLES_XML = stylesXml(CLOSED_LIST);
 /** The part `writeTableWorkbook` writes: the same list, then the styles of a table. */
-export const TABLE_STYLES_XML = stylesXml(
-  [...CLOSED_LIST, ...TABLE_STYLES.map((name) => TABLE_FORMATS[name])],
-  `<numFmts count="${OWN_NUMBER_FORMATS.length}">${OWN_NUMBER_FORMATS.map(
-    ([id, code]) => `<numFmt numFmtId="${id}" formatCode="${escapeAttribute(code)}"/>`,
-  ).join('')}</numFmts>`,
-);
+export const TABLE_STYLES_XML = stylesXml(TABLE_LIST, OWN_NUMBER_FORMATS_XML);
+
+/* ---- A workbook that is handed out to be filled in (decision 0041, D23) ---- */
+
+/** How much a heading is needed, which its colours show. */
+export const HEADING_STYLES = ['needed', 'wanted', 'later'] as const;
+/**
+ * The text styles such a workbook has beyond the closed list: its headings, and a text that wraps.
+ * The colours come with the workbook, so none is written here. A report has none of them, and its
+ * workbooks stay as they were, to the byte.
+ */
+export const FORM_STYLES = [...HEADING_STYLES, 'prose'] as const;
+
+export type HeadingStyleName = (typeof HEADING_STYLES)[number];
+export type FormStyleName = (typeof FORM_STYLES)[number];
+export type HeadingShades = Readonly<Record<HeadingStyleName, Shade>>;
+
+const HEADING_FORMATS: Readonly<Record<HeadingStyleName, CellFormat>> = {
+  needed: STYLE_FORMATS.header,
+  wanted: STYLE_FORMATS.header,
+  later: { ...PLAIN, italic: true, wrap: true },
+};
+
+export function isFormStyle(value: unknown): value is FormStyleName {
+  return typeof value === 'string' && (FORM_STYLES as readonly string[]).includes(value);
+}
+
+/** The place of such a style's cell format: after those of the closed list, and of a table where it is one. */
+export function formStyleIndex(name: FormStyleName, isTable = false): number {
+  return (isTable ? TABLE_LIST : CLOSED_LIST).length + FORM_STYLES.indexOf(name);
+}
+
+/** The styles part of such a workbook: the closed list, and the styles of a table where it is one, then its own four. */
+export function formStylesXml(shades: HeadingShades, isTable = false): string {
+  const own: CellFormat[] = [
+    ...HEADING_STYLES.map((name) => ({ ...HEADING_FORMATS[name], shade: shades[name] })),
+    { ...PLAIN, wrap: true },
+  ];
+  return isTable
+    ? stylesXml([...TABLE_LIST, ...own], OWN_NUMBER_FORMATS_XML)
+    : stylesXml([...CLOSED_LIST, ...own]);
+}

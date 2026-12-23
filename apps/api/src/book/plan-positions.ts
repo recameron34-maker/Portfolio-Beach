@@ -1,11 +1,11 @@
 import { D } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
-import { bookFieldsOf, normalizeName } from '@pb/validation';
+import { normalizeName } from '@pb/validation';
 import { FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
 import { fmtDate } from '../common/dates.js';
 import { fmtAmount, joinList } from '../common/format.js';
-import { datesOnRecord } from './finish.js';
-import { showLink } from './links.js';
+import { datesOnRecord, isEquity } from './finish.js';
+import { listNames, showLink } from './links.js';
 import {
   FIRST_ON_RECORD,
   NOT_STATED,
@@ -25,7 +25,7 @@ import type { Commitment, DraftRow, Entity, Holder, Party, Position, Text } from
 import { fundSponsor } from './plan-parties.js';
 import type { FactOptions, KindPlanner, Plan } from './plan.js';
 import { PositionLinks } from './positions.js';
-import { STATED_FIGURES, compareStated, noteStays } from './stated.js';
+import { STATED_FIGURES, compareStated, dateOfFigures } from './stated.js';
 
 /*
  * The rows that say what the vehicles hold and what they committed to funds: a schedule of
@@ -86,7 +86,7 @@ function linkHeld(plan: Plan, row: DraftRow): void {
 
 /** The investments the vehicle has in a company of this name, when one is on record. */
 function heldUnder(plan: Plan, name: Text, vehicle: Party | null): readonly Position[] {
-  const company = name === null ? undefined : plan.parties.exact('company', name)[0];
+  const company = name === null ? undefined : plan.parties.known('company', name)[0];
   if (company === undefined || vehicle === null) return [];
   return plan.positions.heldIn(company, vehicle).filter((p) => p.commitment === null);
 }
@@ -114,8 +114,8 @@ function namesFund(
   if (numbered !== null) return numbered.commitment !== null;
   if (held.length > 0 || company === null) return false;
   const { parties, positions } = plan;
-  const funds = parties.exact('fund', company);
-  if (funds.length > 0 && parties.exact('company', company).length === 0) return true;
+  const funds = parties.known('fund', company);
+  if (funds.length > 0 && parties.known('company', company).length === 0) return true;
   if (vehicle === null) return false;
   return (
     funds.some((known) => positions.hasAccount(known, vehicle)) ||
@@ -308,10 +308,10 @@ function compareHolding(plan: Plan, row: DraftRow): void {
   else compareInvestment(plan, stating, holder);
   stating.done();
   plan.share(row, 'ownership');
-  const asOf = dateOfFigures(row);
+  const asOf = dateOfFigures(plan, row);
   if (asOf === null) return;
   beforeItBegan(row, holder, asOf, 'asOf');
-  if (isWorthMore(row)) afterItEnded(row, holder, asOf, 'asOf');
+  afterItEnded(row, holder, { date: asOf, field: 'asOf', what: 'value' });
   // What a vehicle committed to a fund is a fact of the commitment, whatever the date.
   const except = holder.kind === 'commitment' ? ['committed'] : [];
   compareStated(plan, row, { holder, kind: 'schedule', asOf, except });
@@ -330,6 +330,7 @@ function compareInvestment(plan: Plan, stating: Stating, position: Position): vo
   }
   sponsorAndFund(plan, stating, position);
   dealType(stating, position);
+  keepsItsClasses(plan, row, position, company);
   began(plan, stating, position, 'entryDate');
   if (plan.speaks(row, 'exitDate')) stating.fact(position, 'exitDate', { firm: true });
   const [entry, exit] = [statedBeginning(position), factNow(position, 'exitDate')];
@@ -450,6 +451,32 @@ function dealType(stating: Stating, position: Position): void {
   stating.fact(position, 'dealType');
 }
 
+/**
+ * Its classes of shares are those of its company, and a loan has none: an investment that has some
+ * on record is not moved from under them, because their terms would be read as those of another.
+ */
+function keepsItsClasses(plan: Plan, row: DraftRow, position: Position, company: Party): void {
+  const classes = plan.figures.securities.get(position.id)?.classes ?? [];
+  if (classes.length === 0) return;
+  const has = `${holderName(position)} has ${listNames(classes.map(({ name }) => name))} on record`;
+  if (company !== position.company)
+    finding(
+      row,
+      'error',
+      'moves_securities',
+      `${has}, and those are shares of ${position.company.name}. Add the investment in ${company.name} as one of its own. If only the name is wrong, correct it in the form of the company.`,
+      'company',
+    );
+  else if (!isEquity(position))
+    finding(
+      row,
+      'error',
+      'moves_securities',
+      `${has}, and a loan has no classes of shares. The deal type stays as it is.`,
+      'dealType',
+    );
+}
+
 /** The date a position began, once somebody states it. The position of a commitment began with it. */
 function began(plan: Plan, stating: Stating, holder: Holder, from: string): void {
   const { row } = stating;
@@ -538,7 +565,7 @@ function compareCommitment(plan: Plan, row: DraftRow): void {
     if (plan.speaks(row, field)) stating.fact(commitment.fund, field);
   stating.done();
   if (row.opens.has(commitment)) otherAccount(plan, row, commitment);
-  const asOf = dateOfFigures(row, ['committed']);
+  const asOf = dateOfFigures(plan, row, ['committed']);
   if (asOf !== null) {
     beforeItBegan(row, commitment, asOf, 'asOf');
     compareStated(plan, row, { holder: commitment, kind: 'schedule', asOf, except: ['committed'] });
@@ -546,28 +573,7 @@ function compareCommitment(plan: Plan, row: DraftRow): void {
   plan.countsOnce(row, commitment, asOf, STATED_FIGURES);
 }
 
-/* ---- The date its figures are of ---- */
-
-/** Figures belong to a date: without one they cannot be kept, and the row says which are waiting for it. */
-function dateOfFigures(row: DraftRow, except: readonly string[] = []): Text {
-  const asOf = row.values.asOf ?? null;
-  if (asOf !== null) return asOf;
-  const given = bookFieldsOf(row.kind).filter(
-    ({ key }) =>
-      STATED_FIGURES.has(key) && !except.includes(key) && (row.values[key] ?? null) !== null,
-  );
-  if (row.findings.some((f) => f.field === 'asOf' && f.severity === 'error')) return null;
-  if (given.length > 0)
-    finding(
-      row,
-      'error',
-      'missing',
-      `As of is missing: ${joinList(given.map((f) => f.label.toLowerCase()))} ${given.length === 1 ? 'is' : 'are'} for a date. Give it here, or once for the whole sheet.`,
-      'asOf',
-    );
-  else if ((row.values.note ?? null) !== null) noteStays(row);
-  return null;
-}
+/* ---- Dates that cannot be right ---- */
 
 /** A figure from before the day somebody says the position began: one of the two dates is a slip. */
 export function beforeItBegan(row: DraftRow, holder: Holder, date: string, field: string): void {
@@ -582,10 +588,7 @@ export function beforeItBegan(row: DraftRow, holder: Holder, date: string, field
     );
 }
 
-/** Whether the row says that something is still held. */
-export const isWorthMore = (row: DraftRow): boolean => D(row.values.value ?? '0').gt(0);
-
-/** An exit before a value on record: it would count for nothing on a day it was still worth something. */
+/** An exit before a value on record: that value says what is still owed for the sale from then on. */
 function stillWorthMore(plan: Plan, row: DraftRow, position: Position, exit: string): void {
   const later = plan.figures.values
     .get(position.id)
@@ -596,20 +599,32 @@ function stillWorthMore(plan: Plan, row: DraftRow, position: Position, exit: str
       row,
       'warning',
       'after_it_ended',
-      `The record has a value of ${fmtAmount(later.value)} at ${fmtDate(later.asOf)}, after this exit date. Nothing of it counts from the exit on. Check the date.`,
+      `The record has a value of ${fmtAmount(later.value)} at ${fmtDate(later.asOf)}, after this exit date: it counts as what is still owed for the sale. Check the date if the investment was still held then.`,
       'exitDate',
     );
 }
 
-/** A figure from after the day an investment ended, when there was nothing left of it: a slip again. */
-export function afterItEnded(row: DraftRow, holder: Holder, date: string, field: string): void {
+/**
+ * A figure from after the day an investment ended: a slip again. A value above zero need not be
+ * one: it counts as what is still owed for the sale, and the row says so.
+ */
+export function afterItEnded(
+  row: DraftRow,
+  holder: Holder,
+  { date, field, what }: { date: string; field: string; what: 'figure' | 'value' },
+): void {
   const ended = holder.kind === 'investment' ? factNow(holder, 'exitDate') : null;
-  if (ended !== null && date > ended)
-    finding(
-      row,
-      'warning',
-      'after_it_ended',
-      `${fmtDate(date)} is after the exit date, ${fmtDate(ended)}. Check the two dates.`,
-      field,
-    );
+  if (ended === null || date <= ended) return;
+  const isValue = what === 'value';
+  if (isValue && !D(row.values.value ?? '0').gt(0)) return;
+  const dates = `${fmtDate(date)} is after the exit date, ${fmtDate(ended)}`;
+  finding(
+    row,
+    'warning',
+    'after_it_ended',
+    isValue
+      ? `${dates}: the value counts as what is still owed for the sale. Check the two dates if the investment was still held.`
+      : `${dates}. Check the two dates.`,
+    field,
+  );
 }

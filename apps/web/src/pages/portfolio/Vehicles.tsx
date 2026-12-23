@@ -50,6 +50,7 @@ import { useListAddress } from '../../lib/list-address.js';
 import { positionColumns, positionLines } from '../../lib/position-file.js';
 import { tableFile, underFilters } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';
+import { fundEnds } from '../../lib/terms.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { RecordButton, RecordResult } from '../book/RecordButton.js';
@@ -57,9 +58,16 @@ import {
   COMMITMENT_RETURNS,
   CommitmentFigures,
   CommitmentHeads,
+  FundTermsLines,
 } from '../capital/commitment-figures.js';
 import { commitmentColumns, commitmentLines } from '../capital/commitment-file.js';
-import { NAV_BASIS, openReasons, openTotals, POOLED_IRR_BASIS } from '../../lib/value-words.js';
+import {
+  openReasons,
+  openTotals,
+  POOLED_IRR_BASIS,
+  pooledNavWords,
+  salesAmong,
+} from '../../lib/value-words.js';
 import {
   activePositionBars,
   CLIENT_DATA_VISIBILITY,
@@ -259,7 +267,11 @@ function VehicleTiles({ vehicle }: { vehicle: VehicleDetail }): ReactNode {
             hint="Contributions to date"
           />
           <StatTile label="Distributions" value={formatMoneyM(m.distributions)} />
-          <StatTile label="NAV" value={formatMoneyM(m.nav)} hint={NAV_BASIS} />
+          <StatTile
+            label="NAV"
+            value={formatMoneyM(m.nav)}
+            {...pooledNavWords(salesAmong(vehicle.positions))}
+          />
         </div>
       </div>
       <div role="group" aria-labelledby={ids.returns} className="pb-tiles-group">
@@ -420,7 +432,9 @@ function FundCommitmentsCard({ vehicle }: { vehicle: VehicleDetail }): ReactNode
             label="Fund commitments"
             file={tableFile(
               'vehicle.fund_commitments',
-              commitmentColumns(['Sponsor fund', 'Sponsor', 'Vintage', 'Strategy']),
+              commitmentColumns(['Sponsor fund', 'Sponsor', 'Vintage', 'Strategy'], {
+                withTerms: true,
+              }),
               commitmentLines(rows),
               { asOf: vehicle.asOf },
             )}
@@ -446,6 +460,7 @@ function FundCommitmentsCard({ vehicle }: { vehicle: VehicleDetail }): ReactNode
                         <span>{c.vintage ?? MISSING}</span>
                         <span>{labelOf(c.strategy)}</span>
                       </span>
+                      <FundTermsLines terms={c.terms} asOf={vehicle.asOf} />
                     </td>
                     <CommitmentFigures row={c} />
                   </tr>
@@ -590,6 +605,9 @@ export function VehicleDetailPage(): ReactNode {
             <span>{v.currency}</span>
             {v.closingCount === 0 ? null : <span>{closingsLabel(v.closingCount)}</span>}
             <span>{finalCloseLabel(v.finalCloseDate)}</span>
+            {fundEnds(v, v.asOf).map((end) => (
+              <span key={end}>{end}</span>
+            ))}
             <span>As of {formatDate(v.asOf)}</span>
           </span>
         }

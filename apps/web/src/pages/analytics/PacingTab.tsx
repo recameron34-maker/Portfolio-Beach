@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { PacingExposureLine, PacingVehicle, PacingView } from '@pb/contracts';
 import { pacingQuery } from '../../app/queries.js';
@@ -17,6 +18,8 @@ import {
 } from '../../components/ui.js';
 import type { Tone } from '../../components/ui.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
+import { useMay, useMayEnter } from '../book/may.js';
+import { RecordButton, RecordResult } from '../book/RecordButton.js';
 import {
   MISSING,
   formatDate,
@@ -29,6 +32,8 @@ import {
 import { tableFile } from '../../lib/table-file.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 import { leftOutNote, NAV_BASIS } from '../../lib/value-words.js';
+import { useActionLog } from '../../lib/workflow.js';
+import type { ActionLog } from '../../lib/workflow.js';
 import { planColumns, rangeColumns } from './analytics-files.js';
 import type { PlanLine } from './analytics-files.js';
 
@@ -84,6 +89,8 @@ function rangeFlag(line: PacingExposureLine): Flag {
       break;
   }
   if (line.reason === 'no_range') return { text: 'No range set', tone: null };
+  // The line over the table says what could change it.
+  if (line.reason === 'unplaced') return { text: 'Not known', tone: null };
   return { text: line.reason === 'no_amount' ? 'No NAV on record' : 'No held NAV', tone: null };
 }
 
@@ -169,7 +176,47 @@ const planLines = (vehicle: PacingVehicle): PlanLine[] =>
     ...(vehicle.total.plannedYears > 0 ? [{ label: TO_DATE, figures: vehicle.total }] : []),
   ].map((line) => ({ ...line, against: planFlag(line.figures, vehicle).text }));
 
-function VehicleCard({ vehicle, asOf }: { vehicle: PacingVehicle; asOf: string }): ReactNode {
+/** Where the plan of a vehicle is kept, and the form of one year of it. */
+function PlanActions({ vehicle, log }: { vehicle: PacingVehicle; log: ActionLog }): ReactNode {
+  const mayEnter = useMayEnter('commitment_plan');
+  const mayRead = useMay('read');
+  if (!mayRead) return null;
+  return (
+    <div className="pb-pacing-actions">
+      {vehicle.planOnRecord ? (
+        <p className="pb-meta">
+          This plan is on record.{' '}
+          <Link to="/data/records/$kind" params={{ kind: 'commitment_plan' }}>
+            {mayEnter ? 'Change it under Records' : 'See it under Records'}
+          </Link>
+        </p>
+      ) : vehicle.hasPlan && mayEnter ? (
+        <p className="pb-meta">
+          This plan comes with the portal. The first year recorded here takes the place of all of
+          it.
+        </p>
+      ) : null}
+      <RecordButton
+        kind="commitment_plan"
+        label="Add a planned year"
+        title="Add a planned year"
+        fixed={{ vehicle: vehicle.vehicleName }}
+        about={vehicle.vehicleName}
+        onSaid={log.record}
+      />
+    </div>
+  );
+}
+
+function VehicleCard({
+  vehicle,
+  asOf,
+  log,
+}: {
+  vehicle: PacingVehicle;
+  asOf: string;
+  log: ActionLog;
+}): ReactNode {
   const label = `Commitments by vintage against plan, ${vehicle.vehicleName}`;
   const notes = vehicleNotes(vehicle);
   const total = vehicle.total;
@@ -229,6 +276,7 @@ function VehicleCard({ vehicle, asOf }: { vehicle: PacingVehicle; asOf: string }
         </TableWrap>
       )}
       {notes.length > 0 ? <p className="pb-meta">{notes.join(' ')}</p> : null}
+      <PlanActions vehicle={vehicle} log={log} />
     </Card>
   );
 }
@@ -241,13 +289,21 @@ const DIMENSION_WORDS: Record<
   geography: { title: 'Geography', one: 'geography', many: 'geographies' },
 };
 
-/** How many lines with a range sit outside it, in words. */
+/** How many lines with a range sit outside it, and of how many it cannot be said, in words. */
 function outsideLine(cut: Dimension): string {
-  const words = DIMENSION_WORDS[cut.dimension];
-  const ranged = cut.lines.filter((line) => line.status !== null).length;
-  if (ranged === 0) return `No target range is set for any ${words.one}.`;
-  if (cut.outOfRange === 0) return `Every ${words.one} with a range is inside it.`;
-  return `${cut.outOfRange} of ${ranged} ${ranged === 1 ? words.one : words.many} with a range ${cut.outOfRange === 1 ? 'is' : 'are'} outside it.`;
+  const { one, many } = DIMENSION_WORDS[cut.dimension];
+  const known = cut.lines.filter((line) => line.status !== null).length;
+  const open = cut.lines.filter((line) => line.reason === 'unplaced').length;
+  const ranged = known + open;
+  if (ranged === 0) return `No target range is set for any ${one}.`;
+  const some = (n: number, where: string): string =>
+    `${n} of ${ranged} ${ranged === 1 ? one : many} with a range ${n === 1 ? 'is' : 'are'} ${where} it.`;
+  const outside = cut.outOfRange > 0 ? some(cut.outOfRange, 'outside') : null;
+  if (open === 0) return outside ?? `Every ${one} with a range is inside it.`;
+  const why = `${formatPct(cut.unplaced)} of held NAV is in positions with no ${one} on record. Add their ${one} to see where each stands.`;
+  return known === 0
+    ? `It is not known which ${many} are inside their range: ${why}`
+    : `${outside ?? some(known, 'inside')} For ${open} of them it is not known: ${why}`;
 }
 
 function DimensionCard({ cut, asOf }: { cut: Dimension; asOf: string }): ReactNode {
@@ -267,6 +323,9 @@ function DimensionCard({ cut, asOf }: { cut: Dimension; asOf: string }): ReactNo
         ],
   );
   const flagged = bars.filter((bar) => bar.emphasis).map((bar) => bar.label);
+  const unmarked = cut.lines.some((line) => line.reason === 'unplaced')
+    ? 'No share is known to be outside its range'
+    : 'Every share with a range is inside it';
   return (
     <Card testId={`pacing-${cut.dimension}`}>
       <SectionHeader>{label}</SectionHeader>
@@ -279,7 +338,7 @@ function DimensionCard({ cut, asOf }: { cut: Dimension; asOf: string }): ReactNo
           subtitle={
             flagged.length > 0
               ? 'The marked bars are outside their target range; the table says which way'
-              : 'Every share with a range is inside it'
+              : unmarked
           }
           data={bars}
           kind="pct"
@@ -330,6 +389,7 @@ function DimensionCard({ cut, asOf }: { cut: Dimension; asOf: string }): ReactNo
 }
 
 export function PacingTab(): ReactNode {
+  const log = useActionLog();
   const pacing = useQuery({
     ...pacingQuery,
     placeholderData: keepPreviousData,
@@ -359,6 +419,7 @@ export function PacingTab(): ReactNode {
           .filter((words) => words !== null)
           .join(' ')}
       />
+      <RecordResult log={log} />
       {view.vehicles.length === 0 ? (
         <Card>
           <EmptyState
@@ -370,7 +431,7 @@ export function PacingTab(): ReactNode {
       ) : (
         view.vehicles.map((vehicle) => (
           <TablesOf key={vehicle.vehicleId} id={vehicle.vehicleId} name={vehicle.vehicleName}>
-            <VehicleCard vehicle={vehicle} asOf={view.asOf} />
+            <VehicleCard vehicle={vehicle} asOf={view.asOf} log={log} />
           </TablesOf>
         ))
       )}

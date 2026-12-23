@@ -2,7 +2,8 @@ import type { CommitmentList, FundCommitmentRow } from '@pb/contracts';
 import { labelOf } from '../../lib/format.js';
 import { irrValue } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';
-import { paymentsBasis } from '../../lib/value-words.js';
+import { termsColumns } from '../../lib/terms.js';
+import { paidInBasis } from '../../lib/value-words.js';
 
 /*
  * A table of commitments as a file. What a cell of the page says in two lines, such as what was
@@ -32,9 +33,13 @@ const LEADING = {
   Client: (row: FundCommitmentRow) => row.clientName,
 } as const;
 
-/** The columns: what each commitment is, in the order its page has it, and then its figures. */
+/**
+ * The columns: what each commitment is, in the order its page has it, what its fund charges where
+ * the page says so, and then its figures.
+ */
 export const commitmentColumns = (
   leading: readonly (keyof typeof LEADING | 'Vintage')[],
+  { withTerms = false }: { withTerms?: boolean } = {},
 ): FileColumn<CommitmentLine>[] => [
   ...leading.map((heading, i): FileColumn<CommitmentLine> => {
     if (heading === 'Vintage') return [heading, 'year', ({ of }) => of?.vintage];
@@ -44,6 +49,7 @@ export const commitmentColumns = (
       ({ of }) => (of === null ? (i === 0 ? 'Total' : null) : LEADING[heading](of)),
     ];
   }),
+  ...(withTerms ? termsColumns<CommitmentLine>(({ of }) => of?.terms) : []),
   ['Committed', 'money', ({ of, total }) => (of ?? total)?.amount],
   [
     'Committed on',
@@ -51,7 +57,7 @@ export const commitmentColumns = (
     ({ of }) => (of?.commitmentDateKnown === true ? of.commitmentDate : null),
   ],
   ['Called', 'money', ({ of, total }) => (of ?? total)?.called],
-  ['Payments', 'text', ({ of }) => of && paymentsBasis(of, [of.called, of.distributed])],
+  ['Payments', 'text', ({ of }) => of && paidInBasis(of, [of.called, of.distributed])],
   ['Distributed', 'money', ({ of, total }) => (of ?? total)?.distributed],
   ['Recallable', 'money', ({ of }) => of?.recallable],
   ['Unfunded', 'money', ({ of, total }) => (of ?? total)?.unfunded],

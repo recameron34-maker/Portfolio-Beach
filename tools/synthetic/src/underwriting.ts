@@ -201,7 +201,7 @@ export function underwritingInputsOf(
       .map((f) => ({ date: f.flowDate, kind: flowKindOf(f.flowType), amount: f.amount })),
     marks: base.valuations.filter((v) => v.investmentId === investment.id),
     asOf,
-    isActive,
+    exitDate: investment.exitDate,
   });
   const { invested, distributions, grossMoic, grossIrr, irrFlag } = pooledOnDate([held]);
   const figures = (q: Pick<Quarter, 'periodEnd' | 'revenueLtm' | 'ebitdaLtm' | 'netDebt'>) => ({

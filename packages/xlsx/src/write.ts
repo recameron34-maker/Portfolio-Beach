@@ -3,13 +3,16 @@
  * (`t="inlineStr"`), so a number written as text comes back as exactly that text; nothing is
  * parsed, rounded or formatted. `writeStyledWorkbook` (decision 0031, D4) takes typed cells: text,
  * a number written from its canonical decimal string (never through a float), or nothing; a
- * style per cell from the closed list of `styles.ts`; column widths and frozen rows.
- * `writeTableWorkbook` (decision 0041, D31) takes those and what a table that is taken away needs
- * beside them: days, moments, years and multiples. None writes a formula, a merged cell, a fill, a
- * border, an image or a chart. The package holds the six kinds of part Excel needs to open a file
- * (content types, root relationships, the workbook, its relationships, one style sheet, one part
- * per sheet) and nothing else: no document properties, so no timestamp and no application name.
- * Output is deterministic: the same input gives the same bytes.
+ * style per cell from the closed list of `styles.ts`; column widths and frozen rows. A workbook
+ * that is handed out to be filled in (decision 0041, D23) also brings the colours of its headings
+ * and the lists its columns offer. `writeTableWorkbook` (decision 0041, D31) takes styled cells and
+ * what a table that is taken away needs beside them: days, moments, years and multiples. None
+ * writes a formula, a merged cell, a border, an image or a chart, only a table has days as a
+ * spreadsheet counts them, and only the headings of a workbook to be filled in have a fill. The
+ * package holds the six kinds of part Excel needs to open a file (content types, root
+ * relationships, the workbook, its relationships, one style sheet, one part per sheet) and
+ * nothing else: no document properties, so no timestamp and no application name. Output is
+ * deterministic: the same input gives the same bytes.
  */
 import { encodeUtf8 } from './bytes.js';
 import {
@@ -24,6 +27,7 @@ import {
 import { WorkbookError } from './errors.js';
 import { NS_RELATIONSHIPS_DOCUMENT, contentTypesXml, relationshipsXml } from './parts.js';
 import {
+  FORM_STYLES,
   NS_MAIN,
   NUMBER_STYLES,
   STYLED_STYLES_XML,
@@ -32,9 +36,14 @@ import {
   TEXT_ONLY_STYLES_XML,
   TEXT_STYLES,
   XML_DECLARATION,
+  formStyleIndex,
+  formStylesXml,
+  isFormStyle,
   isStyleName,
   isTextStyle,
   styleIndex,
+  type FormStyleName,
+  type HeadingShades,
   type NumberStyleName,
   type TableStyleName,
   type TextStyleName,
@@ -49,9 +58,21 @@ export interface SheetInput {
 
 /** A cell of a styled workbook. An empty cell is not written; a text cell with no style is `text`. */
 export type StyledCell =
-  | { t: 'text'; v: string; style?: TextStyleName }
+  | { t: 'text'; v: string; style?: TextStyleName | FormStyleName }
   | { t: 'number'; v: string; style: NumberStyleName }
   | { t: 'empty' };
+
+/** Cells of one column, by zero-based place. */
+export interface ColumnRange {
+  column: number;
+  fromRow: number;
+  toRow: number;
+}
+
+/** A column whose cells offer the values of a list elsewhere in the workbook. Any other value can still be typed. */
+export interface ColumnChoices extends ColumnRange {
+  list: ColumnRange & { sheet: string };
+}
 
 /** The styles of a table that a number takes; a day and a moment are cells of their own. */
 type TableNumberStyle = Exclude<TableStyleName, 'day' | 'moment'>;
@@ -66,7 +87,7 @@ export type TableCell =
   | { t: 'number'; v: string; style: TableNumberStyle }
   | { t: 'day' | 'moment'; v: string };
 
-export interface TableSheetInput extends Omit<StyledSheetInput, 'rows'> {
+export interface TableSheetInput extends Omit<StyledSheetInput, 'rows' | 'choices'> {
   rows: readonly (readonly TableCell[])[];
 }
 
@@ -77,10 +98,19 @@ export interface StyledSheetInput {
   columnWidths?: readonly number[];
   /** How many rows stay in view at the top when the sheet scrolls; none when 0 or absent. */
   frozenRows?: number;
+  choices?: readonly ColumnChoices[];
 }
 
 export interface StyledWorkbookInput {
   sheets: readonly StyledSheetInput[];
+  /** The colours of the headings of a workbook to be filled in. Its cells may use `FORM_STYLES` then. */
+  headings?: HeadingShades;
+}
+
+export interface TableWorkbookInput {
+  sheets: readonly TableSheetInput[];
+  /** The colours of the headings where the tables can be filled in and brought back. */
+  headings?: HeadingShades;
 }
 
 /** The widest column Excel accepts, in characters. */
@@ -169,7 +199,15 @@ type CellWriter = (cell: unknown, position: CellPosition, sheet: string) => stri
 const plainCell: CellWriter = (cell, position, sheet) =>
   textCellXml(cell, cellReference(position), sheet, 0);
 
-const styledCell: CellWriter = (cell, position, sheet) => {
+/** Where the styles of a workbook to be filled in stand among its cell formats; it may have none. */
+type FormStyles = 'none' | 'after the list' | 'after a table';
+
+function writeStyledCell(
+  cell: unknown,
+  position: CellPosition,
+  sheet: string,
+  formStyles: FormStyles,
+): string {
   const reference = cellReference(position);
   const refuse = (what: string): never => {
     throw new WorkbookError(`Cell ${reference} on sheet ${sheet} ${what}`, 'invalid_input', {
@@ -182,9 +220,12 @@ const styledCell: CellWriter = (cell, position, sheet) => {
   const { t, v, style } = cell as { t?: unknown; v?: unknown; style?: unknown };
   if (t === 'empty') return '';
   if (t !== 'text' && t !== 'number') return refuse('is not a typed cell (text, number or empty)');
+  if (formStyles !== 'none' && t === 'text' && isFormStyle(style))
+    return textCellXml(v, reference, sheet, formStyleIndex(style, formStyles === 'after a table'));
   if (style !== undefined && !isStyleName(style)) {
     const shown = typeof style === 'string' ? `"${style.slice(0, 40)}"` : 'given';
-    return refuse(`has the style ${shown}, which is not one of ${STYLE_NAMES.join(', ')}`);
+    const names = formStyles === 'none' ? STYLE_NAMES : [...STYLE_NAMES, ...FORM_STYLES];
+    return refuse(`has the style ${shown}, which is not one of ${names.join(', ')}`);
   }
   if (t === 'text') {
     const name = style ?? 'text';
@@ -202,7 +243,11 @@ const styledCell: CellWriter = (cell, position, sheet) => {
   if (problem !== null) return refuse(problem);
   // A canonical decimal string holds digits, a minus sign and a point only, so it needs no escaping.
   return `<c r="${reference}" s="${styleIndex(style)}"><v>${v as string}</v></c>`;
-};
+}
+const styledCell =
+  (formStyles: FormStyles): CellWriter =>
+  (cell, position, sheet) =>
+    writeStyledCell(cell, position, sheet, formStyles);
 
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MOMENT = /^(\d{4})-(\d{2})-(\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?Z$/;
@@ -236,25 +281,27 @@ function countedAs(kind: 'day' | 'moment', value: unknown): { v: string } | { pr
   return { v: kind === 'day' ? String(days) : days.toFixed(MOMENT_DECIMALS) };
 }
 
-const tableCell: CellWriter = (cell, position, sheet) => {
-  const { t, v, style } = (cell ?? {}) as { t?: unknown; v?: unknown; style?: unknown };
-  const reference = cellReference(position);
-  const refuse = (what: string): never => {
-    throw new WorkbookError(`Cell ${reference} on sheet ${sheet} ${what}`, 'invalid_input', {
-      at: { sheet, cell: reference },
-    });
+const tableCell =
+  (formStyles: FormStyles): CellWriter =>
+  (cell, position, sheet) => {
+    const { t, v, style } = (cell ?? {}) as { t?: unknown; v?: unknown; style?: unknown };
+    const reference = cellReference(position);
+    const refuse = (what: string): never => {
+      throw new WorkbookError(`Cell ${reference} on sheet ${sheet} ${what}`, 'invalid_input', {
+        at: { sheet, cell: reference },
+      });
+    };
+    if (t === 'day' || t === 'moment') {
+      const counted = countedAs(t, v);
+      if ('problem' in counted) return refuse(counted.problem);
+      return `<c r="${reference}" s="${styleIndex(t)}"><v>${counted.v}</v></c>`;
+    }
+    if (t !== 'number' || (style !== 'year' && style !== 'multiple'))
+      return writeStyledCell(cell, position, sheet, formStyles);
+    const problem = decimalProblem(v);
+    if (problem !== null) return refuse(problem);
+    return `<c r="${reference}" s="${styleIndex(style)}"><v>${v as string}</v></c>`;
   };
-  if (t === 'day' || t === 'moment') {
-    const counted = countedAs(t, v);
-    if ('problem' in counted) return refuse(counted.problem);
-    return `<c r="${reference}" s="${styleIndex(t)}"><v>${counted.v}</v></c>`;
-  }
-  if (t !== 'number' || (style !== 'year' && style !== 'multiple'))
-    return styledCell(cell, position, sheet);
-  const problem = decimalProblem(v);
-  if (problem !== null) return refuse(problem);
-  return `<c r="${reference}" s="${styleIndex(style)}"><v>${v as string}</v></c>`;
-};
 
 /** What stands between the worksheet's opening tag and its cells: the frozen pane, then the column widths. */
 function sheetHead(sheet: Omit<StyledSheetInput, 'rows'>): string {
@@ -288,10 +335,30 @@ function sheetHead(sheet: Omit<StyledSheetInput, 'rows'>): string {
   );
 }
 
+const rangeOf = ({ column, fromRow, toRow }: ColumnRange, fix = ''): string =>
+  `${fix}${columnLetters(column)}${fix}${fromRow + 1}:${fix}${columnLetters(column)}${fix}${toRow + 1}`;
+
+/** What stands after the cells: the lists the columns offer, each by the place of its values. */
+function sheetFoot(sheet: StyledSheetInput, names: readonly string[]): string {
+  const choices = sheet.choices ?? [];
+  if (choices.length === 0) return '';
+  const offered = choices.map(({ list, ...cells }) => {
+    if (!names.includes(list.sheet))
+      throw new WorkbookError(
+        `A list of sheet ${sheet.name} names the sheet ${list.sheet}, which is not in the workbook`,
+        'invalid_input',
+      );
+    const values = `'${list.sheet.replaceAll("'", "''")}'!${rangeOf(list, '$')}`;
+    return `<dataValidation type="list" allowBlank="1" sqref="${rangeOf(cells)}"><formula1>${escapeText(values)}</formula1></dataValidation>`;
+  });
+  return `<dataValidations count="${offered.length}">${offered.join('')}</dataValidations>`;
+}
+
 function sheetXml(
   sheet: { name: string; rows: readonly (readonly unknown[])[] },
   cellOf: CellWriter,
   head: string,
+  foot = '',
 ): string {
   if (sheet.rows.length > MAX_ROWS) {
     throw new WorkbookError(
@@ -316,7 +383,7 @@ function sheetXml(
     if (written.length === 0) parts.push(`<row r="${row + 1}"/>`);
     else parts.push(`<row r="${row + 1}">`, ...written, '</row>');
   }
-  parts.push('</sheetData></worksheet>');
+  parts.push(`</sheetData>${foot}</worksheet>`);
   return parts.join('');
 }
 
@@ -380,22 +447,36 @@ export function writeWorkbook(sheets: readonly SheetInput[]): Uint8Array {
   );
 }
 
+const COLOUR = /^[0-9A-F]{6}$/;
+
+/** The styles part of a workbook: its own when it brings the colours of its headings. */
+function stylesPartOf(headings: HeadingShades | undefined, isTable = false): string {
+  if (headings === undefined) return isTable ? TABLE_STYLES_XML : STYLED_STYLES_XML;
+  for (const [name, { fill, text }] of Object.entries(headings))
+    if (!COLOUR.test(fill) || !COLOUR.test(text))
+      throw new WorkbookError(
+        `The colours of the heading ${name} must be six hexadecimal digits each, such as 1A2C42`,
+        'invalid_input',
+      );
+  return formStylesXml(headings, isTable);
+}
+
 /**
  * Writes the sheets, in order, as an .xlsx of typed, styled cells. Refuses, naming the cell, a
  * number that is not a canonical decimal string or is past the digit limit, and a style outside
  * the closed list or of the wrong kind for the cell.
  */
-export function writeStyledWorkbook(input: StyledWorkbookInput): Uint8Array {
-  const sheets = input.sheets;
-  return packageOf(
-    sheets.map((s) => s.name),
-    STYLED_STYLES_XML,
-    true,
-    (i) => {
-      const sheet = sheets[i] ?? { name: '', rows: [] };
-      return sheetXml(sheet, styledCell, sheetHead(sheet));
-    },
-  );
+export function writeStyledWorkbook({ sheets, headings }: StyledWorkbookInput): Uint8Array {
+  const names = sheets.map((s) => s.name);
+  return packageOf(names, stylesPartOf(headings), true, (i) => {
+    const sheet = sheets[i] ?? { name: '', rows: [] };
+    return sheetXml(
+      sheet,
+      styledCell(headings === undefined ? 'none' : 'after the list'),
+      sheetHead(sheet),
+      sheetFoot(sheet, names),
+    );
+  });
 }
 
 /**
@@ -403,15 +484,15 @@ export function writeStyledWorkbook(input: StyledWorkbookInput): Uint8Array {
  * report, with days, moments, years and multiples as what they are, so a spreadsheet sorts, filters
  * and adds them. What it cannot write exactly it refuses, naming the cell.
  */
-export function writeTableWorkbook(input: { sheets: readonly TableSheetInput[] }): Uint8Array {
-  const sheets = input.sheets;
+export function writeTableWorkbook({ sheets, headings }: TableWorkbookInput): Uint8Array {
+  const cellOf = tableCell(headings === undefined ? 'none' : 'after a table');
   return packageOf(
     sheets.map((s) => s.name),
-    TABLE_STYLES_XML,
+    stylesPartOf(headings, true),
     true,
     (i) => {
       const sheet = sheets[i] ?? { name: '', rows: [] };
-      return sheetXml(sheet, tableCell, sheetHead(sheet));
+      return sheetXml(sheet, cellOf, sheetHead(sheet));
     },
   );
 }

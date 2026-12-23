@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Dialog, DialogSurface } from '@fluentui/react-components';
@@ -13,7 +13,7 @@ import type { Engine } from './engine.js';
 import { leavePortal } from './leave.js';
 import { createPortalFetch } from './portal-fetch.js';
 import { LockScreen, PrivatePortal } from './PrivatePortal.js';
-import { PrivateBar, PrivateNotices, SeatSwitch } from './PrivateBar.js';
+import { ConfirmOwn, PrivateBar, PrivateNotices, SeatSwitch } from './PrivateBar.js';
 import { RefusedError, SignedOutError, UnreachableError } from './server.js';
 import type { PrivateServer } from './server.js';
 import { PortalStart } from './start.js';
@@ -225,6 +225,27 @@ describe('while the portal is open', () => {
     expect(screen.getByRole('link', { name: 'Saved' })).toBeInTheDocument();
   });
 
+  it("shows the firm's logo in the place of its name, and the name when the picture does not come", async () => {
+    const store = new SmallStore();
+    const desk = await deskOver(store);
+    show(desk, <PrivateBar compact={false} />);
+    await act(() => desk.changeLogo(new File(['png'], 'first.png')));
+    // Whoever hears the page instead of seeing it still hears whose portal it is.
+    const logo = screen.getByRole('img', { name: 'Example Capital' });
+    expect(logo).toHaveAttribute('src', '/secret/team/logo?v=of first.png');
+    expect(screen.queryByText('Example Capital')).toBeNull();
+    fireEvent.error(logo);
+    expect(screen.getByText('Example Capital')).toBeVisible();
+    // The next one is tried again.
+    await act(() => desk.changeLogo(new File(['png'], 'second.png')));
+    expect(screen.getByRole('img', { name: 'Example Capital' })).toHaveAttribute(
+      'src',
+      '/secret/team/logo?v=of second.png',
+    );
+    await act(() => desk.changeLogo(null));
+    expect(screen.getByText('Example Capital')).toBeVisible();
+  });
+
   it('covers everything when the sign-in ends, and carries on after the next one', async () => {
     const store = new SmallStore();
     const desk = await deskOver(store);
@@ -358,6 +379,36 @@ describe('while the portal is open', () => {
     expect(reset).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByRole('button', { name: 'Back to my seat' }));
     expect(getCredential()).toBe('seat');
+  });
+
+  it('offers the owner that seat where a page says a second person confirms, and nobody else', async () => {
+    const said = 'You entered this. A second person confirms it.';
+    const { unmount } = show(await deskOver(new SmallStore()), <ConfirmOwn otherwise={said} />);
+    expect(document.body).toHaveTextContent(said);
+    expect(screen.queryByRole('button')).toBeNull();
+    unmount();
+    const store = new SmallStore();
+    store.seat = { ...store.seat, role: 'owner' };
+    setCredential('seat');
+    show(
+      await deskOver(store),
+      <>
+        <SeatSwitch />
+        <main id="main" tabIndex={-1}>
+          <ConfirmOwn otherwise={said} />
+        </main>
+      </>,
+    );
+    const page = within(screen.getByRole('main'));
+    expect(page.getByText(/^You entered these figures\./)).toHaveTextContent(
+      'You entered these figures. To confirm them yourself, take a second look: the audit trail says that you did.',
+    );
+    await userEvent.click(page.getByRole('button', { name: 'Take a second look' }));
+    expect(getCredential()).toBe('second-look');
+    // The button in the bar knows of it, and the keyboard is on the page and not lost.
+    expect(screen.getByRole('button', { name: 'Back to my seat' })).toBeInTheDocument();
+    expect(page.queryByRole('button')).toBeNull();
+    expect(screen.getByRole('main')).toHaveFocus();
   });
 
   it('names the changes that no longer apply until the person has read them', async () => {
@@ -690,6 +741,39 @@ describe('versions and team', () => {
     expect(desk.view.book?.version).toBe(3);
   });
 
+  it("lets the owner give the firm's logo, change it and take it away", async () => {
+    const { store, desk, user } = await ownersPage();
+    const choose = (): Promise<HTMLElement> => screen.findByLabelText(/^(?:Add|Replace) the logo/);
+    expect(await choose()).toHaveAccessibleName('Add the logo');
+    expect(screen.queryByRole('button', { name: 'Take the logo away' })).toBeNull();
+    await user.upload(await choose(), new File(['png'], 'first.png', { type: 'image/png' }));
+    expect(
+      await screen.findByText(
+        'first.png is the logo now. Everyone who is signed in sees it within a minute.',
+      ),
+    ).toBeVisible();
+    expect(desk.view.logo?.sha).toBe('of first.png');
+    expect(screen.getByRole('img', { name: 'Example Capital' })).toBeVisible();
+    expect(screen.getByText(/^Added by Alex Example, /)).toBeVisible();
+
+    // What the store refuses is said in its own words, and the logo stays.
+    store.refusal = new RefusedError('This is not a picture the portal can show.');
+    expect(await choose()).toHaveAccessibleName('Replace the logo');
+    await user.upload(await choose(), new File(['x'], 'other.png', { type: 'image/png' }));
+    expect(await screen.findByText('This is not a picture the portal can show.')).toBeVisible();
+    expect(desk.view.logo?.sha).toBe('of first.png');
+    store.refusal = null;
+
+    // The button goes with what it did, and the keyboard goes on to where a logo is given.
+    (await button('Take the logo away')).focus();
+    await user.keyboard('{Enter}');
+    expect(
+      await screen.findByText('The logo is gone. The portal shows the name in its place.'),
+    ).toBeVisible();
+    expect(desk.view.logo).toBeNull();
+    expect(await choose()).toHaveFocus();
+  });
+
   it('says how to pass a code on when the browser does not copy it', async () => {
     const { user } = await ownersPage();
     vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('not allowed'));
@@ -756,7 +840,14 @@ describe('versions and team', () => {
       'Saved versions',
       'Access and sign-in activity',
     ]);
-    expect(await sections('owner')).toHaveLength(5);
+    expect((await sections('owner')).map((h) => h.split('the last')[0])).toEqual([
+      'Now',
+      'Saved versions',
+      'People with access',
+      'Your name',
+      "Your firm's logo",
+      'Access and sign-in activity',
+    ]);
   });
 });
 

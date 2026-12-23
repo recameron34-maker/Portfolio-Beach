@@ -8,6 +8,7 @@ import type { Sheet } from './sheet.js';
 import { isCurrent, isKnown, of } from './stated.js';
 import type { Stated } from './stated.js';
 import type { Name } from './vocabulary.js';
+import { goesBack } from './ways.js';
 import {
   MAY_BE_ALL,
   commitmentProofs,
@@ -38,7 +39,10 @@ export function apart(all: readonly Stated[], { facts }: Sheet, payment: boolean
     all,
     tell(committed, committed, percentProofs(facts, SHARES), () => true),
   );
-  const amounts = stated.filter((one) => of('amount')(one) && isOpen(one));
+  // What is paid to us in the end is no part of a call of everybody's.
+  const amounts = stated.filter(
+    (one) => of('amount')(one) && isOpen(one) && !goesBack(one.fact, payment),
+  );
   const ours = amounts.filter(isCurrent);
   // "Aggregate capital call" is of all partners together, or of all calls so far: only a proof tells.
   const known = tell(
@@ -61,9 +65,8 @@ export function apart(all: readonly Stated[], { facts }: Sheet, payment: boolean
 const AGGREGATE = /\baggregate\b/i;
 const SHARES = ['share', 'amount'] as const;
 
-/** In a table, and nobody else's. */
-const isOpen = ({ written, owner }: Stated): boolean =>
-  !written && (owner === 'ours' || owner === 'unknown');
+/** In a table, and not the whole fund's. */
+const isOpen = ({ written, owner }: Stated): boolean => !written && owner !== 'whole';
 
 interface Apart {
   wholes: Set<Fact>;
@@ -153,7 +156,7 @@ function doubtOf(
 /** What we committed, or what everybody did. */
 const sizesOf = (stated: readonly Stated[], whole: boolean): DecimalValue[] =>
   stated.flatMap((one) => {
-    if (!of('commitment')(one) || one.owner === 'other') return [];
+    if (!of('commitment')(one)) return [];
     const size = (one.owner === 'whole') === whole ? sizeOf(one.fact) : null;
     return size === null || size.isZero() ? [] : [size];
   });

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { UseQueryResult } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button, Field, Input, Select, useRestoreFocusTarget } from '@fluentui/react-components';
 import {
   Badge,
@@ -16,10 +15,12 @@ import {
 import { downloadBytes } from '../lib/download.js';
 import { plural } from '../lib/format.js';
 import { useDesk, useDeskView } from './desk-context.js';
+import { FirmMark } from './PrivateBar.js';
 import { SignedOutError } from './server.js';
-import type { ActivityEvent, Member, PrivateServer } from './server.js';
+import type { ActivityEvent, Member } from './server.js';
 import { Ask, Said, Unread, VersionTable } from './team-parts.js';
 import type { Outcome } from './team-parts.js';
+import { useStore } from './use-store.js';
 import { BOOK_FILE, bookFileName, downloadVersion } from './version-file.js';
 import {
   activityDetail,
@@ -34,29 +35,6 @@ import './private.css';
 
 /** The versions a page shows before "Show all". */
 const FIRST_VERSIONS = 12;
-
-/** A read of the private store. An ended sign-in locks the page, as it does while saving. */
-function useStore<T>(
-  key: readonly unknown[],
-  read: (server: PrivateServer) => Promise<T>,
-  enabled = true,
-): UseQueryResult<T> {
-  const desk = useDesk();
-  return useQuery({
-    queryKey: ['private', ...key],
-    enabled,
-    // The list stays, and the keyboard with it, until the next one is there.
-    placeholderData: keepPreviousData,
-    queryFn: async () => {
-      try {
-        return await read(desk.server);
-      } catch (error) {
-        if (error instanceof SignedOutError) void desk.check();
-        throw error;
-      }
-    },
-  });
-}
 
 type Say = (said: Outcome | null) => void;
 
@@ -102,7 +80,7 @@ function Now(): ReactNode {
       );
     },
     () =>
-      'The copy is on its way to your downloads. It holds everything: keep it where only you can open it.',
+      'The copy is on its way to your downloads. It holds every record with its history, and not the documents. Keep it where only you can open it.',
   );
   const maySave = view.seat.role !== 'reader';
   return (
@@ -561,6 +539,84 @@ function YourName(): ReactNode {
   );
 }
 
+/** What the store takes for a logo (apps/site/src/private/book-shelf.ts looks at the bytes). */
+const PICTURES = 'image/png,image/jpeg,image/webp';
+
+/** The firm's own logo (decision 0041, D46): the owner gives it, and who is signed in sees it. */
+function FirmLogo(): ReactNode {
+  const desk = useDesk();
+  const { logo } = useDeskView();
+  const [said, say] = useState<Outcome | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const change = useAction(
+    say,
+    (picture: File | null) => desk.changeLogo(picture),
+    (_result, picture) =>
+      picture === null
+        ? 'The logo is gone. The portal shows the name in its place.'
+        : `${picture.name} is the logo now. Everyone who is signed in sees it within a minute.`,
+  );
+  return (
+    <Card>
+      <SectionHeader
+        actions={
+          logo === null ? null : (
+            <Button
+              size="small"
+              disabledFocusable={change.busy}
+              onClick={() => {
+                // The button goes with the logo, so the keyboard goes on to where one is given.
+                input.current?.focus();
+                change.run(null);
+              }}
+            >
+              Take the logo away
+            </Button>
+          )
+        }
+      >
+        Your firm&apos;s logo
+      </SectionHeader>
+      <p className="pb-meta">
+        It stands at the top of every page, on a phone in the menu. Only people who are signed in
+        see it: the sign-in page does not have it. The private store keeps it.
+      </p>
+      {logo === null ? null : (
+        <div className="pb-team-logo">
+          <FirmMark />
+          <span className="pb-meta">{`Added by ${logo.by}, ${momentOf(logo.at)}`}</span>
+        </div>
+      )}
+      <Field
+        className="pb-team-file"
+        label={logo === null ? 'Add the logo' : 'Replace the logo'}
+        hint="A PNG, JPEG or WebP picture of up to 1 MB. Take the version made for a light background."
+      >
+        {(control) => (
+          <input
+            {...control}
+            ref={input}
+            type="file"
+            accept={PICTURES}
+            // Switched off for real, the browser would take the keyboard off it.
+            aria-disabled={change.busy}
+            onClick={(event) => {
+              if (change.busy) event.preventDefault();
+            }}
+            onChange={(event) => {
+              const picture = event.target.files?.[0];
+              // The same file can be chosen again after a refusal.
+              event.target.value = '';
+              if (picture !== undefined) change.run(picture);
+            }}
+          />
+        )}
+      </Field>
+      <Said said={said} />
+    </Card>
+  );
+}
+
 function ActivityList({ events }: { events: readonly ActivityEvent[] }): ReactNode {
   return (
     <TableWrap label="Activity" tall file={{ none: 'kept by the site and not by the book' }}>
@@ -628,6 +684,7 @@ export default function TeamPage(): ReactNode {
         <>
           <People />
           <YourName />
+          <FirmLogo />
         </>
       ) : null}
       {seat.role === 'reader' ? null : <Activity />}

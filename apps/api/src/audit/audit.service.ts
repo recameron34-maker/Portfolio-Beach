@@ -25,7 +25,7 @@ import {
 import { ProblemError } from '../common/problem.js';
 import { DbService } from '../db/db.service.js';
 import { ExportsService } from '../exports/exports.service.js';
-import { changesIn, recordHolds, recordsOf, takenIn } from './records.js';
+import { changesIn, isNamed, recordHolds, recordsOf, takenIn } from './records.js';
 
 export type AuditListOptions = z.output<typeof auditQuery>;
 
@@ -117,12 +117,20 @@ async function readEvents(
   return {
     items: part.map(({ event, details }) => {
       const record = named.get(event.entityId ?? '') ?? null;
-      const isHidden = record === null && event.entityId !== null;
+      if (record !== null)
+        return {
+          ...event,
+          record,
+          changes: changesIn(details),
+          taken: takenIn(event.action, details),
+        };
+      const unseen = event.entityId !== null && isNamed(event.entity);
       return {
         ...event,
+        reason: unseen ? null : event.reason,
         record,
-        changes: record === null ? [] : changesIn(details),
-        taken: isHidden ? null : takenIn(event.action, details),
+        changes: [],
+        taken: unseen ? null : takenIn(event.action, details),
       };
     }),
     keys: part.map(({ event, exactAt }) => encodeCursor([exactAt, event.id])),
@@ -141,7 +149,9 @@ export class AuditService {
    * The audit trail, newest first, as who did what and when (SEC-11.1). RLS limits the rows to
    * operations, approver, auditor and platform_admin; the controller adds a 403 for other roles.
    * A reader who may open the record is told its name and what was written over, old and new
-   * (CLAUDE.md rule 6). The rest of the details and the two hashes stay in the database.
+   * (CLAUDE.md rule 6). Of one they may not open they are told that something was done, by whom and
+   * when: the reason is somebody's words about it, and is left out with the rest (SEC-5.3). The
+   * other details and the two hashes stay in the database.
    */
   async events(
     principal: Principal,

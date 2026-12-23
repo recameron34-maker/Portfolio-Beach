@@ -4,12 +4,45 @@ Open [the Lab](https://cameroncastle.com/secret) with the owner code. The intera
 
 ## The full portal behind Login
 
-[Login](https://cameroncastle.com/secret/team/app/) beside **Try the demo** opens the full portal ([decision 0041](../../docs/decisions/0041-the-full-portal-on-own-files.md)). The app and its database run in the browser, and what the team records is saved by itself to the private store. It has the same accounts, codes and roles as the team book below. The earlier portal stays at `/secret/team/portal` and the team book at `/secret/team` until the full portal holds what they hold.
+[Login](https://cameroncastle.com/secret/team/app/) beside **Try the demo** opens the full portal ([decision 0041](../../docs/decisions/0041-the-full-portal-on-own-files.md)). The app and its database run in the browser, and what the team records is saved by itself to the private store. It has the same accounts, codes and roles as the team book below. The earlier portal stays at `/secret/team/portal` and the team book at `/secret/team` until the full portal holds what they hold: its page **Add files** offers an owner or an editor the rows that are saved there, to check and add like any file, and says which ones it cannot read.
 
 - Every save is a version of the whole book, of at most 40 MB. The last 50 are kept, the last of each hour for a week, and the last of each day for 90 days. When these take more than 300 MB, the newest five are kept first, then the last of each day, then the last of each hour, then the others, and never fewer than ten. Going back to a version makes a new one of it.
 - A document is at most 25 MB and is kept once, under the SHA-256 of its content. There is room for 450 MB of them. Nothing removes one yet.
 - The host's free plan gives the store 1 GB. The limits stay inside that, because a full store cannot sign anyone in either.
-- `node apps/site/scripts/check-private-store.mjs` checks the store in Cloudflare's own runtime, on this machine only. The rules are tested by `node --test ChatGPT/hosting/private-app.test.mjs` and `pnpm exec vitest run apps/site/src/private`.
+- `pnpm --filter @pb/site check:private` checks the store in Cloudflare's own runtime and then walks the portal in a browser, on this machine only ([what it does](../../apps/site/README.md#checks)). The rules are tested by `node --test ChatGPT/hosting/private-app.test.mjs` and `pnpm exec vitest run apps/site/src/private`.
+
+## When an authenticator is lost
+
+Each account has one authenticator, and nobody can read its key again, so a lost one is replaced. `recovery.test.mjs` follows these steps against the code.
+
+### A colleague's
+
+1. The owner opens **Versions and team** in the full portal, finds the person under **People with access**, chooses **Remove** and confirms with **Remove access**. The old code and the old authenticator open nothing from then on.
+2. The owner chooses **Invite** with the same name and role, and passes on the new code. The person pairs a new authenticator the first time they use it.
+
+What the person recorded stays under their name. The book takes the new access for another person of that name, so let somebody else approve what they had prepared before.
+
+### The owner's
+
+The owner needs the Cloudflare account that publishes the site, a computer and about ten minutes. The same steps replace an owner key that was lost or that somebody else may have seen.
+
+1. Make a new owner key. Open <https://cameroncastle.com/> in a browser, press F12, choose Console, paste these lines and press Enter. (Chrome and Edge first ask for the words "allow pasting".) They run on that computer alone and send nothing.
+
+   ```js
+   const bytes = crypto.getRandomValues(new Uint8Array(32));
+   const key = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
+   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+   const digest = [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+   console.log(`Key: ${key}\nDigest: ${digest}`);
+   ```
+
+2. Save the key (43 characters) in the password manager in place of the old one. It belongs nowhere else: not in Cloudflare, not in this repository, not in a message. The digest (64 characters) does not give the key away.
+3. In the Cloudflare dashboard open **Workers & Pages**, the Worker `portfolio-beach`, then **Settings**. Under **Variables and Secrets** choose **Add**, the type **Secret**, the name `PE_ADMIN_DIGEST` and the digest as its value, then **Deploy**. If a secret of that name is there already, give that one the new value. From then on the old key, the short code and the old authenticator open nothing, and the owner is signed out everywhere.
+4. Open <https://cameroncastle.com/secret/team/app/> and sign in with the new key. The page **Set up your authenticator** shows a setup key: add it to the authenticator app, and enter its six digits within five minutes. Delete the old Portfolio Beach PE entry from the app if it is still there.
+5. The owner's account is new, so it is called "Owner" again: in **Versions and team**, under **Your name**, enter the name and choose **Save the name**.
+6. If a short code was in use, set it again with the new key: in the [team book](https://cameroncastle.com/secret/team), **Manage access**, **Owner short code**.
+
+The books with all their versions, the documents, the team and its access stay as they were. Never delete the secret `PE_ADMIN_DIGEST`: the site would go back to the key it was first set up with, and the new one would open nothing. Publishing the site again keeps it.
 
 ## The earlier portal and the team book
 
@@ -33,14 +66,18 @@ Under **Manage access** open **Owner short code**. Enter the full PE owner key t
 1. An owner or editor chooses **Import Excel** and **Download Excel template**. Use the 14 Holdings columns and optional independent control totals. Open **Input map** to find the sheets for each area. **Field guide** explains the 84 supporting sheets, Holdings and Control totals. Fill only the ones you need. Keep investment IDs stable across dates. Use the exact sheet titles and supply linked records together.
 2. Choose a file and **Validate holdings**. Review control totals, mapping, date replacements and supporting record counts. A populated supporting sheet replaces that entire register. Blank and omitted registers keep the previous rows. A new holding schedule must preserve references in retained sheets. After the first save, leave Holdings empty or omit it to update only supporting sheets. Choose **Validate supporting sheets** and check the replacement counts.
 3. Choose **Save to portal** and **Confirm save**. After editing a position or note, use **Save draft** and **Confirm save**. Wait for **Verified on server**, check the version, counts and time, then choose **Open PE portal**. The page verifies the stored copy by reading it back. **Open portfolio** applies a local preview and **Save workbook** downloads an unencrypted backup. Neither action saves to the team server.
-4. Sign in again from any browser to see the working version for your role. PE readers receive the last approved copy. The positions grid uses the main application's portfolio component. Open rows for exact amounts and history. IRR needs dated flows with approved status that reconcile to paid in and distributions in the selected currency. A commitment can link a flow to its position. **Data** shows which registers have been supplied.
+4. Sign in again from any browser to see the working version for your role. PE readers receive the last approved copy. Open rows for exact amounts and history. IRR needs dated flows with approved status that reconcile to paid in and distributions in the selected currency. A commitment can link a flow to its position. **Data** shows which registers have been supplied.
 5. Choose **Submit for review** to freeze the saved revision. A reviewer can request changes or **Approve for PE readers**. A return needs another save and submission. **Start next draft** leaves the previous approval available. Conflicting saves are rejected. **Activity** shows the latest 100 recorded actions.
 
 The shared request must fit 8 MB of JSON, 10,000 dated holdings and 20,000 supporting rows. Keep a backup before replacing a schedule. Supporting records are read-only in the portal. Document and wire registers exclude file bodies and bank details. Importing decision history cannot grant access, approve the team book or execute a payment. Document storage, payments, live Microsoft integrations and upstream approvals remain in their source systems.
 
 See [Excel coverage and exceptions](portal/COVERAGE.md) for the source comparison, the checks available in **Data** and the limits of Excel ingestion.
 
-For a schema change, build the database workspace first and run `node ChatGPT/hosting/portal/catalog.mjs`. Review the contract for added fields, links and sensitive values. Format the generated JSON and run `node ChatGPT/hosting/portal/audit.mjs`. Regenerate the private clients with `node ChatGPT/hosting/portfolio/bundle.mjs` and `node ChatGPT/hosting/portal/bundle.mjs`. Check in the generated text assets with their source. Run `node --test ChatGPT/hosting/*.test.mjs` and the browser check below.
+The registers and their columns are those of `portal/catalog.json`, and the list is closed ([decision 0041](../../docs/decisions/0041-the-full-portal-on-own-files.md), D25). A saved book is arrays in its order, so a column more, or in another place, would make every saved book unreadable, and a test stops any change of the file. A table or a column that the application gains belongs to the full portal.
+
+After a change to `portal/`, `portfolio/` or what they use, run `pnpm build:area` and commit the text files it writes together with their source. After a merge that met in these files, run it again. With the packages built (`pnpm typecheck`), `pnpm check:area` runs the tests of this folder, compares the registers with the application's tables (`portal/audit.mjs` names what is new, and stops only when a table or a column that a register was made from is gone) and checks that the built pages are what their sources give. CI runs it on every pull request.
+
+Two made-up stores in `fixtures/`, written by the code that was live on 2026-12-22, stand for what the team has saved: the earlier portal's rows and the full portal's versions and files. A change to what the store keeps has to open them and go on from them. A table that is there already is never made again: a column that is only written into its `CREATE TABLE` is missing in the live store.
 
 ## PE storage and operations
 
@@ -48,7 +85,7 @@ The Worker uses the PE_TEAM SQLite Durable Object named `pe-office-v1`. The earl
 
 The store retains the current work and the last approved snapshot. Save regular backups to a controlled location. Downloads are unencrypted. The recent activity list is operational history, not an immutable audit archive. Access keys and session tokens are hashed. The authenticator seed must remain available to the private server to check time codes. Restrict Cloudflare and repository deployment access accordingly.
 
-The independent PE owner key is 32 random bytes encoded as unpadded base64url. Only the lowercase SHA-256 hex digest of that text is in `team/owner.json`. For recovery generate a fresh random key in a secure environment and set the Worker secret `PE_ADMIN_DIGEST` to its digest. Keep the key outside Git. The next owner sign-in pairs a new authenticator without clearing the portfolio. Rotate or revoke other credentials separately when required. Do not remove an override to revert to an old key.
+The independent PE owner key is 32 random bytes encoded as unpadded base64url. The site holds only the lowercase SHA-256 hex digest of that text: the first one in `team/owner.json`, and any later one in the Worker secret `PE_ADMIN_DIGEST`, which counts in its place. [When an authenticator is lost](#when-an-authenticator-is-lost) says how to change it. Rotate or revoke other credentials separately when required.
 
 Run `node ChatGPT/hosting/team-check.mjs <wrangler-dry-run-directory>` with the site dependencies installed. The isolated browser profiles and SQLite instance exercise enrollment, access separation, approval, return, resubmission, conflicts, revocation and sign-out. They use generated test keys and make no live requests.
 
@@ -74,7 +111,7 @@ Run `node ChatGPT/hosting/team-check.mjs <wrangler-dry-run-directory>` with the 
 
 A successful Dataverse sandbox read offers **Open PE portfolio** for the same returned rows. It stays read-only and supports the seven mapped fields, one date and up to 100 rows. It cannot import, export, edit or stage data. Closing the view returns to the connection. Disconnect and expiry clear the results.
 
-After changing the portfolio source, run `node ChatGPT/hosting/portfolio/bundle.mjs` from the mounted checkout with dependencies installed and commit the regenerated `portfolio.txt` with the source. Browser checks cover the CSV to XLSX round trip and the Dataverse view using intercepted synthetic responses.
+After changing the portfolio source, run `pnpm build:area` and commit the regenerated `portfolio.txt` with the source. Browser checks cover the CSV to XLSX round trip and the Dataverse view using intercepted synthetic responses.
 
 ## Plan across asset classes
 

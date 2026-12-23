@@ -30,6 +30,21 @@ const WORDS: Readonly<Record<string, string>> = {
     'credit|credit fund|private debt|private credit fund|direct lending',
   'vehicle_type.client_sma':
     'sma|separately managed account|managed account|separate account|client sma|segregated account',
+  'deal_stage.sourced':
+    'sourcing|new|new deal|new opportunity|lead|inbound|identified|received|teaser|teaser received|origination',
+  'deal_stage.screening':
+    'screen|initial screen|initial screening|in screening|initial review|under initial review|preliminary review|first review|cim review',
+  'deal_stage.prescreen': 'pre screen|pre screening|prescreening|in prescreen',
+  'deal_stage.diligence':
+    'due diligence|dd|in dd|in diligence|in due diligence|under diligence|active diligence|full diligence|confirmatory diligence|confirmatory due diligence|confirmatory dd',
+  'deal_stage.ic':
+    'investment committee|in ic|at ic|ic review|ic pending|pending ic|at investment committee|final ic|committee',
+  'deal_stage.approved': 'ic approved|approved by ic|committee approved',
+  'deal_stage.closing':
+    'in closing|signing|signed|signed not closed|documentation|in documentation|legal documentation|pending close|pending closing|awaiting close|awaiting closing',
+  'deal_stage.closed': 'completed|closed won|won|funded|invested|done|close',
+  'deal_stage.passed':
+    'pass|passed on|dead|declined|rejected|turned down|killed|lost|closed lost|dropped|not pursued|not pursuing|no go|abandoned',
   'sponsor_tier.core': 'core sponsor|core manager',
   'sponsor_tier.active': 'active relationship|active sponsor',
   'sponsor_tier.watch': 'watch list|watchlist|on watch',
@@ -95,7 +110,98 @@ const WORDS: Readonly<Record<string, string>> = {
   'valuation_method.weekly_report': 'weekly report',
   'valuation_method.report_indication':
     'indication|gp indication|sponsor indication|report indication',
+  'security_type.common':
+    'common stock|common share|common shares|common equity|common unit|common units|common strip|ordinary|ordinary share|ordinary shares|ordinary stock|class a common|class b common|class a ordinary|class b ordinary',
+  'security_type.preferred':
+    'pref|prefs|preferred stock|preferred share|preferred shares|preferred equity|preferred unit|preferred units|preference share|preference shares|preference stock|convertible preferred|convertible preferred stock|convertible preferred shares|participating preferred|participating preferred stock|redeemable preferred|cumulative preferred|senior preferred|junior preferred',
+  'security_type.shareholder_loan_note':
+    'loan note|loan notes|shareholder loan|shareholder loans|shareholder note|shareholder loan notes|shareholders loan|sponsor loan|sponsor loan note|investor loan note|investor loan notes|pik note|pik loan note|pik notes|loan stock|promissory note',
+  'security_type.convertible_note':
+    'convertible notes|convertible loan|convertible loan note|convertible loan notes|convertible promissory note|convertible debt|convertible bond|convertible bonds|convertible debenture|cln',
+  'security_type.safe':
+    'simple agreement for future equity|safe note|safes|post money safe|pre money safe',
+  'security_type.warrant':
+    'warrants|penny warrant|penny warrants|common warrant|common warrants|preferred warrant|preferred warrants|stock warrant|share warrant|share warrants',
+  'security_type.option':
+    'options|stock option|stock options|share option|share options|employee options|employee stock options|management options',
+  'security_type.profits_interest':
+    'profits interests|profit interest|profit interests|incentive units|incentive unit|profits interest units|mip units|management incentive units',
+  'preference_base.issue_price':
+    'original issue price|oip|original purchase price|purchase price|subscription price|issue price only|invested amount',
+  'preference_base.issue_price_and_accrued':
+    'issue price plus accrued|issue price plus accrued dividends|original issue price plus accrued|original issue price plus accrued dividends|original issue price plus accrued and unpaid dividends|issue price plus accrued and unpaid dividends|issue price and accrued|issue price and accrued and unpaid dividends|oip plus accrued|oip plus accrued dividends|accreted value|accreted amount|issue price plus unpaid dividends|principal and accrued interest|principal plus accrued interest',
+  'preference_base.stated_amount': 'stated value|stated liquidation value|fixed amount',
+  'participation.none':
+    'no|non participating|nonparticipating|not participating|greater of preference and conversion|no participation',
+  'participation.full':
+    'participating|full|full participation|fully participating preferred|uncapped|uncapped participation|participating without a cap|double dip',
+  'participation.capped':
+    'capped|participating with a cap|participating capped|participating with cap|partial participation|limited participation',
+  'cap_basis.total':
+    'total|cap on total|total return|total proceeds|including the preference|including preference|preference included',
+  'cap_basis.participation_only':
+    'participation only|participation|excluding the preference|excluding preference|beyond the preference|on top of the preference',
+  'dividend_form.cash': 'cash|cash pay|paid cash|cash dividend|cash dividends|cash interest',
+  'dividend_form.pik_accrete':
+    'accretes|accreting|accruing|accrues|accrue|accrued|accrues to preference|accretes to the preference|accretes to preference|accretes to liquidation preference|added to the preference|added to preference|added to principal|added to the principal|capitalized|capitalised|compounds into the preference|rolled up',
+  'dividend_form.pik_shares':
+    'in shares|in kind shares|additional shares|paid in additional shares|paid in kind in shares|pik shares|payable in shares|stock dividend|share dividend|additional preferred shares',
+  'dividend_form.election':
+    'election|cash or pik|pik or cash|pik toggle|toggle|at the company s option|at the company s election|at election|cash or in kind|company s choice',
+  'compounding.none':
+    'simple interest|no|not compounded|no compounding|non compounding|does not compound',
+  'compounding.monthly': 'month|every month|12 times a year|compounded monthly',
+  'compounding.quarterly':
+    'quarter|every quarter|4 times a year|compounded quarterly|quarterly compounding',
+  'compounding.semiannual':
+    'semi annual|semi annually|semiannually|half yearly|every six months|twice a year|biannual|compounded semi annually|compounded semiannually',
+  'compounding.annual':
+    'annually|yearly|year|every year|once a year|compounded annually|annual compounding',
+  'day_count.actual_365': 'act 365|actual 365 fixed|act 365f|365|actual over 365|a 365',
+  'day_count.actual_360': 'act 360|360|actual over 360|a 360',
+  'day_count.thirty_360': '30 360 us|bond basis|30e 360|thirty 360|30 over 360',
+  'accrued_on_conversion.forfeited':
+    'forfeited|forfeit|lost|given up|not converted|cancelled|canceled|waived|not payable',
+  'accrued_on_conversion.converts':
+    'converts|convert|converted|converts too|converted into common|converts into common|converts at the conversion price|included in the conversion',
+  'accrued_on_conversion.paid':
+    'paid|paid in cash|cash|paid in cash on conversion|payable on conversion|settled in cash',
+  'anti_dilution.none': 'no|no protection|no anti dilution|not protected',
+  'anti_dilution.full_ratchet': 'ratchet|full|full ratchet protection',
+  'anti_dilution.weighted_average':
+    'broad based weighted average|broad based|narrow based weighted average|narrow based|bbwa|weighted average broad based|weighted average narrow based|broad based wa|weighted avg|wa',
+  'right_type.redemption':
+    'redemption right|redemption rights|put right|put option|put|redeemable|holder redemption|optional redemption|mandatory redemption|call right|call option',
+  'right_type.mandatory_conversion':
+    'automatic conversion|auto conversion|forced conversion|conversion on ipo|conversion on an ipo|mandatory conversion on ipo|qualified ipo conversion|qualified ipo',
+  'right_type.pay_to_play': 'pay to play provision|pay or play',
+  'right_type.protective_provision':
+    'protective provisions|protective covenant|protective covenants|veto|veto right|veto rights|consent right|consent rights|reserved matters|reserved matter|approval right|approval rights|negative covenants',
+  'right_type.board_seat':
+    'board seats|board|board representation|board right|board rights|director|directors|board appointment|board designation|right to appoint a director',
+  'right_type.pre_emptive':
+    'preemptive|preemptive right|preemptive rights|pre emptive rights|pre emption|pre emption right|pre emption rights|preemption right|pro rata right|pro rata rights|pro rata participation right|right to participate in new issues',
+  'right_type.first_refusal':
+    'rofr|first refusal|right of first refusal rofr|rights of first refusal',
+  'right_type.co_sale': 'co sale right|co sale rights|right of co sale|cosale',
+  'right_type.tag_along':
+    'tag|tag along right|tag along rights|tag right|tagalong|tag along provision',
+  'right_type.drag_along':
+    'drag|drag along right|drag along rights|drag right|dragalong|drag along provision',
+  'right_type.registration':
+    'registration right|demand registration|piggyback registration|demand registration rights|piggyback rights|demand rights',
+  'right_type.information':
+    'information right|information|reporting|reporting rights|inspection rights|information and inspection rights',
+  'right_type.deemed_liquidation': 'deemed liquidation event|deemed liquidation events',
+  'right_type.most_favored_nation': 'mfn|mfn right|most favoured nation|most favored nations',
+  'right_type.management_ratchet':
+    'management ratchets|sponsor ratchet|performance ratchet|exit ratchet|sweet equity ratchet',
+  'right_type.catch_up': 'catch up provision|catchup',
 };
+
+/** The codes of a list that words are written for here. */
+export const codesOf = (domain: string): string[] =>
+  Object.keys(WORDS).filter((code) => code.startsWith(`${domain}.`));
 
 /** The form two spellings of one value share: words apart by one space, no accents, "&" and "+" as "and". */
 export function termKey(text: string): string {
@@ -149,14 +255,16 @@ export function wordsOfList({ lists, terms }: TermLists, domain: string): TermWo
   return words;
 }
 
+const APART = /[/,;:|>()]| - |\n/;
 /**
  * The value a cell names, or null. A cell of several words apart by a slash, a comma, a colon or
  * a dash ("Technology / Software") is read only when every part names the same value.
  */
-export function termOf(text: string, words: TermWords): Term | null {
-  const whole = words.get(termKey(text));
+export function termOf(text: string, words: TermWords, key = termKey(text)): Term | null {
+  const whole = words.get(key);
   if (whole !== undefined) return whole;
-  const parts = text.split(/[/,;:|>()]| - |\n/).filter((part) => termKey(part) !== '');
+  if (!APART.test(text)) return null;
+  const parts = text.split(APART).filter((part) => termKey(part) !== '');
   if (parts.length < 2) return null;
   const [first, ...others] = parts.map((part) => words.get(termKey(part)));
   if (first === undefined) return null;

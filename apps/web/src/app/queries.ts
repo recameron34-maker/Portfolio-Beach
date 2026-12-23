@@ -213,13 +213,24 @@ export function sponsorContactsQuery(id: string) {
     retry: false,
   });
 }
-/** The newest interactions of a sponsor, one page of LIST_LIMIT (docs/04 M6). */
-export function sponsorInteractionsQuery(id: string) {
+/** What a list of interactions is of, by the path the API serves it under. */
+export const INTERACTIONS_OF = {
+  sponsor: 'sponsors',
+  deal: 'opportunities',
+  position: 'investments',
+} as const;
+export type InteractionsOf = keyof typeof INTERACTIONS_OF;
+
+/**
+ * The newest interactions of a sponsor, a deal or a position, one page of LIST_LIMIT (docs/04 M6),
+ * and who a next step about it can be given to. The roles that read the contacts read it.
+ */
+export function interactionsQuery(kind: InteractionsOf, id: string) {
   return queryOptions({
-    queryKey: ['sponsor', id, 'interactions'],
+    queryKey: ['interactions', kind, id],
     queryFn: () =>
       api(
-        `/api/v1/sponsors/${encodeURIComponent(id)}/interactions?limit=${LIST_LIMIT}`,
+        `/api/v1/${INTERACTIONS_OF[kind]}/${encodeURIComponent(id)}/interactions?limit=${LIST_LIMIT}`,
         sponsorInteractionPage,
       ),
     retry: false,
@@ -497,13 +508,24 @@ export async function fetchDocumentFile(
   };
 }
 
+/** The same as a file of this tab, for the paper beside its figures. */
+export const fetchDocumentPaper = async (id: string): Promise<Blob> =>
+  new Blob([(await fetchDocumentFile(id)).bytes as BlobPart]);
+
 /* Phase 2 (docs/04 M3, M9): the documents of one position and its realization outlook. */
 
-/** The documents linked to one position, newest first (SEC-8.5: only what the caller may see). */
-export function documentsOfInvestmentQuery(investmentId: string) {
+/** What a document is kept with: a position, or a deal that may become one. */
+export type DocumentHome = { investmentId: string } | { opportunityId: string };
+
+/**
+ * The documents of a position, those of the deal it came from among them, or of a deal, newest
+ * first (SEC-8.5: only what the caller may see).
+ */
+export function documentsOfQuery(home: DocumentHome) {
   return queryOptions({
-    queryKey: ['documents', { investmentId }],
-    queryFn: () => documentsPage({ investmentId }),
+    // Not the key of documentsQuery, whose list is kept page by page (query-keys.test.ts).
+    queryKey: ['documents', 'of', home],
+    queryFn: () => documentsPage(home),
     retry: retryUnlessUnavailable,
   });
 }
@@ -533,13 +555,22 @@ export interface DocumentFilters {
   docType?: string | undefined;
   reviewStatus?: DocumentReviewStatus | undefined;
   investmentId?: string | undefined;
+  opportunityId?: string | undefined;
   sponsorFundId?: string | undefined;
   periodEnd?: string | undefined;
 }
 
 /** A page of the documents, newest first (GET /documents); only what the caller may see (SEC-8.5). */
 export const documentsPage = (
-  { q, docType, reviewStatus, investmentId, sponsorFundId, periodEnd }: DocumentFilters,
+  {
+    q,
+    docType,
+    reviewStatus,
+    investmentId,
+    opportunityId,
+    sponsorFundId,
+    periodEnd,
+  }: DocumentFilters,
   cursor?: string,
 ) =>
   api(
@@ -549,6 +580,7 @@ export const documentsPage = (
       docType,
       reviewStatus,
       investmentId,
+      opportunityId,
       sponsorFundId,
       periodEnd,
       cursor,

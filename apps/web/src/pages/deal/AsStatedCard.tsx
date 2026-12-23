@@ -93,6 +93,10 @@ const FIGURES: readonly Figure[] = [
   },
 ];
 
+/** Whether a figure stands on either line of a statement. */
+const isGiven = ({ stated, ours }: Figure, said: StatementBeside): boolean =>
+  stated(said) !== null || ours(said).value !== null;
+
 /** One statement: its date and source, the two lines, and in words what sets them apart. */
 function Statement({
   said,
@@ -114,37 +118,39 @@ function Statement({
       <Subhead>
         {date}, <span className="pb-as-stated-source">{source}</span>
       </Subhead>
-      <TableWrap label={name} file="above">
-        <table className="pb-table pb-table-short" aria-label={name}>
-          <thead>
-            <tr>
-              <th>
-                <span className="pb-visually-hidden">Whose figures</span>
-              </th>
-              {figures.map(({ head }) => (
-                <th key={head} className="num">
-                  {head}
+      {figures.some((figure) => isGiven(figure, said)) ? (
+        <TableWrap label={name} file="above">
+          <table className="pb-table pb-table-short" aria-label={name}>
+            <thead>
+              <tr>
+                <th>
+                  <span className="pb-visually-hidden">Whose figures</span>
                 </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <th scope="row">Stated</th>
-              {figures.map(({ head, stated, show }) => (
-                <ReasonCell key={head} text={show(stated(said))} why="Not stated" />
-              ))}
-            </tr>
-            <tr>
-              <th scope="row">Our record</th>
-              {figures.map(({ head, ours }) => {
-                const { text, why } = ours(said);
-                return <ReasonCell key={head} text={text} why={why} />;
-              })}
-            </tr>
-          </tbody>
-        </table>
-      </TableWrap>
+                {figures.map(({ head }) => (
+                  <th key={head} className="num">
+                    {head}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Stated</th>
+                {figures.map(({ head, stated, show }) => (
+                  <ReasonCell key={head} text={show(stated(said))} why="Not stated" />
+                ))}
+              </tr>
+              <tr>
+                <th scope="row">Our record</th>
+                {figures.map(({ head, ours }) => {
+                  const { text, why } = ours(said);
+                  return <ReasonCell key={head} text={text} why={why} />;
+                })}
+              </tr>
+            </tbody>
+          </table>
+        </TableWrap>
+      ) : null}
       {beside.length === 0 ? null : (
         <p className="pb-as-stated-words" data-testid={`beside-${id}`}>
           {beside.join(' ')}
@@ -209,7 +215,8 @@ function statementsFile(
  * what our record gives on the same date (docs/06 section 2, "As stated"; decision 0041, D17). A
  * stated multiple or IRR is theirs: it stands on the source's line and is never shown as ours.
  * The differences and the figures are the API's. A figure nobody states and the record has on none
- * of the dates has no column, and a position nobody stated anything of has no card.
+ * of the dates has no column, a date with none of them has no lines, and a position nobody stated
+ * anything of has no card.
  */
 export function AsStatedCard({
   statements,
@@ -217,9 +224,7 @@ export function AsStatedCard({
   statements: readonly StatementBeside[];
 }): ReactNode {
   if (statements.length === 0) return null;
-  const figures = FIGURES.filter(({ stated, ours }) =>
-    statements.some((said) => stated(said) !== null || ours(said).value !== null),
-  );
+  const figures = FIGURES.filter((figure) => statements.some((said) => isGiven(figure, said)));
   const blocks = statements.map((said) => (
     <Statement key={`${said.asOf} ${said.source}`} said={said} figures={figures} />
   ));

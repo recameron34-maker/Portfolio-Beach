@@ -33,7 +33,7 @@ import type { OpportunitySearch } from '@pb/workflows';
 import definitions from '../../../../../config/definitions.json';
 import type { StepStatus } from '../../components/StepStrip.js';
 import type { Tone } from '../../components/ui.js';
-import { formatMoneyM, labelOf, MISSING, plural } from '../../lib/format.js';
+import { formatDate, formatMoneyM, labelOf, MISSING, plural } from '../../lib/format.js';
 import { WHO_READS_EVERY_CLIENT } from '../../lib/roles.js';
 import { humanizeState } from '../../lib/states.js';
 import type { FileColumn } from '../../lib/table-file.js';
@@ -75,6 +75,20 @@ export function agingTone(stage: DealStage, daysInStage: number): Tone {
 
 export function daysInStageLabel(daysInStage: number): string {
   return `${plural(daysInStage, 'day')} in stage`;
+}
+
+/** "40 days", and "40+ days" for a deal brought in at its stage: it had been there for a time nobody gave. */
+export function daysWords(row: Pick<OpportunityRow, 'daysInStage' | 'broughtIn'>): string {
+  return row.broughtIn ? `${row.daysInStage}+ days` : plural(row.daysInStage, 'day');
+}
+
+/** Why its days may be more than those counted; null for a deal that came to its stage here. */
+export function broughtInHint(
+  row: Pick<OpportunityRow, 'stage' | 'stageEnteredOn' | 'broughtIn'>,
+): string | null {
+  return row.broughtIn
+    ? `Already at ${humanizeState(row.stage)} when it was recorded here on ${formatDate(row.stageEnteredOn)}`
+    : null;
 }
 
 /** Why a card reads as aging, for its title; null while it sits within the guide. */
@@ -157,6 +171,12 @@ const WHICH_DEAL: readonly DealColumn[] = [
   ['Deal type', 'text', (r) => labelOf(r.dealType)],
 ];
 const DEAL_LEAD: DealColumn = ['Deal lead', 'text', (r) => r.owner?.name ?? 'No deal lead'];
+/** Of such a deal the days are at least those counted, and the day is the one it had passed by. */
+const BROUGHT_IN: DealColumn = [
+  'Already at this stage when recorded',
+  'text',
+  (r) => (r.broughtIn ? 'Yes' : null),
+];
 
 /** The board and the closed deals as one table, stage by stage as they are drawn. */
 export const BOARD_FILE: readonly FileColumn<OpportunityBoardRow>[] = [
@@ -165,6 +185,7 @@ export const BOARD_FILE: readonly FileColumn<OpportunityBoardRow>[] = [
   ['Target', 'money', (r) => r.targetCommitment],
   DEAL_LEAD,
   ['Days in stage', 'count', (r) => r.daysInStage],
+  BROUGHT_IN,
   ['Draft fit flag', 'text', (r) => fitFlagText(r.fitFlags)],
 ];
 
@@ -172,6 +193,7 @@ export const PASS_LOG_FILE: readonly FileColumn<OpportunityRow>[] = [
   ...WHICH_DEAL,
   ['Reason', 'text', (r) => (r.passReasonCode === null ? null : labelOf(r.passReasonCode))],
   ['Passed on', 'day', (r) => r.stageEnteredOn],
+  BROUGHT_IN,
   DEAL_LEAD,
 ];
 
@@ -652,13 +674,13 @@ export function isIsoDate(text: string): boolean {
 export function termsOf(
   taxonomy: Taxonomy | undefined,
   domain: string,
-): { code: string; label: string }[] {
+): { code: string; label: string; plainWords?: string | undefined }[] {
   const found = taxonomy?.domains.find((d) => d.domain === domain);
   if (found === undefined) return [];
   return found.terms
     .filter((t) => t.active)
     .sort((a, b) => a.sortOrder - b.sortOrder)
-    .map((t) => ({ code: t.code, label: t.label }));
+    .map(({ code, label, plainWords }) => ({ code, label, plainWords }));
 }
 
 export { mayUse, routeRoles };

@@ -28,6 +28,7 @@ import { say } from './held-files.js';
 import type { HeldFile } from './held-files.js';
 import { KindChoice } from './KindChoice.js';
 import { nameOf, useKnownRecords } from './names.js';
+import { PageOf } from './Paper.js';
 import { FindingLine } from './Rows.js';
 import './book.css';
 
@@ -179,10 +180,8 @@ function ColumnsTable({
         </thead>
         <tbody>
           {sheet.columns.map((column) => {
-            const type =
-              kind === null || column.field === null
-                ? undefined
-                : bookField(kind, column.field)?.type;
+            const field =
+              kind === null || column.field === null ? undefined : bookField(kind, column.field);
             // Why it is left out, or that its heading only comes close to what it is read as.
             const said = columnFindings(sheet, column.letter);
             return (
@@ -213,6 +212,9 @@ function ColumnsTable({
                         )}
                       </span>
                     ))}
+                    {field?.inFile === undefined || paper ? null : (
+                      <span className="pb-cell-sub">{field.inFile}</span>
+                    )}
                   </td>
                 )}
                 <td className="pb-book-samples">
@@ -221,8 +223,13 @@ function ColumnsTable({
                   ) : (
                     column.samples.map((sample, at) => <span key={at}>{sample}</span>)
                   )}
+                  {column.page === undefined ? null : (
+                    <span className="pb-cell-sub">
+                      <PageOf page={column.page} words={column.samples[0] ?? column.heading} />
+                    </span>
+                  )}
                   {/* Said only where it differs from the sheet: a heading can carry its own unit. */}
-                  {isMoney(type) && column.scale !== sheet.scale ? (
+                  {isMoney(field?.type) && column.scale !== sheet.scale ? (
                     <span className="pb-meta">{SCALE_WORDS[column.scale]}</span>
                   ) : null}
                 </td>

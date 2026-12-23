@@ -21,6 +21,7 @@ import type {
   BookKind,
   BookReading,
   BookRecord,
+  BookTotalsBody,
   BookUploadBody,
 } from '@pb/contracts';
 import { api, ApiError, withFilters } from '../../api/client.js';
@@ -42,6 +43,10 @@ export const takeBook = (body: BookUploadBody): Promise<BookFile> =>
 
 export const commandBook = (id: string, body: BookCommandBody): Promise<BookFile> =>
   post(`/api/v1/book/files/${encodeURIComponent(id)}/commands`, bookFile, body);
+
+/** Keeps with a file what totals of it should be. Lines that are not named stay as they are. */
+export const giveTotals = (id: string, body: BookTotalsBody): Promise<BookFile> =>
+  post(`/api/v1/book/files/${encodeURIComponent(id)}/totals`, bookFile, body);
 
 export const enterRecord = (body: BookEntryBody): Promise<BookFile> =>
   post('/api/v1/book/entries', bookFile, body);
@@ -250,21 +255,43 @@ export const useEnterRecord = (): UseMutationResult<BookFile, Error, BookEntryBo
     }
   });
 
-/** Whether a write was refused only because it did not say why: a value that is locked would change. */
-export const wantsReason = (error: unknown): boolean =>
-  error instanceof ApiError && (error.problem?.errors ?? []).some((one) => one.path === 'reason');
+/**
+ * What a write was refused with when it only did not say why, in the portal's own words: a value
+ * that is locked would change, or a total differs. Null for any other refusal.
+ */
+export const reasonWanted = (error: unknown): string | null =>
+  error instanceof ApiError && (error.problem.errors ?? []).some(({ path }) => path === 'reason')
+    ? error.message
+    : null;
 
 export interface FileCommand {
   /** The file as the person sees it. */
   file: Pick<BookFile, 'id' | 'rows'>;
   body: BookCommandBody;
+  /** What has to be kept before it: a total typed a moment ago. */
+  after?: Promise<void> | undefined;
 }
 /** The answer is the file as it now stands, so its page shows it at once and offers nothing twice. */
 export function useFileCommand(): UseMutationResult<BookFile, Error, FileCommand> {
   const queryClient = useQueryClient();
-  return useBookWrite(async ({ file, body }: FileCommand) => {
+  return useBookWrite(async ({ file, body, after }: FileCommand) => {
+    await after;
     const now = await commandFile(file, body);
     queryClient.setQueryData(bookFileQuery(file.id).queryKey, now);
     return now;
+  });
+}
+
+/**
+ * Keeps totals given on the page of a file. The book stays as it is, so nothing else is asked for
+ * again. One after the other: the answer of an older one never takes the place of a newer one's.
+ */
+export function useGiveTotals(id: string): UseMutationResult<BookFile, Error, BookTotalsBody> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    networkMode: 'always',
+    scope: { id: `totals-${id}` },
+    mutationFn: (body: BookTotalsBody) => giveTotals(id, body),
+    onSuccess: (file) => queryClient.setQueryData(bookFileQuery(id).queryKey, file),
   });
 }

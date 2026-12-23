@@ -11,12 +11,13 @@ import {
 } from '@pb/calc';
 import { foldAccents } from '../linking.js';
 import { WORKBOOK_SIGNIFICANT_DIGITS, dateOfDayNumber, plainDecimalOf } from '../holdings/cells.js';
+import { countryNameOf, countryOf } from './countries.js';
 import { bookCurrencyOf, currencyNamed, currencyOfCell } from './currencies.js';
 import { UNSAVED_FORMULA } from './grids.js';
 import type { BookField } from './kinds.js';
 import type { BookCell } from './reading.js';
 import { moneyWords } from './say.js';
-import { listQuestion, questionOfOthers, termOf, wordsOfList } from './terms.js';
+import { listQuestion, questionOfOthers, termKey, termOf, wordsOfList } from './terms.js';
 import type { Term, TermLists } from './terms.js';
 
 /*
@@ -535,6 +536,9 @@ const decimalText = (value: ReturnType<typeof D>, places: number): string => {
   return kept.isZero() ? '0' : trimFractionZeros(kept.toFixed());
 };
 
+/** Shares of a whole, which is all they can be: what we own, and what a fund takes or gives first. */
+const OF_THE_WHOLE = new Set(['ownership', 'managementFee', 'carriedInterest', 'preferredReturn']);
+
 function readShare(field: BookField, cell: BookCell, style: ColumnStyle): CellReading {
   const { text, kind } = cell;
   if (kind === 'error') return errorCell(text);
@@ -552,7 +556,7 @@ function readShare(field: BookField, cell: BookCell, style: ColumnStyle): CellRe
     if (style.share === null) return { value: null, question: 'percentStyle' };
     if (style.share === 'points') share = share.div(100);
   }
-  const whole = field.key === 'ownership';
+  const whole = OF_THE_WHOLE.has(field.key);
   if (whole ? share.gt(1) || share.isNegative() : share.lt(-1)) {
     return problem(
       'out_of_range',
@@ -581,6 +585,123 @@ function readMultiple(cell: BookCell, style: ColumnStyle): CellReading {
   return withNotes({ value: decimalText(multiple, MULTIPLE_PLACES) }, saidBeside(parts, text));
 }
 
+/* ---- Shares, what one costs and how many it becomes ---- */
+
+type Counted = 'shares' | NonNullable<BookField['counts']>;
+/** What each sort of quantity is called when a cell is not one, and how it is written. */
+const COUNTED: Readonly<Record<Counted, readonly [what: string, how: string]>> = {
+  shares: ['a number of shares', 'Write it in digits, such as 1250000'],
+  price: ['what one share costs', 'Write it in digits, such as 10.00'],
+  ratio: ['a ratio', 'Write 2 for 2:1'],
+};
+/** The places the record keeps after the point, and the digits before it. */
+const SHARE_PLACES = 8;
+const PRICE_PLACES = 10;
+const QUANTITY_DIGITS = 24;
+type Quantity = Pick<BookField, 'counts'>;
+/** The places a quantity is kept to. */
+export const placesOfQuantity = ({ counts }: Quantity): number =>
+  counts === undefined ? SHARE_PLACES : PRICE_PLACES;
+/** The least number of its sort that is too large for the record. */
+export const tooManyFor = ({ counts }: Quantity): string =>
+  `1e${QUANTITY_DIGITS - (counts === undefined ? SHARE_PLACES : PRICE_PLACES)}`;
+
+/** Words that only say again what is counted: "1,250,000 shares", "$10.00 per share". */
+const OF_SHARES = / ?(?:(?:per|\/|a) ?)?(?:shares?|units?)$/i;
+
+const MINUTES_A_DAY = 1440;
+/** No ratio is typed with more than this behind its colon; a true fraction seldom falls on so few minutes. */
+const MOST_MINUTES = 10;
+const DIGITS_OF_A_TIME = 10;
+/**
+ * The ratio someone typed where the spreadsheet kept a time of day: 2:1 is one minute past two,
+ * 121 minutes of 1,440, and no number written by hand has all of those digits.
+ */
+function typedAsTime(text: string): string | null {
+  if ((text.split('.')[1] ?? '').length < DIGITS_OF_A_TIME) return null;
+  const minutes = D(text).times(MINUTES_A_DAY);
+  const whole = minutes.toDecimalPlaces(0);
+  if (minutes.minus(whole).abs().gt('0.000001')) return null;
+  const [hours, past] = [whole.div(60).floor(), whole.mod(60)];
+  return hours.lt(1) || past.lt(1) || past.gt(MOST_MINUTES)
+    ? null
+    : `${hours.toFixed()}:${past.toFixed()}`;
+}
+
+/** The number of one side of a ratio; null for none, undefined when its comma could mean two things. */
+function sideOf(text: string, style: ColumnStyle): string | null | undefined {
+  const parts = numberParts(text);
+  if (parts?.unit !== null || parts.currency !== null || parts.suffix !== null) return null;
+  if (twoWays(parts) && style.mark === null && text.includes(',')) return undefined;
+  return ratio(parts, style);
+}
+
+/** "2:1", "2 for 1", "2-for-1", "2x" and "2" as shares for one share. */
+function readRatio(field: BookField, text: string, style: ColumnStyle): CellReading | null {
+  const sides = text.replace(/ ?x$/i, '').split(/:|[ -]for[ -]| to /i);
+  const numbers = sides.map((side) => sideOf(side.trim(), style));
+  if (numbers.includes(undefined)) return { value: null, question: 'decimalMark' };
+  const [many = null, one = '1', ...more] = numbers;
+  if (many === null || one === null || more.length > 0 || D(one).isZero()) return null;
+  return { value: decimalText(D(many).div(one), placesOfQuantity(field)) };
+}
+
+/** What a number of shares written as money is: how much of a note, unless its type says otherwise. */
+export const faceAmount = (text: string): Said => ({
+  code: 'face_amount',
+  message: `${quoted(text)} is an amount of money, so it is read as the face amount of a note.`,
+});
+
+function readQuantity(field: BookField, cell: BookCell, style: ColumnStyle): CellReading {
+  const { kind, shown } = cell;
+  if (kind === 'error') return errorCell(cell.text);
+  if (kind !== 'number' && isGap(cell.text)) return GAP;
+  const counts: Counted = field.counts ?? 'shares';
+  const [what, how] = COUNTED[counts];
+  const refused = problem(
+    `not_${counts}`,
+    `${quoted(cell.text)} is not ${what} this can read. ${how}, or leave it empty.`,
+  );
+  if ((kind !== 'number' && kind !== 'text') || cell.percent) return refused;
+  const text = kind === 'number' ? cell.text : tidy(cell.text);
+  const time = counts === 'ratio' && kind === 'number' ? typedAsTime(text) : null;
+  if (time !== null) {
+    const message = `The spreadsheet turned ${time} into a time of day, which it keeps as ${text}: read as ${time}.`;
+    return {
+      ...(readRatio(field, time, style) ?? refused),
+      notes: [{ code: 'time_of_day', message }],
+    };
+  }
+  if (/^(?:nil|zero)$/i.test(text)) return { value: '0' };
+  const currency = shown?.currency === undefined ? null : currencyNamed(shown.currency);
+  if (counts === 'ratio')
+    return (currency === null ? readRatio(field, text, style) : null) ?? refused;
+  const parts = numberParts(text.replace(OF_SHARES, ''));
+  const money = parts?.currency ?? currency;
+  if (parts?.suffix !== null || (counts === 'price' && parts.unit !== null)) return refused;
+  const settled = settledNumber(parts, style);
+  if (settled === null) return { value: null, question: 'decimalMark' };
+  // The unit of the amounts is none of the shares: only their own heading and the cell state one.
+  const number = D(withoutNoise(settled)).times(parts.unit ?? style.unit);
+  if (number.isNegative() && !number.isZero())
+    return problem(
+      'negative',
+      `${quoted(cell.text)} is negative, and ${what} cannot be negative. Put the sign right in the file.`,
+    );
+  if (number.gte(tooManyFor(field)))
+    return problem('too_large', `${quoted(cell.text)} is larger than ${what} this can hold.`);
+  const reading: CellReading = { value: decimalText(number, placesOfQuantity(field)) };
+  const notes = saidBeside(parts, cell.text);
+  if (money !== null) {
+    reading.currency = money;
+    if (counts === 'shares') notes.push(faceAmount(cell.text));
+  }
+  return withNotes(reading, notes);
+}
+
+/** No fund takes this much of itself in a year, so a fee of 0.75 beside no other is a question. */
+const NO_FEE = '0.1';
+
 /**
  * Whether the plain numbers of a percentage column are points (12.5 is 12.5%) or shares (0.125
  * is). A share of a company is never above the whole, so one number above 1 settles ownership; a
@@ -592,6 +713,7 @@ export function shareStyleOf(
 ): 'points' | 'fraction' | null {
   let above = 0;
   let below = 0;
+  let isFee = true;
   for (const cell of cells) {
     if (cell.percent || (cell.kind !== 'number' && cell.kind !== 'text')) continue;
     const parts = isGap(cell.text) ? null : numberParts(cell.text);
@@ -599,11 +721,14 @@ export function shareStyleOf(
     const size = D(ratio(parts, PLAIN_STYLE) ?? '0').abs();
     if (size.gt(1)) above += 1;
     // One and nothing else is a hundredth or the whole, so it settles nothing.
-    else if (!size.isZero() && !size.eq(1)) below += 1;
+    else if (!size.isZero() && !size.eq(1)) {
+      below += 1;
+      if (size.gte(NO_FEE)) isFee = false;
+    }
   }
   if (above + below === 0) return null;
-  if (above === 0) return 'fraction';
-  if (below === 0 || fieldKey === 'ownership') return 'points';
+  if (above === 0) return fieldKey !== 'managementFee' || isFee ? 'fraction' : null;
+  if (below === 0 || OF_THE_WHOLE.has(fieldKey)) return 'points';
   if (above >= below * 2) return 'points';
   return below >= above * 2 ? 'fraction' : null;
 }
@@ -776,6 +901,15 @@ export function dateParts(source: string): DateParts | null {
   return dayFirst === null && monthFirst === null ? null : { dayFirst, monthFirst, period: null };
 }
 
+const LETTERED =
+  /^(.*\d) ?\(?(a|act|actuals?|[befp]|est|estimated?|bud|budget|fcst|forecast|proj|projected|plan)\.?\)?$/i;
+/** A period with what stands behind it for whether it came true: "Q3 2026A", "FY2027 (B)". */
+export function letteredPeriod(source: string): { parts: DateParts; isActual: boolean } | null {
+  const [, period = '', letter = ''] = LETTERED.exec(source.trim()) ?? [];
+  const parts = period === '' ? null : dateParts(period);
+  return parts === null ? null : { parts, isActual: /^a/i.test(letter) };
+}
+
 /** A day and its month as they stand in a date without their year: "09-30". */
 const inYear = (month: number, day: number): string =>
   formatIso({ year: 2024, month, day }).slice(5);
@@ -942,7 +1076,9 @@ function readDate(field: BookField, cell: BookCell, style: ColumnStyle): CellRea
     const message = `${number} is the number a spreadsheet keeps for a day: read as ${dateWords(day)}.`;
     return { ...read, notes: [{ code: 'day_number', once: true, message }, ...(read.notes ?? [])] };
   }
-  const parts = kind === 'flag' ? null : dateParts(bare);
+  const lettered = letteredPeriod(bare);
+  const came = lettered?.isActual === true ? lettered.parts : null;
+  const parts = kind === 'flag' ? null : (dateParts(bare) ?? came);
   if (parts === null) {
     const ofYear = kind === 'flag' ? null : dayOfNoYear(bare);
     if (ofYear === null)
@@ -1109,20 +1245,43 @@ function readEmail({ text, kind }: BookCell): CellReading {
   return { value: address };
 }
 
+function readCountry({ text, kind }: BookCell): CellReading {
+  if (kind === 'error') return errorCell(text);
+  if (isGap(text)) return GAP;
+  const code = countryOf(text);
+  if (code === null)
+    return problem(
+      'unknown_country',
+      `${quoted(text)} is not a country this portal knows, so it is left empty. Write its name or its two-letter code, such as Germany or DE.`,
+    );
+  const name = countryNameOf(code);
+  // Its own name and its codes need no word; "England" is said to be read as the United Kingdom.
+  if (/^[a-z]{2,3}$/i.test(text.trim()) || foldAccents(text.trim()) === foldAccents(name))
+    return { value: code };
+  return {
+    value: code,
+    notes: [{ code: 'read_as', once: true, message: `${quoted(text)} is read as ${name}.` }],
+  };
+}
+
 /** A value the list does not have, as the person said to read it. */
 function asSaid(what: string, term: Term | null): CellReading {
   const message = `${what} is ${term === null ? 'left empty' : `read as ${term.label}`}, as you said.`;
   return { value: term?.code ?? null, notes: [{ code: 'read_as', once: true, message }] };
 }
 
+const NONE = 'none';
+
 function readTerm(field: BookField, { text, kind }: BookCell, context: ValueContext): CellReading {
   if (kind === 'error') return errorCell(text);
-  if (isGap(text)) return GAP;
   const domain = field.domain ?? '';
+  const words = wordsOfList(context, domain);
+  // "None" says there is nothing, unless the list has a value for it: no protection, no compounding.
+  if (isGap(text) && !(termKey(text) === NONE && words.has(NONE))) return GAP;
   const answer = context.answers?.get(listQuestion(domain, text) ?? '');
   if (answer !== undefined) return asSaid(quoted(text), answer);
-  const term = termOf(text, wordsOfList(context, domain));
   const list = context.lists.get(domain) ?? [];
+  const term = termOf(text, words);
   if (term === null) {
     const others = context.answers?.get(questionOfOthers(domain));
     if (others !== undefined) return asSaid('What is not on the list', others);
@@ -1148,6 +1307,7 @@ const FIGURES: ReadonlySet<BookField['type']> = new Set([
   'signed',
   'percent',
   'multiple',
+  'quantity',
 ]);
 
 /** One cell as a value of a field, under what its column says. */
@@ -1168,6 +1328,8 @@ export function readCell(
       return readShare(field, cell, style);
     case 'multiple':
       return readMultiple(cell, style);
+    case 'quantity':
+      return readQuantity(field, cell, style);
     case 'date':
     case 'quarter_end':
       return readDate(field, cell, style);
@@ -1177,6 +1339,8 @@ export function readCell(
       return readCount(cell);
     case 'currency':
       return readCurrency(cell, context);
+    case 'country':
+      return readCountry(cell);
     case 'flag':
       return readFlag(cell);
     case 'term':

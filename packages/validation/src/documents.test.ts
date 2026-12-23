@@ -3,6 +3,8 @@ import {
   EXPECTED_DOC_TYPES,
   STATEMENT_HOLD_REASONS,
   expectedParentOf,
+  givesFigures,
+  hasPeriod,
   isStatementHoldReason,
   statementHold,
 } from './documents.js';
@@ -33,6 +35,45 @@ const DIRECTORY = [
 const FUND = '20000000-0000-4000-8000-000000000002';
 const POSITION = DIRECTORY[0]!.id;
 const { quarterlyFinancials: REPORT, capitalAccountStatement: STATEMENT } = EXPECTED_DOC_TYPES;
+
+describe('hasPeriod: whether a document type speaks of a quarter or a year (decision 0041, D24)', () => {
+  it('says so of reports, statements and letters, and not of a paper about a day or a deal', () => {
+    for (const docType of [
+      REPORT,
+      STATEMENT,
+      'doc_type.quarterly_letter',
+      'doc_type.k1',
+      'doc_type.audited_financials',
+      'doc_type.valuation_support',
+    ])
+      expect(hasPeriod(docType), docType).toBe(true);
+    for (const docType of [
+      null,
+      '',
+      'doc_type.capital_call',
+      'doc_type.distribution_notice',
+      'doc_type.investment_memo',
+      'doc_type.lpa',
+      'doc_type.other',
+    ])
+      expect(hasPeriod(docType), String(docType)).toBe(false);
+  });
+});
+
+describe('givesFigures: whether the book reads figures from a paper of this type (decision 0041)', () => {
+  it('is what is said of a report, a statement and a notice alone', () => {
+    for (const docType of [
+      REPORT,
+      STATEMENT,
+      'doc_type.capital_call',
+      'doc_type.distribution_notice',
+    ])
+      expect(givesFigures(docType), docType).toBe(true);
+    // A letter has figures in it as well: nothing reads them, so nobody is told to add it for them.
+    for (const docType of [null, '', 'doc_type.quarterly_letter', 'doc_type.k1', 'doc_type.other'])
+      expect(givesFigures(docType), String(docType)).toBe(false);
+  });
+});
 
 describe('expectedParentOf: the expected row a classified document answers (docs/04 M3)', () => {
   it('a quarterly report answers for its investment, and for nothing without one', () => {

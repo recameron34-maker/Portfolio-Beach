@@ -1121,6 +1121,27 @@ describe('the underwritten base case of a position: recording, confirming and re
         [draft.id],
       ),
     ).toBe(3);
+    // The plan is kept by date beside the terms, as it was and as it is (rule 6).
+    const row = (periodEnd: string, revenue: string, ebitda: string, netDebt: string | null) => ({
+      periodEnd,
+      revenueLtm: revenue,
+      ebitdaLtm: ebitda,
+      netDebt,
+    });
+    const figures = [
+      row('2021-03-31', '120000000.00', '24000000.00', '70000000.00'),
+      row('2023-03-31', '150000000.00', '31500000.00', '60000000.00'),
+      row('2026-03-31', '190000000.00', '42000000.00', null),
+    ];
+    const kept = await h.runtime.db.query<{ plan: unknown }>(
+      "select details -> 'plan' as plan from audit.event where entity = 'mon.underwriting_case' and entity_id = $1 order by id",
+      [draft.id],
+    );
+    expect(kept.map(({ plan: it }) => it)).toEqual([
+      figures,
+      { before: figures, after: figures },
+      null,
+    ]);
     // A Confirmed case keeps its figures: it is not edited and not confirmed twice.
     const late = await edit('deal.two', draft.id, body).expect(409);
     expect(detailOf(late)).toBe(
@@ -1129,6 +1150,45 @@ describe('the underwritten base case of a position: recording, confirming and re
     expect(typeOf(late)).toBe(`${PROBLEM}workflow-transition`);
     expect(detailOf(await command('head.one', draft.id, { command: 'confirm' }).expect(409))).toBe(
       'underwriting_case: confirm is not allowed from Confirmed',
+    );
+  });
+
+  it('confirms the plan the sponsor gave, one that stops before the exit too, and says what it cannot compare', async () => {
+    const id = scenario('underwriting_net_cash');
+    const { caseDate } = seededCase(id);
+    const full = plan(caseDate, { sourceNote: SOURCE_NOTE });
+    const correct = async (points: PlanPoint[] | undefined, revisionReason: string) => {
+      const made = await create('deal.one', id, { ...full, points, revisionReason }).expect(201);
+      const draft = versionOf(made.body);
+      expect(draft.points).toHaveLength(points?.length ?? 0);
+      await command('head.one', draft.id, { command: 'confirm' }).expect(200);
+      return (await readFor('viewer.one', id)).comparison!;
+    };
+
+    // No plan at all: our returns are compared, and each figure of the plan is a gap with a reason.
+    const bare = await correct(undefined, 'The paper gives the returns and no plan by year');
+    expect(bare.returns.irrGap).not.toBeNull();
+    expect(bare.metrics.map((m) => [m.plan, m.notCalculable])).toEqual(
+      bare.metrics.map(() => [null, 'missing_plan_figure']),
+    );
+    expect(bare.valueCreation).toMatchObject({
+      planned: null,
+      notCalculable: 'missing_plan_figure',
+    });
+
+    // A plan that stops before the exit, as a yearly one does: its dates are compared, and the value
+    // it meant to create is not, since that is measured to the exit.
+    const stops = await correct(
+      (full.points as PlanPoint[]).slice(0, 2),
+      'The plan by year is added',
+    );
+    expect(stops.valueCreation).toMatchObject({
+      planned: null,
+      notCalculable: 'missing_plan_figure',
+    });
+    const planned = stops.series[0]!.points.filter((point) => point.plan !== null);
+    expect(planned.map((point) => point.periodEnd)).toEqual(
+      expect.arrayContaining([caseDate, addMonths(caseDate, 24)]),
     );
   });
 
@@ -1144,22 +1204,17 @@ describe('the underwritten base case of a position: recording, confirming and re
         'points.0.revenueLtm',
         'Revenue is in US dollars, between 1,000,000 and 50,000,000,000 (1 to 50,000 in US$ millions)',
       ],
-      [
-        { ...good, points: [points[2]] },
-        'points',
-        'An equity base case has two plan points or more',
-      ],
       // A reason of spaces is no reason: refused at the boundary, never an error from the record.
       [
         { ...good, revisionReason: '     ' },
         'revisionReason',
         'Needs at least 3 characters that are not spaces',
       ],
-      [{ ...good, points: undefined }, 'points'],
+      // A plan stops at the planned exit or before it, never after.
       [
-        { ...good, plannedExitDate: '2027-12-31' },
+        { ...good, plannedExitDate: '2026-12-31' },
         'points.2.periodEnd',
-        'The last plan point is dated the planned exit',
+        'A plan date is no later than the planned exit',
       ],
       [
         { ...good, exitMultiple: undefined },

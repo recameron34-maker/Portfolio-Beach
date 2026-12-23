@@ -26,6 +26,7 @@ import {
   navBasis,
   NO_INVESTMENT_DATE,
   openReasons,
+  paidInBasis,
   paymentsBasis,
 } from '../lib/value-words.js';
 import {
@@ -103,9 +104,9 @@ const said = (
 
 /** Over an amount: why it is open, or whether it is the payments or the totals of a statement. */
 const amountBasis =
-  (of: 'invested' | 'distributions') =>
+  (of: 'invested' | 'distributions', basis: typeof paymentsBasis) =>
   (row: InvestmentSummary): string | null =>
-    openReasons(row)[of] ?? paymentsBasis(row, [row.invested, row.distributions]);
+    openReasons(row)[of] ?? basis(row, [row.invested, row.distributions]);
 
 /** A column under the heading and the name the list is put in order by it with. */
 const column = (
@@ -142,14 +143,14 @@ export const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
     width: 104,
     ...decimalColumn,
     valueFormatter: (p) => formatMoneyM(p.value as string | null),
-    tooltipValueGetter: (p) => said(p.data, amountBasis('invested')),
+    tooltipValueGetter: (p) => said(p.data, amountBasis('invested', paidInBasis)),
   }),
   column('distributed', {
     field: 'distributions',
     width: 108,
     ...decimalColumn,
     valueFormatter: (p) => formatMoneyM(p.value as string | null),
-    tooltipValueGetter: (p) => said(p.data, amountBasis('distributions')),
+    tooltipValueGetter: (p) => said(p.data, amountBasis('distributions', paymentsBasis)),
   }),
   column('nav', {
     field: 'nav',

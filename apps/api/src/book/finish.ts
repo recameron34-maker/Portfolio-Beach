@@ -1,6 +1,6 @@
 import type { BookEffect, BookFinding, BookKind, BookParty } from '@pb/contracts';
 import { BOOK_KIND_SPECS, bookField } from '@pb/validation';
-import { FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
+import { EQUITY_DEAL_TYPES, FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
 import { fmtDate } from '../common/dates.js';
 import { plural } from '../common/format.js';
 import { partsOf } from './flows.js';
@@ -8,6 +8,7 @@ import {
   FIRST_ON_RECORD,
   beginning,
   entityName,
+  factNow,
   finding,
   hasError,
   holderName,
@@ -26,6 +27,7 @@ import type {
   Text,
   Walled,
 } from './model.js';
+import type { OpenQuestion } from './asked.js';
 import type { Plan } from './plan.js';
 import { readsAll } from './record.js';
 import { titleOf } from './titles.js';
@@ -44,6 +46,8 @@ export interface Planned {
   opens: { party: BookParty; name: string }[];
   /** About the file as a whole. */
   findings: BookFinding[];
+  /** What the rows leave open about their totals; nothing where nobody is asked. */
+  asks: OpenQuestion[];
   /**
    * The records behind walls that rows are about, each with the position it is, if it is one. With
    * any, not everyone who opens the file may read all of it.
@@ -71,6 +75,16 @@ const CO_INVESTMENT = 'deal_type.co_invest_equity';
 /** The deal type of an investment nobody names one for: its vehicle's own, else a co-investment. */
 export const dealTypeIn = (vehicleType: Text): string =>
   DEAL_TYPE_OF[vehicleType ?? ''] ?? CO_INVESTMENT;
+/** What kind of deal an investment is, as the rows of the file leave it. */
+export const dealTypeNow = (position: Position): string =>
+  factNow(position, 'dealType') ?? dealTypeIn(factNow(position.vehicle, 'vehicleType'));
+
+/**
+ * Whether an investment is one in the equity of a company, as the rows of the file leave it: only
+ * such a one has the quarters of its company (mon.quarterly_performance) and its classes of shares.
+ */
+export const isEquity = (position: Position): boolean =>
+  EQUITY_DEAL_TYPES.includes(dealTypeNow(position));
 
 export function finishRows(plan: Plan): Planned {
   const { taking, record, sees } = plan.input;
@@ -89,6 +103,7 @@ export function finishRows(plan: Plan): Planned {
     rows: planned,
     opens: opensOf(planned.filter((row) => counts(row) && readsAll(row.about, sees))),
     findings: currencyTaken(plan, rows),
+    asks: [],
     behindWalls: new Map(
       planned
         .flatMap((row) => [...row.about.keys()])
@@ -132,7 +147,7 @@ const DATES_OF: Partial<Record<BookKind, readonly string[]>> = {
 };
 
 /** The dates on which a row says something of the position it is about. */
-const datesIn = (row: DraftRow): string[] =>
+export const datesIn = (row: DraftRow): string[] =>
   // On a day without an amount nothing happened, and a flow set to zero is taken out.
   row.kind === 'cash_flow' && partsOf(row.values).length === 0
     ? []
@@ -320,11 +335,15 @@ function pointTo(entity: Entity, field: string, party: Party | null): void {
 const fieldOr = (row: DraftRow, field: string, name: string): string =>
   bookField(row.kind, field) === undefined ? name : field;
 
-/** The type nobody gives: a program of fund commitments while no row shows the vehicle holding a company itself. */
+/**
+ * The type nobody gives: a program of fund commitments while no row shows the vehicle holding a
+ * company itself. What a vehicle plans to commit is planned for funds.
+ */
 function vehicleNeeds(rows: readonly DraftRow[], vehicle: Party, row: DraftRow): void {
   if ((vehicle.facts.vehicleType ?? null) !== null) return;
+  const plans = row.kind === 'commitment_plan';
   const program =
-    row.subject?.kind === 'commitment' &&
+    (plans || row.subject?.kind === 'commitment') &&
     !rows.some(
       (other) =>
         !hasError(other) &&
@@ -333,7 +352,7 @@ function vehicleNeeds(rows: readonly DraftRow[], vehicle: Party, row: DraftRow):
     );
   vehicle.facts.vehicleType = program ? 'vehicle_type.primary_program' : 'vehicle_type.co_invest';
   const as = program
-    ? 'a primary program, because what it holds is a commitment to a fund'
+    ? `a primary program, because what it ${plans ? 'plans' : 'holds'} is a commitment to a fund`
     : 'a co-investment vehicle';
   finding(
     row,
@@ -412,7 +431,10 @@ function currencyTaken(plan: Plan, rows: readonly DraftRow[]): BookFinding[] {
     (row) =>
       BOOK_KIND_SPECS[row.kind].figures &&
       bookField(row.kind, 'currency') !== undefined &&
-      (row.values.currency ?? null) === null,
+      (row.values.currency ?? null) === null &&
+      // The companies of a fund are names alone, in no currency, until a row has an amount of one.
+      (row.kind !== 'fund_holding' ||
+        ['cost', 'value'].some((field) => (row.values[field] ?? null) !== null)),
   ).length;
   if (silent === 0) return [];
   const { currency } = plan.input;
@@ -453,8 +475,10 @@ function gatherWalls(plan: Plan, row: DraftRow): void {
       // A new pooled commitment gets the position that carries its value in the same step.
       position(entity.onRecord ? entity.position : plan.positions.positionFor(entity));
       sponsor(entity.fund.sponsor);
-    } else if (entity.kind === 'sponsor') sponsor(entity);
+    } else if (entity.kind === 'security_class') position(entity.position);
+    else if (entity.kind === 'sponsor') sponsor(entity);
     else if (entity.kind === 'company') plan.parties.behindWalls(entity).forEach(position);
+    else if (entity.kind === 'base_case') position(entity.position);
     else if (entity.kind === 'fund' || entity.kind === 'contact') sponsor(entity.sponsor);
     else if (entity.kind === 'deal') {
       sponsor(entity.sponsor);
@@ -475,6 +499,12 @@ function gatherWalls(plan: Plan, row: DraftRow): void {
     const found = link.recordId === null ? undefined : plan.parties.find(link.recordId);
     if (found !== undefined) about(found);
   }
+}
+
+/** Whether the reader may read a row, as far as it is known what it is about: a comparison may add to that. */
+export function isReadable(plan: Plan, row: DraftRow): boolean {
+  gatherWalls(plan, row);
+  return readsAll(row.about, plan.input.sees);
 }
 
 /**

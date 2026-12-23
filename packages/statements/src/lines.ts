@@ -3,6 +3,7 @@ import type { Amount, DecimalMark } from './amounts.js';
 import { asksWhere } from './bank.js';
 import { datesIn, dayOrderOf } from './dates.js';
 import type { DayOrder } from './dates.js';
+import { overlap } from './headings.js';
 import { readLabel } from './labels.js';
 import type { Label } from './labels.js';
 import type { Paper, PaperCell, PaperLine } from './paper.js';
@@ -71,28 +72,61 @@ const PROSE_CHARACTERS = 90;
 const PROSE_WORDS = 12;
 
 export function readLines(paper: Paper, manner: Manner, label: LabelReader): ReadLine[] {
-  const lines: ReadLine[] = [];
-  paper.lines.forEach((line, at) => {
-    const pieces = placed(line.text, piecesOf(line.cells, manner, label));
-    const [only, second] = pieces;
-    // "To fund a new investment, a follow-on investment and ...": a sentence, though it names a part.
-    const tells =
-      second === undefined &&
-      only !== undefined &&
-      only.text.length >= PROSE_CHARACTERS &&
-      label(only.text).about !== null;
-    const prose =
-      tells ||
-      pieces.some((piece) => piece.amount === null && isProse(piece.text, label)) ||
-      goesOn(lines[at - 1], line);
-    lines.push({ at, line, pieces, prose, figures: !prose && carriesFigures(pieces, label) });
+  const read = paper.lines.map(({ page, cells }) => ({
+    page,
+    ...piecesOf(cells, manner, label),
+  }));
+  const lines = paper.lines.map((line, at): ReadLine => {
+    const pieces = placed(line.text, withCodes(read, at, label));
+    return { at, line, pieces, prose: isRunning(pieces, label), figures: false };
   });
+  for (const lot of passagesIn(lines))
+    if (isSentence(lot)) for (const line of lot) line.prose = true;
+  for (const line of lines) line.figures = !line.prose && carriesFigures(line.pieces, label);
   return lines;
+}
+
+/** Whether a line is running text by its own words. */
+function isRunning(pieces: readonly Piece[], label: LabelReader): boolean {
+  const [only, second] = pieces;
+  // "To fund a new investment, a follow-on investment and ...": a sentence, though it names a part.
+  const tells =
+    second === undefined &&
+    only !== undefined &&
+    only.text.length >= PROSE_CHARACTERS &&
+    label(only.text).about !== null;
+  return tells || pieces.some(({ amount, text }) => amount === null && isProse(text, label));
+}
+
+/** The lines of a paper, those together whose words go on from one to the next. */
+function passagesIn(lines: readonly ReadLine[]): ReadLine[][] {
+  const out: ReadLine[][] = [];
+  for (const line of lines) {
+    const lot = out.at(-1);
+    const above = lot?.at(-1);
+    if (lot !== undefined && above !== undefined && goesOn(above, line)) lot.push(line);
+    else out.push([line]);
+  }
+  return out;
+}
+
+/** Words that make a sentence, which the label of a figure hardly ever has. */
+const SENTENCE =
+  /\b(?:is|are|was|were|will|shall|has|have|had|you|we|please|comprises|consists|represents|equals)\b/i;
+const FULL_STOP = /(?:\p{Ll}{4}|[\d)%])\.$/u;
+/** Whether lines that go on in one another are running text: one of them is, or together they make a sentence. */
+function isSentence(lines: readonly ReadLine[]): boolean {
+  if (lines.some(({ prose }) => prose)) return true;
+  const texts = lines.map(({ line }) => line.text);
+  return (
+    texts.length > 1 &&
+    (texts.some((text) => SENTENCE.test(text)) || FULL_STOP.test(texts.at(-1) ?? ''))
+  );
 }
 
 /** The end of a line whose sentence goes on in the next one. */
 const OPEN =
-  /(?:[,&-]| (?:or|and|of|for|to|in|the|an?|by|at|on|from|with|is|are|be|will|that|which|your|our|its|this|than))$/i;
+  /(?:[,&\u2010\u00ad-]| (?:or|and|of|for|to|in|the|an?|by|at|on|from|with|is|are|be|will|that|which|your|our|its|this|than))$/i;
 /** "on or before 20" over "September 2026": a day whose month stands on the next line. */
 const DAY_ALONE = /\b\d{1,2}(?:st|nd|rd|th)?$/;
 const MONTH_FIRST =
@@ -102,19 +136,28 @@ export const runsOn = (text: string, next: string): boolean =>
   OPEN.test(text) || (DAY_ALONE.test(text) && MONTH_FIRST.test(next));
 /** How far the lines of one paragraph may start apart: the first one may be set in. */
 const SET_IN = 40;
+/** "($1,650,000), management fees" and "$1,000,000 is your share": a figure that words follow. */
+const FIGURE_FIRST = /^[("]?\W?[\d.,]+\)?,? \p{Ll}/u;
+/** "Your unfunded commitment: $12,500,000": a label with its figure, complete in itself. */
+const FIELD = /: ?\S{0,5}[\d.,]+\)?$/;
 
-/** Whether a line only ends the sentence of the running text over it: "below shows the amount called." */
-function goesOn(above: ReadLine | undefined, { page, cells, text }: PaperLine): boolean {
+/** Whether a line of words goes on in the next: "in the amount of" over "$1,000,000 by October 15". */
+function goesOn(above: ReadLine, { line: { page, cells, text } }: ReadLine): boolean {
   const [first, second] = cells;
-  if (above?.prose !== true || above.line.page !== page || first === undefined) return false;
-  const left = above.pieces[0]?.left ?? first.left;
-  if (second !== undefined || Math.abs(first.left - left) > SET_IN) return false;
-  if (/[.:;!?]["\u201d)]?$/.test(above.line.text)) return false;
-  return /^["\u201c(]?\p{Ll}/u.test(text) || runsOn(above.line.text, text);
+  const [start, more] = above.line.cells;
+  if (first === undefined || second !== undefined || above.line.page !== page) return false;
+  if (start === undefined || (more !== undefined && !above.prose)) return false;
+  if (Math.abs(first.left - start.left) > SET_IN) return false;
+  if (/[.:;!?]["\u201d)]?$/.test(above.line.text) || FIELD.test(above.line.text)) return false;
+  const begins = /^["\u201c(]?\p{Ll}/u.test(text);
+  return begins || FIGURE_FIRST.test(text) || runsOn(above.line.text, text);
 }
 
 /** Whether pieces hold a figure. Years alone are the heading of a table, unless a known label is beside them. */
-export function carriesFigures(pieces: readonly Piece[], label: LabelReader): boolean {
+export function carriesFigures(
+  pieces: readonly Pick<Piece, 'text' | 'amount'>[],
+  label: LabelReader,
+): boolean {
   const amounts = pieces.filter((piece) => piece.amount !== null);
   if (amounts.length === 0) return false;
   if (amounts.some((piece) => !isYear(piece.text))) return true;
@@ -139,7 +182,7 @@ function placed(text: string, pieces: readonly Bare[]): Piece[] {
 
 /** "... 2026. Your share of": one sentence ends on the line and another begins, which no label does. */
 const NEXT_SENTENCE =
-  /\b(?!(?:incl|excl|approx|resp|misc)\.)(?:\p{Ll}{3,}|\d{4})\. \p{Lu}\p{Ll}* (?:\S+ ){3}/u;
+  /\b(?!(?:incl|excl|approx|resp|misc)\.)(?:\p{Ll}{3,}|\d[\d.,]{2,}\d)\. \p{Lu}\p{Ll}* (?:\S+ ){3}/u;
 
 /** "$120,229.00 is for management fees, $29,021.00 is for": what is said of a figure is a sentence. */
 const SAID_OF_IT = /\d (?:is|are|was|were|will be) \p{Ll}/u;
@@ -152,10 +195,49 @@ export function isProse(text: string, label: LabelReader): boolean {
   return text.length >= PROSE_CHARACTERS || text.split(' ').length >= PROSE_WORDS;
 }
 
-const isYear = (text: string): boolean => /^(?:19|20)\d{2}$/.test(text.trim());
+/** "2026", and "2026B" for the budget of that year, which is no amount in billions. */
+const isYear = (text: string): boolean => /^(?:19|20)\d{2} ?B?$/.test(text.trim());
 
-/** The words and the figures of a line, left to right. */
-function piecesOf(cells: readonly PaperCell[], manner: Manner, label: LabelReader): Bare[] {
+interface Parts {
+  /** The words and the figures of a line, left to right. */
+  pieces: Bare[];
+  /** Its currency signs and codes in cells of their own: "$", "USD". A figure behind one has it. */
+  signs: Bare[];
+}
+
+/** So many lines may stand between a heading and the first figures under it. */
+const LINES_UNDER = 6;
+
+/**
+ * The pieces of a line, with the codes on it that say what is under them: "USD | Local currency"
+ * over the columns, "EUR | 2026 | 2025" over the labels. A sign behind the label of an amount that
+ * is not given says nothing: it stands beside the figures of its column, or among their rows.
+ */
+function withCodes(
+  read: readonly (Parts & { page: number })[],
+  at: number,
+  label: LabelReader,
+): Bare[] {
+  const line = read[at];
+  if (line === undefined) return [];
+  const { page, pieces, signs } = line;
+  const [first] = pieces;
+  if (first === undefined) return signs;
+  const isRow = (other: (typeof read)[number] | undefined): boolean =>
+    other?.page === page && carriesFigures(other.pieces, label);
+  if (signs.length === 0 || isRow(line)) return pieces;
+  const next = read.slice(at + 1, at + 1 + LINES_UNDER).find(isRow)?.pieces ?? [];
+  const under = next.filter(({ amount }) => amount !== null);
+  const headsAll =
+    under.length > 1 && under.every((figure) => signs.some((sign) => overlap(figure, sign) > 0));
+  if (isRow(read[at - 1]) && !headsAll) return pieces;
+  const codes = signs.filter(
+    (sign) => sign.left < first.left || under.some((figure) => overlap(figure, sign) > 0),
+  );
+  return [...pieces, ...codes].toSorted((a, b) => a.left - b.left);
+}
+
+function piecesOf(cells: readonly PaperCell[], manner: Manner, label: LabelReader): Parts {
   const pieces: Bare[] = [];
   const signs: Bare[] = [];
   let lead: ReturnType<typeof loneLead> = null;
@@ -187,13 +269,11 @@ function piecesOf(cells: readonly PaperCell[], manner: Manner, label: LabelReade
     lead = null;
     pieces.push(...partsOf(cell, manner, label));
   }
-  // "GBP | GBP" with no figure on the line says what the columns under it are in.
-  if (pieces.length === 0) return signs;
   // "1 | Capital contributions | 2,000,000": the number in front counts the lines.
   const [first, second] = pieces;
   if (first?.amount?.strong === false && second?.amount === null && /^\d{1,2}$/.test(first.text))
     pieces.shift();
-  return pieces;
+  return { pieces, signs };
 }
 
 /**

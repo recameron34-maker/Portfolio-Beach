@@ -328,14 +328,14 @@ export function PipelineSection({ report }: { report: ShownReport }): ReactNode 
 }
 
 const NO_CONTRIBUTION = 'No contribution recorded on or before the as-of date';
-const PAID_IN_NOT_ON_RECORD = 'What was paid in is not on record';
+const NO_PAID_IN = 'No figure for what was paid in';
 const NO_VALUATION = 'No Locked valuation on or before the as-of date';
 
 /** Why invested and distributions are empty: a payment that is not on record, or none at all. */
 function noPayments(line: Line): string {
   if (line.irrFlag === 'payments_missing') return PAYMENTS_MISSING;
   // The flag names a missing valuation first, so of such a line it does not say which it is.
-  return line.irrFlag === 'no_valuation' ? PAID_IN_NOT_ON_RECORD : NO_CONTRIBUTION;
+  return line.irrFlag === 'no_valuation' ? NO_PAID_IN : NO_CONTRIBUTION;
 }
 
 /**

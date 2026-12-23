@@ -7,6 +7,7 @@ const KINDS: Readonly<Partial<Record<BookFieldType, ValueKind>>> = {
   signed: 'money',
   percent: 'percent',
   multiple: 'multiple',
+  quantity: 'number',
   count: 'count',
   year: 'year',
   date: 'day',

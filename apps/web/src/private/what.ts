@@ -3,6 +3,7 @@ import type { BookRow } from '@pb/contracts';
 import { formatDate, joinList } from '../lib/format.js';
 import { changeWords } from '../pages/book/book.js';
 import { MOST_CHANGES } from '../pages/book/record-entry.js';
+import { NOTES_TITLE } from '../pages/notes/notes.js';
 
 /**
  * What a change was about, in the words of the pages: for the note of a saved version and for
@@ -23,8 +24,10 @@ const SUBJECTS: readonly (readonly [string, string])[] = [
   ['/extraction', 'Figures read from documents'],
   ['/flags', 'Settings'],
   ['/intake', 'Data intake'],
+  ['/interactions', NOTES_TITLE],
   ['/investments', 'Base cases'],
   ['/monitoring', 'Monitoring'],
+  ['/next-steps', 'Next steps'],
   ['/opportunities', 'Pipeline'],
   ['/report-packages', 'Client packages'],
   ['/reports', 'Weekly report'],
@@ -41,6 +44,8 @@ export const OTHER_SUBJECT = 'Other changes';
 export function subjectOf(path: string): string {
   const pathname = path.split('?')[0] ?? path;
   const under = pathname.startsWith(API_PREFIX) ? pathname.slice(API_PREFIX.length) : pathname;
+  // A note is written under the record it is about: a sponsor, a deal or a position.
+  if (under.endsWith('/interactions')) return NOTES_TITLE;
   return (
     SUBJECTS.find(([start]) => under === start || under.startsWith(`${start}/`))?.[1] ??
     OTHER_SUBJECT

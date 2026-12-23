@@ -110,7 +110,7 @@ export const idempotencyKey = ops.table(
 );
 
 /**
- * The views people keep of a page's list (migration 0069, decision 0041 D31): the filters of its
+ * The views people keep of a page's list (migration 0094, decision 0041 D31): the filters of its
  * address under a name. A shared one is the whole team's to open and its owner's to change.
  */
 export const keptView = ops.table('kept_view', {
@@ -123,7 +123,7 @@ export const keptView = ops.table('kept_view', {
   ...standardColumns,
 });
 
-/** The kept view a page shows a person first (migration 0069). */
+/** The kept view a page shows a person first (migration 0094). */
 export const firstView = ops.table(
   'first_view',
   {

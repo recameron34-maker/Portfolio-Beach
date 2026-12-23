@@ -41,6 +41,42 @@ const dealStage = z.enum([
   'Passed',
 ]);
 
+/** The terms of a class of shares as a row of the book gives them, each only where it was given. */
+const securityTerms = z
+  .object({
+    votesPerShare: money,
+    originalIssuePrice: money,
+    underlyingClassId: uuid,
+    seniorityRank: z.number().int().min(1),
+    preferenceMultiple: money,
+    preferenceBase: z.string(),
+    preferenceStatedAmount: money,
+    participation: z.string(),
+    participationCapMultiple: money,
+    participationCapBasis: z.string(),
+    dividendRate: money,
+    dividendCumulative: z.boolean(),
+    dividendForm: z.string(),
+    dividendElectionDefault: z.string(),
+    compounding: z.string(),
+    dayCount: z.string(),
+    accrualStartDate: isoDate,
+    firstCompoundingDate: isoDate,
+    accruedInPreference: z.boolean(),
+    convertible: z.boolean(),
+    conversionPrice: money,
+    conversionRatioStated: money,
+    accruedOnConversion: z.string(),
+    antiDilution: z.string(),
+    exercisePrice: money,
+    expiryDate: isoDate,
+    maturityDate: isoDate,
+  })
+  .partial()
+  .strict();
+/** The staged row a record came from, and the words its page says that with. */
+const fromRow = { intakeRowId: uuid, sourceNote: z.string().min(1) };
+
 export const syntheticDatasetSchema = z.object({
   version: z.literal(1),
   profile: z.string(),
@@ -637,6 +673,91 @@ export const syntheticDatasetSchema = z.object({
         ),
     )
     .default([]),
+  /**
+   * The workbook and the forms of the book that the classes of shares came in with (migration
+   * 0055, docs/14 section 15); [] for a dataset made before them. Each was approved whole, so each
+   * of its rows is promoted. A row's payload is the one the book keeps of it.
+   */
+  intakeFiles: z
+    .array(
+      z.object({
+        id: uuid,
+        source: z.enum(['book', 'entry']),
+        fileName: z.string().min(1),
+        contentHash: z.string().regex(/^[0-9a-f]{64}$/),
+        receivedBy: uuid,
+        receivedAt: instant,
+        approvedBy: uuid,
+        approvedAt: instant,
+        rows: z
+          .array(
+            z.object({
+              id: uuid,
+              rowNo: z.number().int().min(1),
+              naturalKey: z.string().min(1),
+              targetEntity: z.string().min(1),
+              targetId: uuid,
+              payload: z.record(z.string(), z.unknown()),
+              /** The reason it was approved with. */
+              decision: z.string().nullable(),
+            }),
+          )
+          .min(1),
+      }),
+    )
+    .default([]),
+  /**
+   * The classes of shares and notes of four companies (migrations 0060 to 0062); [] for a dataset
+   * made before them. What is held of a class and how many there are came with its first terms.
+   */
+  securityClasses: z
+    .array(
+      z.object({
+        id: uuid,
+        investmentId: uuid,
+        portfolioCompanyId: uuid,
+        shortName: z.string().min(1),
+        securityType: z.string(),
+        /** From the earliest day on: each states what it changed, and the first all there was. */
+        versions: z
+          .array(
+            z.object({
+              id: uuid,
+              effectiveFrom: isoDate,
+              terms: securityTerms,
+              revisionReason: z.string().nullable(),
+              ...fromRow,
+            }),
+          )
+          .min(1),
+        /** What the position bought of it; null for a class of others alone. */
+        holding: z.object({ id: uuid, shares: money, cost: money }).nullable(),
+        count: z.object({ id: uuid, lineId: uuid, outstanding: money }),
+        rights: z.array(
+          z.object({
+            id: uuid,
+            rightType: z.string(),
+            summary: z.string().min(1),
+            affectsWaterfall: z.boolean(),
+            ...fromRow,
+          }),
+        ),
+      }),
+    )
+    .default([]),
+  /** A person's word that the classes of a company are all there are; [] as above. */
+  classListStatements: z
+    .array(
+      z.object({
+        id: uuid,
+        investmentId: uuid,
+        portfolioCompanyId: uuid,
+        classIds: z.array(uuid).min(1),
+        statedBy: uuid,
+        statedAt: instant,
+      }),
+    )
+    .default([]),
 });
 
 /** The dataset after parse: every array present (the later arrays fill in as []). */
@@ -663,7 +784,10 @@ type LaterArray =
   | 'contacts'
   | 'captureOptins'
   | 'interactions'
-  | 'approvedStatistics';
+  | 'approvedStatistics'
+  | 'intakeFiles'
+  | 'securityClasses'
+  | 'classListStatements';
 
 /**
  * The dataset as a producer builds it (tools/synthetic) and a reader receives it: the Phase 3 arrays
@@ -889,6 +1013,17 @@ export async function loadSyntheticDataset(
       approvedAt: toDateOrNull(approvedAt),
     })),
   );
+  Object.assign(counts, await loadSecurities(db, data));
+  await insert(
+    'classListStatements',
+    schema.classListStatement,
+    data.classListStatements.map(({ statedAt, ...row }) => ({
+      ...row,
+      isComplete: true,
+      statedAt: toDate(statedAt),
+      sequence: 1,
+    })),
+  );
   return counts;
 }
 
@@ -971,5 +1106,152 @@ async function loadUnderwritingCases(
           );
     });
   }
+  return counts;
+}
+
+/**
+ * The classes of shares of a company with the rows of the book they came in with (migrations 0055
+ * and 0060 to 0062). A term, a holding, a count and a right each say which approved row they are
+ * from, and the tables refuse one that is from none, so they are written with their rows in one
+ * transaction; what comes from a file that is there already is left as it is.
+ */
+async function loadSecurities(
+  db: PgliteDatabase<Schema>,
+  { intakeFiles, securityClasses }: ParsedSyntheticDataset,
+): Promise<Record<string, number>> {
+  const counts = {
+    intakeFiles: intakeFiles.length,
+    intakeRows: intakeFiles.reduce((n, { rows }) => n + rows.length, 0),
+    securityClasses: securityClasses.length,
+    securityRights: securityClasses.reduce((n, { rights }) => n + rights.length, 0),
+  };
+  if (intakeFiles.length === 0 && securityClasses.length === 0) return counts;
+  const f = schema.intakeFile;
+  const present = new Set((await db.select({ id: f.id }).from(f)).map(({ id }) => id));
+  const fileOf = new Map(
+    intakeFiles.flatMap((file) => file.rows.map((row) => [row.id, file] as const)),
+  );
+  /** What a record keeps of the row it is from; null for one that is there already. */
+  const from = ({ intakeRowId, sourceNote }: { intakeRowId: string; sourceNote: string }) => {
+    const file = fileOf.get(intakeRowId);
+    if (file === undefined)
+      throw new Error(`a record of the dataset is from the row ${intakeRowId}, which no file has`);
+    const { id, receivedBy, approvedBy, approvedAt } = file;
+    return present.has(id)
+      ? null
+      : {
+          intakeRowId,
+          sourceNote,
+          enteredBy: receivedBy,
+          approvedBy,
+          approvedAt: toDate(approvedAt),
+        };
+  };
+
+  const classes: (typeof schema.securityClass.$inferInsert)[] = [];
+  const versions: (typeof schema.securityClassVersion.$inferInsert)[] = [];
+  const movements: (typeof schema.holdingMovement.$inferInsert)[] = [];
+  const tables: (typeof schema.capitalTable.$inferInsert)[] = [];
+  const lines: (typeof schema.capitalTableLine.$inferInsert)[] = [];
+  const rights: (typeof schema.securityRight.$inferInsert)[] = [];
+  for (const cls of securityClasses) {
+    const { id: classId, investmentId, portfolioCompanyId, shortName, securityType } = cls;
+    const at = { investmentId, portfolioCompanyId };
+    for (const [
+      i,
+      { id, effectiveFrom, terms, revisionReason, ...source },
+    ] of cls.versions.entries()) {
+      const kept = from(source);
+      if (kept === null) continue;
+      versions.push({
+        id,
+        classId,
+        version: i + 1,
+        ...at,
+        effectiveFrom,
+        nameInDocuments: shortName,
+        ...terms,
+        revisionReason,
+        ...kept,
+      });
+      if (i > 0) continue;
+      const { intakeRowId } = kept;
+      classes.push({ id: classId, ...at, shortName, securityType, intakeRowId });
+      const record = (key: string) => ({ id: key, recordKey: key, version: 1, ...at, ...kept });
+      const { holding, count } = cls;
+      if (holding !== null)
+        movements.push({
+          ...record(holding.id),
+          sourceNote: `Opening balance. ${kept.sourceNote}`,
+          securityClassId: classId,
+          movementDate: effectiveFrom,
+          movementKind: 'movement_kind.purchase',
+          heldVia: 'held_via.direct',
+          shares: holding.shares,
+          cost: holding.cost,
+        });
+      tables.push({ ...record(count.id), asOfDate: effectiveFrom, isComplete: false });
+      lines.push({
+        id: count.lineId,
+        capitalTableId: count.id,
+        ...at,
+        securityClassId: classId,
+        outstanding: count.outstanding,
+      });
+    }
+    for (const { id, rightType, summary, affectsWaterfall, ...source } of cls.rights) {
+      const kept = from(source);
+      if (kept !== null)
+        rights.push({
+          id,
+          recordKey: id,
+          version: 1,
+          ...at,
+          securityClassId: classId,
+          rightType,
+          summary,
+          affectsWaterfall,
+          ...kept,
+        });
+    }
+  }
+
+  const fresh = intakeFiles.filter(({ id }) => !present.has(id));
+  await db.transaction(async (tx) => {
+    const add = async (table: PgTable, rows: readonly Record<string, unknown>[]): Promise<void> => {
+      for (const batch of chunks(rows)) if (batch.length > 0) await tx.insert(table).values(batch);
+    };
+    await add(
+      f,
+      fresh.map(({ rows, approvedBy: _by, approvedAt: _at, receivedAt, ...file }) => ({
+        ...file,
+        receivedAt: toDate(receivedAt),
+        rowCount: rows.length,
+        status: 'promoted',
+        reading: { sheets: [], findings: [] },
+      })),
+    );
+    await add(
+      schema.intakeRow,
+      fresh.flatMap(({ id, approvedBy, approvedAt, rows }) =>
+        rows.map((row) => ({
+          ...row,
+          intakeFileId: id,
+          diff: { changes: [] },
+          status: 'promoted',
+          reviewerId: approvedBy,
+          decidedAt: toDate(approvedAt),
+          promotedAt: toDate(approvedAt),
+        })),
+      ),
+    );
+    // The terms of a class may name another one, so the classes come first.
+    await add(schema.securityClass, classes);
+    await add(schema.securityClassVersion, versions);
+    await add(schema.holdingMovement, movements);
+    await add(schema.capitalTable, tables);
+    await add(schema.capitalTableLine, lines);
+    await add(schema.securityRight, rights);
+  });
   return counts;
 }

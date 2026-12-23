@@ -1,12 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import type { ReactNode, SyntheticEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Combobox, Dropdown, Input, Option, Textarea } from '@fluentui/react-components';
 import type { InputProps } from '@fluentui/react-components';
-import { normalizeName } from '@pb/validation';
+import { COUNTRY_NAMES, normalizeName } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { taxonomyQuery } from '../../app/queries.js';
 import { labelOf } from '../../lib/format.js';
+import { NEVER_TYPED } from '../../lib/never-typed.js';
 import { offered } from '../../lib/offered.js';
 import { termsOf } from '../pipeline/pipeline.js';
 import { LONG_TEXTS, tidied } from './form-values.js';
@@ -23,6 +24,8 @@ const UNFINISHED_DATE = 'unfinished';
 interface Suggestion {
   value: string;
   words: string;
+  /** What a value of a list means, where the list says it. */
+  means?: string | undefined;
 }
 
 /** Currencies offered by name; any other code can be typed. */
@@ -34,16 +37,10 @@ const CURRENCIES: readonly Suggestion[] = (() => {
   }));
 })();
 
+const COUNTRIES = COUNTRY_NAMES.map((name): Suggestion => ({ value: name, words: name }));
+
 /** As many as a person reads down; typing another letter finds the rest. */
 const MOST_SUGGESTED = 50;
-
-/**
- * A mark nobody types, put before the text Fluent compares with what is typed. Without it the
- * first name that starts with what was typed counts as chosen, and going on to the next field
- * takes it: a new "Example Growth" would become "Example Growth Partners III" by itself. With it
- * a suggestion is taken only when the person moves to it or presses it.
- */
-const NEVER_TYPED = '\u200b';
 
 /** A text field that suggests what is on record. What is typed stands: a new one is allowed. */
 function SuggestInput({
@@ -106,6 +103,7 @@ function ChoiceInput({
   choices: readonly Suggestion[];
   onTyped: (typed: string) => void;
 }): ReactNode {
+  const id = useId();
   const chosen = choices.find((one) => one.value === typed);
   return (
     <Dropdown
@@ -117,11 +115,29 @@ function ChoiceInput({
       <Option value="" text="">
         Not given
       </Option>
-      {choices.map((one) => (
-        <Option key={one.value} value={one.value} text={one.words}>
-          {one.words}
-        </Option>
-      ))}
+      {choices.map(({ value, words, means }) =>
+        means === undefined ? (
+          <Option key={value} value={value} text={words}>
+            {words}
+          </Option>
+        ) : (
+          // Its name stays its label; what it means is read after it.
+          <Option
+            key={value}
+            value={value}
+            text={words}
+            aria-label={words}
+            aria-describedby={`${id}-${value}`}
+          >
+            <span>
+              {words}
+              <span id={`${id}-${value}`} className="pb-cell-sub">
+                {means}
+              </span>
+            </span>
+          </Option>
+        ),
+      )}
     </Dropdown>
   );
 }
@@ -143,6 +159,7 @@ function TermInput({
   const choices = offered(termsOf(taxonomy.data, domain), rest.typed).map((t) => ({
     value: t.code,
     words: t.label,
+    means: t.plainWords,
   }));
   return <ChoiceInput {...rest} choices={choices} />;
 }
@@ -154,6 +171,7 @@ const DIGITS: ReadonlySet<BookField['type']> = new Set([
   'signed',
   'percent',
   'multiple',
+  'quantity',
   'count',
   'year',
 ]);
@@ -217,6 +235,16 @@ export function FieldInput({
         onDone={(text) => choose(tidied(field, text))}
       />
     );
+  if (field.type === 'country')
+    return (
+      <SuggestInput
+        placeholder="Choose or type a country"
+        typed={typed}
+        suggestions={COUNTRIES}
+        onTyped={onTyped}
+        onDone={(text) => choose(tidied(field, text))}
+      />
+    );
   if (LONG_TEXTS.has(field.key))
     return (
       <Textarea
@@ -242,7 +270,9 @@ export function FieldInput({
   return (
     <Input
       {...props}
-      {...(DIGITS.has(field.type) ? { inputMode: 'decimal' as const } : {})}
+      {...(DIGITS.has(field.type) && field.counts !== 'ratio'
+        ? { inputMode: 'decimal' as const }
+        : {})}
       {...(unit === undefined ? {} : { contentAfter: unit })}
     />
   );

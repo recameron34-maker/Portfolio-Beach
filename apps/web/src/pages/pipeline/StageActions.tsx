@@ -34,6 +34,7 @@ import type { ActionLog } from '../../lib/workflow.js';
 import { useOpportunityCommand } from './api.js';
 import { advanceBlocker, isIsoDate, isPositiveAmount, termsOf } from './pipeline.js';
 import { dialogSurfaceMotion, useReducedMotion } from '../../components/motion.js';
+import { useTitleFocus } from '../../components/title-focus.js';
 
 type StageOption = CommandOption<DealStage, OpportunityCommand>;
 
@@ -140,6 +141,7 @@ function ClosingDialog({
   const amount = commitment.trim();
   const ready = isIsoDate(closeDate) && isPositiveAmount(amount);
   const motion = dialogSurfaceMotion(useReducedMotion());
+  const title = useTitleFocus();
   return (
     <Dialog
       surfaceMotion={motion}
@@ -158,7 +160,9 @@ function ClosingDialog({
           }}
         >
           <DialogBody>
-            <DialogTitle>Open closing</DialogTitle>
+            <DialogTitle ref={title} tabIndex={-1}>
+              Open closing
+            </DialogTitle>
             <DialogContent className="pb-dialog-content">
               <p className="pb-meta">{subject}</p>
               {hasClosing ? (

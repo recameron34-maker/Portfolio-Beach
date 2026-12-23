@@ -1,4 +1,5 @@
 import type { BookKind } from '@pb/contracts';
+import { columnLetters } from '@pb/xlsx';
 import { describe, expect, it } from 'vitest';
 import { columnLines, gridOf, LISTS, readSheets, saidLines, sheetOf } from './fixtures.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookFieldsOf } from './kinds.js';
@@ -24,6 +25,7 @@ function exampleOf({
   type,
   domain,
   label,
+  counts,
 }: BookField): [value: string, cell: string | BookCell] {
   switch (type) {
     case 'amount':
@@ -33,6 +35,8 @@ function exampleOf({
       return ['0.125', number('0.125', true)];
     case 'multiple':
       return ['1.85', number('1.85')];
+    case 'quantity':
+      return counts === 'ratio' ? ['2', '2:1'] : ['1250000.5', number('1250000.5')];
     case 'count':
       return ['2', number('2')];
     case 'year':
@@ -46,6 +50,8 @@ function exampleOf({
     }
     case 'currency':
       return ['USD', 'USD'];
+    case 'country':
+      return ['US', 'United States'];
     case 'email':
       return ['jordan@example.com', 'jordan@example.com'];
     case 'flag':
@@ -90,9 +96,7 @@ describe('the workbook the portal gives out', () => {
     const sheet = sheetOf(reading);
     expect(sheet).toMatchObject({ use: true, kind, confidence: 'sure', headerRow: 2, needs: [] });
     expect(columnLines(sheet)).toEqual(
-      fields.map(
-        (field, i) => `${String.fromCharCode(65 + i)} ${headingOf(kind, field)}: ${field.key}`,
-      ),
+      fields.map((field, i) => `${columnLetters(i)} ${headingOf(kind, field)}: ${field.key}`),
     );
     expect(reading.rows.map(({ values }) => values)).toEqual([
       Object.fromEntries(fields.map((field) => [field.key, exampleOf(field)[0]])),
@@ -151,11 +155,13 @@ describe('what the value of a field is in a file that is taken away', () => {
       amount: 'money',
       percent: 'percent',
       multiple: 'multiple',
+      quantity: 'number',
       year: 'year',
       date: 'day',
       quarter_end: 'day',
       name: 'text',
       term: 'text',
+      country: 'text',
       flag: 'text',
     });
   });

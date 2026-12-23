@@ -389,6 +389,38 @@ describe('two people at once', () => {
     expect(names(engines[0]!)).toEqual(['theirs again', 'mine, corrected']);
   });
 
+  it("shows the firm's logo as it is now, whoever changed it", async () => {
+    const { store, desk } = await opened();
+    expect(desk.view.logo).toBeNull();
+    // The owner gives one from another computer: this page hears of it when it next asks.
+    await store.changeLogo(new File(['png'], 'first.png'));
+    await desk.check();
+    expect(desk.view.logo?.sha).toBe('of first.png');
+    await desk.changeLogo(new File(['png'], 'second.png'));
+    expect(desk.view.logo?.sha).toBe('of second.png');
+    await desk.changeLogo(null);
+    expect(desk.view.logo).toBeNull();
+  });
+
+  it('does not go back to the logo before when an answer from then arrives late', async () => {
+    const { store, desk } = await opened();
+    let arrive = (): void => undefined;
+    const then = await store.state();
+    vi.spyOn(store, 'state').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          arrive = () => {
+            resolve(then);
+          };
+        }),
+    );
+    const asked = desk.check();
+    await desk.changeLogo(new File(['png'], 'new.png'));
+    arrive();
+    await asked;
+    expect(desk.view.logo?.sha).toBe('of new.png');
+  });
+
   it('opens a newer version by itself when nothing is unsaved', async () => {
     const { desk, store, engines, onNewBook } = await opened();
     store.saveAs('Robin Sample', [{ id: ID(1), name: 'theirs' }]);
@@ -1111,6 +1143,11 @@ describe('the words for a change', () => {
       .map((route) => `${route.method} ${route.path}`);
     expect(unnamed).toEqual([]);
     expect(subjectOf('/api/v1/book/files/1/commands?x=1')).toBe('Files and records');
+    // A note is a note, whichever record it was written on.
+    for (const record of ['sponsors/1', 'opportunities/1', 'investments/1'])
+      expect(subjectOf(`/api/v1/${record}/interactions`), record).toBe('Calls, meetings and notes');
+    expect(subjectOf('/api/v1/interactions/1')).toBe('Calls, meetings and notes');
+    expect(subjectOf('/api/v1/next-steps/1/commands')).toBe('Next steps');
     expect(noteOf(['Pipeline', 'Valuations', 'Pipeline'])).toBe('Pipeline (2), Valuations');
   });
 

@@ -18,6 +18,9 @@ export type MockRoutes = Record<
   MockResponse | ((url: URL, method: string) => MockResponse)
 >;
 
+/** Something that keeps what is sent to it: asked for what the routes do not name, null when it is not its own. */
+export type StandIn = (url: URL, method: string, body: unknown) => MockResponse | null;
+
 export const ok = (body: unknown): MockResponse => ({ status: 200, body });
 
 /** A 200 whose body is a file's bytes, as the file routes answer. */
@@ -82,18 +85,23 @@ export const failing = (status: 403 | 404 | 501, instance: string): MockResponse
   body: problemFixture(status, instance),
 });
 
-/** Answers fetch from the fixtures; a path the routes do not name answers 404. Restore with vi.restoreAllMocks(). */
-export function mockApi(routes: MockRoutes): void {
+/**
+ * Answers fetch from the fixtures, and from a stand-in where one is given; a path neither names
+ * answers 404. Restore with vi.restoreAllMocks().
+ */
+export function mockApi(routes: MockRoutes, standIn?: StandIn): void {
   vi.spyOn(globalThis, 'fetch').mockImplementation(
     (input: RequestInfo | URL, init?: RequestInit) => {
       const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       const url = new URL(raw, 'http://test.local');
       const route = routes[url.pathname + url.search] ?? routes[url.pathname];
+      const method = (init?.method ?? 'GET').toUpperCase();
+      const sent: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
       const { status, body, file } =
         route === undefined
-          ? failing(404, url.pathname)
+          ? (standIn?.(url, method, sent) ?? failing(404, url.pathname))
           : typeof route === 'function'
-            ? route(url, (init?.method ?? 'GET').toUpperCase())
+            ? route(url, method)
             : route;
       if (file !== undefined)
         return Promise.resolve(

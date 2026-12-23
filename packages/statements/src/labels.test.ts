@@ -266,6 +266,20 @@ describe('readLabel on a statement', () => {
     expect(readLabel(text, ACCOUNT_WORDS, null).name).toBeNull();
   });
 
+  it.each([
+    ['3 Months Ended', 'quarter'],
+    ['3 months', 'quarter'],
+    ['6 Months Ended', 'year'],
+    ['9-Months Ended', 'year'],
+    ['9 months', 'year'],
+    ['12 Months Ended', 'ltm'],
+    ['1 Month Ended', 'month'],
+    ['Month', 'month'],
+    ['Month ended', 'month'],
+  ])('takes "%s" for as long as its number says', (words, when) => {
+    expect(said(words)).toBe(`nothing known, ${when}`);
+  });
+
   it('says what a phrase without a name says', () => {
     expect(said('Year to date')).toBe('nothing known, year');
     expect(said('Your share')).toBe('share, bare, ours');
@@ -370,6 +384,10 @@ describe('readLabel on a notice', () => {
     ['Equalization payment', 'other'],
     ['Rebalancing', 'other'],
     ['Catch-up contribution', 'other'],
+    ['Catch-up contribution for investments', 'investments'],
+    ['Catch-up management fees', 'management_fees'],
+    ['True-up of management fees', 'management_fees'],
+    ['Equalisation contribution for expenses', 'partnership_expenses'],
     ['Fund operating costs', 'partnership_expenses'],
     ['Unfunded capital commitment post capital call', 'unfunded, after call'],
     ['Percentage of commitment called', 'nothing known'],
@@ -382,6 +400,12 @@ describe('readLabel on a notice', () => {
     ['Total capital due', 'amount, total'],
     ['Contribution for management fees', 'management_fees'],
     ['Remaining undrawn after this drawdown', 'unfunded, after call'],
+    ['Remaining after this call', 'unfunded, after call'],
+    ['Left to call', 'unfunded'],
+    ['Called so far', 'contributions, to_date'],
+    ['Already called', 'contributions, before call'],
+    ['Now called', 'contributions, this call'],
+    ['Called with this notice', 'contributions, this call'],
   ])('knows "%s" on a call', (text, expected) => {
     expect(said(text, CALL_WORDS)).toBe(expected);
   });

@@ -86,6 +86,21 @@ describe('the names on a paper', () => {
       ]);
   });
 
+  it.each(['Portfolio Company Profile', 'Company Fact Sheet', 'Investment Tear Sheet'])(
+    'takes the title "%s" for the name of no company',
+    async (title) => {
+      const said = await names((p) => {
+        p.text('Trial Juniper Logistics, Inc.');
+        p.text(title);
+        p.text('As of September 30, 2026');
+        p.stops([left(72), right(440)]);
+        p.row('LTM revenue', '184.2');
+        p.row('Net debt', '122.5');
+      }, 'company_report');
+      expect(said.filter((name) => name.includes(title))).toEqual([]);
+    },
+  );
+
   it('keeps the end of a fund\u2019s name out of the title under it', async () => {
     for (const lines of [
       ['Example Ridge Buyout Fund V, LP', 'Statement of Capital Account'],
@@ -320,6 +335,49 @@ describe('the names on a paper', () => {
     ]);
   });
 
+  describe('in the title of a notice', () => {
+    const FUND = 'Example Growth Partners III, L.P.';
+    const OURS = 'Sample Beach Co-Invest I, L.P.';
+    /** The fund and the investor of a notice whose letterhead is the fund's own. */
+    const titled = async (...lines: string[]): Promise<string[]> =>
+      (
+        await names((p) => {
+          for (const line of lines) p.text(line);
+          p.stops([left(72), right(500)]);
+          p.row('Amount due', '$1,000,000');
+        }, 'capital_call')
+      ).map((name) => name.split(' (')[0] ?? '');
+
+    it('takes whom a notice is to for the investor, and not for the fund', async () => {
+      for (const lead of ['', 'Re: '])
+        expect(await titled(FUND, `${lead}Capital Call Notice No. 7 to ${OURS}`)).toEqual([
+          `fund: ${FUND}`,
+          `investor: ${OURS}`,
+        ]);
+    });
+
+    it('leaves the number of a notice out of the name behind it', async () => {
+      for (const title of [
+        `Capital Call Notice No. 7 - ${FUND}`,
+        `Capital Call Notice No. 7 of ${FUND}`,
+        `Drawdown Notice 7 in ${FUND}`,
+        `Capital Call Notice to the Limited Partners of ${FUND}`,
+      ])
+        expect(await titled(title, `To: ${OURS}`)).toEqual([`fund: ${FUND}`, `investor: ${OURS}`]);
+    });
+
+    it('is not sure whether a notice "for" somebody names the fund or the investor', async () => {
+      expect(await titled(`Capital Call Notice No. 7 for ${FUND}`, `To: ${OURS}`)).toEqual([
+        `fund: ${FUND}`,
+        `investor: ${OURS}`,
+      ]);
+      expect(await titled(FUND, `Capital Call Notice No. 7 for ${OURS}`)).toEqual([
+        `fund?: ${FUND}`,
+        `investor?: ${OURS}`,
+      ]);
+    });
+  });
+
   it('takes the name over our own column for the investor', async () => {
     expect(
       await names((p) => {
@@ -333,6 +391,18 @@ describe('the names on a paper', () => {
       'fund: Example Growth Partners III (Example Growth Partners III Capital Account Statement)',
       'investor: Sample Beach Co-Invest I (Sample Beach Co-Invest I)',
     ]);
+  });
+
+  it('names nobody from what a card says under its figure', async () => {
+    const stops = [center(110), center(260), center(410), center(530)];
+    expect(
+      await names((p) => {
+        p.text('Capital Account Statement as of September 30, 2026');
+        p.rowAt(stops, ['Commitment', 'Contributed', 'NAV', 'Unfunded'], { leading: 30 });
+        p.rowAt(stops, ['$25.0m', '$17.5m', '$21.9m', '$7.5m'], { size: 14 });
+        p.rowAt(stops, ['+15% vs PY', '+22% vs PY', '1.25x', '30%']);
+      }),
+    ).toEqual([]);
   });
 
   it('names nobody from the headings of two columns', async () => {
@@ -358,6 +428,48 @@ describe('the names on a paper', () => {
         p.row('Total', null, '116.6', '166.7');
       }),
     ).toEqual([]);
+  });
+
+  it('names no company for a report on a fund, which is on none of those it holds', async () => {
+    expect(
+      await names((p) => {
+        p.text('Quarterly Report');
+        p.stops([left(72), right(330), right(440), right(540)]);
+        p.row('Company', 'Original Cost', 'Remaining Cost', 'Fair Value');
+        p.row('Trial Cedar Holdings', '61.2', '50.0', '94.8');
+        p.row('Example Fern Clinics', '55.4', '55.4', '71.9');
+      }, 'fund_report'),
+    ).toEqual([]);
+  });
+
+  it('names the company at the head of the paper before what stands over its figures', async () => {
+    const under = (...columns: string[]): Promise<string[]> =>
+      names((p) => {
+        const at = [left(72), ...columns.map((_, index) => right(320 + index * 110))];
+        p.text('Trial Juniper Logistics, Inc.');
+        p.text('Company Report');
+        p.text('September 30, 2026');
+        p.rowAt(at, ['', ...columns]);
+        p.rowAt(at, ['LTM revenue', ...columns.map(() => '100.0')]);
+        p.rowAt(at, ['LTM EBITDA', ...columns.map(() => '20.0')]);
+      }, 'company_report');
+    const company = ['company?: Trial Juniper Logistics, Inc. (Trial Juniper Logistics, Inc.)'];
+    expect(await under('Northern Region')).toEqual(company);
+    expect(await under('Retail', 'Wholesale')).toEqual(company);
+  });
+
+  it('names no investor from the funds over the columns of a report', async () => {
+    const at = [left(72), right(340), right(540)];
+    expect(
+      await names((p) => {
+        p.text('Sample Oak Buyout Fund IV, L.P.');
+        p.text('Quarterly Report');
+        p.text('September 30, 2026');
+        p.rowAt(at, ['', 'Sample Oak Buyout Fund III, L.P.', 'Sample Oak Buyout Fund IV, L.P.']);
+        p.rowAt(at, ['Commitments', '450.0', '600.0']);
+        p.rowAt(at, ['Net asset value', '510.0', '439.6']);
+      }, 'fund_report'),
+    ).toEqual(['fund: Sample Oak Buyout Fund IV, L.P. (Sample Oak Buyout Fund IV, L.P.)']);
   });
 
   it('names nobody from a greeting to everybody', async () => {

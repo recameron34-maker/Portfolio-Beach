@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BookChoices, BookSheetChoice } from '@pb/contracts';
 import type { BookFileReading, BookLists } from '@pb/validation';
-import { readBookPaper } from './book.js';
+import { NAME_AT_HEAD, readBookPaper } from './book.js';
 import { paperOfPdf } from './paper.js';
 import { NOTICES } from './test/notices.js';
 import { left, page, pdfOf, right } from './test/papers.js';
@@ -74,6 +74,7 @@ describe('a capital account statement', () => {
       'fund Example Growth Partners III, L.P. (page 1)',
       'vehicle Sample Beach Co-Invest I, L.P. (page 1)',
       'asOf 2026-06-30 (page 1)',
+      'periodStart 2026-04-01 (page 1)',
       'currency USD',
       'opening 18250000.00 (page 1)',
       'contributionsInPeriod 1750000.00 (page 1)',
@@ -103,29 +104,46 @@ describe('a capital account statement', () => {
   it('shows what each figure was read from, in the words of the paper', async () => {
     const [sheet] = (await read(STATEMENTS.oneColumn())).sheets;
     expect(sheet?.columns.map(({ letter, heading, field }) => [letter, heading, field])).toEqual([
-      ['A', 'Sponsor fund', 'fund'],
-      ['B', 'Vehicle', 'vehicle'],
-      ['C', 'Period end', 'asOf'],
-      ['D', 'Beginning capital balance', 'opening'],
-      ['E', 'Contributions in the period', 'contributionsInPeriod'],
-      ['F', 'Distributions in the period', 'distributionsInPeriod'],
-      ['G', 'Ending capital balance', 'value'],
-      ['H', 'Total commitment', 'committed'],
-      ['I', 'Contributions to date', 'paidIn'],
-      ['J', 'Distributions to date', 'distributions'],
-      ['K', 'Unfunded commitment', 'unfunded'],
-      ['L', 'Management fees in the period', null],
-      ['M', 'Partnership expenses in the period', null],
-      ['N', 'Realized gain or loss in the period', null],
-      ['O', 'Unrealized gain or loss in the period', null],
+      ['B', 'Sponsor fund', 'fund'],
+      ['C', 'Vehicle', 'vehicle'],
+      ['F', 'Period end', 'asOf'],
+      ['Q', 'Period start', 'periodStart'],
+      ['K', 'Beginning capital balance', 'opening'],
+      ['L', 'Contributions in the period', 'contributionsInPeriod'],
+      ['M', 'Distributions in the period', 'distributionsInPeriod'],
+      ['O', 'Ending capital balance', 'value'],
+      ['G', 'Total commitment', 'committed'],
+      ['H', 'Contributions to date', 'paidIn'],
+      ['I', 'Distributions to date', 'distributions'],
+      ['J', 'Unfunded commitment', 'unfunded'],
+      ['S', 'Management fees in the period', null],
+      ['T', 'Partnership expenses in the period', null],
+      ['V', 'Realized gain or loss in the period', null],
+      ['W', 'Unrealized gain or loss in the period', null],
     ]);
-    expect(sheet?.columns[6]).toEqual({
-      letter: 'G',
+    expect(sheet?.columns[7]).toEqual({
+      letter: 'O',
       heading: 'Ending capital balance',
       field: 'value',
       scale: '1',
       samples: ['Ending capital account balance, June 30, 2026 $20,050,000'],
+      page: 1,
     });
+  });
+
+  it('gives each value of the row the words it was read from', async () => {
+    const [row] = (await read(STATEMENTS.oneColumn())).rows;
+    expect(row?.words).toMatchObject({
+      value: 'Ending capital account balance, June 30, 2026 $20,050,000',
+      asOf: expect.stringContaining('June 30, 2026') as unknown,
+    });
+    // What no words of the paper say has none: the currency is said of the paper as a whole.
+    expect(Object.keys(row?.words ?? {}).toSorted()).toEqual(
+      Object.keys(row?.cells ?? {}).toSorted(),
+    );
+    const said = (await read(STATEMENTS.oneColumn(), { fixed: { committed: '26000000' } })).rows[0];
+    expect(said?.values.committed).toBe('26000000.00');
+    expect(said?.words).not.toHaveProperty('committed');
   });
 
   it('says what adds up, why a figure is a gap, and what has no place in the book', async () => {
@@ -133,7 +151,6 @@ describe('a capital account statement', () => {
     expect(saidOfRows(reading)).toEqual([
       'note: Opening to closing balance: 18,250,000 at the start + 1,750,000 contributed - 800,000 distributed + 850,000 of gains, income and costs = 20,050,000, as the paper says.',
       'note: Commitment less contributions: 25,000,000 committed - 19,500,000 paid in = 5,500,000, as the unfunded commitment says.',
-      'note: Period start is left out. The paper names the time ended Jun 30, 2026 and not its first day.',
       'note: Fees and expenses in the period is left out. The paper gives fees and expenses on lines of their own and no total.',
       'note: Net gain or loss is left out. The paper gives the gain in parts and no total: Management fees -75,000, Partnership expenses -12,500, Net realized gain 310,000 and Net change in unrealized appreciation 627,500, together 850,000.',
       'note: The paper also gives figures the book has no field for: management fees in the period 75,000, partnership expenses in the period 12,500, realized gain or loss in the period 310,000 and unrealized gain or loss in the period 627,500.',
@@ -307,6 +324,50 @@ describe('figures that are not certain', () => {
       expect(warned(told).some((one) => one.startsWith('error'))).toBe(false);
     }
   });
+
+  it.each([
+    ['that names no unit', '', '10,500', 'does not say whether its amounts are whole'],
+    ['whose amounts are small for dollars', 'All amounts in USD', '10,500', 'they may be in'],
+  ])('are asked about by their unit on a paper %s', async (_what, note, ending, reason) => {
+    const pages = [
+      page((p) => {
+        p.text('Example Delta Fund II, L.P.', { size: 13, leading: 18 });
+        p.text('Capital Account Statement', { size: 11, leading: 16 });
+        p.text(`As of June 30, 2026 ${note}`, { leading: 24 });
+        p.row('Total commitment', '$25.0 million');
+        p.row('Beginning balance', '9,000');
+        p.row('Net gain', '1,500');
+        p.row('Ending balance', ending);
+      }),
+    ];
+    const reading = await read(pages);
+    expect(reading.sheets[0]?.needs).toEqual([
+      { field: 'scale', label: 'Amounts are in', reason: expect.stringContaining(reason) },
+    ]);
+    // What the paper prints with its unit is that, whatever the unit of the others is.
+    const told = await read(pages, { scale: '1000' });
+    expect(rowsOf(told)).toContain('committed 25000000.00 (page 1)');
+    expect(rowsOf(told)).toContain('value 10500000.00 (page 1)');
+    expect(told.sheets[0]).toMatchObject({ scale: '1000', needs: [] });
+  });
+
+  it('keep a unit that is printed with them when a person says how the others are printed', async () => {
+    const pages = [
+      page((p) => {
+        p.text('Example Delta Fund II, L.P.', { size: 13, leading: 18 });
+        p.text('Capital Account Statement', { size: 11, leading: 16 });
+        p.text('As of June 30, 2026 (USD in thousands)', { leading: 24 });
+        p.row('Total commitment', '$25.0 million');
+        p.row('Beginning balance', '900,000');
+        p.row('Net gain', '150,000');
+        p.row('Ending balance', '1,050,000');
+      }),
+    ];
+    expect((await read(pages)).sheets[0]?.scale).toBe('1000');
+    const told = await read(pages, { scale: '1' });
+    expect(rowsOf(told)).toContain('committed 25000000.00 (page 1)');
+    expect(rowsOf(told)).toContain('value 1050000.00 (page 1)');
+  });
 });
 
 describe('what a person says of a paper', () => {
@@ -347,6 +408,38 @@ describe('what a person says of a paper', () => {
     expect(saidOfRows(reading)).toContain(
       'note: Management fees in the period and partnership expenses in the period are added up.',
     );
+  });
+
+  it('knows a figure by one letter, whatever else a person says of the paper', async () => {
+    const pages = [
+      page((p) => {
+        p.text('CAPITAL CALL NOTICE', { size: 12, leading: 24 });
+        p.stops([left(72), left(200)]);
+        p.row('Notice Date:', 'June 22, 2026');
+        p.row('Due Date:', 'July 7, 2026');
+        p.row('Investor:', 'Sample Beach Co-Invest I, L.P.');
+        p.stops([left(72), right(540)]);
+        p.row('Investment in Trial Cedar Holdings', '$2,000,000');
+        p.row('Management fees', '$100,000');
+        p.row('Total amount due', '$2,100,000');
+        p.row('Unfunded commitment after this call', '$9,500,000');
+      }),
+    ];
+    const first = await read(pages);
+    const columns = {
+      [letterOf(first, 'Amount called')]: null,
+      [letterOf(first, 'For investments')]: 'amount',
+    };
+    const amounts = await Promise.all(
+      [{}, { fund: 'Example Growth Partners III' }, { noticeType: 'Capital call' }].map(
+        async (fixed) =>
+          rowsOf(await read(pages, { columns, fixed })).filter((one) => one.startsWith('amount')),
+      ),
+    );
+    expect(amounts).toEqual(amounts.map(() => ['amount 2000000.00 (page 1)']));
+    // Said to be a distribution it has other figures, and none of them is taken for that one.
+    const payment = await read(pages, { columns, fixed: { noticeType: 'Distribution' } });
+    expect(payment.sheets[0]?.columns.filter(({ field }) => field === 'amount')).toEqual([]);
   });
 
   it('leaves the paper out', async () => {
@@ -420,6 +513,10 @@ describe('a capital notice', () => {
       `warning: Vehicle: ${AT_THE_HEAD}`,
       'warning: Notice date: It stands at the head of the paper without a label.',
     ]);
+    // The name has a code of its own: whoever knows it by what is on record has nothing to ask.
+    expect(
+      reading.rows[0]?.findings.filter((one) => one.severity === 'warning').map((one) => one.code),
+    ).toEqual([NAME_AT_HEAD, 'unsure']);
     expect(rowsOf(reading)).toContain('vehicle Sample Beach Co-Invest I, L.P. (page 1)');
     expect(rowsOf(reading)).toContain('issueDate 2026-06-22 (page 1)');
   });
@@ -446,7 +543,7 @@ describe('a capital notice', () => {
       {
         field: 'amount',
         label: 'Amount',
-        reason: `The notice is for 2 accounts: ${both}. Record each on its own.`,
+        reason: `The notice lists 2 accounts: ${both}. Record each of ours on its own.`,
       },
     ]);
     // What is asked is not said again beside the row.
@@ -504,6 +601,11 @@ describe('a quarterly report', () => {
       '2 fund_holding',
       'fund EXAMPLE GROWTH PARTNERS III, L.P. (page 1)',
       'company Sample Juniper Foods (page 2)',
+    ]);
+    // Each company is looked for by the words of its own line.
+    expect(reading.rows.slice(0, 2).map(({ words }) => words?.company)).toEqual([
+      expect.stringContaining('Trial Cedar Holdings'),
+      expect.stringContaining('Sample Juniper Foods'),
     ]);
     expect(said(reading.sheets[0]?.findings ?? []).join('\n')).toMatch(
       /note: The paper also gives figures the book has no field for: .*net asset value 401,000,000/,

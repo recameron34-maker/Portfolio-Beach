@@ -207,6 +207,34 @@ export function buildPlan(dataset, { dealTypes }) {
         name: 'investment underwriting',
         paths: investmentIds.map((id) => segment('/api/v1/investments', id, '/underwriting')),
       },
+      // Those that wait for a second person (decision 0041, D22): the shim draws the list from the
+      // reads above, and the probe holds it against the API's own answer.
+      {
+        name: 'underwriting waiting',
+        paths: ['/api/v1/underwriting-cases/waiting'],
+      },
+      // The Securities tab of a position (decision 0041, D21): its classes, today or on the day of
+      // its exit, and a sale of its company at the value the record starts from. Every position,
+      // so one that is no equity holding replays the API's own 422, a walled one its 404 and a
+      // role outside the routes its 403. A sale at a value somebody types is worked out over the
+      // recorded stack in the page (src/preview/routes/capitalStructure.ts). Each class the
+      // dataset seeds is recorded with its history.
+      {
+        name: 'investment securities',
+        paths: dataset.investments.map(({ id, exitDate }) =>
+          withQuery(segment('/api/v1/investments', id, '/securities'), {
+            asOf: exitDate ?? undefined,
+          }),
+        ),
+      },
+      {
+        name: 'investment capital structure',
+        paths: investmentIds.map((id) => segment('/api/v1/investments', id, '/capital-structure')),
+      },
+      {
+        name: 'security class detail',
+        paths: idsOf(dataset.securityClasses).map((id) => segment('/api/v1/security-classes', id)),
+      },
       {
         name: 'investment valuations',
         paths: investmentIds.map((id) =>

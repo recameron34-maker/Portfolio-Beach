@@ -25,12 +25,17 @@ export function WorkflowSpec({
   detail: string;
 }): ReactNode {
   const rows = stepRows(machine);
+  const others = (machine.entries ?? []).filter((state) => state !== machine.initial);
   return (
     <Card testId={`workflow-${machine.name}`}>
       <details className="pb-details pb-workflow-spec">
         <summary>{summary}</summary>
         <p className="pb-meta">
-          {detail} Starts at {humanizeState(machine.initial)}; anything not listed is refused.
+          {detail} Starts at {humanizeState(machine.initial)}
+          {others.length === 0
+            ? ''
+            : `, or where it stands when it is brought in (${others.map(humanizeState).join(', ')})`}
+          ; anything not listed is refused.
         </p>
         <TableWrap label={`${title}: steps`} file={{ none: 'how something works' }}>
           <table className="pb-table" aria-label={`${title}: steps`}>

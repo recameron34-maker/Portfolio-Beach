@@ -65,7 +65,7 @@ const CLIENT_VEHICLES: readonly FileColumn<ClientSummary['vehicles'][number]>[] 
 function openShare(v: ClientSummary['vehicles'][number]): string | null {
   if (v.invested !== null && v.distributions !== null && v.nav !== null) return null;
   if (v.ownershipPct === null) return 'no ownership share on record.';
-  const notes = coverageNotes({ count: v.positions, coverage: v.coverage }, false);
+  const notes = coverageNotes({ ...v, count: v.positions }, false);
   return notes.length === 0 ? 'no position with figures on record.' : notes.join(' ');
 }
 

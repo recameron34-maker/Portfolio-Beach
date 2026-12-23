@@ -44,7 +44,9 @@ export const OF_A_PERIOD: ReadonlySet<string> = new Set([
   'feesInPeriod',
   'gainInPeriod',
 ]);
-const isRatio = ({ type }: BookField): boolean => type === 'percent' || type === 'multiple';
+/** A figure that is no amount of money: a share, a multiple, or a number of shares and what one costs. */
+export const isMeasure = ({ type }: BookField): boolean =>
+  type === 'percent' || type === 'multiple' || type === 'quantity';
 const isDate = ({ type }: BookField): boolean => type === 'date' || type === 'quarter_end';
 
 /** The cells under a heading, repeated headings and blanks left out. */
@@ -93,7 +95,7 @@ export const together = (all: readonly Writing[]): Writing =>
 
 function writingOfColumn(table: GridTable, column: TableColumn, field: BookField): Writing {
   if (isDate(field)) return { ...NO_WRITING, dates: dateEvidence(cellsUnder(table, column)) };
-  if (isMoney(field) || isRatio(field))
+  if (isMoney(field) || isMeasure(field))
     return { ...NO_WRITING, marks: markEvidence(cellsUnder(table, column)) };
   return NO_WRITING;
 }
@@ -153,6 +155,8 @@ const FEWEST_DIGITS: Partial<Record<BookKind, number>> = {
   fund: 7,
   cash_flow: 5,
   notice: 5,
+  // One class of several: a strip of common can cost little beside the preferred.
+  security: 5,
 };
 const FEWEST = 6;
 /** And at the most: more digits than this once a stated unit is applied, and the unit is doubted. */
@@ -370,7 +374,8 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
       mark: mark.found,
       order: order.found,
       share: shareOf(use, field, cells(), answers.share),
-      unit: scale ?? unit ?? '1',
+      // "Shares (000s)" says it of the shares; what the sheet says is of its amounts of money.
+      unit: field.type === 'quantity' ? sharesIn(field, heading.unit) : (scale ?? unit ?? '1'),
     };
     if (flip) style.flip = true;
     if (field.type === 'name' && marksTellApart(cells())) style.keepMarks = true;
@@ -380,7 +385,8 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
   const weighed = sizes.length > 0 ? sizes : moved;
   const doubt = scale !== null ? null : doubtOf(kind, large, weighed, input);
   // Until it is settled every amount is shown as the file writes it.
-  if (doubt !== null) for (const { style } of columns) style.unit = '1';
+  if (doubt !== null)
+    for (const { field, style } of columns) if (field.type !== 'quantity') style.unit = '1';
   // The page has no word for billions, lakhs or crores, so a column of them is said to be one.
   for (const { use, field, style } of columns) {
     const { unit } = style;
@@ -400,6 +406,10 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
   }
   return { columns, unit: scale ?? (doubt === null ? (stated ?? '1') : '1'), doubt, findings };
 }
+
+/** What a number of shares is multiplied by. What one of them costs is never in thousands. */
+const sharesIn = ({ counts }: BookField, unit: Unit | null): Unit =>
+  (counts === undefined ? unit : null) ?? '1';
 
 /** What is said against a unit that only some of the groups of rows state. */
 export const NOT_EVERY_GROUP = 'not every group of rows says so';

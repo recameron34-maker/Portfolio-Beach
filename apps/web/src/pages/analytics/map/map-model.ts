@@ -8,6 +8,7 @@
  */
 import type { InvestmentSummary, ListAddress } from '@pb/contracts';
 import { plural } from '../../../lib/format.js';
+import { headOfficeText } from '../../../lib/head-office.js';
 import { MAP_HEIGHT, MAP_WIDTH, project } from './projection.js';
 
 /* ---- Which positions ---- */
@@ -73,6 +74,8 @@ export function filterPositions(
 
 /* ---- Where they sit ---- */
 
+const NOWHERE = { city: null, country: null, latitude: null, longitude: null };
+
 /** One head office and the positions whose company is there. */
 export interface Site {
   key: string;
@@ -88,7 +91,8 @@ export interface Site {
 
 /**
  * Positions by head office, cities in name order, and apart from them the positions whose company
- * has none recorded: those are listed, never placed.
+ * has none recorded, or one whose place is not known: those are listed, never placed. One place is
+ * one city however two companies write it, under the shortest name it is given.
  */
 export function placePositions(items: readonly InvestmentSummary[]): {
   sites: Site[];
@@ -97,22 +101,24 @@ export function placePositions(items: readonly InvestmentSummary[]): {
   const sites = new Map<string, Site>();
   const unplaced: InvestmentSummary[] = [];
   for (const position of items) {
-    const hq = position.hq;
-    if (hq === null) {
+    const { city, country, latitude, longitude } = position.hq ?? NOWHERE;
+    if (city === null || country === null || latitude === null || longitude === null) {
       unplaced.push(position);
       continue;
     }
-    const key = `${hq.country}|${hq.city}|${hq.latitude}|${hq.longitude}`;
+    const key = `${country}|${latitude}|${longitude}`;
     const site = sites.get(key);
-    if (site !== undefined) site.positions.push(position);
-    else
+    if (site !== undefined) {
+      site.positions.push(position);
+      if (city.length < site.city.length) site.city = city;
+    } else
       sites.set(key, {
         key,
-        city: hq.city,
-        country: hq.country,
-        longitude: hq.longitude,
-        latitude: hq.latitude,
-        ...project(hq.longitude, hq.latitude),
+        city,
+        country,
+        longitude,
+        latitude,
+        ...project(longitude, latitude),
         positions: [position],
       });
   }
@@ -193,23 +199,10 @@ export function steppedZoom(zoom: number): number {
   return Math.pow(2, Math.round(Math.log2(Math.max(zoom, 1)) * 2) / 2);
 }
 
-let regionNames: Intl.DisplayNames | undefined;
-
-/** "United States" for US; the code itself when the browser has no name for it. */
-export function countryName(code: string): string {
-  regionNames ??= new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' });
-  try {
-    return regionNames.of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
-
 /** "1 city", "3 cities". */
 export const citiesText = (count: number): string => (count === 1 ? '1 city' : `${count} cities`);
 
-export const siteLabel = (site: Pick<Site, 'city' | 'country'>): string =>
-  `${site.city}, ${countryName(site.country)}`;
+export const siteLabel = (site: Pick<Site, 'city' | 'country'>): string => headOfficeText(site);
 
 /** The marker in words: its city, or how many cities, and its positions. */
 export function markerLabel(marker: Marker): string {

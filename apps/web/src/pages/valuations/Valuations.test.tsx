@@ -37,6 +37,8 @@ vi.mock('@tanstack/react-router', async () =>
 const ME = '/api/v1/auth/me';
 const BOARD = '/api/v1/valuations?limit=200';
 const ACTIVE = '/api/v1/investments?limit=200&active=true';
+/** For the form alone: operations may start a version for what is owed on one that was sold. */
+const SOLD = '/api/v1/investments?limit=200&active=false';
 const VEHICLES = '/api/v1/vehicles';
 const BATCH = '/api/v1/valuations/batch-commands';
 /** The open suggestions of the quarter the board shows: the latest by default. */
@@ -348,7 +350,7 @@ describe('valuation board', () => {
       const urls = sentRequests().map(([url]) => url);
       expect(urls.filter((u) => u.startsWith('/api/v1/valuations'))).toEqual([BOARD]);
       expect([...new Set(urls)].sort()).toEqual(
-        [ME, VEHICLES, ACTIVE, BOARD, SUGGESTIONS, SUGGESTIONS_PRIOR].sort(),
+        [ME, VEHICLES, ACTIVE, SOLD, BOARD, SUGGESTIONS, SUGGESTIONS_PRIOR].sort(),
       );
     },
   );

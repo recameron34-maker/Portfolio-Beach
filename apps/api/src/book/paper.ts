@@ -1,7 +1,9 @@
-import type { BookFinding, BookKind } from '@pb/contracts';
-import { EXPECTED_DOC_TYPES, bookField } from '@pb/validation';
+import type { BookFinding, BookKind, BookSheet } from '@pb/contracts';
+import { NAME_AT_HEAD } from '@pb/statements';
+import { EXPECTED_DOC_TYPES, pageOfPlace, pageOfRow } from '@pb/validation';
 import { FLOW_OF_NOTICE } from '@pb/workflows';
 import type { PaperFiling } from '../documents/documents.service.js';
+import { UNLINKED } from '../documents/link.js';
 import type { RecordLinks } from '../documents/link.js';
 import type { DraftRow, Entity, Party, Position, Text } from './model.js';
 
@@ -24,6 +26,13 @@ const TYPE_OF: Readonly<Partial<Record<BookKind, string>>> = {
   quarter: quarterlyFinancials,
   fund_holding: quarterlyFinancials,
 };
+/** The notices of money that comes to us. Every other one asks for money. */
+export const PAID_TO_US: ReadonlySet<string> = new Set([
+  'notice_type.distribution',
+  'notice_type.equalization',
+  'notice_type.interest_payment',
+  'notice_type.principal_repayment',
+]);
 
 /** A notice is filed by the way its money goes: to us, or asked of us. */
 function typeOf({ kind, values }: SaidRow): string {
@@ -37,13 +46,12 @@ function typeOf({ kind, values }: SaidRow): string {
 const PERIOD_OF: Readonly<Partial<Record<BookKind, string>>> = {
   statement: 'asOf',
   quarter: 'periodEnd',
+  fund_holding: 'asOf',
 };
 
 /** What everything in a list has in common; null when it differs. */
 const shared = <T>(all: readonly T[]): T | null =>
   new Set(all).size === 1 ? (all[0] ?? null) : null;
-
-const NOWHERE: RecordLinks = { investmentId: null, sponsorFundId: null, sponsorId: null };
 
 /** The records behind walls that rows are about, each with the position it is, if it is one. */
 type BehindWalls = ReadonlyMap<string, Position | null>;
@@ -93,6 +101,7 @@ function linksOf(
   const idOf = (record: Party | null): Text =>
     record !== null && there(record) ? record.id : null;
   const ofPosition = (position: Position): RecordLinks => ({
+    ...UNLINKED,
     investmentId: position.id,
     sponsorFundId: idOf(position.fund),
     sponsorId: idOf(position.sponsor),
@@ -112,37 +121,48 @@ function linksOf(
   if (funds.length > 0) {
     const fund = positions.length === 0 ? shared(funds) : null;
     return fund === null
-      ? NOWHERE
-      : { investmentId: null, sponsorFundId: idOf(fund), sponsorId: idOf(fund.sponsor) };
+      ? UNLINKED
+      : { ...UNLINKED, sponsorFundId: idOf(fund), sponsorId: idOf(fund.sponsor) };
   }
   // A company several of our vehicles hold has one report: it is filed for the first of them.
-  if (shared(positions.map((position) => position.company)) === null) return NOWHERE;
+  if (shared(positions.map((position) => position.company)) === null) return UNLINKED;
   const [first] = positions
     .filter(there)
     .toSorted((a, b) => ((a.number ?? '') < (b.number ?? '') ? -1 : 1));
-  return first === undefined ? NOWHERE : ofPosition(first);
+  return first === undefined ? UNLINKED : ofPosition(first);
 }
+
+/* ---- Whose name it is ---- */
+
+/**
+ * A paper that only shows a name at its head leaves open whose it is, until the name is one on
+ * record: then the row is linked, and nothing is left to look at.
+ */
+export function nameIsKnown({ findings }: Pick<DraftRow, 'findings'>, field: string): void {
+  const at = findings.findIndex((f) => f.code === NAME_AT_HEAD && f.field === field);
+  if (at !== -1) findings.splice(at, 1);
+}
+
+/** The same for what is said once of a whole sheet, by the rows the reader is shown. */
+export const withKnownNames = (
+  sheets: readonly BookSheet[],
+  rows: readonly Pick<DraftRow, 'sheet' | 'named'>[],
+): BookSheet[] =>
+  sheets.map((sheet) => {
+    const own = rows.filter((row) => row.sheet === sheet.name);
+    const known = (field: string | null): boolean =>
+      own.length > 0 && own.every(({ named }) => named.get(field ?? '')?.onRecord === true);
+    return {
+      ...sheet,
+      findings: sheet.findings.filter((f) => f.code !== NAME_AT_HEAD || !known(f.field)),
+    };
+  });
 
 /* ---- Where on the paper ---- */
 
-const PAGE = /^page (\d+)$/;
-/** A name or a date says what a figure is about. The page to look at is the figure's. */
-const BESIDE = new Set(['name', 'date', 'quarter_end', 'term', 'text', 'currency']);
-
-/**
- * The page of a PDF the figures of a row stand on: the one that holds most of them, the first of
- * two that hold as many. Null for a row of a workbook.
- */
-export function pageOf(kind: BookKind, cells: Readonly<Record<string, string>>): number | null {
-  const pages = Object.entries(cells).flatMap(([key, cell]) => {
-    const page = PAGE.exec(cell)?.[1];
-    if (page === undefined) return [];
-    return [{ page: Number(page), figure: !BESIDE.has(bookField(kind, key)?.type ?? 'text') }];
-  });
-  const figures = pages.filter(({ figure }) => figure);
-  const counts = new Map<number, number>();
-  for (const { page } of figures.length > 0 ? figures : pages)
-    counts.set(page, (counts.get(page) ?? 0) + 1);
-  const [most] = [...counts].toSorted(([a, n], [b, m]) => m - n || a - b);
-  return most?.[0] ?? null;
-}
+/** The page of a PDF the figures of a row stand on, by the place of each. Null for a row of a workbook. */
+export const pageOf = (kind: BookKind, cells: Readonly<Record<string, string>>): number | null =>
+  pageOfRow(
+    kind,
+    Object.entries(cells).map(([field, place]) => [field, pageOfPlace(place)] as const),
+  );

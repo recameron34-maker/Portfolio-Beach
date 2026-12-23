@@ -1,8 +1,16 @@
-import type { BookChoices, BookReading } from '@pb/contracts';
+import type { BookChoices, BookReading, BookRow } from '@pb/contracts';
 import { bookField } from '@pb/validation';
 import { saidAnswer } from './answers.js';
-import { askedBy, hasOwnProblem, isSheetLeftOut, ownProblems, RECORD_LACKED } from './book.js';
-import type { NameItem, SettleItem } from './book.js';
+import type { TotalsQuestion } from './answers.js';
+import {
+  askedBy,
+  hasOwnProblem,
+  isFromAnswer,
+  isSheetLeftOut,
+  ownProblems,
+  RECORD_LACKED,
+} from './book.js';
+import type { NameItem, NeedItem, SettleItem } from './book.js';
 import { isColumnSaid, saidColumn, saidKind, saidName } from './choices.js';
 
 /*
@@ -77,6 +85,47 @@ export function questionsNow(
       },
     ];
   });
+}
+
+/* ---- What is asked about totals ---- */
+
+/** What each answer about totals leaves on the rows it reached (apps/api/src/book/asked.ts). */
+const LEFT_BY: Readonly<Record<TotalsQuestion, { about: string | null; no: string }>> = {
+  noneReceived: { about: 'distributions', no: 'some_received' },
+  paidOnce: { about: null, no: 'not_paid_once' },
+};
+
+/** The rows a yes gave something: the payments it made, or the rows read with nothing received. */
+export const givenBy = (
+  question: TotalsQuestion,
+  sheet: string,
+  rows: readonly BookRow[],
+): BookRow[] =>
+  rows.filter(
+    (row) =>
+      row.sheet === sheet &&
+      row.findings.some(
+        ({ code, field }) => code === 'from_answer' && field === LEFT_BY[question].about,
+      ),
+  );
+
+/**
+ * The rows of the file a question about totals is about: those it named, and those its answer has
+ * reached since, because another answer brought them to it.
+ */
+export function rowsAbout(
+  question: TotalsQuestion,
+  { sheet, rows = [] }: Pick<NeedItem, 'sheet' | 'rows'>,
+  read: readonly BookRow[],
+): BookRow[] {
+  const { no } = LEFT_BY[question];
+  const about = new Set([...rows, ...givenBy(question, sheet, read).map(({ row }) => row)]);
+  return read.filter(
+    (row) =>
+      row.sheet === sheet &&
+      !isFromAnswer(row) &&
+      (about.has(row.row) || row.findings.some(({ code }) => code === no)),
+  );
 }
 
 /** Rows that cannot be added for a reason of their own: a cell, or a link only they have. */

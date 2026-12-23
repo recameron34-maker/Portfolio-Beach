@@ -44,6 +44,16 @@ const stageEnteredOn = sql<
   string | null
 >`(select to_char(max(h.changed_at) at time zone 'UTC', 'YYYY-MM-DD') from deal.opportunity_stage_history h where h.opportunity_id = ${OUTER_OPPORTUNITY_ID})`;
 
+/** Brought in at this stage and not moved since: its history is the one step that recorded it. */
+const broughtIn = sql<boolean>`coalesce((select bool_and(h.from_stage is null and h.to_stage <> 'Sourced') from deal.opportunity_stage_history h where h.opportunity_id = ${OUTER_OPPORTUNITY_ID}), false)`;
+
+/** The stage by its code in the list of terms, as a file and a form give it (dealStageCode in @pb/workflows). */
+export const stageCode = sql<string>`'deal_stage.' || lower(${opp.stage}::text)`;
+/** What was said when the deal came to the stage it is at. */
+export const stageNote = sql<
+  string | null
+>`(select h.reason from deal.opportunity_stage_history h where h.opportunity_id = ${OUTER_OPPORTUNITY_ID} order by h.changed_at desc, h.id desc limit 1)`;
+
 /** The day the current stage was entered as the row answers it: the received date before any stage move. */
 const enteredOn = sql<string>`coalesce(${stageEnteredOn}, ${opp.receivedDate}::text)`;
 
@@ -89,6 +99,7 @@ export interface LoadedOpportunity {
   investmentId: string | null;
   rowVersion: number;
   stageEnteredOn: string | null;
+  broughtIn: boolean;
 }
 
 /** The opportunity as a command locks it: the columns the command reads, guards on and copies. */
@@ -179,6 +190,7 @@ export async function loadOpportunities(
       investmentId: opp.investmentId,
       rowVersion: opp.rowVersion,
       stageEnteredOn,
+      broughtIn,
     })
     .from(opp)
     .leftJoin(schema.sponsor, eq(schema.sponsor.id, opp.sponsorId))
@@ -215,6 +227,7 @@ export function toOpportunityRow(row: LoadedOpportunity, today: string): Opportu
     targetCommitment: row.targetCommitment,
     currency: row.currency,
     stageEnteredOn: row.stageEnteredOn ?? row.receivedDate,
+    broughtIn: row.broughtIn,
     daysInStage: daysInStage(row, today),
     passReasonCode: row.passReasonCode,
     investmentId: row.investmentId,
@@ -344,6 +357,7 @@ export async function loadIcDecisions(tx: Tx, opportunityId: string): Promise<Ic
       decision: d.decision,
       amount: d.amount,
       conditions: d.conditions,
+      memoDocumentId: d.memoDocumentId,
       recordedById: d.recordedBy,
       recordedByName: recorder.displayName,
     })
@@ -357,6 +371,7 @@ export async function loadIcDecisions(tx: Tx, opportunityId: string): Promise<Ic
     decision: icDecisionOutcome.parse(r.decision),
     amount: r.amount,
     conditions: Array.isArray(r.conditions) ? r.conditions.map(String) : [],
+    memoDocumentId: r.memoDocumentId,
     recordedBy: { id: r.recordedById, name: r.recordedByName ?? NOT_VISIBLE },
   }));
 }

@@ -3,8 +3,8 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { auditAskedFor } from '@pb/contracts';
-import type { ListAddress } from '@pb/contracts';
-import { auditQuery, capitalNoticesQuery, meQuery } from '../../app/queries.js';
+import type { ListAddress, SponsorInteraction } from '@pb/contracts';
+import { auditQuery, capitalNoticesQuery, interactionsQuery, meQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Card,
@@ -13,9 +13,16 @@ import {
   RowsSkeleton,
   SectionHeader,
 } from '../../components/ui.js';
+import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate } from '../../lib/format.js';
+import { useActionLog } from '../../lib/workflow.js';
 import { AuditEvents, DownloadEvidence, OpenedSwitch } from '../admin/AuditTrail.js';
 import { eventCount, recordNamed } from '../admin/trail.js';
+import { AddNote } from '../notes/AddNote.js';
+import { useReadsNotes } from '../notes/api.js';
+import type { NoteAbout } from '../notes/api.js';
+import { Correction, InteractionText } from '../notes/Interactions.js';
+import { KIND_WORDS } from '../notes/notes.js';
 import { canReadAudit, TIMELINE_LIMIT, timelineEntries, useDealDetail, useDealId } from './data.js';
 import './deal.css';
 
@@ -105,37 +112,81 @@ function AuditCard({ id }: { id: string }): ReactNode {
 
 /**
  * Activity tab: a timeline built only from what the user can already open (cash flows, valuation
- * versions and capital notices), then the audit trail for the roles allowed to read it.
+ * versions, capital notices, and what was written down about a call or a meeting on the position
+ * or on the deal it came from), then the audit trail for the roles allowed to read it.
  */
 export function ActivityTab(): ReactNode {
   const id = useDealId();
   const detail = useDealDetail();
   const notices = useQuery(capitalNoticesQuery({ investmentId: id }));
+  const readsNotes = useReadsNotes();
+  const notes = useQuery({ ...interactionsQuery('position', id), enabled: readsNotes });
+  const log = useActionLog();
+  const [correcting, setCorrecting] = useState<SponsorInteraction | null>(null);
   const d = detail.data;
   if (d === undefined) return detail.isPending ? <PageSkeleton rows={8} /> : null;
-  const entries = timelineEntries(d, notices.data?.items ?? []);
+  const about: NoteAbout = {
+    kind: 'position',
+    id,
+    name: `${d.companyName} (${d.investmentNumber})`,
+    sponsor: { id: d.sponsorId, name: d.sponsorName },
+  };
+  const page = notes.data;
+  const entries = timelineEntries(d, notices.data?.items ?? [], page?.items);
   const shown = entries.slice(0, TIMELINE_LIMIT);
   return (
     <>
       <Card testId="deal-timeline">
-        <SectionHeader aside="Newest first, from records you can open">Timeline</SectionHeader>
+        <SectionHeader
+          aside="Newest first, from records you can open"
+          actions={<AddNote about={about} page={page} onSaid={log.record} />}
+        >
+          Timeline
+        </SectionHeader>
+        <ActionStatus latest={log.latest} testId="deal-timeline-status" />
         {shown.length === 0 ? (
           <EmptyState
             title="Nothing recorded yet"
-            detail="Cash flows, valuation versions and capital notices for this position appear here as they happen."
+            detail={`Cash flows, valuation versions${readsNotes ? ', capital notices and notes' : ' and capital notices'} for this position appear here as they happen.`}
           />
         ) : (
-          <ol className="pb-list pb-deal-timeline" aria-label="Activity timeline">
+          <ol className="pb-list pb-deal-timeline" aria-label="Activity timeline" tabIndex={-1}>
             {shown.map((e) => (
               <li key={e.key}>
                 <time className="pb-deal-timeline-date" dateTime={e.date}>
                   {formatDate(e.date)}
                 </time>
-                <span className="pb-deal-timeline-kind">{e.kind}</span>
-                <span className="pb-deal-timeline-text">{e.text}</span>
+                {e.interaction === undefined || page === undefined ? (
+                  <>
+                    <span className="pb-deal-timeline-kind">{e.kind}</span>
+                    <span className="pb-deal-timeline-text">{e.text}</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="pb-deal-timeline-kind">{KIND_WORDS[e.interaction.type]}</span>
+                    <div className="pb-deal-timeline-text">
+                      <InteractionText
+                        item={e.interaction}
+                        about={about}
+                        page={page}
+                        onSaid={log.record}
+                        onCorrect={setCorrecting}
+                      />
+                    </div>
+                  </>
+                )}
               </li>
             ))}
           </ol>
+        )}
+        {page === undefined ? null : (
+          <Correction
+            note={correcting}
+            onClosed={() => setCorrecting(null)}
+            about={about}
+            page={page}
+            onSaid={log.record}
+          />
         )}
         {entries.length > TIMELINE_LIMIT ? (
           <p className="pb-meta pb-deal-note">
@@ -145,6 +196,17 @@ export function ActivityTab(): ReactNode {
         {notices.isPending ? (
           <div className="pb-deal-gap">
             <RowsSkeleton rows={2} label="Loading capital notices" />
+          </div>
+        ) : null}
+        {notes.isLoadingError ? (
+          <div className="pb-deal-gap">
+            <UnavailableState
+              inline
+              error={notes.error}
+              subject="The notes"
+              errorTitle="The notes on calls and meetings could not load"
+              testId="deal-timeline-notes-unavailable"
+            />
           </div>
         ) : null}
         {notices.isLoadingError ? (

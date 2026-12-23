@@ -152,6 +152,7 @@ const period = latestQuarterEndOnOrBefore(dataset.asOf);
 const prior = containingQuarterEnd(addMonths(period, -3));
 
 type DatasetUser = (typeof dataset.users)[number];
+type DatasetInvestment = (typeof dataset.investments)[number];
 const userOf = (externalId: string): DatasetUser => {
   const user = dataset.users.find((u) => u.externalId === externalId);
   if (user === undefined) throw new Error(`no user ${externalId}`);
@@ -204,6 +205,7 @@ const positionOf = (inv: (typeof dataset.investments)[number]) => ({
   vehicleName: dataset.vehicles.find((v) => v.id === inv.vehicleId)?.name ?? '',
   sponsorName: dataset.sponsors.find((x) => x.id === inv.sponsorId)?.name ?? '',
   entryDate: inv.entryDate,
+  entryDateKnown: true,
   exitDate: inv.exitDate,
   valuations: dataset.valuations
     .filter((v) => v.investmentId === inv.id)
@@ -221,6 +223,7 @@ const positionOf = (inv: (typeof dataset.investments)[number]) => ({
     .filter((f) => f.investmentId === inv.id && f.status === APPROVED)
     .sort((a, b) => (a.flowDate < b.flowDate ? -1 : a.flowDate > b.flowDate ? 1 : 0))
     .map((f) => ({ date: f.flowDate, flowType: f.flowType, amount: f.amount })),
+  statements: [],
   outlook: outlookOnRecord(inv.id),
 });
 
@@ -1503,22 +1506,24 @@ describe('reporting packages in the preview: which release a package ties to', (
 });
 
 /**
- * The generator's world after the walled position was sold on a day: the book and every
- * recording built again from the record with that exit, as a build made after the sale would
- * record them. The preview has no route that records an exit.
+ * The generator's world with the walled position otherwise: the book and every recording built
+ * again from the record with it, as a later build would record them. The preview has no route
+ * that sells a position or moves it to another vehicle.
  */
-function worldAfterSale(day: string): { fixtures: PreviewFixtures; book: PreviewBook } {
-  const sold = dataset.investments.find((i) => i.investmentNumber === WALLED);
-  if (sold === undefined) throw new Error('the book has no walled position');
-  const before = { exitDate: sold.exitDate, isActive: sold.isActive };
-  Object.assign(sold, { exitDate: day, isActive: false });
+function worldWith(
+  change: Partial<Pick<DatasetInvestment, 'exitDate' | 'isActive' | 'vehicleId'>>,
+): { fixtures: PreviewFixtures; book: PreviewBook } {
+  const walled = dataset.investments.find((i) => i.investmentNumber === WALLED);
+  if (walled === undefined) throw new Error('the book has no walled position');
+  const before = { ...walled };
+  Object.assign(walled, change);
   try {
     return {
       fixtures: generatedFixtures(),
       book: parseBook(JSON.parse(JSON.stringify(previewBook(dataset)))),
     };
   } finally {
-    Object.assign(sold, before);
+    Object.assign(walled, before);
   }
 }
 
@@ -1531,12 +1536,12 @@ describe('reporting packages in the preview: the true last release or no package
     Object.fromEntries(
       contentOf(d).lines.flatMap((l) => (l.endNav === null ? [] : [[l.ref, l.endNav]])),
     );
-  const expectRefused = (refused: Answer): void => {
+  const expectRefused = (
+    refused: Answer,
+    as = { code: PACKAGE_PRIOR_RELEASE_PROBLEM, detail: PACKAGE_PRIOR_RELEASE_UNREAD },
+  ): void => {
     expect(refused.status).toBe(422);
-    expect(problemOf(refused)).toEqual({
-      code: PACKAGE_PRIOR_RELEASE_PROBLEM,
-      detail: PACKAGE_PRIOR_RELEASE_UNREAD,
-    });
+    expect(problemOf(refused)).toEqual(as);
     // The sentence names no position, company or wall, and no quarter, version or count.
     const walled = dataset.investments.find((i) => i.investmentNumber === WALLED);
     const company = dataset.portfolioCompanies.find((c) => c.id === walled?.portfolioCompanyId);
@@ -1545,26 +1550,43 @@ describe('reporting packages in the preview: the true last release or no package
     expect(problemOf(refused).detail).not.toMatch(/\d/);
   };
 
-  it("refuses generate and regenerate, 422, to a preparer who cannot read the last release though they read every position the client still holds, in the API's words; the package never ties to an older release or to none", async () => {
-    // The walled position is sold in the quarter before the latest: a package of that quarter
-    // holds it, and a package of the latest quarter does not.
+  it('refuses a preparer outside the wall of a position sold before the quarter: something may still be owed for it (migration 0056 of the API)', async () => {
+    const world = worldWith({ exitDate: '2023-11-15', isActive: false });
+    const { f } = session(world.fixtures, world.book);
+    const draft = await started(f, OUTSIDER, clientC, period, net);
+    expectRefused(await command(f, OUTSIDER, draft.id, { command: 'generate' }), {
+      code: PACKAGE_POSITIONS_PROBLEM,
+      detail: PACKAGE_POSITIONS_UNREAD,
+    });
+  });
+
+  it("refuses generate and regenerate, 422, to a preparer who cannot read the last release though they read every position of the client, in the API's words; the package never ties to an older release or to none", async () => {
+    // The walled position is held in the quarter before the latest, so the package of that
+    // quarter holds it. Then it leaves for a vehicle the client holds nothing of.
     const walled = dataset.investments.find((i) => i.investmentNumber === WALLED);
     expect((walled?.entryDate ?? '') > OLDER).toBe(true);
-    const world = worldAfterSale(addDays(prior, -30));
-    const { f, state } = session(world.fixtures, world.book);
+    const committed = dataset.lpCommitments
+      .filter((l) => l.clientId === clientC)
+      .map((l) => l.vehicleId);
+    const elsewhere = dataset.vehicles.find((v) => !committed.includes(v.id));
+    if (elsewhere === undefined) throw new Error('the client is in every vehicle');
 
-    // The wall members release the quarter of the sale. Theirs ties to nothing: none was
-    // released before it.
+    // The wall members release that quarter. Theirs ties to nothing: none was released before it.
+    const held = session();
     const last = await released(
-      f,
+      held.f,
       WALL_TEAM,
-      (await started(f, WALL_MEMBER, clientC, prior, net)).id,
+      (await started(held.f, WALL_MEMBER, clientC, prior, net)).id,
     );
     expect(contentOf(last).lines.map((l) => l.ref)).toContain(WALLED);
     expect(contentOf(last).priorRelease).toBeNull();
+    // The same release in the world after the move.
+    const world = worldWith({ vehicleId: elsewhere.id });
+    const { f, state } = session(world.fixtures, world.book);
+    for (const [id, kept] of held.state.reportPackages) state.reportPackages.set(id, kept);
     expect((await send(f, OUTSIDER, 'GET', `${BASE}/${last.id}`)).status).toBe(404);
 
-    // The outsider reads every position of the latest quarter, so "every position or no
+    // The outsider reads every position of the client's vehicles, so "every position or no
     // package" lets them through, and the last release decides.
     const draft = await started(f, OUTSIDER, clientC, period, net);
     expectRefused(await command(f, OUTSIDER, draft.id, { command: 'generate' }));
@@ -1725,6 +1747,20 @@ const Q2 = '2025-06-30';
 const Q1 = '2025-03-31';
 
 /**
+ * A one-pager with the payment behind what it says was paid in, and behind the sale of one that
+ * was sold: a package says what moved in a quarter only where the payments are on record.
+ */
+const withPayments = (inv: InvestmentDetail): InvestmentDetail => ({
+  ...inv,
+  cashFlows: [
+    { date: inv.entryDate, flowType: 'flow_type.contribution', amount: inv.invested! },
+    ...(inv.exitDate === null
+      ? []
+      : [{ date: inv.exitDate, flowType: 'flow_type.distribution', amount: inv.nav! }]),
+  ],
+});
+
+/**
  * The hand-built world of the other preview tests, with six investor relations users added:
  * their sign-ins, the one client (a fifth of the one vehicle every position is in) and the
  * one-pagers they may open, which is every position but the walled one. The book of this world
@@ -1801,7 +1837,7 @@ function handBuilt(): { fixtures: PreviewFixtures; book: PreviewBook } {
     for (const inv of Object.values(world.investments)) {
       const path = `/api/v1/investments/${inv.id}`;
       if (inv.id === IDS.walled) add(c, path, notFoundBody(path), 404);
-      else add(c, path, inv);
+      else add(c, path, withPayments(inv));
     }
   }
   // The book names the positions; the figures still come from each reader's own recordings.

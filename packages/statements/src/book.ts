@@ -21,11 +21,12 @@ import { doubtsOf } from './answers.js';
 import { PAPER_KINDS } from './figures.js';
 import type { FigureKind, PaperKind } from './figures.js';
 import { titlesOf } from './kind.js';
+import { AT_THE_HEAD } from './names.js';
 import type { Paper } from './paper.js';
 import { blankNotes, papersIn, readPaper } from './read.js';
 import { NOT_STATED, gap } from './reading.js';
 import type { PaperReading, ReadFigure } from './reading.js';
-import { grouped, listed } from './say.js';
+import { grouped, listed, pagesSaid } from './say.js';
 import { plainWords } from './words.js';
 
 /*
@@ -68,15 +69,9 @@ export function readBookPaper(input: BookPaperInput): BookFileReading {
 const pagesOf = ({ lines, blankPages }: Paper): number[] =>
   [...new Set([...lines.map(({ page }) => page), ...blankPages])].toSorted((a, b) => a - b);
 
-/** "page 3", "pages 3 to 5". The pages of a paper that is interrupted by another are listed. */
-function pageWords(pages: readonly number[]): string {
-  const [first = 1] = pages;
-  const last = pages.at(-1) ?? first;
-  if (first === last) return `page ${String(first)}`;
-  return last - first + 1 === pages.length
-    ? `pages ${String(first)} to ${String(last)}`
-    : `pages ${listed(pages.map(String))}`;
-}
+/** "page 3", "pages 3 to 5", or "pages 1 and 4" of a paper that another one interrupts. */
+const pageWords = (pages: readonly number[]): string =>
+  `${pages.length > 1 ? 'pages' : 'page'} ${pagesSaid(pages)}`;
 
 const say = (
   code: string,
@@ -86,6 +81,10 @@ const say = (
   page: number | null = null,
 ): BookFinding => ({ code, severity, message, field, cell: page === null ? null : pageCell(page) });
 const pageCell = (page: number): string => `page ${String(page)}`;
+
+/** The code of what is said of a name no label gives: whoever finds it on record can leave it unsaid. */
+export const NAME_AT_HEAD = 'name_at_head';
+const doubtCode = (why: string): string => (why === AT_THE_HEAD ? NAME_AT_HEAD : 'unsure');
 
 /* ---- What it is ---- */
 
@@ -204,6 +203,20 @@ const MAIN: Readonly<Partial<Record<BookKind, readonly string[]>>> = {
 const DECIDING = new Set(['asOf', 'periodEnd', 'dueDate']);
 const YOU = 'you';
 
+/** What a paper names beside its figures: what it is, and whom it is about. */
+const NAMED = ['type', 'fund', 'vehicle', 'company', 'sponsor'];
+
+/**
+ * The letters a person's answers go by: each figure's place among all that papers of this kind can
+ * say. It moves neither with what one paper leaves out nor with another answer, so what was said
+ * of a figure is never taken for the one beside it.
+ */
+function lettersOf(kind: BookKind): ReadonlyMap<string, string> {
+  const figures = Object.values(PAPER_KINDS).filter((spec) => AS_BOOK[spec.kind] === kind);
+  const keys = figures.flatMap((spec) => spec.figures.map(({ key }) => key));
+  return new Map([...new Set([...NAMED, ...keys])].map((key, index) => [key, letterAt(index)]));
+}
+
 class PaperSheet {
   private readonly kind: BookKind;
   private readonly findings: BookFinding[] = [];
@@ -213,6 +226,8 @@ class PaperSheet {
   private readonly given = new Map<string, string>();
   private readonly facts: Fact[];
   private readonly unit: BookScale | null;
+  /** The unit of some of its amounts is open. */
+  private readonly isUnitOpen: boolean;
   private readonly asPrinted: string | null;
 
   constructor(
@@ -227,6 +242,9 @@ class PaperSheet {
     this.sayKind();
     this.takeAnswers();
     this.facts = this.place(this.said());
+    this.isUnitOpen = this.facts.some(
+      ({ field, figure }) => field !== null && doubtsOf(figure.why).unit !== null,
+    );
   }
 
   run(): Read {
@@ -375,11 +393,10 @@ class PaperSheet {
   }
 
   private place(facts: readonly Omit<Fact, 'letter' | 'moved'>[]): Fact[] {
-    let letters = 0;
+    const letters = lettersOf(this.kind);
     return facts.map((fact): Fact => {
-      if (fact.figure.value === null) return { ...fact, letter: null, moved: false };
-      const letter = letterAt(letters);
-      letters += 1;
+      const letter = fact.figure.value === null ? undefined : letters.get(fact.key);
+      if (letter === undefined) return { ...fact, letter: null, moved: false };
       const to = this.input.choice?.columns?.[letter];
       const known = to === null || (to !== undefined && bookField(this.kind, to) !== undefined);
       return known
@@ -397,8 +414,9 @@ class PaperSheet {
               letter,
               heading,
               field,
-              scale: type === 'money' ? (this.unit ?? unitOf(figure) ?? '1') : '1',
+              scale: type === 'money' ? (this.givenUnit(figure) ?? unitOf(figure) ?? '1') : '1',
               samples: figure.quote === null ? [] : [figure.quote],
+              ...(figure.page === null ? {} : { page: figure.page }),
             },
           ],
     );
@@ -408,10 +426,21 @@ class PaperSheet {
   private scale(): BookScale {
     if (this.unit !== null) return this.unit;
     const units = new Set(
-      this.facts.flatMap(({ type, figure }) => (type === 'money' ? (unitOf(figure) ?? []) : [])),
+      this.facts.flatMap(({ type, figure }) =>
+        type === 'money' && figure.ownUnit !== true ? (unitOf(figure) ?? []) : [],
+      ),
     );
     const [only, ...others] = units;
     return only === undefined || others.length > 0 ? '1' : only;
+  }
+
+  /**
+   * The unit a person gave, for the amounts it is said of: those whose unit is open, or where none
+   * is, all that are printed without one.
+   */
+  private givenUnit({ why, ownUnit }: ReadFigure): BookScale | null {
+    const isMeant = this.isUnitOpen ? doubtsOf(why).unit !== null : ownUnit !== true;
+    return isMeant ? this.unit : null;
   }
 
   /** A figure as the record writes it. */
@@ -419,7 +448,8 @@ class PaperSheet {
     const { value, amount } = figure;
     if (value === null) return null;
     if (type === 'money') {
-      const whole = this.unit === null ? amount : D(value).times(this.unit).toFixed();
+      const unit = this.givenUnit(figure);
+      const whole = unit === null ? amount : D(value).times(unit).toFixed();
       return whole === null ? null : cents(whole);
     }
     return type === 'percent' || type === 'multiple' ? D(value).toFixed() : value;
@@ -428,23 +458,34 @@ class PaperSheet {
   /* ---- A statement, a notice, a company's quarter ---- */
 
   private oneRow(currency: string): BookReadRow[] {
-    const values = new Map<string, { value: string; page: number | null }>();
+    const values = new Map<string, { value: string; page: number | null; words: string[] }>();
     const kept = this.lookAt(this.facts.filter(({ field }) => !this.given.has(field ?? '')));
     const added = new Map<string, Fact[]>();
     for (const fact of kept) {
       const value = this.canonical(fact);
       if (fact.field === null || value === null) continue;
       const before = values.get(fact.field);
-      if (before === undefined) values.set(fact.field, { value, page: fact.figure.page });
+      const { page, quote } = fact.figure;
+      const words = quote === null ? [] : [quote];
+      if (before === undefined) values.set(fact.field, { value, page, words });
       else if (fact.type === 'money')
-        values.set(fact.field, { ...before, value: cents(D(before.value).plus(value).toFixed()) });
+        values.set(fact.field, {
+          ...before,
+          value: cents(D(before.value).plus(value).toFixed()),
+          words: [...before.words, ...words],
+        });
       else continue;
       added.set(fact.field, [...(added.get(fact.field) ?? []), fact]);
     }
-    values.set('currency', { value: currency, page: null });
+    const unplaced = (value: string): { value: string; page: null; words: string[] } => ({
+      value,
+      page: null,
+      words: [],
+    });
+    values.set('currency', unplaced(currency));
     const note = this.note(kept);
-    if (note !== null) values.set('note', { value: note, page: null });
-    for (const [field, value] of this.given) values.set(field, { value, page: null });
+    if (note !== null) values.set('note', unplaced(note));
+    for (const [field, value] of this.given) values.set(field, unplaced(value));
     this.sayChecks();
     for (const facts of added.values())
       if (facts.length > 1)
@@ -465,6 +506,10 @@ class PaperSheet {
         cells: Object.fromEntries(
           fields.flatMap(({ key, page }) => (page === null ? [] : [[key, pageCell(page)]])),
         ),
+        // Two figures that are added up are checked against the words of both.
+        words: Object.fromEntries(
+          fields.flatMap(({ key, words }) => (words.length === 0 ? [] : [[key, words.join('; ')]])),
+        ),
         findings: this.beside,
       },
     ];
@@ -482,7 +527,7 @@ class PaperSheet {
       if (doubts.rest === null) continue;
       if (type === 'name' || (type === 'date' && !DECIDING.has(field)))
         this.beside.push(
-          say('unsure', 'warning', `${heading}: ${doubts.rest}`, field, figure.page),
+          say(doubtCode(doubts.rest), 'warning', `${heading}: ${doubts.rest}`, field, figure.page),
         );
       else doubted.push({ fact, why: doubts.rest });
     }
@@ -618,24 +663,27 @@ class PaperSheet {
     const fund = stated('fund');
     const sponsor = stated('sponsor');
     const named = [fund, sponsor].flatMap((fact) => fact ?? []);
-    for (const { key, heading, figure } of named)
-      if (figure.why !== null && !this.given.has(key))
-        this.findings.push(say('unsure', 'warning', `${heading}: ${figure.why}`, key, figure.page));
+    for (const { key, heading, figure } of named) {
+      const { why, page } = figure;
+      if (why !== null && !this.given.has(key))
+        this.findings.push(say(doubtCode(why), 'warning', `${heading}: ${why}`, key, page));
+    }
     const companies = new Map(
       this.reading.holdings
         .toReversed()
         .map(({ company, cost, value }) => [
           plainWords(company).join(' '),
-          { company, page: cost.page ?? value.page },
+          { company, page: cost.page ?? value.page, words: cost.quote ?? value.quote },
         ]),
     );
-    const rows = [...companies.values()].toReversed().map(({ company, page }, index) => {
-      const said: Record<string, { value: string; page: number | null }> = {
-        company: { value: company, page },
+    const rows = [...companies.values()].toReversed().map(({ company, page, words }, index) => {
+      const said: Record<string, { value: string; page: number | null; words: string | null }> = {
+        company: { value: company, page, words },
       };
       for (const { key, figure } of named)
-        if (figure.value !== null) said[key] = { value: figure.value, page: figure.page };
-      for (const [key, value] of this.given) said[key] = { value, page: null };
+        if (figure.value !== null)
+          said[key] = { value: figure.value, page: figure.page, words: figure.quote };
+      for (const [key, value] of this.given) said[key] = { value, page: null, words: null };
       const fields = BOOK_KIND_SPECS.fund_holding.fields.flatMap(({ key }) => {
         const one = said[key];
         return one === undefined ? [] : [{ key, ...one }];
@@ -647,6 +695,9 @@ class PaperSheet {
         values: Object.fromEntries(fields.map(({ key, value }) => [key, value])),
         cells: Object.fromEntries(
           fields.flatMap((one) => (one.page === null ? [] : [[one.key, pageCell(one.page)]])),
+        ),
+        words: Object.fromEntries(
+          fields.flatMap(({ key, words }) => (words === null ? [] : [[key, words]])),
         ),
         findings: [],
       };

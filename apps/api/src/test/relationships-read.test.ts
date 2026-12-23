@@ -86,8 +86,28 @@ describe('contacts and interactions of a sponsor (M6)', () => {
       const row = seeded[n]!;
       // The whole answer: no subject, no hash of it, no message id, no address (rule 4).
       expect(Object.keys(item).sort()).toEqual(
-        ['aiSummary', 'capturedBy', 'colleagues', 'contacts', 'id', 'occurredAt', 'type'].sort(),
+        [
+          'about',
+          'aiSummary',
+          'capturedBy',
+          'colleagues',
+          'contacts',
+          'correctedAt',
+          'id',
+          'isYours',
+          'nextStep',
+          'note',
+          'occurredAt',
+          'type',
+        ].sort(),
       );
+      // A captured message has none of what a person writes down (decision 0041, D24).
+      expect([item.note, item.about, item.correctedAt, item.nextStep]).toEqual([
+        null,
+        null,
+        null,
+        null,
+      ]);
       expect(item.type).toBe(row.type);
       expect(Date.parse(item.occurredAt)).toBe(Date.parse(row.occurredAt));
       expect(item.aiSummary).toBe(row.aiSummary);

@@ -126,6 +126,31 @@ describe('the audit trail in words', () => {
     ).toHaveAttribute('href', '/portfolio/10000000-0000-4000-8000-000000000033');
   });
 
+  it('never says that no reason was given for a record it may not name', async () => {
+    const unsaid = {
+      ...SWITCHED,
+      action: 'document.classify',
+      entity: 'doc.document',
+      entityId: '10000000-0000-4000-8000-000000000034',
+      reason: null,
+    };
+    await open(
+      ok(
+        auditPageFixture({
+          items: [
+            { ...unsaid, id: '46', record: null },
+            { ...unsaid, id: '45', record: { name: 'Trial notice.pdf', date: null } },
+          ],
+        }),
+      ),
+    );
+    const reasons = within(await table())
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getAllByRole('cell').at(-1)?.textContent);
+    expect(reasons).toEqual(['-', 'none given']);
+  });
+
   it('says which list was taken away, how much of it, and the hash of a file that is evidence', async () => {
     const taken = { ...SWITCHED, action: 'list.export', entity: 'list', reason: null };
     const sha256 = 'ab'.repeat(32);

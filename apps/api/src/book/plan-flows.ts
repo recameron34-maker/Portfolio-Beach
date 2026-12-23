@@ -52,14 +52,6 @@ function ledgerOf(plan: Plan): Ledger {
 function linkFlow(plan: Plan, row: DraftRow): void {
   plan.notYet(row, 'date');
   linkFigure(plan, row, row.values.date ?? null);
-  noteStaysBehind(row, 'a cash flow');
-}
-
-/** What is said beside a flow or a notice is in the file and in the audit trail, and not on the record. */
-export function noteStaysBehind(row: DraftRow, what: string): void {
-  if ((row.values.note ?? null) === null) return;
-  const message = `The note stays with this file: ${what} keeps none of its own.`;
-  finding(row, 'note', 'note_not_kept', message, 'note');
 }
 
 /** What each amount of the row was, as far as the ledger says it. */
@@ -244,7 +236,8 @@ function compareFlow(plan: Plan, row: DraftRow): void {
   const added = row.writes.filter((write) => write.what === 'flow');
   row.figureIsNew = added.length > 0;
   if (added.length > 0) beforeItBegan(row, holder, date, 'date');
-  if (added.some(({ type }) => sortOf(type) === 'paid')) afterItEnded(row, holder, date, 'date');
+  if (added.some(({ type }) => sortOf(type) === 'paid'))
+    afterItEnded(row, holder, { date, field: 'date', what: 'figure' });
   if (added.length > 0 && added.length < parts.length)
     finding(
       row,
@@ -299,7 +292,9 @@ function compareForm(plan: Plan, row: DraftRow, holder: Holder, date: string): v
     { date, flowType: type, amount: unsigned(amount) },
     { from, to: holder },
   );
-  if (row.changes.length === 0) return;
+  const isChanged = row.changes.length > 0;
+  plan.noteOf(row);
+  if (!isChanged) return;
   if (out)
     finding(
       row,
@@ -310,7 +305,7 @@ function compareForm(plan: Plan, row: DraftRow, holder: Holder, date: string): v
     );
   else {
     beforeItBegan(row, holder, date, 'date');
-    if (sortOf(type) === 'paid') afterItEnded(row, holder, date, 'date');
+    if (sortOf(type) === 'paid') afterItEnded(row, holder, { date, field: 'date', what: 'figure' });
     const equal = plan.figures.flows
       .get(holder.id)
       ?.some((f) => f.id !== flow.id && f.date === date && f.type === type && f.amount === amount);
@@ -475,10 +470,11 @@ function sheetsOf(plan: Plan): ReadonlyMap<string, Sheet> {
 }
 
 /**
- * Everything held by the vehicles that a file's flows, or its notices, are of: what was put under
- * the wrong investment is still on record there, also when the corrected file has no other row of it.
+ * Everything held by the vehicles that a file's flows, or its rows of another kind, are of: what
+ * was put under the wrong investment is still on record there, also when the corrected file has no
+ * other row of it.
  */
-export function heldBeside(plan: Plan, kind: 'cash_flow' | 'notice'): Holder[] {
+export function heldBeside(plan: Plan, kind: BookKind): Holder[] {
   const vehicles = new Set(
     plan.rows.flatMap((row) =>
       row.kind === kind && row.recordId === null && row.subject !== null && isHolder(row.subject)

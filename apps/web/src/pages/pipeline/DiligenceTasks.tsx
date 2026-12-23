@@ -45,10 +45,12 @@ type Pending = { kind: 'complete'; task: DiligenceTask } | { kind: 'waive'; task
 
 /** Completing a task may name the document that shows it. */
 function EvidenceDialog({
+  opportunityId,
   task,
   onCancel,
   onSubmit,
 }: {
+  opportunityId: string;
   task: DiligenceTask;
   onCancel: () => void;
   onSubmit: (evidenceDocumentId: string | null) => void;
@@ -80,6 +82,7 @@ function EvidenceDialog({
                 hint="Optional: the document that shows the task is done."
                 value={evidence}
                 onChange={setEvidence}
+                opportunityId={opportunityId}
               />
             </DialogContent>
             <DialogActions>
@@ -380,6 +383,7 @@ export function DiligenceTasksCard({
       )}
       {pending?.kind === 'complete' ? (
         <EvidenceDialog
+          opportunityId={opportunityId}
           task={pending.task}
           onCancel={close}
           onSubmit={(evidenceDocumentId) => {

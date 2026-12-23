@@ -79,6 +79,7 @@ import type { TermField } from './pipeline.js';
 import { closingTone } from '../../lib/states.js';
 import './pipeline.css';
 import { dialogSurfaceMotion, useJustChanged, useReducedMotion } from '../../components/motion.js';
+import { useTitleFocus } from '../../components/title-focus.js';
 import { tableFile } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';
 
@@ -103,6 +104,7 @@ function CloseDateDialog({
   const [touched, setTouched] = useState(false);
   const ready = isIsoDate(closeDate) && closeDate !== closing.closeDate && isReason(reason);
   const motion = dialogSurfaceMotion(useReducedMotion());
+  const title = useTitleFocus();
   return (
     <Dialog
       surfaceMotion={motion}
@@ -121,7 +123,9 @@ function CloseDateDialog({
           }}
         >
           <DialogBody>
-            <DialogTitle>Change close date</DialogTitle>
+            <DialogTitle ref={title} tabIndex={-1}>
+              Change close date
+            </DialogTitle>
             <DialogContent className="pb-dialog-content">
               <p className="pb-meta">
                 Now {formatDate(closing.closeDate)}. {CLOSE_DATE_RULE}
@@ -172,13 +176,13 @@ const CLOSING_PAPER = 'doc_type.closing_set';
 
 /** Marks an item received with the document that shows it. */
 function ReceiveDialog({
+  opportunityId,
   item,
-  investmentId,
   onCancel,
   onSubmit,
 }: {
+  opportunityId: string;
   item: ClosingItem;
-  investmentId: string | null;
   onCancel: () => void;
   onSubmit: (documentId: string) => void;
 }): ReactNode {
@@ -209,7 +213,7 @@ function ReceiveDialog({
                 required
                 value={document}
                 onChange={setDocument}
-                investmentId={investmentId}
+                opportunityId={opportunityId}
                 fileType={CLOSING_PAPER}
               />
             </DialogContent>
@@ -404,8 +408,8 @@ function ItemsCard({
       )}
       {pending?.kind === 'receive' ? (
         <ReceiveDialog
+          opportunityId={closing.opportunityId}
           item={pending.item}
-          investmentId={closing.investmentId}
           onCancel={close}
           onSubmit={(documentId) => {
             issue(pending.item, { command: 'receive', documentId });
@@ -770,7 +774,7 @@ function LegalTermForm({
         hint="The document the term is read from."
         value={source}
         onChange={setSource}
-        investmentId={closing.investmentId}
+        opportunityId={closing.opportunityId}
       />
       {fields.map((f, i) => (
         <Fragment key={i}>

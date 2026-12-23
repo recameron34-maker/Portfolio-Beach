@@ -127,7 +127,12 @@ test('a deal moves from Sourced to Closed through the diligence gate and the clo
     'ops.one',
     documentPage,
   );
-  const { id: documentId, title: documentTitle } = idOf(documents.items[0], 'document in the hub');
+  // The newest that is no copy, as a form offers the document a copy repeats in its place. One scan
+  // gives all of them one time, so chance decides which stands first.
+  const { id: documentId, title: documentTitle } = idOf(
+    documents.items.find((doc) => doc.reviewStatus !== 'Duplicate'),
+    'document in the hub',
+  );
 
   // The board: the sourced deal sits in the Sourced column; its card opens the opportunity.
   await page.goto('/pipeline');

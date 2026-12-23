@@ -2,7 +2,14 @@ import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import type { BookNeed, HeldBack, MissingData, MissingGap, MissingItem } from '@pb/contracts';
+import type {
+  BookLine,
+  BookNeed,
+  HeldBack,
+  MissingData,
+  MissingGap,
+  MissingItem,
+} from '@pb/contracts';
 import { previewMode } from '../../app/env.js';
 import { meQuery, missingQuery } from '../../app/queries.js';
 import {
@@ -14,6 +21,7 @@ import {
   PageSkeleton,
   SectionHeader,
 } from '../../components/ui.js';
+import type { CheckRow } from '../../components/ui.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate } from '../../lib/format.js';
@@ -24,7 +32,16 @@ import { whatIsMissing } from './downloads.js';
 import { gapRows, keyOf } from './gaps.js';
 import { LongList } from './LeftOut.js';
 import { useMay } from './may.js';
-import { heldBackWords, HOW_TO, NEED_WORDS, onRecordWords, whoWords } from './missing-words.js';
+import {
+  heldBackWords,
+  HOW_TO,
+  isNeeded,
+  NEED_WORDS,
+  onRecordWords,
+  USEFUL_WORDS,
+  whoWords,
+  withoutWords,
+} from './missing-words.js';
 import { MissingLine } from './MissingLine.js';
 import type { OnSaid } from './MissingLine.js';
 import { useNextPlace } from './next-place.js';
@@ -56,6 +73,18 @@ function Who({ item }: { item: MissingItem }): ReactNode {
 
 /* ---- The page ---- */
 
+/** One of them on its line. Amber is for what a figure of ours waits for, and for nothing else. */
+function rowOf({ need, ...line }: BookLine, holdsBack: readonly HeldBack[] | undefined): CheckRow {
+  const row = { check: NEED_WORDS[need], result: onRecordWords(line) };
+  return holdsBack === undefined
+    ? { ...row, tone: 'good' }
+    : {
+        ...row,
+        tone: isNeeded(need) ? 'watch' : 'neutral',
+        detail: withoutWords(need, holdsBack),
+      };
+}
+
 /** What each needs, and how many have it: the count and what is not worked out for the others. */
 function WhatTheBookHolds({ lines, gaps }: Pick<MissingData, 'lines' | 'gaps'>): ReactNode {
   const holdsBack = new Map<BookNeed, readonly HeldBack[]>(
@@ -69,15 +98,7 @@ function WhatTheBookHolds({ lines, gaps }: Pick<MissingData, 'lines' | 'gaps'>):
       <CheckList
         label="What the book holds"
         heads={['What each needs', 'Have it', 'Without it']}
-        rows={lines.map((line) => {
-          const held = holdsBack.get(line.need);
-          return {
-            check: NEED_WORDS[line.need],
-            tone: held === undefined ? ('good' as const) : ('watch' as const),
-            result: onRecordWords(line),
-            detail: held === undefined ? undefined : heldBackWords(held),
-          };
-        })}
+        rows={lines.map((line) => rowOf(line, holdsBack.get(line.need)))}
       />
     </Card>
   );
@@ -131,7 +152,10 @@ function GapGroup({
   return (
     <details className="pb-details pb-book-sheet" open={open} data-testid={`gap-${need}`}>
       <summary id={summaryId(id, need)}>
-        <span>{NEED_WORDS[need]}</span> <span className="pb-meta">{whoWords(gap)}</span>
+        <span>{NEED_WORDS[need]}</span>{' '}
+        <span className="pb-meta">
+          {isNeeded(need) ? whoWords(gap) : `${whoWords(gap)}. ${USEFUL_WORDS}`}
+        </span>
       </summary>
       <div className="pb-book-sheet-body">
         {HOW_TO[need] === undefined ? null : <p className="pb-book-said">{HOW_TO[need]}</p>}
@@ -163,8 +187,9 @@ function WhatToAdd({ asOf, gaps }: Pick<MissingData, 'asOf' | 'gaps'>): ReactNod
   const id = useId();
   const log = useActionLog();
   const mayEnter = useMay('enter');
+  const needed = gaps.filter(({ need }) => isNeeded(need));
   /** Set once, so that nothing the person has folded or opened moves as the gaps close. */
-  const [first] = useState(gaps[0]?.need);
+  const [first] = useState(needed[0]?.need);
   const [from, setFrom] = useState<BookNeed | null>(null);
   const lines = gaps.reduce((sum, { items }) => sum + items.length, 0);
   useNextPlace(lines, [...(from === null ? [] : [summaryId(id, from)]), id]);
@@ -189,10 +214,10 @@ function WhatToAdd({ asOf, gaps }: Pick<MissingData, 'asOf' | 'gaps'>): ReactNod
         What to add
       </SectionHeader>
       <ActionStatus latest={isThere ? null : log.latest} testId="missing-status" id={id} />
-      {gaps.length === 0 ? (
+      {needed.length === 0 ? (
         <EmptyLine
           title="Nothing is missing"
-          detail={`Every position, commitment and client share you can see has all it needs of the above, as of ${formatDate(asOf)}.`}
+          detail={`Every position, commitment and client share you can see has all it needs of the above, as of ${formatDate(asOf)}.${gaps.length === 0 ? '' : ' What stands below is useful and not needed.'}`}
           testId="nothing-missing"
         />
       ) : (

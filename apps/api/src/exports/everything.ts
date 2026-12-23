@@ -20,7 +20,13 @@ import type {
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField, valueKindOf } from '@pb/validation';
+import {
+  BOOK_KIND_ORDER,
+  BOOK_KIND_SPECS,
+  bookField,
+  countryNameOf,
+  valueKindOf,
+} from '@pb/validation';
 import type { BookField, BookLists } from '@pb/validation';
 import { loadRecords } from '../book/records.js';
 import { sumCalculable } from '../common/order.js';
@@ -102,6 +108,8 @@ const KEY_SAYS = 'The same in every file, whatever the row is called: what a mod
 const AS_OF_SAYS = 'The day every figure of the row is worked out at.';
 const termOf = (code: string | null, { terms }: Read): string | null =>
   code === null ? null : (terms.get(code) ?? code);
+const nameOfCountry = (code: string | null): string | null =>
+  code === null ? null : countryNameOf(code);
 
 /* ---- What the portal works out ---- */
 
@@ -185,7 +193,7 @@ const POSITIONS = sheetOf<LoadedPosition>(
       'Country',
       'text',
       'Where the head office of the company is.',
-      ({ summary }) => summary.hq?.country,
+      ({ summary }) => nameOfCountry(summary.hq?.country ?? null),
     ],
     [
       'Vintage',
@@ -873,6 +881,8 @@ interface RecordNames {
   columns: Readonly<Record<string, RecordColumn>>;
   /** Fields only a file or a form has: on record they never hold anything. */
   onlyAsked?: readonly string[];
+  /** What else its column "Came from" says. */
+  cameFrom?: string;
 }
 
 const OUR_NUMBER = 'Our number for the investment.';
@@ -880,6 +890,10 @@ const INVESTED_IN = 'What was invested in.';
 const OUR_ACCOUNT = 'Our fund or account that holds it.';
 const MANAGER = 'The manager behind it.';
 const IN_WORDS = 'In the words of whoever recorded it.';
+const INVESTMENT_PERIOD_END = 'The last day it can make new investments.';
+const TERM_END = 'The day it ends, without extensions.';
+const NOT_CONFIRMED = 'A case that waits to be confirmed says so there.';
+const CLASS = 'As its documents call it.';
 const OWN_ACCOUNT = "Whose own account it is; empty for a vehicle's.";
 const AS_STATED =
   'As its source states it: it stands beside our own figure and never in its place.';
@@ -900,6 +914,8 @@ const RECORD_NAMES: Readonly<Partial<Record<BookKind, RecordNames>>> = {
       vintage: ['Vintage', 'The year of its first closing.'],
       currency: ['Currency', 'The currency it keeps its books in, as its code.'],
       finalCloseDate: ['Final close', 'Empty while it is open to clients.'],
+      investmentPeriodEnd: ['Investment period end', INVESTMENT_PERIOD_END],
+      termEnd: ['Term end', TERM_END],
     },
   },
   client: { name: 'Clients', columns: { client: ['Client', 'What it is called.'] } },
@@ -923,6 +939,14 @@ const RECORD_NAMES: Readonly<Partial<Record<BookKind, RecordNames>>> = {
       sizeHardCap: ['Hard cap', 'The most it may raise.'],
       sizeFinal: ['Final size', 'What it raised.'],
       currency: ['Currency'],
+      managementFee: ['Management fee', "A year, as the fund's documents state it."],
+      carriedInterest: ['Carried interest', "The manager's share of the profit."],
+      preferredReturn: [
+        'Preferred return',
+        'What investors earn a year before the manager shares in the profit.',
+      ],
+      investmentPeriodEnd: ['Investment period end', INVESTMENT_PERIOD_END],
+      termEnd: ['Term end', TERM_END],
     },
   },
   company: {
@@ -933,6 +957,8 @@ const RECORD_NAMES: Readonly<Partial<Record<BookKind, RecordNames>>> = {
       geography: ['Geography'],
       description: ['Description', IN_WORDS],
       alsoKnownAs: ['Also known as', 'Another name that files use for it.'],
+      headOfficeCity: ['Head office city', 'Where its head office is.'],
+      headOfficeCountry: ['Head office country', 'Where its head office is.'],
     },
   },
   client_commitment: {
@@ -1004,6 +1030,14 @@ const RECORD_NAMES: Readonly<Partial<Record<BookKind, RecordNames>>> = {
       sponsor: ['Sponsor', MANAGER],
       sector: ['Sector'],
       geography: ['Geography'],
+      asOf: [
+        'As of',
+        'The latest day its figures were stated for. The three after it are of that day.',
+      ],
+      cost: ["Fund's cost", 'What the whole fund invested in the company, not our part of it.'],
+      value: ["Fund's value", "What the whole fund's stake was worth on that day."],
+      ownership: ["Fund's ownership", "The fund's share of the company, as a share of one."],
+      currency: ['Currency'],
     },
   },
   cash_flow: {
@@ -1021,9 +1055,10 @@ const RECORD_NAMES: Readonly<Partial<Record<BookKind, RecordNames>>> = {
         'Without a sign: the type says which way it went. The sheet Flows with totals has it with one.',
       ],
       currency: ['Currency'],
+      note: ['Note', IN_WORDS],
     },
     // A file may have a column for each type; a payment on record has its type and one amount.
-    onlyAsked: ['contribution', 'distribution', 'recallable', 'fee', 'expense', 'note'],
+    onlyAsked: ['contribution', 'distribution', 'recallable', 'fee', 'expense'],
   },
   mark: {
     name: 'Values',
@@ -1100,8 +1135,8 @@ const RECORD_NAMES: Readonly<Partial<Record<BookKind, RecordNames>>> = {
       dueDate: ['Due date', 'When the money is due.'],
       amount: ['Amount', 'What is called or paid out: the type says which.'],
       currency: ['Currency'],
+      note: ['Note', IN_WORDS],
     },
-    onlyAsked: ['note'],
   },
   contact: {
     name: 'Contacts',
@@ -1126,6 +1161,141 @@ const RECORD_NAMES: Readonly<Partial<Record<BookKind, RecordNames>>> = {
       targetCommitment: ['Target commitment', 'What we aim to commit.'],
       currency: ['Currency'],
       source: ['Source', 'Where it came from, in the words of whoever recorded it.'],
+      stage: ['Stage', 'Where it stands in the pipeline, a term of the taxonomy.'],
+      note: ['Note', 'What was said when it came to that stage.'],
+    },
+  },
+  base_case: {
+    name: 'Base cases',
+    columns: {
+      investmentNumber: ['Investment number', OUR_NUMBER],
+      company: ['Company', INVESTED_IN],
+      vehicle: ['Vehicle', OUR_ACCOUNT],
+      caseDate: ['Case date', 'The day the case was made.'],
+      plannedExit: ['Planned exit', 'The day of the exit in the case.'],
+      exitMultiple: ['Exit multiple', 'Enterprise value over EBITDA at the planned exit.'],
+      moic: ['Gross multiple', 'The multiple of our money in the case, before fees.'],
+      irr: ['Gross IRR', 'The IRR in the case, before fees.'],
+      currency: ['Currency'],
+      note: ['Note', IN_WORDS],
+    },
+    cameFrom: NOT_CONFIRMED,
+  },
+  base_case_year: {
+    name: 'Base case years',
+    columns: {
+      investmentNumber: ['Investment number', OUR_NUMBER],
+      company: ['Company', INVESTED_IN],
+      vehicle: ['Vehicle', OUR_ACCOUNT],
+      caseDate: ['Case date', 'The day the case it belongs to was made.'],
+      periodEnd: ['Period end', 'The day the plan is for.'],
+      revenueLtm: ['Revenue, last twelve months', 'Planned for the twelve months to that day.'],
+      ebitdaLtm: [
+        'EBITDA, last twelve months',
+        'Planned for the twelve months to that day, below zero for a loss.',
+      ],
+      netDebt: [
+        'Net debt',
+        'What it was planned to owe less its cash, below zero where the cash is more.',
+      ],
+      currency: ['Currency'],
+    },
+    cameFrom: NOT_CONFIRMED,
+  },
+  commitment_plan: {
+    name: 'Commitment plan',
+    columns: {
+      vehicle: ['Vehicle', 'Our fund or account that plans to commit.'],
+      year: ['Year', 'The vintage year of the funds.'],
+      planned: ['Planned commitments', 'What it plans to commit to funds of that year.'],
+      currency: ['Currency'],
+    },
+  },
+  security: {
+    name: 'Securities',
+    columns: {
+      investmentNumber: ['Investment number', OUR_NUMBER],
+      company: ['Company', 'Whose shares or notes they are.'],
+      vehicle: ['Vehicle', OUR_ACCOUNT],
+      securityClass: ['Class', CLASS],
+      securityType: ['Type'],
+      termsFrom: ['Terms from', 'The day the terms of the row took effect.'],
+      sharesHeld: ['Shares held', 'Ours, from that day on. For a note, its face amount.'],
+      cost: ['Cost', 'What we paid for them in total.'],
+      costPerShare: ['Cost per share', 'The cost over the shares held.'],
+      issuePrice: ['Issue price', 'What the company sold each share for.'],
+      seniorityRank: [
+        'Rank in a sale',
+        '1 is paid first. Classes that are paid side by side share a number.',
+      ],
+      preferenceMultiple: [
+        'Liquidation preference',
+        'How many times its base the class gets back first.',
+      ],
+      preferenceBase: ['Preference on'],
+      statedAmount: [
+        'Stated amount',
+        'For each share, where the preference is on an amount the documents state.',
+      ],
+      accruedInPreference: [
+        'Unpaid dividends in the preference',
+        'Yes where dividends that have built up are paid with the preference.',
+      ],
+      participation: ['Participation'],
+      participationCap: ['Participation cap', 'As a multiple of the issue price.'],
+      capCounts: ['What the cap counts'],
+      dividendRate: [
+        'Dividend or interest rate',
+        'A year, as a share of one. 0 where there is none.',
+      ],
+      cumulative: ['Cumulative', 'Yes where a dividend that is not paid stays owed.'],
+      dividendForm: ['Dividend form'],
+      formUnlessChosen: [
+        'Form when nobody chooses',
+        'Of a dividend that is paid in cash or in kind, as chosen each time.',
+      ],
+      compounding: ['Compounding'],
+      dayCount: ['Day count'],
+      accruesFrom: ['Accrues from', 'The day a dividend or interest starts to build up.'],
+      firstCompounding: [
+        'First compounding date',
+        'The first day on which what has built up is added.',
+      ],
+      convertible: ['Convertible'],
+      conversionPrice: [
+        'Conversion price',
+        'The price it converts at: the issue price divided by it is how many common shares one share becomes.',
+      ],
+      conversionRatio: ['Conversion ratio', 'Common shares for one share of the class.'],
+      convertsInto: ['Converts into', 'The class it becomes, or that a warrant or an option buys.'],
+      accruedOnConversion: ['Accrued on conversion'],
+      antiDilution: ['Anti-dilution'],
+      exercisePrice: ['Exercise price', 'What one share costs, for an option or a warrant.'],
+      expiryDate: ['Expiry', 'For an option or a warrant.'],
+      maturityDate: ['Maturity', 'For a note.'],
+      votesPerShare: ['Votes per share', '0 where it does not vote.'],
+      sharesOutstanding: [
+        'Shares outstanding',
+        'All shares of the class on that day, not only ours.',
+      ],
+      currency: ['Currency'],
+      note: ['Note', IN_WORDS],
+    },
+  },
+  security_right: {
+    name: 'Security rights',
+    columns: {
+      investmentNumber: ['Investment number', OUR_NUMBER],
+      company: ['Company', 'Whose shares or notes they are.'],
+      vehicle: ['Vehicle', OUR_ACCOUNT],
+      securityClass: ['Class', 'The class the right comes with, as the sheet Securities has it.'],
+      rightType: ['Right'],
+      summary: ['Summary', 'What the holders may do, and when.'],
+      affectsWaterfall: [
+        'Changes who is paid what',
+        'Yes where it changes what a class receives in a sale.',
+      ],
+      note: ['Note', IN_WORDS],
     },
   },
 };
@@ -1146,11 +1316,14 @@ const HOLDS: Readonly<Record<BookField['type'], (field: BookField) => string>> =
   flag: () => 'Yes or No.',
   term: () => 'A term of the taxonomy.',
   email: () => 'An address.',
+  country: () => 'A country.',
+  quantity: () => 'A number of shares, or an amount for each of them.',
 };
 
 function recordValue(field: BookField, value: string | null, read: Read): Value {
   if (value === null) return null;
   if (field.type === 'term') return termOf(value, read);
+  if (field.type === 'country') return nameOfCountry(value);
   if (field.type === 'flag') return value === 'true' ? 'Yes' : value === 'false' ? 'No' : value;
   return value;
 }
@@ -1161,6 +1334,7 @@ function recordSheet(kind: BookKind): Sheet {
     name,
     columns,
     onlyAsked = [],
+    cameFrom,
   }: RecordNames = RECORD_NAMES[kind] ?? {
     name: spec.plural,
     columns: {},
@@ -1187,7 +1361,12 @@ function recordSheet(kind: BookKind): Sheet {
       [
         'Came from',
         'text',
-        'The file with its sheet and row, the document with its page, or the form that gave it.',
+        [
+          'The file with its sheet and row, the document with its page, or the form that gave it.',
+          cameFrom,
+        ]
+          .filter((words) => words !== undefined)
+          .join(' '),
         ({ source }) => source,
       ],
       [

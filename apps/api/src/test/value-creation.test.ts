@@ -1224,10 +1224,12 @@ describe('the mark index sets a mark beside the payments it counts (docs/08 sect
     [periodEnd, fairValue]: [string, string],
     paid: [string, string][],
     statements: StatedTotals[] = [],
+    exitDate: string | null = null,
+    received: [string, string][] = [],
   ): string | null | undefined =>
     seriesOf(
       {
-        row: { exitDate: null },
+        row: { exitDate },
         operating: [
           {
             periodEnd: '2025-06-30',
@@ -1248,17 +1250,33 @@ describe('the mark index sets a mark beside the payments it counts (docs/08 sect
             method: 'valuation_method.sponsor_mark',
           },
         ],
-        flows: paid.map(([flowDate, amount]) => ({
-          flowDate,
-          flowType: 'flow_type.contribution',
-          amount: `-${amount}`,
-        })),
+        flows: [
+          ...paid.map(([flowDate, amount]) => ({
+            flowDate,
+            flowType: 'flow_type.contribution',
+            amount: `-${amount}`,
+          })),
+          ...received.map(([flowDate, amount]) => ({
+            flowDate,
+            flowType: 'flow_type.distribution',
+            amount,
+          })),
+        ],
         statements,
       },
       '2025-07-20',
       7,
     )[0]?.markIndex;
   const FIRST: [string, string] = ['2024-01-15', '12000000.00'];
+  const said = (asOf: string, paidIn: string): StatedTotals => ({
+    asOf,
+    source: 'schedule',
+    paidIn,
+    cost: null,
+    distributions: '0.00',
+    recallable: null,
+    unfunded: null,
+  });
 
   it('leaves out a call after a mark dated a few days early, and counts one before a late mark', () => {
     // 14.4M given three days early on the 12.0M paid in by then; the call came the day after.
@@ -1272,21 +1290,23 @@ describe('the mark index sets a mark beside the payments it counts (docs/08 sect
     expect(indexOf(['2025-06-30', '14400000.00'], [FIRST])).toBe('120');
   });
 
+  it('leaves out what is still owed after a sale: it is no value of the company', () => {
+    const owed: [string, string] = ['2025-07-01', '1000000.00'];
+    expect(indexOf(owed, [FIRST], [], '2025-06-30')).toBeNull();
+    // A zero on the day of the sale says that it is settled.
+    expect(indexOf(['2025-06-30', '0.00'], [FIRST], [], '2025-06-30')).toBeNull();
+    // The value it was sold at, given that day, is the last point there is.
+    expect(indexOf(['2025-06-30', '14400000.00'], [FIRST], [], '2025-06-30')).toBe('120');
+    // A sale after the as-of date changes nothing yet.
+    expect(indexOf(['2025-07-01', '14400000.00'], [FIRST], [], '2025-07-31')).toBe('120');
+  });
+
   it('sets the mark of a closing beside the payment that followed it, and has none without one', () => {
     expect(indexOf(['2025-06-30', '10000000.00'], [['2025-07-03', '10000000.00']])).toBe('100');
     expect(indexOf(['2025-06-30', '10000000.00'], [])).toBeNull();
   });
 
   it('counts what was paid in as a statement gives it, and nothing where payments are missing', () => {
-    const said = (asOf: string, paidIn: string): StatedTotals => ({
-      asOf,
-      source: 'schedule',
-      paidIn,
-      cost: null,
-      distributions: '0.00',
-      recallable: null,
-      unfunded: null,
-    });
     const mark: [string, string] = ['2025-06-30', '14400000.00'];
     expect(indexOf(mark, [], [said('2025-06-30', '12000000.00')])).toBe('120');
     // One of March, and the payment since: 14.4M on 12.0M.
@@ -1298,5 +1318,31 @@ describe('the mark index sets a mark beside the payments it counts (docs/08 sect
       indexOf(mark, [['2024-01-15', '2000000.00']], [said('2025-07-15', '12000000.00')]),
     ).toBeNull();
     expect(indexOf(mark, [FIRST], [said('2025-07-15', '12000000.00')])).toBe('120');
+  });
+
+  it('counts every payment the mark holds, also one only the totals of its days tell', () => {
+    // Closed two days before the quarter end the totals are given for, with 3.0M called since March:
+    // 16.9M on 13.0M, not on the 10.0M last stated by then.
+    const totals = [said('2025-03-31', '10000000.00'), said('2025-06-30', '13000000.00')];
+    expect(indexOf(['2025-06-28', '16900000.00'], [], totals)).toBe('130');
+    // Those of the day count a call paid five days after it, and so does the value beside them,
+    // whatever came back before the call.
+    expect(
+      indexOf(
+        ['2025-06-30', '15600000.00'],
+        [FIRST, ['2025-07-05', '1000000.00']],
+        [said('2025-06-30', '13000000.00')],
+        null,
+        [['2025-07-03', '1500000.00']],
+      ),
+    ).toBe('120');
+    // Between two totals months apart nobody knows on which side of the mark the 3.0M were paid.
+    expect(
+      indexOf(
+        ['2025-06-30', '16900000.00'],
+        [],
+        [said('2025-03-31', '10000000.00'), said('2025-07-15', '13000000.00')],
+      ),
+    ).toBeNull();
   });
 });

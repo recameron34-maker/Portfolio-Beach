@@ -149,6 +149,18 @@ describe('kept files over HTTP', () => {
     expect(calls[1]?.init?.body).toBe(bytes);
   });
 
+  it('leave no request open: what the store says of a file that was sent is read', async () => {
+    const cut = new ReadableStream<Uint8Array>({
+      start: (stream) => stream.error(new TypeError('terminated')),
+    });
+    const answers = [Response.json({ kept: name }), new Response(cut, { status: 201 })];
+    const files = filesAt('/pe/files', answering(...answers).send);
+    // Its status has said that the file is kept, whatever becomes of the rest.
+    await files.put(name, bytes);
+    await files.put(name, bytes);
+    expect(answers.map((answer) => answer.bodyUsed)).toEqual([true, true]);
+  });
+
   it('say in plain words what went wrong', async () => {
     const { send } = answering(
       new Response(null, { status: 404 }),
@@ -185,6 +197,21 @@ describe('kept files over HTTP', () => {
     const files = filesAt('/pe/files', slow, 10);
     await expect(files.put(name, bytes)).rejects.toThrow('could not be reached');
     await files.put(name, new Uint8Array(100_000));
+  });
+
+  it('take in the answer to a file that was sent, which ends the request', async () => {
+    const whole = Response.json({ kept: true }, { status: 201 });
+    const cut = new ReadableStream<Uint8Array>({
+      start: (stream) => {
+        stream.error(new TypeError('terminated'));
+      },
+    });
+    const { send } = answering(whole, new Response(cut, { status: 201 }));
+    const files = filesAt('/pe/files', send);
+    await files.put(name, bytes);
+    expect(whole.bodyUsed).toBe(true);
+    // The store said the file is kept: words that break off after that change nothing.
+    await files.put(name, bytes);
   });
 
   it("give the store's own sentence when it has one", async () => {

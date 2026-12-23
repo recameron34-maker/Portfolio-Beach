@@ -21,6 +21,7 @@ const ME = '/api/v1/auth/me';
 const BOARD = '/api/v1/monitoring/board';
 const EXPORTS = '/api/v1/exports';
 const POSITIONS = '/api/v1/investments?limit=200';
+const WAITING = '/api/v1/underwriting-cases/waiting';
 
 /** The two positions the quarter picker reads its range from: entered in Q4 2024 and Q1 2025. */
 function positions() {
@@ -45,9 +46,13 @@ function routes(
         }),
       ),
     [POSITIONS]: ok(positions()),
+    [WAITING]: ok({ items: [] }),
     ...overrides,
   };
 }
+
+const urlOf = (input: RequestInfo | URL): string =>
+  typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 
 /** The paths the page asked the board for, in order. */
 function boardRequests(): string[] {
@@ -184,6 +189,34 @@ describe('monitoring board', () => {
     expect(within(credit).getByText('Jul 20, 2025')).toBeInTheDocument();
     expect(screen.getByText(/A report counts as late 15 days after its due date/)).toBeVisible();
     expect(boardRequests()).toEqual([BOARD]);
+  });
+
+  it('comes as one page: the base cases over the board are read with it, and never push it down', async () => {
+    mockApi(routes());
+    const base = vi.mocked(globalThis.fetch).getMockImplementation();
+    if (base === undefined) throw new Error('mockApi must run first');
+    let answer = (): void => undefined;
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      if (urlOf(input).startsWith(WAITING)) await answered;
+      return base(input, init);
+    });
+    renderWithQuery(<MonitoringPage />);
+    await waitFor(() => expect(boardRequests()).toHaveLength(1));
+    expect(sentRequests().map(([url]) => url)).toContain(WAITING);
+    await new Promise((done) => setTimeout(done, 20));
+    expect(screen.queryByText('Positions for the quarter')).toBeNull();
+    answer();
+    expect(await screen.findByText('Positions for the quarter')).toBeInTheDocument();
+  });
+
+  it('shows the board all the same when the base cases that wait cannot be read', async () => {
+    mockApi(routes(['deal_team'], { [WAITING]: failing(501, WAITING) }));
+    renderWithQuery(<MonitoringPage />);
+    expect(await screen.findByText('Positions for the quarter')).toBeInTheDocument();
+    expect(screen.getByTestId('waiting-cases')).toBeInTheDocument();
   });
 
   it('says why no row has a due date before the quarter is generated on Expected documents', async () => {

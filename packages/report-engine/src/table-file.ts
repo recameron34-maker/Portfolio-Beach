@@ -31,6 +31,8 @@ export interface FileFacts {
   narrowed?: readonly (readonly [label: string, words: string])[] | null | undefined;
   /** The date the figures are as of; left out where a list has none. */
   asOf?: string | null | undefined;
+  /** Whether the currency of each amount stands beside it, and not one for the whole file. */
+  ownCurrencies?: boolean | undefined;
   rows: number;
   reason?: string | undefined;
   /** What else there is to say of this one: how its hash is worked out, the version of its columns. */
@@ -40,6 +42,8 @@ export interface FileFacts {
 }
 
 export const ABOUT_SHEET = 'About this file';
+/** The heading of the column that has the currency of each amount, where a table has one. */
+const CURRENCY = 'Currency';
 const EMPTY_CELL = 'Not on record, or not calculable. It never means zero.';
 
 const text = (v: string): TableCell => ({ t: 'text', v });
@@ -47,7 +51,8 @@ const label = (v: string): TableCell => ({ t: 'text', v, style: 'label' });
 
 /** The first sheet of every file the portal hands over (SEC-2.2, SEC-5.5). */
 export function aboutSheet(facts: FileFacts): TableSheetInput {
-  const { title, what, record, narrowed = [], asOf, rows, reason, more = [], made } = facts;
+  const { title, what, record, narrowed = [], asOf, ownCurrencies = false } = facts;
+  const { rows, reason, more = [], made } = facts;
   const lines: (readonly [string, TableCell] | null)[] = [
     ['What it is', text(what)],
     record === undefined ? null : ['Record', text(record)],
@@ -55,7 +60,14 @@ export function aboutSheet(facts: FileFacts): TableSheetInput {
       ? [['Filters', text('None: every row of the list')] as const]
       : (narrowed ?? []).map(([name, words]) => [`Filter: ${name}`, text(words)] as const)),
     asOf === undefined || asOf === null ? null : ['As of', { t: 'day', v: asOf }],
-    ['Currency', text(`${made.currency}, amounts in full`)],
+    [
+      CURRENCY,
+      text(
+        ownCurrencies
+          ? 'The one beside each amount, amounts in full'
+          : `${made.currency}, amounts in full`,
+      ),
+    ],
     ['Rows', { t: 'number', v: String(rows), style: 'integer' }],
     ['Made by', text(made.by)],
     ['Made at (UTC)', { t: 'moment', v: made.at }],
@@ -151,4 +163,12 @@ export const rowsSheet = (name: string, rows: TableRows): TableSheetInput => ({
 
 /** A file of one table: what it is, then its rows on a sheet of its name. */
 export const tableWorkbook = (facts: FileFacts, rows: TableRows): Uint8Array =>
-  writeTableWorkbook({ sheets: [aboutSheet(facts), rowsSheet(facts.title, rows)] });
+  writeTableWorkbook({
+    sheets: [
+      aboutSheet({
+        ownCurrencies: rows.columns.some(([heading]) => heading === CURRENCY),
+        ...facts,
+      }),
+      rowsSheet(facts.title, rows),
+    ],
+  });

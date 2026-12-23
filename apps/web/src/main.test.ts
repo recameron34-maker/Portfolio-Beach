@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, normalize, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 
 /** What the entry of the private portal loads before anything is opened. */
 const PARTS = [
@@ -8,19 +9,25 @@ const PARTS = [
   'private/start',
   'private/engine',
   'private/PrivateBar',
+  'private/GuidePage',
   'private/TeamPage',
   'private/leave',
+  'private/EarlierPortal',
   'pages/analytics/value-creation-tabs',
   'pages/analytics/map/MapTab',
   'pages/book/workbook',
   'components/WorkflowActions',
   'lib/table-workbook',
   'lib/everything-file',
+  'pages/book/entry-workbook',
+  'pages/book/entry-words',
+  'pages/book/totals-workbook',
 ] as const;
+
+const src = [resolve('apps/web/src'), resolve('src')].find((dir) => existsSync(dir)) ?? '';
 
 /** Every file the app asks for only when it is used, by its place under src; not the demo's own. */
 function loadedLate(): string[] {
-  const src = [resolve('apps/web/src'), resolve('src')].find((dir) => existsSync(dir)) ?? '';
   const found = new Set<string>();
   for (const file of readdirSync(src, { recursive: true, encoding: 'utf8' })) {
     if (!/\.tsx?$/.test(file) || /\.test\.tsx?$/.test(file) || file.startsWith('test')) continue;
@@ -62,6 +69,16 @@ beforeEach(() => {
 afterEach(() => {
   vi.resetModules();
   document.body.innerHTML = '';
+});
+
+describe('the entry of the app', () => {
+  it('never tries to make a program of a text, which the policy of a page forbids', async () => {
+    await enter();
+    expect(z.config().jitless).toBe(true);
+    // Said before anything is checked: zod tries it once, as the first object is described.
+    const [first] = /^import .*$/m.exec(readFileSync(join(src, 'main.tsx'), 'utf8')) ?? [];
+    expect(first).toBe("import './app/no-eval.js';");
+  });
 });
 
 describe('the entry of the private portal', () => {

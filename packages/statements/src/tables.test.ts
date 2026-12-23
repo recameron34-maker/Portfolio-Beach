@@ -172,6 +172,26 @@ describe('tablesOf', () => {
     ]);
   });
 
+  it.each([
+    ['words of its own', ['Account summary']],
+    ['its headings alone', []],
+  ])('gives the table under two of them %s', async (_what, over) => {
+    const read = await rows((p) => {
+      p.stops([left(72), right(270), left(340), right(540)]);
+      p.row('Commitment', '25,000,000', 'NAV', '20,940,000');
+      p.row('Contributions', '18,000,000', 'Unfunded commitment', '7,000,000');
+      for (const line of over) p.text(line);
+      p.stops([left(72), right(250), right(330), right(410), right(490)]);
+      p.row('', 'Q2 2026', 'Q1 2026', 'YTD 2026', 'Q2 2025');
+      p.row('Contributions', '200,000', '100,000', '300,000', '400,000');
+      p.row('Distributions', '20,000', '10,000', '30,000', '40,000');
+    });
+    expect(read.slice(4)).toEqual([
+      'contributions: 200000 [2026-06-30] | 100000 [2026-03-31] | 300000 [year] | 400000 [2025-06-30]',
+      'distributions: 20000 [2026-06-30] | 10000 [2026-03-31] | 30000 [year] | 40000 [2025-06-30]',
+    ]);
+  });
+
   it('reads figures set as cards, named above or below', async () => {
     const stops = [center(130), center(300), center(470)];
     const above = await rows(
@@ -522,6 +542,31 @@ describe('tablesOf', () => {
       'balance, closing: 430000000 [fund] | 21500000 [ours]',
       'commitment: 500000000 [fund] | 25000000 [ours]',
       'unfunded: 150000000 [fund] | 7500000 [ours]',
+    ]);
+  });
+
+  // What is the same over every column does not say which is which: the table above does.
+  it.each([
+    ['', 'EUR', 'EUR', '[fund, in EUR]', '[ours, in EUR]'],
+    ['Summary', 'EUR', 'EUR', '[fund, in EUR]', '[ours, in EUR]'],
+    ['', 'Inception to date', 'Inception to date', '[to_date, fund]', '[to_date, ours]'],
+    ['', 'EUR', 'USD', '[in EUR]', '[in USD]'],
+    ['', 'June 30, 2026', 'December 31, 2025', '[2026-06-30]', '[2025-12-31]'],
+  ])('lays them on rows under "%s | %s | %s" as well: %s %s', async (name, a, b, first, second) => {
+    const read = await rows(
+      (p) => {
+        p.row('', 'Fund', 'Investor');
+        p.row('Beginning balance', '412,600,000', '20,630,000');
+        p.row('Ending balance', '430,000,000', '21,500,000');
+        p.row(name, a, b);
+        p.row('Total commitment', '500,000,000', '25,000,000');
+      },
+      { stops: [left(72), right(400), right(540)] },
+    );
+    expect(read).toEqual([
+      'balance, opening: 412600000 [fund] | 20630000 [ours]',
+      'balance, closing: 430000000 [fund] | 21500000 [ours]',
+      `commitment: 500000000 ${first} | 25000000 ${second}`,
     ]);
   });
 

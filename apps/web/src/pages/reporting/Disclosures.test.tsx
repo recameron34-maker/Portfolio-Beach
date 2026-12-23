@@ -421,6 +421,10 @@ describe('the Disclosures tab', () => {
     const dialog = await screen.findByRole('dialog', {
       name: 'Retire version 1 of Stale valuation',
     });
+    // It begins with a date, so it opens on its title (title-focus.ts).
+    expect(
+      within(dialog).getByRole('heading', { name: 'Retire version 1 of Stale valuation' }),
+    ).toHaveFocus();
     const last = within(dialog).getByLabelText(/^Last day in effect/);
     expect(last).toHaveValue('2025-12-31');
     expect(dialog).toHaveTextContent(

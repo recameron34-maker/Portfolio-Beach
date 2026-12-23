@@ -70,9 +70,11 @@ const notFound = (instance: string): Response =>
 
 /**
  * What is on record for a position as of the run's date, as the API reads it through
- * positionMetrics: the company's taxonomy codes, the NAV (the latest Locked mark on or before the
- * date while the position is held; 0 once exited; none while held without a mark, never 0) and
- * the invested cost the book carries for the date. Null for a position the book lacks.
+ * positionMetrics: the company's taxonomy codes, the NAV and the invested cost the book carries
+ * for the date. The NAV is the latest Locked mark on or before the date, none while the position
+ * is held without one, never 0. Once it is sold only a mark dated from that day on counts, for
+ * what is still owed, and without one it is 0: every sale of the synthetic book is paid on its
+ * day. Null for a position the book lacks.
  */
 export function recordAt(
   book: PreviewBook,
@@ -81,23 +83,19 @@ export function recordAt(
 ): LookthroughRecord | null {
   const investment = book.investments.find((i) => i.id === investmentId);
   if (investment === undefined) return null;
-  // Held on the as-of date: not exited by it (apps/api/src/portfolio/loaders.ts asOfStatus).
-  const heldOnAsOf = investment.exitDate === null || investment.exitDate > asOf;
+  const { exitDate } = investment;
+  const sold = exitDate !== null && exitDate <= asOf;
   let mark: { periodEnd: string; fairValue: string } | null = null;
   for (const m of book.lockedMarks[investmentId] ?? []) {
-    if (m.periodEnd > asOf) continue;
+    if (m.periodEnd > asOf || (sold && m.periodEnd < exitDate)) continue;
     if (mark === null || m.periodEnd > mark.periodEnd) mark = m;
   }
-  const nav = heldOnAsOf
-    ? mark === null
-      ? null
-      : toDecimalString(D(mark.fairValue))
-    : toDecimalString(D('0'));
+  const amount = mark?.fairValue ?? (sold ? '0' : null);
   return {
     sector: investment.sector,
     geography: investment.geography,
     exposureAtCost: book.investedCost[asOf]?.[investmentId] ?? null,
-    exposureAtNav: nav,
+    exposureAtNav: amount === null ? null : toDecimalString(D(amount)),
   };
 }
 

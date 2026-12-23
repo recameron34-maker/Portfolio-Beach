@@ -36,7 +36,7 @@ vi.mock('@tanstack/react-router', async () => ({
 }));
 
 const TIMEOUT = { timeout: 15_000 };
-const HUB = '/api/v1/documents?limit=200';
+const HUB = '/api/v1/documents';
 
 /**
  * The record the GET answers; a command replaces it, so the page shows the API's answer after the
@@ -532,6 +532,8 @@ describe('closing page', () => {
     await userEvent.click(button('Change close date'));
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Now Aug 15, 2025.');
+    // It begins with a date, so it opens on its title (title-focus.ts).
+    expect(within(dialog).getByRole('heading', { name: 'Change close date' })).toHaveFocus();
     const submit = within(dialog).getByRole('button', { name: 'Change close date' });
     expect(submit).toBeDisabled();
     await userEvent.type(within(dialog).getByLabelText(/Reason/), 'Signing slipped a week');

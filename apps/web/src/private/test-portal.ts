@@ -3,7 +3,14 @@ import type { BookChange, BookEntryBody, BookFile } from '@pb/contracts';
 import { formatDate } from '../lib/format.js';
 import type { Engine, EngineRequest, EngineResponse, EngineStart } from './engine.js';
 import { SignedOutError, UnreachableError } from './server.js';
-import type { PortalState, SavedBook, SaveAnswer, VersionList } from './server.js';
+import type {
+  EarlierBook,
+  FirmLogo,
+  PortalState,
+  SavedBook,
+  SaveAnswer,
+  VersionList,
+} from './server.js';
 
 /**
  * A small engine and a small store for the tests of the desk: a book of named things with an
@@ -185,11 +192,22 @@ export class SmallStore {
   /** The next save is kept but its answer never arrives. */
   loseNextAnswer = false;
   refusal: Error | null = null;
+  logo: FirmLogo | null = null;
   /** Runs once, just before the next save is read: what someone else does in that moment. */
   meanwhile: (() => void) | null = null;
   saves = 0;
+  /** What the earlier portal holds: nothing, until a test puts something there. */
+  before: EarlierBook = {
+    version: 0,
+    phase: 'draft',
+    approved: 0,
+    savedAt: null,
+    rows: [],
+    tables: {},
+  };
   readonly filesUrl = '/secret/team/files/';
   readonly againUrl = '/secret/team/again';
+  readonly earlierUrl = '/secret/team/portal';
 
   private ready(): void {
     if (!this.reachable) throw new UnreachableError();
@@ -215,7 +233,20 @@ export class SmallStore {
       organization: 'Example Capital',
       remaining: 3_600_000,
       book: this.newest,
+      logo: this.logo,
     });
+  }
+  logoUrl({ sha }: FirmLogo): string {
+    return `/secret/team/logo?v=${sha}`;
+  }
+  async changeLogo(picture: File | null): Promise<FirmLogo | null> {
+    this.ready();
+    if (this.refusal !== null) throw this.refusal;
+    this.logo =
+      picture === null
+        ? null
+        : { sha: `of ${picture.name}`, at: 1_000, by: this.seat.name, bytes: picture.size };
+    return Promise.resolve(this.logo);
   }
   async open(version?: number): Promise<{ book: SavedBook; bytes: Uint8Array } | null> {
     this.ready();
@@ -256,6 +287,10 @@ export class SmallStore {
     const { bytes } = this.kept.find(({ book }) => book.version === version)!;
     const saved = this.keep(this.seat.name, bytes, `Went back to version ${String(version)}`);
     return Promise.resolve({ saved, newest: saved });
+  }
+  async earlier(): Promise<EarlierBook> {
+    this.ready();
+    return Promise.resolve(this.before);
   }
   async versions(): Promise<VersionList> {
     return Promise.resolve({

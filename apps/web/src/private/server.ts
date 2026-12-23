@@ -17,6 +17,17 @@ const savedBook = z.object({
 });
 export type SavedBook = z.infer<typeof savedBook>;
 
+/** The firm's own logo, by the hash of its picture (decision 0041, D46). */
+const firmLogo = z.object({
+  sha: z.string(),
+  /** When it was given, in milliseconds since 1970. */
+  at: z.number(),
+  by: z.string(),
+  bytes: z.number(),
+});
+export type FirmLogo = z.infer<typeof firmLogo>;
+const logoAnswer = z.object({ logo: firmLogo.nullable() });
+
 const portalState = z.object({
   seat: z.object({
     id: z.string(),
@@ -27,6 +38,8 @@ const portalState = z.object({
   /** Milliseconds until the sign-in ends. */
   remaining: z.number(),
   book: savedBook.nullable(),
+  /** Just after a release the store can still be the version before, which knows of no logo. */
+  logo: firmLogo.nullable().default(null),
 });
 export type PortalState = z.infer<typeof portalState>;
 
@@ -56,6 +69,21 @@ const activity = z.object({
   ),
 });
 export type ActivityEvent = z.infer<typeof activity>['events'][number];
+
+/** The book of the earlier portal (/secret/team/portal), which keeps its rows as text. */
+const earlierBook = z.object({
+  version: z.number().int().nonnegative(),
+  phase: z.enum(['draft', 'submitted', 'returned', 'approved']),
+  /** The version approved for its readers; 0 before the first. */
+  approved: z.number().int().nonnegative(),
+  /** In milliseconds since 1970; null when nothing was saved. */
+  savedAt: z.number().nullable(),
+  /** The dated positions, each with its cells in the order of their columns. */
+  rows: z.array(z.array(z.string())),
+  /** The rows of every other sheet, by the sheet's key. */
+  tables: z.record(z.string(), z.array(z.array(z.string()))),
+});
+export type EarlierBook = z.infer<typeof earlierBook>;
 
 /** The sign-in ended, was removed, or another one took its place. */
 export class SignedOutError extends Error {
@@ -113,6 +141,10 @@ export class PrivateServer {
   get againUrl(): string {
     return `${this.area}again`;
   }
+  /** The portal that came before this one, behind the same sign-in. */
+  get earlierUrl(): string {
+    return `${this.area}portal`;
+  }
 
   private async ask(path: string, init: RequestInit = {}, accepted = [200]): Promise<Response> {
     let answer: Response;
@@ -148,18 +180,33 @@ export class PrivateServer {
     });
   }
 
+  /** Whose page a change comes from. */
+  private from(): Record<string, string> {
+    return this.seat === undefined ? {} : { 'x-pb-seat': this.seat };
+  }
   /** What every save carries: the version it was made from, and whose page it comes from. */
   private savedFrom(base: number): Record<string, string> {
-    return {
-      'x-pb-base': String(base),
-      ...(this.seat === undefined ? {} : { 'x-pb-seat': this.seat }),
-    };
+    return { 'x-pb-base': String(base), ...this.from() };
   }
 
   async state(): Promise<PortalState> {
     const state = await this.read(await this.ask('book/state'), portalState);
     this.seat ??= state.seat.id;
     return state;
+  }
+
+  /** Where the picture of the logo is: another address for each, so that a page shows the new one. */
+  logoUrl(logo: FirmLogo): string {
+    return `${this.area}logo?v=${logo.sha}`;
+  }
+  /** Gives the store the firm's logo, or takes it away (the owner). Resolves to the one it has now. */
+  async changeLogo(picture: Blob | null): Promise<FirmLogo | null> {
+    const answer = await this.ask(picture === null ? 'logo/remove' : 'logo', {
+      method: 'POST',
+      headers: this.from(),
+      body: picture,
+    });
+    return (await this.read(answer, logoAnswer)).logo;
   }
 
   /** The newest book, or null when nothing was ever saved. A named version is for people who may save. */
@@ -241,6 +288,10 @@ export class PrivateServer {
   }
   async activity(): Promise<ActivityEvent[]> {
     return (await this.read(await this.ask('activity'), activity)).events;
+  }
+  /** What the earlier portal holds: its working copy for people who may change it. */
+  async earlier(): Promise<EarlierBook> {
+    return this.read(await this.ask('state'), earlierBook);
   }
 
   /**

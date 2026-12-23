@@ -13,7 +13,7 @@ import {
   dataHealthQuery,
   documentPagesQuery,
   documentQuery,
-  documentsOfInvestmentQuery,
+  documentsOfQuery,
   documentsQuery,
   expectedDocumentsQuery,
   extractionBatchesQuery,
@@ -23,6 +23,7 @@ import {
   healthReadyQuery,
   intakeExportsQuery,
   intakeFilesQuery,
+  interactionsQuery,
   investmentPerformanceQuery,
   investmentQuery,
   investmentsQuery,
@@ -35,7 +36,6 @@ import {
   reviewQueueQuery,
   searchQuery,
   sponsorContactsQuery,
-  sponsorInteractionsQuery,
   sponsorQuery,
   sponsorsQuery,
   taxonomyQuery,
@@ -52,7 +52,7 @@ import {
   investmentValueCreationQuery,
   valueCreationQuery,
 } from '../pages/analytics/value-creation-queries.js';
-import { underwritingQuery } from '../pages/deal/underwriting-api.js';
+import { underwritingQuery, waitingCasesQuery } from '../pages/deal/underwriting-api.js';
 import { exceptionQuery, exceptionsQuery } from '../pages/exceptions/exceptions-queries.js';
 import { opsDropDropsQuery } from '../pages/intake/ops-drop.js';
 import {
@@ -61,6 +61,7 @@ import {
 } from '../pages/lookthrough/lookthrough-queries.js';
 import { reportPackageQuery, reportPackagesQuery } from '../pages/reporting/packages/api.js';
 import { weeklyIssueQuery, weeklyIssuesQuery } from '../pages/reporting/weekly-issues.js';
+import { classesQuery, classHistoryQuery, saleQuery } from '../pages/securities/api.js';
 import { suggestionQuery, suggestionsQuery } from '../pages/valuations/suggestions-api.js';
 import { weeklyDropsQuery, weeklyFileQuery, weeklyFilesQuery } from '../pages/weekly/queries.js';
 import { getKey, isPublicPath, normalizeKey } from './keys.js';
@@ -88,13 +89,14 @@ interface PlanModule {
   WHOLE_LISTS: readonly string[];
   buildPlan: (
     dataset: Record<'vehicles' | 'sponsors' | 'capitalNotices', { id: string }[]> & {
-      investments: { id: string; investmentNumber: string }[];
+      investments: { id: string; investmentNumber: string; exitDate?: string | null }[];
       valuations?: { id: string; investmentId: string }[];
       wireInstructions?: { id: string }[];
       tradeTickets?: { id: string }[];
       changeRequests?: { id: string }[];
       opportunities?: { id: string }[];
       closings?: { id: string }[];
+      securityClasses?: { id: string }[];
     },
     options: { dealTypes: readonly string[] },
   ) => { public: string[]; families: PlanFamily[] };
@@ -127,6 +129,8 @@ const OPP = '30000000-0000-4000-8000-000000000009';
 const CLOSING = '30000000-0000-4000-8000-000000000010';
 /** A position past the first ten by number: its versions are not recorded in detail. */
 const LATER = '30000000-0000-4000-8000-000000000011';
+const CLASS = '30000000-0000-4000-8000-000000000013';
+const EXIT_DATE = '2024-12-31';
 const DEAL_TYPES = ['deal_type.co_invest_equity', 'deal_type.private_credit'];
 
 /** The positions of the planned dataset: the first, nine more inside the detailed ten, and one past them. */
@@ -136,7 +140,8 @@ const INVESTMENTS = [
     id: `30000000-0000-4000-8000-${String(100 + i).padStart(12, '0')}`,
     investmentNumber: `INV-${String(i + 2).padStart(4, '0')}`,
   })),
-  { id: LATER, investmentNumber: 'INV-0099' },
+  // One that was sold: its classes are read as of the day of its exit.
+  { id: LATER, investmentNumber: 'INV-0099', exitDate: EXIT_DATE },
 ];
 const plan = buildPlan(
   {
@@ -153,6 +158,7 @@ const plan = buildPlan(
     changeRequests: [{ id: REQUEST }],
     opportunities: [{ id: OPP }],
     closings: [{ id: CLOSING }],
+    securityClasses: [{ id: CLASS }],
   },
   { dealTypes: DEAL_TYPES },
 );
@@ -238,9 +244,14 @@ describe('the recording plan', () => {
       valueCreationQuery,
       investmentValueCreationQuery(INV),
       underwritingQuery(INV),
+      waitingCasesQuery(),
+      classesQuery(INV),
+      classesQuery(LATER, EXIT_DATE),
+      classHistoryQuery(INV, CLASS),
+      saleQuery(INV, {}),
       sponsorQuery(SPO),
       sponsorContactsQuery(SPO),
-      sponsorInteractionsQuery(SPO),
+      interactionsQuery('sponsor', SPO),
       vehicleQuery(VEH),
       capitalNoticeQuery(NOT),
       valuationsQuery(),
@@ -257,7 +268,8 @@ describe('the recording plan', () => {
       investmentsQuery(REALIZED_POSITIONS),
       documentsQuery(),
       documentsQuery({ q: 'report', reviewStatus: 'NeedsReview' }),
-      documentsOfInvestmentQuery(INV),
+      documentsOfQuery({ investmentId: INV }),
+      documentsOfQuery({ opportunityId: INV }),
       documentQuery(INV),
       documentPagesQuery(INV),
       reviewQueueQuery,
@@ -319,9 +331,15 @@ describe('the recording plan', () => {
       // The views somebody keeps are of the session, and the search asks what the session shows.
       '/api/v1/views',
       '/api/v1/search?q=example',
+      // Those that wait for a second person are read from the same cases.
+      '/api/v1/underwriting-cases/waiting',
+      // A sale of the company is recorded at the value the record starts from; the shim works
+      // out another one over the recorded stack.
+      `/api/v1/investments/${INV}/capital-structure`,
       '/api/v1/documents?limit=200',
       '/api/v1/documents?limit=200&q=report&reviewStatus=NeedsReview',
       `/api/v1/documents?limit=200&investmentId=${INV}`,
+      `/api/v1/documents?limit=200&opportunityId=${INV}`,
       `/api/v1/documents/${INV}`,
       `/api/v1/documents/${INV}/pages`,
       '/api/v1/documents/review-queue?limit=200',
@@ -350,11 +368,13 @@ describe('the recording plan', () => {
       '/api/v1/reports/weekly/issues',
       `/api/v1/reports/weekly/issues/${INV}`,
     ]);
-    // The hub's empty state, each investment's documents, its outlook and its base case are
-    // recorded all the same, so the recordings hold the API's own answer before the simulation
-    // adds anything.
+    // The hub's empty state, each investment's documents, its outlook, its base case and the sale
+    // of its company are recorded all the same, so the recordings hold the API's own answer before
+    // the simulation adds anything.
     for (const path of [
       `/api/v1/investments/${INV}/underwriting`,
+      '/api/v1/underwriting-cases/waiting',
+      `/api/v1/investments/${INV}/capital-structure`,
       '/api/v1/documents?limit=200',
       '/api/v1/documents/review-queue?limit=200',
       '/api/v1/expected-documents?limit=200',
@@ -445,6 +465,17 @@ describe('the recording plan', () => {
     expect(paths('investment underwriting')).toEqual(
       each((id) => `/api/v1/investments/${id}/underwriting`),
     );
+    // The Securities tab (decision 0041, D21): every position, so the API's own 422, 404 and 403
+    // are what a credential replays, and every security class the dataset seeds.
+    expect(paths('investment securities')).toEqual(
+      each(
+        (id) => `/api/v1/investments/${id}/securities${id === LATER ? `?asOf=${EXIT_DATE}` : ''}`,
+      ),
+    );
+    expect(paths('investment capital structure')).toEqual(
+      each((id) => `/api/v1/investments/${id}/capital-structure`),
+    );
+    expect(paths('security class detail')).toEqual([`/api/v1/security-classes/${CLASS}`]);
     expect(paths('vehicle detail')).toEqual([`/api/v1/vehicles/${VEH}`]);
     expect(paths('sponsor detail')).toEqual([`/api/v1/sponsors/${SPO}`]);
     // Contacts and interactions (docs/04 M6): recorded for every user, so the role gate's 403 and

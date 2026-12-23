@@ -237,7 +237,7 @@ function SourceCell({ q }: { q: QuarterRow }): ReactNode {
   return (
     <td className="pb-deal-source-col">
       <span className="pb-deal-source">
-        <HubLink href={documentHref(q.source.documentId)} testId={testId}>
+        <HubLink href={documentHref(q.source.documentId, q.source.page)} testId={testId}>
           {sourceLabel(q.source)}
           <span className="pb-visually-hidden">{`, source of ${formatDate(q.periodEnd)}`}</span>
         </HubLink>

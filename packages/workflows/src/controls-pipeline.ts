@@ -1,5 +1,7 @@
 import { D } from '@pb/calc';
 import { FUND_COMMITMENT_DEAL_TYPE } from './controls-suggestion.js';
+import { DEAL_ENTRY_STAGES } from './machines.js';
+import type { DealEntryStage, DealStage } from './machines.js';
 import { namesHold } from './words.js';
 
 /*
@@ -17,6 +19,36 @@ const SETTLED_STAGES: readonly string[] = ['Closed', 'Passed'];
 /** Whether a deal at this stage is live: in flight, neither closed nor passed. */
 export function isLiveStage(stage: string): boolean {
   return !SETTLED_STAGES.includes(stage);
+}
+
+const ENTRIES: readonly DealStage[] = DEAL_ENTRY_STAGES;
+
+/**
+ * Whether a new deal may start at a stage (docs/18 section 4). From Approved on a deal rests on a decision of the
+ * committee, and then on the record of its closing: neither can be brought in from outside.
+ */
+export const isDealEntryStage = (stage: DealStage): stage is DealEntryStage =>
+  ENTRIES.includes(stage);
+
+/** Why it may not start at any other, with what to do instead. */
+export const dealEntryRefusal = (stage: DealStage): string =>
+  `A new deal cannot start at ${stage}, because its approval is recorded here. Bring it in at IC and approve it here, or, if it has been bought, record the holding itself.`;
+
+/** The term a stage goes by in a file and in a form (the list `deal_stage`). */
+export const dealStageCode = (stage: DealStage): string => `deal_stage.${stage.toLowerCase()}`;
+
+/** What a passed deal says of itself when nobody wrote down why. */
+const PASSED_BEFORE = 'Passed before it was recorded here';
+
+/** What the first step of a new deal's history says, and what a passed one is kept with. */
+export function dealEntry(
+  stage: DealEntryStage,
+  note: string | null,
+): { reason: string | null; passReasonCode: string | null; passNote: string | null } {
+  const said = note === null || note.trim() === '' ? null : note.trim();
+  if (stage !== 'Passed') return { reason: said, passReasonCode: null, passNote: null };
+  const why = said ?? PASSED_BEFORE;
+  return { reason: why, passReasonCode: 'pass_reason.other', passNote: why };
 }
 
 /**

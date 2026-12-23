@@ -1,5 +1,6 @@
 import { cellReference, columnLetters, parseCellReference } from '@pb/xlsx';
 import { isCompanyLike, isFundLike, isVehicleLike } from './contents.js';
+import { saidOfRows } from './corner.js';
 import { coversOf } from './covers.js';
 import { MADE_LABEL, UNIT_LABEL } from './heading-words.js';
 import {
@@ -11,6 +12,7 @@ import {
   readHeading,
 } from './headings.js';
 import type { Heading } from './headings.js';
+import { isActual, isPlanned } from './plan-words.js';
 import type { BookCell, BookGrid } from './reading.js';
 import { numberParts } from './values.js';
 
@@ -45,8 +47,14 @@ export interface GridTable {
   /** The first and the last row of the headings, zero-based. */
   headerTop: number;
   header: number;
-  /** A title that stands in the row of the dates or the groups, over the heading of the names. */
+  /** A title that stands among the headings: over the one of the names, or in its place. */
   corner?: Place | undefined;
+  /**
+   * Rows of headings that begin with words about the rows under them, each block of the sheet with
+   * its own: the row and the column of those words, zero-based. All but the first one repeat the
+   * headings besides.
+   */
+  lines?: ReadonlyMap<number, number> | undefined;
   /** A unit or a currency on a line of its own right under the headings, said of every amount. */
   aside?: Place | undefined;
   columns: TableColumn[];
@@ -54,6 +62,8 @@ export interface GridTable {
   end: number;
   /** Rows that repeat the headings, zero-based. */
   repeats: ReadonlySet<number>;
+  /** One word by itself is all its headings, and can as well be a line over some rows: "Leverage". */
+  isLonely?: true;
   /** Where its rows and cells stand on the sheet, for a table put together from one laid out another way. */
   origin?: Origin | undefined;
 }
@@ -85,6 +95,14 @@ export const cellAt = ({ origin }: GridTable, row: number, column: number): stri
   cellReference(origin?.cell(row, column) ?? { row, column });
 /** The row of the sheet a row of a table stands on, as the spreadsheet counts. */
 export const rowAt = ({ origin }: GridTable, row: number): number => (origin?.row(row) ?? row) + 1;
+
+/** The rows of a table from its first one, with the headings of its first block where they begin with words about it. */
+export function rowsUnder({ header, end, lines }: GridTable): number[] {
+  const [first] = lines?.keys() ?? [];
+  const rows = first !== undefined && first <= header ? [first] : [];
+  for (let row = header + 1; row < end; row += 1) rows.push(row);
+  return rows;
+}
 
 export interface PlacedCell {
   cell: BookCell;
@@ -130,6 +148,7 @@ export function mergedRanges(grid: BookGrid): Range[] {
 
 const isFilled = (cell: BookCell | undefined): cell is BookCell =>
   cell !== undefined && cell.kind !== 'empty';
+const NO_HEADING = readHeading('');
 
 /** A year standing by itself, which a heading can be and a figure is not taken for here. */
 const isYear = (text: string): boolean => /^(?:19|20)\d{2}$/.test(text.trim());
@@ -367,6 +386,8 @@ interface Header {
   score: number;
   facts: boolean;
   corner?: Place | undefined;
+  /** Its first heading, where that can be words about the rows and nothing shows it but other blocks. */
+  open?: Place | undefined;
   aside?: Place | undefined;
 }
 /** The headings under a row, by column: those of one row, or of two that are put together. */
@@ -731,9 +752,10 @@ const hasDaysOf = ({ cells: upper }: RowLook, { cells: lower }: RowLook): boolea
  */
 function isOverRows({ columns }: Header, { cells: [only, another] }: RowLook): boolean {
   if (only === undefined || another !== undefined) return false;
-  const { flags, unit, currency } = only.heading;
+  const { text, flags, unit, currency } = only.heading;
   const isFirst = only.column <= (columns[0]?.column ?? 0);
-  return isFirst && flags.size > 0 && (unit ?? currency) === null;
+  const saysWhich = flags.size > 0 || isPlanned(text) || isActual(text);
+  return isFirst && saysWhich && (unit ?? currency) === null;
 }
 
 /** The headings that stand on or around one row, at their fullest. */
@@ -761,6 +783,51 @@ function headerAt(sheet: Sheet, row: number, look: RowLook): Header {
   // Two rows of words are one heading only when together they say more than either does alone.
   const better = stacked.score > two.score && stacked.score > below.score;
   return better && isHeadings(below) ? withRowAbove(sheet, stacked) : header;
+}
+
+/** How many cells under the first heading of a table are looked at for what they hold. */
+const CELLS_UNDER_A_CORNER = 20;
+/** Whether the cells under a heading are words, or can be days as well as those of a ledger are. */
+function isOverWords(
+  sheet: Sheet,
+  column: number,
+  from: number,
+  until: number,
+  canBeDays: boolean,
+): boolean {
+  let [words, others] = [0, 0];
+  for (let row = from; row < until && words + others < CELLS_UNDER_A_CORNER; row += 1) {
+    const cell = sheet.row(row)[column];
+    if (!isFilled(cell) || sheet.filled(row).length < 2) continue;
+    const isDate = cell.kind === 'date' || dayOf(sheet.read(cell.text).heading) !== null;
+    if (isDate ? canBeDays : cell.kind === 'text' && !isFigure(cell)) words += 1;
+    else others += 1;
+  }
+  return words > others;
+}
+
+/**
+ * A header whose first heading is none, but a name or a day said of the rows under it: "Sample
+ * Beach Co-Invest I | Cost | FMV". That is a title, and the names under it have no heading.
+ */
+function withCorner(sheet: Sheet, header: Header, until: number): Header {
+  const [first, ...others] = header.columns;
+  if (header.facts || header.corner !== undefined || first === undefined || others.length === 0)
+    return header;
+  const { row, column } = first;
+  const text = sheet.row(row)[column]?.text ?? '';
+  // The words of two rows put together are a heading, whatever each of them is.
+  if (first.heading.text !== sheet.read(text).heading.text) return header;
+  const said = saidOfRows(text);
+  const canBeDays = dayOf(first.heading) === null;
+  if (said === null || !isOverWords(sheet, column, header.bottom + 1, until, canBeDays))
+    return header;
+  if (said === 'perhaps') return { ...header, open: { row, column } };
+  return {
+    ...header,
+    corner: { row, column },
+    columns: [{ ...first, heading: NO_HEADING }, ...others],
+  };
 }
 
 /** Whether a line of units is of the first rows alone, as another like it stands over later ones. */
@@ -852,7 +919,8 @@ function headersOf(sheet: Sheet): Header[] {
     } else found.push(header);
     row = Math.max(row, header.bottom);
   }
-  return withRows(sheet, found);
+  const headers = withRows(sheet, found);
+  return headers.map((header, i) => withCorner(sheet, header, headers[i + 1]?.top ?? count));
 }
 
 /** The headings that have rows under them. A row that only looks like headings gives way to the real ones. */
@@ -881,35 +949,62 @@ function repeatsFirst(sheet: Sheet, row: number, header: Header | undefined): bo
 
 /** The rows looked through for a list whose one heading is all there is to go by. */
 const ROWS_OF_A_LIST_HEAD = 30;
+/** How many lines can stand between the title of such a list and its heading: a day, a count. */
+const LINES_UNDER_A_TITLE = 3;
 
 /** The heading of a list of one known column ("Client name"), past the list's own title. */
 function lonelyHeader(sheet: Sheet): Header | null {
   let header: Header | null = null;
+  let under = 0;
   const count = Math.min(sheet.grid.rows.length, ROWS_OF_A_LIST_HEAD);
-  for (let row = 0; row < count; row += 1) {
+  for (let row = 0; row < count && under <= LINES_UNDER_A_TITLE; row += 1) {
     if (sheet.filled(row).length === 0) continue;
     const look = sheet.look(row);
     const known = look?.cells.some((cell) => cell.known === 'certain') === true;
-    if (look === null || !known || isFacts(look, sheet.row(row))) {
-      if (header !== null) return header;
-      continue;
-    }
-    header = headerAt(sheet, row, look);
+    const next: Header | null =
+      look !== null && known && !isFacts(look, sheet.row(row))
+        ? withCorner(sheet, headerAt(sheet, row, look), sheet.grid.rows.length)
+        : null;
+    // The same words again head the next block, and are not the list's own under its title.
+    if (next !== null && (header === null || !sameHeadings(sheet, header, next))) {
+      header = next;
+      under = 0;
+    } else if (header !== null) under += 1;
   }
-  return null;
+  return under > 0 ? header : null;
 }
 
-/** Whether two rows of headings are the same, with what is said of all under them. */
+/** Whether the one word of such a heading stands over a label that has a figure beside it. */
+function isOverLabels(sheet: Sheet, { bottom, columns: [only, another] }: Header): boolean {
+  if (only === undefined || another !== undefined) return false;
+  let row = bottom + 1;
+  while (row < sheet.grid.rows.length && sheet.filled(row).length === 0) row += 1;
+  const cells = sheet.row(row);
+  return cells[only.column]?.kind === 'text' && cells.some(isFigure);
+}
+
+const textAt = (sheet: Sheet, place: Place | undefined): string =>
+  place === undefined ? '' : (sheet.row(place.row)[place.column]?.text.trim() ?? '');
+/** The words about its rows that a header begins with, surely or perhaps. */
+const ownWords = ({ corner, open }: Header): Place | undefined => corner ?? open;
+
+/**
+ * Whether two rows of headings are the same, with what is said of all under them. The words that
+ * each block has about its own rows can differ, in the place of the first heading too.
+ */
 function sameHeadings(sheet: Sheet, a: Header, b: Header): boolean {
-  const asideOf = ({ aside }: Header): string =>
-    aside === undefined ? '' : (sheet.row(aside.row)[aside.column]?.text ?? '');
+  const isOwn = ({ open, corner }: Header): boolean => (open ?? corner) !== undefined;
+  // "Company" and then a name are the same column; "Company" and then an unknown word may not be.
+  const canDiffer = isOwn(a) ? isOwn(b) : b.corner?.row === b.bottom && a.open === undefined;
   return (
-    asideOf(a) === asideOf(b) &&
+    textAt(sheet, a.aside) === textAt(sheet, b.aside) &&
     a.columns.length === b.columns.length &&
-    a.columns.every(
-      ({ column, heading }, i) =>
-        b.columns[i]?.column === column && b.columns[i].heading.text === heading.text,
-    )
+    a.columns.every(({ column, heading }, i) => {
+      const other = b.columns[i];
+      return (
+        other?.column === column && (other.heading.text === heading.text || (i === 0 && canDiffer))
+      );
+    })
   );
 }
 
@@ -964,49 +1059,84 @@ function columnsOf(sheet: Sheet, header: Header, end: number): TableColumn[] {
   return columns;
 }
 
-function tableOf(
-  sheet: Sheet,
-  header: Header,
-  top: number,
-  to: number,
-  repeats: Set<number>,
-): GridTable {
+/** The rows that say the headings of a table again, and the lines that such rows begin with. */
+interface Again {
+  repeats: Set<number>;
+  lines: Map<number, number>;
+}
+
+function tableOf(sheet: Sheet, header: Header, top: number, to: number, again: Again): GridTable {
   const end = endOf(sheet, header.bottom + 1, to);
+  const { repeats, lines } = again;
+  const own = ownWords(header);
+  // Where later blocks begin with words of their own, the first one's are said of its rows alone.
+  const isFirstOfMany = own !== undefined && [...lines].some(([, column]) => column === own.column);
+  const columns = columnsOf(sheet, header, end);
   return {
     name: sheet.grid.name,
     grid: sheet.grid,
     top,
     headerTop: header.top,
     header: header.bottom,
-    corner: header.corner,
+    corner: isFirstOfMany ? undefined : header.corner,
+    lines:
+      lines.size === 0
+        ? undefined
+        : new Map([...(isFirstOfMany ? [[own.row, own.column] as const] : []), ...lines]),
     aside: header.aside,
-    columns: columnsOf(sheet, header, end),
+    columns:
+      isFirstOfMany && header.open !== undefined
+        ? columns.map((one) => (one.index === own.column ? { ...one, heading: NO_HEADING } : one))
+        : columns,
     end,
     repeats,
   };
 }
 
+/** Adds the headings of a later block to the table of the first one. */
+function addAgain(sheet: Sheet, first: Header, next: Header, { repeats, lines }: Again): void {
+  const before = [...lines].at(-1);
+  const last = before === undefined ? ownWords(first) : { row: before[0], column: before[1] };
+  for (let row = next.top; row <= next.bottom; row += 1) repeats.add(row);
+  const own = ownWords(next);
+  if (own !== undefined && textAt(sheet, own) !== textAt(sheet, last))
+    lines.set(own.row, own.column);
+  // A row over the first headings that comes again too, "June 30, 2026 | Our share", with a day of its own.
+  for (let up = 1; up <= first.top; up += 1) {
+    const [above, row] = [first.top - up, next.top - up];
+    const [own = [], here = []] = [sheet.filled(above), sheet.filled(row)];
+    const [begins, ...others] = here;
+    if (begins === undefined || others.length === 0 || own.join() !== here.join()) return;
+    const isSame = (column: number): boolean =>
+      textAt(sheet, { row, column }) === textAt(sheet, { row: above, column });
+    if (!others.every(isSame)) return;
+    repeats.add(row);
+    if (!isSame(begins)) lines.set(row, begins);
+  }
+}
+
 /** The tables of a sheet, top to bottom; none when no row of headings is found on it. */
 export function tablesOf(grid: BookGrid): GridTable[] {
   const sheet = new Sheet(grid);
-  let headers = headersOf(sheet);
+  const headers = headersOf(sheet);
   if (headers.length === 0) {
     const lonely = lonelyHeader(sheet);
     if (lonely === null) return [];
-    headers = [lonely];
+    const table = tableOf(sheet, lonely, 0, grid.rows.length, blocksUnder(sheet, lonely));
+    return [isOverLabels(sheet, lonely) ? { ...table, isLonely: true } : table];
   }
-  const tables: { header: Header; top: number; repeats: Set<number> }[] = [];
+  const tables: { header: Header; top: number; again: Again }[] = [];
   for (const header of headers) {
     const last = tables.at(-1);
     if (last !== undefined && sameHeadings(sheet, last.header, header)) {
-      for (let row = header.top; row <= header.bottom; row += 1) last.repeats.add(row);
+      addAgain(sheet, last.header, header, last.again);
       continue;
     }
     const top = last === undefined ? 0 : startOf(sheet, header, last.header.bottom);
-    tables.push({ header, top, repeats: new Set() });
+    tables.push({ header, top, again: { repeats: new Set(), lines: new Map() } });
   }
-  return tables.map(({ header, top, repeats }, i) => {
-    const table = tableOf(sheet, header, top, tables[i + 1]?.top ?? grid.rows.length, repeats);
+  return tables.map(({ header, top, again }, i) => {
+    const table = tableOf(sheet, header, top, tables[i + 1]?.top ?? grid.rows.length, again);
     return i === 0 ? table : { ...table, name: `${grid.name}, from row ${top + 1}` };
   });
 }
@@ -1039,11 +1169,35 @@ function headingsAgain(sheet: Sheet, { top, bottom }: Header): Set<number> {
   return again;
 }
 
+/** The rows under headings that say them again, also with other words about the rows before them. */
+function blocksUnder(sheet: Sheet, header: Header): Again {
+  const again: Again = { repeats: headingsAgain(sheet, header), lines: new Map() };
+  const at = ownWords(header) ?? header.columns[0];
+  if (at === undefined) return again;
+  const own = sheet.filled(at.row);
+  const count = sheet.grid.rows.length;
+  let last = textAt(sheet, at);
+  for (let row = header.bottom + 1; row < count; row += 1) {
+    if (again.repeats.has(row) || sheet.filled(row).join() !== own.join()) continue;
+    const isSame = (column: number): boolean =>
+      textAt(sheet, { row, column }) === textAt(sheet, { row: at.row, column });
+    if (own.length < 2 || !own.every((column) => column === at.column || isSame(column))) continue;
+    const text = textAt(sheet, { row, column: at.column });
+    const said = saidOfRows(text);
+    if (said === null || (said === 'perhaps' && ownWords(header) === undefined)) continue;
+    again.repeats.add(row);
+    if (text !== last) again.lines.set(row, at.column);
+    last = text;
+  }
+  return again;
+}
+
 /** The table with its headings on one row for certain (zero-based), and all that is under it. */
 export function plainTable(grid: BookGrid, row: number): GridTable {
   const sheet = new Sheet(grid);
   const header = plainHeader(sheet, row);
-  return tableOf(sheet, header, 0, grid.rows.length, headingsAgain(sheet, header));
+  const again = { repeats: headingsAgain(sheet, header), lines: new Map<number, number>() };
+  return tableOf(sheet, header, 0, grid.rows.length, again);
 }
 
 /**
@@ -1069,7 +1223,7 @@ export function tableFrom(grid: BookGrid, first: number, amounts: number): GridT
       if (isOver(over) && columns.every(({ heading }) => coversOf(heading)?.isSure === true))
         header = { ...header, columns };
     }
-  return tableOf(sheet, header, 0, grid.rows.length, new Set());
+  return tableOf(sheet, header, 0, grid.rows.length, { repeats: new Set(), lines: new Map() });
 }
 
 /**
@@ -1082,12 +1236,16 @@ export function tableUnder(grid: BookGrid, row: number, top: number, end: number
   const plain = plainHeader(sheet, row);
   const found = look === null ? plain : headerAt(sheet, row, look);
   // Whatever is found around it, the row the person named is one of the headings.
-  const header = found.top <= row && row <= found.bottom ? found : plain;
+  const header = withCorner(
+    sheet,
+    found.top <= row && row <= found.bottom ? found : plain,
+    Math.max(end, row + 1),
+  );
   return tableOf(
     sheet,
     header,
     Math.min(top, header.top),
     Math.max(end, header.bottom + 1),
-    headingsAgain(sheet, header),
+    blocksUnder(sheet, header),
   );
 }

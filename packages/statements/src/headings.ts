@@ -1,10 +1,12 @@
 import type { IsoDate } from '@pb/calc';
-import { datesIn } from './dates.js';
+import { datesIn, isMonthName, withoutDates } from './dates.js';
 import type { LabelReader } from './lines.js';
+import { readPhrase } from './labels.js';
 import type { Label, When } from './labels.js';
+import { moneyNote, withoutNote } from './scale.js';
 import type { MoneyNote } from './scale.js';
 import type { Name } from './vocabulary.js';
-import { plainWords, withPlainQuotes } from './words.js';
+import { plainWords, together, withPlainQuotes } from './words.js';
 
 /*
  * What stands over the columns. A heading may take two lines ("Inception" over "to date"), or
@@ -36,17 +38,19 @@ export interface Heading {
   owner: string | null;
   /** A field's own name, in a table that lists accounts or periods down the page. */
   name: Name | null;
+  /** What brackets behind that name say of it that is not known: "local currency". */
+  aside: string | null;
   note: MoneyNote | null;
   percent: boolean;
   total: boolean;
-  /** The column holds something else than what was: a budget, a change, the day of the investment. */
+  /** The column holds something else than what was: a budget, a change, the day of the investment, a rate per unit. */
   basis: Basis | null;
   /** Returns before the fund's fees and carried interest, or after them: "Gross | Net". */
   fees: Fees | null;
   /** The name on the other side of the figure, where either may be its own. */
   rival: string | null;
 }
-export type Basis = 'plan' | 'change' | 'entry';
+export type Basis = 'plan' | 'change' | 'entry' | 'rate';
 export type Fees = 'net' | 'gross';
 
 export const NO_HEADING: Heading = {
@@ -62,6 +66,7 @@ export const NO_HEADING: Heading = {
   scope: null,
   owner: null,
   name: null,
+  aside: null,
   note: null,
   percent: false,
   total: false,
@@ -193,21 +198,38 @@ export function feesOf(text: string): Fees | null {
 /** Words that make a column one of plans, of changes, or of the day a deal was closed. */
 const BASES: readonly (readonly [RegExp, Basis])[] = [
   [
-    /\b(?:budget(?:ed)?|plan(?:ned)?|forecast(?:ed)?|project(?:ed|ions?)|estimate[ds]?|outlook|target)\b/gi,
+    /\b(?:budget(?:ed)?|plan(?:ned)?|(?:re-?)?forecast(?:ed)?|project(?:ed|ions?)|estimate[ds]?|outlook|target|guidance)\b/gi,
     'plan',
   ],
+  [/\b(?:bud|fcst|f['\u2019]?cast|proj|est|aop)\b\.?/gi, 'plan'],
   [
-    /\b(?:variance|change|growth|difference|yoy|qoq|versus|vs)\b\.?|% of (?:revenue|sales|total)\b/gi,
+    /\b(?:base|upside|downside|management|sponsor|lender|bank|investment|deal) case\b|\bunderwrit(?:ing|ten)(?: case)?\b/gi,
+    'plan',
+  ],
+  // "Latest estimate" and "underwriting" by their first letters.
+  [/\b(?:LE|UW)\b/g, 'plan'],
+  [
+    /\b(?:variance|var|change|chg|growth|difference|diff|delta|yoy|qoq|versus|vs)\b\.?|\u0394|% of (?:revenue|sales|total)\b/gi,
+    'change',
+  ],
+  [
+    /\b(?:better|b|fav(?:ou?rable)?|f|increase|inc) ?\/ ?\((?:worse|w|unfav(?:ou?rable)?|u|decrease|dec)\)/gi,
     'change',
   ],
   [
     /^(?:at|on) (?:clos(?:ing|e)|investment|entry|acquisition)\b|^(?:entry|acquisition)$/gi,
     'entry',
   ],
+  [
+    /\bper (?:(?:lp|limited partner(?:ship)?|class [a-z]|fund|partnership|common|ordinary) )?(?:unit|share|interest)\b/gi,
+    'rate',
+  ],
 ];
 const ACTUAL = /\bactuals?\b/gi;
-/** "2025A", "Q2-26E": a letter behind the year says whether it was or is hoped for. */
-const LETTERED = /\b((?:FY|Q[1-4]|H[12]|[A-Z][a-z]{2})?[-' ]?(?:20)?\d{2})([AEFPB])\b/;
+export const saysActual = (text: string): boolean => text.search(ACTUAL) !== -1;
+/** "2025A", "Q2-26E", "Q2-26 B": a letter behind the year says whether it was or is hoped for. */
+const LETTERED =
+  /\b((?:FY|Q[1-4]|H[12]|[A-Z][a-z]{2})?[-' ]?(?:20)?\d{2}|(?:Q[1-4][-' ]?(?:20)?|20)\d{2} )([AEFPB])\b/;
 
 /** Of those words, the ones that names are made with: "Sample Growth Equity II", "Example Pension Plan". */
 const IN_NAMES = /\b(?:plan|growth|change|target)\b/gi;
@@ -218,7 +240,7 @@ const BESIDE = new Set(
     'same over by run rate pro forma organic adjusted reported actual audited unaudited vs versus ' +
     'preliminary draft final approved board original revised initial management sponsor lender ' +
     'base case underwriting operating annual full latest revenue sales ebitda percent amount net ' +
-    'gross cost value fair market gain loss number'
+    'gross cost value fair market gain loss number tax basis local constant currency restated'
   ).split(' '),
 );
 const MONTH = /^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/;
@@ -226,7 +248,7 @@ const ENTITY =
   /\b(?:l\.?p\b|llc|llp|ltd|inc|corp|plc|funds?|partners|capital|equity|pension|retirement|trust|holdings?|[ivx]{2,4}\b)/i;
 
 /** Whether what is left of a heading is the name of somebody. */
-function isName(rest: string): boolean {
+export function isName(rest: string): boolean {
   const words = rest.toLowerCase().match(/[a-z]{3,}/g) ?? [];
   const others = words.filter(
     (word) => !WHOSE_WORDS.has(word) && !BESIDE.has(word) && !MONTH.test(word),
@@ -252,12 +274,87 @@ function basisIn(text: string): { rest: string; basis: Basis | null } {
 
 const YEAR_IN = /(?<![\d.,/-])(?:19|20)\d{2}(?![\d.,/-])/;
 
+/**
+ * What a title or the words over a group of rows say their figures are of, where they say nothing
+ * else: "2026 Budget", "Actual". "Change in partners' capital" is the name of what stands there.
+ */
+export function basisOver(text: string): Basis | 'actual' | null {
+  const { rest, basis } = basisIn(text);
+  const words =
+    undated(rest)
+      .toLowerCase()
+      .match(/[a-z]+/g) ?? [];
+  if (words.some((word) => !BESIDE.has(word) && !isMonthName(word))) return null;
+  return basis ?? (rest === text ? null : 'actual');
+}
+const undated = (text: string): string =>
+  withoutDates(text, datesIn(text, null)).replace(YEAR_IN, ' ');
+
+/** Words over a column that tell nothing of it: what pages call their tables, for the most part. */
+const PLAIN = new Set(
+  (
+    'actual actuals adjusted consolidated group company preliminary final key selected financial ' +
+    'financials operating operational trading performance result results highlight highlights ' +
+    'metric metrics kpi kpis statistics snapshot dashboard overview profile review update report ' +
+    'statement statements income earnings profit loss sheet cash flow flows valuation leverage ' +
+    'capitalization capitalisation comparison comparative history historical trend trends latest ' +
+    'trailing rolling twelve nine six three months fiscal annual monthly half first second third ' +
+    'fourth ended ending by per with as at on for or vs us gaap ifrs thousands millions billions mm'
+  ).split(' '),
+);
+const isKnown = (word: string): boolean =>
+  [PLAIN, WHOSE_WORDS, FEE_WORDS, NOBODY, PARTS, BESIDE_PARTS].some((words) => words.has(word)) ||
+  PART_MARK.test(word) ||
+  isMonthName(word) ||
+  readPhrase(word) !== null;
+
+/** The words over a column that are not known here: "Covenant" in "LTM Dec-26 Covenant". */
+export function strangersIn(text: string): string[] {
+  const { rest, basis } = basisIn(unitIn(withPlainQuotes(text)).rest);
+  const said = undated(rest);
+  // A phrase is known as a whole: "period to date" is, and "basis" in "Tax Basis" is not.
+  if (basis !== null || readPhrase(said) !== null) return [];
+  const words: readonly string[] = said.toLowerCase().match(/[a-z]{2,}/g) ?? [];
+  return words.filter((word) => !isKnown(word));
+}
+
 /** "+13.4% YoY", "19.6% margin", "vs. 3.1x at close": words on the figure above them. "100% basis" is none. */
 const REMARK =
   /^(?:(?:vs\.?|versus|up|down|from|against|of) )?(?:[~+\-\u2212(]{0,2}(?!100%)\d[\d.,]*(?:%|x\b)|\+[$\u20ac\u00a3]?\d[\d.,]*)\)? ?[^\s)]/i;
 export const isRemark = (text: string): boolean => REMARK.test(text);
 
+/** A currency alone, with its scale or without: "USD", "US$ m", "\u20ac'000". */
+const UNIT = /^(?:[A-Z]{3}|[A-Z]{0,2}[$\u20ac\u00a3])(?: ?(?:'?000'?s?|[Mm]{1,2}|mn|bn|k))?$/;
+const tidy = (text: string): string =>
+  text
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^[,:] ?/, '')
+    .replace(/ ?[,:]$/, '');
+
+/** What a heading says and the unit beside it: "Total Fund (USD)", "Investor, US$", "\u20ac m Investor". */
+function unitIn(text: string): { rest: string; note: MoneyNote | null } {
+  const { rest, note } = withoutNote(text);
+  if (note !== null) return { rest: tidy(rest), note };
+  const words = text.trim().split(/\s+/);
+  for (const count of [2, 1])
+    for (const [unit, others] of [
+      [words.slice(-count), words.slice(0, -count)],
+      [words.slice(0, count), words.slice(count)],
+    ] as const) {
+      const printed = tidy(unit.join(' '));
+      const own = others.length > 0 && UNIT.test(printed) ? moneyNote(printed) : null;
+      if (own !== null) return { rest: tidy(others.join(' ')), note: own };
+    }
+  return { rest: text, note };
+}
+
 export function readHeading(text: string, label: LabelReader): Heading {
+  const { rest, note } = unitIn(text);
+  return note === null ? readSaid(text, label) : { ...readSaid(rest, label), text, note };
+}
+
+function readSaid(text: string, label: LabelReader): Heading {
   if (isRemark(text)) return { ...NO_HEADING, text };
   const whole = readWords(text, label);
   if (whole.name !== null) return whole;
@@ -296,6 +393,7 @@ function readWords(text: string, label: LabelReader): Heading {
     scope: name === null ? whose : read.scope,
     owner: whose === 'ours' ? ownerIn(text) : null,
     name,
+    aside: name === null ? null : read.aside,
     note: read.note,
     percent: read.percent || (name === null && /%|\bper ?cent/i.test(text)),
     total: read.total,
@@ -375,6 +473,26 @@ const NO_SPANS: ReadonlySet<When> = new Set<When>(['opening', 'closing', 'to_dat
 const isEnd = ({ when, asOf, name }: Heading): boolean =>
   asOf !== null && when === null && name === null;
 
+/** Whether words come back in as many turns as there are headings over them: "QTD, YTD, QTD, YTD" under two. */
+export function isInTurns(texts: readonly string[], turns: number): boolean {
+  const size = texts.length / turns;
+  if (turns < 2 || size < 2 || !Number.isInteger(size)) return false;
+  const first = texts.slice(0, size);
+  return (
+    !first.includes('') &&
+    new Set(first).size === size &&
+    texts.every((text, index) => text === first[index % size])
+  );
+}
+
+/** Whether each of some headings is over one turn of those below, and no first half of one of them. */
+const areOverTurns = (pieces: readonly Placed[], below: readonly Block[]): boolean =>
+  new Set(pieces.map(({ text }) => text)).size === pieces.length &&
+  isInTurns(
+    below.toSorted((a, b) => middle(a) - middle(b)).map(({ text }) => text),
+    pieces.length,
+  );
+
 /** The pieces of the lines over a table joined downwards into whole headings. */
 function blocksOf(lines: readonly (readonly Placed[])[], label: LabelReader): Block[] {
   const blocks: Block[] = [];
@@ -384,12 +502,14 @@ function blocksOf(lines: readonly (readonly Placed[])[], label: LabelReader): Bl
     // "Three months ended" over two days is the time of both, whichever of them it touches.
     const spans = pieces.filter(({ text }) => isSpan(readHeading(text, label)));
     const shared = below.filter(({ heading }) => isEnd(heading)).length > spans.length;
+    const wide = areOverTurns(pieces, below);
     const pairs = pieces.map((piece) => {
       const under = below.filter((block) => overlap(piece, block) > 0);
       const [only] = under;
       const alone =
         only !== undefined &&
         under.length === 1 &&
+        !wide &&
         pieces.filter((other) => overlap(other, only) > 0).length === 1 &&
         !(shared && isSpan(readHeading(piece.text, label)));
       if (!alone) return { piece, only: undefined, joined: null };
@@ -415,12 +535,14 @@ function blocksOf(lines: readonly (readonly Placed[])[], label: LabelReader): Bl
   return blocks;
 }
 
+const FIELD = /: ?\S/;
+
 /** The heading two lines make together, or null when each is a heading of its own. */
 function joinedHeading(upper: Placed, lower: Block, label: LabelReader): Heading | null {
   // "Partner: Sample Beach Co-Invest I" is a field of the paper, whatever stands under it.
-  if (/: ?\S/.test(upper.text)) return null;
+  if (FIELD.test(upper.text)) return null;
   const first = readHeading(upper.text, label);
-  const joined = readHeading(`${upper.text} ${lower.text}`, label);
+  const joined = readHeading(together([upper.text, lower.text]), label);
   const [above, under, both] = [first, lower.heading, joined].map(kindsOf);
   if (above === undefined || under === undefined || both === undefined) return null;
   if (under.includes('year')) return first.open === null ? null : joined;
@@ -443,7 +565,7 @@ function joinedHeading(upper: Placed, lower: Block, label: LabelReader): Heading
 /** The name that whose it is and what it is make together, or null when they make none. */
 function wholeName(upper: Placed, lower: Block, label: LabelReader): Heading | null {
   if (lower.heading.name === null || scopeOf(upper.text) === null) return null;
-  const joined = readHeading(`${upper.text} ${lower.text}`, label);
+  const joined = readHeading(together([upper.text, lower.text]), label);
   return joined.name === null ? null : joined;
 }
 
@@ -469,26 +591,37 @@ export function headingsOver(
   const fields = saying('name');
   const under = new Map(blocks.map((block) => [block, new Set(columnsUnder(block, columns))]));
   const isOver = (block: Block, column: Place): boolean => under.get(block)?.has(column) === true;
+  const groups = groupsOver(blocks, columns, isOver);
+  const grouped = new Set(groups.flat());
   const laid = new Map<Kind, (Block | null)[]>(
     ALL_KINDS.map((kind) => [
       kind,
-      layOn(saying(kind), { columns, all: blocks, fields, kind, isOver }),
+      layOn(
+        saying(kind).filter((block) => !grouped.has(block)),
+        { columns, all: blocks, fields, kind, isOver },
+      ),
     ]),
   );
-  const spans = spansOver(blocks, columns, laid.get('time') ?? []);
+  /** What says a thing of a column, from the figures upwards. */
+  const over = (kind: Kind, index: number): Block[] =>
+    [laid.get(kind), ...groups]
+      .flatMap((owners) => owners?.[index] ?? [])
+      .filter((block) => KINDS[kind](block.heading))
+      .toSorted((a, b) => b.bottom - a.bottom);
+  const spans = spansOver(
+    blocks,
+    columns,
+    columns.map((_column, index) => over('time', index)[0] ?? null),
+  );
   columns.forEach((column, index) => {
     const heading = out[index];
     if (heading === undefined) return;
-    const of = (kind: Kind): Heading | null => laid.get(kind)?.[index]?.heading ?? null;
+    const of = (kind: Kind): Heading | null => over(kind, index)[0]?.heading ?? null;
     const year = of('year');
-    const over = of('time');
-    const span = spans[index] ?? null;
-    const time =
-      year !== null && over !== null && over.open !== null
-        ? readHeading(`${over.text} ${year.text}`, label)
-        : span !== null && over !== null
-          ? readHeading(`${span.text} ${over.text}`, label)
-          : over;
+    const time = timeOver(
+      over('time', index).map((block) => block.heading),
+      { year, span: spans[index]?.heading ?? null, label },
+    );
     heading.when = time?.when ?? null;
     heading.call = of('call')?.call ?? null;
     heading.prior = time?.prior ?? null;
@@ -500,18 +633,47 @@ export function headingsOver(
     heading.owner = of('scope')?.owner ?? null;
     heading.name = of('name')?.name ?? null;
     heading.named = of('name')?.text ?? '';
+    heading.aside = of('name')?.aside ?? null;
     heading.note = of('note')?.note ?? null;
     heading.percent = of('percent') !== null;
     heading.total = of('total') !== null;
     heading.basis = of('basis')?.basis ?? null;
     heading.fees = of('fees')?.fees ?? null;
     heading.text = blocks
-      .filter((block) => isOver(block, column))
+      .filter((block) =>
+        grouped.has(block)
+          ? groups.some((owners) => owners[index] === block)
+          : isOver(block, column),
+      )
       .sort((a, b) => a.top - b.top)
       .map((block) => block.text)
       .join(' ');
   });
   return summedOver(out);
+}
+
+/** The time of a column from all that says one over it, the nearest to the figures first. */
+function timeOver(
+  [near, ...higher]: readonly Heading[],
+  { year, span, label }: { year: Heading | null; span: Heading | null; label: LabelReader },
+): Heading | null {
+  if (near === undefined) return null;
+  if (year !== null && near.open !== null)
+    return readHeading(together([near.text, year.text]), label);
+  if (span !== null) return readHeading(together([span.text, near.text]), label);
+  // "Prior year" under "LTM" or over it: the two say it together, and the day over it is not its.
+  const { when, prior } = near;
+  const dated = near.asOf !== null || near.open !== null || prior !== null || year !== null;
+  const day = dated ? near : (higher.find(({ asOf, open }) => (asOf ?? open) !== null) ?? near);
+  return {
+    ...near,
+    when:
+      when ?? (near.asOf === null ? higher.find((one) => one.when !== null)?.when : null) ?? null,
+    prior: prior ?? higher.find((one) => one.prior !== null)?.prior ?? null,
+    asOf: day.asOf,
+    start: day === near ? near.start : null,
+    open: day.open,
+  };
 }
 
 /** A heading with a name of its own set nearer to the figures: what the name says goes first. */
@@ -522,6 +684,7 @@ export function overlaid(own: Heading, heading: Heading): Heading {
     text: heading.text,
     named: own.named,
     name: own.name,
+    aside: own.aside,
     when: own.when ?? heading.when,
     call: own.call ?? heading.call,
     prior: own.prior ?? heading.prior,
@@ -596,10 +759,16 @@ const NOBODY = new Set(
   ).split(' '),
 );
 
+/** All that stands over a column but the unit of its figures. */
+export const wordsOver = ({ text }: Heading): string => unitIn(text).rest.trim();
+
+/** "Sample Beach Co-Invest I, L.P." over "Amount": the one is a name, the other is what each column has. */
+const BESIDE_NAME = /^(?:amounts?|actuals?) | (?:amounts?|actuals?|balances?|figures?)$/gi;
+
 /** The name over a column that says nothing else: "Sample Beach Co-Invest I". */
 export function nameIn(heading: Heading): string | null {
-  const text = heading.text.trim();
-  if (kindsOf(heading).length > 0) return null;
+  if (kindsOf(heading).some((kind) => kind !== 'note')) return null;
+  const text = wordsOver(heading).replace(BESIDE_NAME, '');
   const words = text.toLowerCase().match(/[a-z]+/g) ?? [];
   if (words.length === 0 || words.every((word) => NOBODY.has(word))) return null;
   return isPart(text) ? null : text;
@@ -619,6 +788,63 @@ function summedOver(headings: Heading[]): Heading[] {
       ? { ...heading, when: null, total: true }
       : { ...heading, when: null, scope: 'fund' };
   });
+}
+
+/**
+ * Headings side by side over those of the columns: "Quarter" and "LTM" over "Actual" and "Budget"
+ * twice, or "All investors" beside the name of one. Each column is under one of them and has all
+ * it says, so what one says is never said of the columns of the next. For every such line, the
+ * heading that each column is under.
+ */
+function groupsOver(
+  blocks: readonly Block[],
+  columns: readonly Place[],
+  isOver: IsOver,
+): (Block | null)[][] {
+  const [first, last] = [columns[0], columns[columns.length - 1]];
+  if (first === undefined || last === undefined) return [];
+  const pitch = pitchOf(columns);
+  const lowest = columns.map((column) => directlyOver(blocks, column, pitch, isOver));
+  const rows = [...new Set(blocks.map(({ bottom }) => bottom))];
+  return rows.flatMap((row) => {
+    const line = blocks
+      .filter(
+        (block) =>
+          block.top <= row &&
+          block.bottom >= row &&
+          overlap(block, { left: first.left, right: last.right }) > 0,
+      )
+      .toSorted((a, b) => middle(a) - middle(b));
+    if (line.length < 2 || line.length >= columns.length) return [];
+    // "Investor: Sample Beach Co-Invest I" is a field of the paper and heads no columns.
+    if (line.some(({ text }) => FIELD.test(text))) return [];
+    const turns = byTurns(line, columns, lowest);
+    const shared = turns ?? shareOut(line, columns, pitch) ?? [];
+    const owners = columns.map((column, index) => {
+      const [owner, own] = [shared[index] ?? null, lowest[index] ?? null];
+      if (owner === null || isOver(owner, column)) return owner;
+      if (turns === null && beginsName(owner, lowest)) return null;
+      return own !== null && own.top > owner.bottom ? owner : null;
+    });
+    const isGroup = (block: Block): boolean => owners.filter((owner) => owner === block).length > 1;
+    return line.some(isGroup) ? [owners] : [];
+  });
+}
+
+/** Whether words are set over the name of one column, as "Beginning" is over "Capital": the first of its lines. */
+function beginsName(block: Block, lowest: readonly (Block | null)[]): boolean {
+  const under = new Set(
+    lowest.flatMap((own) =>
+      own !== null && own.top > block.bottom && overlap(own, block) > 0 ? [own] : [],
+    ),
+  );
+  const [only] = under;
+  return (
+    only !== undefined &&
+    under.size === 1 &&
+    only.heading.name !== null &&
+    (isSetOver(block, only) || Math.abs(block.left - only.left) <= FLUSH)
+  );
 }
 
 interface Over {
@@ -693,11 +919,8 @@ function byTurns(
   lowest: readonly (Block | null)[],
 ): Block[] | null {
   const size = columns.length / blocks.length;
-  if (blocks.length < 2 || size < 2 || !Number.isInteger(size)) return null;
   const texts = lowest.map((block) => (block === null || blocks.includes(block) ? '' : block.text));
-  const first = texts.slice(0, size);
-  if (first.includes('') || new Set(first).size !== size) return null;
-  if (texts.some((text, index) => text !== first[index % size])) return null;
+  if (!isInTurns(texts, blocks.length)) return null;
   const owners = columns.flatMap((_column, index) => blocks[Math.floor(index / size)] ?? []);
   const near = blocks.every((block, turn) => {
     const [start, end] = [columns[turn * size], columns[(turn + 1) * size - 1]];
@@ -738,7 +961,8 @@ const WITHOUT = 0.25;
 /**
  * Headings that stand once over a group of columns: every way of parting the columns into
  * neighbouring groups is tried, and the one whose headings stand nearest the middle of their
- * groups (or start where the groups start, as in a sheet) is taken. A column may be left without.
+ * groups (or start where the groups start, as in a sheet) is taken. A column may be left without,
+ * and one that stands under a single heading is not given to another for a better middle.
  */
 function shareOut(
   blocks: readonly Block[],
@@ -748,6 +972,11 @@ function shareOut(
   if (blocks.length > columns.length || columns.length > MOST) return null;
   // Figures set to the right leave their cells half empty: a cell starts where the one before ends.
   const cells = columns.map((column, index) => columns[index - 1]?.right ?? column.right - pitch);
+  const lone = columns.map((column) => {
+    const [only, ...others] = blocks.filter((block) => overlap(block, column) > 0);
+    const covers = only !== undefined && only.left <= column.left && only.right >= column.right;
+    return covers && others.length === 0 ? only : null;
+  });
   let best: { cost: number; owners: (Block | null)[] } | null = null;
   const owners: (Block | null)[] = columns.map(() => null);
   const place = (block: number, from: number, cost: number): void => {
@@ -761,7 +990,9 @@ function shareOut(
     }
     for (let first = from; first < columns.length; first += 1) {
       const skipped = (first - from) * pitch * WITHOUT;
+      let taken = 0;
       for (let last = first; last < columns.length; last += 1) {
+        if ((lone[last] ?? heading) !== heading) taken += pitch;
         const [start, end, cell] = [columns[first], columns[last], cells[first]];
         if (start === undefined || end === undefined || cell === undefined) continue;
         const level = Math.abs(heading.left - start.left) <= 1;
@@ -772,7 +1003,7 @@ function shareOut(
         const off = level ? 0 : Math.min(figures ?? pitch, boxes ?? pitch) + 1;
         if (off > pitch) continue;
         owners.fill(heading, first, last + 1);
-        place(block + 1, last + 1, cost + skipped + off);
+        place(block + 1, last + 1, cost + skipped + taken + off);
         owners.fill(null, first, last + 1);
       }
     }

@@ -15,6 +15,7 @@ import { everyRow } from '../../lib/pages.js';
 import { tableFile, underFilters } from '../../lib/table-file.js';
 import { opportunitiesPage, opportunitiesQuery } from './api.js';
 import {
+  broughtInHint,
   PASS_LOG_EMPTY,
   PASS_LOG_FILE,
   passLogOptions,
@@ -49,7 +50,9 @@ function Rows({ rows }: { rows: readonly OpportunityRow[] }): ReactNode {
               <td className="pb-col-text">{sponsorText(r)}</td>
               <td>{labelOf(r.dealType)}</td>
               <td>{r.passReasonCode === null ? MISSING : labelOf(r.passReasonCode)}</td>
-              <td className="pb-nowrap">{formatDate(r.stageEnteredOn)}</td>
+              <td className="pb-nowrap" title={broughtInHint(r) ?? undefined}>
+                {r.broughtIn ? `By ${formatDate(r.stageEnteredOn)}` : formatDate(r.stageEnteredOn)}
+              </td>
               <td className="pb-nowrap">{r.owner === null ? 'No deal lead' : r.owner.name}</td>
             </tr>
           ))}
@@ -62,10 +65,11 @@ function Rows({ rows }: { rows: readonly OpportunityRow[] }): ReactNode {
 /**
  * The pass log (docs/04 M5, decision 0033): every passed deal the reader may see, with its reason
  * code and the day it was passed, searched by deal or company name, sponsor, reason and a range of
- * pass dates. Everything here is read from the passed deals themselves, through the route, never
- * from the page the board loaded: whether any deal was passed, how many, the sponsors and reasons
- * offered (one read of every passed deal) and what a search finds (the same read, with the search
- * in its query). The note of a pass is on the deal, one click away.
+ * pass dates. A deal brought in as passed has the day by which it had been. Everything here is read
+ * from the passed deals themselves, through the route, never from the page the board loaded:
+ * whether any deal was passed, how many, the sponsors and reasons offered (one read of every passed
+ * deal) and what a search finds (the same read, with the search in its query). The note of a pass
+ * is on the deal, one click away.
  */
 export function PassLog(): ReactNode {
   const [address, narrowBy] = useListAddress('passed');

@@ -16,6 +16,22 @@
   margin: 0;
 }
 
+/* Under the plan of a vehicle: where it is kept, and the form of one year of it at the end of the
+   line. On a phone the button stands under the words. */
+.pb-pacing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pb-space-2) var(--pb-space-4);
+  margin: var(--pb-space-3) 0 0;
+}
+.pb-pacing-actions > .pb-meta {
+  flex: 1 1 320px;
+  max-width: 72ch;
+  margin: 0;
+}
+
 /* Two charts set side by side to compare: captions of one height, so their plots start level
    whether or not each has a subtitle. */
 .pb-analytics-pair .pb-chart-caption {

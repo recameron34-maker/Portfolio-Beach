@@ -212,10 +212,41 @@ describe('report QA: the release gate', () => {
       SETTINGS,
     );
     expect(of(findings, 'QA-QTD-01', 'INV-A')).toMatchObject({ passed: false, expected: null });
-    expect(of(findings, 'QA-QTD-01', 'INV-A').detail).toContain('no Locked mark');
+    // It says what to add: a mark, or the day of an entry in the quarter that nobody gave.
+    expect(of(findings, 'QA-QTD-01', 'INV-A').detail).toBe(
+      'There is no Locked mark at the end of the prior quarter to start the quarter from. ' +
+        'Add it, or the entry date if the position was entered in the quarter, and generate the package again.',
+    );
     expect(of(findings, 'QA-RF-01', 'INV-A').passed).toBe(false);
     expect(of(findings, 'QA-RF-01', 'INV-A').detail).toContain('begin NAV');
     expect(qaPassed(findings)).toBe(false);
+  });
+
+  it('QA-RF-01: payments that are not on record stop the package, and it says what to add', () => {
+    const open = (over: Partial<QaLine>): string[] => {
+      const findings = runReportQa(withLine('INV-A', { ...over, gainLoss: null }), SETTINGS);
+      expect(failed(findings)).toEqual(['QA-RF-01 INV-A', 'QA-SIGN-01 INV-A']);
+      return ['QA-RF-01', 'QA-SIGN-01'].map((r) => of(findings, r as QaRule, 'INV-A').detail);
+    };
+    const add =
+      'Add the payments, or a statement with the totals at the start and at the end of the quarter';
+    expect(open({ contributions: null, distributions: null })).toEqual([
+      `The roll-forward cannot be checked. What was paid in and received over the quarter is not on record. ${add}, and generate the package again.`,
+      'The sign cannot be checked. What was paid in and received over the quarter is not on record.',
+    ]);
+    expect(open({ contributions: null })[0]).toContain(
+      `What was paid in over the quarter is not on record. ${add}, and`,
+    );
+    // Nothing on record of what a sale brought: its value says what is still owed.
+    expect(open({ distributions: null })[0]).toContain(
+      `What was received over the quarter is not on record. ${add}. For a sale that is not paid yet, add a value for what is still owed, or zero when nothing is. Then generate the package again.`,
+    );
+    // With no begin NAV either, that is said by the rule on it, and this one still says the payments.
+    const both = runReportQa(
+      withLine('INV-A', { beginNav: null, contributions: null, gainLoss: null }),
+      SETTINGS,
+    );
+    expect(of(both, 'QA-RF-01', 'INV-A').detail).toContain('What was paid in over the quarter');
   });
 
   it('QA-RF-01: the roll-forward holds within the tolerance and not beyond it', () => {
@@ -319,11 +350,28 @@ describe('report QA: the release gate', () => {
     // The first package has nothing to tie to; a held position the last package did not carry does.
     const first = runReportQa(clean({ priorRelease: null }), SETTINGS);
     expect(of(first, 'QA-TIE-01', 'package').passed).toBe(true);
-    const absent = runReportQa(
-      clean({ priorRelease: { endNav: { 'INV-A': '100', 'INV-B': '200' }, explanations: {} } }),
+    const withoutC = { endNav: { 'INV-A': '100', 'INV-B': '200' }, explanations: {} };
+    const absent = runReportQa(clean({ priorRelease: withoutC }), SETTINGS);
+    expect(failed(absent)).toEqual(['QA-TIE-01 INV-C']);
+    // A line that starts from nothing ties to a package without it: 0 + 0 - 1.5 + 1.5 = 0, money
+    // held back after a sale that nobody had valued.
+    const late = runReportQa(
+      withLine(
+        'INV-C',
+        {
+          beginNav: '0',
+          recordedQuarterStartNav: '0',
+          distributions: '1.5',
+          gainLoss: '1.5',
+          endNav: '0',
+          endNavMarkDate: null,
+        },
+        { priorRelease: withoutC },
+      ),
       SETTINGS,
     );
-    expect(failed(absent)).toEqual(['QA-TIE-01 INV-C']);
+    expect(failed(late)).toEqual([]);
+    expect(of(late, 'QA-TIE-01', 'INV-C').detail).toContain('starts from nothing');
   });
 
   it('QA-MOV-01: the movers are the movers of the figures as they now stand', () => {

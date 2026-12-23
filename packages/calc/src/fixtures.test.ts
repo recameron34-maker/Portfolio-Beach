@@ -13,6 +13,7 @@ import {
   bandIndexOf,
   capitalizePik,
   cashOnCash,
+  claimTotal,
   commitmentAccount,
   conversionRatio,
   conversionRatioWords,
@@ -59,7 +60,6 @@ import {
   pikShareDividend,
   planHeadline,
   planMetrics,
-  poolCoverage,
   pooledFigures,
   pooledOnDate,
   positionOnDate,
@@ -77,7 +77,6 @@ import {
   sinceEntryMeasures,
   sourceCrossCheck,
   splitFindings,
-  statedAsItTravels,
   statementMark,
   statementTieTolerance,
   tableTieOut,
@@ -97,6 +96,8 @@ import {
   xirr,
   yieldToMaturity,
 } from './index.js';
+import { afterASaleAnswers, statedAnswers } from './test-kit/stated-answers.js';
+import type { SaleQuestions, StatedQuestions } from './test-kit/stated-answers.js';
 import type {
   AccountRecord,
   AccrualTerms,
@@ -140,7 +141,6 @@ import type {
   SharesOutstandingInput,
   SplitFindingsInput,
   StakeMarkInput,
-  StatedTotals,
   StatementLines,
   TieOutInput,
   TieTolerances,
@@ -148,6 +148,7 @@ import type {
   UnderwritingInputs,
   UnderwritingTolerances,
   WaterfallAllocationInput,
+  WaterfallClass,
   WaterfallInput,
   WaterfallStackInput,
   WaterfallTerms,
@@ -634,47 +635,12 @@ describe('golden fixtures', () => {
           ).toEqual(fx.expected.pools);
           break;
         }
-        case 'stated_totals': {
-          const input = fx.input as {
-            positions: Record<string, Omit<PositionOnDateInput, 'asOf'>>;
-            cases: { position: string; asOf: string }[];
-            pools: { positions: string[]; asOf: string }[];
-            accounts: {
-              commitment: string;
-              asOf: string;
-              exitDate: string | null;
-              flows: FundFlow[];
-              marks: FundMark[];
-              statements: StatedTotals[];
-            }[];
-          };
-          const on = (name: string, asOf: string): PositionOnDate =>
-            positionOnDate({ ...input.positions[name]!, asOf });
-          expect(
-            input.cases.map(({ position, asOf }) => {
-              const held = on(position, asOf);
-              return {
-                ...pooledFigures(pooledOnDate([held])),
-                payments: held.payments,
-                missing: held.missing,
-                shortOf: held.shortOf,
-                firstContributionDate: held.totals.firstContributionDate,
-                stated: statedAsItTravels(held.stated),
-                reported: reportedAsItTravels(held.reported),
-              };
-            }),
-          ).toEqual(fx.expected.cases);
-          expect(
-            input.pools.map(({ positions, asOf }) => {
-              const held = positions.map((name) => on(name, asOf));
-              return { ...pooledFigures(pooledOnDate(held)), coverage: poolCoverage(held) };
-            }),
-          ).toEqual(fx.expected.pools);
-          expect(input.accounts.map((account) => commitmentAccount(account))).toEqual(
-            fx.expected.accounts,
-          );
+        case 'stated_totals':
+          expect(statedAnswers(fx.input as unknown as StatedQuestions)).toEqual(fx.expected);
           break;
-        }
+        case 'after_a_sale':
+          expect(afterASaleAnswers(fx.input as unknown as SaleQuestions)).toEqual(fx.expected);
+          break;
         case 'entry_bands': {
           const sets = fx.input.bandSets as { edges: string[]; values: string[] }[];
           const expected = fx.expected.bandSets as (
@@ -1392,6 +1358,10 @@ describe('golden fixtures', () => {
               return figuresAsTheyTravel(
                 allocateWaterfall(stated as unknown as WaterfallAllocationInput),
               );
+            }
+            if (stated.rule === 'claim_total') {
+              const row = stated as unknown as Pick<WaterfallClass, 'role' | 'units' | 'claim'>;
+              return figuresAsTheyTravel({ claimTotal: claimTotal(row) });
             }
             const c = statedCase(stated, input.records) as unknown as Omit<
               WaterfallInput,

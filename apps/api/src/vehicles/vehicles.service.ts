@@ -21,8 +21,12 @@ import { CLIENT_REPORTS, DEFINITIONS, LOGGER } from '../common/tokens.js';
 import { ProblemError } from '../common/problem.js';
 import { DbService } from '../db/db.service.js';
 import { loadCommitmentRows, loadCommitments } from '../portfolio/commitments.js';
-import { figuresInput, loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
-import type { LoadedPosition } from '../portfolio/loaders.js';
+import {
+  figuresInput,
+  loadInvestmentsOnRecord,
+  loadInvestmentsWithMetrics,
+} from '../portfolio/loaders.js';
+import type { PositionOnRecord } from '../portfolio/loaders.js';
 import { lockedNavSeries, pooledPositionMetrics, str } from '../portfolio/metrics.js';
 import { compareText, sumCalculable } from '../common/order.js';
 import { vehicleClosingCount, vehicleLpCommitmentTotal } from '../common/subqueries.js';
@@ -34,7 +38,7 @@ interface Definitions {
   [key: string]: unknown;
 }
 
-type Position = LoadedPosition;
+type Position = PositionOnRecord;
 type LpCommitmentRow = NonNullable<VehicleDetail['lpCommitments']>[number];
 type ClientVehicleShare = ClientSummary['vehicles'][number];
 
@@ -203,6 +207,8 @@ export class VehiclesService {
             currency: schema.vehicle.currency,
             closingCount: vehicleClosingCount,
             finalCloseDate: schema.vehicle.finalCloseDate,
+            investmentPeriodEnd: schema.vehicle.investmentPeriodEnd,
+            termEnd: schema.vehicle.termEnd,
             lpCommitmentsTotal: vehicleLpCommitmentTotal,
           })
           .from(schema.vehicle)
@@ -339,7 +345,7 @@ export class VehiclesService {
       const positions =
         vehicleIds.length === 0
           ? []
-          : await loadInvestmentsWithMetrics(
+          : await loadInvestmentsOnRecord(
               tx,
               asOf,
               inArray(schema.investment.vehicleId, vehicleIds),

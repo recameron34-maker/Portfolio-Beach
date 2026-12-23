@@ -195,6 +195,8 @@ def check_case(case: dict[str, Any]) -> list[str]:
         problems.extend(uw.differences(od.answers(inp), ts, "on date"))
     elif kind == "stated_totals":
         problems.extend(uw.differences(fund.stated_answers(inp), ts, "stated"))
+    elif kind == "after_a_sale":
+        problems.extend(uw.differences(fund.after_a_sale_answers(inp), ts, "after a sale"))
     elif kind == "fund_account":
         # The IRR travels at ten places like every other figure and is compared to the last one.
         problems.extend(uw.differences(fund.commitment_account(inp), ts["account"], "account"))
@@ -232,6 +234,9 @@ def check_case(case: dict[str, Any]) -> list[str]:
         for at, allocation in enumerate(inp["allocations"]):
             answered = securities.waterfall_case(allocation)
             problems.extend(uw.differences(answered, ts["allocations"][at], f"allocations[{at}]"))
+        for at, row in enumerate(inp["claimTotals"]):
+            answered = securities.waterfall_case(row)
+            problems.extend(uw.differences(answered, ts["claimTotals"][at], f"claimTotals[{at}]"))
         on_date = securities.waterfall_case(inp["onDate"])
         problems.extend(uw.differences(on_date, ts["onDate"], "onDate"))
     elif kind == "payoff_and_mark":

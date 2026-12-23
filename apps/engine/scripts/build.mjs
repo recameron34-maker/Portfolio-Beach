@@ -1,5 +1,5 @@
 // Bundles the engine for a browser into dist-browser (decision 0041, D1 and D4): the worker, the
-// database's own files and a ready-made empty database, each named after its content, and
+// database's own files and two ready-made empty databases, each named after its content, and
 // manifest.json, which says what the names are. They belong in one folder: the worker looks for
 // the others beside itself. No source map, and none of the made-up connections (rule 13).
 import { createHash } from 'node:crypto';
@@ -11,7 +11,7 @@ import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 import { MIGRATIONS_DIR, loadMigrations } from '@pb/db';
 import { configFiles } from '../dist/config-files.js';
-import { makeReadyMade } from '../dist/ready-made.js';
+import { everyBookHas, makeReadyMade } from '../dist/ready-made.js';
 
 const engine = dirname(dirname(fileURLToPath(import.meta.url)));
 const compiled = join(engine, 'dist');
@@ -69,11 +69,16 @@ const pglite = dirname(createRequire(import.meta.url).resolve('@electric-sql/pgl
 // the ending .gz may unpack them on the way.
 const packed = (name) =>
   put(name, '.bin', gzipSync(readFileSync(join(pglite, name)), { level: 9 }));
+const emptyBook = async (name, steps) =>
+  put(name, '.bin', Buffer.from(await (await makeReadyMade(steps)).arrayBuffer()));
+const steps = loadMigrations();
 const files = {
   wasm: packed('pglite.wasm'),
   data: packed('pglite.data'),
   initdb: packed('initdb.wasm'),
-  readyMade: put('empty-book', '.bin', Buffer.from(await (await makeReadyMade()).arrayBuffer())),
+  // Asked for only when a book was saved before the newest step.
+  earlier: await emptyBook('earlier-book', everyBookHas(steps)),
+  readyMade: await emptyBook('empty-book', steps),
 };
 const migrations = Object.fromEntries(
   readdirSync(MIGRATIONS_DIR)
@@ -127,7 +132,7 @@ const worker = put(
   '.js',
   `/*! The notices of the libraries inside are in ${notices} */\n${fileOf('.js').text}`,
 );
-const manifest = { worker, files: Object.values(files), migration: loadMigrations().at(-1).id };
+const manifest = { worker, files: Object.values(files), migration: steps.at(-1).id };
 writeFileSync(join(out, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 
 for (const name of [worker, notices, ...manifest.files])

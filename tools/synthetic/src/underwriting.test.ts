@@ -32,13 +32,15 @@ import { verifyDataset } from './verify.js';
 /**
  * The SHA-256 of the dataset as it was generated before the base cases existed (seed 42), taken
  * on the commit before they were added. A change to the generator that is meant to move a seeded
- * value changes these on purpose; the base cases themselves must never be the reason. The
- * `figures_behind` scenario did so: it takes the last two quarters of figures of one position,
- * adds its own tag and moves nothing else (the digests of the cases below stayed as they were).
+ * value changes these on purpose; the base cases themselves must never be the reason. Two did: the
+ * `figures_behind` scenario takes the last two quarters of figures of one position and adds its
+ * own tag; and the marks of the `multiple_irr` deal from its exit on are left out of both sides,
+ * since they are one mark of zero now, which says that its sale is settled (issue 86). Neither
+ * moves anything else (the digests of the cases below stayed as they were).
  */
 const BEFORE_BASE_CASES = {
-  small: '8d8c899905af420f88c89477d149c1ba711eaee4a0c17cce26d703f5fb6c8e65',
-  default: '50602d38cafd6d6b68560938281bf2f6e392b0ef4bfd2a688bcd0aa3b47f222e',
+  small: '453526ecf66a6f68fa8472817128eae889cfa591fc657862c1e6f092ed017d66',
+  default: '670715917369d742ddae9f1cee74373e6c517ce3db4dee0a20207d9e5b808354',
 } as const;
 
 /**
@@ -84,26 +86,34 @@ describe.each([
   ['default', full],
 ] as const)('the underwritten base cases, %s profile (docs/14 section 12)', (profile, d) => {
   it('moved no existing value: without them the dataset is byte for byte what it was before', () => {
-    // The arrays added after the base cases (contacts, opt-ins and interactions, and the
-    // approved statistic of decision 0031 S29) are set aside too: they came from a stream of
-    // their own and moved nothing either.
+    // The arrays added after the base cases (contacts, opt-ins and interactions, the approved
+    // statistic of decision 0031 S29, and the classes of shares with the files they came in with)
+    // are set aside too: they came from streams of their own and moved nothing either.
     const {
       underwritingCases: _cases,
       contacts: _contacts,
       captureOptins: _optins,
       interactions: _interactions,
       approvedStatistics: _statistics,
+      intakeFiles: _files,
+      securityClasses: _classes,
+      classListStatements: _statements,
       scenarios,
       ...rest
     } = d;
+    const settled = d.investments.find((i) => scenarios.multiple_irr?.includes(i.id))!;
     const before = {
       ...rest,
+      // That deal's marks from its exit on are left out here as they were when the digest was taken.
+      valuations: rest.valuations.filter(
+        (v) => v.investmentId !== settled.id || v.periodEnd < settled.exitDate!,
+      ),
       // The walled deal's wall has since gained an investor relations user of each client that
       // holds it (decision 0031 S11), after the deal team member and the approver it had: those
       // two alone, the walls are what they were, so nothing else moved.
       walls: rest.walls.map((w) => ({ ...w, memberUserIds: w.memberUserIds.slice(0, 2) })),
       scenarios: Object.fromEntries(
-        Object.entries(scenarios).filter(([tag]) => !tag.startsWith('underwriting_')),
+        Object.entries(scenarios).filter(([tag]) => !/^(underwriting|securities)_/.test(tag)),
       ),
     };
     expect(createHash('sha256').update(JSON.stringify(before)).digest('hex')).toBe(
@@ -111,7 +121,7 @@ describe.each([
     );
     // The tags sit in the scenario log only: no investment carries one.
     for (const i of d.investments)
-      expect(i.scenarioTags.filter((t) => t.startsWith('underwriting_'))).toEqual([]);
+      expect(i.scenarioTags.filter((t) => /^(underwriting|securities)_/.test(t))).toEqual([]);
   });
 
   it('the loans moved no equity case: those are what they were, and come first', () => {

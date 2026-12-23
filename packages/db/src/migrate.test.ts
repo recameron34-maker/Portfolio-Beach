@@ -3,6 +3,9 @@ import { createDb } from './client.js';
 import type { DbHandle } from './client.js';
 import { loadMigrations, migrate } from './migrate.js';
 
+/** A rule as the database spells it, without its line breaks. */
+const onOneLine = (rule: string | undefined): string => (rule ?? '').replace(/\s+/g, ' ').trim();
+
 describe('migrations', () => {
   let handle: DbHandle;
   beforeAll(async () => {
@@ -71,7 +74,7 @@ describe('migrations', () => {
     // pb.can_see_walled (security definer) reads the wall tables as their owner, the migration
     // role, which would read no row of them if forced: enabled keeps pb_app bound (migration
     // 0009). pb.client_position_counts reads the positions and the client commitments the same
-    // way (migrations 0035 and 0044).
+    // way (migrations 0035, 0044 and 0056).
     expect(tables.filter((t) => !t.forced).map((t) => t.name)).toEqual([
       'core.investment',
       'core.lp_commitment',
@@ -165,6 +168,8 @@ describe('migrations', () => {
       'doc_type.closing_set',
       'doc_type.valuation_support',
       'doc_type.agm_materials',
+      // Migration 0064 (decision 0041, D24).
+      'doc_type.investment_memo',
       'doc_type.other',
     ]);
     expect(terms.find((t) => t.code === 'doc_type.k1')?.label).toBe('K-1');
@@ -210,7 +215,9 @@ describe('migrations', () => {
     const policies = await handle.query<{ table: string; policyname: string; cmd: string }>(
       "select schemaname || '.' || tablename as \"table\", policyname, cmd from pg_policies where (schemaname = 'doc' or tablename = 'extracted_value') order by 1, 2",
     );
+    // Migration 0064 adds the wall of a deal beside them, on the document and what is read from it.
     expect(policies).toEqual([
+      { table: 'doc.document', policyname: 'deal_wall', cmd: 'ALL' },
       { table: 'doc.document', policyname: 'read_visible', cmd: 'SELECT' },
       { table: 'doc.document', policyname: 'review_update', cmd: 'UPDATE' },
       { table: 'doc.document', policyname: 'write_insert', cmd: 'INSERT' },
@@ -219,10 +226,12 @@ describe('migrations', () => {
       { table: 'doc.expected_document', policyname: 'write_delete', cmd: 'DELETE' },
       { table: 'doc.expected_document', policyname: 'write_insert', cmd: 'INSERT' },
       { table: 'doc.expected_document', policyname: 'write_update', cmd: 'UPDATE' },
+      { table: 'doc.extraction_run', policyname: 'follows_document', cmd: 'ALL' },
       { table: 'doc.extraction_run', policyname: 'read_visible', cmd: 'SELECT' },
       { table: 'doc.extraction_run', policyname: 'review_update', cmd: 'UPDATE' },
       { table: 'doc.extraction_run', policyname: 'write_insert', cmd: 'INSERT' },
       { table: 'doc.extraction_run', policyname: 'write_update', cmd: 'UPDATE' },
+      { table: 'stg.extracted_value', policyname: 'follows_document', cmd: 'ALL' },
       { table: 'stg.extracted_value', policyname: 'read_visible', cmd: 'SELECT' },
       { table: 'stg.extracted_value', policyname: 'review_update', cmd: 'UPDATE' },
       { table: 'stg.extracted_value', policyname: 'write_insert', cmd: 'INSERT' },
@@ -528,22 +537,23 @@ describe('migrations', () => {
       expect(p.qual, p.table).toContain('sees_all_clients()');
       expect(p.qual, p.table).toContain('entitled_client(');
     }
-    // deal.allocation, read_visible: the deal's own visibility as migration 0013 has it, and for a
-    // client line the client rule on top; the system actor reads every line for the totals.
+    // deal.allocation, read_visible: the deal's own visibility as migration 0013 has it (since
+    // migration 0068 by reading the deal or the position itself), and for a client line the client
+    // rule on top; the system actor reads every line for the totals.
     const read = await handle.query<{ qual: string; cmd: string }>(
       "select qual, cmd from pg_policies where schemaname = 'deal' and tablename = 'allocation' and policyname = 'read_visible'",
     );
     expect(read).toHaveLength(1);
     expect(read[0]?.cmd).toBe('SELECT');
     for (const part of [
-      'opportunity_visible(opportunity_id)',
-      'investment_visible(investment_id)',
+      'EXISTS ( SELECT 1 FROM deal.opportunity o WHERE (o.id = allocation.opportunity_id))',
+      'EXISTS ( SELECT 1 FROM core.investment i WHERE (i.id = allocation.investment_id))',
       'client_id IS NULL',
       "has_role('service'",
       'sees_all_clients()',
       'entitled_client(client_id)',
     ])
-      expect(read[0]?.qual, part).toContain(part);
+      expect(onOneLine(read[0]?.qual), part).toContain(part);
     // The write policies are the ones migration 0013 made: the deal team, operations and the
     // system actor, who all read every line.
     const writes = await handle.query<{ policyname: string; roles: string }>(
@@ -619,18 +629,18 @@ describe('migrations', () => {
     ]);
     const rule = (table: string, name: string) =>
       policies.find((p) => p.table === table && p.policyname === name)?.rule ?? '';
-    expect(rule('underwriting_case', 'read_visible')).toContain(
-      'investment_visible(investment_id)',
+    // Reading asks the position itself since migration 0068, and so does whoever reads it.
+    expect(onOneLine(rule('underwriting_case', 'read_visible'))).toBe(
+      '(EXISTS ( SELECT 1 FROM core.investment i WHERE (i.id = underwriting_case.investment_id)))',
     );
-    expect(rule('underwriting_case', 'read_visible')).not.toContain('has_');
     expect(rule('underwriting_case', 'record_case')).toContain("has_role('deal_team'");
     expect(rule('underwriting_case', 'record_case')).toContain('investment_visible(investment_id)');
     expect(rule('underwriting_case', 'move_case')).toContain(
       "ARRAY['deal_team'::text, 'approver'::text]",
     );
     expect(rule('underwriting_case', 'move_case')).toContain('investment_visible(investment_id)');
-    expect(rule('underwriting_case_point', 'read_visible')).toContain(
-      'underwriting_case_visible(case_id)',
+    expect(onOneLine(rule('underwriting_case_point', 'read_visible'))).toBe(
+      '(EXISTS ( SELECT 1 FROM mon.underwriting_case c WHERE (c.id = underwriting_case_point.case_id)))',
     );
     // A point is written by the deal team member its case names as the last person to change
     // the figures (migration 0022), no longer by anyone who can see the case.

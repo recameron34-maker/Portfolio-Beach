@@ -1,7 +1,16 @@
-import { addDays, addMonths, compareIso, dateWords, parseIso } from '@pb/calc';
+import { addDays, addMonths, compareIso, dateWords } from '@pb/calc';
 import type { IsoDate } from '@pb/calc';
-import { datesIn, periodIn, placesOf, readBothWays, startOf, withoutDates } from './dates.js';
-import type { FoundPeriod } from './dates.js';
+import {
+  datesIn,
+  isMonth,
+  isMonthEnd,
+  periodIn,
+  placesOf,
+  readBothWays,
+  startOf,
+  withoutDates,
+} from './dates.js';
+import type { FoundDate, FoundPeriod } from './dates.js';
 import { datedLabels, endOf, isOverFigures } from './dated.js';
 import type { DatedLabel } from './dated.js';
 import type { Heading } from './headings.js';
@@ -12,8 +21,9 @@ import type { Paper } from './paper.js';
 import type { Words } from './quotes.js';
 import { dateFigure, foundAt, gap } from './reading.js';
 import type { Found, ReadFigure } from './reading.js';
-import { moneyNote } from './scale.js';
+import { withoutNote } from './scale.js';
 import type { Table } from './tables.js';
+import type { Concept } from './vocabulary.js';
 import { plainWords } from './words.js';
 
 /*
@@ -73,7 +83,10 @@ export function periodOf(
   };
   const [named] = said.toSorted((a, b) => Number(b.period.exact) - Number(a.period.exact));
   // "Q2 2026" in the title is settled by "Apr-26 - Jun-26" over the columns.
-  const settled = named?.period.exact === false ? sameTime(over, named.period) : null;
+  const settled =
+    named?.period.exact === false
+      ? (sameTime(over, named.period) ?? byItsLastDay(paper, lines, dated, named.period, manner))
+      : null;
   const first = settled ?? named;
   const other = said.find(({ period }) => first !== undefined && period.end !== first.period.end);
   if (first !== undefined) {
@@ -111,7 +124,7 @@ export function periodOf(
     const stretch = stretchTo(closing.iso);
     return answer(paper, closing.iso, closing.found, null, stretch, dated);
   }
-  const stated = dated.find(({ name, date }) => name === 'statement' && endsMonth(date.iso));
+  const stated = dated.find(({ name, date }) => name === 'statement' && isMonthEnd(date.iso));
   if (stated !== undefined) {
     const found = foundAt(paper.lines, stated.words, stated.at, stated);
     const why = 'The paper gives this as its own date and names no period end.';
@@ -124,8 +137,6 @@ export function periodOf(
 /** "This quarter" and "Current period" over a column, without the days they are. */
 const isShortTime = ({ when, start }: Heading): boolean =>
   (when === 'quarter' || when === 'period' || when === 'month') && start === null;
-
-const endsMonth = (iso: IsoDate): boolean => parseIso(addDays(iso, 1)).day === 1;
 
 function answer(
   paper: Paper,
@@ -243,6 +254,40 @@ function sameTime(
 
 const yearBefore = (end: IsoDate): IsoDate => addMonths(addDays(end, 1), -12);
 
+/**
+ * "Q2 2026" ends in June, or when the company's own second quarter does. The date of the report
+ * says which, and so does "LTM Jun-26" or "June 30, 2026" over a column of figures.
+ */
+function byItsLastDay(
+  paper: Paper,
+  lines: readonly ReadLine[],
+  dated: readonly DatedLabel[],
+  period: FoundPeriod,
+  manner: Manner,
+): Said | null {
+  const { end } = period;
+  if (isMonth({ ...period, iso: end })) return null;
+  const isLast = (date: FoundDate): boolean =>
+    date.iso === end && date.other === null && (date.exact || isMonth(date));
+  const stated = dated.find(({ name, date }) => name === 'statement' && isLast(date));
+  const over = lines.flatMap((line, index) =>
+    line.figures || line.prose
+      ? []
+      : line.pieces.flatMap((piece) => {
+          const isDay = datesIn(piece.text, manner.order).some(isLast);
+          return isDay && isOverFigures(lines, index, piece) ? [{ at: line.at, ...piece }] : [];
+        }),
+  );
+  const [found] = stated === undefined ? over : [stated];
+  if (found === undefined) return null;
+  const words = stated?.words ?? [];
+  return {
+    ...foundAt(paper.lines, words, found.at, found),
+    period: { ...period, exact: true },
+    first: null,
+  };
+}
+
 /** "Quarter ended: June 30, 2026": the label says how long the time is. */
 function named(label: string, period: FoundPeriod): FoundPeriod {
   if (period.start !== null) return period;
@@ -305,9 +350,9 @@ function inTitle(
       withoutDates(words, placesOf(datesIn(words, manner.order), period));
     // "30-Sep-24" in a row of figures is the day of an investment, and no title.
     const alone = !line.figures && saysNoDay(without(text).trim(), period.first !== null);
-    const lone = alone && (!period.exact || endsMonth(period.end));
+    const lone = alone && (!period.exact || isMonthEnd(period.end));
     const asked = LEADS.test(without(text.slice(0, period.to)));
-    if (!lone && !asked && !(TITLES.test(text) && (!period.exact || endsMonth(period.end))))
+    if (!lone && !asked && !(TITLES.test(text) && (!period.exact || isMonthEnd(period.end))))
       return [];
     const words = [
       ...(lead === null ? [] : [lead]),
@@ -337,9 +382,9 @@ const FROM_TO = new Set(
 );
 /** Whether the words beside a day are such, or the unit of the figures: "June 30, 2026 ($ in thousands)". */
 function saysNoDay(rest: string, isStretch: boolean): boolean {
-  const note = moneyNote(rest);
-  const words = note === null ? rest : `${rest.slice(0, note.from)} ${rest.slice(note.end)}`;
-  return plainWords(words).every((word) => ASIDE.has(word) || (isStretch && FROM_TO.has(word)));
+  return plainWords(withoutNote(rest).rest).every(
+    (word) => ASIDE.has(word) || (isStretch && FROM_TO.has(word)),
+  );
 }
 
 /** Words on the line above that lead to a date alone on its own line. */
@@ -357,7 +402,22 @@ function leadAbove(
   return { at: above.at, text: over.text, from: over.from };
 }
 
-/** The latest day a balance is put at, in its own row or over its column. */
+/** What stands at a day or runs to one, so that the last of its columns is of the paper's own time. */
+const TIMED: ReadonlySet<Concept> = new Set<Concept>([
+  'balance',
+  'revenue',
+  'ebitda',
+  'adjusted_ebitda',
+  'net_debt',
+  'gross_debt',
+  'enterprise_value',
+  'total_equity',
+  'fund_cost',
+  'fund_fair_value',
+]);
+const isTimed = (name: Heading['name']): boolean => name !== null && TIMED.has(name.concept);
+
+/** The latest day such a figure is put at, in its own row or over its column. */
 function closingDay(
   paper: Paper,
   lines: readonly ReadLine[],
@@ -370,17 +430,18 @@ function closingDay(
   };
   for (const table of tables)
     for (const row of table.rows) {
-      const [part] = row.parts;
-      if (part === undefined || row.label.name?.concept !== 'balance') continue;
-      const [last] = row.parts.slice(-1);
-      offer(row.label.asOf, () =>
-        foundAt(paper.lines, row.parts, last?.at ?? part.at, {
-          from: last?.from ?? part.from,
-          end: (last?.from ?? part.from) + (last?.text.length ?? 0),
-        }),
-      );
+      const { name, asOf } = row.label;
+      const last = row.parts.at(-1);
+      if (last !== undefined && isTimed(name))
+        offer(asOf, () =>
+          foundAt(paper.lines, row.parts, last.at, {
+            from: last.from,
+            end: last.from + last.text.length,
+          }),
+        );
       for (const { heading } of row.figures)
-        offer(heading.asOf, () => overColumn(paper, lines, table, heading.asOf));
+        if (heading.basis === null && (isTimed(name) || isTimed(heading.name)))
+          offer(heading.asOf, () => overColumn(paper, lines, table, heading.asOf));
     }
   return best;
 }
@@ -392,16 +453,13 @@ function overColumn(
   table: Table,
   day: IsoDate | null,
 ): Found {
-  for (const line of lines) {
-    if (line.line.page !== table.page || line.figures) continue;
-    for (const piece of line.pieces) {
-      const date = datesIn(piece.text, null).find(({ iso }) => iso === day);
-      if (date !== undefined)
-        return foundAt(paper.lines, [], line.at, {
-          from: piece.from,
-          end: piece.from + piece.text.length,
-        });
+  // "June 30," stands over a year of its own, which may be over several columns.
+  for (const year of ['', ` ${day?.slice(0, 4) ?? ''}`])
+    for (const line of lines) {
+      if (line.line.page !== table.page || line.figures) continue;
+      for (const { text, from } of line.pieces)
+        if (datesIn(`${text}${year}`, null).some(({ iso }) => iso === day))
+          return foundAt(paper.lines, [], line.at, { from, end: from + text.length });
     }
-  }
   return { page: table.page, quote: '' };
 }

@@ -5,7 +5,7 @@ import { EVERYTHING, LISTS } from '@pb/contracts';
 import type { AuditEventRow, AuditPage, ListAddress, ListDefinition } from '@pb/contracts';
 import { DownloadButton } from '../../components/DownloadTable.js';
 import { Badge, TableWrap } from '../../components/ui.js';
-import { formatDate, formatDateTime, plural } from '../../lib/format.js';
+import { formatDate, formatDateTime, MISSING, plural } from '../../lib/format.js';
 import type { FilterNames } from '../../lib/table-file.js';
 import { changeLines, recordAddress, whatWasDone } from './audit-words.js';
 import { takeEvidence } from './evidence.js';
@@ -72,6 +72,10 @@ function RecordCell({ event }: { event: AuditEventRow }): ReactNode {
     </span>
   );
 }
+
+/** A record that is not named here keeps its reason to itself, so nobody is told there was none. */
+const noReason = ({ record, entityId }: AuditEventRow): string =>
+  record === null && entityId !== null ? MISSING : 'none given';
 
 const LISTED: Readonly<Record<string, ListDefinition>> = LISTS;
 const titleOf = (list: string): string =>
@@ -141,7 +145,7 @@ export function AuditEvents({
                   <RecordCell event={e} />
                 </td>
               ) : null}
-              <td>{e.reason ?? <span className="pb-meta">none given</span>}</td>
+              <td>{e.reason ?? <span className="pb-meta">{noReason(e)}</span>}</td>
             </tr>
           ))}
         </tbody>

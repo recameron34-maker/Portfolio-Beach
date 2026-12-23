@@ -90,6 +90,18 @@ describe('Home, for a book with gaps', () => {
     expect(card.compareDocumentPosition(attention)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
+  it('leaves out what is useful and not needed, and says nothing when that alone is left', async () => {
+    await home({ missing: missingFixture(['value', 'base_case', 'fund_terms', 'securities']) });
+    const card = await screen.findByTestId('next-to-add');
+    await waitFor(() => expect(within(card).getAllByRole('listitem')).toHaveLength(1));
+    expect(card).toHaveTextContent('Value');
+    cleanup();
+    vi.restoreAllMocks();
+    await home({ missing: missingFixture(['base_case', 'fund_terms', 'securities']) });
+    await waitFor(() => expect(asked()).toBe(1));
+    await waitFor(() => expect(screen.queryByTestId('next-to-add')).toBeNull());
+  });
+
   it.each([['deal_team' as const], ['approver' as const]])(
     'says it to %s as well',
     async (role) => {
@@ -179,6 +191,12 @@ describe('the page of a position', () => {
 
   it('is not there for a position that lacks nothing, nor when the answer cannot be had', async () => {
     await position('00000000-0000-4000-8000-000000000999');
+    await settled();
+    expect(screen.queryByTestId('position-gaps')).toBeNull();
+    cleanup();
+    vi.restoreAllMocks();
+    // Its facts say already that no class is on record, and lead to where one is added.
+    await position(LACKING.alder, { missing: missingFixture(['securities']) });
     await settled();
     expect(screen.queryByTestId('position-gaps')).toBeNull();
     cleanup();

@@ -5,6 +5,7 @@ import {
   bookEntryBody,
   bookKind,
   bookRecordQuery,
+  bookTotalsBody,
   bookUploadBody,
 } from '@pb/contracts';
 import type {
@@ -66,6 +67,19 @@ export class BookController {
     @Req() req: RequestWithPrincipal,
   ): Promise<BookFile> {
     return this.service.file(principal, req.id ?? 'unknown', id);
+  }
+
+  @Post('files/:id/totals')
+  @Roles('operations', 'deal_team', 'approver')
+  @HttpCode(200)
+  totals(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+  ): Promise<BookFile> {
+    const given = legible(parseOrProblem(bookTotalsBody, body, 'totals'));
+    return this.service.totals(principal, req.id ?? 'unknown', id, given);
   }
 
   @Post('files/:id/commands')

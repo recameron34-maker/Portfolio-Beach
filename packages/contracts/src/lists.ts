@@ -78,7 +78,7 @@ const ofInvestment = of('core.investment', '/investments/{id}');
 const ofVehicle = of('core.vehicle', '/vehicles/{id}');
 const ofSponsor = of('core.sponsor', '/sponsors/{id}');
 const ofClient = of('core.client', '/clients');
-const ofIssue = of('rpt.weekly_issue', '/reports/weekly');
+const ofIssue = of('weekly_issue', '/reports/weekly');
 const ofPackage = of('rpt.package', '/report-packages/{id}');
 const ofNotice = of('mon.capital_notice', '/capital-notices/{id}');
 const ofRun = of('doc.extraction_run', '/extraction/runs/{id}');
@@ -238,7 +238,7 @@ export const LISTS = {
     filters: onTheMap,
   },
   'map.unplaced': {
-    title: 'No head office recorded',
+    title: 'Positions not on the map',
     route: '/investments',
     filters: onTheMap,
   },
@@ -286,6 +286,7 @@ export const LISTS = {
   'opportunity.positions': ofDeal('Positions'),
   'opportunity.checklist': ofDeal('Closing checklist', '/closings/{id}'),
   'opportunity.terms': ofDeal('Legal terms', '/closings/{id}'),
+  'opportunity.documents': ofDeal('Documents', '/documents'),
   notices: {
     title: 'Capital notices',
     route: '/capital-notices',
@@ -403,6 +404,8 @@ export const LISTS = {
   intake_files: { title: 'Intake files', route: '/intake/files' },
   drops: { title: 'Waiting in the drop folders', route: '/intake/files' },
   'intake.rows': { ...ofFile('Staged rows'), filters: stagedRows },
+  'file.totals': ofFile('Control totals', '/book/files/{id}'),
+  'file.figures': ofFile('The book before and after a file', '/book/files/{id}'),
   weekly_files: {
     title: 'Weekly files',
     route: '/intake/files',
@@ -477,6 +480,7 @@ export const LISTS = {
   'sponsor.funds': ofSponsor('Funds'),
   'sponsor.positions': ofSponsor('Our positions'),
   'sponsor.commitments': ofSponsor('Commitments'),
+  'sponsor.fund_companies': ofSponsor('What its funds hold'),
   'sponsor.contacts': ofSponsor('Contacts', '/sponsors/{id}/contacts'),
   'client.vehicles': ofClient('Share of each vehicle'),
   'client.commitments': ofClient('Own commitments'),
@@ -519,6 +523,13 @@ export const LISTS = {
   ),
   'deal.plan': ofInvestment('Plan of the base case', '/investments/{id}/underwriting'),
   'deal.cases': ofInvestment('Versions of the base case', '/investments/{id}/underwriting'),
+  cases_waiting: { title: 'Base cases to confirm', route: '/underwriting-cases/waiting' },
+  'deal.classes': ofInvestment('Classes of the company', '/investments/{id}/securities'),
+  'deal.sale': ofInvestment('A sale, class by class', '/investments/{id}/capital-structure'),
+  'deal.sale_changes': ofInvestment(
+    'Where the split of a sale changes',
+    '/investments/{id}/capital-structure',
+  ),
   'deal.since_entry': ofInvestment('Entry against current', '/investments/{id}/value-creation'),
   'deal.notices': ofInvestment('Capital notices', '/capital-notices'),
   'deal.change_requests': ofInvestment('Change requests', '/change-requests'),

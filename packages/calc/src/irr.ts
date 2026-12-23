@@ -22,6 +22,9 @@ export type IrrResult =
     }
   | { value: null; reason: IrrReason; shortPeriod: boolean; iterations: number };
 
+/** Under this many days from the first flow to the last, a yearly rate says little (docs/08 section 3). */
+export const SHORT_PERIOD_DAYS = 365;
+
 export interface IrrOptions {
   /** Day count basis: 365 (default) or 365.25. */
   dayCountBasis?: 365 | 365.25;
@@ -230,7 +233,7 @@ export function xirr(flows: readonly CashFlow[], options: IrrOptions = {}): IrrR
   const first = nets[nets.length - 1];
   // No time passes between flows on one date: either no rate fits them or every rate does.
   if (!first || !last || first.day === last.day) return none('insufficient_flows', false);
-  const shortPeriod = last.day - first.day < 365;
+  const shortPeriod = last.day - first.day < SHORT_PERIOD_DAYS;
 
   // Asked of the flows and not of the days: on a day of both signs the net has only one of them.
   if (!dated.some((f) => f.amount.isNegative()) || !dated.some((f) => f.amount.gt(0))) {

@@ -32,6 +32,7 @@ export function pacingFixture(overrides: Partial<PacingView> = {}): PacingView {
         vehicleName: 'Beach Primary Program',
         currency: 'USD',
         hasPlan: true,
+        planOnRecord: false,
         commitments: 11,
         years: [
           year(2014, '34000000', null, null, 'no_plan'),
@@ -57,6 +58,7 @@ export function pacingFixture(overrides: Partial<PacingView> = {}): PacingView {
         vehicleName: 'Client Gamma Separate Account',
         currency: 'USD',
         hasPlan: false,
+        planOnRecord: false,
         commitments: 2,
         years: [
           year(2018, '14000000', null, null, 'no_plan'),
@@ -83,6 +85,7 @@ export function pacingFixture(overrides: Partial<PacingView> = {}): PacingView {
         {
           dimension: 'sector',
           outOfRange: 2,
+          unplaced: null,
           lines: [
             {
               key: 'sector.energy_transition',
@@ -129,6 +132,7 @@ export function pacingFixture(overrides: Partial<PacingView> = {}): PacingView {
         {
           dimension: 'geography',
           outOfRange: 0,
+          unplaced: null,
           lines: [
             {
               key: 'geography.north_america',

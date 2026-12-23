@@ -17,6 +17,7 @@ import type { DisclosureVersion } from '@pb/contracts';
 import { REPORTING_TABS } from '../../app/nav.js';
 import { meQuery } from '../../app/queries.js';
 import { dialogSurfaceMotion, useReducedMotion } from '../../components/motion.js';
+import { useTitleFocus } from '../../components/title-focus.js';
 import {
   Badge,
   Card,
@@ -282,7 +283,7 @@ function RetireDialog({
   const [touched, setTouched] = useState(false);
   const problem = retireProblem(version, day);
   const motion = dialogSurfaceMotion(useReducedMotion());
-  const title = `Retire version ${version.version} of ${codeTitle(version.code)}`;
+  const title = useTitleFocus();
   return (
     <Dialog
       open
@@ -301,7 +302,9 @@ function RetireDialog({
           }}
         >
           <DialogBody>
-            <DialogTitle>{title}</DialogTitle>
+            <DialogTitle ref={title} tabIndex={-1}>
+              Retire version {version.version} of {codeTitle(version.code)}
+            </DialogTitle>
             <DialogContent className="pb-dialog-content">
               <p className="pb-meta">
                 It stays in effect to its last day, and in every report already made from it. A

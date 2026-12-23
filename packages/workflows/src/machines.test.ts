@@ -4,6 +4,7 @@ import {
   attempt,
   flag,
   forbiddenPairs,
+  isAmong,
   notAmong,
   notSameAs,
   requireReason,
@@ -26,6 +27,7 @@ import {
   documentClassificationMachine,
   exceptionMachine,
   extractionRunMachine,
+  nextStepMachine,
   reportOverrideMachine,
   reportingPackageMachine,
   stagingMachine,
@@ -129,6 +131,8 @@ const happyRecord = {
   sourceNamed: true,
   valueLocked: false,
   lockedVersionReopened: true,
+  // The person a next step is given to, and who wrote its note.
+  people: [HEAD, DEAL],
 };
 
 interface CtxOverrides {
@@ -153,6 +157,9 @@ describe('every machine in docs/18', () => {
     describe(`${key} (${machine.name})`, () => {
       it('declares states, commands, an initial state and terminal states consistently', () => {
         expect(machine.states).toContain(machine.initial);
+        const entries = machine.entries ?? [machine.initial];
+        expect(entries).toContain(machine.initial);
+        for (const entry of entries) expect(machine.states).toContain(entry);
         for (const t of machine.terminal) expect(machine.states).toContain(t);
         for (const t of machine.transitions) {
           expect(machine.states, `${t.from} is not a state`).toContain(t.from);
@@ -1851,6 +1858,69 @@ describe('a combined precondition', () => {
     expect(both({ ...ctx, record: { done: true } })).toBe('a reason is required');
     expect(both({ ...ctx, record: { done: true }, reason: 'why' })).toBeNull();
     expect(both.checks.map((c) => c(ctx))).toEqual(['not done', 'a reason is required']);
+  });
+});
+
+describe('the next step of a note (docs/18 section 27)', () => {
+  const MOVES = [
+    ['open', 'complete', 'done'],
+    ['open', 'cancel', 'cancelled'],
+    ['done', 'reopen', 'open'],
+    ['cancelled', 'reopen', 'open'],
+  ] as const;
+  const people = { record: { people: [DEAL, OPS] } };
+
+  it('is finished, dropped or taken up again, and never moved in another way', () => {
+    expect(MACHINES.nextStep).toBe(nextStepMachine);
+    expect(nextStepMachine.transitions.map((t) => [t.from, t.command, t.to])).toEqual(MOVES);
+    expect(forbiddenPairs(nextStepMachine)).toEqual([
+      { from: 'open', command: 'reopen' },
+      { from: 'done', command: 'complete' },
+      { from: 'done', command: 'cancel' },
+      { from: 'cancelled', command: 'complete' },
+      { from: 'cancelled', command: 'cancel' },
+    ]);
+  });
+
+  it('is the business of its person and of who wrote the note, and of nobody else', () => {
+    for (const [from, command, to] of MOVES) {
+      for (const actorId of [DEAL, OPS])
+        expect(
+          attempt(nextStepMachine, from, command, ctx(['deal_team'], { actorId, ...people })),
+        ).toEqual({ ok: true, to });
+      expect(
+        attempt(nextStepMachine, from, command, ctx(['approver'], { actorId: HEAD, ...people })),
+      ).toEqual({
+        ok: false,
+        code: 'precondition',
+        message:
+          'next_step: only the person the step is given to, or who wrote the note, can change it',
+      });
+      // A step that names nobody is nobody's.
+      expect(
+        attempt(nextStepMachine, from, command, ctx(['deal_team'], { actorId: DEAL, record: {} }))
+          .ok,
+      ).toBe(false);
+    }
+  });
+
+  it('is changed by the roles that write notes, and not by those that only read them', () => {
+    for (const role of EVERY_ROLE)
+      expect(
+        attempt(nextStepMachine, 'open', 'complete', ctx([role], { actorId: DEAL, ...people })).ok,
+        role,
+      ).toBe(['deal_team', 'approver', 'operations'].includes(role));
+  });
+});
+
+describe('a rule about whose something is', () => {
+  const mine = isAmong('people', 'not yours');
+  const of = (people: unknown): string | null =>
+    mine({ actorId: DEAL, actorRoles: [], record: { people } });
+
+  it('passes for the people the record lists, and for nobody when it lists none', () => {
+    expect(of([DEAL])).toBeNull();
+    for (const none of [[OPS], [], null, undefined, DEAL]) expect(of(none)).toBe('not yours');
   });
 });
 

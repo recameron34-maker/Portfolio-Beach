@@ -1,4 +1,4 @@
-import { D } from '@pb/calc';
+import { D, dateWords } from '@pb/calc';
 import type { BookFinding, BookKind, BookParty, BookSheet } from '@pb/contracts';
 import { foldAccents, normalizeName } from '../linking.js';
 import { columnWords, isMoney } from './columns.js';
@@ -15,14 +15,17 @@ import { isMeasured, lineOver } from './line-over.js';
 import type { LineOver } from './line-over.js';
 import { measureOf, unmarked } from './measures.js';
 import type { Measure } from './measures.js';
+import { outlineRows } from './outline.js';
+import type { Outline, OutlineLine } from './outline.js';
+import { NOT_ON_RECORD, isPlanned } from './plan-words.js';
 import { namesInTitle } from './sheet-facts.js';
 import type { BookCell } from './reading.js';
 import type { ColumnUse } from './recognize.js';
-import { inSentence, say, spans } from './say.js';
-import { DAY_OF, IDENTITY, whatSectionsGive } from './sections.js';
+import { inSentence, listed, say, spans } from './say.js';
+import { DAY_OF, IDENTITY, isOfSums, whatSectionsGive } from './sections.js';
 import { isSecurity, withoutSecurity } from './securities.js';
 import type { AloneRow, SectionGives } from './sections.js';
-import { cellAt, mergedRanges, rowAt } from './table.js';
+import { cellAt, mergedRanges, rowAt, rowsUnder } from './table.js';
 import type { GridTable, SaidOver, TableColumn } from './table.js';
 import { listQuestion, termOf, wordsOfList } from './terms.js';
 import type { TermLists, TermWords } from './terms.js';
@@ -67,6 +70,8 @@ export interface TotalRow {
 export interface SortedRows {
   records: RecordRow[];
   skipped: BookSheet['skipped'];
+  /** The skipped rows that are records all the same, for the sums of the sheet. */
+  leftOut: RecordRow[];
   totals: TotalRow[];
   /** Headings over groups that could name anything. */
   unnamed: { row: number; text: string }[];
@@ -74,6 +79,8 @@ export interface SortedRows {
   titles: string[];
   /** Quarters and days alone over groups whose year nothing gives. */
   open: YearsOpen | null;
+  /** The column headed as the companies' whose names are the vehicles that hold each. */
+  turned: ReadColumn | null;
   findings: BookFinding[];
 }
 
@@ -86,6 +93,8 @@ export interface SortInput {
   /** Rows a person left out, as the spreadsheet counts them. */
   leaveOut: ReadonlySet<number>;
   known: (party: BookParty, name: string) => boolean;
+  /** Whether the sheet of the file that lists a party has the name. */
+  isListed?: (party: BookParty, name: string) => boolean;
   /** What a person said the headings over groups name. */
   answer: string | null;
   /** The day that a quarter without its year is counted back from. */
@@ -124,11 +133,19 @@ export const REASONS = {
   unitOver: 'It is a heading over the rows under it, and says what unit their amounts are in.',
   nobody: 'It is a heading over the rows under it, and says what they are, not whose.',
   notKnown: 'It is a heading over the rows under it, and what it names is not known.',
+  plannedOver: 'It is a heading over the rows under it, and says that they are planned.',
+  planned: 'It is planned or expected, and not on record.',
+  sumsOver:
+    'It is a heading over the rows under it, and says that they add up the others in another way.',
+  sums: 'It adds up other rows in another way, as the heading over it says.',
   figure: 'It gives a figure on a line of its own, which is not read.',
+  noRows: 'It is a group without any rows, and its figures are nil.',
 } as const;
 
 const givesTheir = (what: string): string =>
   `It is the heading of the rows under it, and gives their ${what}.`;
+const isPartOf = (row: number): string =>
+  `It is a part of the position on row ${row}, which has it added up already.`;
 
 /** Why a line of a ledger is no flow. */
 const NO_FLOW = {
@@ -225,6 +242,12 @@ function restOfTotal(label: string): string {
     .join(' ');
 }
 
+/** Whether what a total names is a group of some name: "Sample Beach I" is one of "Sample Beach Fund I". */
+function isTotalOf(rest: string, name: string): boolean {
+  const called = normalizeName(rest);
+  return called !== '' && [name, restOfTotal(name)].some((one) => normalizeName(one) === called);
+}
+
 /** Whether a name is the word for a total and names nothing else: "Total", "Portfolio total". */
 export const isTotalName = (text: string): boolean =>
   (TOTAL.test(text) && restOfTotal(text) === '') || WORKED_OUT.test(text);
@@ -242,7 +265,8 @@ type Amount = ReturnType<typeof D>;
 const ZERO: Amount = D('0');
 
 type Sort =
-  | { is: 'skip'; reason: string }
+  /** A record can be left out for what it is or by whom: by its status, as cash, by a person. */
+  | { is: 'skip'; reason: string; isRecord?: boolean }
   | {
       is: 'total';
       label: string;
@@ -261,7 +285,14 @@ type Sort =
   | ({ is: 'when'; at: number; isDay: boolean } & Pick<DayStop, 'text' | 'day' | 'isYear'> & {
         yearless: string | null;
       })
-  | { is: 'record' };
+  /** A name in a column that the rows under it leave blank, with the columns it gives them. */
+  | { is: 'lead'; gives: readonly ReadColumn[] }
+  | { is: 'record' }
+  /** A record that is not taken. Its name can still be the one of the rows under it. */
+  | { is: 'aside'; reason: string; isApart?: true };
+/** Whether a row holds a record that is left out for what it is, and that a total can count all the same. */
+const isLeftOut = (sort: Sort): boolean => sort.is === 'skip' && sort.isRecord === true;
+
 /**
  * A heading in force over some rows. One that gives them no field can still say what their amounts
  * are in, and is ended by a total like any other.
@@ -278,6 +309,10 @@ interface OpenHeading {
   isOuter?: boolean;
   /** The only line of units right under a name: a total closes both. */
   joins?: boolean;
+  /** It says whether what is under it came true. */
+  plan?: 'planned' | 'actual';
+  /** What is under it, up to the next heading, adds up rows that stand elsewhere. */
+  isOfSums?: true;
 }
 /** What the headings in force say of every row under them. */
 interface UnderHeadings {
@@ -286,6 +321,8 @@ interface UnderHeadings {
   currency: SaidOver<string> | null;
   unit: SaidOver<Unit> | null;
   names: readonly string[];
+  /** Why none of the rows is taken: they are planned, or add up others. */
+  apart: string | null;
 }
 /** A heading over a group, and the first record it stands over. */
 interface HeadingRow extends AloneRow {
@@ -305,11 +342,47 @@ interface WhenLine {
   next: number;
   sort: Extract<Sort, { is: 'when' }>;
 }
+/** What is known of the groups of a column before it is told whether each is named once. */
+interface GroupsSeen {
+  /** Rows that were replaced, or are left out. */
+  asides: ReadonlySet<number>;
+  /** Whether the next group outside them begins on a row. */
+  begins: (row: number) => boolean;
+  /** A total by the name closes some blank cells under it. */
+  isProven: boolean;
+  /** A column to the left names its groups once. */
+  isOutline: boolean;
+}
+
+/** A total that stands over its rows, with the records and the stops there were before it. */
+interface TotalAhead {
+  row: number;
+  total: Extract<Sort, { is: 'total' }>;
+  from: number;
+  stops: number;
+}
+/** How many of the next headings and totals the rows under such a total can end at. */
+const STOPS_TRIED = 4;
 const NO_TYPES: ReadonlySet<string> = new Set();
 /** The kinds whose row is a figure on a day, and nothing without the two. */
-const OF_A_DAY: ReadonlySet<BookKind> = new Set(['cash_flow', 'mark', 'quarter', 'statement']);
+const OF_A_DAY: ReadonlySet<BookKind> = new Set([
+  'cash_flow',
+  'mark',
+  'quarter',
+  'statement',
+  'base_case',
+  'base_case_year',
+  'commitment_plan',
+]);
 /** The fields that say what a figure is of, and neither its day nor how much it is. */
-const NAMING: ReadonlySet<BookFieldType> = new Set(['name', 'text', 'term', 'currency', 'flag']);
+const NAMING: ReadonlySet<BookFieldType> = new Set([
+  'name',
+  'text',
+  'term',
+  'currency',
+  'country',
+  'flag',
+]);
 /** Over the whole list, and not over the rows since the last total. */
 const OF_THE_LIST = /\b(?:grand|overall|portfolio)\b/i;
 
@@ -317,10 +390,12 @@ class Sorter {
   private readonly out: SortedRows = {
     records: [],
     skipped: [],
+    leftOut: [],
     totals: [],
     unnamed: [],
     titles: [],
     open: null,
+    turned: null,
     findings: [],
   };
   private readonly rows: readonly (readonly BookCell[])[];
@@ -347,6 +422,10 @@ class Sorter {
   /** Rows of cash and other assets, which a total can have added in, and how many the last total closed. */
   private readonly beside: number[] = [];
   private besideSince = 0;
+  /** The columns that say which rows are planned. */
+  private readonly plans: readonly ReadonlyMap<number, string>[];
+  /** How many rows are left out so far as planned, or as sums of others. */
+  private apart = 0;
   /** The column that says which security a row is, beside the companies or among them. */
   private readonly security: number | null;
   private readonly mixed: number | null;
@@ -356,6 +435,9 @@ class Sorter {
   private company: SectionFact | null = null;
   /** What the headings over the last record say. */
   private force: UnderHeadings | null = null;
+  /** Totals over their rows, and how many records there were at each heading and total. */
+  private readonly ahead: TotalAhead[] = [];
+  private readonly stops: number[] = [];
 
   constructor(private readonly input: SortInput) {
     const { table, columns, uses, kind } = input;
@@ -376,7 +458,10 @@ class Sorter {
     this.amount =
       kind === 'cash_flow' ? columns.find(({ field }) => field.key === 'amount') : undefined;
     this.flows = this.amount === undefined ? null : new FlowSums(this.flowType === null);
-    this.isList = !BOOK_KIND_SPECS[kind].figures;
+    this.plans = uses.flatMap(({ planned }) => planned ?? []);
+    // The companies of a fund are a list of names until a sheet has figures of them.
+    this.isList =
+      !BOOK_KIND_SPECS[kind].figures || (kind === 'fund_holding' && this.money.length === 0);
     this.underMerge = new Set(
       mergedRanges(table.grid).flatMap(({ top, bottom }) => range(top + 1, bottom + 1)),
     );
@@ -399,6 +484,8 @@ class Sorter {
     return cell !== undefined && !(cell.kind === 'text' && isGap(cell.text));
   }
   private filled(row: number): number[] {
+    const own = this.input.table.lines?.get(row);
+    if (own !== undefined) return [own];
     return (this.rows[row] ?? []).flatMap(({ kind }, column) => (kind === 'empty' ? [] : [column]));
   }
   private skip(row: number, reason: string): void {
@@ -408,23 +495,44 @@ class Sorter {
 
   /** What a row is by itself. */
   private sortOf(row: number): Sort {
-    const { table, leaveOut } = this.input;
     const filled = this.filled(row);
     const [first] = filled;
     if (first === undefined) return { is: 'skip', reason: REASONS.empty };
-    if (leaveOut.has(row + 1)) return { is: 'skip', reason: REASONS.leftOut };
-    if (table.repeats.has(row)) return { is: 'skip', reason: REASONS.repeat };
+    const { table, leaveOut } = this.input;
+    const isLine = table.lines?.has(row) === true;
+    if (table.repeats.has(row) && !isLine) return { is: 'skip', reason: REASONS.repeat };
+    const sort = isLine ? this.lineIn(row, first) : this.sortFilled(row, filled);
+    if (leaveOut.has(row + 1))
+      return isRow(sort)
+        ? { is: 'aside', reason: REASONS.leftOut }
+        : { is: 'skip', reason: REASONS.leftOut, isRecord: this.holdsRecord(sort) };
+    const planned = sort.is === 'record' ? this.whyPlanned(row) : null;
+    return planned === null ? sort : { is: 'aside', reason: planned, isApart: true };
+  }
+
+  /** Whether a row that is none by itself holds a record: one left out for what it is, or a name alone. */
+  private holdsRecord(sort: Sort): boolean {
+    return isLeftOut(sort) || (sort.is === 'alone' && this.isNameOfList(sort.at));
+  }
+
+  /** What the words are that some headings begin with: they are said of the rows, and are none. */
+  private lineIn(row: number, at: number): Sort {
+    return this.whenOf(row, at) ?? { is: 'alone', at, text: this.textOf(row, at), label: null };
+  }
+
+  /** What a row with something in it is, when nobody left it out. */
+  private sortFilled(row: number, filled: readonly number[]): Sort {
     const status = this.status === null ? undefined : this.cell(row, this.status)?.text.trim();
     if (status !== undefined && SET_ASIDE.test(status))
-      return { is: 'skip', reason: `Its status is "${status}".` };
+      return { is: 'aside', reason: `Its status is "${status}".` };
     // One such word alone says it right under the headings, and is a name anywhere else.
     if (
-      (filled.length > 1 || row === table.header + 1) &&
+      (filled.length > 1 || row === this.input.table.header + 1) &&
       filled.every((column) => HINT.test(this.textOf(row, column)))
     )
       return { is: 'skip', reason: REASONS.hints };
     if (this.flowType !== null && VALUE_AT_DATE.test(this.textOf(row, this.flowType)))
-      return { is: 'skip', reason: REASONS.valueAtDate };
+      return { is: 'skip', reason: REASONS.valueAtDate, isRecord: true };
     if (this.input.plain) {
       const label = filled.find((column) => this.cell(row, column)?.kind === 'text');
       const text = label === undefined ? '' : this.textOf(row, label);
@@ -444,7 +552,7 @@ class Sorter {
     if (this.isBeside(row))
       return TOTAL.test(text)
         ? { is: 'total', label: text, at: label, rest: '', sure: true, beside: true }
-        : { is: 'skip', reason: REASONS.notInvested };
+        : { is: 'skip', reason: REASONS.notInvested, isRecord: true };
     const line = filled.length > 1 ? this.underLedger(row, filled) : null;
     if (line !== null) return line;
     const total = this.totalOf(row, label, text) ?? this.totalInside(row, label);
@@ -462,6 +570,19 @@ class Sorter {
     };
   }
 
+  /** Why a row is planned, by a column that says so or by the words of its type; null when it is not. */
+  private whyPlanned(row: number): string | null {
+    for (const plan of this.plans) {
+      const why = plan.get(row);
+      if (why !== undefined) return why;
+    }
+    if (this.flowType === null || this.input.plain) return null;
+    const type = this.textOf(row, this.flowType);
+    return isPlanned(type, true, this.input.kind) && this.typeCalled(type) === null
+      ? `Its type is "${type}", ${NOT_ON_RECORD}`
+      : null;
+  }
+
   /**
    * The unit or the currency that stands where the amounts of a row would be, the same in each,
    * and the name before them if there is one: "Sample Beach Co-Invest II | | EUR 000 | EUR 000".
@@ -470,11 +591,17 @@ class Sorter {
     row: number,
     filled: readonly number[],
   ): { name: string | null; words: string } | null {
-    const amounts = filled.filter((column) => this.money.some(({ index }) => index === column));
-    const [first, ...more] = filled.filter((column) => !amounts.includes(column));
-    const [words, another] = new Set(amounts.map((column) => this.textOf(row, column)));
-    if (more.length > 0 || words === undefined || another !== undefined) return null;
-    if (measureOf(words) === null) return null;
+    let first: number | undefined;
+    let words: string | undefined;
+    for (const column of filled) {
+      if (this.money.some(({ index }) => index === column)) {
+        const text = this.textOf(row, column);
+        if (words !== undefined && words !== text) return null;
+        words = text;
+      } else if (first === undefined) first = column;
+      else return null;
+    }
+    if (words === undefined || measureOf(words) === null) return null;
     const name = first === undefined ? null : this.textOf(row, first);
     return { name, words: unmarked(words, ' ()[]') };
   }
@@ -616,7 +743,8 @@ class Sorter {
     const text = this.textOf(row, at);
     const line = ledgerLineOf(text, types);
     if (line === null) return null;
-    if (line.is !== 'total') return { is: 'skip', reason: NO_FLOW[line.is] };
+    if (line.is !== 'total')
+      return { is: 'skip', reason: NO_FLOW[line.is], isRecord: line.is !== 'net' };
     const beside = this.describing.filter(
       (column) => column.index !== at && this.says(row, column),
     );
@@ -677,10 +805,10 @@ class Sorter {
   run(): SortedRows {
     const { table } = this.input;
     const sorts: { row: number; sort: Sort }[] = [];
-    for (let row = table.header + 1; row < table.end; row += 1)
-      sorts.push({ row, sort: this.sortOf(row) });
+    for (const row of rowsUnder(table)) sorts.push({ row, sort: this.sortOf(row) });
+    const outline = this.outlined(sorts);
     const { found: sections, first } = this.sectionsOf(sorts);
-    const carried = this.carriedDown(sorts, sections);
+    const carried = this.carriedDown(sorts, sections, outline?.leads);
     for (let row = table.top; row < table.headerTop; row += 1)
       this.skip(
         row,
@@ -695,12 +823,24 @@ class Sorter {
     for (const { row, sort } of sorts) {
       if (sort.is === 'skip') {
         this.skip(row, sort.reason);
+        if (isLeftOut(sort)) this.out.leftOut.push(this.recordAt(row, open, carried.get(row)));
         if (sort.reason === REASONS.notInvested) this.beside.push(row);
-        // The securities under a company are its own when the row of the company is left out.
+        // A company alone on a line that a person left out is still the one of the rows under it.
         if (sort.reason === REASONS.leftOut) this.headingsOver(row, this.under(open).facts);
         continue;
       }
-      if (sort.is === 'total' && this.takeTotal(row, sort, since)) {
+      if (sort.is === 'lead') {
+        const given = sort.gives.map(({ field }) => inSentence(field.label));
+        this.skip(row, givesTheir(listed([...new Set(given)])));
+        this.company = null;
+        since = this.stop();
+        opened = false;
+        continue;
+      }
+      const taken = sort.is === 'total' ? this.takeTotal(row, sort, since, opened) : 'a record';
+      // A total over its rows closes nothing: they are still to come.
+      if (taken === 'ahead') continue;
+      if (sort.is === 'total' && taken === 'filed') {
         this.company = null;
         this.besideSince = this.beside.length;
         const count = this.out.records.length;
@@ -710,23 +850,43 @@ class Sorter {
         // called and one of what came back close the same section.
         const again = sort.types !== undefined && since === count;
         if (named >= 0) open = open.slice(0, named);
-        // A quarter over several vehicles goes on after the total of one of them.
-        else if (sort.rest === '' && !again && !this.isDay(open.at(-1)))
+        // A quarter over several vehicles goes on after the total of one of them, and so does a plan.
+        else if (
+          sort.rest === '' &&
+          !again &&
+          !this.isDay(open.at(-1)) &&
+          open.at(-1)?.plan === undefined
+        )
           open = open.slice(0, open.at(-1)?.joins === true ? -2 : -1);
         if (since < count) this.closed = { from: since, to: count };
-        since = count;
+        since = this.stop();
         opened = false;
         continue;
       }
       const section = sections.get(row);
+      const aside = this.whyAside(sort, section === undefined ? this.under(open).apart : null);
+      if (aside !== null) {
+        this.skip(row, aside.reason);
+        this.out.leftOut.push(this.recordAt(row, open, carried.get(row)));
+        if (aside.isApart === true) this.apart += 1;
+        // The securities under a company are its own when the row of the company is left out.
+        this.headingsOver(row, this.under(open).facts);
+        opened = false;
+        continue;
+      }
       if (section !== undefined) {
         this.skip(row, section.reason);
-        if (section.open !== null) open = nested(open, section.open, opened);
+        if (section.open !== null)
+          open = nested(
+            open.filter(({ isOfSums }) => isOfSums !== true),
+            section.open,
+            opened,
+          );
         if (section.isOpen === true)
           this.out.unnamed.push({ row: rowAt(table, row), text: section.text });
         if (section.reason !== REASONS.note && section.reason !== REASONS.figure) {
           this.company = null;
-          since = this.out.records.length;
+          since = this.stop();
           opened = true;
         }
         continue;
@@ -741,7 +901,22 @@ class Sorter {
       }
       this.keep(row, open, carried.get(row) ?? NOTHING_CARRIED);
     }
+    this.fileAhead();
+    if (outline !== null) this.fileSums(outline);
     return this.out;
+  }
+
+  /** Marks where a heading or a total stands among the records, and gives that place. */
+  private stop(): number {
+    const count = this.out.records.length;
+    this.stops.push(count);
+    return count;
+  }
+
+  /** Why a row is not taken: by what it says itself, or by what a heading over it says of all under it. */
+  private whyAside(sort: Sort, apart: string | null): { reason: string; isApart?: true } | null {
+    if (sort.is === 'aside') return sort;
+    return apart === null ? null : { reason: apart, isApart: true };
   }
 
   private isDay(heading: OpenHeading | undefined): boolean {
@@ -758,6 +933,11 @@ class Sorter {
       currency: saidOver(open, ({ currency, noCurrency }) => [currency, noCurrency]),
       unit: saidOver(open, ({ unit, oddUnit }) => [unit, oddUnit]),
       names: open.flatMap(({ names }) => names),
+      apart: open.some(({ plan }) => plan === 'planned')
+        ? REASONS.planned
+        : open.some((heading) => heading.isOfSums === true)
+          ? REASONS.sums
+          : null,
     };
     return this.force;
   }
@@ -792,12 +972,22 @@ class Sorter {
     return open;
   }
 
+  /** A record with what the headings in force say of it. */
+  private recordAt(
+    row: number,
+    open: readonly OpenHeading[],
+    carried: RecordRow['carried'] = NOTHING_CARRIED,
+  ): RecordRow {
+    const { facts, currency: named, unit } = this.under(open);
+    const currency = named ?? this.input.table.origin?.currency(row) ?? null;
+    return { index: row, sections: facts, currency, unit, carried };
+  }
+
   private keep(row: number, open: readonly OpenHeading[], carried: RecordRow['carried']): void {
     const place = this.out.records.length;
-    const { facts, currency: named, unit, names: called } = this.under(open);
-    const currency = named ?? this.input.table.origin?.currency(row) ?? null;
+    const { facts, names: called } = this.under(open);
     const sections = this.headingsOver(row, facts);
-    this.out.records.push({ index: row, sections, currency, unit, carried });
+    this.out.records.push({ ...this.recordAt(row, open, carried), sections });
     this.addFlow(row);
     this.money.forEach((column, i) => {
       const sums = this.sums[i] ?? [];
@@ -825,6 +1015,88 @@ class Sorter {
     const bySign = exact !== null && D(exact).isNegative() ? 'contribution' : 'distribution';
     const text = flowType === null ? bySign : this.textOf(row, flowType);
     flows.add(this.typeCalled(text), exact);
+  }
+
+  /* ---- Rows that stand for others ---- */
+
+  /**
+   * Sorts the rows that stand for others as what they are: the heading of a group with its sum,
+   * a part of a position that is added up already, a line of a summary.
+   */
+  private outlined(sorts: { row: number; sort: Sort }[]): Outline | null {
+    const { table, kind, columns, known, isListed = nowhere, context, exactOf, plain } = this.input;
+    if (plain) return null;
+    const outline = outlineRows({
+      kind,
+      columns,
+      lines: linesOf(sorts),
+      says: (row, index) => this.says(row, { index }),
+      textOf: (row, column) => this.textOf(row, column),
+      exactOf,
+      known,
+      isListed,
+      isTotalOf,
+      context,
+      hasSecurities: this.security !== null || this.mixed !== null,
+      numberOf: (row) => rowAt(table, row),
+      cellOf: (row, column) => cellAt(table, row, column),
+    });
+    for (const one of sorts)
+      if (one.sort.is === 'record') one.sort = this.standsFor(one.row, outline) ?? one.sort;
+    this.out.turned = outline.turned;
+    this.out.findings.push(...outline.findings);
+    return outline;
+  }
+
+  private standsFor(row: number, { leads, heads, parts, sums }: Outline): Sort | null {
+    const [lead, head, part, sum] = [leads.get(row), heads.get(row), parts.get(row), sums.get(row)];
+    if (lead !== undefined) return { is: 'lead', gives: lead.gives };
+    if (head?.under.length === 0) return { is: 'aside', reason: REASONS.noRows };
+    if (head !== undefined)
+      return { is: 'alone', at: head.at, text: this.textOf(row, head.at), label: null };
+    if (part !== undefined) return { is: 'aside', reason: isPartOf(rowAt(this.input.table, part)) };
+    return sum === undefined ? null : { is: 'aside', reason: sum, isApart: true };
+  }
+
+  /** Files the figures of the rows over groups as the totals of those. */
+  private fileSums({ leads, heads }: Outline): void {
+    // Where one column has every type of flow, their sum says nothing.
+    if (this.flows !== null) return;
+    const places = new Map(this.out.records.map(({ index }, place) => [index, place]));
+    for (const [row, { covers }] of [...leads, ...heads]) {
+      const own = (covers ?? []).flatMap((under) => places.get(under) ?? []);
+      if (own.length === 0) continue;
+      const label = this.textOf(row, this.filled(row)[0] ?? 0);
+      this.out.totals.push({ index: row, label, covers: own });
+    }
+    this.out.totals.sort((a, b) => a.index - b.index);
+  }
+
+  /** Files the totals that stand over their rows, now that those are known. */
+  private fileAhead(): void {
+    const count = this.out.records.length;
+    for (const { row, total, from, stops } of this.ahead) {
+      const { label, rest } = total;
+      if (this.flows !== null) {
+        const named = this.byName.get(normalizeName(rest));
+        if (from > 0 || !this.takeFlows(row, total, named, 0)) this.skip(row, REASONS.totalApart);
+        continue;
+      }
+      const ends = [...this.stops.slice(stops, stops + STOPS_TRIED), count];
+      const to = ends.find((end) => this.addsUp(row, this.between(from, end)));
+      if (to === undefined && from === 0 && this.addsUp(row, this.withBeside(0, count, 0))) {
+        this.skip(row, REASONS.totalOfAll);
+        continue;
+      }
+      if (to === undefined && this.apart > 0) {
+        this.skip(row, REASONS.totalApart);
+        continue;
+      }
+      this.skip(row, REASONS.total);
+      const isOfAll = from === 0 || OF_THE_LIST.test(label);
+      const nearest = isOfAll ? count : (ends.find((end) => end > from) ?? count);
+      this.out.totals.push({ index: row, label, covers: range(from, to ?? nearest) });
+    }
   }
 
   /* ---- Totals ---- */
@@ -863,11 +1135,17 @@ class Sorter {
       }, this.between(from, to)(column));
     };
 
-  /** Files a total with the records it adds up; false when the row turns out to be a record. */
-  private takeTotal(row: number, total: Extract<Sort, { is: 'total' }>, since: number): boolean {
+  /** Files a total with the records it adds up, or keeps it for later where they are under it. */
+  private takeTotal(
+    row: number,
+    total: Extract<Sort, { is: 'total' }>,
+    since: number,
+    opened: boolean,
+  ): 'filed' | 'ahead' | 'a record' {
     const { label, at, rest, sure, beside, types } = total;
     const count = this.out.records.length;
-    const named = rest === '' ? undefined : this.byName.get(normalizeName(rest));
+    // The rows of that name so far: the same sector can come again under the next vehicle.
+    const named = rest === '' ? undefined : this.byName.get(normalizeName(rest))?.slice();
     const covers: (() => number[])[] = [];
     // Where one column has every type, the rows are not simply added up for a total that names one.
     if (types === undefined || this.flows === null) {
@@ -878,20 +1156,30 @@ class Sorter {
     }
     const [exact] = covers;
     if (exact === undefined) {
-      if (this.takeFlows(row, total, named, since)) return true;
+      if (this.takeFlows(row, total, named, since)) return 'filed';
       const withOthers =
         this.addsUp(row, this.withBeside(since, count, this.besideSince)) ||
         this.addsUp(row, this.withBeside(0, count, 0));
       if (withOthers || beside === true) {
         this.skip(row, withOthers ? REASONS.totalOfAll : REASONS.notInvested);
-        return true;
+        return 'filed';
+      }
+      const isTold = sure || named !== undefined || this.isKnownName(rest);
+      if (isTold && (opened || count === 0)) {
+        this.ahead.push({ row, total, from: count, stops: this.stops.length });
+        return 'ahead';
+      }
+      // What planned rows add up to is no sum of the ones on record, and neither is a total of both.
+      if (isPlanned(rest, true, this.input.kind) || (this.apart > 0 && isTold)) {
+        this.skip(row, REASONS.totalApart);
+        return 'filed';
       }
     }
     if (exact === undefined && !sure && named === undefined && !this.isKnownName(rest)) {
       // Where no name can stand the words name none: it is a total of something not told here.
       if (!this.holdsNames(at)) {
         this.skip(row, REASONS.totalApart);
-        return true;
+        return 'filed';
       }
       this.out.findings.push({
         code: 'maybe_total',
@@ -900,14 +1188,14 @@ class Sorter {
         field: null,
         cell: cellAt(this.input.table, row, this.filled(row)[0] ?? 0),
       });
-      return false;
+      return 'a record';
     }
     this.skip(row, REASONS.total);
     // One that agrees with nothing is compared with what its words say it adds up.
     const all = OF_THE_LIST.test(label) || (since === count && since > 0);
     const places = exact?.() ?? named ?? (all ? range(0, count) : range(since, count));
     this.out.totals.push({ index: row, label, covers: places });
-    return true;
+    return 'filed';
   }
 
   /**
@@ -928,7 +1216,9 @@ class Sorter {
     const isTold = types.size > 0 && (rest === '' || named !== undefined);
     const cover =
       flows.coverOf(stated, types, among) ??
-      (isTold && first !== undefined ? flows.ofTypes(stated, types, first) : null);
+      (isTold && first !== undefined && this.apart === 0
+        ? flows.ofTypes(stated, types, first)
+        : null);
     if (cover === null) {
       if (types.size > 0 || !flows.isNet(stated, among)) return false;
       this.skip(row, REASONS.workedOut);
@@ -1016,7 +1306,7 @@ class Sorter {
     /** The first record under a line, or null when no record comes before the end or a total. */
     let next: number | null = null;
     for (const { row, sort } of [...sorts].reverse()) {
-      if (sort.is === 'record') next = row;
+      if (isRow(sort) || sort.is === 'lead') next = row;
       else if (sort.is === 'total') next = null;
       if (sort.is === 'when') {
         const { at, text } = sort;
@@ -1037,7 +1327,7 @@ class Sorter {
       // "Amounts in EUR" over some rows is said of them, and no remark.
       const isRemark =
         !(line.isNobody && isMeasured(line)) && isNote(label === null ? text : `${label}: ${text}`);
-      const isName = line.label === null && this.isNameOfList(at);
+      const isName = line.label === null && table.lines?.has(row) !== true && this.isNameOfList(at);
       if (next === null || at > lastHeaded || isRemark) {
         if (isName && !isRemark) next = row;
         else found.set(row, { text, reason: REASONS.note, open: null });
@@ -1114,8 +1404,11 @@ class Sorter {
     const hasDays = day === undefined || columnOf(day) !== undefined;
     const first: OpenHeading[] = [];
     all.forEach((heading, i) => {
-      const what = given[i] ?? { is: 'unknown' };
       const { index, next } = heading;
+      const told = given[i] ?? { is: 'unknown' };
+      // Over the first rows there is nothing yet that they could add up.
+      const isFirst = told.is === 'sums' && !records.some((row) => row < index);
+      const what: SectionGives = isFirst ? { is: 'unknown' } : told;
       if (i < titles.length) {
         const field = what.is === 'given' ? what.field : null;
         const same = given.findIndex(
@@ -1169,7 +1462,8 @@ class Sorter {
       }
       case 'placeless': {
         const record = BOOK_KIND_SPECS[kind].label.toLowerCase();
-        const reason = `${over}. It gives their ${inSentence(label ?? '')}, and a ${record} is recorded without one.`;
+        const what = gives.what ?? inSentence(label ?? '');
+        const reason = `${over}. It gives their ${what}, and a ${record} is recorded without one.`;
         return { text: name, reason, open: open(null, name) };
       }
       case 'figure':
@@ -1183,6 +1477,17 @@ class Sorter {
       }
       case 'how far':
         return { text: name, reason: REASONS.howFar, open: open(null, name) };
+      case 'planned':
+      case 'actual': {
+        const reason = gives.is === 'planned' ? REASONS.plannedOver : REASONS.nobody;
+        return { text: name, reason, open: { ...open(null, name), plan: gives.is } };
+      }
+      case 'sums':
+        return {
+          text: name,
+          reason: REASONS.sumsOver,
+          open: { ...open(null, name), isOfSums: true },
+        };
       case 'unknown':
         return { text: name, reason: REASONS.notKnown, open: open(null, name), isOpen: true };
     }
@@ -1227,7 +1532,10 @@ class Sorter {
       const stop = { text, cell: cellAt(table, row, at), day: own, yearless, isYear };
       groups.push({ line, stop, year });
     });
-    if (!this.areOfFigures(groups, records)) return;
+    if (!this.areOfFigures(groups, records)) {
+      this.sayOtherDays(groups);
+      return;
+    }
     const stops = groups.map(({ stop }) => stop);
     const lacking = stops.filter(({ day }) => day === null);
     const dated = lacking.length === 0 ? null : datesOf(stops, upTo);
@@ -1254,10 +1562,27 @@ class Sorter {
     });
   }
 
+  /** Says which days over some rows are not taken for the one of their figures, where the sheet gives another. */
+  private sayOtherDays(groups: readonly { line: WhenLine; stop: DayStop }[]): void {
+    const { day, table } = this.input;
+    const others = groups.filter(({ stop }) => stop.day !== null && stop.day !== day);
+    const [first, second] = others;
+    if (day === null || first === undefined) return;
+    const rows = spans(others.map(({ line }) => rowAt(table, line.row)));
+    const words = listed(others.slice(0, LINES_QUOTED).map(({ stop }) => `"${stop.text}"`));
+    const [what, stand, name] =
+      second === undefined
+        ? ['Row', 'stands', 'names another day']
+        : ['Rows', 'stand', 'name other days'];
+    const message = `${what} ${rows} (${words}) ${stand} over some rows and ${name} than the one they are read as of, ${dateWords(day)}. Check that this is right.`;
+    this.out.findings.push(say('day_over', 'warning', message, null, first.stop.cell));
+  }
+
   /**
    * Whether the quarters and days over groups of rows are the ones their figures are of. A
    * company's always are. Over a schedule they can be when its investments were made, so there they
-   * say it themselves ("as of"), come back over the same names, or one stands over all the rows.
+   * say it themselves ("as of"), are after the day of the sheet, come back over the same names, or
+   * one stands over all the rows.
    */
   private areOfFigures(
     groups: readonly { line: WhenLine; stop: DayStop }[],
@@ -1267,11 +1592,10 @@ class Sorter {
     if (first === undefined) return false;
     if (this.input.kind === 'quarter') return true;
     if (groups.every(({ line }) => SAYS_OF_WHEN.test(line.sort.text))) return true;
-    if (second === undefined) {
-      const { day } = this.input;
-      const isOverAll = records.every((row) => row > first.line.row);
-      return isOverAll && (day === null || day === first.stop.day || first.stop.day === null);
-    }
+    const { day } = this.input;
+    if (second === undefined && records.every((row) => row > first.line.row))
+      return day === null || day === first.stop.day || first.stop.day === null;
+    if (day !== null && groups.some(({ stop }) => stop.day !== null && stop.day > day)) return true;
     const seen = new Map<string, number>();
     return records.some((row) => {
       const group = groups.findLastIndex(({ line }) => line.row < row);
@@ -1334,20 +1658,29 @@ class Sorter {
   private carriedDown(
     sorts: readonly { row: number; sort: Sort }[],
     sections: ReadonlyMap<number, unknown>,
+    leads: Outline['leads'] = new Map(),
   ): Map<number, Map<number, { cell: BookCell; at: string }>> {
     const carried = new Map<number, Map<number, { cell: BookCell; at: string }>>();
-    const put = (row: number, column: number, from: number): void => {
+    const give = (row: number, column: number, from: number): void => {
       const cell = this.cell(from, column);
-      if (cell === undefined || this.cell(row, column) !== undefined) return;
+      if (cell === undefined) return;
       const here = carried.get(row) ?? new Map<number, { cell: BookCell; at: string }>();
       here.set(column, { cell, at: cellAt(this.input.table, from, column) });
       carried.set(row, here);
     };
+    const put = (row: number, column: number, from: number): void => {
+      if (this.cell(row, column) === undefined) give(row, column, from);
+    };
+    // The nearest one over a row comes last, and a dash under its name is a blank.
+    for (const [from, { under, gives }] of leads)
+      for (const column of gives)
+        for (const row of under) if (!this.says(row, column)) give(row, column.index, from);
     const records = new Set(
       sorts.flatMap(({ row, sort }) =>
-        sort.is === 'record' || (sort.is === 'alone' && !sections.has(row)) ? [row] : [],
+        isRow(sort) || (sort.is === 'alone' && !sections.has(row)) ? [row] : [],
       ),
     );
+    const asides = new Set(sorts.flatMap(({ row, sort }) => (sort.is === 'aside' ? [row] : [])));
     this.carryMerged(records, put);
     if (this.input.plain) return carried;
     let day: number | null = null;
@@ -1366,21 +1699,34 @@ class Sorter {
     const rows = sorts.flatMap(({ row }) =>
       records.has(row) && !securities.has(row) ? [row] : [],
     );
-    for (const column of names) {
-      const how = this.isWrittenOnce(column, rows, isFilled);
+    // A sector over its companies is written once like a vehicle, and inside one.
+    const groups = this.input.columns
+      .filter((column) => names.includes(column) || column.field.type === 'term')
+      .sort((a, b) => a.index - b.index);
+    // A name on a row that is left out stands over the rows under it like any other.
+    const naming = sorts.flatMap(({ row, sort }) =>
+      records.has(row) || isLeftOut(sort) ? [row] : [],
+    );
+    let isOutline = false;
+    for (const column of groups) {
+      let outside: ReadonlySet<number> | undefined;
+      const begins = (row: number): boolean =>
+        (outside ??= this.nextOutside(column, groups, naming)).has(row);
+      const isProven = this.isClosedByTotals(column, sorts, records);
+      const how = this.isWrittenOnce(column, rows, isFilled, {
+        asides,
+        begins,
+        isProven,
+        isOutline,
+      });
       if (how === null) continue;
-      let from: number | null = null;
       const under: number[] = [];
-      for (const { row, sort } of sorts) {
-        if (records.has(row)) {
-          if (this.cell(row, column.index) !== undefined) from = row;
-          else if (from !== null) {
-            put(row, column.index, from);
-            under.push(rowAt(this.input.table, row));
-          }
-        } else if (sort.is !== 'skip') from = null;
+      for (const [row, from] of this.fromAbove(column, groups, sorts, { records, begins })) {
+        put(row, column.index, from);
+        if (records.has(row) && !asides.has(row)) under.push(rowAt(this.input.table, row));
       }
       if (under.length === 0) continue;
+      isOutline = true;
       const once = `Column ${column.letter} gives a ${inSentence(column.field.label)} once over the rows it is for:`;
       const blanks =
         under.length === 1
@@ -1400,6 +1746,75 @@ class Sorter {
     return carried;
   }
 
+  /** The rows where the next group outside the ones of a column begins: the next vehicle, over its sectors. */
+  private nextOutside(
+    column: ReadColumn,
+    groups: readonly ReadColumn[],
+    rows: readonly number[],
+  ): Set<number> {
+    const begins = new Set<number>();
+    for (const { index } of groups) {
+      if (index >= column.index) continue;
+      let last: string | undefined;
+      for (const row of rows) {
+        const text = this.cell(row, index)?.text;
+        if (text === undefined) continue;
+        if (last !== undefined && last !== text) begins.add(row);
+        last = text;
+      }
+    }
+    return begins;
+  }
+
+  /** The rows that leave a column of groups blank, each with the row that names its group. */
+  private fromAbove(
+    column: ReadColumn,
+    groups: readonly ReadColumn[],
+    sorts: readonly { row: number; sort: Sort }[],
+    { records, begins }: { records: ReadonlySet<number>; begins: GroupsSeen['begins'] },
+  ): [row: number, from: number][] {
+    const own = IDENTITY[this.input.kind];
+    /** Whether a total is of a group inside this one, so that this one goes on: a sector of a vehicle. */
+    const isInside = ({ at, rest }: Extract<Sort, { is: 'total' }>, from: number): boolean =>
+      column.index < at &&
+      groups.some(({ index, field }) => index === at && !own.includes(field.key)) &&
+      !isTotalOf(rest, this.textOf(from, column.index));
+    const found: [number, number][] = [];
+    let from: number | null = null;
+    for (const { row, sort } of sorts) {
+      const isRecord = records.has(row);
+      if (!isRecord && !isLeftOut(sort)) {
+        const goesOn = sort.is === 'total' && from !== null && isInside(sort, from);
+        if (sort.is !== 'skip' && !goesOn) from = null;
+        continue;
+      }
+      if (begins(row)) from = null;
+      if (this.cell(row, column.index) !== undefined) {
+        // "Cash" is no name, and the vehicle beside it is one.
+        if (isRecord || !isBesideInvestments(this.textOf(row, column.index))) from = row;
+      } else if (isRecord && this.isOfOneCompany(column) && this.namesCompany(row)) from = null;
+      else if (from !== null) found.push([row, from]);
+    }
+    return found;
+  }
+
+  /** Whether a total by the name over some blank cells closes them: "Sample Beach Co-Invest I Total". */
+  private isClosedByTotals(
+    { index }: ReadColumn,
+    sorts: readonly { row: number; sort: Sort }[],
+    records: ReadonlySet<number>,
+  ): boolean {
+    let name = '';
+    let isBlank = false;
+    for (const { row, sort } of sorts) {
+      const cell = records.has(row) ? this.cell(row, index) : undefined;
+      if (cell !== undefined) name = cell.text;
+      if (records.has(row)) isBlank = cell === undefined;
+      else if (sort.is === 'total' && isBlank && isTotalOf(sort.rest, name)) return true;
+    }
+    return false;
+  }
+
   /** The rows of further securities of a company, which leave blank what its first row says. */
   private carrySecurities(
     sorts: readonly { row: number; sort: Sort }[],
@@ -1416,7 +1831,8 @@ class Sorter {
     let blank = 0;
     for (const { row, sort } of sorts) {
       if (!records.has(row)) {
-        if (sort.is !== 'skip') from = null;
+        if (isLeftOut(sort) && this.cell(row, company.index) !== undefined) from = row;
+        else if (sort.is !== 'skip') from = null;
       } else if (this.cell(row, company.index) !== undefined) from = row;
       else if (from !== null && this.says(row, { index: security })) {
         if (!isFilled(row, company)) blank += 1;
@@ -1435,10 +1851,24 @@ class Sorter {
     return under;
   }
 
+  /** Whether a column holds what belongs to the company of its row, which another company ends. */
+  private isOfOneCompany({ field }: ReadColumn): boolean {
+    return OF_ONE_COMPANY[this.input.kind]?.includes(field.key) ?? false;
+  }
+  /** Whether a row names its company itself. */
+  private namesCompany(row: number): boolean {
+    return this.identity.some(({ index }) => this.cell(row, index) !== undefined);
+  }
+
   /** Whether a field names what a row is of, or the day it is of. */
   private tellsRowsApart({ key, type }: BookField): boolean {
+    const { kind } = this.input;
     const isDay = type === 'date' || type === 'quarter_end';
-    return IDENTITY[this.input.kind].includes(key) || (isDay && !PASSING_DATES.has(key));
+    return (
+      IDENTITY[kind].includes(key) ||
+      (OF_ONE_COMPANY[kind]?.includes(key) ?? false) ||
+      (isDay && !PASSING_DATES.has(key))
+    );
   }
 
   /** A merged cell holds its words once for all its rows. A figure is not repeated: it may be for them all. */
@@ -1470,56 +1900,142 @@ class Sorter {
   /**
    * Whether a column names each group once, over its rows: the names or the days that tell the
    * rows apart are filled on every row and stand to its right, at least half of it is blank, and
-   * no two rows in turn repeat a name. A blank among the facts of a row is a gap of that row. In a
-   * list without figures one blank is enough under a name that comes first and that no row can do
-   * without: a firm over two of its people. Money is never put under a name on so little.
+   * no two rows in turn repeat a name of the same group. One blank is enough where a total by the
+   * name over it closes it, inside a group that is itself written once, and in a list without
+   * figures under a name that comes first and that no row can do without: a firm over two of its
+   * people. Money is never put under a name on so little. A sector and the like, which a row can do
+   * without, has to stand once in all, and a person is told. A blank among the other facts of a row
+   * is a gap of that row.
    */
   private isWrittenOnce(
     column: ReadColumn,
     rows: readonly number[],
     isFilled: (row: number, column: ReadColumn) => boolean,
+    { asides, begins, isProven, isOutline }: GroupsSeen,
   ): 'mostly' | 'seldom' | null {
+    // The company over a class tells its rows from those of another company, not from each other.
+    const isInside = this.isOfOneCompany(column);
     const tell = this.input.columns.filter(
       (other) =>
         other !== column &&
         this.tellsRowsApart(other.field) &&
+        !(isInside && this.identity.includes(other)) &&
         rows.every((row) => isFilled(row, other)),
     );
     if (tell.length === 0 || tell.some(({ index }) => index < column.index)) return null;
     if (this.cell(rows[0] ?? -1, column.index) === undefined) return null;
     let blank = 0;
     let before: string | null = null;
+    let wasAside = false;
+    const named = new Set<string>();
     for (const row of rows) {
       const text = this.cell(row, column.index)?.text ?? null;
+      const isAside = asides.has(row);
       if (text === null) blank += 1;
-      else if (text === before) return null;
+      else {
+        // A row that was replaced is often followed by the one in its place.
+        if (text === before && !isAside && !wasAside && !begins(row)) return null;
+        named.add(text);
+      }
       before = text;
+      wasAside = isAside;
     }
-    if (blank * 2 >= rows.length) return 'mostly';
+    if (isProven) return 'mostly';
+    const isMost = blank * 2 >= rows.length;
+    const { type, required } = column.field;
+    if (type === 'term' && required !== true) {
+      const isOnce = named.size > 1 && named.size + blank === rows.length;
+      return isOutline || (isMost && isOnce) ? 'seldom' : null;
+    }
+    if (isMost) return 'mostly';
+    if (isOutline) return 'seldom';
     const { columns, kind } = this.input;
     const comesFirst = columns.every(({ index }) => index >= column.index);
-    const { type, required } = column.field;
-    const isNeeded = comesFirst && type === 'name' && required === true;
-    return isNeeded && !BOOK_KIND_SPECS[kind].figures ? 'seldom' : null;
+    const isOver = OF_ONE_COMPANY[kind] !== undefined && IDENTITY[kind].includes(column.field.key);
+    const isNeeded = comesFirst && ((type === 'name' && required === true) || isOver);
+    return isNeeded && this.isList ? 'seldom' : null;
   }
 }
 
 /** What a line alone says that is over the day of the figures under it, and of nothing else. */
 const SAYS_OF_WHEN = /\b(?:as (?:of|at)|end(?:ed|ing|s)?|valued|valuation)\b/i;
 
+const LINES_QUOTED = 3;
+
 /** Dates that go with a row, not with what it is of. */
-const PASSING_DATES = new Set(['entryDate', 'exitDate', 'commitmentDate', 'finalCloseDate']);
+const PASSING_DATES = new Set([
+  'entryDate',
+  'exitDate',
+  'commitmentDate',
+  'finalCloseDate',
+  'investmentPeriodEnd',
+  'termEnd',
+  'plannedExit',
+  'accruesFrom',
+  'firstCompounding',
+  'expiryDate',
+  'maturityDate',
+]);
+/** What tells the rows of one company apart where neither a name nor a day does: its classes, and the rights of a class. */
+const OF_ONE_COMPANY: Partial<Record<BookKind, readonly string[]>> = {
+  security: ['securityClass'],
+  security_right: ['securityClass', 'rightType'],
+};
 const FIGURES: ReadonlySet<BookFieldType> = new Set([
   'amount',
   'signed',
   'percent',
   'multiple',
+  'quantity',
   'count',
 ]);
-const BESIDE_SUMS: ReadonlySet<BookFieldType> = new Set(['currency', 'percent', 'multiple']);
+const BESIDE_SUMS: ReadonlySet<BookFieldType> = new Set([
+  'currency',
+  'percent',
+  'multiple',
+  'quantity',
+]);
 const NOTHING_CARRIED: RecordRow['carried'] = new Map();
 const range = (from: number, to: number): number[] =>
   Array.from({ length: Math.max(0, to - from) }, (_, i) => from + i);
+
+/** Whether a row holds a record, taken or not. */
+const isRow = ({ is }: Sort): boolean => is === 'record' || is === 'aside';
+
+const nowhere = (): boolean => false;
+/** The lines of a table for its outline. What stands under "By sector" is no part of it. */
+function linesOf(sorts: readonly { row: number; sort: Sort }[]): OutlineLine[] {
+  const lines: OutlineLine[] = [];
+  let isApart = false;
+  for (const { row, sort } of sorts) {
+    const line = lineOf(row, sort);
+    if (line?.is === 'line' || line?.is === 'total')
+      isApart = sort.is === 'alone' && isOfSums(sort.text) && lines.some(({ is }) => is === 'row');
+    if (line !== null && !(isApart && line.is === 'row')) lines.push(line);
+  }
+  return lines;
+}
+/** A row as its outline has it; null for an empty one, and for one that was replaced or is planned. */
+function lineOf(row: number, sort: Sort): OutlineLine | null {
+  switch (sort.is) {
+    case 'record':
+      return { row, is: 'row' };
+    case 'aside':
+      return sort.reason === REASONS.leftOut ? { row, is: 'row' } : null;
+    case 'total':
+      return { row, is: 'total', rest: sort.rest };
+    case 'skip':
+      if (sort.reason === REASONS.empty) return null;
+      return sort.reason === REASONS.notInvested
+        ? { row, is: 'beside' }
+        : { row, is: 'line', at: null };
+    case 'alone':
+    case 'when':
+      return { row, is: 'line', at: sort.at };
+    case 'lead':
+      return null;
+  }
+}
 
 /** What a ledger is of: a heading of the one ends a heading of the other. */
 const isInvestment = (field: string): boolean => field === 'company' || field === 'fund';
@@ -1530,16 +2046,20 @@ const isInvestment = (field: string): boolean => field === 'company' || field ==
  * takes the place of the last such, or of the first when it is an outer one itself.
  */
 function nested(open: readonly OpenHeading[], next: OpenHeading, inside: boolean): OpenHeading[] {
-  const isSame = ({ field }: OpenHeading): boolean =>
-    field === next.field ||
-    (!inside &&
-      field !== null &&
-      next.field !== null &&
-      isInvestment(field) &&
-      isInvestment(next.field));
-  const isInner = next.field === null && next.isOuter !== true;
+  const isPlan = next.plan !== undefined;
+  const isSame = ({ field, plan }: OpenHeading): boolean =>
+    // "Projected" ends "Actual", and neither ends a name or is ended by one inside it.
+    isPlan || plan !== undefined
+      ? isPlan && plan !== undefined
+      : field === next.field ||
+        (!inside &&
+          field !== null &&
+          next.field !== null &&
+          isInvestment(field) &&
+          isInvestment(next.field));
+  const isInner = next.field === null && !isPlan && next.isOuter !== true;
   const at = isInner ? open.findLastIndex(isSame) : open.findIndex(isSame);
-  const stays = at < 0 || (inside && next.field === null);
+  const stays = at < 0 || (inside && next.field === null && !isPlan);
   return [...(stays ? open : open.slice(0, at)), next];
 }
 

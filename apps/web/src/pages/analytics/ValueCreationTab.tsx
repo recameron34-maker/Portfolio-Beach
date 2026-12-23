@@ -491,7 +491,7 @@ function PositionRow({ p, narrow }: { p: ValueCreationPosition; narrow: boolean 
         <Link to="/portfolio/$id/performance" params={{ id: p.id }}>
           {p.companyName}
         </Link>
-        {/* A realized position holds no NAV: its gain is what was distributed less what was invested. */}
+        {/* The gain of a sold position is what was distributed and is still owed, less what was invested. */}
         {p.isActive ? null : <span className="pb-analytics-realized">Realized</span>}
         {/* On a phone the number is the company's sub-line: the one held cell names the row. */}
         {narrow ? <span className="pb-cell-sub">{p.investmentNumber}</span> : null}

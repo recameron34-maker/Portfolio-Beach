@@ -3,6 +3,7 @@ import type {
   CapitalNoticeState,
   ChangeRequestRow,
   DiligenceTask,
+  OpenNextStep,
   ValuationRow,
   ValuationSuggestionRow,
 } from '@pb/contracts';
@@ -26,13 +27,19 @@ import { isStepHere } from '../capital/notices.js';
  * The open work on one position (the workspace's Tasks tab): the records of the built modules
  * that still wait for a step, read from the lists the other tabs already ask for. A valuation
  * version on its way to Locked, a suggested mark not yet decided (decision 0023), a capital notice
- * not yet reconciled, a change request not yet applied or rejected, and an open diligence task of
- * the opportunity the position came from.
+ * not yet reconciled, a change request not yet applied or rejected, an open diligence task of the
+ * opportunity the position came from, and a next step somebody wrote down after a call or a
+ * meeting about either (docs/18 section 27).
  * Who the next step is with comes from the transition tables (docs/18), never from the page.
  */
 
 export type OpenItemKind =
-  'Valuation' | 'Suggested mark' | 'Capital notice' | 'Change request' | 'Diligence task';
+  | 'Valuation'
+  | 'Suggested mark'
+  | 'Capital notice'
+  | 'Change request'
+  | 'Diligence task'
+  | 'Next step';
 
 const KIND_ORDER: readonly OpenItemKind[] = [
   'Valuation',
@@ -40,6 +47,7 @@ const KIND_ORDER: readonly OpenItemKind[] = [
   'Capital notice',
   'Change request',
   'Diligence task',
+  'Next step',
 ];
 
 export interface OpenItem {
@@ -47,11 +55,11 @@ export interface OpenItem {
   kind: OpenItemKind;
   /** The record in words: what it is and which one. */
   title: string;
-  /** The record its link opens: the version, the suggestion, the notice, the request, or the task's opportunity. */
+  /** The record its link opens: the version, the suggestion, the notice, the request, the task's opportunity, or the note a step came from. */
   recordId: string;
   state: string;
   dueDate: string | null;
-  /** Days from the as-of date to the due date, for a notice that is not settled yet. */
+  /** Days from the as-of date to the due date, for a notice that is not settled yet and for a next step. */
   daysToDue: number | null;
   /** What is known of the payment of a notice that is overdue, or has one on record to look at. */
   payment: string | null;
@@ -72,6 +80,8 @@ export interface OpenWorkInput {
   /** The opportunity the position came from; null when it predates the pipeline. */
   opportunityId: string | null;
   diligenceTasks: readonly DiligenceTask[];
+  /** Empty for a role that reads no notes: none is asked for. */
+  nextSteps: readonly OpenNextStep[];
 }
 
 export interface Reader {
@@ -210,6 +220,20 @@ export function openItems(input: OpenWorkInput, reader: Reader): OpenItem[] {
         yours: t.owner?.id === reader.userId ? 'owner' : null,
       });
     }
+  }
+  for (const step of input.nextSteps) {
+    items.push({
+      key: `step-${step.id}`,
+      kind: 'Next step',
+      title: step.title,
+      recordId: step.noteId,
+      state: step.state,
+      dueDate: step.dueDate,
+      daysToDue: step.daysToDue,
+      payment: null,
+      nextWith: step.owner.name,
+      yours: step.owner.id === reader.userId ? 'owner' : null,
+    });
   }
   return items.sort(
     (a, b) =>

@@ -8,10 +8,11 @@ import type {
   ValueCreationPosition,
 } from '@pb/contracts';
 import { labelOf } from '../../lib/format.js';
+import { headOfficeText, whyUnplaced } from '../../lib/head-office.js';
 import { statusWord } from '../../lib/position-file.js';
 import { irrValue } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';
-import { entryDay } from '../../lib/value-words.js';
+import { entryDay, owedOn, stillOwed } from '../../lib/value-words.js';
 import { gainReason } from './value-creation.js';
 
 /* The tables of the analytics tabs as columns (decision 0041, D31), in the words of the page. */
@@ -56,9 +57,18 @@ const SPONSOR: Position = ['Sponsor', 'text', (p) => p.sponsorName];
 const VEHICLE: Position = ['Vehicle', 'text', (p) => p.vehicleName];
 const DEAL_TYPE: Position = ['Deal type', 'text', (p) => labelOf(p.dealType)];
 const NAV: Position = ['NAV', 'money', (p) => p.nav];
+const HEAD_OFFICE: Position = [
+  'Head office',
+  'text',
+  ({ hq }) => (hq === null ? null : headOfficeText(hq)),
+];
 
-/** A sold position holds nothing any more, so it has no NAV. */
-export const REALIZED: readonly Position[] = [
+/** Once every sale is paid in full the column of what is still owed would hold nothing but zeros. */
+export const somethingOwed = (sales: readonly Pick<InvestmentSummary, 'nav'>[]): boolean =>
+  sales.some(({ nav }) => nav === null || stillOwed(nav) !== null);
+
+/** A sold position holds nothing any more: what is still owed for it stands in place of its NAV. */
+export const realizedColumns = (all: readonly InvestmentSummary[]): readonly Position[] => [
   NUMBER,
   COMPANY,
   VEHICLE,
@@ -68,6 +78,7 @@ export const REALIZED: readonly Position[] = [
   ['Holding period in years', 'number', (p) => p.holdingPeriodYears],
   ['Invested', 'money', (p) => p.invested],
   ['Distributions', 'money', (p) => p.distributions],
+  ...(somethingOwed(all) ? ([['Still owed', 'money', owedOn]] as const) : []),
   MOIC,
   IRR,
 ];
@@ -88,17 +99,18 @@ export const CREDIT_BOOK: readonly Position[] = [
 export const ON_THE_MAP: readonly Position[] = [
   COMPANY,
   NUMBER,
-  ['City', 'text', (p) => p.hq?.city],
-  ['Country', 'text', (p) => p.hq?.country],
+  HEAD_OFFICE,
   SPONSOR,
   VEHICLE,
   DEAL_TYPE,
   NAV,
   MOIC,
 ];
-export const NO_HEAD_OFFICE: readonly Position[] = [
+export const NOT_ON_THE_MAP: readonly Position[] = [
   COMPANY,
   NUMBER,
+  HEAD_OFFICE,
+  ['Not on the map because', 'text', (p) => whyUnplaced(p.hq)],
   SPONSOR,
   VEHICLE,
   DEAL_TYPE,

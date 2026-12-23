@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { BookFinding, BookRow } from '@pb/contracts';
-import { EFFECT_VIEWS, saidOnce, STANDING_VIEWS, waitsFor } from './row-views.js';
+import {
+  EFFECT_VIEWS,
+  FILE_VIEWS,
+  FROM_ANSWER,
+  READING_VIEWS,
+  saidOnce,
+  STANDING_VIEWS,
+  waitsFor,
+} from './row-views.js';
 
 const warned = (row: number, message: string, change: Partial<BookFinding> = {}): BookRow => ({
   id: null,
@@ -120,5 +128,21 @@ describe('the ways to look at rows', () => {
         expect(
           STANDING_VIEWS.filter((view) => view.of({ ...warned(5, SAME), effect, status })),
         ).toHaveLength(1);
+  });
+
+  it('shows the payments an answer made by themselves, and not the holding they are of', () => {
+    const from: BookFinding = {
+      code: 'from_answer',
+      severity: 'note',
+      message: 'From the answer.',
+      field: null,
+      cell: null,
+    };
+    const holding = { ...warned(5, SAME), findings: [{ ...from, field: 'distributions' }] };
+    for (const views of [READING_VIEWS, FILE_VIEWS]) {
+      const view = views.find(({ key }) => key === FROM_ANSWER);
+      expect(view?.of({ ...holding, kind: 'cash_flow', findings: [from] })).toBe(true);
+      expect(view?.of(holding)).toBe(false);
+    }
   });
 });

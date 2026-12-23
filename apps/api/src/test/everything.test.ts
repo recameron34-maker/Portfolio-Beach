@@ -120,8 +120,8 @@ describe('the names of the data workbook', () => {
   });
 
   it('has a sheet for each kind of record, with each of its fields that a record keeps', () => {
-    /** What a row of a file or a form may say and no record keeps: a payment by its type, and two notes. */
-    const notKept: Partial<Record<BookKind, number>> = { cash_flow: 6, notice: 1 };
+    /** What a row of a file or a form may say and no record keeps: a payment under its type. */
+    const notKept: Partial<Record<BookKind, number>> = { cash_flow: 5 };
     const kinds = SHEETS.slice(-BOOK_KIND_ORDER.length);
     BOOK_KIND_ORDER.forEach((kind, i) => {
       // The key, where it came from and when it last changed stand beside the fields.
@@ -305,8 +305,14 @@ describe('what stands in the data workbook', () => {
       Vehicle: vehicle?.name,
     });
     // A code never stands where a person reads.
+    const domains = new Set(
+      BOOK_KIND_ORDER.flatMap((kind) => BOOK_KIND_SPECS[kind].fields).flatMap(
+        ({ domain }) => domain ?? [],
+      ),
+    );
+    expect(domains.size).toBeGreaterThan(7);
     expect(JSON.stringify(file.sheets.map(({ lines }) => lines))).not.toMatch(
-      /"(?:sector|geography|deal_type|flow_type|vehicle_type|strategy|sponsor_tier)\.[a-z_]+"/,
+      new RegExp(`"(?:${[...domains].join('|')})\\.[a-z0-9_]+"`),
     );
   });
 });
