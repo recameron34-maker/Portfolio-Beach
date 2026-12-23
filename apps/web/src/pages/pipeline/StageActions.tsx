@@ -15,6 +15,7 @@ import {
   Option,
   Textarea,
 } from '@fluentui/react-components';
+import { D } from '@pb/calc';
 import type {
   DealStage,
   OpportunityCommand,
@@ -26,7 +27,7 @@ import { describeActionError } from '../../app/mutations.js';
 import { taxonomyQuery } from '../../app/queries.js';
 import { plainWords } from '../../components/plain-words.js';
 import { CommandButtons, ReasonDialog } from '../../components/WorkflowActions.js';
-import { formatMoneyM, labelOf, plural } from '../../lib/format.js';
+import { formatMoneyM, formatWholeDollars, labelOf, plural } from '../../lib/format.js';
 import { commandLabel, commandOptions, humanizeState } from '../../lib/states.js';
 import type { CommandOption } from '../../lib/states.js';
 import { resultSuffix } from '../../lib/workflow.js';
@@ -116,29 +117,36 @@ function PassDialog({
   );
 }
 
+/** What the committee approved last; null where that decision says no amount. */
+function approvedAmount({ icDecisions: [last] }: OpportunityDetail): string | null {
+  return last?.decision === 'approved' ? last.amount : null;
+}
+
 /**
  * Approved to Closing opens the closing record, so the close date and the commitment travel with
- * the command. A deal that was passed and reopened already has one: it is rewritten with the new
- * date and commitment, and a confirmation given for the old ones does not carry over.
+ * the command. The commitment starts from what the committee approved, else from the target. One
+ * above the approval is pointed out and not refused: once a deal has left the committee, no
+ * decision can put its amount right. A deal that was passed and reopened already has a closing: it
+ * is rewritten with the new date and commitment, and a confirmation given for the old ones does not
+ * carry over.
  */
 function ClosingDialog({
   subject,
-  initialCommitment,
-  hasClosing,
+  detail,
   onCancel,
   onSubmit,
 }: {
   subject: string;
-  initialCommitment: string;
-  /** The deal already has a closing record (it reached Closing before). */
-  hasClosing: boolean;
+  detail: OpportunityDetail;
   onCancel: () => void;
   onSubmit: (closeDate: string, commitmentAmount: string) => void;
 }): ReactNode {
   const [closeDate, setCloseDate] = useState('');
-  const [commitment, setCommitment] = useState(initialCommitment);
+  const approved = approvedAmount(detail);
+  const [commitment, setCommitment] = useState(approved ?? detail.targetCommitment ?? '');
   const [touched, setTouched] = useState(false);
   const amount = commitment.trim();
+  const isMore = approved !== null && isPositiveAmount(amount) && D(amount).gt(approved);
   const ready = isIsoDate(closeDate) && isPositiveAmount(amount);
   const motion = dialogSurfaceMotion(useReducedMotion());
   const title = useTitleFocus();
@@ -165,7 +173,7 @@ function ClosingDialog({
             </DialogTitle>
             <DialogContent className="pb-dialog-content">
               <p className="pb-meta">{subject}</p>
-              {hasClosing ? (
+              {detail.closing !== null ? (
                 <p className="pb-meta" data-testid="closing-reentry-note">
                   This deal already has a closing record. It takes the new close date and
                   commitment, its checklist items stay as they are, and the confirmation given
@@ -199,6 +207,12 @@ function ClosingDialog({
                       hint: isPositiveAmount(amount)
                         ? `Reads as ${formatMoneyM(amount)}. Allocations must tie to it before the deal closes.`
                         : 'Digits with an optional decimal point, for example 15000000.00.',
+                      ...(isMore
+                        ? {
+                            validationState: 'warning' as const,
+                            validationMessage: `More than the committee approved, which is ${formatWholeDollars(approved)}.`,
+                          }
+                        : {}),
                     })}
               >
                 <Input
@@ -226,12 +240,6 @@ function ClosingDialog({
 /** A stage command in words; the advance names the stage it moves the deal to ("Advance to IC"). */
 function stageCommandLabel(o: StageOption): string {
   return o.command === 'advance' ? `Advance to ${humanizeState(o.to)}` : commandLabel(o.command);
-}
-
-/** The commitment the closing dialog starts from: what the committee approved last, else the target. */
-function suggestedCommitment(detail: OpportunityDetail): string {
-  const approved = detail.icDecisions.find((d) => d.decision === 'approved' && d.amount !== null);
-  return approved?.amount ?? detail.targetCommitment ?? '';
 }
 
 /**
@@ -366,8 +374,7 @@ export function StageActions({
       {pending?.kind === 'closing' ? (
         <ClosingDialog
           subject={subject}
-          initialCommitment={suggestedCommitment(detail)}
-          hasClosing={detail.closing !== null}
+          detail={detail}
           onCancel={close}
           onSubmit={(closeDate, commitmentAmount) => {
             issue(pending.option, { command: 'advance', closeDate, commitmentAmount });

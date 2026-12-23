@@ -590,8 +590,15 @@ describe('opportunity page', () => {
     expect(within(dialog).getByRole('heading', { name: 'Open closing' })).toHaveFocus();
     // A first closing: nothing to say about a record the deal already has.
     expect(within(dialog).queryByTestId('closing-reentry-note')).toBeNull();
-    // The commitment starts from the approved IC amount.
-    expect(within(dialog).getByLabelText(/Commitment/)).toHaveValue('20000000.00');
+    // The commitment starts from the approved IC amount, and one above it is remarked on.
+    const commitment = within(dialog).getByLabelText(/Commitment/);
+    expect(commitment).toHaveValue('20000000.00');
+    const MORE = 'More than the committee approved, which is $20,000,000.';
+    expect(dialog).not.toHaveTextContent(MORE);
+    fireEvent.change(commitment, { target: { value: '20000000.01' } });
+    expect(dialog).toHaveTextContent(MORE);
+    fireEvent.change(commitment, { target: { value: '20000000.00' } });
+    expect(dialog).not.toHaveTextContent(MORE);
     expect(within(dialog).getByRole('button', { name: 'Open closing' })).toBeDisabled();
     fireEvent.change(within(dialog).getByLabelText(/Close date/), {
       target: { value: '2025-08-15' },
