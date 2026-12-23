@@ -1,0 +1,356 @@
+import { sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
+import type { Tx } from '@pb/db';
+import {
+  asArray,
+  defaultsOf,
+  micros,
+  named,
+  withHistory,
+  writtenAt,
+  writtenElsewhere,
+} from './catalog.js';
+import { asOnRecord, changesByEvents } from './events.js';
+import { goesBackTo } from './stack.js';
+import type { GoesBack, Step, TakenBack } from './stack.js';
+import { BOOKKEEPING, OUT_TABLE_NAMES, keyOf, mayBeTakenOut } from './tables.js';
+import type { OutTableName, RowKey } from './tables.js';
+
+/*
+ * What a file wrote (decision 0041 D39), found by when it was written. Everything one approval
+ * writes stands in one transaction and has its time to the microsecond: a new row in created_at, a
+ * change in the history of its table, the file itself in its events on the audit trail. So nothing
+ * is missed that the staged rows do not name: another name of a company, the task for whoever
+ * locked the value before, the paper kept. It is read in the step of a correction
+ * (common/correction-step.ts), which sees the records of every client and wall.
+ */
+
+/** A row as its table holds it, without what is empty. A figure in it is for a person's eyes only. */
+export type Image = Readonly<Record<string, unknown>>;
+
+export interface Row {
+  key: RowKey;
+  table: OutTableName;
+  id: string;
+  image: Image;
+}
+export interface AddedRow extends Row {
+  /** When something else gave it another value since, if anything did. */
+  changedSince: number | null;
+}
+export interface ChangedRow extends Row {
+  columns: ReadonlyMap<string, GoesBack>;
+}
+/** A row an approval took out of a draft, as it was: the years of a plan are written again whole. */
+export interface LostRow {
+  table: OutTableName;
+  id: string;
+  /** The record it was a part of. */
+  parent: RowKey;
+  image: string;
+}
+
+export interface Written {
+  /** When the file was taken in and approved: everything it wrote has one of these times. */
+  times: readonly number[];
+  added: ReadonlyMap<RowKey, AddedRow>;
+  changed: ReadonlyMap<RowKey, ChangedRow>;
+  lost: readonly LostRow[];
+  /** Tables of other parts of the app in which something was written at one of these times. */
+  elsewhere: readonly string[];
+  /** Which file or form wrote at a time, of all of them. */
+  fileAt: ReadonlyMap<number, string>;
+  corrections: readonly TakenBack[];
+}
+
+/** The times of a file, and of what was taken back before. */
+async function timesOf(
+  tx: Tx,
+  fileId: string,
+): Promise<Pick<Written, 'times' | 'fileAt' | 'corrections'>> {
+  const events = await tx.execute<{ file: string; at: string }>(sql`
+    select distinct e.entity_id::text as file, ${micros('e.at')}::text as at from audit.event e
+     where e.entity = 'stg.intake_file' and e.entity_id is not null
+       and e.action in ('intake.import', 'intake.approve', 'intake.enter')`);
+  const fileAt = new Map(events.rows.map(({ file, at }) => [Number(at), file]));
+  const ofFile = (id: string): number[] =>
+    [...fileAt].flatMap(([at, file]) => (file === id ? [at] : [])).sort((a, b) => a - b);
+  const done = await tx.execute<{ file: string; at: string }>(sql`
+    select c.intake_file_id::text as file, ${micros('c.updated_at')}::text as at
+      from core.book_correction c where c.state = 'Done' and c.kind = 'take_back'`);
+  return {
+    times: ofFile(fileId),
+    fileAt,
+    corrections: done.rows.map(({ file, at }) => ({ at: Number(at), of: new Set(ofFile(file)) })),
+  };
+}
+
+const timesList = (times: Iterable<number>): SQL =>
+  sql`(select unnest(${asArray([...times].map(String))}::bigint[]))`;
+const idList = (ids: Iterable<string>): SQL => sql`(select unnest(${asArray(ids)}::uuid[]))`;
+
+/** What a document says is long, and no part of it is asked here. */
+const imageOf = (alias: string): SQL =>
+  sql`jsonb_strip_nulls(to_jsonb(${named(alias)}) - array['search_text', 'text_excerpt', 'classifier_evidence'])`;
+
+/** Rows of one table that are in the book, by their ids. */
+export async function rowsOf(
+  tx: Tx,
+  table: OutTableName,
+  ids: readonly string[],
+): Promise<Row[]> {
+  if (ids.length === 0) return [];
+  const found = await tx.execute<{ id: string; image: Image }>(sql`
+    select t.id::text as id, ${imageOf('t')} as image from ${named(table)} t
+     where t.id in ${idList(ids)} and t.taken_out_by is null`);
+  return found.rows.map(({ id, image }) => ({ key: keyOf(table, id), table, id, image }));
+}
+
+async function addedAt(tx: Tx, times: readonly number[]): Promise<Row[]> {
+  const each = OUT_TABLE_NAMES.map(
+    (table) => sql`select ${table}::text as "table", t.id::text as id, ${imageOf('t')} as image
+      from ${named(table)} t
+     where t.taken_out_by is null and ${micros(`t.${writtenAt(table)}`)} in ${timesList(times)}`,
+  );
+  const found = await tx.execute<{ table: OutTableName; id: string; image: Image }>(
+    sql.join(each, sql` union all `),
+  );
+  return found.rows.map(({ table, id, image }) => ({ key: keyOf(table, id), table, id, image }));
+}
+
+const list = (columns: readonly string[]): SQL =>
+  sql.raw(columns.map((column) => `'${column}'`).join(', '));
+const SAYS_NOTHING = list(BOOKKEEPING);
+/** Columns the app fills by itself once a record is there: nobody's later work. */
+const FILLED_LATER = list(['hq_latitude', 'hq_longitude', 'calc_version']);
+/**
+ * A base case that was confirmed is the one that was entered, looked at by a second person: that is
+ * about the record itself and rests on nothing else of it.
+ */
+const ONLY_CONFIRMED = sql.raw(
+  `(e.key in ('state', 'confirmed_by', 'confirmed_at') and to_jsonb(t) ->> 'state' = 'Confirmed')`,
+);
+
+interface Known {
+  times: readonly number[];
+  corrections: readonly TakenBack[];
+  defaults: ReadonlyMap<string, string>;
+}
+const defaultOf = ({ defaults }: Known, table: string): string => defaults.get(table) ?? '{}';
+
+/** Of the rows a file added, those that say something else today, with when they were changed last. */
+async function changedSince(
+  tx: Tx,
+  table: OutTableName,
+  ids: readonly string[],
+  hasHistory: boolean,
+  known: Known,
+): Promise<Map<string, number>> {
+  const others = timesList([...known.times, ...known.corrections.map(({ at }) => at)]);
+  const last = Math.max(...known.times);
+  const found = hasHistory
+    ? await tx.execute<{ id: string; at: string }>(sql`
+        select t.id::text as id, coalesce((
+            select max(${micros('h.at')}) from ${named(`${table}_history`)} h
+             where h.row_id = t.id and ${micros('h.at')} not in ${others}), ${last})::text as at
+          from ${named(table)} t
+          cross join lateral (
+            select h.row_image from ${named(`${table}_history`)} h
+             where h.row_id = t.id and ${micros('h.at')} in ${timesList(known.times)}
+             order by h.history_id desc limit 1) as mine
+         where t.id in ${idList(ids)} and exists (
+            select 1 from jsonb_each(to_jsonb(t)) as e
+             where e.key not in (${SAYS_NOTHING}, ${FILLED_LATER}) and not ${ONLY_CONFIRMED}
+               and e.value is distinct from coalesce(mine.row_image -> e.key,
+                 ${defaultOf(known, table)}::jsonb -> e.key, 'null'::jsonb))`)
+    : table === 'deal.opportunity' || table === 'rel.contact'
+      ? // Neither keeps a history: what was done to one is on the audit trail.
+        await tx.execute<{ id: string; at: string }>(sql`
+          select e.entity_id::text as id, max(${micros('e.at')})::text as at from audit.event e
+           where e.entity = ${table} and e.entity_id in ${idList(ids)}
+             and ${micros('e.at')} > ${last} and ${micros('e.at')} not in ${others}
+             and e.action not like '%.read' and e.action not like 'record.%'
+           group by e.entity_id`)
+      : { rows: [] };
+  return new Map(found.rows.map(({ id, at }) => [id, Number(at)]));
+}
+
+const CASE = 'mon.underwriting_case';
+
+/**
+ * The base cases that went out of force when a second person confirmed one of the file, each with
+ * when: that is what the file did as well, though at a later time than it was written.
+ */
+async function outOfForce(tx: Tx, added: Iterable<Row>): Promise<ReadonlyMap<string, number>> {
+  const cases = [...added].flatMap(({ table, id }) => (table === CASE ? [id] : []));
+  if (cases.length === 0) return new Map();
+  const found = await tx.execute<{ id: string; at: string }>(sql`
+    select before.row_id::text as id, ${micros('before.at')}::text as at
+      from mon.underwriting_case_history mine
+      join mon.underwriting_case_history before
+        on before.at = mine.at and before.row_id <> mine.row_id and before.op = 'UPDATE'
+       and before.row_image ->> 'state' = 'Superseded'
+       and before.row_image ->> 'investment_id' = mine.row_image ->> 'investment_id'
+       and before.row_image ->> 'case_date' = mine.row_image ->> 'case_date'
+     where mine.op = 'UPDATE' and mine.row_image ->> 'state' = 'Confirmed'
+       and mine.row_id in ${idList(cases)}`);
+  return new Map(found.rows.map(({ id, at }) => [id, Number(at)]));
+}
+
+/**
+ * Every change of every column of the rows of one table that the file changed, and of those named
+ * beside them, oldest first.
+ */
+async function stepsOf(
+  tx: Tx,
+  table: OutTableName,
+  known: Known,
+  beside: Iterable<string>,
+): Promise<Map<string, Map<string, Step[]>>> {
+  const history = named(`${table}_history`);
+  const found = await tx.execute<{
+    id: string;
+    at: string;
+    column: string;
+    before: string;
+    after: string;
+  }>(sql`
+    with images as (
+      select h.row_id, h.history_id, ${micros('h.at')} as at, h.row_image,
+          lag(h.row_image) over (partition by h.row_id order by h.history_id) as before
+        from ${history} h
+       where h.op <> 'DELETE' and (h.row_id in ${idList(beside)} or h.row_id in (
+          select m.row_id from ${history} m
+           where m.op = 'UPDATE' and ${micros('m.at')} in ${timesList(known.times)})))
+    select i.row_id::text as id, i.at::text as at, e.key as "column",
+        coalesce(i.before -> e.key, d.said -> e.key, 'null'::jsonb)::text as before,
+        e.value::text as after
+      from images i
+      cross join (select ${defaultOf(known, table)}::jsonb as said) as d
+      cross join lateral jsonb_each(i.row_image) as e
+     where i.before is not null and e.key not in (${SAYS_NOTHING})
+       and e.value is distinct from coalesce(i.before -> e.key, d.said -> e.key, 'null'::jsonb)
+       and exists (
+          select 1 from pg_attribute a
+           where a.attrelid = ${table}::regclass and a.attname = e.key
+             and a.attgenerated = '' and not a.attisdropped)
+     order by i.history_id`);
+  const out = new Map<string, Map<string, Step[]>>();
+  for (const { id, at, column, before, after } of found.rows) {
+    const columns = out.get(id) ?? new Map<string, Step[]>();
+    columns.set(column, [...(columns.get(column) ?? []), { at: Number(at), before, after }]);
+    out.set(id, columns);
+  }
+  return out;
+}
+
+/** What the changed columns of a record go back to; nothing is left of one that needs no change. */
+export function outcomeOf(
+  steps: ReadonlyMap<string, readonly Step[]>,
+  { times, corrections }: Pick<Known, 'times' | 'corrections'>,
+): Map<string, GoesBack> {
+  const mine = new Set(times);
+  const out = new Map<string, GoesBack>();
+  for (const [column, all] of steps) {
+    const goes = goesBackTo(all, mine, corrections);
+    if (goes.what !== 'nothing') out.set(column, goes);
+  }
+  return out;
+}
+
+/** The rows a file took out of a table that keeps a history, as each was. */
+async function lostAt(tx: Tx, table: OutTableName, times: readonly number[]): Promise<LostRow[]> {
+  if (table !== 'mon.underwriting_case_point') return [];
+  const found = await tx.execute<{ id: string; parent: string; image: string }>(sql`
+    select h.row_id::text as id, h.row_image ->> 'case_id' as parent, h.row_image::text as image
+      from ${named(`${table}_history`)} h
+     where h.op = 'DELETE' and ${micros('h.at')} in ${timesList(times)}
+       and not exists (select 1 from ${named(table)} t where t.id = h.row_id)`);
+  return found.rows.map(({ id, parent, image }) => ({
+    table,
+    id,
+    parent: keyOf(CASE, parent),
+    image,
+  }));
+}
+
+/** Everything a file wrote and what became of it. Read in the step of a correction. */
+export async function gather(tx: Tx, fileId: string): Promise<Written> {
+  const { times, fileAt, corrections } = await timesOf(tx, fileId);
+  if (times.length === 0)
+    return {
+      times,
+      added: new Map(),
+      changed: new Map(),
+      lost: [],
+      elsewhere: [],
+      fileAt,
+      corrections,
+    };
+  const known: Known = { times, corrections, defaults: await defaultsOf(tx) };
+  const histories = await withHistory(tx);
+
+  const added = new Map<RowKey, AddedRow>();
+  for (const row of await addedAt(tx, times)) added.set(row.key, { ...row, changedSince: null });
+  for (const table of OUT_TABLE_NAMES) {
+    const ids = [...added.values()].flatMap((row) => (row.table === table ? [row.id] : []));
+    if (ids.length === 0) continue;
+    for (const [id, at] of await changedSince(tx, table, ids, histories.has(table), known)) {
+      const row = added.get(keyOf(table, id));
+      if (row !== undefined) added.set(row.key, { ...row, changedSince: at });
+    }
+  }
+
+  const changed = new Map<RowKey, ChangedRow>();
+  const lost: LostRow[] = [];
+  const steps = new Map<OutTableName, ReadonlyMap<string, ReadonlyMap<string, readonly Step[]>>>();
+  const later = await outOfForce(tx, added.values());
+  for (const table of histories) {
+    steps.set(table, await stepsOf(tx, table, known, table === CASE ? later.keys() : []));
+    lost.push(...(await lostAt(tx, table, times)));
+  }
+  const byEvents = await changesByEvents(tx, times);
+  for (const [table, byId] of byEvents) steps.set(table, byId);
+  for (const [table, byId] of steps) {
+    const ids = [...byId.keys()].filter((id) => !added.has(keyOf(table, id)));
+    const rows = (await rowsOf(tx, table, ids)).map((row) => {
+      const at = table === CASE ? later.get(row.id) : undefined;
+      const mine = at === undefined ? times : [...times, at];
+      const said = byId.get(row.id) ?? new Map<string, readonly Step[]>();
+      return { ...row, columns: outcomeOf(said, { times: mine, corrections }) };
+    });
+    for (const row of byEvents.has(table) ? await asOnRecord(tx, table, rows) : rows)
+      if (row.columns.size > 0) changed.set(row.key, row);
+  }
+  return {
+    times,
+    added,
+    changed,
+    lost,
+    elsewhere: await writtenElsewhere(tx, times),
+    fileAt,
+    corrections,
+  };
+}
+
+/** The file or form that wrote at a time, or null for what a person did in the app. */
+export const fileOf = ({ fileAt }: Pick<Written, 'fileAt'>, at: number): string | null =>
+  fileAt.get(at) ?? null;
+
+/** Which rows of tables that take a mark were written when. */
+export async function writtenWhen(
+  tx: Tx,
+  keys: readonly { table: string; id: string }[],
+): Promise<Map<RowKey, number>> {
+  const byTable = new Map<string, string[]>();
+  for (const { table, id } of keys) byTable.set(table, [...(byTable.get(table) ?? []), id]);
+  const out = new Map<RowKey, number>();
+  for (const [table, ids] of byTable) {
+    const column = mayBeTakenOut(table) ? writtenAt(table) : 'created_at';
+    const found = await tx.execute<{ id: string; at: string }>(sql`
+      select t.id::text as id, ${micros(`t.${column}`)}::text as at from ${named(table)} t
+       where t.id in ${idList(ids)}`);
+    for (const { id, at } of found.rows) out.set(keyOf(table, id), Number(at));
+  }
+  return out;
+}

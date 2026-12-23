@@ -1,5 +1,5 @@
 import { pgSchema, text, timestamp, uuid } from 'drizzle-orm/pg-core';
-import { standardColumns } from './columns.js';
+import { standardColumns, takenOut } from './columns.js';
 
 export const rel = pgSchema('rel');
 
@@ -10,6 +10,7 @@ export const contact = rel.table('contact', {
   fullName: text('full_name').notNull(),
   email: text('email').notNull(),
   title: text('title'),
+  ...takenOut,
   ...standardColumns,
 });
 

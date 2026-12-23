@@ -8,7 +8,7 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { standardColumns } from './columns.js';
+import { standardColumns, takenOut } from './columns.js';
 
 export const stg = pgSchema('stg');
 
@@ -37,6 +37,11 @@ export const intakeFile = stg.table('intake_file', {
   findings: jsonb('findings').notNull().default([]),
   /** What the reader made of a file of the book, sheet by sheet (migration 0055); null for every other source. */
   reading: jsonb('reading'),
+  /** A newer reading of the same file took its place while it waited (migration 0092): when, by whom and which. */
+  setAsideAt: timestamp('set_aside_at', { withTimezone: true }),
+  setAsideBy: uuid('set_aside_by'),
+  replacedByFileId: uuid('replaced_by_file_id'),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -55,6 +60,7 @@ export const intakeRow = stg.table('intake_row', {
   decision: text('decision'),
   decidedAt: timestamp('decided_at', { withTimezone: true }),
   promotedAt: timestamp('promoted_at', { withTimezone: true }),
+  ...takenOut,
   ...standardColumns,
 });
 

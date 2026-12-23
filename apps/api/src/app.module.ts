@@ -100,6 +100,8 @@ import { SponsorsService } from './sponsors/sponsors.service.js';
 import { SuggestionDerivationService } from './suggestions/derivation.service.js';
 import { SuggestionsController } from './suggestions/suggestions.controller.js';
 import { SuggestionsService } from './suggestions/suggestions.service.js';
+import { TakeBackController } from './take-back/take-back.controller.js';
+import { TakeBackService } from './take-back/take-back.service.js';
 import { UnderwritingController } from './underwriting/underwriting.controller.js';
 import { UnderwritingService } from './underwriting/underwriting.service.js';
 import { ValuationsController } from './valuations/valuations.controller.js';
@@ -140,6 +142,7 @@ export const CONTROLLERS = [
   WeeklyController,
   LookthroughController,
   BookController,
+  TakeBackController,
   ExceptionsController,
   DocumentsController,
   ExtractionController,
@@ -209,6 +212,7 @@ export class AppModule implements NestModule {
         WeeklyService,
         LookthroughService,
         BookService,
+        TakeBackService,
         ExceptionsService,
         DocumentsService,
         ExpectedDocumentsService,

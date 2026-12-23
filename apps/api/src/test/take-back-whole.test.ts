@@ -1,0 +1,164 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { BookKind, BookValues } from '@pb/contracts';
+import { bookAs, confirmCases, rowsReader } from './book-kit.js';
+import type { BookAs, GivenRow } from './book-kit.js';
+import { startHarness } from './harness.js';
+import type { Harness } from './harness.js';
+import { differences, takeBackAs, takeItBack, wholeBook } from './take-back-kit.js';
+import { everythingOf, startEmpty } from './whole-kit.js';
+
+/*
+ * A file of every kind of record taken back (decision 0041 D39): the whole database is compared,
+ * table by table, with what it was before the file came.
+ */
+
+let h: Harness;
+let book: BookAs;
+let given: GivenRow[] = [];
+
+const by = { asker: 'owner.one' };
+const DAY = '2025-06-30';
+
+/** A statement of each fund commitment: the first book was written before statements were kept. */
+const statementsOf = (rows: readonly GivenRow[]): GivenRow[] =>
+  rows
+    .filter(({ kind }) => kind === 'commitment')
+    .map(({ values: { vehicle, fund, client, committed } }) => ({
+      kind: 'statement',
+      sheet: 'statement',
+      values: {
+        vehicle: vehicle ?? null,
+        fund: fund ?? null,
+        client: client ?? null,
+        asOf: DAY,
+        committed: committed ?? null,
+        paidIn: '1000000.00',
+        distributions: '100000.00',
+        value: '1200000.00',
+      },
+    }));
+
+beforeAll(async () => {
+  const full = await startHarness({ bookReader: rowsReader });
+  given = await everythingOf(bookAs(full, 'ops.one'));
+  given.push(...statementsOf(given));
+  await full.close();
+  h = await startEmpty();
+  book = bookAs(h, 'owner.one');
+}, 180_000);
+afterAll(async () => {
+  await h.close();
+});
+
+const NOTE = 'Said otherwise by a test file';
+/** What a later file says otherwise of a record of each kind. */
+const OTHERWISE: Readonly<Partial<Record<BookKind, BookValues>>> = {
+  vehicle: { termEnd: '2041-12-31', vintage: '2016' },
+  sponsor: { description: NOTE },
+  fund: { managementFee: '0.0111', sizeFinal: '987654321.00' },
+  company: { description: NOTE, headOfficeCity: 'Oslo' },
+  client_commitment: { committed: '7654321.00' },
+  contact: { title: NOTE },
+  deal: { source: NOTE, targetCommitment: '7654321.00' },
+  holding: { asOf: DAY, ownership: '0.0123', value: null, paidIn: '7654321.00' },
+  commitment: { commitmentDate: '2016-05-31' },
+  quarter: { revenueLtm: '7654321.00', ebitdaLtm: '765432.00', commentary: NOTE },
+  statement: { value: '7654321.00' },
+  fund_holding: { asOf: DAY, value: '7654321.00', ownership: '0.0123' },
+  base_case: { exitMultiple: '7.7', note: NOTE },
+  base_case_year: { revenueLtm: '76543210.00' },
+  commitment_plan: { planned: '7654321.00' },
+  security: { votesPerShare: '2', sharesOutstanding: '7625000' },
+  security_right: { summary: NOTE },
+};
+/** A payment and a notice of an investment that are not on record yet. */
+const added = (of: GivenRow | undefined): GivenRow[] => {
+  const { investmentNumber = null, company = null, vehicle = null } = of?.values ?? {};
+  const position = { investmentNumber, company, vehicle };
+  return [
+    {
+      kind: 'cash_flow',
+      sheet: 'cash_flow',
+      values: {
+        ...position,
+        date: '2025-07-15',
+        flowType: 'flow_type.distribution',
+        amount: '123456.00',
+      },
+    },
+    {
+      kind: 'notice',
+      sheet: 'notice',
+      values: {
+        ...position,
+        noticeType: 'notice_type.capital_call',
+        issueDate: '2026-01-05',
+        dueDate: '2026-01-20',
+        amount: '654321.00',
+      },
+    },
+  ];
+};
+
+const kindsOf = (rows: readonly { kind: string }[]): string[] =>
+  [...new Set(rows.map(({ kind }) => kind))].sort();
+
+describe('a file of every kind of record', () => {
+  it('leaves an empty book empty, and goes in again as new', async () => {
+    expect(kindsOf(given).length).toBeGreaterThan(18);
+    const before = await wholeBook(h);
+    const taken = await book.take(given);
+    await book.command(taken.id, { command: 'approve' });
+    await confirmCases(h, 'head.one');
+    const shown = await takeBackAs(h, 'owner.one').show(taken.id);
+    expect(shown.stays).toEqual([]);
+    expect(shown.stops).toBeNull();
+    await takeItBack(h, taken.id, by);
+    expect(differences(before, await wholeBook(h))).toEqual([]);
+
+    const again = await book.take(given);
+    expect(again.duplicate).toBe(false);
+    expect(again.counts).toEqual(taken.counts);
+    await book.command(again.id, { command: 'approve' });
+    await confirmCases(h, 'head.one');
+  }, 240_000);
+
+  it('goes back to every value it had, when a later file changed records of every kind', async () => {
+    const before = await wholeBook(h);
+    const known = given.filter(({ kind }) => kind !== 'mark' && kind in OTHERWISE);
+    const rows = [
+      ...known.map((row) => ({ ...row, values: { ...row.values, ...OTHERWISE[row.kind] } })),
+      ...added(given.find(({ kind }) => kind === 'holding')),
+    ];
+    const taken = await book.take(rows, undefined, 'said-otherwise.xlsx');
+    await book.command(taken.id, { command: 'approve', reason: NOTE });
+    // A value that is locked waits for an approver, so the file is written at two times.
+    const done = await bookAs(h, 'head.one').command(taken.id, {
+      command: 'approve',
+      reason: NOTE,
+    });
+    const wrote = done.rows.filter((r) => r.status === 'promoted' && r.effect !== 'unchanged');
+    expect(kindsOf(wrote)).toEqual(kindsOf(rows));
+    // The corrected base cases are confirmed as well: the ones before them are out of force.
+    await confirmCases(h, 'head.one');
+    expect(differences(before, await wholeBook(h)).length).toBeGreaterThan(200);
+    const shown = await takeBackAs(h, 'owner.one').show(taken.id);
+    expect(shown.stays).toEqual([]);
+    await takeItBack(h, taken.id, by);
+    expect(differences(before, await wholeBook(h))).toEqual([]);
+  }, 240_000);
+
+  it('gives back the values that were locked before others took their place', async () => {
+    const before = await wholeBook(h);
+    const marks = given
+      .filter(({ kind }) => kind === 'mark')
+      .map((row) => ({ ...row, values: { ...row.values, value: '7654321.00' } }));
+    const taken = await book.take(marks, undefined, 'other-marks.xlsx');
+    const head = bookAs(h, 'head.one');
+    const done = await head.command(taken.id, { command: 'approve', reason: NOTE });
+    expect(done.rows.filter(({ status }) => status === 'promoted').length).toBeGreaterThan(50);
+    expect(differences(before, await wholeBook(h)).length).toBeGreaterThan(50);
+    await takeItBack(h, taken.id, by);
+    expect(differences(before, await wholeBook(h))).toEqual([]);
+  }, 240_000);
+});

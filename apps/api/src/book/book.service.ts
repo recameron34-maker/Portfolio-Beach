@@ -36,6 +36,7 @@ import { looksLikePdf } from '../documents/receive.js';
 import type { ReceivedFile } from '../documents/receive.js';
 import { documentSettingsOf } from '../documents/settings.js';
 import {
+  IN_THE_WAY,
   NOT_FOUND,
   contentHashOf,
   importLabel,
@@ -43,6 +44,7 @@ import {
   writeStaged,
 } from '../intake/stage.js';
 import { SuggestionDerivationService } from '../suggestions/derivation.service.js';
+import { clearTheWay, takeTheirPlace } from '../take-back/set-aside.js';
 import { ComparedAgain, approveRows, choicesOf, inputOf, stillSpeaks } from './approve.js';
 import { WAITING, refreshStatus, rejectRows, rowsFor } from './commands.js';
 import { compareRows } from './compare.js';
@@ -265,7 +267,8 @@ export class BookService {
    * because its rows read otherwise, and so is one that a later version reads better. Added again as
    * it was, its rows with a problem are compared again: what they lacked may be on record by now. A paper that gave rows is kept as the document it is, from the
    * day it is taken in: whoever approves its figures can open it (paper.ts). What its totals should
-   * be is kept beside it, also when the file is there already (totals.ts).
+   * be is kept beside it, also when the file is there already (totals.ts). Of readings of one file
+   * the newest waits, and the earlier ones are set aside (take-back/set-aside.ts).
    */
   async take(principal: Principal, requestId: string, body: BookUploadBody): Promise<BookFile> {
     const { expected = [] } = body;
@@ -280,6 +283,10 @@ export class BookService {
     let filing: PaperFiling | null = null;
     let kept: { file: ReceivedFile; ref: DocumentRef; filing: PaperFiling } | null = null;
     let staged: StagedBookRow[] = [];
+    const contentHash = takingOf(fileHash, body.choices, read.rows);
+    await this.db.run(principal, requestId, (tx, audit) =>
+      clearTheWay(tx, audit, principal, contentHash, new Date(this.adapters.clock.now())),
+    );
     const received = await receiveFile<Prepared, IntakeFile & { book: BookFile }>(
       this.db,
       principal,
@@ -287,7 +294,7 @@ export class BookService {
       {
         source: 'book',
         fileName: body.fileName,
-        contentHash: takingOf(fileHash, body.choices, read.rows),
+        contentHash,
         action: 'intake.import',
         read: () => {
           // A Word file, or a PDF that was not read, has nothing to take in: it is kept instead.
@@ -340,6 +347,8 @@ export class BookService {
               ...kept,
               from: { intakeFileId: fileId },
             });
+          const at = new Date(this.adapters.clock.now());
+          await takeTheirPlace(tx, audit, principal, { fileId, fileHash, at });
           return {};
         },
         load: async (tx, fileId) => {
@@ -747,7 +756,7 @@ async function takenInBefore(tx: Tx, fileHash: string): Promise<string | null> {
   const found = await tx
     .select({ id: f.id })
     .from(f)
-    .where(and(eq(f.source, 'book'), sql`${f.reading} ->> 'fileHash' = ${fileHash}`))
+    .where(and(eq(f.source, 'book'), sql`${f.reading} ->> 'fileHash' = ${fileHash}`, IN_THE_WAY))
     .orderBy(desc(f.receivedAt), desc(f.id))
     .limit(1);
   return found[0]?.id ?? null;

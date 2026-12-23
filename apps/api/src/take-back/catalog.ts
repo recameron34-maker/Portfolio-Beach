@@ -1,0 +1,173 @@
+import { sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
+import type { Tx } from '@pb/db';
+import { OUT_TABLE_NAMES, keyOf, mayBeTakenOut, tableOf } from './tables.js';
+import type { OutTableName, RowKey } from './tables.js';
+
+/*
+ * What the database itself says of its tables, so that a record is never taken out while a row
+ * anywhere names it, also in a table that was built after this page was written: every column that
+ * may name a record is asked, whether a foreign key stands on it or not.
+ */
+
+/** A row that names one of the records asked about. */
+export interface Naming {
+  key: RowKey;
+  table: string;
+  column: string;
+  /** The record it names. */
+  names: string;
+}
+
+/** What names records without resting on them: walls, who did what, and what only passes through. */
+const NOT_ASKED: ReadonlySet<string> = new Set([
+  'core.app_user',
+  'core.book_correction',
+  'core.wall',
+  'core.wall_member',
+  'core.walled_record',
+  'ops.feature_flag',
+  'ops.idempotency_key',
+  'ops.job',
+  'ops.outbox',
+  'ops.schema_migration',
+  'ops.systems_issue',
+]);
+/** Where records are kept. The staged rows are asked in their own way (rests.ts). */
+const SCHEMAS = ['core', 'deal', 'doc', 'mon', 'ops', 'rel', 'rpt'];
+
+interface Column {
+  table: string;
+  column: string;
+  type: string;
+}
+
+const isKept = (table: string): boolean => !NOT_ASKED.has(table) && !table.endsWith('_history');
+
+/** The columns of every table that holds records, of the types asked for. */
+async function columnsOf(tx: Tx, types: readonly string[]): Promise<Column[]> {
+  const found = await tx.execute<{ table: string; column: string; type: string }>(sql`
+    select n.nspname || '.' || c.relname as "table", a.attname as "column",
+        format_type(a.atttypid, null) as "type"
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+      join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+     where c.relkind = 'r' and n.nspname = any(${asArray(SCHEMAS)}::text[])
+       and format_type(a.atttypid, null) = any(${asArray(types)}::text[])
+     order by 1, a.attnum`);
+  return found.rows.filter(({ table }) => isKept(table));
+}
+
+/** A list as one parameter: a file of thousands of rows is asked about in one statement. */
+export const asArray = (values: Iterable<string>): string =>
+  `{${[...values].map((value) => `"${value.replace(/["\\]/g, '\\$&')}"`).join(',')}}`;
+
+/** An identifier out of the catalog or this module's own lists, never out of a request. */
+export const named = (identifier: string): SQL => sql.raw(identifier);
+/** The same as a text in a statement. */
+const text = (identifier: string): SQL => sql.raw(`'${identifier}'`);
+
+const NAMES_NO_RECORD = (column: string): boolean =>
+  column === 'id' || column === 'taken_out_by' || column.endsWith('_by');
+const A_UUID = sql.raw(
+  "'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'",
+);
+
+/** Every row in the book that names one of these records, once for each column that does. */
+export async function namingOf(tx: Tx, ids: readonly string[]): Promise<Naming[]> {
+  if (ids.length === 0) return [];
+  const byTable = new Map<string, Column[]>();
+  for (const column of await columnsOf(tx, ['uuid', 'uuid[]', 'jsonb']))
+    if (!NAMES_NO_RECORD(column.column))
+      byTable.set(column.table, [...(byTable.get(column.table) ?? []), column]);
+  const asked = [...byTable].map(([table, columns]) => {
+    const each = columns.map(({ column, type }) => {
+      const value = named(`t.${column}`);
+      if (type === 'uuid') return sql`select ${text(column)}, ${value}`;
+      if (type === 'uuid[]') return sql`select ${text(column)}, unnest(${value})`;
+      return sql`select ${text(column)}, (m.found)[1]::uuid from regexp_matches(${value}::text, ${A_UUID}, 'g') as m (found)`;
+    });
+    const inBook = mayBeTakenOut(table) ? sql`and t.taken_out_by is null` : sql``;
+    return sql`select distinct ${text(table)} as "table", t.id::text as id, v.col as "column", v.ref::text as "names"
+      from ${named(table)} t cross join lateral (${sql.join(each, sql` union all `)}) as v (col, ref)
+      where v.ref in (select id from asked) ${inBook}`;
+  });
+  const found = await tx.execute<{ table: string; id: string; column: string; names: string }>(
+    sql`with asked as materialized (select unnest(${asArray(ids)}::uuid[]) as id)
+      ${sql.join(asked, sql` union all `)}`,
+  );
+  return found.rows.map(({ table, id, column, names }) => ({
+    key: keyOf(table, id),
+    table,
+    column,
+    names,
+  }));
+}
+
+/** Microseconds since 1970: what a time is compared by, without losing a part of it. */
+export const micros = (column: string): SQL =>
+  sql`(extract(epoch from ${named(column)}) * 1000000)::bigint`;
+
+/**
+ * The tables beside those of tables.ts in which something was written at one of these times. An
+ * approval writes in none; with one, what the file wrote is not all known, and it is left alone.
+ */
+export async function writtenElsewhere(tx: Tx, times: readonly number[]): Promise<string[]> {
+  const columns = await tx.execute<{ table: string; column: string }>(sql`
+    select n.nspname || '.' || c.relname as "table", a.attname as "column"
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+      join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+     where c.relkind = 'r' and n.nspname = any(${asArray(SCHEMAS)}::text[])
+       and a.attname = case when c.relname like '%\\_history' and c.relname <> 'opportunity_stage_history' then 'at' else 'created_at' end`);
+  const asked = columns.rows.flatMap(({ table, column }) => {
+    const base = table.endsWith('_history') ? table.slice(0, -'_history'.length) : table;
+    if (NOT_ASKED.has(base) || mayBeTakenOut(base) || mayBeTakenOut(table)) return [];
+    return [
+      sql`select ${text(base)} as "table" where exists (select 1 from ${named(table)} t where ${micros(`t.${column}`)} in (select at from times))`,
+    ];
+  });
+  const found = await tx.execute<{ table: string }>(
+    sql`with times as materialized (select unnest(${asArray(times.map(String))}::bigint[]) as at)
+      ${sql.join(asked, sql` union all `)}`,
+  );
+  return [...new Set(found.rows.map(({ table }) => table))].sort();
+}
+
+/** The tables of tables.ts that keep what each of their rows was before. */
+export async function withHistory(tx: Tx): Promise<ReadonlySet<OutTableName>> {
+  const found = await tx.execute<{ table: string }>(sql`
+    select t.name as "table" from unnest(${asArray(OUT_TABLE_NAMES)}::text[]) as t (name)
+     where to_regclass(t.name || '_history') is not null`);
+  return new Set(found.rows.map(({ table }) => table).filter(mayBeTakenOut));
+}
+
+/**
+ * What each column that is never empty says where nobody filled it, by table, as the text of one
+ * JSON object: an image that is older than a column has no word of it, and every row had this one
+ * from the day the column came.
+ */
+export async function defaultsOf(tx: Tx): Promise<ReadonlyMap<string, string>> {
+  const found = await tx.execute<{ table: string; column: string; said: string }>(sql`
+    select n.nspname || '.' || c.relname as "table", a.attname as "column",
+        pg_get_expr(d.adbin, d.adrelid) as said
+      from pg_attrdef d
+      join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
+      join pg_class c on c.oid = d.adrelid
+      join pg_namespace n on n.oid = c.relnamespace
+     where a.attgenerated = '' and not a.attisdropped
+       and n.nspname || '.' || c.relname = any(${asArray(OUT_TABLE_NAMES)}::text[])`);
+  if (found.rows.length === 0) return new Map();
+  const values = await tx.execute<{ table: string; values: string }>(sql`
+    select v."table", jsonb_object_agg(v."column", v.said)::text as "values" from (values ${sql.join(
+      found.rows.map(
+        ({ table, column, said }) =>
+          sql`(${table}::text, ${column}::text, to_jsonb((${named(said)})))`,
+      ),
+      sql`, `,
+    )}) as v ("table", "column", said) group by v."table"`);
+  return new Map(values.rows.map((row) => [row.table, row.values]));
+}
+
+/** The column that says when a row was written. */
+export const writtenAt = (table: OutTableName): string => tableOf(table).written ?? 'created_at';

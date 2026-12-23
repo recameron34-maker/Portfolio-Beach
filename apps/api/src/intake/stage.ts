@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { PgInsertValue, PgTable } from 'drizzle-orm/pg-core';
 import type { Principal } from '@pb/adapters';
@@ -251,7 +251,11 @@ export async function receiveFile<P extends { status: StagingState }, D extends 
           ...(input.asOf === undefined ? {} : { asOf: input.asOf }),
           ...header,
         })
-        .onConflictDoNothing({ target: [file.source, file.contentHash] })
+        .onConflictDoNothing({
+          target: [file.source, file.contentHash],
+          // The words of the unique key, which takes the bare names of its columns.
+          where: sql`taken_out_by is null and set_aside_at is null`,
+        })
         .returning();
       const id = inserted[0]?.id;
       if (id === undefined) return raced();
@@ -296,6 +300,12 @@ export async function receiveFile<P extends { status: StagingState }, D extends 
   });
 }
 
+/**
+ * A file that was taken back, or whose place a newer reading took while it waited, does not stand
+ * in the way of the same one again (decision 0041 D39).
+ */
+export const IN_THE_WAY = and(isNull(file.takenOutBy), isNull(file.setAsideAt));
+
 /** The file staged before from the same content of the same source, as its intake loads it, or null. */
 async function findByHash<D>(
   tx: Tx,
@@ -306,7 +316,7 @@ async function findByHash<D>(
   const found = await tx
     .select({ id: file.id })
     .from(file)
-    .where(and(eq(file.source, source), eq(file.contentHash, contentHash)));
+    .where(and(eq(file.source, source), eq(file.contentHash, contentHash), IN_THE_WAY));
   const id = found[0]?.id;
   return id === undefined ? null : load(tx, id);
 }
@@ -411,6 +421,8 @@ export const fileColumns = {
   findings: file.findings,
   templateSignature: file.templateSignature,
   rowVersion: file.rowVersion,
+  outcome: sql<'taken_back' | 'set_aside' | null>`case when ${file.takenOutBy} is not null then 'taken_back'
+    when ${file.setAsideAt} is not null then 'set_aside' end`,
 };
 
 const findingList = z.array(intakeFinding);
@@ -428,6 +440,7 @@ export function toFile(
     findings: unknown;
     templateSignature: string | null;
     rowVersion: number;
+    outcome?: IntakeFile['outcome'] | null;
   },
   counts: IntakeCounts,
   exceptions: number,
@@ -446,6 +459,7 @@ export function toFile(
     fileFindings: findingList.parse(r.findings),
     exceptions,
     rowVersion: r.rowVersion,
+    ...((r.outcome ?? null) === null ? {} : { outcome: r.outcome ?? undefined }),
   };
 }
 

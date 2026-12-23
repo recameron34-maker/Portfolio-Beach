@@ -318,7 +318,10 @@ async function insertDocument(stx: Tx, values: typeof d.$inferInsert): Promise<s
   const inserted = await stx
     .insert(d)
     .values(values)
-    .onConflictDoNothing({ target: [d.sourceSystem, d.sourceItemId, d.opportunityId] })
+    .onConflictDoNothing({
+      target: [d.sourceSystem, d.sourceItemId, d.opportunityId],
+      where: sql`taken_out_by is null`,
+    })
     .returning();
   return inserted[0]?.id ?? null;
 }
@@ -1055,6 +1058,7 @@ export class DocumentsService {
     const homes = (links: RecordLinks): Partial<RecordLinks> => ({
       investmentId: links.investmentId,
       sponsorFundId: links.sponsorFundId,
+      sponsorId: links.sponsorId,
       opportunityId: links.opportunityId,
     });
     await audit({

@@ -268,6 +268,12 @@ export const bookRow = z.object({
   changes: z.array(bookChange),
   findings: z.array(bookFinding),
   status: z.enum(['new', 'validated', 'flagged', 'approved', 'rejected', 'promoted']),
+  /** Of a row that was turned down: by whom, when and why (decision 0041 D39). */
+  decided: z
+    .object({ by: z.string().nullable(), at: z.string(), reason: z.string().nullable() })
+    .optional(),
+  /** It was in the book, and what it wrote was taken back. */
+  takenBack: z.boolean().optional(),
 });
 export type BookRow = z.infer<typeof bookRow>;
 
@@ -436,6 +442,18 @@ export const bookFile = z.object({
   expected: z.array(bookTotalKept).optional(),
   /** Once rows of it that can move a figure of the vehicles are in the book. */
   figures: bookFigures.optional(),
+  /** What it wrote was taken back, or all of it but what later work rests on (decision 0041 D39). */
+  takenBack: z
+    .object({ at: z.string(), by: z.string().nullable(), reason: z.string(), isPart: z.boolean() })
+    .optional(),
+  /** It is not waiting any more: the same file was added again, and that reading took its place. */
+  setAside: z
+    .object({ at: z.string(), by: z.string().nullable(), replacedBy: uuid.nullable() })
+    .optional(),
+  /** The same file as it was added at other times or under other names, the first one first. */
+  sameAs: z
+    .array(z.object({ id: uuid, fileName: z.string(), receivedAt: z.string() }))
+    .optional(),
 });
 export type BookFile = z.infer<typeof bookFile>;
 

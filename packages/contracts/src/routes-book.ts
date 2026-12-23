@@ -1,6 +1,7 @@
 import * as b from './book.js';
 import type { RouteDefinition } from './route.js';
 import { API_PREFIX } from './route.js';
+import * as t from './take-back.js';
 
 /**
  * The routes of the book: the one way the team's own records are taken in, from the files they
@@ -14,6 +15,10 @@ import { API_PREFIX } from './route.js';
  * changed first, 413 a file over the limit, 422 a file that cannot be read, a record that no
  * longer reads as the person was shown, or a figure that is locked or a total that differs and was
  * given no reason.
+ *
+ * What a file or a form wrote is taken back in two steps by two people (D39): 409 once what it would
+ * do is no longer what the person was shown, or while later work rests on it and only the rest may
+ * go; 422 for one who decides on what they asked for themselves, and for a reason that is missing.
  */
 export const BOOK_ROUTES: readonly RouteDefinition[] = [
   {
@@ -74,6 +79,27 @@ export const BOOK_ROUTES: readonly RouteDefinition[] = [
     response: b.bookFile,
   },
   {
+    method: 'GET',
+    path: `${API_PREFIX}/book/files/{id}/take-back`,
+    summary:
+      'What taking back a file or a form would do: what leaves the book, what goes back to what it said before, and what stays because later work rests on it. Nothing is written (operations, deal team, approvers and the auditor)',
+    tags: ['book'],
+    roles: ['operations', 'deal_team', 'approver', 'auditor'],
+    auth: true,
+    response: t.takeBack,
+  },
+  {
+    method: 'POST',
+    path: `${API_PREFIX}/book/files/{id}/take-back/commands`,
+    summary:
+      'Ask to take back what a file or a form wrote, with a reason; approve or refuse it as an approver who did not ask; or withdraw what one asked for. An approval carries it out in one transaction, and only as it was shown (operations, deal team, approvers)',
+    tags: ['book'],
+    roles: ['operations', 'deal_team', 'approver'],
+    auth: true,
+    body: t.takeBackCommandBody,
+    response: t.takeBack,
+  },
+  {
     method: 'POST',
     path: `${API_PREFIX}/book/entries`,
     summary:
@@ -106,5 +132,15 @@ export const BOOK_ROUTES: readonly RouteDefinition[] = [
     auth: true,
     query: b.bookRecordQuery,
     response: b.bookRecordList,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/book/records/{kind}/{id}/origins`,
+    summary:
+      'The files and forms a record came from or was changed by, the newest first: where it is taken back (operations, deal team, approvers and the auditor)',
+    tags: ['book'],
+    roles: ['operations', 'deal_team', 'approver', 'auditor'],
+    auth: true,
+    response: t.bookOrigins,
   },
 ];

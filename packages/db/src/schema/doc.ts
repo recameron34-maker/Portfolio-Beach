@@ -10,7 +10,7 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { standardColumns } from './columns.js';
+import { standardColumns, takenOut } from './columns.js';
 
 export const doc = pgSchema('doc');
 
@@ -65,6 +65,7 @@ export const document = doc.table('document', {
   searchText: tsvector('search_text').generatedAlwaysAs(
     sql`to_tsvector('simple', coalesce(title, '') || ' ' || coalesce(file_name, '') || ' ' || coalesce(text_excerpt, ''))`,
   ),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -81,6 +82,7 @@ export const expectedDocument = doc.table('expected_document', {
   docType: text('doc_type').notNull(),
   dueDate: date('due_date').notNull(),
   receivedDocumentId: uuid('received_document_id'),
+  ...takenOut,
   ...standardColumns,
 });
 

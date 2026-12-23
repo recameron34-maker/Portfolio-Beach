@@ -6,6 +6,12 @@ import { loadMigrations, migrate } from './migrate.js';
 /** A rule as the database spells it, without its line breaks. */
 const onOneLine = (rule: string | undefined): string => (rule ?? '').replace(/\s+/g, ' ').trim();
 
+/**
+ * What migration 0092 put beside the rules of every table an approval of the book writes: its own
+ * test below holds each of them to the same words, so the tests of the tables leave them out.
+ */
+const TAKING_BACK = ['in_the_book', 'read_in_correction', 'corrected', 'put_back'];
+
 describe('migrations', () => {
   let handle: DbHandle;
   beforeAll(async () => {
@@ -74,12 +80,14 @@ describe('migrations', () => {
     // pb.can_see_walled (security definer) reads the wall tables as their owner, the migration
     // role, which would read no row of them if forced: enabled keeps pb_app bound (migration
     // 0009). pb.client_position_counts reads the positions and the client commitments the same
-    // way (migrations 0035, 0044 and 0056).
+    // way (migrations 0035, 0044 and 0056), and pb.taken_out asks whether a position or a deal was
+    // taken out of the book (migration 0092).
     expect(tables.filter((t) => !t.forced).map((t) => t.name)).toEqual([
       'core.investment',
       'core.lp_commitment',
       'core.wall_member',
       'core.walled_record',
+      'deal.opportunity',
     ]);
   });
 
@@ -96,6 +104,7 @@ describe('migrations', () => {
       'updated_at',
       'updated_by',
       'row_version',
+      'taken_out_by',
     ]);
     const history = await handle.query<{ n: number }>(
       "select count(*)::int as n from information_schema.tables where table_schema = 'core' and table_name = 'company_alias_history'",
@@ -213,7 +222,8 @@ describe('migrations', () => {
       expect(def, key).toContain('IS NOT NULL');
     }
     const policies = await handle.query<{ table: string; policyname: string; cmd: string }>(
-      "select schemaname || '.' || tablename as \"table\", policyname, cmd from pg_policies where (schemaname = 'doc' or tablename = 'extracted_value') order by 1, 2",
+      "select schemaname || '.' || tablename as \"table\", policyname, cmd from pg_policies where (schemaname = 'doc' or tablename = 'extracted_value') and policyname <> all($1) order by 1, 2",
+      [TAKING_BACK],
     );
     // Migration 0064 adds the wall of a deal beside them, on the document and what is read from it.
     expect(policies).toEqual([
@@ -400,7 +410,8 @@ describe('migrations', () => {
 
   it('0013: the policies per control table, append-only stage history and decisions, delete on allocations only', async () => {
     const policies = await handle.query<{ table: string; policyname: string; cmd: string }>(
-      "select schemaname || '.' || tablename as \"table\", policyname, cmd from pg_policies where ((schemaname = 'deal' and (tablename not like '%\\_history' or tablename = 'opportunity_stage_history')) or (schemaname = 'mon' and tablename in ('wire_instruction', 'trade_ticket', 'deal_change_request'))) order by 1, 2",
+      "select schemaname || '.' || tablename as \"table\", policyname, cmd from pg_policies where ((schemaname = 'deal' and (tablename not like '%\\_history' or tablename = 'opportunity_stage_history')) or (schemaname = 'mon' and tablename in ('wire_instruction', 'trade_ticket', 'deal_change_request'))) and policyname <> all($1) order by 1, 2",
+      [TAKING_BACK],
     );
     expect(policies).toEqual([
       { table: 'deal.allocation', policyname: 'read_visible', cmd: 'SELECT' },
@@ -530,7 +541,9 @@ describe('migrations', () => {
     const clientPolicies = await handle.query<{ table: string; qual: string }>(
       `select tablename as "table", qual from pg_policies
        where schemaname = 'core' and tablename in ('client', 'lp_commitment', 'commitment') and cmd = 'SELECT'
+         and policyname <> all($1)
        order by tablename`,
+      [TAKING_BACK],
     );
     expect(clientPolicies.map((p) => p.table)).toEqual(['client', 'commitment', 'lp_commitment']);
     for (const p of clientPolicies) {
@@ -616,7 +629,8 @@ describe('migrations', () => {
       cmd: string;
       rule: string;
     }>(
-      "select tablename as \"table\", policyname, cmd, coalesce(qual, '') || ' ' || coalesce(with_check, '') as rule from pg_policies where schemaname = 'mon' and tablename in ('underwriting_case', 'underwriting_case_point') order by 1, 2",
+      "select tablename as \"table\", policyname, cmd, coalesce(qual, '') || ' ' || coalesce(with_check, '') as rule from pg_policies where schemaname = 'mon' and tablename in ('underwriting_case', 'underwriting_case_point') and policyname <> all($1) order by 1, 2",
+      [TAKING_BACK],
     );
     expect(policies.map((p) => `${p.table}.${p.policyname}:${p.cmd}`)).toEqual([
       'underwriting_case.move_case:UPDATE',
@@ -730,7 +744,15 @@ describe('migrations', () => {
         name: 'commitment_position_id_fkey',
         def: 'FOREIGN KEY (position_id) REFERENCES core.investment(id)',
       },
-      { name: 'commitment_position_id_key', def: 'UNIQUE (position_id)' },
+    ]);
+    // Among the commitments that are in the book (migration 0092).
+    const onePosition = await handle.query<{ def: string }>(
+      "select indexdef as def from pg_indexes where schemaname = 'core' and indexname = 'commitment_position_id_key'",
+    );
+    expect(onePosition).toEqual([
+      {
+        def: 'CREATE UNIQUE INDEX commitment_position_id_key ON core.commitment USING btree (position_id) WHERE (taken_out_by IS NULL)',
+      },
     ]);
     // The guard runs before a commitment is written with a position, and again when the client,
     // the vehicle or the fund of a commitment changes. It runs with the rights of the writer.
@@ -761,7 +783,8 @@ describe('migrations', () => {
     // The read policy keeps the client rule of migration 0006 and gains the wall of the position;
     // the write policies are the ones migration 0006 made.
     const policies = await handle.query<{ policyname: string; cmd: string; qual: string }>(
-      "select policyname, cmd, coalesce(qual, '') as qual from pg_policies where schemaname = 'core' and tablename = 'commitment' order by 1",
+      "select policyname, cmd, coalesce(qual, '') as qual from pg_policies where schemaname = 'core' and tablename = 'commitment' and policyname <> all($1) order by 1",
+      [TAKING_BACK],
     );
     expect(policies.map((p) => `${p.policyname}:${p.cmd}`)).toEqual([
       'read_visible:SELECT',
@@ -847,6 +870,7 @@ describe('migrations', () => {
       { column: 'method', deferred: false },
       { column: 'source_document_id', deferred: false },
       { column: 'superseded_by_id', deferred: true },
+      { column: 'taken_out_by', deferred: false },
       { column: 'valuation_id', deferred: false },
     ]);
     // Policies by command. The four roles that work on valuations and the system actor read,
@@ -858,7 +882,8 @@ describe('migrations', () => {
       qual: string;
       check: string;
     }>(
-      "select policyname, cmd, coalesce(qual, '') as qual, coalesce(with_check, '') as \"check\" from pg_policies where schemaname = 'mon' and tablename = 'valuation_suggestion' order by 1",
+      "select policyname, cmd, coalesce(qual, '') as qual, coalesce(with_check, '') as \"check\" from pg_policies where schemaname = 'mon' and tablename = 'valuation_suggestion' and policyname <> all($1) order by 1",
+      [TAKING_BACK],
     );
     expect(policies.map((p) => `${p.policyname}:${p.cmd}`)).toEqual([
       'decide_operations:UPDATE',
@@ -913,7 +938,7 @@ describe('migrations', () => {
     expect(updatable).toEqual([
       {
         columns:
-          'decided_at,decided_by,decision_reason,state,superseded_by_id,superseded_reason,valuation_id',
+          'decided_at,decided_by,decision_reason,state,superseded_by_id,superseded_reason,taken_out_by,valuation_id',
       },
     ]);
     // The method a draft opened from a report-based suggestion carries, after the six before it.
@@ -940,6 +965,123 @@ describe('migrations', () => {
       "select count(*)::int as n from information_schema.columns where table_schema in ('core', 'mon', 'stg', 'doc') and column_name like '%suggest%' and table_name not like 'valuation_suggestion%'",
     );
     expect(added[0]?.n).toBe(0);
+  });
+
+  it('0092: a row of any table the book writes can be taken out, is then read by nobody and frees its name', async () => {
+    // Every table with the mark, and whether it keeps a history. A new table that an approval of the
+    // book writes calls pb.may_be_taken_out in its own migration and joins this list.
+    const marked = await handle.query<{ table: string; history: boolean }>(`
+      select n.nspname || '.' || c.relname as "table",
+        to_regclass(n.nspname || '.' || c.relname || '_history') is not null as history
+      from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      join pg_attribute a on a.attrelid = c.oid and a.attname = 'taken_out_by'
+      where c.relkind = 'r' order by 1`);
+    const book = marked.filter((t) => !t.table.startsWith('stg.'));
+    expect(book.map((t) => t.table)).toEqual([
+      'core.client',
+      'core.commitment',
+      'core.company_alias',
+      'core.fund_alias',
+      'core.fund_holding',
+      'core.investment',
+      'core.lp_commitment',
+      'core.portfolio_company',
+      'core.record_alias',
+      'core.sponsor',
+      'core.sponsor_fund',
+      'core.vehicle',
+      'deal.diligence_task',
+      'deal.opportunity',
+      'deal.opportunity_stage_history',
+      'doc.document',
+      'doc.expected_document',
+      'mon.capital_notice',
+      'mon.capital_table',
+      'mon.capital_table_line',
+      'mon.cash_flow',
+      'mon.fund_holding_value',
+      'mon.holding_movement',
+      'mon.pacing_plan',
+      'mon.position_statement',
+      'mon.quarterly_performance',
+      'mon.security_class',
+      'mon.security_class_version',
+      'mon.security_right',
+      'mon.trade_ticket',
+      'mon.underwriting_case',
+      'mon.underwriting_case_point',
+      'mon.valuation',
+      'mon.valuation_approval',
+      'mon.valuation_suggestion',
+      'ops.data_exception',
+      'ops.task',
+      'rel.contact',
+    ]);
+    // Staged files and their rows carry the mark too, and stay readable: the page of a file says
+    // what became of it.
+    expect(marked.filter((t) => t.table.startsWith('stg.')).map((t) => t.table)).toEqual([
+      'stg.intake_file',
+      'stg.intake_row',
+    ]);
+    const policies = await handle.query<{ table: string; rule: string }>(
+      `select schemaname || '.' || tablename as "table",
+        policyname || ' ' || lower(permissive) || ' ' || cmd || ' ' || coalesce(qual, '') || ' ' || coalesce(with_check, '') as rule
+       from pg_policies where policyname = any($1) order by 1, 2`,
+      [TAKING_BACK],
+    );
+    const step = '( SELECT pb.in_correction() AS in_correction)';
+    const corrects = '( SELECT pb.corrects() AS corrects)';
+    const reads = `read_in_correction permissive SELECT ${step} `;
+    for (const { table, history } of book) {
+      expect(
+        policies.filter((p) => p.table === table).map((p) => p.rule),
+        table,
+      ).toEqual([
+        `corrected permissive UPDATE ${corrects} ${corrects}`,
+        `in_the_book restrictive SELECT ((taken_out_by IS NULL) OR ${step}) `,
+        ...(table === 'mon.underwriting_case_point'
+          ? [`put_back permissive INSERT  ${corrects}`]
+          : []),
+        reads,
+      ]);
+      expect(
+        policies.filter((p) => p.table === `${table}_history`).map((p) => p.rule),
+        table,
+      ).toEqual(history ? [reads] : []);
+    }
+    expect(policies.filter((p) => p.table === 'audit.event').map((p) => p.rule)).toEqual([reads]);
+    // The guards on the mark, and on what a correction may write where a history says what was so.
+    const triggers = await handle.query<{ table: string; name: string }>(
+      `select n.nspname || '.' || c.relname as "table", t.tgname as name
+       from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace
+       where t.tgname in ('mark_never_new', 'mark_by_a_correction', 'put_back_only') order by 1, 2`,
+    );
+    for (const { table, history } of marked)
+      expect(
+        triggers.filter((t) => t.table === table).map((t) => t.name),
+        table,
+      ).toEqual(['mark_by_a_correction', 'mark_never_new', ...(history ? ['put_back_only'] : [])]);
+    // A key that still counted a row taken out would refuse the right file for a name nobody sees.
+    // Those left are keys of a staged row, which every file brings anew, the lines of one table, which
+    // leave the book with it, and the pair a reference needs.
+    const keys = await handle.query<{ name: string; def: string }>(`
+      select i.relname as name, pg_get_indexdef(x.indexrelid) as def
+      from pg_index x join pg_class i on i.oid = x.indexrelid
+      join pg_attribute a on a.attrelid = x.indrelid and a.attname = 'taken_out_by'
+      where x.indisunique and not x.indisprimary order by 1`);
+    expect(
+      keys.filter((k) => !k.def.includes('taken_out_by IS NULL')).map((k) => k.name),
+    ).toEqual([
+      'capital_table_intake_row_id_key',
+      'capital_table_line_capital_table_id_security_class_id_key',
+      'contact_id_sponsor_id_key',
+      'holding_movement_intake_row_id_record_key_key',
+      'holding_movement_new_record_idx',
+      'intake_row_intake_file_id_row_no_key',
+      'security_class_intake_row_id_key',
+      'security_class_version_intake_row_id_key',
+      'security_right_intake_row_id_key',
+    ]);
   });
 
   it('never grant DELETE on financial tables or UPDATE/DELETE on the audit trail to the application role', async () => {

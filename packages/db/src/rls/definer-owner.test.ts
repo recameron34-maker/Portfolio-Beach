@@ -22,7 +22,9 @@ import type { ActorName } from './matrix.js';
  * (migration 0009, SEC-5.3). pb.sees_all_walled reads the wall tables the same way: a read rule asks
  * it once before it asks about a record by itself (migration 0068). pb.client_position_counts reads
  * core.investment and core.lp_commitment the same way (migrations 0035, 0044 and 0056): the same role
- * owns them and the function, and its answer must still take in the walled positions.
+ * owns them and the function, and its answer must still take in the walled positions. pb.taken_out
+ * reads the positions and the deals: a staged row asks it whether what it is about was taken out of
+ * the book (migration 0092).
  */
 describe('walls with a definer owner that is neither superuser nor bypassrls', () => {
   let handle: DbHandle;
@@ -41,6 +43,9 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
       alter table core.investment owner to pb_migrator;
       alter table core.lp_commitment owner to pb_migrator;
       alter function pb.client_position_counts(uuid, date, integer) owner to pb_migrator;
+      grant usage, create on schema deal to pb_migrator;
+      alter table deal.opportunity owner to pb_migrator;
+      alter function pb.taken_out(text, uuid) owner to pb_migrator;
     `);
   });
   afterAll(async () => {
@@ -62,7 +67,7 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
     }>(
       `select p.proname as name, pg_get_userbyid(p.proowner) as owner, p.prosecdef as secdef, p.proconfig as config
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-       where n.nspname = 'pb' and p.proname in ('can_see_walled', 'sees_all_walled', 'user_inside_wall', 'client_position_counts')
+       where n.nspname = 'pb' and p.proname in ('can_see_walled', 'sees_all_walled', 'user_inside_wall', 'client_position_counts', 'taken_out')
        order by 1`,
     );
     const definer = {
@@ -74,6 +79,7 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
       { name: 'can_see_walled', ...definer },
       { name: 'client_position_counts', ...definer },
       { name: 'sees_all_walled', ...definer },
+      { name: 'taken_out', ...definer },
       { name: 'user_inside_wall', ...definer },
     ]);
   });
@@ -82,13 +88,15 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
     const rows = await handle.query<{ table: string; enabled: boolean; forced: boolean }>(
       `select c.relname as "table", c.relrowsecurity as enabled, c.relforcerowsecurity as forced
        from pg_class c join pg_namespace n on n.oid = c.relnamespace
-       where n.nspname = 'core'
-         and c.relname in ('wall', 'wall_member', 'walled_record', 'investment', 'lp_commitment')
+       where (n.nspname = 'core'
+         and c.relname in ('wall', 'wall_member', 'walled_record', 'investment', 'lp_commitment'))
+         or (n.nspname = 'deal' and c.relname = 'opportunity')
        order by 1`,
     );
     expect(rows).toEqual([
       { table: 'investment', enabled: true, forced: false },
       { table: 'lp_commitment', enabled: true, forced: false },
+      { table: 'opportunity', enabled: true, forced: false },
       { table: 'wall', enabled: true, forced: true },
       { table: 'wall_member', enabled: true, forced: false },
       { table: 'walled_record', enabled: true, forced: false },
@@ -130,6 +138,30 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
       );
       expect(rows).toEqual([{ public_grants: 0, app: true }]);
     });
+  });
+
+  it('says that a position or a deal was taken out, and of no other', async () => {
+    const asked = `pb.taken_out('investment', '${ids.investment1}') as position, pb.taken_out('investment', '${ids.investmentWalled}') as other, pb.taken_out('opportunity', '${ids.opportunityOpen}') as deal`;
+    const ask = async () =>
+      withUserContext(
+        handle.db,
+        contextOf(actorByName('deal_team')),
+        async (tx) => (await tx.execute(sql.raw(`select ${asked}`))).rows[0],
+      );
+    expect(await ask()).toEqual({ position: false, other: false, deal: false });
+    await handle.exec(`
+      insert into core.book_correction (id, intake_file_id, reason, shown, asked_by, asked_at) values
+        ('39000000-0000-4000-8000-000000000001', '${ids.intakeFile}', 'The wrong file.', 'digest', '${ids.users.operations}', now());
+      alter table core.investment disable trigger user;
+      alter table deal.opportunity disable trigger user;
+      update core.investment set taken_out_by = '39000000-0000-4000-8000-000000000001' where id = '${ids.investment1}';
+      update deal.opportunity set taken_out_by = '39000000-0000-4000-8000-000000000001' where id = '${ids.opportunityOpen}';`);
+    expect(await ask()).toEqual({ position: true, other: false, deal: true });
+    await handle.exec(`
+      update core.investment set taken_out_by = null where id = '${ids.investment1}';
+      update deal.opportunity set taken_out_by = null where id = '${ids.opportunityOpen}';
+      alter table core.investment enable trigger user;
+      alter table deal.opportunity enable trigger user;`);
   });
 
   it('answers the wall question itself for a non-member, a member and the system actor', async () => {

@@ -10,7 +10,7 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { standardColumns } from './columns.js';
+import { standardColumns, takenOut } from './columns.js';
 
 export const ops = pgSchema('ops');
 
@@ -37,6 +37,7 @@ export const task = ops.table('task', {
   dueDate: date('due_date'),
   state: text('state').notNull().default('open'),
   priority: text('priority').notNull().default('normal'),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -53,6 +54,7 @@ export const dataException = ops.table('data_exception', {
   state: text('state').notNull().default('open'),
   externalTicket: text('external_ticket'),
   candidates: jsonb('candidates').notNull().default([]),
+  ...takenOut,
   ...standardColumns,
 });
 

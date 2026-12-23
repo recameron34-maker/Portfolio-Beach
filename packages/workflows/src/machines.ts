@@ -197,8 +197,9 @@ export const stagingMachine: Machine<StagingState, StagingCommand> = {
       from: 'flagged',
       to: 'rejected',
       command: 'reject',
-      roles: ['operations'],
+      roles: ['operations', 'service'],
       precondition: requireReason,
+      note: 'The system does it for a row that still waits when its file is taken back (section 28).',
     },
     {
       from: 'validated',
@@ -210,9 +211,9 @@ export const stagingMachine: Machine<StagingState, StagingCommand> = {
       from: 'validated',
       to: 'rejected',
       command: 'reject',
-      roles: ['operations', 'deal_team', 'approver'],
+      roles: ['operations', 'deal_team', 'approver', 'service'],
       precondition: requireReason,
-      note: 'A row that reads well and is not wanted.',
+      note: 'A row that reads well and is not wanted, or one that still waits when its file is taken back.',
     },
     {
       from: 'approved',
@@ -1523,6 +1524,71 @@ export const nextStepMachine: Machine<NextStepState, NextStepCommand> = {
   ],
 };
 
+// ---- 28. Taking back what a file wrote (docs/18 section 28, decision 0041 D39) ----------------
+export type BookCorrectionState = 'Asked' | 'Approved' | 'Done' | 'Refused' | 'Withdrawn';
+export type BookCorrectionCommand = 'approve' | 'refuse' | 'withdraw' | 'finish';
+
+const notWhoAsked = notSameAs(
+  'askedBy',
+  'whoever asked to take it back cannot decide on it as well: a second person does (SEC-5.6)',
+);
+
+/**
+ * core.book_correction.state: one person asks, with a reason, and another decides. An approval is
+ * for what the approver was shown, so it is refused once that has changed, and while later work
+ * rests on what would leave unless only the rest was asked for. Approved is no resting place: the
+ * same transaction carries it out, or none of it happened.
+ */
+export const bookCorrectionMachine: Machine<BookCorrectionState, BookCorrectionCommand> = {
+  name: 'book_correction',
+  states: ['Asked', 'Approved', 'Done', 'Refused', 'Withdrawn'],
+  commands: ['approve', 'refuse', 'withdraw', 'finish'],
+  initial: 'Asked',
+  terminal: ['Done', 'Refused', 'Withdrawn'],
+  transitions: [
+    {
+      from: 'Asked',
+      to: 'Approved',
+      command: 'approve',
+      roles: ['approver'],
+      precondition: all(
+        notWhoAsked,
+        flag(
+          'asShown',
+          true,
+          'what it would do has changed since this page was opened: read it again, then decide',
+        ),
+        flag(
+          'nothingRestsOnIt',
+          true,
+          'something in the book rests on it now: withdraw or refuse this, and ask to take back the rest only',
+        ),
+      ),
+    },
+    {
+      from: 'Asked',
+      to: 'Refused',
+      command: 'refuse',
+      roles: ['approver'],
+      precondition: all(notWhoAsked, requireReason),
+    },
+    {
+      from: 'Asked',
+      to: 'Withdrawn',
+      command: 'withdraw',
+      roles: ['operations', 'deal_team', 'approver'],
+      precondition: isAmong('askers', 'only whoever asked for it withdraws it'),
+    },
+    {
+      from: 'Approved',
+      to: 'Done',
+      command: 'finish',
+      roles: ['service'],
+      note: 'A step of the approval, in the same transaction; nobody sends it.',
+    },
+  ],
+};
+
 export const MACHINES = {
   valuation: valuationMachine,
   statedValue: statedValueMachine,
@@ -1543,4 +1609,5 @@ export const MACHINES = {
   approvedStatistic: approvedStatisticMachine,
   weeklyIssue: weeklyIssueMachine,
   nextStep: nextStepMachine,
+  bookCorrection: bookCorrectionMachine,
 } as const;

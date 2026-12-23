@@ -35,6 +35,8 @@ import { loadHeader } from '../intake/stage.js';
 import type { FileHeader } from '../intake/stage.js';
 import { FIGURE_KINDS } from './model.js';
 import type { PlannedRow, Text, Walled } from './model.js';
+import { outcomeOf } from './outcome.js';
+import type { Outcome } from './outcome.js';
 import { pageOf } from './paper.js';
 import { figuresShown, keptFigures } from './standing.js';
 import type { KeptFigures } from './standing.js';
@@ -111,6 +113,8 @@ export interface StagedBookRow {
   targetId: string | null;
   changes: BookChange[];
   findings: BookFinding[];
+  /** What it wrote was taken back since (decision 0041 D39). */
+  isOut?: boolean;
 }
 
 /** The place in its file a row was read from. */
@@ -283,6 +287,7 @@ const parseRow = (row: {
   no: number;
   status: StagingState;
   targetId: string | null;
+  isOut: boolean;
   payload: unknown;
   diff: unknown;
   validation: unknown;
@@ -291,6 +296,7 @@ const parseRow = (row: {
   no: row.no,
   status: row.status,
   targetId: row.targetId,
+  isOut: row.isOut,
   payload: payloadShape.parse(row.payload),
   changes: diffShape.parse(row.diff).changes,
   findings: z.array(bookFinding).parse(row.validation),
@@ -309,7 +315,13 @@ export const asStaged = (row: RowToStage): StagedBookRow => ({
 
 const r = schema.intakeRow;
 /** What a decision changes of a staged row, beside what only its policy reads. */
-const DECIDED = { id: r.id, no: r.rowNo, status: r.status, targetId: r.targetId };
+const DECIDED = {
+  id: r.id,
+  no: r.rowNo,
+  status: r.status,
+  targetId: r.targetId,
+  isOut: sql<boolean>`${r.takenOutBy} is not null`,
+};
 
 const inFull = async (tx: Tx, which: SQL): Promise<StagedBookRow[]> =>
   (
@@ -434,6 +446,7 @@ export async function loadBookFile(
   const totals = kept.expected ?? [];
   const expected = hidden > 0 ? [] : await withNames(tx, totals);
   const figures = kept.figures ?? null;
+  const became = await outcomeOf(tx, fileId, fileHash, rows);
   return {
     header,
     source,
@@ -449,7 +462,7 @@ export async function loadBookFile(
       receivedAt: header.file.receivedAt,
       receivedBy: header.file.receivedBy,
       status: header.file.status,
-      rows: rows.map(({ id, status, targetId, payload, changes, findings }) => ({
+      rows: rows.map(({ id, status, targetId, payload, changes, findings, isOut }) => ({
         id,
         sheet: payload.sheet,
         row: payload.row,
@@ -463,6 +476,8 @@ export async function loadBookFile(
         changes,
         findings,
         status,
+        ...decidedOf(became, id),
+        ...(isOut === true ? { takenBack: true } : {}),
       })),
       sheets: reading.sheets,
       counts: countEffects(rows.map((r) => r.payload.effect)),
@@ -471,9 +486,15 @@ export async function loadBookFile(
       ...(documentId === undefined ? {} : { documentId }),
       ...(expected.length === 0 ? {} : { expected }),
       ...(figures === null ? {} : { figures: await figuresShown(tx, figures) }),
+      ...became.file,
     },
   };
 }
+
+const decidedOf = ({ decided }: Outcome, rowId: string): Pick<BookRow, 'decided'> => {
+  const said = decided.get(rowId);
+  return said === undefined ? {} : { decided: said };
+};
 
 /**
  * The document that keeps each file, by the hash of its content, for a reader who may open it: the
