@@ -437,7 +437,11 @@ describe('the team schedule as a list', () => {
       'true',
     );
     expect(screen.getByText('Nothing on this day.')).toBeInTheDocument();
-    await user.click(within(table).getByRole('button', { name: 'Jul 9, 2025: 2 entries' }));
+    const ninth = within(table).getByRole('button', { name: 'Jul 9, 2025: 2 entries' });
+    // What is written on it is in its name: the day alone, for the number under it is drawn.
+    expect(ninth).toHaveTextContent(/^9$/);
+    expect(ninth.querySelector('[data-count="2"]')).not.toBeNull();
+    await user.click(ninth);
     expect(screen.getByTestId('schedule-day')).toHaveTextContent('Wednesday, Jul 9, 2025');
     expect(lines()).toHaveLength(2);
   });

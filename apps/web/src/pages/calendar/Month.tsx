@@ -170,7 +170,8 @@ function PhoneMonth({
               onClick={() => setPicked(day)}
             >
               <span>{Number(day.slice(8))}</span>
-              <span className="pb-month-count">{count === 0 ? '' : count}</span>
+              {/* Drawn by the stylesheet: the name says how many, and holds what is written here. */}
+              <span className="pb-month-count" data-count={count === 0 ? undefined : count} />
             </button>
           );
         }}

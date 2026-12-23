@@ -154,6 +154,9 @@
   line-height: var(--pb-text-sm-lh);
   color: var(--pb-accent-ink);
 }
+.pb-month-count::after {
+  content: attr(data-count);
+}
 
 /* ---- The list ---- */
 .pb-schedule-earlier {
