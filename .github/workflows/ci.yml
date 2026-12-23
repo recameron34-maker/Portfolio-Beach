@@ -126,7 +126,7 @@ jobs:
       # One run: it includes the tests tagged @a11y. `pnpm test:a11y` runs those alone, for a
       # laptop; running it here as well repeated 29 of the 64 tests and overran the limit.
       - run: pnpm test:e2e --shard=${{ matrix.part }}/4
-  # The one check that stands for the four parts, and for the private portal further down.
+  # The one check that stands for the four parts, and for the two of the private portal further down.
   e2e:
     needs: [browser, portal]
     if: ${{ !cancelled() && github.event_name == 'pull_request' }}
@@ -175,8 +175,10 @@ jobs:
         if: github.event_name == 'pull_request'
       - run: pnpm check:audit:py
         if: github.event_name == 'pull_request'
+  # In two parts side by side: one after the other they took 25 of the 30 minutes they may take, and
+  # every page that is added makes them longer.
   portal:
-    name: private portal in a browser
+    name: private portal in a browser (${{ matrix.part }} of 2)
     # The site as Cloudflare builds it, with the full portal in its private area (decision 0041,
     # D25): the store in Cloudflare's own runtime, then the portal walked as its people use it.
     # Everything runs on this machine with made-up records; nothing is deployed or signed in to.
@@ -184,6 +186,12 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: 1, engines: chromium }
+          - { part: 2, engines: webkit firefox }
     steps:
       - uses: actions/checkout@v4 # pin to SHA
       - uses: pnpm/action-setup@v4 # pin to SHA
@@ -191,16 +199,17 @@ jobs:
       - uses: actions/setup-node@v4 # pin to SHA
         with: { node-version-file: .nvmrc, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @pb/site exec playwright install --with-deps chromium webkit firefox
+      - run: pnpm --filter @pb/site exec playwright install --with-deps ${{ matrix.engines }}
       - run: pnpm --filter @pb/site build:site-only # compiles the packages and the demo as well
         id: built
       - run: pnpm --filter @pb/site check:private
-      # The people who are invited open it in what they have: the engines of Safari and Firefox.
-      - run: node apps/site/scripts/check-private-app.mjs --in=webkit
-        if: ${{ !cancelled() && steps.built.outcome == 'success' }}
-      - run: node apps/site/scripts/check-private-app.mjs --in=firefox
-        if: ${{ !cancelled() && steps.built.outcome == 'success' }}
+        if: matrix.part == 1
       # The demo beside it, built already: every page for six of its people, and what it answers.
       - run: pnpm --filter @pb/web probe:preview
-        if: ${{ !cancelled() && steps.built.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.built.outcome == 'success' && matrix.part == 1 }}
         env: { PB_PREVIEW_OUT: '${{ github.workspace }}/apps/site/dist/demo' }
+      # The people who are invited open it in what they have: the engines of Safari and Firefox.
+      - run: node apps/site/scripts/check-private-app.mjs --in=webkit
+        if: ${{ !cancelled() && steps.built.outcome == 'success' && matrix.part == 2 }}
+      - run: node apps/site/scripts/check-private-app.mjs --in=firefox
+        if: ${{ !cancelled() && steps.built.outcome == 'success' && matrix.part == 2 }}

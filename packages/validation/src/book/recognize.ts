@@ -24,6 +24,7 @@ import type { HeadingMatch } from './headings.js';
 import { areOfFigures, comesBack, datedRows } from './history.js';
 import { amountIn, isLedger, standApart, standTogether } from './ledger-form.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
+import { namesAre } from './names-alone.js';
 import type { BookQuestion } from './questions.js';
 import { inSentence, listed, say } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
@@ -136,6 +137,8 @@ export interface SheetContext extends TermLists {
   ofFunds?: boolean;
   /** Another sheet has the figures of investments, and this one can say more about them. */
   schedule?: boolean;
+  /** The table is one page about one thing, with a column for each of its labels. */
+  page?: boolean;
 }
 
 /* ---- One kind at a time ---- */
@@ -891,9 +894,15 @@ class Trial {
     const isSaid =
       outright === undefined ||
       columns.some(({ field, strength }) => field === outright && strength !== 'weak');
-    const possible =
-      (isSaid && SHOWS[kind].every(gives)) || (SHOWS_TOO[kind]?.every(gives) ?? false);
-    const whenNamed = possible || (SHOWS_WHEN_NAMED[kind]?.every(gives) ?? false);
+    const shown = (isSaid && SHOWS[kind].every(gives)) || (SHOWS_TOO[kind]?.every(gives) ?? false);
+    // The labels of a page stand in any order, and each has one value.
+    const names =
+      this.context.page === true
+        ? 'of the rows'
+        : namesAre(kind, columns, ({ column }) => this.contentsOf(column));
+    const possible = shown && names === 'of the rows';
+    const whenNamed =
+      (shown && names !== 'labels') || (SHOWS_WHEN_NAMED[kind]?.every(gives) ?? false);
     return { kind, columns, missing, loose, score, possible, whenNamed, notes: [] };
   }
 
@@ -1198,9 +1207,14 @@ function isDetails(holding: Try, best: Try | undefined, schedule: boolean): bool
 }
 
 /** What a table adds its figures up by, when it has no line for an investment: "vehicle". */
-function addedUpBy(holding: Try): string | null {
+function addedUpBy(holding: Try, contents: ReadonlyMap<number, Contents>): string | null {
   if (has(holding, 'company', 'investmentNumber') || !has(holding, 'cost', 'paidIn', 'value'))
     return null;
+  const isVintage = ({ column: { heading, index } }: ColumnUse): boolean => {
+    const { filled = 0, years = 0 } = contents.get(index) ?? {};
+    return /\bvintage\b/i.test(heading.text) && years > 0 && years * 2 > filled;
+  };
+  if (holding.columns.some(isVintage) && !has(holding, 'vehicle', 'fund')) return 'vintage';
   const by = ['vehicle', 'sponsor', 'fund', 'sector', 'geography', 'dealType'];
   const field = by.find((key) => has(holding, key));
   return field === undefined ? null : (bookField('holding', field)?.label.toLowerCase() ?? null);
@@ -1241,6 +1255,10 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
   const dates = context.dates === true;
   const tries = (dates ? DATED_KINDS : BOOK_KIND_ORDER).map((kind) => trial.of(kind));
   const [best, ...others] = rank(tries, named);
+  // A sponsor's fund has a place for the fees of our own vehicles, and a vehicle has none.
+  const vehicle = tries.find(({ kind }) => kind === 'vehicle');
+  if (best?.kind === 'fund' && vehicle?.possible === true)
+    if (!others.some(({ kind }) => kind === 'vehicle')) others.push(vehicle);
   const nothing = (confidence: 'sure' | 'unsure', finding: BookFinding): Recognition => ({
     kind: null,
     confidence,
@@ -1264,7 +1282,7 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
   if (!dates && holding !== undefined && isDetails(holding, best, context.schedule === true))
     return taken(holding, { confidence: 'likely', details: true });
   if (best === undefined) {
-    const by = holding === undefined ? null : addedUpBy(holding);
+    const by = holding === undefined ? null : addedUpBy(holding, contentsOf(table));
     if (by !== null) {
       return nothing(
         'sure',
