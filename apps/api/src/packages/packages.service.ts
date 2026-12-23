@@ -181,7 +181,7 @@ const storedOverrideEntry = z.object({
   elementId: z.string(),
   value: z.string(),
 });
-const storedChangeLog = z.array(z.union([storedRun, storedOverrideEntry]));
+export const storedChangeLog = z.array(z.union([storedRun, storedOverrideEntry]));
 
 /**
  * The company of each position of a package's latest content, by position number, as the
@@ -827,7 +827,12 @@ export class PackagesService {
     const started = performance.now();
     const rendered = this.writableFiles(
       content,
-      fileLockOf({ version: locked.version, contentHash, approvedAt: approvedAt.toISOString() }),
+      fileLockOf({
+        version: locked.version,
+        contentHash,
+        approvedAt: approvedAt.toISOString(),
+        zone: this.adapters.clock.zone,
+      }),
     );
     // The time of the one render step that made every file of the approval.
     const renderMs = Math.round(performance.now() - started);
@@ -991,6 +996,7 @@ export class PackagesService {
           version: record.version,
           contentHash: record.contentHash,
           approvedAt: record.approvedAt.toISOString(),
+          zone: this.adapters.clock.zone,
         }),
       );
       return 'refused' in again ? again.refused : null;
@@ -1419,6 +1425,7 @@ export class PackagesService {
       correctionReason: record.correctionReason,
       contentHash: record.contentHash,
       releasedBy,
+      releasedOn: record.releasedAt === null ? null : this.adapters.clock.dayOf(record.releasedAt),
       content,
       findings,
       tieOutExplanations: record.tieOutExplanations as Record<string, string>,

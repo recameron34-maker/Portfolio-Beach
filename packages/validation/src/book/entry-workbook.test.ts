@@ -239,7 +239,7 @@ describe('the entry workbook', () => {
     ]);
   });
 
-  it('takes no fact for a row from the line over the headings or the name of the file', () => {
+  it('takes no day for a row from the line over the headings or the name of the file, only what its amounts are in', () => {
     const { headings } = sentSheet('Values');
     const line = headings.map((heading) =>
       heading === 'Company' ? 'Example Cedar Holdings' : heading === 'Value' ? '100' : '',
@@ -250,7 +250,7 @@ describe('the entry workbook', () => {
       [],
       'Values 2026-09-30.xlsx',
     );
-    expect(reading.rows[0]?.values).toMatchObject({ value: '100.00', currency: 'USD' });
+    expect(reading.rows[0]?.values).toMatchObject({ value: '100000.00', currency: 'EUR' });
     expect(reading.rows[0]?.values.asOf ?? null).toBeNull();
   });
 

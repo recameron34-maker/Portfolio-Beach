@@ -122,13 +122,24 @@ export const isOverRemarks = (title: string): boolean =>
 const GENERAL =
   /^(?:by|per) |\b(?:totals?|sums?|amounts?|figures?|check(?:s|ed)?|control|summary|overview|results?|reconcil\w*|proof|lists?|tables?|workbook|(?:all|each|every|per) sheets?)\b/i;
 export const isGeneral = (title: string): boolean => GENERAL.test(title);
+/**
+ * Whether a title is over counts and sums both, "Row counts and column totals by sheet": it says of
+ * no figure which of the two it is.
+ */
+export function isOfBoth(title: string): boolean {
+  const [counts, others] = [true, false].map((isOne) =>
+    title.split(/ (?:and|plus) |[&+/,]/i).filter((words) => isCount(words) === isOne),
+  );
+  return (counts ?? []).length > 0 && (others ?? []).flatMap(formsOf).some(isOfFigures);
+}
 
 /* ---- Whose a figure is ---- */
 
+// "Commitment in source" is said of whose it is; the "in" of "paid in" belongs to the amount.
 const OF_SOURCE =
-  /\b(?:as )?(?:per |in |from |by )?(?:the |your |our |my )?(?:(?:sources?|originals?)(?: files?| data| documents?)?|should be|expected)\b|\byour (?:files?|data)\b/gi;
+  /\b(?:as )?(?:per |(?<!\bpaid )in |from |by )?(?:the |your |our |my )?(?:(?:sources?|originals?)(?: files?| data| documents?)?|should be|expected)\b|\byour (?:files?|data)\b/gi;
 const OF_WORKBOOK =
-  /\b(?:in |from )?(?:the |this |your |our |my )?(?:(?:entry |filled )?workbook|template|output|filled(?: in)?|as read|actual)\b/gi;
+  /\b(?:(?<!\bpaid )in |from )?(?:the |this |your |our |my )?(?:(?:entry |filled )?workbook|template|output|filled(?: in)?|as read|actual)\b/gi;
 /** Words that say no more than whose figure it is. */
 export const FILLER = /^(?:sums?|totals?|files?|data|figures?|says?|has|gives?)$/i;
 

@@ -180,7 +180,9 @@ function TopPositionsCard({ summary }: { summary: AnalyticsSummary }): ReactNode
   const narrow = useNarrowScreen();
   return (
     <Card>
-      <SectionHeader aside={`Top ${top.length} by NAV`}>Largest positions</SectionHeader>
+      <SectionHeader {...(first === undefined ? {} : { aside: `Top ${top.length} by NAV` })}>
+        Largest positions
+      </SectionHeader>
       {first === undefined ? (
         <EmptyState
           title="No active positions"

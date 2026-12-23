@@ -30,6 +30,7 @@ function contactsFixture(): SponsorContactList {
         email: 'ines.halloran@kelpwood.example',
         interactions: 4,
         lastInteractionAt: '2025-06-12T14:00:00.000Z',
+        lastInteractionOn: '2025-06-12',
       },
       {
         id: uuid(2),
@@ -38,6 +39,7 @@ function contactsFixture(): SponsorContactList {
         email: 'tomas.verhoeven@kelpwood.example',
         interactions: 1,
         lastInteractionAt: '2025-03-03T09:00:00.000Z',
+        lastInteractionOn: '2025-03-03',
       },
       {
         id: uuid(3),
@@ -46,6 +48,7 @@ function contactsFixture(): SponsorContactList {
         email: 'wren.adeyemi@kelpwood.example',
         interactions: 0,
         lastInteractionAt: null,
+        lastInteractionOn: null,
       },
     ],
   };
@@ -57,6 +60,7 @@ function interactionsFixture(): SponsorInteractionPage {
     id: uuid(10 + n),
     type: 'email' as const,
     occurredAt,
+    occurredOn: occurredAt.slice(0, 10),
     aiSummary,
     contacts: [
       { id: uuid(1), fullName: 'Ines Halloran' },

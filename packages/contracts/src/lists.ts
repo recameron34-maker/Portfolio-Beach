@@ -540,7 +540,7 @@ export const LISTS = {
   'deal.notices': ofInvestment('Capital notices', '/capital-notices'),
   'deal.change_requests': ofInvestment('Change requests', '/change-requests'),
   'deal.documents': ofInvestment('Documents', '/documents'),
-  'deal.open_work': ofInvestment('Open work'),
+  'deal.expected': ofInvestment('Expected documents', '/expected-documents'),
   'deal.sponsor_funds': ofInvestment('Sponsor funds', '/sponsors/{id}'),
   'deal.sponsor_positions': ofInvestment('Other positions', '/sponsors/{id}'),
 } as const satisfies Record<string, ListDefinition>;

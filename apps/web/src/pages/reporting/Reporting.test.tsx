@@ -89,6 +89,10 @@ describe('weekly report page', () => {
 
     const movers = screen.getByRole('table', { name: 'Movers' });
     expect(movers).toHaveTextContent('12.0%');
+    // A fund that called capital is worth more without a gain: the page says what the change counts.
+    expect(screen.getByRole('heading', { name: /^Movers/ })).toHaveTextContent(
+      'Locked fair value against the prior quarter end, cash paid in or received included',
+    );
     // Up and Down in neutral words after a drawn mark: a fall is reported, not alarmed.
     for (const word of ['Up', 'Down']) {
       const direction = within(movers).getByText(word);
@@ -182,6 +186,22 @@ describe('weekly report page', () => {
     expect(screen.getByText('All current')).toBeVisible();
     expect(screen.getByText('AI draft')).toBeVisible();
     expect(screen.queryByTestId('commentary-source')).toBeNull();
+  });
+
+  it('does not call the values of an empty portfolio current', async () => {
+    const full = weeklyReportFixture();
+    mockApi({
+      '/api/v1/reports/weekly': {
+        body: weeklyReportFixture({
+          summary: { ...full.summary, activeInvestments: 0 },
+          staleValuations: [],
+        }),
+      },
+    });
+    render(withQueries(<WeeklyReportPage />));
+    expect(await screen.findByTestId('stale-none')).toHaveTextContent('No active position');
+    expect(screen.queryByText('All current')).toBeNull();
+    expect(screen.queryByText(/Every active position/)).toBeNull();
   });
 
   it('says how far past due an open notice is, under its date, until the money moves', async () => {

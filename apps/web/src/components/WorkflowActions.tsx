@@ -249,7 +249,8 @@ export function ReasonDialog({
 }
 
 /**
- * The page's one status region: the latest action result, good or refused (AdminFlags pattern).
+ * The one status region of a page, or of a part of one that takes its own actions (its tasks, its
+ * comments): the latest action result, good or refused (AdminFlags pattern).
  * With an `id` it can take focus from a script (never on the way through the page with Tab): a
  * page moves focus here when a command leaves the person no button to land on.
  */

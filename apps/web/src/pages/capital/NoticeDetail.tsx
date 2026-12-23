@@ -91,6 +91,7 @@ import {
   RELEASE_ALLOWED,
 } from './tickets.js';
 import { kindLabel, NUMBER_SOURCE_WORDS, RESULT_WORDS } from './wires.js';
+import { RecordComments } from '../work/Comments.js';
 import './capital.css';
 
 type NoticeOption = CommandOption<CapitalNoticeState, CapitalNoticeCommand>;
@@ -763,5 +764,10 @@ export function CapitalNoticePage(): ReactNode {
       </>
     );
   }
-  return <NoticeBody notice={q.data} roles={me.data?.roles ?? []} />;
+  return (
+    <>
+      <NoticeBody notice={q.data} roles={me.data?.roles ?? []} />
+      <RecordComments about={{ entity: 'mon.capital_notice', id }} />
+    </>
+  );
 }

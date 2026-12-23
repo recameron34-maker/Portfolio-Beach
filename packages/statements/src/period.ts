@@ -60,9 +60,12 @@ export function periodOf(
   const labelled = ends.map((one): Titled => ({ ...ofLabel(paper, one), heading: one.heading }));
   // "Statement date: June 30, 2026" is the date of the statement and no title.
   const others = new Set(dated.filter(({ name }) => name !== 'period_end').map((one) => one.at));
+  // A date behind its own label is read by it: "As of | Sep-26" is no title of September.
+  const isLabelled = (at: number, piece: Piece): boolean =>
+    ends.some((one) => one.at === at && one.from >= piece.from && one.end <= piece.end);
   const titled = titleLines(paper, lines, manner)
     .filter((index) => !others.has(lines[index]?.at ?? -1))
-    .flatMap((line) => inTitle(paper, lines, line, manner));
+    .flatMap((line) => inTitle(paper, lines, line, manner, isLabelled));
   // The day over a column is the paper's own where nothing else says one, or says the same.
   const all = [...labelled, ...titled];
   const own = all.filter(({ heading }) => !heading);
@@ -170,7 +173,7 @@ function answer(
 
 function ofLabel(paper: Paper, one: DatedLabel): Said {
   const { date, period, words, at, from, end } = one;
-  const whole = period ?? {
+  const read = period ?? {
     start: date.start,
     end: date.iso,
     exact: date.exact,
@@ -179,6 +182,9 @@ function ofLabel(paper: Paper, one: DatedLabel): Said {
     to: date.end,
     first: null,
   };
+  // "As of: Sep-26" prints the month that a time ends in, and "Period: Sep-26" the whole of it.
+  const isLast = isMonth(date) && read.first === null && !/\bperiod$/i.test(one.label);
+  const whole = isLast ? { ...read, start: null } : read;
   return {
     ...foundAt(paper.lines, words, at, { from, end }),
     period: named(one.label, whole),
@@ -338,10 +344,12 @@ function inTitle(
   lines: readonly ReadLine[],
   index: number,
   manner: Manner,
+  isLabelled: (at: number, piece: Piece) => boolean,
 ): Titled[] {
   const line = lines[index];
   if (line === undefined) return [];
   return line.pieces.flatMap((piece): Titled[] => {
+    if (isLabelled(line.at, piece)) return [];
     const lead = leadAbove(lines, index, piece, manner);
     const text = lead === null ? piece.text : `${lead.text} ${piece.text}`;
     const period = periodIn(text, manner.order);
@@ -430,9 +438,14 @@ function closingDay(
   };
   for (const table of tables)
     for (const row of table.rows) {
-      const { name, asOf } = row.label;
+      const { name, asOf, text } = row.label;
       const last = row.parts.at(-1);
-      if (last !== undefined && isTimed(name))
+      const under = row.figures.some(
+        ({ heading }) => heading.basis === null && isTimed(heading.name),
+      );
+      // "Q3 2026" is the time of the figure it has under "Closing balance".
+      const isTime = name === null && readPhrase(withoutDates(text, datesIn(text, null))) !== null;
+      if (last !== undefined && (isTimed(name) || (under && isTime)))
         offer(asOf, () =>
           foundAt(paper.lines, row.parts, last.at, {
             from: last.from,

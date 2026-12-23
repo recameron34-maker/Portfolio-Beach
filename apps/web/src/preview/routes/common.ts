@@ -41,16 +41,17 @@ export interface SimContext {
   /** The page's own fetch for a static asset beside it (a bundled sample export), never an API path. */
   fetchAsset: (path: string) => Promise<Response>;
   /**
+   * What another read of the API answers this credential as the session stands, simulated or
+   * recorded, for what is gathered from other pages (My work, the search); null where they are
+   * refused it. A route that reads several asks through recordsOf (routes/records.ts).
+   */
+  ask: (credential: string, path: string) => Promise<unknown>;
+  /**
    * Whether the reporting area opens on a package and on an issued weekly report the simulation
    * makes itself (decision 0031, D34). True in the built preview; the tests of the gates start
    * from no package and no issue.
    */
   opensOnPackage: boolean;
-  /**
-   * What a page of this reader's gets for a GET, wherever it is answered from; undefined where the
-   * reader is refused or the record is not there for them.
-   */
-  ask: <T>(credential: string, path: string, schema: z.ZodType<T>) => Promise<T | undefined>;
 }
 
 /** The acting user as the API reports it: the credential's recorded GET /api/v1/auth/me. */

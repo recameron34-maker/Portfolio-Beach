@@ -323,9 +323,13 @@ function DimensionCard({ cut, asOf }: { cut: Dimension; asOf: string }): ReactNo
         ],
   );
   const flagged = bars.filter((bar) => bar.emphasis).map((bar) => bar.label);
-  const unmarked = cut.lines.some((line) => line.reason === 'unplaced')
+  const isOpen = cut.lines.some((line) => line.reason === 'unplaced');
+  const hasRange = isOpen || cut.lines.some((line) => line.status !== null);
+  const unmarked = isOpen
     ? 'No share is known to be outside its range'
-    : 'Every share with a range is inside it';
+    : hasRange
+      ? 'Every share with a range is inside it'
+      : 'No range is set to compare them with';
   return (
     <Card testId={`pacing-${cut.dimension}`}>
       <SectionHeader>{label}</SectionHeader>

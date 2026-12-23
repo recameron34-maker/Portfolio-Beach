@@ -1,21 +1,19 @@
 import type {
-  DocumentDefinitions,
+  ExpectedDocument,
   ExtractionRunState,
   MonitoringApproval,
   MonitoringBoard,
   MonitoringBoardRow,
 } from '@pb/contracts';
 import { toCsv } from '@pb/validation';
-import { QUARTERLY_REPORTING_DEAL_TYPES, deriveExpected } from '../documents/expected.js';
 
 /*
  * The monitoring board's rules (docs/04 M9, decision 0012), pure so the service, the tests and
- * the preview judge a row the same way. One row per investment held at the period end: its
- * expected document (a quarterly report for the deal types that report quarterly figures, the
- * sponsor fund's capital account statement for the others), the latest extraction run of the
- * investment for that period, and the approval the quarter has reached. Nothing here reads the
- * database or the clock: the service loads the rows under the caller's row-level security and
- * passes the as-of day in.
+ * the preview judge a row the same way. One row per investment held at the period end: what its
+ * quarter waits for, as the tracker has it (the report of a company or a borrower, the account of a
+ * fund commitment), the latest extraction run of the investment for that period, and the approval
+ * the quarter has reached. Nothing here reads the database or the clock: the service loads the
+ * rows under the caller's row-level security.
  */
 
 /** The investment columns the board shows, as the portfolio loaders read them. */
@@ -29,15 +27,6 @@ export interface BoardInvestment {
   dealType: string;
 }
 
-/** The expected row that answers for the investment this quarter, with the day its document arrived. */
-export interface BoardExpected {
-  id: string;
-  dueDate: string;
-  receivedDocumentId: string | null;
-  /** The calendar day (UTC) the matched document was received; null when none is matched. */
-  receivedOn: string | null;
-}
-
 /** The latest extraction run of the investment for the period, with its undecided flags counted. */
 export interface BoardRun {
   id: string;
@@ -48,14 +37,9 @@ export interface BoardRun {
   flagsCount: number;
 }
 
-/** The approved mon.quarterly_performance record of the investment for the period, when one exists. */
+/** The approved record of the investment for the quarter, when one exists. */
 export interface BoardRecord {
   approvedAt: string | null;
-}
-
-/** Whether a deal type's sponsor reports quarterly figures, so the board expects a report rather than a statement. */
-export function reportsQuarterly(dealType: string): boolean {
-  return QUARTERLY_REPORTING_DEAL_TYPES.includes(dealType);
 }
 
 /**
@@ -76,20 +60,13 @@ export function approvalOf(
   return { approval: 'none', approvedAt: null };
 }
 
-/**
- * One board row. Without an expected row (the quarter's rows were not generated, or the sponsor
- * fund has no statement expected) the document is 'expected' with no due date and no age: the
- * board never invents a deadline (rule 10).
- */
+/** One board row: what its line of the tracker says, beside the run and the approval. */
 export function boardRowOf(
   investment: BoardInvestment,
   periodEnd: string,
-  asOf: string,
-  settings: Pick<DocumentDefinitions, 'lateAfterDays' | 'missingAfterDays'>,
-  inputs: { expected: BoardExpected | null; run: BoardRun | null; record: BoardRecord | null },
+  inputs: { expected: ExpectedDocument | null; run: BoardRun | null; record: BoardRecord | null },
 ): MonitoringBoardRow {
   const { expected, run, record } = inputs;
-  const judged = expected === null ? null : deriveExpected(expected, asOf, settings);
   return {
     investmentId: investment.id,
     investmentNumber: investment.investmentNumber,
@@ -99,9 +76,9 @@ export function boardRowOf(
     dealType: investment.dealType,
     periodEnd,
     expectedDocumentId: expected?.id ?? null,
-    documentStatus: judged?.status ?? 'expected',
+    documentStatus: expected?.status ?? 'expected',
     dueDate: expected?.dueDate ?? null,
-    ageDays: judged?.ageDays ?? null,
+    ageDays: expected?.ageDays ?? null,
     documentId: expected?.receivedDocumentId ?? run?.documentId ?? null,
     runId: run?.id ?? null,
     runState: run?.state ?? null,

@@ -9,6 +9,7 @@ import type {
   EngineStarted,
   EngineStep,
   EngineWord,
+  Team,
 } from './protocol.js';
 
 /** What went wrong in the worker, in its own words; `reason` says why a book was refused. */
@@ -77,11 +78,16 @@ export class EngineClient {
   }
 
   /**
-   * Opens another version in place of the current one; the seat stays. When it is refused, the
-   * current one is still open.
+   * Opens another version in place of the current one; the seat stays, and the team is put on
+   * record in it. When it is refused, the current one is still open.
    */
-  async reopen(book: Uint8Array | null): Promise<void> {
-    await this.#ask<'reopen'>({ ask: 'reopen', book });
+  async reopen(book: Uint8Array | null, team: Team | null = null): Promise<void> {
+    await this.#ask<'reopen'>({ ask: 'reopen', book, team });
+  }
+
+  /** Puts the team as it is now on record in the open book. That alone is no change to save. */
+  async team(team: Team): Promise<void> {
+    await this.#ask<'team'>({ ask: 'team', team });
   }
 
   /** Ends the worker at once. What was not asked for with `book` is gone. */

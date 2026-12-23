@@ -530,6 +530,71 @@ describe('Securities tab', () => {
       );
     });
 
+    it('names a warrant that has expired, which is no row of what is paid', async () => {
+      const warrant = classOf({
+        n: 5,
+        shortName: 'Common Warrants',
+        securityType: SECURITY_TYPE.warrant,
+        terms: { expiryDate: '2024-06-30' },
+      });
+      show({ securities: { classes: [SERIES_B, COMMON, warrant] } });
+      expect(await screen.findByTestId('sale-tiles')).toBeVisible();
+      expect(screen.getByTestId('securities-sale')).toHaveTextContent(
+        'Common Warrants: nothing, since they could be exercised until Jun 30, 2024.',
+      );
+    });
+
+    it('names a class whose terms start after the day of the sale, which it leaves out', async () => {
+      const late = classOf({
+        n: 5,
+        shortName: 'Series C Preferred',
+        securityType: SECURITY_TYPE.preferred,
+        terms: {},
+      });
+      show({
+        securities: { classes: [SERIES_B, COMMON, late] },
+        sale: { asOf: '2024-06-30', notBegun: [classId(5)] },
+      });
+      expect(await screen.findByTestId('sale-tiles')).toBeVisible();
+      const words =
+        'Series C Preferred: left out, since its terms on record start after Jun 30, 2024. If it was there by then, the day in "Terms from" is too late.';
+      expect(within(screen.getByTestId('securities-sale')).getByText(words)).toBeVisible();
+    });
+
+    it('says beside the classes and beside a sale that they cost less than the position', async () => {
+      const costApart = { classes: '12500000', onRecord: '15000000', statedOn: '2025-03-31' };
+      show({ securities: { costApart } });
+      const words = /this position has \$15,000,000 at cost as of Mar 31, 2025/;
+      expect(await screen.findByTestId('sale-tiles')).toBeVisible();
+      expect(within(screen.getByTestId('securities-sale')).getByText(words)).toBeVisible();
+      expect(within(screen.getByTestId('securities-held')).getByText(words)).toBeVisible();
+    });
+
+    it('says beside a sale that a dividend in cash counts as owed though it may be paid', async () => {
+      show({ securities: { classes: [COMMON, { ...SERIES_B, unpaidSince: '2021-06-30' }] } });
+      const words =
+        /No payment of the dividend on Series B Preferred is on record, so a sale counts all of it since Jun 30, 2021 as still owed/;
+      expect(await screen.findByTestId('sale-tiles')).toBeVisible();
+      expect(within(screen.getByTestId('securities-sale')).getByText(words)).toBeVisible();
+    });
+
+    it('says beside what we receive that ours may have grown by a dividend in shares', async () => {
+      const cls = {
+        ...SERIES_B,
+        terms: {
+          ...SERIES_B.terms!,
+          dividendRate: '0.08',
+          dividendForm: 'dividend_form.pik_shares',
+        },
+        count: { outstanding: '2000000', countedOn: '2024-03-31' },
+      };
+      show({ securities: { classes: [COMMON, cls] } });
+      const words = /our part of a sale comes out too low/;
+      expect(await screen.findByTestId('sale-tiles')).toBeVisible();
+      expect(within(screen.getByTestId('securities-sale')).getByText(words)).toBeVisible();
+      expect(within(screen.getByTestId('securities-held')).getByText(words)).toBeVisible();
+    });
+
     it('says of a company with common alone that nothing comes before it, at any value', async () => {
       const base = saleFixture();
       const [start, , , end] = base.curve.points;
@@ -577,6 +642,7 @@ describe('Securities tab', () => {
       const { company } = securitiesFixture();
       const { sale, curve } = saleFixture();
       show({
+        securities: { classes: [SERIES_B, { ...COMMON, count: null }] },
         sale: {
           company: { ...company, complete: false, said: null, withoutCount: [classId(2)] },
           missing: [{ record: 'class', key: classId(1), terms: ['dividendRate'] }],

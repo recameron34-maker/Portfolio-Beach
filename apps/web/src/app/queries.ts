@@ -15,6 +15,7 @@ import {
   documentPage,
   documentPages,
   expectedDocumentPage,
+  lateDocuments,
   extractionBatchPage,
   extractionRunDetail,
   extractionRunPage,
@@ -59,8 +60,11 @@ import type {
   ProblemDetails,
   ReportFile,
   ReportPackageFile,
+  ValuationPage,
 } from '@pb/contracts';
 import { api, ApiError, withFilters } from '../api/client.js';
+import { everyRow } from '../lib/pages.js';
+import type { ListPage } from '../lib/pages.js';
 import { retryUnlessUnavailable } from '../lib/unavailable.js';
 import { getCredential } from './session.js';
 
@@ -116,6 +120,31 @@ export function investmentsQuery(filters: InvestmentFilters) {
   return queryOptions({
     queryKey: ['investments', filters],
     queryFn: () => investmentsPage(filters),
+  });
+}
+
+/**
+ * A list read to its end, as one page that holds all of it (docs/17 section 3: one page of a list
+ * is not the whole of it). For whatever counts, draws or offers its items.
+ */
+export async function wholeList<P extends ListPage<unknown>>(
+  ask: (cursor?: string) => Promise<P>,
+): Promise<Omit<P, 'items' | 'nextCursor'> & { items: P['items'][number][]; nextCursor: null }> {
+  const first = await ask();
+  return { ...first, items: await everyRow<P['items'][number]>([first], ask), nextCursor: null };
+}
+
+/** Every investment the filters name. */
+export function everyInvestmentQuery(filters: Omit<InvestmentFilters, 'cursor'>) {
+  return queryOptions({
+    queryKey: ['investments', 'every-page', filters],
+    queryFn: ({ client }) =>
+      wholeList((cursor) =>
+        client.fetchQuery(
+          investmentsQuery(cursor === undefined ? filters : { ...filters, cursor }),
+        ),
+      ),
+    retry: retryUnlessUnavailable,
   });
 }
 
@@ -187,15 +216,19 @@ export const clientsFoundQuery = (q: string) =>
     queryFn: () => api(withFilters('/api/v1/clients', { q }), clientList),
   });
 export const clientsQuery = clientsFoundQuery('');
-/** A page of the sponsors a search finds. */
-export const sponsorsPage = (q: string, cursor?: string) =>
-  api(withFilters('/api/v1/sponsors', { limit: String(LIST_LIMIT), q, cursor }), sponsorPage);
-/** The first page of the sponsors a search finds. */
+/** Every sponsor a search finds. */
 export const sponsorsFoundQuery = (q: string) =>
   queryOptions({
     queryKey: q === '' ? ['sponsors'] : ['sponsors', { q }],
-    queryFn: () => sponsorsPage(q),
+    queryFn: () =>
+      wholeList((cursor) =>
+        api(
+          withFilters('/api/v1/sponsors', { limit: String(LIST_LIMIT), q, cursor }),
+          sponsorPage,
+        ),
+      ),
   });
+/** Every sponsor there is: the lists and forms that offer them offer all of them. */
 export const sponsorsQuery = sponsorsFoundQuery('');
 export function sponsorQuery(id: string) {
   return queryOptions({
@@ -271,6 +304,14 @@ export function valuationsQuery(filters: ValuationFilters = {}) {
   return queryOptions({
     queryKey: ['valuations', filters],
     queryFn: () => valuationsPage(filters),
+    retry: retryUnlessUnavailable,
+  });
+}
+/** Every version of one quarter: what counts a quarter, or says what it lacks, reads all of it. */
+export function quarterValuationsQuery(quarterEnd: string) {
+  return queryOptions({
+    queryKey: ['valuations', 'quarter', quarterEnd],
+    queryFn: () => wholeList((cursor) => valuationsPage({ periodEnd: quarterEnd }, cursor)),
     retry: retryUnlessUnavailable,
   });
 }
@@ -696,13 +737,14 @@ export interface ExpectedDocumentFilters {
   status?: ExpectedDocumentStatus | undefined;
   investmentId?: string | undefined;
   sponsorFundId?: string | undefined;
+  sponsorId?: string | undefined;
   /** The day the status is judged on; the API's clock when left out. */
   asOf?: string | undefined;
 }
 
-/** Expected documents with their derived status and age, newest period first (GET /expected-documents). */
+/** What the quarters followed wait for, newest due date first (GET /expected-documents). */
 export const expectedDocumentsPage = (
-  { periodEnd, status, investmentId, sponsorFundId, asOf }: ExpectedDocumentFilters,
+  { periodEnd, status, investmentId, sponsorFundId, sponsorId, asOf }: ExpectedDocumentFilters,
   cursor?: string,
 ) =>
   api(
@@ -712,15 +754,24 @@ export const expectedDocumentsPage = (
       status,
       investmentId,
       sponsorFundId,
+      sponsorId,
       asOf,
       cursor,
     }),
     expectedDocumentPage,
   );
 export function expectedDocumentsQuery(filters: ExpectedDocumentFilters = {}) {
+
   return queryOptions({
     queryKey: ['expected-documents', filters],
     queryFn: () => expectedDocumentsPage(filters),
     retry: retryUnlessUnavailable,
   });
 }
+
+/** What is late, by the manager to ask, with its contacts (GET /expected-documents/late). */
+export const lateDocumentsQuery = queryOptions({
+  queryKey: ['expected-documents', 'late'],
+  queryFn: () => api('/api/v1/expected-documents/late', lateDocuments),
+  retry: retryUnlessUnavailable,
+});

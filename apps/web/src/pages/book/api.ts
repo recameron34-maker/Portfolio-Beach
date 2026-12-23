@@ -226,7 +226,9 @@ export function oneRecordQuery(kind: BookKind, id: string, name: string) {
 
 /**
  * A change of the book is a change of every figure in the portal, and of what the files still
- * waiting on Add files are compared with, so everything on screen is asked for again.
+ * waiting on Add files are compared with, so everything on screen is asked for again. What the
+ * pages that are not on screen were told before is forgotten: opened next, they would show it
+ * first, and say for a moment that nothing is there of what was only just added.
  */
 export function useBookWrite<V, R>(
   write: (value: V) => Promise<R>,
@@ -238,10 +240,12 @@ export function useBookWrite<V, R>(
     // Not awaited: the result is said at once, and the lists follow. When nothing answers they
     // would fail as well, and take down the page with the form on it and all that was typed: they
     // are asked for the next time they are looked at.
-    onSettled: (_result, error) =>
+    onSettled: (_result, error) => {
+      if (error === null) queryClient.removeQueries({ type: 'inactive' });
       void queryClient.invalidateQueries({
         refetchType: error === null || isRefused(error) ? 'active' : 'none',
-      }),
+      });
+    },
   });
 }
 

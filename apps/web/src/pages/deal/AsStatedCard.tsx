@@ -40,6 +40,10 @@ function noMultiple({ ours, payments }: StatementBeside): string {
   return payments === 'dated' ? NO_PAYMENT : 'What was received is not on record';
 }
 
+/** Why the record gives nothing that may still be called: nobody made a commitment to a deal. */
+const noUnfunded = ({ committed }: StatementBeside['ours']): string =>
+  committed === null ? 'No commitment on record' : 'Not known: some payments are not on record';
+
 const FIGURES: readonly Figure[] = [
   {
     head: 'Paid in',
@@ -90,7 +94,7 @@ const FIGURES: readonly Figure[] = [
     kind: 'money',
     stated: ({ stated }) => stated.unfunded,
     show: formatMoneyM,
-    ours: ({ ours }) => money(ours.unfunded, 'Not known: some payments are not on record'),
+    ours: ({ ours }) => money(ours.unfunded, noUnfunded(ours)),
   },
 ];
 

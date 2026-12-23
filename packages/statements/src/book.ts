@@ -581,16 +581,18 @@ class PaperSheet {
     const gaps = facts.flatMap((fact) => {
       const { field, figure } = fact;
       const { value, why, quote } = figure;
-      const isGap = field !== null && value === null && why !== null;
-      return isGap && (why !== NOT_STATED || quote !== null) ? [{ fact, why }] : [];
+      if (field === null || value !== null || why === null) return [];
+      // What a paper of its kind need not have is told only when there is more to say of it.
+      const isPlain = why === NOT_STATED && quote === null;
+      return isPlain && !main.has(field) ? [] : [{ fact, why }];
     });
     for (const [why, ones] of byReason(gaps)) {
       if (ones.every(({ field }) => asked.has(field ?? ''))) continue;
       const severity = ones.some(({ field }) => main.has(field ?? '')) ? 'warning' : 'note';
-      const verb = ones.length === 1 ? 'is' : 'are';
-      this.beside.push(
-        say('figure_gap', severity, `${headings(ones, true)} ${verb} left out. ${why}`),
-      );
+      const [is, was] = ones.length === 1 ? ['is', 'was'] : ['are', 'were'];
+      const message =
+        why === NOT_STATED ? `${was} not found on the paper.` : `${is} left out. ${why}`;
+      this.beside.push(say('figure_gap', severity, `${headings(ones, true)} ${message}`));
     }
   }
 

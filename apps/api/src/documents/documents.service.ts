@@ -51,7 +51,6 @@ import type { AuditEntry, AuditWriter } from '../db/db.service.js';
 import { FlagsService } from '../flags/flags.service.js';
 import { EXCEPTION_SEVERITY } from '../intake/stage.js';
 import { loadDealOf } from '../pipeline/deal-positions.js';
-import { matchExpectedDocument } from './expected.service.js';
 import { UNLINKED, documentDirectory, linkDocument } from './link.js';
 import type { DocumentDirectory, DocumentLinks, RecordLinks } from './link.js';
 import { firstWordsOf } from './office.js';
@@ -81,7 +80,7 @@ import {
   toSummary,
 } from './rows.js';
 import { classifierThresholdOf, documentSettingsOf } from './settings.js';
-import { aboutOf, nameable, typeOf } from './suggest.js';
+import { aboutOf, filedFor, nameable, typeOf } from './suggest.js';
 import type { DocumentDefinitions } from '@pb/contracts';
 
 /*
@@ -734,13 +733,6 @@ export class DocumentsService {
         classifiedAt: classified ? now : null,
       })
       .where(eq(d.id, row.id));
-    if (classified && linked !== null)
-      await matchExpectedDocument(stx, {
-        id: row.id,
-        docType: output.docType,
-        periodEnd,
-        ...linked,
-      });
     return {
       kind: 'indexed',
       id: row.id,
@@ -752,15 +744,17 @@ export class DocumentsService {
   }
 
   /**
-   * What a file no figure was found in can be kept as, for the person to confirm (decision 0041,
-   * D24); null for one the hub does not keep. Nothing is written, and nothing is said that this
-   * person may not know: not of a deal or a position behind a wall, nor that a document of one has
-   * this content (SEC-5.3).
+   * What a file that adds nothing can be kept as, for the person to confirm (decision 0041, D24): as
+   * its own words say, or as the book files a paper whose figures are all on record. Null for one
+   * the hub does not keep. Nothing is written, and nothing is said that this person may not know:
+   * not of a deal or a position behind a wall, nor that a document of one has this content
+   * (SEC-5.3).
    */
   async keepAs(
     principal: Principal,
     requestId: string,
     file: UnreadFile,
+    filing: PaperFiling | null = null,
   ): Promise<BookKeepAs | null> {
     if ((await whyNotKept(file.fileName, file.bytes)) !== null) return null;
     const words = {
@@ -769,9 +763,12 @@ export class DocumentsService {
     };
     return this.db.run(principal, requestId, async (tx) => {
       const kept = await originalOf(tx, file.contentHash);
+      const from = await nameable(tx);
       return {
-        ...typeOf(words, classifierThresholdOf(this.definitions)),
-        about: aboutOf(words, await nameable(tx)),
+        ...(filing === null
+          ? typeOf(words, classifierThresholdOf(this.definitions))
+          : { docType: filing.docType, sure: true, periodEnd: filing.periodEnd }),
+        about: filing === null ? aboutOf(words, from) : filedFor(filing.links, from),
         document: kept === null ? null : { id: kept.id, title: kept.title },
       };
     });
@@ -1043,14 +1040,12 @@ export class DocumentsService {
     after: RecordLinks,
     from: Record<string, unknown>,
   ): Promise<void> {
-    const { id, docType, periodEnd, reviewStatus } = original;
+    const { id } = original;
     await asSystemActor(tx, async (stx) => {
       await stx
         .update(d)
         .set(after)
         .where(or(eq(d.id, id), eq(d.duplicateOfId, id)));
-      if (reviewStatus === 'Classified')
-        await matchExpectedDocument(stx, { id, docType, periodEnd, ...after });
     });
     const homes = (links: RecordLinks): Partial<RecordLinks> => ({
       investmentId: links.investmentId,
@@ -1190,9 +1185,8 @@ export class DocumentsService {
   /**
    * classify (deal team, operations): NeedsReview > Classified through the machine with the
    * body's type and links, each checked to exist and to be visible to the caller; a link left out
-   * keeps what the classifier found. The row stays locked for the transaction; the expected
-   * document is matched and the duplicates take the same links as the system actor; audited
-   * with before and after.
+   * keeps what the classifier found. The row stays locked for the transaction; the duplicates take
+   * the same links as the system actor; audited with before and after.
    */
   async command(
     principal: Principal,
@@ -1265,7 +1259,6 @@ export class DocumentsService {
         .update(d)
         .set({ ...links, periodEnd: after.periodEnd })
         .where(eq(d.duplicateOfId, id));
-      await matchExpectedDocument(stx, { id, ...after });
     });
     await audit({
       action: 'document.classify',

@@ -311,9 +311,13 @@ describe('documents hub', () => {
     renderWithQuery(<DocumentsPage />);
     await screen.findByRole('table', { name: 'Documents' });
     expect(within(table()).getAllByRole('row')).toHaveLength(2);
+    // How many there are is said once they are all here, and not before.
+    const card = screen.getByTestId('documents-card');
+    expect(card).toHaveTextContent('DocumentsThe first 1 document');
     await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
     await screen.findByRole('link', { name: 'Older notice' });
     expect(within(table()).getAllByRole('row')).toHaveLength(3);
+    expect(card).toHaveTextContent('Documents2 documents');
     expect(listQueries()).toEqual(['?limit=200', '?limit=200&cursor=c1']);
     expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
   });

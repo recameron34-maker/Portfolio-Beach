@@ -252,14 +252,17 @@ export type StatedPayments = z.infer<typeof statedPayments>;
 
 /**
  * One row of the portfolio grid (M9 metrics from packages/calc, null where not calculable). The
- * vehicle and sponsor ids let a page link a position to its vehicle and sponsor.
+ * ids let a page link a position to its vehicle and sponsor, and tie a task to its company or its
+ * fund. The last two default to null on parse so answers recorded before they existed still read.
  */
 export const investmentSummary = z.object({
   id: uuid,
   investmentNumber: z.string(),
+  companyId: uuid.nullable().default(null),
   companyName: z.string(),
   sponsorId: uuid,
   sponsorName: z.string(),
+  sponsorFundId: uuid.nullable().default(null),
   sponsorFundName: z.string().nullable(),
   vehicleId: uuid,
   vehicleName: z.string(),
@@ -589,7 +592,8 @@ export const dataHealth = z.object({
   ),
   /**
    * The latest quarter end a valuation version the reader reads, dated on or before the as-of
-   * date, reports for: the period the valuation board opens on. Null with no such version.
+   * date, reports for: the period the valuation board opens on. Null with no such version, and a
+   * version's own date only where none reports for a quarter end (latestQuarterOf).
    */
   latestValuationQuarter: isoDate.nullable(),
   /**
@@ -1093,6 +1097,8 @@ export const sponsorContact = z.object({
   interactions: z.number().int().nonnegative(),
   /** When the latest of them happened; null when there is none. */
   lastInteractionAt: z.string().nullable(),
+  /** The day of the latest, counted as each says its own (`occurredOn`). */
+  lastInteractionOn: isoDate.nullable(),
 });
 export type SponsorContact = z.infer<typeof sponsorContact>;
 
@@ -1138,6 +1144,8 @@ export const sponsorInteraction = z.object({
   id: uuid,
   type: interactionType,
   occurredAt: z.string(),
+  /** Its day: the one somebody gave for a note, or the day the portal was on for a captured one. */
+  occurredOn: isoDate,
   /** A draft a model wrote and nobody approved; null when the record holds none. */
   aiSummary: z.string().nullable(),
   /** What a person wrote about it. Null for a captured one, which never holds a message's text. */
@@ -1159,7 +1167,7 @@ export type SponsorInteraction = z.infer<typeof sponsorInteraction>;
 
 /** The interactions of a sponsor, a deal or a position, newest first. */
 export const sponsorInteractionPage = z.object({
-  /** The day of the answer (UTC). */
+  /** The day of the answer. */
   asOf: isoDate,
   items: z.array(sponsorInteraction),
   nextCursor: z.string().nullable(),
@@ -3004,57 +3012,124 @@ export const documentAddResult = z.object({
 });
 export type DocumentAddResult = z.infer<typeof documentAddResult>;
 
-/* ---- Expected documents (M3 tracker; status derived from the clock and config, never stored) ---- */
+/* ---- Expected documents (M3 tracker; worked out from the record, the clock and config, never stored) ---- */
 
 /**
- * expected: not yet due; received: a classified document matched it; late: past due by less than
- * definitions.documents.missingAfterDays beyond the lateAfterDays grace; missing: later than that.
+ * expected: not yet due; received: a classified document answers it, or approved figures on record
+ * do; late: past due by less than definitions.documents.missingAfterDays beyond the lateAfterDays
+ * grace; missing: later than that.
  */
 export const expectedDocumentStatus = z.enum(['expected', 'received', 'late', 'missing']);
 export type ExpectedDocumentStatus = z.infer<typeof expectedDocumentStatus>;
 
+/** One paper a quarter waits for (docs/18 section 6). */
 export const expectedDocument = z.object({
+  /** Made of what the line is, so it is the same in every answer. */
   id: uuid,
+  /** The position it is about: a company's, a borrower's, or the one of a fund commitment. */
   investmentId: uuid.nullable(),
   investmentNumber: z.string().nullable(),
   companyName: z.string().nullable(),
+  /** The fund that sends it; null for the report of a company. */
   sponsorFundId: uuid.nullable(),
   sponsorFundName: z.string().nullable(),
+  /** The commitment whose account it states. */
+  commitmentId: uuid.nullable(),
+  /** The vehicle of ours it is for; null for what a fund sends once to everyone in it. */
+  vehicleId: uuid.nullable(),
+  vehicleName: z.string().nullable(),
+  /** The manager to ask. */
+  sponsorId: uuid,
+  sponsorName: z.string(),
   periodEnd: isoDate,
   docType: docTypeCode,
   dueDate: isoDate,
+  /** Null also when approved figures on record answer it and no paper is kept. */
   receivedDocumentId: uuid.nullable(),
+  /** The day the paper came, or the day those figures were approved. */
+  receivedOn: isoDate.nullable(),
+  /** The paper names the fund, several accounts of ours in it are waited for, and it does not say whose it is. */
+  fundOnly: z.boolean(),
   status: expectedDocumentStatus,
   /**
    * Whole days from the due date to the as-of day (negative while not yet due); for a received
    * document, from the due date to the day it was received, so a late receipt keeps its age.
    */
   ageDays: z.number().int(),
+  /** The day this manager's usually comes, from its last ones on record; null when too few are. */
+  usualOn: isoDate.nullable(),
+  /** The last time somebody recorded that they had asked for it. */
+  reminded: z.object({ on: isoDate, by: z.string() }).nullable(),
 });
 export type ExpectedDocument = z.infer<typeof expectedDocument>;
 
 export const expectedDocumentPage = z.object({
   items: z.array(expectedDocument),
   nextCursor: z.string().nullable(),
+  /** The first quarter that is followed by itself; null while the book holds nothing. */
+  followedFrom: isoDate.nullable(),
 });
 export type ExpectedDocumentPage = z.infer<typeof expectedDocumentPage>;
 
-/** Newest period first (periodEnd, dueDate, id). `asOf` is the day the status is judged on; the clock otherwise. */
+/** Newest due date first (dueDate, id). `asOf` is the day the status is judged on; the clock otherwise. */
 export const expectedDocumentListQuery = pageQuery.extend({
   periodEnd: isoDate.optional(),
   status: expectedDocumentStatus.optional(),
   investmentId: uuid.optional(),
   sponsorFundId: uuid.optional(),
+  sponsorId: uuid.optional(),
   asOf: isoDate.optional(),
 });
 
-/** Generate the expected rows of a quarter: one per active investment and per sponsor fund with a position. */
+/** What is late or missing, by the manager to ask, with the people there who are on record. */
+export const lateDocuments = z.object({
+  asOf: isoDate,
+  managers: z.array(
+    z.object({
+      sponsorId: uuid,
+      sponsorName: z.string(),
+      contacts: z.array(
+        z.object({
+          id: uuid,
+          fullName: z.string(),
+          title: z.string().nullable(),
+          email: z.string(),
+        }),
+      ),
+      items: z.array(expectedDocument),
+    }),
+  ),
+});
+export type LateDocuments = z.infer<typeof lateDocuments>;
+
+/** The most lines one reminder asks for. */
+export const REMINDER_LINES_MAX = 200;
+
+/** That a person asked a manager for papers, by their own mail: the app sends nothing. */
+export const expectedReminderBody = z
+  .object({
+    sponsorId: uuid,
+    contactId: uuid.nullable(),
+    lines: z.array(uuid).min(1).max(REMINDER_LINES_MAX),
+    sentOn: isoDate,
+  })
+  .strict();
+export type ExpectedReminderBody = z.infer<typeof expectedReminderBody>;
+
+export const expectedReminderResult = z.object({
+  sendingId: uuid,
+  sentOn: isoDate,
+  recorded: z.number().int(),
+});
+export type ExpectedReminderResult = z.infer<typeof expectedReminderResult>;
+
+/** Follow a quarter that is not followed by itself: one from before the book was kept here. */
 export const expectedDocumentGenerateBody = z.object({ periodEnd: quarterEndDate }).strict();
 export type ExpectedDocumentGenerateBody = z.infer<typeof expectedDocumentGenerateBody>;
 
 export const expectedDocumentGenerateResult = z.object({
   periodEnd: isoDate,
-  /** Rows created by this call; rows the quarter already had are counted as existing and left as they were. */
+  /** Lines this call opened; a quarter that is followed already has all of them. */
   created: z.number().int(),
   existing: z.number().int(),
 });
@@ -3474,17 +3549,37 @@ const wholeNumber = z.number().int().min(0);
 /** A decimal fraction between 0 and 1 as a JSON number (definitions.json keeps rates as decimals). */
 const fraction = z.number().min(0).max(1);
 
+/** Days after a quarter ends, and after the last quarter of a year. */
+const reportDays = z.object({ quarter: wholeNumber, yearEnd: wholeNumber }).strict();
+
 /**
- * config/definitions.json `documents`: when a quarter's report is due (days after the quarter end),
- * when it counts as late and then missing (days after the due date), the search page size, the
- * largest file a person may add and the limits the PDF reader works to.
+ * config/definitions.json `documents`: when a company's report and a fund's papers are due (days
+ * after the quarter end), when they count as late and then missing (days after the due date), how
+ * many of a manager's last papers say when it usually sends, how long a manager that was asked for a
+ * late paper has to answer before My work asks again, the search page size, the largest file a
+ * person may add and the limits the PDF reader works to.
  */
 export const documentDefinitions = z
   .object({
     _note: z.string().optional(),
     expectedDueDaysAfterQuarterEnd: wholeNumber,
+    fundReportDueDays: z
+      .object({
+        fund: reportDays,
+        fundOfFunds: reportDays,
+        fundOfFundsStrategies: z.array(z.string().startsWith('strategy.')),
+      })
+      .strict(),
     lateAfterDays: wholeNumber,
     missingAfterDays: wholeNumber,
+    usualArrival: z
+      .object({ ofLast: z.number().int().min(1), atLeast: z.number().int().min(1) })
+      .strict()
+      .refine((d) => d.atLeast <= d.ofLast, {
+        path: ['atLeast'],
+        message: 'No more papers can be asked for than are looked at',
+      }),
+    askAgainAfterDays: wholeNumber,
     searchPageSize: z.number().int().min(1).max(200),
     maxFileBytes: z.number().int().min(1).max(MAX_FILE_BYTES),
     maxPdfBytes: z.number().int().min(1),

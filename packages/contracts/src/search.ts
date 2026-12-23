@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { noteKind } from './notes.js';
 import { dealStage, filterText, isoDate, nextStepState, noteSubject, uuid } from './schemas.js';
+import { recordRef, taskState } from './tasks.js';
 
 /*
  * What the search box of the shell answers (decision 0041, D31): the records whose names begin
@@ -94,7 +95,16 @@ export const searchGroup = z.discriminatedUnion('kind', [
     owner: z.string(),
     ...withSponsor,
   }),
+  /** What somebody has to do, about any record or about none. */
   group('task', {
+    title: z.string(),
+    state: taskState,
+    dueDate: isoDate.nullable(),
+    owner: z.string().nullable(),
+    about: recordRef.nullable(),
+  }),
+  /** What a deal needs done before it goes on. */
+  group('diligence', {
     title: z.string(),
     status: z.string(),
     opportunityId: uuid,

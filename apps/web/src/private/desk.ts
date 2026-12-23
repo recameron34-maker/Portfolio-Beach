@@ -1,5 +1,5 @@
 import { API_PREFIX } from '@pb/contracts';
-import type { Engine, EngineRequest, EngineResponse, Seat } from './engine.js';
+import type { Engine, EngineRequest, EngineResponse, Seat, Team } from './engine.js';
 import { decidesOn, jsonOf, putOnTop, replaces, requestNow, withNewIds, worked } from './replay.js';
 import type { Change, Ids, LostChange, Records } from './replay.js';
 import { NotOpenedError } from './rescue.js';
@@ -81,6 +81,8 @@ export const CHECK_MS = 45_000;
 const TRIES_MS = [5_000, 10_000, 20_000, 40_000, 60_000] as const;
 /** How long a person needs to see that the figures on the page are other ones. */
 export const SEEN_MS = 1_000;
+/** The longest a book waits for the names of the team: it opens without them as well. */
+export const NAMES_WAIT_MS = 5_000;
 /** An engine that stops again and again, each time within a minute, is not started a fourth time. */
 const STEADY_MS = 60_000;
 const MOST_STOPS = 3;
@@ -103,6 +105,26 @@ const isWrite = ({ method, path }: EngineRequest): boolean =>
 
 function sameBytes(a: Uint8Array | null, b: Uint8Array): boolean {
   return a !== null && a.length === b.length && a.every((byte, index) => byte === b[index]);
+}
+
+/**
+ * Who is on the team by the store's word now, for the book that was read before this was asked:
+ * names from before a book could be without somebody it holds, who would then count as gone. When
+ * the store does not say, the names it gave last still tell who can be named.
+ */
+async function teamNow(server: PrivateServer, last: Team | null): Promise<Team | null> {
+  let late: ReturnType<typeof setTimeout> | undefined;
+  const names = await Promise.race([
+    server.names().catch(() => null),
+    new Promise<null>((resolve) => {
+      late = setTimeout(() => {
+        resolve(null);
+      }, NAMES_WAIT_MS);
+    }),
+  ]);
+  clearTimeout(late);
+  if (names !== null) return { names, current: true };
+  return last === null ? null : { ...last, current: false };
 }
 
 /** Somebody else is signed in from this browser: nothing is read or saved under their name. */
@@ -150,6 +172,8 @@ export class BookDesk {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private waitingSince: number | null = null;
   private tries = 0;
+  /** How often this person gave or took away the logo, to tell which answers are older than that. */
+  private logoChanges = 0;
   private closed = false;
 
   private constructor(
@@ -157,6 +181,8 @@ export class BookDesk {
     engine: Engine,
     view: DeskView,
     standing: Uint8Array | null,
+    /** Everybody on the team, as every book opened here has them on record (D50). */
+    private team: Team | null,
   ) {
     this.engine = engine;
     this.state = view;
@@ -176,11 +202,13 @@ export class BookDesk {
       const state = await options.server.state();
       onStep({ step: 'reading', state });
       const opened = await options.server.open();
+      const team = await teamNow(options.server, null);
       onStep({ step: 'starting', state });
       const engine = await making;
       const organization = state.organization ?? '';
       const starting = engine.start({
         seat: state.seat,
+        team,
         organization,
         book: opened?.bytes ?? null,
         filesUrl: options.server.filesUrl,
@@ -205,6 +233,7 @@ export class BookDesk {
           until: Date.now() + state.remaining,
         },
         opened?.bytes ?? null,
+        team,
       );
     } catch (error) {
       // Nobody uses this engine: left alone it would keep its memory for as long as the tab is open.
@@ -384,7 +413,7 @@ export class BookDesk {
   }
   /** Asks who is signed in. The page is uncovered for its own person alone. */
   private async signedIn(): Promise<PortalState> {
-    const { logo } = this.state;
+    const { logoChanges } = this;
     const state = await this.server.state();
     if (state.seat.id !== this.state.seat.id) throw new OtherSeatError(state.seat.name);
     const { trouble } = this.state;
@@ -393,8 +422,8 @@ export class BookDesk {
     this.patch({
       until: Date.now() + state.remaining,
       trouble: stays ? trouble : null,
-      // One that this person gave while the answer was on its way is newer than the answer.
-      logo: this.state.logo === logo ? state.logo : this.state.logo,
+      // What this person did with it while the answer was on its way is newer than the answer.
+      logo: this.logoChanges === logoChanges ? state.logo : this.state.logo,
     });
     return state;
   }
@@ -511,6 +540,7 @@ export class BookDesk {
    */
   private async bringIn(own?: number): Promise<void> {
     const opened = await this.server.open();
+    this.team = await teamNow(this.server, this.team);
     const version = opened?.book.version ?? 0;
     // The same version again: only the engine is another one.
     const same = version === this.version;
@@ -577,11 +607,12 @@ export class BookDesk {
   /** Opens a version in the engine, or in a new engine when the last one stopped. */
   private async openInEngine(book: Uint8Array | null): Promise<void> {
     try {
-      if (!this.broken) return await this.engine.reopen(book);
+      if (!this.broken) return await this.engine.reopen(book, this.team);
       this.engine.stop();
       this.engine = await this.options.makeEngine();
       await this.engine.start({
         seat: this.state.seat,
+        team: this.team,
         organization: this.state.organization,
         book,
         filesUrl: this.server.filesUrl,
@@ -597,9 +628,23 @@ export class BookDesk {
     this.patch({ news: null });
   }
 
+  /**
+   * Somebody joined the team, left it or has another name, which was done here: the open book has
+   * them as they are now. By itself that is nothing to save: it goes in with the next change.
+   */
+  teamChanged(): Promise<void> {
+    return this.run(async () => {
+      const team = await teamNow(this.server, this.team);
+      this.team = team;
+      if (team !== null) await this.alone(() => this.ask((engine) => engine.team(team)));
+    });
+  }
+
   /** Gives the firm's logo, or takes it away (the owner). It is no part of the book. */
   async changeLogo(picture: Blob | null): Promise<void> {
-    this.patch({ logo: await this.server.changeLogo(picture) });
+    const logo = await this.server.changeLogo(picture);
+    this.logoChanges += 1;
+    this.patch({ logo });
   }
 
   /** The book as it stands in this tab, saved or not. */

@@ -1,8 +1,9 @@
 import { mayCall } from '@pb/contracts';
-import type { SearchGroup, SearchHit, SearchKind } from '@pb/contracts';
+import type { RecordKind, SearchGroup, SearchHit, SearchKind } from '@pb/contracts';
 import { previewMode } from '../app/env.js';
 import { formatDate, labelOf, plural } from './format.js';
 import { noticeState } from './notices.js';
+import { recordPath } from './record-path.js';
 import { humanizeState } from './states.js';
 
 /*
@@ -50,7 +51,8 @@ export const KIND_WORDS: Readonly<Record<SearchKind, { one: string; many: string
   document: { one: 'document', many: 'documents' },
   note: { one: 'call, meeting or note', many: 'calls, meetings and notes' },
   step: { one: 'next step', many: 'next steps' },
-  task: { one: 'diligence task', many: 'diligence tasks' },
+  task: { one: 'task', many: 'tasks' },
+  diligence: { one: 'diligence task', many: 'diligence tasks' },
 };
 
 const page = (to: string, id: string): Place => ({ to: `${to}/$id`, params: { id } });
@@ -81,6 +83,23 @@ function aboutOf({
   };
 }
 
+/** The records whose page has the tasks about them, and the part of it they stand on. */
+const TASKS_ON: Readonly<Partial<Record<RecordKind, string>>> = {
+  'core.investment': '/tasks',
+  'core.vehicle': '',
+  'core.client': '',
+  'core.sponsor': '',
+  'deal.opportunity': '',
+};
+/** Where a task stands: on the page of what it is about, and otherwise among everyone's in My work. */
+function taskPlace({ about }: Pick<SearchHit<'task'>, 'about'>): Place {
+  const part = about === null ? undefined : TASKS_ON[about.entity];
+  const recordPage = about === null || part === undefined ? null : recordPath(about);
+  return recordPage === null
+    ? { to: '/work', search: { who: 'everyone', kind: 'task' } }
+    : { to: `${recordPage}${part}` };
+}
+
 function hitsOf(group: SearchGroup, roles: readonly string[]): Hit[] {
   switch (group.kind) {
     case 'vehicle':
@@ -95,7 +114,7 @@ function hitsOf(group: SearchGroup, roles: readonly string[]): Hit[] {
         id: c.id,
         name: c.name,
         detail: '',
-        place: { to: '/reporting/clients', search: { q: c.name } },
+        place: page('/reporting/clients', c.id),
       }));
     case 'investment':
       return group.items.map((i) => ({
@@ -184,6 +203,21 @@ function hitsOf(group: SearchGroup, roles: readonly string[]): Hit[] {
       return group.items.map((t) => ({
         id: t.id,
         name: t.title,
+        detail: together(
+          t.about?.name ?? null,
+          t.owner,
+          t.state !== 'open'
+            ? humanizeState(t.state)
+            : t.dueDate === null
+              ? null
+              : `due ${formatDate(t.dueDate)}`,
+        ),
+        place: taskPlace(t),
+      }));
+    case 'diligence':
+      return group.items.map((t) => ({
+        id: t.id,
+        name: t.title,
         detail: together(t.dealName, humanizeState(t.status)),
         place: page('/pipeline', t.opportunityId),
       }));
@@ -216,6 +250,7 @@ function listOf(kind: SearchKind, q: string, roles: readonly string[]): Place | 
     case 'note':
     case 'step':
     case 'task':
+    case 'diligence':
       return null;
   }
 }

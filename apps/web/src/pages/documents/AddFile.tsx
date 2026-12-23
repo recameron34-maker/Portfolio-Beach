@@ -57,10 +57,10 @@ export function AddFile({
         `This file is ${sizeWords(file.size)}; the limit is ${sizeWords(LARGEST_FILE_BYTES)}.`,
       );
     onSaid({ tone: 'none', words: `Adding ${file.name}` });
-    add.mutate(
-      { file, filedAs: facts },
-      { onSuccess: onAdded, onError: (error) => refuse(describeActionError(error)) },
-    );
+    // Also said where the form was closed while a large file was on its way.
+    add
+      .mutateAsync({ file, filedAs: facts })
+      .then(onAdded, (error: unknown) => refuse(describeActionError(error)));
   };
   const button = (
     <>

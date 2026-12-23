@@ -67,6 +67,7 @@ const position = (n: number, dealType: string, entryDate: string) => ({
   sector: null,
   geography: null,
   sponsorId: '5c000000-0000-4000-8000-000000000100',
+  sponsorName: 'Sponsor S',
   sponsorFundId: null,
   vehicleId: '5c000000-0000-4000-8000-000000000200',
   vehicleName: 'Vehicle S',

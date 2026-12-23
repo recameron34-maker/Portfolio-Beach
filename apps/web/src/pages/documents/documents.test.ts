@@ -13,7 +13,6 @@ import {
   classifyProblem,
   confidenceText,
   dayOf,
-  defaultQuarterEnd,
   docTypeLabel,
   docTypeOptions,
   ADD_ROLES,
@@ -21,19 +20,25 @@ import {
   expectedWord,
   folderText,
   GENERATE_ROLES,
+  followedText,
   generateResultText,
   hashShort,
   INDEX_ROLES,
   indexResultText,
   isPdf,
   keywordsText,
+  mailLink,
   mayAdd,
   mayClassify,
   mayGenerate,
   mayIndex,
+  mayRemind,
   noTextLine,
+  olderQuarter,
   parseDocumentSearch,
+  parseExpectedSearch,
   quarterEndProblem,
+  REMIND_ROLES,
   REVIEW_STATUSES,
   reviewWord,
   sizeText,
@@ -185,9 +190,12 @@ describe('documents helpers', () => {
       'Indexed 77 documents, 1 duplicates, 0 unchanged',
     );
     expect(classifiedText('Quarterly financials')).toBe('Classified as Quarterly financials');
-    expect(generateResultText({ periodEnd: '2025-06-30', created: 18, existing: 0 })).toBe(
-      'Expected documents generated: 18 created, 0 existing',
-    );
+    const opened = (created: number, existing: number): string =>
+      generateResultText({ periodEnd: '2024-12-31', created, existing });
+    expect(opened(18, 0)).toBe('Q4 2024 opened: 18 documents');
+    expect(opened(1, 0)).toBe('Q4 2024 opened: 1 document');
+    expect(opened(0, 18)).toBe('Q4 2024 is followed already: 18 documents');
+    expect(opened(0, 0)).toBe('Q4 2024: nothing was held then');
   });
 
   it('reads the roles of each write from the contract routes', () => {
@@ -198,6 +206,10 @@ describe('documents helpers', () => {
     expect(CLASSIFY_ROLES).toEqual(roles('/documents/{id}/commands'));
     expect(CLASSIFY_ROLES).toEqual(['deal_team', 'operations']);
     expect(GENERATE_ROLES).toEqual(['operations']);
+    expect(REMIND_ROLES).toEqual(roles('/expected-documents/reminders'));
+    expect(REMIND_ROLES).toEqual(['operations', 'deal_team']);
+    expect(mayRemind(['deal_team'])).toBe(true);
+    expect(mayRemind(['viewer', 'auditor'])).toBe(false);
     expect(mayIndex(['operations', 'viewer'])).toBe(true);
     expect(mayIndex(['deal_team'])).toBe(false);
     expect(ADD_ROLES).toEqual(['deal_team', 'operations']);
@@ -289,20 +301,58 @@ describe('documents helpers', () => {
       expect(parseDocumentSearch({ page }), String(page)).toEqual({});
   });
 
-  it('defaults the quarter to generate to the latest quarter end on or before the record', () => {
-    expect(defaultQuarterEnd('2025-06-30')).toBe('2025-06-30');
-    expect(defaultQuarterEnd('2025-08-14')).toBe('2025-06-30');
-    expect(defaultQuarterEnd(undefined)).toBe('');
-    expect(defaultQuarterEnd('not a date')).toBe('');
+  it('opens Expected documents on the reminder to one manager, and on none for anything else', () => {
+    const manager = '0197a000-0000-7000-8000-0000000000c1';
+    expect(parseExpectedSearch({ manager, view: 'all' })).toEqual({ manager });
+    for (const other of [undefined, null, '', 'Kelpwood', 3, [manager], `${manager}x`])
+      expect(parseExpectedSearch({ manager: other }), String(other)).toEqual({});
   });
 
-  it('runs a generation for a quarter end only', () => {
-    expect(quarterEndProblem('')).toBe('Pick a quarter end.');
-    expect(quarterEndProblem('2025-06-15')).toBe(
+  it('offers the quarter before the first one followed, and opens a quarter end from before that only', () => {
+    expect(olderQuarter('2025-03-31')).toBe('2024-12-31');
+    expect(olderQuarter(null)).toBe('');
+    expect(olderQuarter(undefined)).toBe('');
+    expect(quarterEndProblem('', '2025-03-31')).toBe('Pick a quarter end.');
+    expect(quarterEndProblem('2024-12-15', '2025-03-31')).toBe(
       'The date must be a quarter end (March 31, June 30, September 30 or December 31).',
     );
-    expect(quarterEndProblem(' 2025-06-30 ')).toBeNull();
-    expect(() => expectedDocumentGenerateBody.parse({ periodEnd: '2025-06-30' })).not.toThrow();
+    expect(quarterEndProblem(' 2024-12-31 ', '2025-03-31')).toBeNull();
+    for (const followed of ['2025-03-31', '2025-06-30'])
+      expect(quarterEndProblem(followed, '2025-03-31')).toBe(
+        'This quarter is followed by itself, from the day after it ends.',
+      );
+    // Nothing on record yet: no quarter is followed, and none is refused for being so.
+    expect(quarterEndProblem('2024-12-31', null)).toBeNull();
+    expect(() => expectedDocumentGenerateBody.parse({ periodEnd: '2024-12-31' })).not.toThrow();
+  });
+
+  it('says from which quarter on they are followed, or what starts them', () => {
+    expect(followedText('2025-03-31')).toBe(
+      'Every quarter is followed from the day after it ends, beginning with Q1 2025.',
+    );
+    expect(followedText(null)).toBe(
+      'A quarter is followed from the day after it ends, once an investment or a commitment is on record.',
+    );
+  });
+
+  it('writes a link that opens the text in the mail program, with nothing in it that ends the link early', () => {
+    const link = mailLink({
+      to: 'wren.alder+reports@kelpwood.example',
+      subject: 'Outstanding: 2 documents & a form',
+      body: 'Dear Wren,\n\nMeridian, Q2 2025?\n100% of it.',
+    });
+    expect(link).not.toBeNull();
+    const url = new URL(link ?? '');
+    expect(url.protocol).toBe('mailto:');
+    expect(decodeURIComponent(url.pathname)).toBe('wren.alder+reports@kelpwood.example');
+    expect([...new URLSearchParams(url.search.replaceAll('+', '%2B'))]).toEqual([
+      ['subject', 'Outstanding: 2 documents & a form'],
+      ['body', 'Dear Wren,\r\n\r\nMeridian, Q2 2025?\r\n100% of it.'],
+    ]);
+    // Without a contact the person fills the address in themselves.
+    expect(mailLink({ to: null, subject: 'S', body: 'B' })).toBe('mailto:?subject=S&body=B');
+    // A text too long for a link is copied: half of it in a mail would be worse than none.
+    expect(mailLink({ to: null, subject: 'S', body: 'x'.repeat(2_000) })).toBeNull();
   });
 
   it('says the age in words for the cell title', () => {

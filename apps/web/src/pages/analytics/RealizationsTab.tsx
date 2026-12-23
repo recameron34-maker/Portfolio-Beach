@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { InvestmentPage, InvestmentSummary, PooledMetrics } from '@pb/contracts';
-import { analyticsQuery, investmentsPage, investmentsQuery } from '../../app/queries.js';
+import { analyticsQuery, everyInvestmentQuery } from '../../app/queries.js';
 import { CoverageNote } from '../../components/CoverageNote.js';
 import { EntryCell } from '../../components/FigureCells.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
@@ -24,7 +24,6 @@ import {
   labelOf,
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
-import { everyRow } from '../../lib/pages.js';
 import { tableFile } from '../../lib/table-file.js';
 import { openReasons, owedOn, saleBasis, stillOwed } from '../../lib/value-words.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
@@ -101,12 +100,7 @@ function RealizedTable({ page }: { page: InvestmentPage }): ReactNode {
   return (
     <TableWrap
       label="Realized positions"
-      file={tableFile(
-        'realized',
-        realizedColumns,
-        () => everyRow([page], (cursor) => investmentsPage({ ...REALIZED_POSITIONS, cursor })),
-        { asOf: page.asOf },
-      )}
+      file={tableFile('realized', realizedColumns, page.items, { asOf: page.asOf })}
     >
       <table
         className={owed ? 'pb-table pb-analytics-dense' : 'pb-table'}
@@ -155,7 +149,7 @@ function RealizedTable({ page }: { page: InvestmentPage }): ReactNode {
 export function RealizationsTab(): ReactNode {
   const analytics = useQuery({ ...analyticsQuery, placeholderData: keepPreviousData });
   const realized = useQuery({
-    ...investmentsQuery(REALIZED_POSITIONS),
+    ...everyInvestmentQuery(REALIZED_POSITIONS),
     placeholderData: keepPreviousData,
   });
   if (analytics.isPending || realized.isPending) return <PageSkeleton tiles={6} rows={4} />;

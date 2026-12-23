@@ -39,9 +39,6 @@ export const EMPTY_REGISTER: RegisterView = { versions: [], active: null };
 /** A loaded row carries the exact proposed_at text the list cursor needs; the contract row has none. */
 export type LoadedInstruction = WireInstructionRow & { exactAt: string };
 
-/** The ISO calendar date (UTC) of a timestamp, for the hold window arithmetic. */
-export const isoDateOf = (at: Date): string => at.toISOString().slice(0, 10);
-
 /** The map key of a counterparty, stable across the two kinds. */
 export const keyOf = (keys: CounterpartyKeys): string =>
   `${keys.investmentId ?? ''}|${keys.sponsorFundId ?? ''}`;

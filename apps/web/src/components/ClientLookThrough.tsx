@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import type { ReactNode } from 'react';
+import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { ClientSummary, ViewPage } from '@pb/contracts';
 import { clientsFoundQuery } from '../app/queries.js';
@@ -37,6 +38,7 @@ import type { FileColumn } from '../lib/table-file.js';
 import { balanceTiles } from '../lib/tiles.js';
 import { coverageNotes, notCalculable } from '../lib/value-words.js';
 
+/** Who sees a client at all: said where there is none to show. */
 const ENTITLED = `Client data is visible to ${WHO_READS_EVERY_CLIENT}, and to the investor relations users entitled to each client.`;
 
 const CLIENTS: readonly FileColumn<ClientSummary>[] = [
@@ -82,7 +84,24 @@ function whichTotals(t: ClientSummary['totals']): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-function ClientCard({ client, asOf }: { client: ClientSummary; asOf: string }): ReactNode {
+/** When a client is reported to and on which figures: "Quarterly reporting · Gross, Net". */
+export function ReportingWords({ client }: { client: ClientSummary }): ReactNode {
+  const bases = client.reportingBases.map((b) => labelOf(b)).join(', ');
+  return `${labelOf(client.reportingCadence)} reporting${bases === '' ? '' : ` \u00B7 ${bases}`}`;
+}
+
+/** A client's commitments and its share of each vehicle, in one card under the heading given. */
+export function ClientCard({
+  client,
+  asOf,
+  heading,
+  aside,
+}: {
+  client: ClientSummary;
+  asOf: string;
+  heading: ReactNode;
+  aside?: ReactNode;
+}): ReactNode {
   const reasonId = useId();
   const t = client.totals;
   // A total is not calculable while a vehicle's share is not.
@@ -94,14 +113,9 @@ function ClientCard({ client, asOf }: { client: ClientSummary; asOf: string }): 
   const why = open.length === 0 ? undefined : `${whichTotals(t)} not calculable. ${open.join(' ')}`;
   const reasonFor = (value: string | null): string | undefined =>
     value === null && why !== undefined ? reasonId : undefined;
-  const bases = client.reportingBases.map((b) => labelOf(b)).join(', ');
   return (
     <Card testId={`client-${client.id}`}>
-      <SectionHeader
-        aside={`${labelOf(client.reportingCadence)} reporting${bases === '' ? '' : ` \u00B7 ${bases}`}`}
-      >
-        {client.name}
-      </SectionHeader>
+      <SectionHeader aside={aside}>{heading}</SectionHeader>
       <div ref={balanceTiles} className="pb-tiles">
         <StatTile label="Commitment" value={formatMoneyM(t.commitment)} />
         <StatTile
@@ -303,7 +317,16 @@ export function ClientLookThrough({
       ) : null}
       {items.map((c) => (
         <TablesOf key={c.id} id={c.id} name={c.name}>
-          <ClientCard client={c} asOf={asOf} />
+          <ClientCard
+            client={c}
+            asOf={asOf}
+            heading={
+              <Link to="/reporting/clients/$id" params={{ id: c.id }}>
+                {c.name}
+              </Link>
+            }
+            aside={<ReportingWords client={c} />}
+          />
         </TablesOf>
       ))}
       {note === undefined ? null : <p className="pb-meta pb-client-note">{note}</p>}

@@ -1,11 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import { SystemClock } from '@pb/adapters';
+import { SystemClock, inUtc } from '@pb/adapters';
 import type { Clock } from '@pb/adapters';
 import { createLogger } from '@pb/api/dist/common/logging.js';
 import type { Logger } from '@pb/api/dist/common/logging.js';
 import { buildRuntime } from '@pb/api/dist/composition.js';
 import { loadConfig } from '@pb/api/dist/config.js';
-import { loadMigrations } from '@pb/db';
+import { knowsTimeZone, loadMigrations } from '@pb/db';
 import type { DbHandle } from '@pb/db';
 import { openBook, packBook, readBook } from './book-file.js';
 import type { OpenBookOptions } from './book-file.js';
@@ -18,7 +18,7 @@ import { privateModule, ROUTES_OFF } from './off-here.js';
 import { createPageApp } from './page-app.js';
 import type { PageApp } from './page-app.js';
 import { lookAtTables } from './planner.js';
-import type { EngineRequest, EngineResponse, EngineStart, Seat } from './protocol.js';
+import type { EngineRequest, EngineResponse, EngineStart, Seat, Team } from './protocol.js';
 import { checkedSeat, seatIdentity, takeSeat } from './seats.js';
 
 /** What the engine is put together from where it runs: the worker of a page, or a test. */
@@ -34,6 +34,7 @@ interface OpenedBook {
   db: DbHandle;
   app: PageApp;
 }
+type OpenAnother = (book: Uint8Array | null, team: Team | null) => Promise<OpenedBook>;
 
 /**
  * The API over a book, for one seat of the private area (decision 0041, D1). It runs under
@@ -42,17 +43,20 @@ interface OpenedBook {
  */
 export class Engine {
   readonly #lane = new Lane();
-  readonly #open: (book: Uint8Array | null) => Promise<OpenedBook>;
+  readonly #open: OpenAnother;
+  readonly #seat: Seat;
   readonly #logger: Logger;
   #opened: OpenedBook;
 
   private constructor(
     opened: OpenedBook,
-    open: (book: Uint8Array | null) => Promise<OpenedBook>,
+    open: OpenAnother,
+    seat: Seat,
     logger: Logger,
     /** The last migration of this version: every book that is open is at it. */
     readonly migration: string,
   ) {
+    this.#seat = seat;
     this.#opened = opened;
     this.#open = open;
     this.#logger = logger;
@@ -62,16 +66,17 @@ export class Engine {
     const seat = checkedSeat(input.seat);
     const migrations = parts.migrations ?? loadMigrations();
     const logger = parts.logger ?? createLogger('warn');
-    const files = parts.files ?? filesAt(input.filesUrl);
+    const files = parts.files ?? filesAt(input.filesUrl, seat.id);
     const open = async (
       book: Uint8Array | null,
+      team: Team | null,
       prepare?: (db: DbHandle) => Promise<void>,
     ): Promise<OpenedBook> => {
       const db = await openBook(book, { ...parts, migrations });
       try {
         return await whileRunning(db, async () => {
           await prepare?.(db);
-          await takeSeat(db, seat);
+          await takeSeat(db, seat, team);
           await lookAtTables(db);
           return { db, app: await appOver(db, seat, { ...parts, files, logger }) };
         });
@@ -83,9 +88,10 @@ export class Engine {
     const { dataset } = input;
     const opened = await open(
       input.book,
+      input.team ?? null,
       dataset === undefined ? undefined : (db) => loadMadeUp(db, dataset),
     );
-    return new Engine(opened, open, logger, migrations.at(-1)?.id ?? '');
+    return new Engine(opened, open, seat, logger, migrations.at(-1)?.id ?? '');
   }
 
   /** Rejects only when there is no answer: the database stopped, and with it this engine's book. */
@@ -116,12 +122,20 @@ export class Engine {
     }
   }
 
-  /** Opens another book in place of this one. One that is refused changes nothing. */
-  reopen(book: Uint8Array | null): Promise<void> {
+  /** Opens another book in place of this one, with the team in it. One that is refused changes nothing. */
+  reopen(book: Uint8Array | null, team: Team | null = null): Promise<void> {
     return this.#lane.alone(async () => {
       const before = this.#opened;
-      this.#opened = await this.#open(book);
+      this.#opened = await this.#open(book, team);
       await this.#close(before);
+    });
+  }
+
+  /** Somebody joined the team, left it or has another name: the open book has them as they are now. */
+  team(team: Team): Promise<void> {
+    return this.#lane.alone(() => {
+      const { db } = this.#opened;
+      return whileRunning(db, () => takeSeat(db, this.#seat, team));
     });
   }
 
@@ -144,8 +158,11 @@ export class Engine {
 async function appOver(
   db: DbHandle,
   seat: Seat,
-  { configDir, clock = new SystemClock(), files, logger }: EngineParts & { files: FilePort },
+  { configDir, clock: here = new SystemClock(), files, logger }: EngineParts & { files: FilePort },
 ): Promise<PageApp> {
+  // A browser can know a place that the database it brings does not. The days are then those of
+  // UTC, as they were before the portal knew where it is, and nobody is kept out of their book.
+  const clock = (await knowsTimeZone(db, here.zone)) ? here : inUtc(here);
   const config = loadConfig({
     NODE_ENV: 'production',
     PB_MOCK_IDENTITY: 'false',

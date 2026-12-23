@@ -69,19 +69,42 @@ export const document = doc.table('document', {
 });
 
 /**
- * A document the firm expects for a period from an investment or a sponsor fund (one or the other).
- * Its status (expected, received, late, missing) is derived at read time from the clock and
- * config/definitions.json documents.*, never stored.
+ * A document asked for a period: of an investment, of a commitment of ours, or of a fund, for one
+ * of our vehicles where it is a tax form (exactly one of the three). What a quarter waits for is
+ * worked out when it is read (docs/18 section 6); a stored row opens a quarter from before the
+ * book was kept here. The status is derived at read time, never stored.
  */
 export const expectedDocument = doc.table('expected_document', {
   id: uuid('id').primaryKey().defaultRandom(),
   investmentId: uuid('investment_id'),
   sponsorFundId: uuid('sponsor_fund_id'),
+  commitmentId: uuid('commitment_id'),
+  vehicleId: uuid('vehicle_id'),
   periodEnd: date('period_end').notNull(),
   docType: text('doc_type').notNull(),
   dueDate: date('due_date').notNull(),
   receivedDocumentId: uuid('received_document_id'),
   ...standardColumns,
+});
+
+/**
+ * That a person reminded a manager of a document (migration 0096): one row for each document one
+ * text asked for, under one sending. The app sends nothing and keeps no text.
+ */
+export const expectedReminder = doc.table('expected_reminder', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  sendingId: uuid('sending_id').notNull(),
+  sponsorId: uuid('sponsor_id').notNull(),
+  contactId: uuid('contact_id'),
+  investmentId: uuid('investment_id'),
+  sponsorFundId: uuid('sponsor_fund_id'),
+  commitmentId: uuid('commitment_id'),
+  vehicleId: uuid('vehicle_id'),
+  periodEnd: date('period_end').notNull(),
+  docType: text('doc_type').notNull(),
+  sentOn: date('sent_on').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  createdBy: uuid('created_by').notNull(),
 });
 
 /**

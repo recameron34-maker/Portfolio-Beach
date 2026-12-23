@@ -48,6 +48,8 @@ export interface Label extends Said {
   asOf: IsoDate | null;
   /** The first day, when the label names a stretch of time. */
   start: IsoDate | null;
+  /** A year beside words that say a time and name nothing: "YTD 2026". */
+  year: number | null;
   note: MoneyNote | null;
   /** What the part of a notice is said to be about: "sale of Sample Tide Energy". */
   about: string | null;
@@ -598,6 +600,16 @@ function saidOnly(words: readonly string[]): Partial<Said> | null {
   return null;
 }
 
+/** A year with no day, month or decimal beside it. */
+export const YEAR_IN = /(?<![\d.,/-])(?:19|20)\d{2}(?![\d.,/-])/;
+
+/** What is said beside a year, when nothing is that names a figure: "YTD 2026", "2026". */
+function saidInYear(text: string): { year: number; effect: Partial<Said> } | null {
+  const year = YEAR_IN.exec(text)?.[0];
+  const effect = year === undefined ? null : saidOnly(plainWords(text.replace(YEAR_IN, ' ')));
+  return effect === null ? null : { year: Number(year), effect };
+}
+
 /**
  * Lines named with a company of their own: "Investment in Trial Cedar Holdings" on a call, and
  * "Distribution of proceeds from Trial Cedar Holdings" set off against one. The list of a paper
@@ -718,7 +730,9 @@ export function readLabel(text: string, vocabulary: Vocabulary, order: DayOrder 
   const part = known === null ? partIn(undated, vocabulary) : null;
   const aside = known === null && part === null ? asideIn(undated, vocabulary) : null;
   const found = known ?? part ?? aside;
-  const effect = found?.effect ?? saidOnly(words) ?? (/^\s*less\b/i.test(undated) ? LESS : {});
+  const said = found?.effect ?? saidOnly(words);
+  const inYear = said === null && dates.length === 0 ? saidInYear(undated) : null;
+  const effect = said ?? inYear?.effect ?? (/^\s*less\b/i.test(undated) ? LESS : {});
   return {
     ...SILENT,
     ...effect,
@@ -726,6 +740,7 @@ export function readLabel(text: string, vocabulary: Vocabulary, order: DayOrder 
     name: found?.name ?? namedWithACompany(text, vocabulary),
     asOf: period?.end ?? null,
     start: period?.start ?? null,
+    year: inYear?.year ?? null,
     note,
     about: part?.about ?? null,
     aside: aside?.aside ?? null,
@@ -734,6 +749,6 @@ export function readLabel(text: string, vocabulary: Vocabulary, order: DayOrder 
 
 /** What a phrase says when every word of it is known and none of them is a name, or null. */
 export function readPhrase(text: string): Said | null {
-  const effect = saidOnly(plainWords(text));
+  const effect = saidOnly(plainWords(text)) ?? saidInYear(text)?.effect ?? null;
   return effect === null ? null : { ...SILENT, ...effect };
 }

@@ -30,12 +30,12 @@ import {
   TabNav,
 } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
-import { plural } from '../../lib/format.js';
 import { useListAddress } from '../../lib/list-address.js';
 import { everyRow } from '../../lib/pages.js';
 import { tableFile, underFilters } from '../../lib/table-file.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import {
+  countLine,
   docTypeLabel,
   docTypeOptions,
   DOCUMENTS_META,
@@ -103,7 +103,9 @@ function HubCard({ may }: { may: HubWrites }): ReactNode {
 
   return (
     <Card testId="documents-card">
-      <SectionHeader aside={items.length === 0 ? undefined : plural(items.length, 'document')}>
+      <SectionHeader
+        aside={items.length === 0 ? undefined : countLine(items.length, docs.hasNextPage)}
+      >
         Documents
       </SectionHeader>
       <ListBar

@@ -1,4 +1,5 @@
 import { D } from '@pb/calc';
+import type { Decimal } from '@pb/calc';
 import type { BookFinding, BookKind, BookScale } from '@pb/contracts';
 import { bookField } from './kinds.js';
 import type { BookField } from './kinds.js';
@@ -146,19 +147,32 @@ const middle = (sizes: number[]): number | null =>
   sizes.sort((a, b) => a - b)[Math.floor(sizes.length / 2)] ?? null;
 
 /**
- * How many digits half the amounts of a kind have at the least when they are whole: a company's
- * revenue is in the millions and a position in the hundreds of thousands. Below that, amounts
- * without a unit are more likely thousands or millions, so the sheet is asked.
+ * How many digits half the amounts of a kind have at the least when they are whole: a position, a
+ * commitment and a company's revenue are in the millions, and a fund raises tens of them. An
+ * amount in thousands has fewer up to a billion, so below that the sheet is asked.
  */
 const FEWEST_DIGITS: Partial<Record<BookKind, number>> = {
-  quarter: 7,
-  fund: 7,
-  cash_flow: 5,
+  fund: 8,
+  // A payment can be a small part of what was committed, and a line of a statement is.
+  cash_flow: 6,
+  statement: 6,
   notice: 5,
   // One class of several: a strip of common can cost little beside the preferred.
   security: 5,
 };
-const FEWEST = 6;
+const FEWEST = 7;
+/**
+ * And how many where a title says thousands on a sheet that asks for whole amounts: a payment of
+ * 25,000 is small and still possible, so that is asked. With fewer the title is borne out.
+ */
+const FEWEST_BESIDE_A_TITLE: Partial<Record<BookKind, number>> = {
+  quarter: 7,
+  fund: 7,
+  cash_flow: 5,
+  notice: 5,
+  security: 5,
+};
+const FEWEST_BESIDE = 6;
 /** And at the most: more digits than this once a stated unit is applied, and the unit is doubted. */
 const MOST_DIGITS: Partial<Record<BookKind, number>> = { quarter: 12, fund: 12 };
 const MOST = 9;
@@ -205,6 +219,8 @@ export interface ColumnsInput {
   scale: BookScale | null;
   /** The unit a title or the sheet's name states. */
   stated: Unit | null;
+  /** Where it is stated on a sheet that asks for whole amounts. */
+  asksWhole?: string | undefined;
   /** What a title says of the unit that is none the reader knows. */
   unread?: Fact | undefined;
   /** A unit that is said of some rows and not of others, with what is said against it. */
@@ -264,6 +280,28 @@ function isWrittenNegative(cells: Iterable<BookCell>): boolean {
     negative = true;
   }
   return negative;
+}
+
+/**
+ * Whether the amounts of some row say that more was paid in than was committed, less what came back
+ * and can be called again. Then less than nothing is left to call, and its minus means what it says.
+ */
+function isCalledBeyond(table: GridTable, uses: readonly ColumnUse[]): boolean {
+  const amountOf = (row: number, field: string): Decimal | null => {
+    const at = uses.find((use) => use.field === field)?.column.index;
+    const cell = at === undefined ? undefined : table.grid.rows[row]?.[at];
+    if (cell === undefined || table.repeats.has(row)) return null;
+    if (cell.kind === 'number') return D(cell.text).abs();
+    const parts = cell.kind === 'text' ? numberParts(cell.text) : null;
+    const number = parts?.point ?? parts?.comma ?? null;
+    return number === null ? null : D(number).abs();
+  };
+  for (let row = table.header + 1; row < table.end; row += 1) {
+    const [committed, paidIn] = [amountOf(row, 'committed'), amountOf(row, 'paidIn')];
+    if (committed === null || paidIn === null) continue;
+    if (paidIn.minus(amountOf(row, 'recallable') ?? '0').gt(committed)) return true;
+  }
+  return false;
 }
 
 /** Whether two names of a column differ only by a mark at their end: then the mark is part of the name. */
@@ -353,7 +391,12 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
         ),
       );
     }
-    const flip = field.type === 'amount' && isWrittenNegative(cells());
+    // What is left of a commitment is seldom below zero, so a minus down the whole column is a habit.
+    const isLeft = field.key === 'unfunded';
+    const flip =
+      (field.type === 'amount' || isLeft) &&
+      isWrittenNegative(cells()) &&
+      !(isLeft && isCalledBeyond(table, input.columns));
     if (flip) {
       findings.push(
         about(
@@ -366,8 +409,12 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
     const unit = isMoney(field) ? (heading.unit ?? stated) : null;
     if (isMoney(field)) {
       const here = [...cells()].flatMap((cell) => sizeOf(cell) ?? []);
-      if (unit === null) (OF_A_PERIOD.has(field.key) ? moved : sizes).push(...here);
-      else if (unitDoubt(kind, here, unit, heading.currency ?? input.currency ?? null) === 'large')
+      const isOpen = heading.unit === null && input.asksWhole !== undefined;
+      if (unit === null || isOpen) (OF_A_PERIOD.has(field.key) ? moved : sizes).push(...here);
+      if (
+        unit !== null &&
+        unitDoubt(kind, here, unit, heading.currency ?? input.currency ?? null) === 'large'
+      )
         large ??= { column, unit };
     }
     const style: ColumnStyle = {
@@ -419,7 +466,12 @@ function doubtOf(
   kind: BookKind,
   large: { column: TableColumn; unit: Unit } | null,
   sizes: number[],
-  { unread, apart }: Pick<ColumnsInput, 'unread' | 'apart'>,
+  {
+    stated,
+    asksWhole,
+    unread,
+    apart,
+  }: Pick<ColumnsInput, 'stated' | 'asksWhole' | 'unread' | 'apart'>,
 ): string | null {
   if (large !== null) {
     const { column, unit } = large;
@@ -432,6 +484,12 @@ function doubtOf(
   // What the sheet says and cannot be read holds for the amounts whose heading states no unit.
   if (unread !== undefined && sizes.length > 0)
     return `${upper(unread.from)} says "${unread.value}", and that is no unit this portal reads. Are the amounts whole, in thousands or in millions?`;
+  if (stated !== null && asksWhole !== undefined) {
+    const size = middle(sizes);
+    return size === null || size < (FEWEST_BESIDE_A_TITLE[kind] ?? FEWEST_BESIDE)
+      ? null
+      : `Are the amounts whole, or in ${UNIT_WORDS[stated]}? ${upper(asksWhole)} says ${UNIT_WORDS[stated]}, and the workbook asks for whole amounts.`;
+  }
   if (unitDoubt(kind, sizes, null, null) !== 'small') return null;
   return 'Are the amounts whole, in thousands or in millions? Nothing on the sheet says, and most of them are small for whole amounts.';
 }

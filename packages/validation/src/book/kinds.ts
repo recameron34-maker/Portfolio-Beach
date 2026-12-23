@@ -134,6 +134,14 @@ const investmentNumber: BookField = {
   help: 'Your own number or code for it. One is given when you have none.',
 };
 const currency: BookField = { key: 'currency', label: 'Currency', type: 'currency' };
+/** What can still be called: below zero once more was called than was committed. */
+const unfunded: BookField = {
+  key: 'unfunded',
+  label: 'Unfunded',
+  type: 'signed',
+  help: 'Below zero once more was called than was committed.',
+};
+
 const note: BookField = { key: 'note', label: 'Note', type: 'text' };
 const investmentPeriodEnd: BookField = {
   key: 'investmentPeriodEnd',
@@ -205,7 +213,7 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         help: 'Everything paid in since the start.',
       },
       { key: 'distributions', label: 'Distributions to date', type: 'amount' },
-      { key: 'unfunded', label: 'Unfunded', type: 'amount' },
+      unfunded,
       { key: 'value', label: 'Value', type: 'signed', help: 'Fair value at the date.' },
       { key: 'ownership', label: 'Ownership', type: 'percent' },
       { key: 'statedMultiple', label: 'Stated multiple', type: 'multiple' },
@@ -234,7 +242,7 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       { key: 'paidIn', label: 'Paid in to date', type: 'amount' },
       { key: 'distributions', label: 'Distributions to date', type: 'amount' },
       { key: 'recallable', label: 'Recallable distributions to date', type: 'amount' },
-      { key: 'unfunded', label: 'Unfunded', type: 'amount' },
+      unfunded,
       { key: 'value', label: 'Value', type: 'signed', help: 'Our capital account at the date.' },
       { key: 'statedMultiple', label: 'Stated multiple', type: 'multiple' },
       { key: 'statedIrr', label: 'Stated IRR', type: 'percent' },
@@ -357,7 +365,7 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       { key: 'paidIn', label: 'Contributions to date', type: 'amount' },
       { key: 'distributions', label: 'Distributions to date', type: 'amount' },
       { key: 'recallable', label: 'Recallable distributions to date', type: 'amount' },
-      { key: 'unfunded', label: 'Unfunded', type: 'amount' },
+      unfunded,
       { key: 'statedMultiple', label: 'Stated multiple', type: 'multiple' },
       { key: 'statedIrr', label: 'Stated IRR', type: 'percent' },
       note,

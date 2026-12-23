@@ -1,10 +1,11 @@
 import { AdapterError } from '@pb/adapters';
 import type { DocumentStore } from '@pb/adapters';
-import { PdfError, readPdf } from '@pb/pdf';
+import { PdfError, WHY_UNREAD, readPdf } from '@pb/pdf';
 import type { PdfDocument } from '@pb/pdf';
 import { nodeInflate } from '@pb/pdf/node';
 import { DOCUMENT_TEXT_SEARCHED } from '@pb/contracts';
 import type { DocumentDefinitions } from '@pb/contracts';
+import { legible } from '../book/values.js';
 import { ProblemError } from '../common/problem.js';
 
 /*
@@ -92,9 +93,9 @@ export function storedDocumentProblem(error: unknown): ProblemError {
   throw error;
 }
 
-/** The reader's refusal as the caller's problem: the code and the plain message, never a byte of the file. */
+/** The reader's refusal as the caller's problem: why in plain words, never a byte of the file. */
 export function unreadableProblem(error: PdfError): ProblemError {
-  return new ProblemError(422, UNREADABLE, `unreadable document (${error.code}): ${error.message}`);
+  return new ProblemError(422, UNREADABLE, WHY_UNREAD[error.code]);
 }
 
 /** The file name without its extension, the title of a document whose Info dictionary has none. */
@@ -103,9 +104,12 @@ export function stripExtension(fileName: string): string {
   return dot > 0 ? fileName.slice(0, dot) : fileName;
 }
 
+/* Some programs write a letter they cannot name as the one character no text of the database takes,
+   and the whole paper would be refused for it; the usual mark stands in its place. */
+
 /** The document's title: the Info dictionary's, else the file name without its extension. */
 export function titleOf(doc: Pick<PdfDocument, 'info'>, fileName: string): string {
-  const title = doc.info.title?.trim() ?? '';
+  const title = legible(doc.info.title ?? '').trim();
   return title === '' ? stripExtension(fileName) : title;
 }
 
@@ -114,8 +118,10 @@ export const PAGE_MARK = '\f';
 
 /** The first TEXT_EXCERPT_CHARS characters of the page texts, each after its mark, for search only. */
 export function excerptOf(pageTexts: readonly string[]): string {
-  return pageTexts
-    .map((text) => PAGE_MARK + text.replaceAll(PAGE_MARK, ' '))
-    .join('')
-    .slice(0, TEXT_EXCERPT_CHARS);
+  return legible(
+    pageTexts
+      .map((text) => PAGE_MARK + text.replaceAll(PAGE_MARK, ' '))
+      .join('')
+      .slice(0, TEXT_EXCERPT_CHARS),
+  );
 }

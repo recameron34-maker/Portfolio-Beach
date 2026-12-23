@@ -1,3 +1,4 @@
+import { EXPECTED_DOC_TYPES } from '@pb/workflows';
 import { linkInvestment } from './linking.js';
 import type { InvestmentDirectoryEntry, MatchGuardPair } from './linking.js';
 
@@ -8,26 +9,20 @@ import type { InvestmentDirectoryEntry, MatchGuardPair } from './linking.js';
  * kinds, and the kind is the link, not a field: linked to a position it is our capital account
  * for that one co-investment or continuation vehicle; linked to no position it is our account in
  * a fund we committed to. Both carry the sponsor fund's id, so nothing that reads a statement
- * may take the fund's id alone as "a fund statement".
+ * may take the fund's id alone as "a fund statement". Which paper answers which line of the
+ * expected documents is decided by receiptsOf of @pb/workflows (controls-expected.ts).
  */
 
-/** The two document types the tracker expects: a report per investment, a statement per sponsor fund. */
-export const EXPECTED_DOC_TYPES = {
-  quarterlyFinancials: 'doc_type.quarterly_financials',
-  capitalAccountStatement: 'doc_type.capital_account_statement',
-} as const;
+export { EXPECTED_DOC_TYPES };
 
 /**
  * The types that speak of a period, a quarter or a year, so that whoever keeps one is asked which
- * (decision 0041, D24). A notice is for a payment on a day and a memo for a decision: they have
- * none.
+ * (decision 0041, D24): every paper a quarter waits for, and two more. A notice is for a payment on
+ * a day and a memo for a decision: they have none.
  */
 const PERIOD_DOC_TYPES: ReadonlySet<string> = new Set([
-  EXPECTED_DOC_TYPES.quarterlyFinancials,
-  EXPECTED_DOC_TYPES.capitalAccountStatement,
+  ...Object.values(EXPECTED_DOC_TYPES),
   'doc_type.quarterly_letter',
-  'doc_type.k1',
-  'doc_type.audited_financials',
   'doc_type.valuation_support',
 ]);
 
@@ -44,38 +39,6 @@ const FIGURE_DOC_TYPES: ReadonlySet<string> = new Set([
 
 export const givesFigures = (docType: string | null): boolean =>
   docType !== null && FIGURE_DOC_TYPES.has(docType);
-
-/** What matching reads of a classified document: its type and its links. */
-export interface ExpectedAnswer {
-  docType: string | null;
-  investmentId: string | null;
-  sponsorFundId: string | null;
-}
-
-/** The expected row a document answers: the parent it is expected from, and the type expected. */
-export interface ExpectedParent {
-  kind: 'investment' | 'sponsor_fund';
-  id: string;
-  docType: string;
-}
-
-/**
- * The expected row a classified document can answer: a quarterly report answers for its
- * investment, and a capital account statement for its sponsor fund only when it is linked to no
- * position. A position-level statement is never the statement a fund's row waits for. Null when
- * the document answers for nothing.
- */
-export function expectedParentOf(doc: ExpectedAnswer): ExpectedParent | null {
-  if (doc.docType === EXPECTED_DOC_TYPES.quarterlyFinancials)
-    return doc.investmentId === null
-      ? null
-      : { kind: 'investment', id: doc.investmentId, docType: doc.docType };
-  if (doc.docType === EXPECTED_DOC_TYPES.capitalAccountStatement)
-    return doc.investmentId !== null || doc.sponsorFundId === null
-      ? null
-      : { kind: 'sponsor_fund', id: doc.sponsorFundId, docType: doc.docType };
-  return null;
-}
 
 /**
  * Why a capital account statement that names a position is held for a person instead of being

@@ -46,7 +46,10 @@ export function serveEngine(port: EnginePort, start: StartEngine): void {
       case 'book':
         return (await started()).book();
       case 'reopen':
-        await (await started()).reopen(ask.book);
+        await (await started()).reopen(ask.book, ask.team);
+        return null;
+      case 'team':
+        await (await started()).team(ask.team);
         return null;
     }
   };

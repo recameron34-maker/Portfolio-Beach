@@ -2,6 +2,7 @@ import { containingQuarterEnd, latestQuarterEndOnOrBefore, nextQuarterEnd } from
 import type { ExpectedDocumentStatus, MonitoringApproval, MonitoringBoardRow } from '@pb/contracts';
 import definitions from '../../../../../config/definitions.json';
 import type { Tone } from '../../components/ui.js';
+import { dayOf } from '../../lib/day.js';
 import { formatDate, formatQuarter, labelOf, MISSING, plural } from '../../lib/format.js';
 import { runStateWord } from '../../lib/states.js';
 import type { FileColumn } from '../../lib/table-file.js';
@@ -64,8 +65,8 @@ export function approvalTone(approval: MonitoringApproval): Tone {
 /**
  * The age of a report against its due date, in words: "due in 45 days" and "due today" before and
  * on the due date, "16 days past due" after it, and for a received report how early or late it
- * came. Null when the board has no due date for the row (the quarter's expected rows were not
- * generated): the board never invents a deadline, so the cell shows the missing placeholder.
+ * came. Null when the board has no due date for the row: it never invents a deadline, so the cell
+ * shows the missing placeholder.
  */
 export function ageLabel(status: ExpectedDocumentStatus, ageDays: number | null): string | null {
   if (ageDays === null) return null;
@@ -94,7 +95,7 @@ export function flagsText(row: Pick<MonitoringBoardRow, 'runId' | 'flagsCount'>)
  * row can be approved with no date: the placeholder, never an error (wave 2 as built).
  */
 export function approvedOnText(approvedAt: string | null): string {
-  return approvedAt === null ? MISSING : formatDate(approvedAt.slice(0, 10));
+  return approvedAt === null ? MISSING : formatDate(dayOf(approvedAt));
 }
 
 /** "Q2 2025 (Jun 30, 2025)": how the quarter picker names a quarter end. */

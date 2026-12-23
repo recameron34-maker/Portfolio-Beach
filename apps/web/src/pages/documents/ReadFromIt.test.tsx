@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { BookFile, DocumentDetail, Principal } from '@pb/contracts';
 import { failing, mockApi, ok, okBytes } from '../../test/api-mock.js';
@@ -9,7 +11,12 @@ import { renderWithQuery } from '../../test/render.js';
 import { STAND_IN_FILES, standInBook } from '../book/test-api.js';
 import type { StandInBook } from '../book/test-api.js';
 import { DocumentDetailPage } from './DocumentDetail.js';
-import { docTypeTaxonomyFixture, documentDetailFixture, documentPagesFixture } from './fixtures.js';
+import {
+  DOC_ID,
+  docTypeTaxonomyFixture,
+  documentDetailFixture,
+  documentPagesFixture,
+} from './fixtures.js';
 
 /* What was read from a document stands on its own page beside the paper, in the private portal
    (decision 0041, D24): the rows, their page and what became of them. */
@@ -55,8 +62,20 @@ async function open(
     },
     (url, method, body) => book.answer(method, `${url.pathname}${url.search}`, body),
   );
-  renderWithQuery(<DocumentDetailPage />);
+  renderWithQuery(<Shown />);
   await screen.findByTestId('document-banner');
+}
+/** The page stays where it is when it goes on to another document, as it does under the router. */
+const page = { goTo: (_id: string): void => undefined };
+function Shown(): ReactNode {
+  const [, setId] = useState(at.id);
+  useEffect(() => {
+    page.goTo = (id) => {
+      at.id = id;
+      setId(id);
+    };
+  }, []);
+  return <DocumentDetailPage />;
 }
 const askedOfBook = (): string[] =>
   sentRequests()
@@ -127,6 +146,43 @@ describe('what was read from a document', () => {
     expect(await screen.findByTestId('document-page-text')).toHaveTextContent('Headcount 410');
     await userEvent.click(within(rows).getAllByRole('button', { name: /^Page 2/ })[0]!);
     expect(frame()).toHaveAttribute('src', 'blob:paper#page=2&view=FitH&navpanes=0');
+  });
+
+  it('is shown beside its own paper when one document leads to another and back', async () => {
+    // The address says how long the file behind it is, and so which of the two it is.
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((file) => `blob:${(file as Blob).size}`);
+    const [one, other] = [10, 20].map((length) =>
+      okBytes(new Uint8Array(length), 'application/pdf'),
+    );
+    const next = documentDetailFixture({
+      id: DOC_ID.notice,
+      title: 'The statement after it',
+      takenInAs: [],
+    });
+    const path = `/api/v1/documents/${next.id}`;
+    await open(
+      { id: DOC_ID.report, title: 'The statement before it', takenInAs: [] },
+      {
+        page: 1,
+        routes: {
+          [`/api/v1/documents/${DOC_ID.report}/file`]: one!,
+          [path]: ok(next),
+          [`${path}/pages`]: ok(documentPagesFixture({ documentId: next.id })),
+          [`${path}/file`]: other!,
+        },
+      },
+    );
+    for (const [id, title, address] of [
+      [DOC_ID.report, 'The statement before it', 'blob:10'],
+      [DOC_ID.notice, 'The statement after it', 'blob:20'],
+      [DOC_ID.report, 'The statement before it', 'blob:10'],
+    ] as const) {
+      act(() => page.goTo(id));
+      expect(await screen.findByRole('heading', { level: 1, name: title })).toBeVisible();
+      await waitFor(() =>
+        expect(frame()).toHaveAttribute('src', `${address}#page=1&view=FitH&navpanes=0`),
+      );
+    }
   });
 
   it('names the other times it was taken in', async () => {

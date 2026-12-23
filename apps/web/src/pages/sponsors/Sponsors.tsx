@@ -3,12 +3,7 @@ import { Link, useParams } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { FundTerms, SponsorDetail, SponsorSummary } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
-import {
-  sponsorQuery,
-  sponsorsFoundQuery,
-  sponsorsPage,
-  sponsorsQuery,
-} from '../../app/queries.js';
+import { sponsorQuery, sponsorsFoundQuery, sponsorsQuery } from '../../app/queries.js';
 import { HorizontalBars } from '../../components/charts/index.js';
 import { CoverageNote } from '../../components/CoverageNote.js';
 import { TablesOf } from '../../components/DownloadTable.js';
@@ -30,24 +25,16 @@ import {
   SectionHeader,
   StatTile,
 } from '../../components/ui.js';
-import {
-  formatMoic,
-  formatMoneyM,
-  irrDisplay,
-  labelOf,
-  MISSING,
-  plural,
-} from '../../lib/format.js';
+import { formatMoic, formatMoneyM, irrDisplay, labelOf, MISSING } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import { useListAddress } from '../../lib/list-address.js';
 import { positionColumns, positionLines } from '../../lib/position-file.js';
-import { everyRow } from '../../lib/pages.js';
 import { tableFile, underFilters } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';
 import { chargesWords, fundEnds, termsColumns } from '../../lib/terms.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
-import { RecordButton, RecordResult } from '../book/RecordButton.js';
+import { EditRecordButton, RecordButton, RecordResult } from '../book/RecordButton.js';
 import {
   COMMITMENT_RETURNS,
   CommitmentFigures,
@@ -55,6 +42,8 @@ import {
 } from '../capital/commitment-figures.js';
 import { commitmentColumns, commitmentLines } from '../capital/commitment-file.js';
 import { NO_CASH_FLOW_NOTE } from '../portfolio/vehicle-ui.js';
+import { RecordComments } from '../work/Comments.js';
+import { RecordTasks } from '../work/Tasks.js';
 import {
   NAV_BASIS,
   openReasons,
@@ -125,13 +114,6 @@ function SponsorsTable({ items }: { items: SponsorSummary[] }): ReactNode {
   );
 }
 
-/** How many sponsors the directory shows, and whether more exist than one page lists. */
-function countText(shown: number, total: number, more: boolean, searched: boolean): string {
-  // A search asks for every sponsor, so what it found is no part of the first page's number.
-  if (searched && more) return `${plural(shown, 'sponsor')} found`;
-  const count = sponsorCountLabel(shown, total);
-  return more ? `${count}. Only the first ${total} are listed; more sponsors exist.` : count;
-}
 
 /** The sponsor directory (M6): firm-side data only until contacts and interactions arrive in Phase 5. */
 export function SponsorsPage(): ReactNode {
@@ -150,7 +132,7 @@ export function SponsorsPage(): ReactNode {
       : tableFile(
           'sponsors',
           SPONSORS,
-          () => everyRow([page], (cursor) => sponsorsPage(words, cursor)),
+          page.items,
           underFilters('sponsors', address),
         );
   return (
@@ -161,12 +143,7 @@ export function SponsorsPage(): ReactNode {
           <span className="pb-meta-list">
             {listed ? (
               <span data-testid="sponsors-count">
-                {countText(
-                  page?.items.length ?? items.length,
-                  items.length,
-                  (q.data?.nextCursor ?? null) !== null,
-                  words !== '',
-                )}
+                {sponsorCountLabel(page?.items.length ?? items.length, items.length)}
               </span>
             ) : null}
             <span>Funds, positions and commitments by sponsor</span>
@@ -611,6 +588,7 @@ function SponsorUnavailable({ error }: { error: Error }): ReactNode {
  */
 export function SponsorDetailPage(): ReactNode {
   const { id } = useParams({ from: '/app/sponsors/$id' });
+  const log = useActionLog();
   const q = useQuery(sponsorQuery(id));
   if (q.isPending) return <PageSkeleton tiles={6} rows={6} />;
   if (q.isError) return <SponsorUnavailable error={q.error} />;
@@ -632,7 +610,9 @@ export function SponsorDetailPage(): ReactNode {
             </span>
           </span>
         }
+        actions={<EditRecordButton kind="sponsor" id={s.id} name={s.name} onSaid={log.record} />}
       />
+      <RecordResult log={log} />
       {s.description !== null ? (
         <p className="pb-sponsors-lead" data-testid="sponsor-description">
           {s.description}
@@ -647,6 +627,11 @@ export function SponsorDetailPage(): ReactNode {
         <FundCompaniesCard sponsor={s} />
         <SponsorRelationships sponsor={s} />
       </TablesOf>
+      <RecordTasks
+        about={{ entity: 'core.sponsor', id: s.id, name: s.name, under: null }}
+        empty="A task about this manager stands here until it is done."
+      />
+      <RecordComments about={{ entity: 'core.sponsor', id: s.id }} />
       <p className="pb-note" data-testid="sponsor-calc-version">
         Figures use calculation rules version {s.calcVersion}.
       </p>

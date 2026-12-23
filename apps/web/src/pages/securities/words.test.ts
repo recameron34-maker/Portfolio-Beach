@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { positionSecurities } from '@pb/contracts';
-import type { ClassHeld, SecurityTerms } from '@pb/contracts';
+import type { ClassHeld, PositionSecurities, SecurityTerms } from '@pb/contracts';
 import { SECURITY_TYPE } from '@pb/validation';
 import { clearTaxonomyLabels, MISSING, registerTaxonomyLabels } from '../../lib/format.js';
 import {
@@ -15,13 +15,18 @@ import {
   SERIES_B,
 } from './securities.fixtures.js';
 import {
+  behindWords,
   classRow,
+  costWords,
+  expiredWords,
   findingWords,
   heldAs,
   inOrder,
   leadOf,
   movementWords,
+  notBegunWords,
   ownedCell,
+  unpaidWords,
   whyNot,
   worthWords,
 } from './words.js';
@@ -345,6 +350,49 @@ describe('what we hold, in one look', () => {
     );
   });
 
+  it('says of a warrant whose last day has passed that a sale pays nothing for it', () => {
+    const warrant = classOf({
+      n: 5,
+      shortName: 'Common Warrants',
+      securityType: SECURITY_TYPE.warrant,
+      held: '50000',
+      cost: boughtAt('50000', '0', '0'),
+      count: { outstanding: '100000', countedOn: '2022-03-31' },
+      ownership: {
+        outstanding: '0',
+        ratio: null,
+        asConverted: '0',
+        fullyDiluted: '0',
+        ours: '0',
+        part: '0',
+      },
+      terms: {
+        exercisePrice: '5.0000000000',
+        expiryDate: '2025-03-30',
+        underlyingClassId: classId(2),
+      },
+    });
+    expect(say(warrant)).toBe(
+      'We hold 50,000 Common Warrants, which cost nothing. ' +
+        'Each could buy one share of Common at $5.00 until Mar 30, 2025. ' +
+        'That day has passed, so a sale pays nothing for them.',
+    );
+    const answer = securitiesFixture({ classes: [COMMON, warrant] });
+    expect(classRow(warrant, answer).ownership).toEqual({ text: '0.0%', sub: 'expired' });
+    const words = 'Common Warrants: nothing, since they could be exercised until Mar 30, 2025.';
+    expect(expiredWords([COMMON, warrant], '2025-03-31')).toEqual([words]);
+    // On its last day it still counts.
+    expect(expiredWords([COMMON, warrant], '2025-03-30')).toEqual([]);
+    const units = {
+      ...warrant,
+      shortName: 'Class P Units',
+      securityType: SECURITY_TYPE.profitsInterest,
+    };
+    expect(say({ ...units, terms: { ...units.terms!, participationThreshold: '15' } })).toContain(
+      'They took part until Mar 30, 2025. That day has passed, so a sale pays nothing for them.',
+    );
+  });
+
   it('says of a profits interest and of a type of its own what is on record, and no more', () => {
     const profits = classOf({
       n: 6,
@@ -585,6 +633,7 @@ describe('why a figure is not there', () => {
   it('says what is not said of the company', () => {
     const company = (over: Partial<typeof answer.company>) => ({
       ...answer,
+      classes: answer.classes.map((cls) => ({ ...cls, count: null })),
       company: { ...answer.company, complete: false, ...over },
     });
     expect(whyNot('stack_incomplete', [], company({ said: null }))).toBe(
@@ -605,6 +654,53 @@ describe('why a figure is not there', () => {
       'No class of common with shares outstanding is on record.',
     );
     expect(whyNot('no_locked_mark', [], answer)).toBe('No approved value is on record.');
+  });
+});
+
+describe('a class that pays its dividend in shares', () => {
+  const PAID = {
+    ...seriesB({ dividendRate: '0.08000000', dividendForm: 'dividend_form.pik_shares' }),
+    shortName: 'Series P Preferred',
+  };
+  const { company, ownership } = securitiesFixture();
+
+  it('and was counted before the last ones came to us has no figure made of that count', () => {
+    const cls = { ...PAID, ourPart: null };
+    const none = { total: null, ours: null, ownership: null, reason: 'stack_incomplete' as const };
+    const answer = securitiesFixture({
+      classes: [COMMON, cls],
+      company: { ...company, withoutCount: [classId(1)] },
+      ownership: { ...ownership, asConverted: none },
+    });
+    const why =
+      'Series P Preferred was last counted on Mar 31, 2022, and more of it was paid to us as a dividend since. How many are outstanding now is not on record.';
+    expect(classRow({ ...cls, ownership: null }, answer)).toMatchObject({
+      ourPart: { text: MISSING, why },
+      ownership: { text: MISSING, why },
+    });
+    // One that was never counted is named beside it.
+    const both = { ...answer, company: { ...company, withoutCount: [classId(1), classId(2)] } };
+    const common = { ...COMMON, count: null };
+    expect(whyNot('stack_incomplete', [], { ...both, classes: [common, cls] })).toBe(
+      `The number of shares outstanding is not on record for Common. ${why}`,
+    );
+  });
+
+  it('and was counted after what we hold of it was last on record asks about ours', () => {
+    const counted = { ...PAID, count: { outstanding: '2343320', countedOn: '2024-03-31' } };
+    const says = (cls: typeof SERIES_B, over: Partial<typeof counted.terms> = {}) =>
+      behindWords(
+        securitiesFixture({ classes: [COMMON, { ...cls, terms: { ...cls.terms!, ...over } }] }),
+      );
+    const words =
+      'Series P Preferred pays its dividend in shares and was counted on Mar 31, 2024. What we hold of it is on record from Mar 31, 2022: if that dividend added to ours too, give what we hold from Mar 31, 2024 on. Until then our part of a sale comes out too low.';
+    expect(says(counted)).toEqual([words]);
+    expect(says(counted, { dividendForm: 'dividend_form.election' })).toEqual([words]);
+    // Counted on the day of what we hold, paid another way, or none of it ours: nothing to ask.
+    expect(says(PAID)).toEqual([]);
+    expect(says(counted, { dividendForm: 'dividend_form.pik_accrete' })).toEqual([]);
+    expect(says(counted, { dividendRate: '0.00000000' })).toEqual([]);
+    expect(says({ ...counted, holding: { ...counted.holding, held: '0' } })).toEqual([]);
   });
 });
 
@@ -645,6 +741,73 @@ describe('what the record says that cannot be right', () => {
       'By the record we hold more Series B Preferred than there are: check the shares held and the shares outstanding.',
     ]);
     expect(findingWords(securitiesFixture())).toEqual([]);
+  });
+});
+
+describe('the classes a sale on a day leaves out', () => {
+  it('names one whose terms start after that day', () => {
+    expect(notBegunWords([classId(1)], [COMMON, SERIES_B], '2022-03-30')).toEqual([
+      'Series B Preferred: left out, since its terms on record start after Mar 30, 2022. If it was there by then, the day in "Terms from" is too late.',
+    ]);
+    expect(notBegunWords([], [COMMON, SERIES_B], '2022-03-30')).toEqual([]);
+  });
+});
+
+describe('what our shares cost beside what the position has at cost', () => {
+  const says = (costApart: PositionSecurities['costApart']) =>
+    costWords(securitiesFixture({ costApart }));
+  const TAIL =
+    'A class, a purchase or a cost is missing here or wrong. Until it is put right, what we paid and the multiple of a sale are those of the classes alone.';
+
+  it('is said while the two are apart, with the day of the schedule that says the other', () => {
+    expect(says({ classes: '12500000', onRecord: '15000000', statedOn: '2025-03-31' })).toEqual([
+      `By the classes on record what we hold cost $12,500,000, and this position has $15,000,000 at cost as of Mar 31, 2025. ${TAIL}`,
+    ]);
+    expect(says({ classes: '12500000', onRecord: '10000000', statedOn: null })).toEqual([
+      `By the classes on record what we hold cost $12,500,000, and $10,000,000 was paid in for this position. ${TAIL}`,
+    ]);
+    expect(says(null)).toEqual([]);
+  });
+});
+
+describe('a dividend or an interest in cash that nobody recorded a payment of', () => {
+  const inCash = { dividendRate: '0.08', dividendForm: 'dividend_form.cash' };
+  const preference = {
+    perShare: '14.2',
+    accreted: '10',
+    accrued: '4.2',
+    reason: null,
+    missing: [],
+  };
+  const cls = { ...seriesB(inCash), preference, unpaidSince: '2019-12-31' };
+  const note = classOf({
+    n: 3,
+    shortName: 'Loan Notes',
+    securityType: 'security_type.shareholder_loan_note',
+    held: '5000000',
+    terms: { ...inCash, originalIssuePrice: '1' },
+  });
+
+  it('is said to count as owed since the day it accrues from', () => {
+    expect(say(cls)).toContain(
+      'They earn 8.00% a year, paid in cash. No payment of it is on record, so all of it since Dec 31, 2019 counts as still owed: $14.20 a share on Mar 31, 2025.',
+    );
+    expect(say({ ...note, unpaidSince: '2019-12-31' })).toContain(
+      'It earns 8.00% a year, paid in cash. No payment of it is on record, so all of it since Dec 31, 2019 counts as still owed.',
+    );
+    expect(say(note)).not.toContain('No payment of it is on record');
+  });
+
+  it('is said beside a sale, class by class, with what to put right', () => {
+    expect(
+      unpaidWords(
+        securitiesFixture({ classes: [COMMON, cls, { ...note, unpaidSince: '2021-06-30' }] }),
+      ),
+    ).toEqual([
+      'No payment of the dividend on Series B Preferred is on record, so a sale counts all of it since Dec 31, 2019 as still owed. If it was paid up to a later day, correct the day it accrues from.',
+      'No payment of the interest on Loan Notes is on record, so a sale counts all of it since Jun 30, 2021 as still owed. If it was paid up to a later day, correct the day it accrues from.',
+    ]);
+    expect(unpaidWords(securitiesFixture())).toEqual([]);
   });
 });
 

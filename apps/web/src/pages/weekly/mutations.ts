@@ -8,11 +8,13 @@ import type {
   WeeklyImportResult,
 } from '@pb/contracts';
 import { api } from '../../api/client.js';
+import { VALUATION_KEYS } from '../../app/mutations.js';
 
 /*
  * The writes of the weekly values pages (SEC-9.1): stage a file, approve or reject its rows. An
- * approve creates Draft valuations, which the valuation board and a position's valuations tab
- * read, so those reads are refreshed along with the weekly reads and the audit trail.
+ * approve creates Draft valuations, which the valuation board, a position's valuations tab and
+ * the suggestions for its value read, so whatever a valuation changes is refreshed along with
+ * the weekly reads.
  */
 
 /** POST /api/v1/intake/weekly: the CSV as text with its file name, or the id of a file in the drop folder. */
@@ -36,11 +38,8 @@ const WEEKLY_KEYS: QueryKey[] = [
   ['weekly-file'],
   ['weekly-drops'],
   ['intake-files'],
-  ['valuations'],
-  ['investment'],
+  ...VALUATION_KEYS,
   ['data-health'],
-  ['missing'],
-  ['audit'],
 ];
 
 function invalidate(queryClient: ReturnType<typeof useQueryClient>): void {

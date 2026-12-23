@@ -5,7 +5,7 @@ import { Filter16Regular, MyLocation16Regular } from '@fluentui/react-icons';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import type { InvestmentSummary } from '@pb/contracts';
-import { investmentsQuery } from '../../../app/queries.js';
+import { everyInvestmentQuery } from '../../../app/queries.js';
 import { KeepView, KeptViews } from '../../../components/KeptViews.js';
 import { MOTION, useReducedMotion } from '../../../components/motion.js';
 import { UnavailableState } from '../../../components/UnavailableState.js';
@@ -156,7 +156,7 @@ function SelectionPanel({ sites }: { sites: readonly Site[] }): ReactNode {
 }
 
 export function MapTab(): ReactNode {
-  const page = useQuery(investmentsQuery(POSITIONS));
+  const page = useQuery(everyInvestmentQuery(POSITIONS));
   // Less motion asked for, or a display too slow for it: the map then moves at once.
   const reduced = useReducedMotion();
   const narrow = useNarrowScreen();
@@ -237,7 +237,6 @@ export function MapTab(): ReactNode {
   if (page.isError)
     return <UnavailableState card error={page.error} subject="The co-investment map" />;
 
-  const partial = page.data.nextCursor !== null;
   const change: NarrowBy<'map'> = (patch) => {
     stopTour();
     setSelected([]);
@@ -379,16 +378,14 @@ export function MapTab(): ReactNode {
           label="Positions on the map"
           count={placed}
           hint="Co-investments and single-asset CVs whose head office is known"
-          partial={partial}
         />
-        <CountTile label="Cities" count={sites.length} hint="Head offices" partial={partial} />
-        <CountTile label="Countries" count={countries} hint="Where they sit" partial={partial} />
+        <CountTile label="Cities" count={sites.length} hint="Head offices" />
+        <CountTile label="Countries" count={countries} hint="Where they sit" />
         <CountTile
           label="Not on the map"
           count={unplaced.length}
           hint="Listed under the table"
           tone={unplaced.length > 0 ? 'watch' : undefined}
-          partial={partial}
         />
       </div>
 
@@ -464,11 +461,6 @@ export function MapTab(): ReactNode {
             <SelectionPanel sites={selectedSites} />
           </aside>
         </div>
-        {partial ? (
-          <p className="pb-meta" data-testid="map-truncated">
-            Showing the first {POSITIONS.limit} positions; more exist.
-          </p>
-        ) : null}
         {/* The outline's source in words; its package and file names stay in world.ts. */}
         <p className="pb-map-credit">Map outline: Natural Earth, public domain.</p>
       </Card>

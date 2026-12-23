@@ -117,7 +117,7 @@ export interface NavLink {
 export interface RoleNav {
   /** The name over the first group: the role's area, or null when there is no focus. */
   area: string | null;
-  /** Home, then the areas this role works in, in its order. */
+  /** Home, My work and Team schedule, then the areas this role works in, in its order. */
   focus: NavLink[];
   /** Every other area, in the usual order. */
   more: NavLink[];
@@ -125,7 +125,11 @@ export interface RoleNav {
   data: NavLink[];
 }
 
-const HOME = '/';
+/**
+ * What comes first for every role, before the areas it works in: Home, what waits for the person,
+ * and the schedule of the team.
+ */
+const FIRST: ReadonlySet<string> = new Set(['/', '/work', '/schedule']);
 
 /** The page an area opens on: its own, or the first of its tabs that this build has. */
 const openOn = (area: string): string =>
@@ -144,12 +148,12 @@ export function navFor(focus: RoleFocus | null): RoleNav {
   const own = focus.nav
     .map((to) => every.find((item) => item.to === to))
     .filter((item): item is { to: string; label: string } => item !== undefined);
-  const home = NAV_GROUPS.filter((item) => item.to === HOME);
+  const first = NAV_GROUPS.filter((item) => FIRST.has(item.to));
   const rest = (items: readonly { to: string; label: string }[]): NavLink[] =>
-    items.filter((item) => item.to !== HOME && !own.includes(item)).map(link);
+    items.filter((item) => !FIRST.has(item.to) && !own.includes(item)).map(link);
   return {
     area: focus.area,
-    focus: [...home, ...own].map(link),
+    focus: [...first, ...own].map(link),
     more: rest(NAV_GROUPS),
     data: rest(DATA_GROUP),
   };

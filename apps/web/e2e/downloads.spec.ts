@@ -11,7 +11,6 @@ import type { Taken } from './downloads.js';
 import {
   apiCall,
   ensureExtractionOn,
-  generateExpectedDocuments,
   indexDocuments,
   latestQuarter,
   listRuns,
@@ -54,6 +53,7 @@ const credit = idOf(
   (i) => i.isActive && i.dealType === 'deal_type.private_credit',
 );
 const vehicle = idOf(full.vehicles, (v) => v.name === 'Beach CV Opportunities I');
+const client = idOf(full.clients, () => true);
 const { sponsorId: sponsor = '' } = full.investments.find((i) => i.id === equity) ?? {};
 const valuation = idOf(
   full.valuations,
@@ -95,6 +95,7 @@ const PAGES = (run: string): string[] => [
   '/capital-activity/tickets',
   '/reporting',
   '/reporting/clients',
+  `/reporting/clients/${client}`,
   '/reporting/packages',
   ...ANALYTICS_TABS.map(({ to }) => to),
   '/admin/flags',
@@ -221,10 +222,9 @@ async function eventsOf(page: Page, { userId }: Principal): Promise<number> {
 
 let run = '';
 test.beforeAll(async ({ browser }) => {
-  // Documents, the expected ones and an extraction run are there once operations has asked for them.
+  // Documents and an extraction run are there once operations has asked for them.
   const page = await browser.newPage();
   await indexDocuments(page);
-  await generateExpectedDocuments(page, latestQuarter(d));
   await ensureExtractionOn(page, d);
   const batch = await startExtractionBatch(page, {
     periodEnd: latestQuarter(d),

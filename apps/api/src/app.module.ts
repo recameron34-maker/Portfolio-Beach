@@ -41,6 +41,7 @@ import {
   WEEKLY_FILE_RENDERER,
   REPORT_TEMPLATES,
   CLIENT_REPORTS,
+  DESK,
 } from './common/tokens.js';
 import type { Runtime } from './composition.js';
 import { DataController } from './data/data.controller.js';
@@ -113,6 +114,13 @@ import { ValuationsService } from './valuations/valuations.service.js';
 import { ValuationWorkflowService } from './valuations/workflow.service.js';
 import { VehiclesController } from './vehicles/vehicles.controller.js';
 import { VehiclesService } from './vehicles/vehicles.service.js';
+import { CalendarService } from './work/calendar.js';
+import { ScheduleController } from './work/schedule.controller.js';
+import { ScheduleService } from './work/schedule.service.js';
+import { CommentsService } from './work/comments.service.js';
+import { TasksService } from './work/tasks.service.js';
+import { WorkService } from './work/work.service.js';
+import { WorkController } from './work/work.controller.js';
 
 /** Every controller the API serves; the contract parity test reflects on this list. */
 export const CONTROLLERS = [
@@ -155,6 +163,8 @@ export const CONTROLLERS = [
   SearchController,
   ExportsController,
   ViewsController,
+  WorkController,
+  ScheduleController,
 ] as const;
 
 @Module({})
@@ -185,6 +195,7 @@ export class AppModule implements NestModule {
         { provide: EXTRACTION_SCHEMAS, useValue: runtime.extractionSchemas },
         { provide: HIGHLIGHT_STYLE, useValue: loadHighlightStyle(runtime.config.PB_CONFIG_DIR) },
         { provide: FIELD_CIPHER, useValue: runtime.fieldCipher },
+        { provide: DESK, useValue: runtime.desk },
         DbService,
         FlagsService,
         PortfolioService,
@@ -230,6 +241,11 @@ export class AppModule implements NestModule {
         SearchService,
         ExportsService,
         ViewsService,
+        TasksService,
+        CommentsService,
+        WorkService,
+        CalendarService,
+        ScheduleService,
         { provide: APP_GUARD, useClass: AuthGuard },
         // Idempotency-Key on the routes the contract marks idempotent (docs/17 section 3).
         { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },

@@ -20,6 +20,7 @@ import { jsonResponse, problem } from '../problems.js';
 import type { SimActor, SimView } from '../state.js';
 import { byText, defineSimRoute, recordActivity, walledPosition } from './common.js';
 import type { SimContext } from './common.js';
+import { recordsOf } from './records.js';
 
 /*
  * The views that are kept of a page's list (decision 0041, D31), for this session: a person's own
@@ -50,13 +51,14 @@ const refuse = ({ url }: Asked, status: number, code: string, detail: string): R
 
 /** The ids of the records this reader's own lists show: a filter that names another is left out. */
 async function recordsSeen(ctx: SimContext, credential: string): Promise<ReadonlySet<string>> {
+  const { ask } = recordsOf(ctx, credential);
   const lists = await Promise.all([
-    ctx.ask(credential, '/api/v1/vehicles', vehicleList),
-    ctx.ask(credential, '/api/v1/clients', clientList),
-    ctx.ask(credential, '/api/v1/sponsors?limit=200', sponsorPage),
-    ctx.ask(credential, '/api/v1/investments?limit=200', investmentPage),
-    ctx.ask(credential, '/api/v1/opportunities?limit=200', opportunityPage),
-    ctx.ask(credential, '/api/v1/capital-notices?limit=200', capitalNoticePage),
+    ask('/api/v1/vehicles', vehicleList),
+    ask('/api/v1/clients', clientList),
+    ask('/api/v1/sponsors?limit=200', sponsorPage),
+    ask('/api/v1/investments?limit=200', investmentPage),
+    ask('/api/v1/opportunities?limit=200', opportunityPage),
+    ask('/api/v1/capital-notices?limit=200', capitalNoticePage),
   ]);
   const seen = new Set(lists.flatMap((list) => list?.items.map(({ id }) => id) ?? []));
   for (const id of ctx.state.intakeFiles.keys()) seen.add(id);
@@ -152,11 +154,9 @@ async function walledName(
       filterOf(page, key)?.kind === 'words' ? [value] : [],
     ),
   ];
-  const positions =
-    (await ctx.ask(asked.credential, '/api/v1/investments?limit=200', investmentPage))?.items ?? [];
-  const deals =
-    (await ctx.ask(asked.credential, '/api/v1/opportunities?limit=200', opportunityPage))?.items ??
-    [];
+  const { ask } = recordsOf(ctx, asked.credential);
+  const positions = (await ask('/api/v1/investments?limit=200', investmentPage))?.items ?? [];
+  const deals = (await ask('/api/v1/opportunities?limit=200', opportunityPage))?.items ?? [];
   const isWalledDeal = (id: string): boolean =>
     ctx.recordings.users.some(
       ({ externalId }) =>

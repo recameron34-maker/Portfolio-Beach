@@ -47,7 +47,13 @@ describe('diligence tab', () => {
     // A deal that was never reopened carries nothing over: the card says nothing about it.
     expect(tasks).toHaveTextContent('4 tasks, 0 required tasks open');
     expect(tasks).not.toHaveTextContent('before the deal was reopened');
-    expect(otherButtons(tasks)).toEqual([]);
+    // Nothing of a task is changed here; what the team says about one is read and added to anywhere.
+    expect(otherButtons(tasks).map((button) => button.textContent)).toEqual([
+      'Comment',
+      'Comment',
+      'Comment',
+      'Comment',
+    ]);
     expect(screen.queryByTestId('diligence-task-form')).toBeNull();
     const decisions = screen.getByTestId('ic-decisions');
     expect(within(decisions).getByRole('table', { name: 'IC decisions' })).toBeInTheDocument();

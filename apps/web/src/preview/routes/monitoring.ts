@@ -1,19 +1,20 @@
 import definitions from '../../../../../config/definitions.json';
 import { recordSchemaIds } from '@pb/ai';
-import { latestQuarterEndOnOrBefore } from '@pb/calc';
+import { alignedQuarterEnd, latestQuarterEndOnOrBefore } from '@pb/calc';
 import {
   monitoringBoardQuery,
   realizationOutlookBody,
   realizationOutlookDetail,
 } from '@pb/contracts';
 import type {
-  DocumentDefinitions,
+  ExpectedDocument,
   ExtractionRunState,
   MonitoringApproval,
   MonitoringBoard,
   MonitoringBoardRow,
   RealizationOutlookDetail,
 } from '@pb/contracts';
+import { rowByPosition } from '@pb/workflows';
 import type { BookInvestment, PreviewBook } from '../book.js';
 import { getKey } from '../keys.js';
 import { jsonResponse, problem } from '../problems.js';
@@ -21,29 +22,22 @@ import { quarterKey, valuesOfRun } from '../state.js';
 import type { SimOutlook, SimRun } from '../state.js';
 import { canOpen, defineSimRoute, noBook, recordActivity } from './common.js';
 import type { SimContext } from './common.js';
-import {
-  EXPECTED_DOC_TYPES,
-  deriveExpected,
-  documentSettings,
-  heldOn,
-  todayOf,
-} from './documents.js';
+import { heldOn, todayOf } from './documents.js';
+import { TOLERANCE_DAYS, expectedFor } from './expected.js';
 import { extractionSchemas } from './extraction.js';
 
 /**
  * Portfolio monitoring (docs/04 M9, decision 0012) simulated in the browser, the way
  * apps/api/src/monitoring/ serves it. The board of a quarter has one row per investment of the
  * book held on the period end that the credential's own recordings let them open (the wall), with
- * the expected document that answers for it (the quarterly report of a deal type that reports
- * quarterly figures, else the capital account statement of its sponsor fund), judged on the as-of
- * day with the thresholds of config and never inventing a deadline; the latest simulated run of
+ * its line of the tracker (expected.ts: the report of a company or a borrower, the account of a
+ * fund commitment), as it stands on the as-of day; the latest simulated run of
  * the investment for the period with its undecided flags; and the approval the quarter reached:
  * approved when the run was approved, pending when the run succeeded unapproved (a revised report
  * waits in review even where the book holds an approved quarter for the period, FIN-5), approved
- * when the book holds one (approved without a time in the synthetic seed). The realization
- * outlook reads the row set this session, else the credential's recorded answer (the seeded
- * outlooks, the default, or the wall's 404); the edit is the deal team's, guarded by config and
- * recorded with before and after (SEC-11.1).
+ * when the book holds one. The realization outlook reads the row set this session, else the
+ * credential's recorded answer (the seeded outlooks, the default, or the wall's 404); the edit is
+ * the deal team's, guarded by config and recorded with before and after (SEC-11.1).
  */
 
 export const INVESTMENT_NOT_FOUND = 'Investment not found';
@@ -54,13 +48,6 @@ export const OUTLOOK_GUARD_KEY = 'realizationFlagEditableOnlyManually';
 /** The default every investment carries until somebody sets an outlook. */
 export const DEFAULT_OUTLOOK = { outlook: 'none', horizonMonths: 18, note: null } as const;
 
-/** The expected row that answers for the investment this quarter, with the day its document arrived. */
-interface BoardExpected {
-  id: string;
-  dueDate: string;
-  receivedDocumentId: string | null;
-  receivedOn: string | null;
-}
 
 /** The latest run of the investment for the period, with its undecided flags counted. */
 interface BoardRun {
@@ -90,33 +77,9 @@ export function approvalOf(
   return { approval: 'none', approvedAt: null };
 }
 
-/** The expected row of the investment this quarter: by investment for a reporting deal type, else by its sponsor fund. */
-function expectedOf(
-  ctx: SimContext,
-  book: PreviewBook,
-  investment: BookInvestment,
-  periodEnd: string,
-): BoardExpected | null {
-  const reports = book.expectedDocumentDefaults.reportingDealTypes.includes(investment.dealType);
-  for (const row of ctx.state.expectedDocuments.values()) {
-    if (row.periodEnd !== periodEnd) continue;
-    const answers = reports
-      ? row.docType === EXPECTED_DOC_TYPES.quarterlyFinancials && row.investmentId === investment.id
-      : row.docType === EXPECTED_DOC_TYPES.capitalAccountStatement &&
-        investment.sponsorFundId !== null &&
-        row.sponsorFundId === investment.sponsorFundId;
-    if (!answers) continue;
-    const received =
-      row.receivedDocumentId === null ? undefined : ctx.state.documents.get(row.receivedDocumentId);
-    return {
-      id: row.id,
-      dueDate: row.dueDate,
-      receivedDocumentId: row.receivedDocumentId,
-      receivedOn: received === undefined ? null : received.receivedAt.slice(0, 10),
-    };
-  }
-  return null;
-}
+/** Whether a period end is the quarter's: a company's June may end on the 27th (the API's reportsFor). */
+const reportsFor = (periodEnd: string | null, quarterEnd: string): boolean =>
+  periodEnd !== null && alignedQuarterEnd(periodEnd, TOLERANCE_DAYS) === quarterEnd;
 
 /**
  * The newest run of the investment for the period by (createdAt, id), with its undecided flagged
@@ -128,7 +91,7 @@ function runOf(ctx: SimContext, investmentId: string, periodEnd: string): BoardR
   const recordSchemas = recordSchemaIds(extractionSchemas());
   let latest: SimRun | null = null;
   for (const run of ctx.state.runs.values()) {
-    if (run.investmentId !== investmentId || run.periodEnd !== periodEnd) continue;
+    if (run.investmentId !== investmentId || !reportsFor(run.periodEnd, periodEnd)) continue;
     if (!recordSchemas.includes(run.schemaId)) continue;
     if (
       latest === null ||
@@ -160,9 +123,11 @@ function recordOf(
 ): { approvedAt: string | null } | null {
   const promoted = ctx.state.promotedQuarters.get(quarterKey(investmentId, periodEnd));
   if (promoted !== undefined) return { approvedAt: promoted.approvedAt };
-  const onRecord = (book.quarters[investmentId] ?? []).find((q) => q.periodEnd === periodEnd);
-  // The synthetic seed approves its quarters without a time.
-  return onRecord === undefined ? null : { approvedAt: null };
+  const onRecord = [
+    ...(book.quarters[investmentId] ?? []),
+    ...(book.loanQuarters[investmentId] ?? []),
+  ].findLast((q) => reportsFor(q.periodEnd, periodEnd));
+  return onRecord === undefined ? null : { approvedAt: onRecord.approvedAt };
 }
 
 function boardRowOf(
@@ -170,13 +135,10 @@ function boardRowOf(
   book: PreviewBook,
   investment: BookInvestment,
   periodEnd: string,
-  asOf: string,
-  settings: DocumentDefinitions,
+  expected: ExpectedDocument | null,
 ): MonitoringBoardRow {
-  const expected = expectedOf(ctx, book, investment, periodEnd);
   const run = runOf(ctx, investment.id, periodEnd);
   const record = recordOf(ctx, book, investment.id, periodEnd);
-  const judged = expected === null ? null : deriveExpected(expected, asOf, settings);
   const fund = book.sponsorFunds.find((f) => f.id === investment.sponsorFundId);
   return {
     investmentId: investment.id,
@@ -187,9 +149,9 @@ function boardRowOf(
     dealType: investment.dealType,
     periodEnd,
     expectedDocumentId: expected?.id ?? null,
-    documentStatus: judged?.status ?? 'expected',
+    documentStatus: expected?.status ?? 'expected',
     dueDate: expected?.dueDate ?? null,
-    ageDays: judged?.ageDays ?? null,
+    ageDays: expected?.ageDays ?? null,
     documentId: expected?.receivedDocumentId ?? run?.documentId ?? null,
     runId: run?.id ?? null,
     runState: run?.state ?? null,
@@ -216,13 +178,15 @@ export function boardOf(
   credential: string,
   query: { periodEnd?: string | undefined; asOf?: string | undefined },
 ): MonitoringBoard {
-  const settings = documentSettings();
   const asOf = query.asOf ?? todayOf(book);
   const periodEnd = query.periodEnd ?? latestQuarterEndOnOrBefore(asOf);
+  const lines = rowByPosition(
+    expectedFor(ctx, book, { credential }, { asOf, quarters: [periodEnd] }),
+  );
   const rows = book.investments
     .filter((i) => heldOn(i, periodEnd) && canOpen(ctx, credential, i.id))
     .sort((a, b) => (a.investmentNumber < b.investmentNumber ? -1 : 1))
-    .map((i) => boardRowOf(ctx, book, i, periodEnd, asOf, settings));
+    .map((i) => boardRowOf(ctx, book, i, periodEnd, lines.get(i.id) ?? null));
   return { asOf, periodEnd, rows, counts: boardCounts(rows) };
 }
 

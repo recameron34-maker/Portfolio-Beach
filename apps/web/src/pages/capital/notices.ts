@@ -106,7 +106,7 @@ export function byDueDate(items: readonly CapitalNoticeRow[]): CapitalNoticeRow[
 }
 
 /** Distinct notice type codes, ordered by their label. */
-export function noticeTypes(items: readonly CapitalNoticeRow[]): string[] {
+export function noticeTypes(items: readonly Pick<CapitalNoticeRow, 'noticeType'>[]): string[] {
   return [...new Set(items.map((n) => n.noticeType))].sort((a, b) =>
     labelOf(a).localeCompare(labelOf(b)),
   );

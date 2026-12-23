@@ -17,6 +17,7 @@ Financial calculations for Portfolio Beach, specified in `docs/08_CALCULATIONS_S
 | `payments.ts` | What was paid in and received by a day, from the payments on record or from totals stated without their dates, and when some are missing |
 | `fund.ts` | A commitment on a date: our value in the fund, what is still to call, and its figures from a statement's totals |
 | `dates.ts` | Dates as ISO text: the calendar, days, months and years forward and back, quarter ends and the one a mark reports for, a date and a quarter in words |
+| `zones.ts` | The day a moment was in a time zone: the one place where a moment becomes a date (decision 0041, D47), and which names are zones |
 | `operating.ts` | EV/EBITDA, net debt/EBITDA, margin, YoY, growth since entry, multiple delta |
 | `periods.ts` | Same quarter prior year, latest approved period, entry snapshot |
 | `units.ts` | Declared-unit conversion to dollars and the unit sanity flag |

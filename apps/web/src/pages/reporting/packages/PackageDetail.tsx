@@ -13,9 +13,9 @@ import type {
 } from '@pb/contracts';
 import { ApiError } from '../../../api/client.js';
 import {
+  everyInvestmentQuery,
   fetchPackageFile,
   fetchPackageReviewCopy,
-  investmentsQuery,
   LIST_LIMIT,
   meQuery,
 } from '../../../app/queries.js';
@@ -50,6 +50,7 @@ import { as, tableFile } from '../../../lib/table-file.js';
 import type { FileColumn, OfKind } from '../../../lib/table-file.js';
 import { useActionLog } from '../../../lib/workflow.js';
 import type { ActionLog } from '../../../lib/workflow.js';
+import { RecordComments } from '../../work/Comments.js';
 import { WayToCite } from '../WayToCite.js';
 import { reportPackageQuery } from './api.js';
 import { DistributionCard } from './Distributions.js';
@@ -990,7 +991,7 @@ function Body({ detail }: { detail: ReportPackageDetail }): ReactNode {
   // A package generated with names shows those beside its numbers. The reader's own positions
   // list names anything else, and every position of content stored before names; a position the
   // reader cannot list, or a list that did not load, leaves the number alone.
-  const positions = useQuery(investmentsQuery({ limit: LIST_LIMIT }));
+  const positions = useQuery(everyInvestmentQuery({ limit: LIST_LIMIT }));
   const names = useMemo(
     () => packagePositionNames(content, positionNames(positions.data?.items ?? [])),
     [content, positions.data],
@@ -1112,5 +1113,10 @@ export function PackageDetailPage(): ReactNode {
       </>
     );
   }
-  return <Body detail={q.data} />;
+  return (
+    <>
+      <Body detail={q.data} />
+      <RecordComments about={{ entity: 'rpt.package', id }} />
+    </>
+  );
 }

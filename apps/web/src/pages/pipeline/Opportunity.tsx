@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import type { DealStage, OpportunityDetail } from '@pb/contracts';
+import type { DealStage, OpportunityDetail, RecordRef } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
 import { meQuery } from '../../app/queries.js';
 import { TablesOf } from '../../components/DownloadTable.js';
@@ -29,6 +29,8 @@ import { useActionLog } from '../../lib/workflow.js';
 import { EditRecordButton } from '../book/RecordButton.js';
 import { DocumentsCard } from '../documents/DocumentsCard.js';
 import { NotesCard } from '../notes/NotesCard.js';
+import { RecordComments } from '../work/Comments.js';
+import { RecordTasks } from '../work/Tasks.js';
 import { AllocationsEditor } from './AllocationsEditor.js';
 import { opportunityQuery } from './api.js';
 import { DealFitCard } from './DealFit.js';
@@ -254,6 +256,12 @@ function Body({
   const log = useActionLog();
   const requiredOpen = detail.gates.diligence.requiredOpen;
   const agingNote = agingHint(detail.stage, detail.daysInStage);
+  const about: RecordRef = {
+    entity: 'deal.opportunity',
+    id: detail.id,
+    name: detail.name,
+    under: null,
+  };
   return (
     <div data-testid="opportunity-detail">
       <PageHeader
@@ -363,6 +371,12 @@ function Body({
       <DealFitCard detail={detail} />
       <HistoryCard detail={detail} />
       <ClosingSummaryCard detail={detail} />
+      <RecordTasks
+        about={about}
+        title="Other tasks"
+        empty="What is to be done on this deal beside its diligence tasks stands here until it is done."
+      />
+      <RecordComments about={about} />
       <ActionLogCard entries={log.entries} />
     </div>
   );

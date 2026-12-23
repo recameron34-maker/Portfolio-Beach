@@ -13,6 +13,7 @@ import { privateMode } from '../../app/env.js';
 import { describeActionError } from '../../app/mutations.js';
 import { getCredential } from '../../app/session.js';
 import { bytesFrom, bytesOf } from '../../lib/file-bytes.js';
+import { nameToSend } from '../../lib/file-name.js';
 import { LARGEST_FILE_BYTES, sizeWords } from '../../lib/file-size.js';
 import { usePaused } from '../../lib/paused.js';
 import { base64Of, EMPTY_FILE_PROBLEM } from '../intake/intake.js';
@@ -153,13 +154,6 @@ function sizeProblem({ name, size }: File): string | null {
   if (size <= LARGEST_FILE_BYTES) return null;
   return `This file is ${sizeWords(size)}; the limit is ${sizeWords(LARGEST_FILE_BYTES)}. ${howToCut(name)}`;
 }
-
-/** The longest file name the API takes. */
-const LONGEST_NAME = 200;
-
-/** A longer name cut in its middle: its start and its ending say what the file is. */
-const nameToSend = (name: string): string =>
-  name.length <= LONGEST_NAME ? name : `${name.slice(0, 150)}...${name.slice(153 - LONGEST_NAME)}`;
 
 /** Lets go of the held files; tests start from none. */
 export function forgetHeldFiles(): void {

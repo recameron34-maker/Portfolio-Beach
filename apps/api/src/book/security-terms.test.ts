@@ -24,6 +24,8 @@ const LABELS: Record<string, string> = {
   'preference_base.stated_amount': 'Stated amount',
   'dividend_form.election': 'Chosen at each payment',
   'dividend_form.cash': 'Paid in cash',
+  'dividend_form.pik_accrete': 'Accrues to the preference',
+  'compounding.none': 'Simple',
 };
 
 const read = (
@@ -93,6 +95,30 @@ describe('what a class cannot be worked out without', () => {
       'warning rate_without_form dividendForm',
     ]);
     expect(told('preferred', { ...ONE_TO_ONE, dividendRate: '0' })).toEqual([]);
+  });
+
+  it('is said for a dividend paid in shares when nobody says how often', () => {
+    const paid = {
+      ...ONE_TO_ONE,
+      dividendRate: '0.08',
+      dividendForm: 'dividend_form.pik_shares',
+      compounding: 'compounding.none',
+    };
+    expect(read('preferred', paid).told).toEqual([
+      {
+        severity: 'warning',
+        code: 'paid_how_often',
+        field: 'compounding',
+        message:
+          'A dividend paid in shares is paid every so often, and "Simple" does not say how often. Choose that here: once the shares are counted again, a sale of the company is not worked out without it.',
+      },
+    ]);
+    expect(told('preferred', { ...paid, dividendForm: 'dividend_form.election' })).toEqual([
+      'warning paid_how_often compounding',
+    ]);
+    expect(told('preferred', { ...paid, compounding: 'compounding.quarterly' })).toEqual([]);
+    expect(told('preferred', { ...paid, dividendForm: 'dividend_form.pik_accrete' })).toEqual([]);
+    expect(told('preferred', { ...paid, dividendRate: '0' })).toEqual([]);
   });
 
   it('is said for a warrant and an option without an exercise price', () => {
@@ -194,6 +220,57 @@ describe('terms that contradict each other', () => {
   });
 });
 
+describe('a class that shares in what is left and does not convert', () => {
+  const SHARES = {
+    ...ONE_TO_ONE,
+    participation: 'participation.capped',
+    participationCap: '3',
+    convertible: 'false',
+  };
+
+  it('has a ratio all the same: as how many common shares each of its own counts', () => {
+    const { terms, told: said } = read('preferred', { ...SHARES, conversionRatio: '1' });
+    expect(terms).toMatchObject({ convertible: 'false', conversionRatio: '1' });
+    expect(said.map(({ severity, message }) => [severity, message])).toEqual([
+      [
+        'note',
+        'This class does not convert, so its ratio is read as how many common shares each of its own counts as while it shares in what is left.',
+      ],
+    ]);
+    // On one row, or on two that say it one after the other.
+    const before = { participation: 'participation.full' };
+    expect(
+      told('preferred', { convertible: 'false', conversionRatio: '1', ...ONE_TO_ONE }, { before }),
+    ).toEqual(['note ratio_to_share conversionRatio']);
+    expect(told('preferred', { ...SHARES, conversionRatio: '0.5' })).toEqual([
+      'note ratio_to_share conversionRatio',
+      'warning ratio_below_one conversionRatio',
+    ]);
+  });
+
+  it('is asked for that ratio, which nothing else says', () => {
+    const { told: said } = read('preferred', SHARES);
+    expect(said.map(({ severity, field, message }) => [severity, field, message])).toEqual([
+      [
+        'warning',
+        'conversionRatio',
+        'This class shares in what is left and does not convert, and nothing says as how many common shares each of its own counts. Give that under "Conversion ratio", 1 when it counts as one: until then nobody can say what each class receives in a sale.',
+      ],
+    ]);
+  });
+
+  it('has no price to convert at', () => {
+    const { told: said } = read('preferred', { ...SHARES, conversionPrice: '10' });
+    expect(said.map(({ severity, field, message }) => [severity, field, message])).toEqual([
+      [
+        'error',
+        'conversionPrice',
+        '"Convertible" says no, and a conversion price is given. This class shares in what is left all the same: give as how many common shares each of its own counts under "Conversion ratio" instead.',
+      ],
+    ]);
+  });
+});
+
 describe('a conversion price and a ratio', () => {
   const priced = { ...ONE_TO_ONE, issuePrice: '15', convertible: 'true' };
 
@@ -268,6 +345,90 @@ describe('a conversion price and a ratio', () => {
   });
 });
 
+describe('a dividend that is lost when it is not paid, and is added to what is owed', () => {
+  const ADDED = {
+    ...ONE_TO_ONE,
+    dividendRate: '0.08',
+    cumulative: 'false',
+    dividendForm: 'dividend_form.pik_accrete',
+  };
+  const says = (...given: Parameters<typeof read>) =>
+    read(...given).told.map(({ severity, code, field, message }) => [
+      `${severity} ${code} ${field}`,
+      message,
+    ]);
+
+  it('cannot be both: a sale counts it as added, and the row is asked which it is', () => {
+    const asked = [
+      'warning lost_or_added cumulative',
+      '"Cumulative" says no, so a dividend that is not paid is lost, and "Dividend form" is "Accrues to the preference", which adds each one to what is owed. A sale counts them as added. Correct one of the two.',
+    ];
+    expect(says('preferred', ADDED)).toEqual([asked]);
+    // The two may come on rows of two days.
+    const { cumulative, ...before } = ADDED;
+    expect(says('preferred', { cumulative }, { before })).toEqual([asked]);
+    expect(says('preferred', { seniorityRank: '1' }, { before: ADDED })).toEqual([]);
+    for (const more of [
+      { cumulative: 'true' },
+      { dividendForm: 'dividend_form.cash' },
+      { dividendRate: '0' },
+    ])
+      expect(says('preferred', { ...ADDED, ...more })).toEqual([]);
+  });
+});
+
+describe('what a row of a later day cannot say on its own', () => {
+  const says = (stated: TermsGiven['stated'], more: Partial<TermsGiven>) =>
+    read('preferred', stated, more).told.map(({ code, message }) => [code, message]);
+  const FIRST = { ...ONE_TO_ONE, issuePrice: '10' };
+
+  it('is asked about another issue price, which every share of the class then has', () => {
+    // 1,000,000 shares at $10.00 and 250,000 at $12.00 are owed 13.0M, and 15.0M at one price.
+    expect(says({ issuePrice: '12' }, { before: FIRST })).toEqual([
+      [
+        'issue_price_moves',
+        'The issue price of this class was $10.00 before this day and is $12.00 from it on, for every share of it: a sale then owes the earlier ones by $12.00 as well. After a split that is right. If only later shares were issued at $12.00, record them as a class of their own. If it is what was paid for them, give it under "Cost per share" and leave the issue price empty.',
+      ],
+    ]);
+    expect(says({ issuePrice: '10.00' }, { before: FIRST })).toEqual([]);
+    expect(says({ issuePrice: '12' }, { before: ONE_TO_ONE })).toEqual([]);
+    // Said before, and approved with the question beside it.
+    expect(says({ issuePrice: '12' }, { before: FIRST, held: { issuePrice: '12' } })).toEqual([]);
+  });
+
+  it('is told that the day a dividend accrues from is that of the first terms', () => {
+    const accrues = {
+      ...FIRST,
+      dividendRate: '0.08',
+      dividendForm: 'dividend_form.pik_accrete',
+      accruesFrom: '2021-06-30',
+    };
+    const later = { dividendRate: '0.1', accruesFrom: '2024-06-30' };
+    expect(says(later, { before: accrues })).toEqual([
+      [
+        'accrues_from_first_terms',
+        'What has built up is counted from Jun 30, 2021, which the first terms of this class give, at the rate of each day. The day here does not move it: if nothing was owed on Jun 30, 2024 any more, correct the day in those terms.',
+      ],
+    ]);
+    expect(says(later, { before: { ...accrues, accruesFrom: null } })).toEqual([
+      [
+        'accrues_from_first_terms',
+        'What has built up is counted from the day the first terms of this class give, and they give none. Give it there: the day here is not used.',
+      ],
+    ]);
+    for (const [stated, more] of [
+      [{ ...later, accruesFrom: '2021-06-30' }, { before: accrues }],
+      [later, { before: accrues, held: { accruesFrom: '2024-06-30' } }],
+      // No dividend until now: these are the first terms that give one.
+      [
+        { ...later, dividendForm: 'dividend_form.pik_accrete' },
+        { before: { ...FIRST, dividendRate: '0' } },
+      ],
+    ] as const)
+      expect(says(stated, more)).toEqual([]);
+  });
+});
+
 describe('figures in another unit', () => {
   it('are refused when they cannot be what they stand for', () => {
     expect(told('preferred', { ...ONE_TO_ONE, issuePrice: '0' })).toEqual([
@@ -288,6 +449,26 @@ describe('figures in another unit', () => {
     expect(told('preferred', { issuePrice: '2', preferenceMultiple: '2' })).toEqual([
       'warning preference_scale preferenceMultiple',
     ]);
+    // Three times is seen; more is as likely an amount a share in the column of the multiple.
+    const times = (preferenceMultiple: string, issuePrice: string | null = null) =>
+      read('preferred', { ...ONE_TO_ONE, preferenceMultiple, issuePrice }).told.map(
+        ({ severity, code, message }) => [severity, code, message],
+      );
+    expect(times('3', '10')).toEqual([]);
+    expect(times('8', '10')).toEqual([
+      [
+        'warning',
+        'preference_scale',
+        'The liquidation preference reads as 8x, so each is paid $80.00 before anything behind it. If $8.00 a share is meant, that is 0.8x.',
+      ],
+    ]);
+    expect(times('8')).toEqual([
+      [
+        'warning',
+        'preference_scale',
+        'The liquidation preference reads as 8x what was paid for the class. If $8.00 a share is meant, divide it by the issue price.',
+      ],
+    ]);
     const paid = { ...ONE_TO_ONE, dividendForm: 'dividend_form.cash' };
     expect(read('preferred', { ...paid, dividendRate: '8' }).told[0]?.message).toBe(
       'The rate reads as 800.0% a year. If 8% is meant, correct it.',
@@ -303,7 +484,8 @@ describe('a cap on participation', () => {
       participation: 'participation.capped',
       capCounts: 'cap_basis.total',
       dividendRate: '0',
-      convertible: 'false',
+      convertible: 'true',
+      conversionRatio: '1',
     };
     expect(told('preferred', { ...capped, participationCap: '3' })).toEqual([]);
     const amount = read('preferred', { ...capped, participationCap: '30' }).told;

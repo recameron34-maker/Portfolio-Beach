@@ -1,4 +1,4 @@
-import { and, desc, eq, exists, isNotNull, lte, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, isNotNull, lte, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { SEARCH_SHOWN, dealStage, nextStepState, noteKind } from '@pb/contracts';
@@ -12,7 +12,14 @@ import { d, documentHolds } from '../documents/rows.js';
 import { PAGE_MARK } from '../documents/read.js';
 import { FUND_STAND_IN_DESCRIPTION } from '../portfolio/commitment-position.js';
 import { enteredBy, heldOn } from '../portfolio/loaders.js';
-import { NOTE_ENTITY, aboutOf, byHand, onRecord } from '../relationships/interactions.js';
+import {
+  NOTE_ENTITY,
+  aboutOf,
+  byHand,
+  occurredOn,
+  onRecord,
+} from '../relationships/interactions.js';
+import { loadTasks, ofNoNote } from '../work/tasks.service.js';
 
 /*
  * One question for each kind of record the search box looks through (decision 0041, D31). Each
@@ -31,6 +38,8 @@ export interface Asked {
   words: string;
   /** Today: a list shows what is on record by now. */
   today: string;
+  /** Where the firm's day begins and ends, for the day a moment fell on. */
+  zone: string;
   /** Whether the reader has the lists of records, where a company with no position is shown. */
   readsRecords: boolean;
 }
@@ -276,14 +285,14 @@ const withWhom = (
 });
 
 /** What a person wrote down. A message that was captured is no note, and holds no words to find. */
-export const notes: Source = async (tx, { words }) => {
+export const notes: Source = async (tx, { words, zone }) => {
   const { total: all, items } = shown(
     await tx
       .select({
         total,
         id: note.id,
         type: note.type,
-        occurredAt: note.occurredAt,
+        occurredOn: occurredOn(zone),
         writtenBy: person.displayName,
         ...ofNote,
       })
@@ -303,7 +312,7 @@ export const notes: Source = async (tx, { words }) => {
     items: items.map((row) => ({
       id: row.id,
       type: noteKind.parse(row.type),
-      occurredOn: row.occurredAt.toISOString().slice(0, 10),
+      occurredOn: row.occurredOn,
       writtenBy: row.writtenBy,
       ...withWhom(row),
     })),
@@ -352,9 +361,34 @@ export const steps: Source = async (tx, { words }) => {
   };
 };
 
-/** The tasks of the deals: those still open first, soonest due first. */
-export const tasks: Source = async (tx, { words }) => ({
-  kind: 'task',
+/** What somebody has to do, about any record or about none: what is open first, soonest due first. */
+export const tasks: Source = async (tx, { words, zone }) => {
+  const titled = found('task', words);
+  const [all] = await tx
+    .select({ total: count() })
+    .from(step)
+    .where(and(ofNoNote, titled));
+  const rows = await loadTasks(tx, zone, titled, {
+    orderBy: [sql`${step.state} <> 'open'`, sql`${step.dueDate} nulls last`, asc(step.id)],
+    limit: SEARCH_SHOWN,
+  });
+  return {
+    kind: 'task',
+    total: all?.total ?? 0,
+    items: rows.map(({ id, title, state, dueDate, owner, about }) => ({
+      id,
+      title,
+      state,
+      dueDate,
+      owner: owner?.name ?? null,
+      about,
+    })),
+  };
+};
+
+/** The diligence tasks of the deals: those still open first, soonest due first. */
+export const diligence: Source = async (tx, { words }) => ({
+  kind: 'diligence',
   ...shown(
     await tx
       .select({
@@ -367,10 +401,10 @@ export const tasks: Source = async (tx, { words }) => ({
       })
       .from(t)
       .innerJoin(o, eq(o.id, t.opportunityId))
-      .where(found('task', words))
+      .where(found('diligence', words))
       .orderBy(
         sql`${t.status} <> 'open'`,
-        itselfFirst('task', words),
+        itselfFirst('diligence', words),
         sql`${t.dueDate} nulls last`,
         t.id,
       )

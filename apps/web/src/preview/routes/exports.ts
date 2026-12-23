@@ -21,6 +21,7 @@ import type { SimActor } from '../state.js';
 import { defineSimRoute, recordActivity } from './common.js';
 import type { SimContext } from './common.js';
 import { hashRefusal } from './intake.js';
+import { recordsOf } from './records.js';
 
 /*
  * Taking a list away (SEC-5.5; decision 0041, D31): what the API settles before a page hands a
@@ -134,7 +135,7 @@ export const auditEvidenceRoute = defineSimRoute({
     const refused = hashRefusal(instance);
     if (refused !== null) return refused;
     const asked = withFilters('/api/v1/audit/events', { limit: '100', ...auditAskedFor(filters) });
-    const events = (await ctx.ask(credential, asked, auditPage))?.items ?? [];
+    const events = (await recordsOf(ctx, credential).ask(asked, auditPage))?.items ?? [];
     const lines = events.flatMap(evidenceLines);
     const made = keep(ctx, actor, instance, { list: 'audit', rows: lines.length, reason });
     if (made instanceof Response) return made;

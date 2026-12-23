@@ -439,6 +439,52 @@ describe('what a base case from a file has to be', () => {
     ]);
   });
 
+  it('asks about a planned return a hundred times too small, as 0.18 is in a column of 17 and 20', async () => {
+    const read = await team.read([
+      caseOf({ irr: '0.0018', note: 'The model was run again' }),
+      caseOf({ company: BIRCH, vehicle: CONTINUATION, moic: '1.1', irr: '0.02' }),
+    ]);
+    expect(problemsOf(read.rows)).toEqual([]);
+    expect(read.rows.map((row) => said(row, 'warning'))).toEqual([
+      ['The gross IRR reads as 0.18% a year. If 18% is meant, correct the figure.'],
+      [],
+    ]);
+  });
+
+  it('asks about a return that its multiple cannot give by the exit', async () => {
+    const read = await team.read([
+      // 2.2 times in five years is 16.9% a year at the least, and here it is 1.8%.
+      caseOf({ irr: '0.018', note: 'The model was run again' }),
+      // The multiple of the exit and the one of our money, the wrong way round.
+      caseOf({ company: BIRCH, vehicle: CONTINUATION, exitMultiple: '2.2', moic: '11' }),
+      // An exit a year early: 2.2 times in four years is 21.5%.
+      caseOf({ company: HARBOR, plannedExit: '2026-05-31' }),
+      // Money that comes back before the exit makes more a year of the same multiple.
+      caseOf({ company: FERN, irr: '0.24' }),
+    ]);
+    expect(problemsOf(read.rows)).toEqual([]);
+    const check = 'Check the multiple, the return and the dates.';
+    expect(read.rows.map((row) => said(row, 'warning'))).toEqual([
+      [
+        `A gross multiple of 2.2x by May 31, 2027 is 16.9% a year or more, and this gives 1.8%. ${check}`,
+      ],
+      [
+        `A gross multiple of 11x by May 31, 2027 is 60.8% a year or more, and this gives 18.0%. ${check}`,
+      ],
+      [
+        `A gross multiple of 2.2x by May 31, 2026 is 21.5% a year or more, and this gives 18.0%. ${check}`,
+      ],
+      [],
+    ]);
+
+    // Looked at again in 2024, of money that is in since 2022: 2.2 times is 17.1% a year from then on.
+    const again = await team.read([
+      caseOf({ caseDate: '2024-01-31', irr: '0.16', note: 'Looked at again' }),
+    ]);
+    expect(problemsOf(again.rows)).toEqual([]);
+    expect(said(again.rows[0], 'warning')).toEqual([]);
+  });
+
   it('says of a fund and of a loan that this is not their record', async () => {
     const read = await team.read([
       caseOf({ company: FUND_FOUR, vehicle: PROGRAM }),

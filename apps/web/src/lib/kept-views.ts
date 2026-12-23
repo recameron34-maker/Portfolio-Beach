@@ -87,7 +87,8 @@ export function useFirstView(): void {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { data } = useQuery({ ...viewsQuery, enabled: false });
+  // Watched here on every page: when the book is changed, what nobody watches is forgotten.
+  const { data } = useQuery(viewsQuery);
   const cameTo = useRef<string | null>(null);
   useEffect(() => {
     void queryClient.prefetchQuery(viewsQuery);

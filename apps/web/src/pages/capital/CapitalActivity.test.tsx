@@ -11,11 +11,12 @@ import {
   noticeRows,
 } from '../../test/fixtures-capital.js';
 import { sentPosts, sentRequests } from '../../test/fixtures-valuations.js';
+import { vehicleListFixture } from '../../test/fixtures-vehicles-sponsors.js';
 import { renderWithQuery } from '../../test/render.js';
 import { searchNow, setSearch } from '../../test/router-mock.js';
 import { differences } from '../../test/same-table.js';
 import { CapitalActivityPage, CommitmentsPage } from './CapitalActivity.js';
-import { noticeSubject } from './notices.js';
+import { noticeCounts, noticeSubject } from './notices.js';
 
 vi.mock('@tanstack/react-router', async () =>
   (await import('../../test/router-mock.js')).routerMock(),
@@ -213,22 +214,65 @@ describe('capital activity board', () => {
     expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument();
   });
 
-  it('says only the first 200 are shown when more exist, and counts nothing from a partial page', async () => {
-    mockApi({ [NOTICES]: ok(noticePageFixture(undefined, 'next-page')) });
+  it('says only the first 200 are shown when more exist, and counts what waits all the same', async () => {
+    // Every notice that waits comes with each page of the register, however long that is.
+    const { items } = noticePageFixture();
+    const waiting = items.filter((n) => n.state !== 'Reconciled');
+    const paid = items.filter((n) => n.state === 'Reconciled');
+    mockApi({ [NOTICES]: ok({ ...noticePageFixture(paid, 'next-page'), attention: waiting }) });
     renderWithQuery(<CapitalActivityPage />);
     expect(await screen.findByTestId('notice-count')).toHaveTextContent(
-      '6 notices shown. Showing the first 200; more exist.',
+      `${paid.length} notice shown. Showing the first 200; more exist.`,
     );
-    for (const label of ['Overdue', 'Due soon', 'In flight', 'Reconciled']) {
-      expect(within(tile('notice-tiles', label)).getByText('-'), label).toBeInTheDocument();
-      expect(
-        within(tile('notice-tiles', label)).getByText(
-          'Not calculable: more rows than one page holds',
-        ),
-        label,
-      ).toBeInTheDocument();
-      expect(tile('notice-tiles', label), label).not.toHaveAttribute('data-tone');
-    }
+    const counted = noticeCounts(waiting, 3);
+    expect(tile('notice-tiles', 'Overdue')).toHaveTextContent(String(counted.overdue));
+    expect(tile('notice-tiles', 'Overdue')).toHaveAttribute('data-tone', 'bad');
+    expect(tile('notice-tiles', 'Due soon')).toHaveTextContent(String(counted.dueSoon));
+    expect(tile('notice-tiles', 'In flight')).toHaveTextContent(String(waiting.length));
+    // The paid ones are on the pages that are not here: their count is not guessed.
+    const label = 'Reconciled';
+    expect(within(tile('notice-tiles', label)).getByText('-')).toBeInTheDocument();
+    expect(
+      within(tile('notice-tiles', label)).getByText(
+        'Not calculable: more rows than one page holds',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('offers a vehicle and a type whose notices are older than what is read, and asks for theirs', async () => {
+    const { items } = noticePageFixture();
+    const older = { ...vehicleListFixture().items[2]!, name: 'Sample Beach Direct I' };
+    mockApi({
+      [NOTICES]: ok(noticePageFixture(items, 'next-page')),
+      '/api/v1/capital-notices': ok(noticePageFixture([])),
+      '/api/v1/vehicles': ok(vehicleListFixture([older])),
+      '/api/v1/taxonomy': ok({
+        domains: [
+          {
+            domain: 'notice_type',
+            terms: [
+              {
+                code: 'notice_type.fee_notice',
+                label: 'Fee notice',
+                parentCode: null,
+                active: true,
+                sortOrder: 1,
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    renderWithQuery(<CapitalActivityPage />);
+    await screen.findByRole('table', { name: 'Capital notices' });
+    await waitFor(() => expect(sentRequests().map(([url]) => url)).toContain('/api/v1/taxonomy'));
+    await pick('Vehicle', older.name);
+    await pick('Type', 'Fee notice');
+    await waitFor(() =>
+      expect(sentRequests().at(-1)?.[0]).toBe(
+        `${NOTICES}&vehicleId=${older.id}&noticeType=notice_type.fee_notice`,
+      ),
+    );
   });
 
   it('says when nothing needs attention', async () => {

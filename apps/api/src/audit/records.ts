@@ -25,10 +25,14 @@ const PLACES = sql`place as not materialized (
     join core.vehicle v on v.id = k.vehicle_id
 )`;
 
-/** What a record is called, and its day where records share a name, by the entity its events name. */
+/**
+ * What a record is called, and its day where records share a name, by the entity its events name.
+ * The day of a moment is that of UTC, in which the trail tells every time.
+ */
 const NAMES: Readonly<Record<string, SQL>> = {
   'core.investment': sql`select id, concat_ws(' ', number, name) as name, null::date as day from place where number is not null`,
   'core.commitment': sql`select id, name || ' in ' || vehicle, null from place where number is null`,
+  'core.app_user': sql`select id, display_name, null from core.app_user`,
   'core.vehicle': sql`select id, name, null from core.vehicle`,
   'core.sponsor': sql`select id, name, null from core.sponsor`,
   'core.sponsor_fund': sql`select id, name, null from core.sponsor_fund`,
@@ -85,6 +89,8 @@ const NAMES: Readonly<Record<string, SQL>> = {
     from doc.extraction_run x join doc.document d on d.id = x.document_id`,
   'stg.intake_file': sql`select id, file_name, null from stg.intake_file`,
   'rpt.package': sql`select p.id, c.name, p.period_end from rpt.package p join core.client c on c.id = p.client_id`,
+  'ops.task': sql`select id, title, due_date from ops.task`,
+  'ops.schedule_entry': sql`select id, coalesce(title, 'Time away'), first_day from ops.schedule_entry`,
   weekly_issue: sql`select id, 'Weekly report', as_of from rpt.weekly_issue`,
 };
 

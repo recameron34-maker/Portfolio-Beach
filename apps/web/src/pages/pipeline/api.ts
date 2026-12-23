@@ -19,7 +19,8 @@ import type {
 } from '@pb/contracts';
 import type { OpportunitySearch } from '@pb/workflows';
 import { api, withFilters } from '../../api/client.js';
-import { LIST_LIMIT } from '../../app/queries.js';
+import { FIGURE_READS } from '../../app/mutations.js';
+import { LIST_LIMIT, wholeList } from '../../app/queries.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 
 /*
@@ -62,6 +63,13 @@ export function opportunitiesQuery(filters: OpportunityFilters = {}) {
     retry: retryUnlessUnavailable,
   });
 }
+
+/** Every deal there is, for a form that offers them. */
+export const everyOpportunityQuery = queryOptions({
+  queryKey: ['opportunities', 'every-page'],
+  queryFn: () => wholeList((cursor) => opportunitiesPage({}, cursor)),
+  retry: retryUnlessUnavailable,
+});
 
 const opportunityPath = (id: string): string => `/api/v1/opportunities/${encodeURIComponent(id)}`;
 const closingPath = (id: string): string => `/api/v1/closings/${encodeURIComponent(id)}`;
@@ -122,20 +130,7 @@ const PIPELINE_KEYS: QueryKey[] = [
  * command moves the close date every one-pager reads, so both refresh the portfolio reads too:
  * the grid, the detail, the vehicle and sponsor pages and every page that pools positions.
  */
-const CONVERSION_KEYS: QueryKey[] = [
-  ...PIPELINE_KEYS,
-  ['investments'],
-  ['investment'],
-  ['investment-performance'],
-  ['vehicles'],
-  ['vehicle'],
-  ['sponsors'],
-  ['sponsor'],
-  ['analytics-summary'],
-  ['missing'],
-  ['watchlist'],
-  ['weekly-report'],
-];
+const CONVERSION_KEYS: QueryKey[] = [...PIPELINE_KEYS, ...FIGURE_READS];
 
 function invalidate(queryClient: QueryClient, keys: QueryKey[]): void {
   void Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));

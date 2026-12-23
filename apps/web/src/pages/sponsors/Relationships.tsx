@@ -28,7 +28,6 @@ import { AddNote } from '../notes/AddNote.js';
 import { useWriter } from '../notes/api.js';
 import type { NoteAbout } from '../notes/api.js';
 import { InteractionList } from '../notes/Interactions.js';
-import { dayOf } from '../notes/notes.js';
 import { RELATIONSHIP_WORDS as WORDS } from './sponsor-ui.js';
 import './sponsors.css';
 
@@ -69,7 +68,7 @@ function ContactsTable({
     ['Title', 'text', (c) => c.title],
     ...(address ? [['Email', 'text', (c: SponsorContact) => c.email] as const] : []),
     ...(counts ? [['Interactions', 'count', (c: SponsorContact) => c.interactions] as const] : []),
-    ['Last contact', 'day', (c) => c.lastInteractionAt && dayOf(c.lastInteractionAt)],
+    ['Last contact', 'day', (c) => c.lastInteractionOn],
   ];
   return (
     <TableWrap label="Contacts" file={tableFile('sponsor.contacts', columns, contacts)}>
@@ -95,9 +94,7 @@ function ContactsTable({
               <td>{c.title ?? MISSING}</td>
               {address ? <td>{c.email}</td> : null}
               {counts ? <NumCell>{String(c.interactions)}</NumCell> : null}
-              <NumCell>
-                {c.lastInteractionAt === null ? MISSING : formatDate(dayOf(c.lastInteractionAt))}
-              </NumCell>
+              <NumCell>{formatDate(c.lastInteractionOn)}</NumCell>
               {writes ? (
                 <td className="pb-col-fit">
                   <AddNote {...of} contact={c} />

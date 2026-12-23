@@ -30,10 +30,12 @@ import {
   nextStepMachine,
   reportOverrideMachine,
   reportingPackageMachine,
+  scheduleEntryMachine,
   stagingMachine,
   underwritingCaseMachine,
   valuationMachine,
   valuationSuggestionMachine,
+  taskMachine,
   weeklyIssueMachine,
   wireInstructionMachine,
 } from './machines.js';
@@ -133,6 +135,8 @@ const happyRecord = {
   lockedVersionReopened: true,
   // The person a next step is given to, and who wrote its note.
   people: [HEAD, DEAL],
+  // A day of a repeated entry of the schedule that can be left out, or put back.
+  dayFault: null,
 };
 
 interface CtxOverrides {
@@ -180,7 +184,13 @@ describe('every machine in docs/18', () => {
           expect(r).toEqual({ ok: true, to: t.to });
         });
         it(`rejects ${t.from} --${t.command}--> for a role outside ${t.roles.join('|')}`, () => {
-          const r = attempt(machine, t.from, t.command, ctx(['viewer']));
+          // Outside every row of the move: a reader finishes the task that was given to them.
+          const takes = machine.transitions
+            .filter(({ from, command }) => from === t.from && command === t.command)
+            .flatMap(({ roles }) => roles);
+          const outside = takes.includes('viewer') ? 'service' : 'viewer';
+          expect(takes).not.toContain(outside);
+          const r = attempt(machine, t.from, t.command, ctx([outside]));
           expect(r.ok).toBe(false);
           if (!r.ok) expect(r.code).toBe('role');
         });
@@ -1071,6 +1081,114 @@ describe('reporting package, documents and extraction (docs/18 sections 5 to 7)'
         }),
       ).ok,
     ).toBe(false);
+  });
+});
+
+describe('task (docs/18 section 26)', () => {
+  const people = ['deal_team', 'operations', 'approver', 'investor_relations'];
+
+  it('is changed, finished and opened again by whoever works on the book', () => {
+    expect(MACHINES.task).toBe(taskMachine);
+    for (const role of people) {
+      expect(attempt(taskMachine, 'open', 'change', ctx([role]))).toEqual({ ok: true, to: 'open' });
+      expect(attempt(taskMachine, 'open', 'done', ctx([role]))).toEqual({ ok: true, to: 'done' });
+      expect(attempt(taskMachine, 'done', 'reopen', ctx([role]))).toEqual({ ok: true, to: 'open' });
+    }
+    for (const t of taskMachine.transitions)
+      expect(attempt(taskMachine, t.from, t.command, ctx(['service']))).toMatchObject({
+        ok: false,
+        code: 'role',
+      });
+  });
+
+  it('is finished and opened again by whom it was given to, who never changes it by that', () => {
+    for (const role of ['viewer', 'auditor', 'platform_admin']) {
+      const of = (...given: (string | null)[]) => ctx([role], { record: { people: given } });
+      expect(attempt(taskMachine, 'open', 'done', of(HEAD))).toEqual({ ok: true, to: 'done' });
+      expect(attempt(taskMachine, 'done', 'reopen', of(HEAD))).toEqual({ ok: true, to: 'open' });
+      for (const [from, command] of [
+        ['open', 'done'],
+        ['done', 'reopen'],
+      ] as const)
+        for (const other of [of('somebody else'), of(null), of()])
+          expect(attempt(taskMachine, from, command, other), role).toMatchObject({
+            ok: false,
+            code: 'precondition',
+          });
+      expect(attempt(taskMachine, 'open', 'change', of(HEAD)), role).toMatchObject({
+        ok: false,
+        code: 'role',
+      });
+    }
+  });
+
+  it('refuses a change of a task that is done, a second finish and opening one that is open', () => {
+    expect(forbiddenPairs(taskMachine)).toEqual([
+      { from: 'open', command: 'reopen' },
+      { from: 'done', command: 'change' },
+      { from: 'done', command: 'done' },
+    ]);
+    for (const { from, command } of forbiddenPairs(taskMachine))
+      expect(attempt(taskMachine, from, command, ctx(EVERY_ROLE))).toMatchObject({
+        ok: false,
+        code: 'forbidden',
+      });
+  });
+});
+
+describe('entry of the team schedule (docs/18 section 26)', () => {
+  const of = (record: TransitionContext['record']): TransitionContext =>
+    ctx(['operations'], { record });
+
+  it('is changed, loses one day, gets it back and is cancelled by whoever works on the book', () => {
+    expect(MACHINES.scheduleEntry).toBe(scheduleEntryMachine);
+    for (const t of scheduleEntryMachine.transitions) {
+      for (const role of ['deal_team', 'operations', 'approver', 'investor_relations'])
+        expect(attempt(scheduleEntryMachine, t.from, t.command, ctx([role]))).toEqual({
+          ok: true,
+          to: t.to,
+        });
+      for (const role of ['viewer', 'auditor', 'platform_admin', 'service'])
+        expect(attempt(scheduleEntryMachine, t.from, t.command, ctx([role])), role).toMatchObject({
+          ok: false,
+          code: 'role',
+        });
+    }
+  });
+
+  it('leaves out and puts back only a day that was looked up, and says what is wrong with it', () => {
+    for (const command of ['leave_out', 'put_back'] as const) {
+      expect(
+        attempt(
+          scheduleEntryMachine,
+          'planned',
+          command,
+          of({ dayFault: 'It is not on that day.' }),
+        ),
+      ).toMatchObject({
+        ok: false,
+        code: 'precondition',
+        message: expect.stringContaining('It is not on that day.') as string,
+      });
+      expect(attempt(scheduleEntryMachine, 'planned', command, of({}))).toMatchObject({
+        ok: false,
+        code: 'precondition',
+      });
+    }
+    // A change and a cancelling are of every day: no day is asked for.
+    for (const command of ['change', 'cancel'] as const)
+      expect(attempt(scheduleEntryMachine, 'planned', command, of({})).ok).toBe(true);
+  });
+
+  it('refuses everything of one that was cancelled', () => {
+    expect(forbiddenPairs(scheduleEntryMachine)).toEqual(
+      scheduleEntryMachine.commands.map((command) => ({ from: 'cancelled', command })),
+    );
+    for (const { from, command } of forbiddenPairs(scheduleEntryMachine))
+      expect(attempt(scheduleEntryMachine, from, command, ctx(EVERY_ROLE))).toMatchObject({
+        ok: false,
+        code: 'forbidden',
+      });
   });
 });
 

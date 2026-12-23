@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { SEARCH_SHOWN, searchAnswer, sponsorInteraction } from '@pb/contracts';
+import { SEARCH_SHOWN, searchAnswer, sponsorInteraction, taskRow } from '@pb/contracts';
 import type {
   NoteBody,
   SearchAnswer,
@@ -7,6 +7,8 @@ import type {
   SearchHit,
   SearchKind,
   SponsorInteraction,
+  TaskCreateBody,
+  TaskRow,
 } from '@pb/contracts';
 import { namesHold } from '@pb/workflows';
 import { sql } from 'drizzle-orm';
@@ -72,6 +74,16 @@ async function write(
     } satisfies NoteBody);
   expect(res.status, JSON.stringify(res.body)).toBe(201);
   return sponsorInteraction.parse(res.body);
+}
+
+/** A task somebody gives, about a record or about none. */
+async function giveTask(
+  who: string,
+  body: Pick<TaskCreateBody, 'title'> & Partial<TaskCreateBody>,
+): Promise<TaskRow> {
+  const res = await h.http().post('/api/v1/tasks').set('authorization', h.as(who)).send(body);
+  expect(res.status, JSON.stringify(res.body)).toBe(201);
+  return taskRow.parse(res.body);
 }
 
 /** The first of a part of the made-up book, which this test cannot do without. */
@@ -144,7 +156,7 @@ describe('what is found', () => {
     });
   });
 
-  it('finds a person, a deal and a task by their names, for the roles that read them', async () => {
+  it('finds a person, a deal and what it needs done by their names, for the roles that read them', async () => {
     const contact = firstOf(h.dataset.contacts);
     const task = firstOf(h.dataset.diligenceTasks);
     const deal = h.dataset.opportunities?.find((o) => o.id === task.opportunityId);
@@ -155,13 +167,61 @@ describe('what is found', () => {
     expect(groupOf(await search('deal.one', deal?.name ?? ''), 'deal').items).toContainEqual(
       expect.objectContaining({ id: deal?.id, name: deal?.name }),
     );
-    const tasks = groupOf(await search('deal.one', `${task.title} ${deal?.name ?? ''}`), 'task');
+    const words = `${task.title} ${deal?.name ?? ''}`;
+    const tasks = groupOf(await search('deal.one', words), 'diligence');
     expect(tasks.items).toContainEqual(
       expect.objectContaining({ id: task.id, title: task.title, opportunityId: deal?.id }),
     );
     // The name of a person is read by the roles of the contacts list, and a deal by the pipeline's.
     expect(kindsOf(await search('viewer.one', contact.fullName))).not.toContain('contact');
     expect(kindsOf(await search('admin.one', deal?.name ?? ''))).toEqual([]);
+  });
+
+  it('finds a task by its title: what is open first, by the day it is due, with whose it is and what about', async () => {
+    const { investment, company } = companyOf(h.dataset.investments[0]?.id);
+    const vehicle = h.dataset.vehicles.find((v) => v.id === investment.vehicleId);
+    const owner = personOf('ops.one');
+    const done = await giveTask('deal.one', { title: 'Quillrush: the first draft' });
+    await h
+      .http()
+      .post(`/api/v1/tasks/${done.id}/commands`)
+      .set('authorization', h.as('deal.one'))
+      .set('if-match', `"${done.rowVersion}"`)
+      .send({ command: 'done' })
+      .expect(200);
+    const undated = await giveTask('deal.one', { title: 'Call the notary about quillrush' });
+    const dated = await giveTask('deal.one', {
+      title: 'Send the quillrush papers',
+      about: { entity: 'core.investment', id: investment.id },
+      ownerId: owner.id,
+      dueDate: h.dataset.asOf,
+    });
+    const without = { dueDate: null, owner: null, about: null };
+    // Everybody signed in reads the tasks of what they may open, the one who only reads among them.
+    for (const who of ['deal.one', 'viewer.one'])
+      expect((await search(who, 'quillr')).groups, who).toEqual([
+        {
+          kind: 'task',
+          total: 3,
+          items: [
+            {
+              id: dated.id,
+              title: dated.title,
+              state: 'open',
+              dueDate: h.dataset.asOf,
+              owner: owner.displayName,
+              about: {
+                entity: 'core.investment',
+                id: investment.id,
+                name: `${company.name}, ${vehicle?.name ?? ''}`,
+                under: null,
+              },
+            },
+            { id: undated.id, title: undated.title, state: 'open', ...without },
+            { id: done.id, title: done.title, state: 'done', ...without },
+          ],
+        },
+      ]);
   });
 
   it('finds a note by what it says and what it is about, and says neither its words nor more', async () => {
@@ -267,7 +327,10 @@ describe('what is found', () => {
 });
 
 /** Where the list of a kind stands, for the words asked: every row of it. The others have none. */
-const LISTS: Record<Exclude<SearchKind, 'note' | 'step' | 'task'>, (q: string) => string> = {
+const LISTS: Record<
+  Exclude<SearchKind, 'note' | 'step' | 'task' | 'diligence'>,
+  (q: string) => string
+> = {
   vehicle: (q) => `/vehicles?q=${q}`,
   client: (q) => `/clients?q=${q}`,
   investment: (q) => `/investments?limit=200&q=${q}`,
@@ -417,6 +480,23 @@ describe('what stands behind a wall', () => {
     for (const who of ['ops.one', 'audit.one'])
       for (const words of ['quillsedge', `${name} quillsedge`])
         expect((await search(who, words)).groups, `${who} ${words}`).toEqual([]);
+  });
+
+  it('keeps the tasks about it behind the same wall, in what is found and in how many there are', async () => {
+    const walled = h.dataset.scenarios.walled_deal?.[0] ?? '';
+    const title = 'Quillmarsh: ask for the budget';
+    const plain = await giveTask('deal.one', { title });
+    const inside = await giveTask(member(), {
+      title,
+      about: { entity: 'core.investment', id: walled },
+    });
+    const seen = groupOf(await search(member(), 'quillmarsh'), 'task');
+    expect(seen.items.map(({ id }) => id).sort()).toEqual([plain.id, inside.id].sort());
+    expect(seen.total).toBe(2);
+    for (const who of ['ops.one', 'audit.one', 'viewer.one']) {
+      const found = groupOf(await search(who, 'quillmarsh'), 'task');
+      expect([found.total, ...found.items.map(({ id }) => id)], who).toEqual([1, plain.id]);
+    }
   });
 
   it('asks the database the same questions whatever is found or hidden', async () => {

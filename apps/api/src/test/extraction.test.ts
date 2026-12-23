@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fixtureExtractor, parseMetadata } from '@pb/ai';
 import type { ExtractFn, HighlightStyle } from '@pb/ai';
+import { FixedClock } from '@pb/adapters';
 import type { MockAiClient } from '@pb/adapters/mocks';
 import {
   D,
+  addDays,
   addMonths,
   containingQuarterEnd,
   latestQuarterEndOnOrBefore,
@@ -1440,6 +1442,27 @@ describe('extraction engine (M4, docs/18 section 7): batches, runs, review by ex
         expect(stopped.tokensIn).toBeNull();
       },
     );
+  });
+
+  it('gives each day in UTC its budget, wherever the portal is (decision 0041, D47)', async () => {
+    const [a, b] = [plainReports()[0]!, plainReports()[1]!].map((p) => byName(p.fileName));
+    const before = h.runtime.adapters.clock;
+    // Eight in the evening in Chicago. In UTC the next day has begun, and nothing ran on it yet.
+    const evening = `${addDays(h.dataset.asOf, 1)}T01:00:00Z`;
+    h.runtime.adapters.clock = new FixedClock(evening, 'America/Chicago');
+    try {
+      await withExtraction({ dayTokenBudget: 1, batchConcurrency: 1 }, async () => {
+        const batch = extractionBatch.parse(
+          (await createBatch('operations', { documentIds: [a!.id, b!.id] }).expect(201)).body,
+        );
+        const runs = await runsOf('operations', `&batchId=${batch.id}`);
+        const endOf = (id: string) => runs.find((r) => r.documentId === id)?.errorCode;
+        // The first has the day's budget to itself and uses it up; the second is stopped by it.
+        expect([endOf(a!.id), endOf(b!.id)]).toEqual([null, 'day_budget']);
+      });
+    } finally {
+      h.runtime.adapters.clock = before;
+    }
   });
 
   it('ends a run whose settle throws as Failed with one data exception, never Running (WF-2)', async () => {

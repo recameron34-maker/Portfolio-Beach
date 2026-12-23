@@ -29,6 +29,7 @@ import { CashFlowTable } from './deal/CashFlowTable.js';
 import { useDealDetail, versionsNewestFirst } from './deal/data.js';
 import { recordedVersionsFile } from './deal/versions-file.js';
 import { heldAs } from './securities/words.js';
+import { RecordComments } from './work/Comments.js';
 
 const SHOWN = { money: formatMoneyM, percent: formatPct, multiple: formatMultiple };
 type Figure = string | null | undefined;
@@ -257,6 +258,7 @@ export function InvestmentDetailPage(): ReactNode {
         <SectionHeader>Cash flows</SectionHeader>
         <CashFlowTable flows={d.cashFlows} />
       </Card>
+      <RecordComments about={{ entity: 'core.investment', id: d.id }} />
     </>
   );
 }

@@ -1,4 +1,4 @@
--- 0094 Views that are kept (docs/05 SEC-2.1, SEC-5.1 and SEC-5.3, decision 0041 D31): the filters
+-- 0100 Views that are kept (docs/05 SEC-2.1, SEC-5.1 and SEC-5.3, decision 0041 D31): the filters
 -- in the address of a page under a name, for the person who keeps them or for the whole team, and
 -- the view each person has a page show first.
 -- Rollback note: drop table ops.first_view, then ops.kept_view (their policies and grants go with

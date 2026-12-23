@@ -1,12 +1,13 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { PAGE_FILTERS } from '@pb/contracts';
 import type { KeptView } from '@pb/contracts';
 import { clearCredential, setCredential } from '../app/session.js';
 import { useFirstView } from '../lib/kept-views.js';
+import { useBookWrite } from '../pages/book/api.js';
 import { mockApi, ok, problemFixture } from '../test/api-mock.js';
 import type { MockResponse } from '../test/api-mock.js';
 import { sentRequests } from '../test/fixtures-valuations.js';
@@ -58,8 +59,12 @@ afterEach(() => {
   clearCredential();
 });
 
+/** Adds something to the book, as a form on the page does. */
+let addToBook: () => Promise<unknown>;
 function Page() {
   useFirstView();
+  const { mutateAsync } = useBookWrite(() => Promise.resolve('added'));
+  addToBook = () => mutateAsync(undefined);
   return (
     <ListBar views="/portfolio" file={null}>
       <span>The filters</span>
@@ -128,6 +133,16 @@ describe('the views kept of a page', () => {
     setSearch({});
     await waitFor(() => expect(links()[0]?.[2]).toBe(true));
     expect(links().filter(([, , isOpen]) => isOpen)).toHaveLength(1);
+  });
+
+  it('stay over the list when something is added to the book, and are asked for again', async () => {
+    items = [OWN];
+    await open();
+    expect(links().map(([name]) => name)).toEqual(['All', 'Ever held']);
+    items = [OWN, SHARED];
+    await act(addToBook);
+    expect(links().map(([name]) => name)).toContain('Ever held');
+    await waitFor(() => expect(links()).toHaveLength(3));
   });
 
   it('fold away what is more than a row, and never the open one', async () => {

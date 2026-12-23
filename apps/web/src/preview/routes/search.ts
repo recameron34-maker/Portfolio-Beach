@@ -3,13 +3,14 @@ import {
   capitalNoticePage,
   clientList,
   investmentDetail,
-  investmentPage,
   mayCall,
   opportunityPage,
   searchQuery,
   sponsorContactList,
   sponsorDetail,
   sponsorPage,
+  taskPage,
+  taskState,
   vehicleList,
 } from '@pb/contracts';
 import type {
@@ -21,12 +22,15 @@ import type {
 } from '@pb/contracts';
 import { namesHold, searchWords } from '@pb/workflows';
 import type { z } from 'zod';
+import { LIST_LIMIT } from '../../app/queries.js';
 import { jsonResponse } from '../problems.js';
 import { ensureOpportunities } from '../state.js';
 import { NOT_VISIBLE, byText, defineSimRoute } from './common.js';
 import type { SimContext } from './common.js';
 import { documentsFound } from './documents.js';
 import { opportunityVisibleTo } from './pipeline.js';
+import { investmentsOf, recordsOf } from './records.js';
+import type { ReaderRecords } from './records.js';
 
 /*
  * The search box of the shell (decision 0041, D31) over what this session shows: every kind is
@@ -38,8 +42,8 @@ import { opportunityVisibleTo } from './pipeline.js';
 
 /** What one kind of record is looked for in. */
 interface Reader {
-  /** What a page of the reader's gets for this address; undefined where they are refused. */
-  read: <T>(path: string, schema: z.ZodType<T>) => Promise<T | undefined>;
+  /** What a page of the reader's gets for this address; null where they are refused. */
+  read: ReaderRecords['ask'];
   ctx: SimContext;
   credential: string;
   words: string;
@@ -81,26 +85,24 @@ function found<K extends SearchKind>(
 }
 
 const lower = (text: string): string => text.toLowerCase();
-const POSITIONS = '/api/v1/investments?limit=200';
-const SPONSORS = '/api/v1/sponsors?limit=200';
+/** The whole of a list that is read by pages: the demo holds no more than one. */
+const wholeOf = (list: string): string => `/api/v1/${list}?limit=${LIST_LIMIT}`;
 /** Later days first, in an order that goes up. */
 const laterFirst = (day: string): string => String(99_999_999 - Number(day.replaceAll('-', '')));
 
-const positionsOf = async ({ read }: Reader): Promise<readonly InvestmentSummary[]> =>
-  (await read(POSITIONS, investmentPage))?.items ?? [];
 const sponsorsOf = async ({ read }: Reader): Promise<z.output<typeof sponsorPage>['items']> =>
-  (await read(SPONSORS, sponsorPage))?.items ?? [];
+  (await read(wholeOf('sponsors'), sponsorPage))?.items ?? [];
 
 async function companies(reader: Reader): Promise<Hit<'company'>[]> {
   const byCompany = new Map<string, InvestmentSummary[]>();
-  for (const position of await positionsOf(reader))
+  for (const position of await investmentsOf(reader.read))
     byCompany.set(position.companyName, [...(byCompany.get(position.companyName) ?? []), position]);
   const hits: Hit<'company'>[] = [];
   for (const [name, positions] of byCompany) {
     const [first] = positions;
     if (first === undefined || !namesHold([name], reader.words)) continue;
     const one = await reader.read(`/api/v1/investments/${first.id}`, investmentDetail);
-    if (one === undefined) continue;
+    if (one === null) continue;
     const investmentId = positions.length === 1 ? first.id : null;
     const hit = { id: one.companyId, name, positions: positions.length, investmentId };
     hits.push({ hit, own: [name], by: lower(name) });
@@ -147,7 +149,7 @@ const KINDS: readonly {
       found(
         'investment',
         reader.words,
-        (await positionsOf(reader)).map((p) => ({
+        (await investmentsOf(reader.read)).map((p) => ({
           hit: {
             id: p.id,
             investmentNumber: p.investmentNumber,
@@ -218,7 +220,7 @@ const KINDS: readonly {
       found(
         'deal',
         words,
-        ((await read('/api/v1/opportunities?limit=200', opportunityPage))?.items ?? []).map(
+        ((await read(wholeOf('opportunities'), opportunityPage))?.items ?? []).map(
           (deal) => ({
             hit: {
               id: deal.id,
@@ -238,7 +240,7 @@ const KINDS: readonly {
       found(
         'notice',
         words,
-        ((await read('/api/v1/capital-notices?limit=200', capitalNoticePage))?.items ?? []).map(
+        ((await read(wholeOf('capital-notices'), capitalNoticePage))?.items ?? []).map(
           (n) => ({
             hit: {
               id: n.id,
@@ -266,11 +268,31 @@ const KINDS: readonly {
     },
   },
   {
+    asOn: '/tasks',
+    ask: async ({ read, words }) => {
+      const lists = await Promise.all(
+        taskState.options.map((state) => read(`${wholeOf('tasks')}&state=${state}`, taskPage)),
+      );
+      return found(
+        'task',
+        words,
+        lists
+          .flatMap((list) => list?.items ?? [])
+          .map(({ id, title, state, dueDate, owner, about }) => ({
+            hit: { id, title, state, dueDate, owner: owner?.name ?? null, about },
+            own: [title],
+            isDone: state !== 'open',
+            by: `${dueDate ?? '9999'} ${id}`,
+          })),
+      );
+    },
+  },
+  {
     asOn: '/opportunities/{id}',
     ask: ({ ctx, credential, words }) =>
       Promise.resolve(
         found(
-          'task',
+          'diligence',
           words,
           [...ensureOpportunities(ctx.state, ctx.recordings).values()]
             .filter((deal) => opportunityVisibleTo(ctx, credential, deal))
@@ -304,7 +326,7 @@ export const searchRoute = defineSimRoute({
   handle: async ({ query: { q }, credential, actor }, ctx) => {
     const groups: SearchAnswer['groups'] = [];
     const reader: Reader = {
-      read: (path, schema) => ctx.ask(credential, path, schema),
+      read: recordsOf(ctx, credential).ask,
       ctx,
       credential,
       words: q,

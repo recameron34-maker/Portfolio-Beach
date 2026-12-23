@@ -7,7 +7,13 @@ import { ChevronLeft16Regular, ChevronRight16Regular } from '@fluentui/react-ico
 import type { CapitalNoticePage, CapitalNoticeRow, CapitalNoticeState } from '@pb/contracts';
 import { privateMode } from '../../app/env.js';
 import { CAPITAL_TABS } from '../../app/nav.js';
-import { capitalNoticesPage, capitalNoticesQuery, LIST_LIMIT } from '../../app/queries.js';
+import {
+  capitalNoticesPage,
+  capitalNoticesQuery,
+  LIST_LIMIT,
+  taxonomyQuery,
+  vehiclesQuery,
+} from '../../app/queries.js';
 import type { CapitalNoticeFilters } from '../../app/queries.js';
 import { ListBar } from '../../components/ListBar.js';
 import { ListSearch } from '../../components/ListSearch.js';
@@ -95,40 +101,38 @@ function StateBadge({ state }: { state: CapitalNoticeState }): ReactNode {
 }
 
 function Tiles({ page }: { page: CapitalNoticePage }): ReactNode {
-  const c = noticeCounts(page.items, page.alertDaysBeforeDue);
+  // Every notice that waits comes with each page of the register, however long that is; the paid
+  // ones are counted on the page alone, so a register of several pages has no count of them.
+  const waiting = noticeCounts(page.attention, page.alertDaysBeforeDue);
+  const { reconciled } = noticeCounts(page.items, page.alertDaysBeforeDue);
   // A funded notice is no longer due, though it still waits to be reconciled; the private portal
   // funds nothing (decision 0041, D11).
   const waits = privateMode ? openWords() : 'not yet funded';
   const open = openWords();
-  // Counts of the first page would not be counts of the register.
-  const partial = page.nextCursor !== null;
   return (
     <div ref={balanceTiles} className="pb-tiles" data-testid="notice-tiles">
       <CountTile
         label="Overdue"
-        count={c.overdue}
+        count={waiting.overdue}
         hint={`Past the due date, ${waits}`}
-        tone={c.overdue > 0 ? 'bad' : undefined}
-        partial={partial}
+        tone={waiting.overdue > 0 ? 'bad' : undefined}
       />
       <CountTile
         label="Due soon"
-        count={c.dueSoon}
+        count={waiting.dueSoon}
         hint={`Due within ${plural(page.alertDaysBeforeDue, 'day')}, ${waits}`}
-        tone={c.dueSoon > 0 ? 'watch' : undefined}
-        partial={partial}
+        tone={waiting.dueSoon > 0 ? 'watch' : undefined}
       />
       <CountTile
         label="In flight"
-        count={c.inFlight}
+        count={waiting.inFlight}
         hint={open.charAt(0).toUpperCase() + open.slice(1)}
-        partial={partial}
       />
       <CountTile
         label={noticeState('Reconciled').word}
-        count={c.reconciled}
+        count={reconciled}
         hint="The payment is on record"
-        partial={partial}
+        partial={page.nextCursor !== null}
       />
     </div>
   );
@@ -190,6 +194,28 @@ const PAGE_SIZE = 25;
 const oneStateOf = (state: CapitalNoticeState): boolean =>
   NOTICE_STATES.filter((other) => noticeState(other).word === noticeState(state).word).length === 1;
 
+/**
+ * The types and the vehicles the register can be narrowed by: those of its notices, and every one
+ * there is where more notices exist than are read here.
+ */
+function useChoices({ items, nextCursor }: CapitalNoticePage): {
+  types: string[];
+  vehicles: { id: string; name: string }[];
+} {
+  const enabled = nextCursor !== null;
+  const every = useQuery({ ...vehiclesQuery, enabled }).data?.items ?? [];
+  const lists = useQuery({ ...taxonomyQuery, enabled }).data?.domains ?? [];
+  const terms = lists.find(({ domain }) => domain === 'notice_type')?.terms ?? [];
+  if (!enabled) return { types: noticeTypes(items), vehicles: noticeVehicles(items) };
+  return {
+    types: noticeTypes([...items, ...terms.map(({ code }) => ({ noticeType: code }))]),
+    vehicles: noticeVehicles([
+      ...items,
+      ...every.map(({ id, name }) => ({ vehicleId: id, vehicleName: name })),
+    ]),
+  };
+}
+
 function NoticesCard({ all }: { all: CapitalNoticePage }): ReactNode {
   const [address, narrowBy] = useListAddress('notices');
   const { q, type = '', vehicle = '', state = '' } = address;
@@ -215,8 +241,7 @@ function NoticesCard({ all }: { all: CapitalNoticePage }): ReactNode {
   const current = Math.min(turned.filters === filters ? turned.to : 0, pages - 1);
   const from = current * PAGE_SIZE;
   const shown = rows.slice(from, from + PAGE_SIZE);
-  const types = noticeTypes(all.items);
-  const vehicles = noticeVehicles(all.items);
+  const { types, vehicles } = useChoices(all);
   const vehicleName = vehicles.find((v) => v.id === vehicle)?.name;
   const settled = noticeState('Reconciled').word.toLowerCase();
   const columns: readonly FileColumn<CapitalNoticeRow>[] = [

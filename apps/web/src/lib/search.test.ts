@@ -128,6 +128,53 @@ describe('what the search says of a record it found', () => {
     expect(one(step('cancelled')).hits[0]?.detail).toBe('Project Trial, Alex Example, Cancelled');
   });
 
+  it('names a task with what it is about, whose it is and its day, and leads to where it stands', () => {
+    type Task = Extract<SearchGroup, { kind: 'task' }>['items'][number];
+    const task = (over: Partial<Task>): SearchGroup => ({
+      kind: 'task',
+      total: 9,
+      items: [
+        {
+          id: ID,
+          title: 'Ask for the letter',
+          state: 'open',
+          dueDate: null,
+          owner: null,
+          about: null,
+          ...over,
+        },
+      ],
+    });
+    const said = (over: Partial<Task>) => {
+      const [hit] = one(task(over)).hits;
+      return [hit?.detail, hit?.place];
+    };
+    const inMyWork = { to: '/work', search: { who: 'everyone', kind: 'task' } };
+    expect(said({})).toEqual(['', inMyWork]);
+    const about = {
+      entity: 'core.investment',
+      id: OTHER,
+      name: 'Trial Cedar Holdings, Sample Beach Co-Invest I',
+      under: null,
+    } as const;
+    const due = { owner: 'Alex Example', dueDate: '2026-05-20' };
+    expect(said({ ...due, about })).toEqual([
+      'Trial Cedar Holdings, Sample Beach Co-Invest I, Alex Example, due May 20, 2026',
+      { to: `/portfolio/${OTHER}/tasks` },
+    ]);
+    // A task that is done has no day to keep any more.
+    expect(said({ ...due, state: 'done' })[0]).toBe('Alex Example, Done');
+    const client = { ...about, entity: 'core.client', name: 'Trial Client' } as const;
+    expect(said({ about: client })).toEqual([
+      'Trial Client',
+      { to: `/reporting/clients/${OTHER}` },
+    ]);
+    // The page of a document shows no task about it.
+    const document = { ...about, entity: 'doc.document', name: 'Q2 letter' } as const;
+    expect(said({ about: document })).toEqual(['Q2 letter', inMyWork]);
+    expect(one(task({}))).toMatchObject({ heading: 'tasks', total: 9, all: null });
+  });
+
   it('leads to the page that shows a record without one of its own', () => {
     const company = (positions: number, investmentId: string | null): SearchGroup => ({
       kind: 'company',

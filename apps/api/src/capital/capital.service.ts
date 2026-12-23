@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, gt, gte, lt, lte, ne, or } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { AdapterSet, Principal } from '@pb/adapters';
-import { D, addDays } from '@pb/calc';
+import { D } from '@pb/calc';
 import { capitalNoticeState } from '@pb/contracts';
 import type {
   CapitalNoticeCommandBody,
@@ -16,7 +16,7 @@ import type {
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { FLOW_OF_NOTICE, attempt, capitalNoticeMachine, isSettled } from '@pb/workflows';
+import { FLOW_OF_NOTICE, attempt, capitalNoticeMachine, holdUntil, isSettled } from '@pb/workflows';
 import type { z } from 'zod';
 import { lockBook } from '../book/lock.js';
 import { decodeCursor, encodeCursor } from '../common/cursor.js';
@@ -38,7 +38,6 @@ import { DUE_ORDER, REGISTER_ORDER, buildNoticeRows, noticesOfPosition } from '.
 import {
   EMPTY_REGISTER,
   counterpartyOfNotice,
-  isoDateOf,
   keyOf,
   loadRegisters,
   pendingChange,
@@ -86,7 +85,8 @@ import type { LockedTicket } from './tickets.js';
  * and not Rejected, holds the ticket. A Proposed version waiting for its callback holds it; once
  * that version is verified by a second person it is the active one and that hold lifts, the
  * callback being the second approval the control asks for. The detail's wireChangeHold field
- * derives from the same rule against the as-of date. For the rest of the window the verified
+ * derives from the same rule against the as-of date. The window is counted in UTC and judged on
+ * this moment (holdAt), so it ends at the same time in every zone. For the rest of it the verified
  * change still counts as recent (register.ts recentVerifiedChange): the ticket approver must be a
  * person other than its proposer and other than the person whose callback verified it, so three
  * people touch a recently changed instruction; after the window dual control alone stands.
@@ -289,7 +289,6 @@ export class CapitalService {
     body: CapitalNoticeCommandBody,
     ifMatch?: readonly number[],
   ): Promise<{ from: CapitalNoticeState; to: CapitalNoticeState }> {
-    const today = this.adapters.clock.today();
     const now = new Date(this.adapters.clock.now());
     const holdDays = this.holdDays();
     const onPayment = body.command === 'settle' || body.command === 'reopen';
@@ -349,14 +348,14 @@ export class CapitalService {
     const beside = onPayment ? [placeOf(locked)] : [];
     const before = await recordAt(tx, beside);
     const live = ticketBefore !== null && ticketBefore.state !== 'Withdrawn';
-    const recent = recentVerifiedChange(register, today, holdDays);
+    const recent = recentVerifiedChange(register, now.toISOString(), holdDays);
     const record = {
       documentIndexed,
       bankFieldsExtracted: false,
       ticketExists: live,
       ticketPreparedBy: live ? ticketBefore.preparedBy : undefined,
       wireVerified: register.active !== null,
-      wireChangedWithinHold: pendingChange(register, today, holdDays) !== null,
+      wireChangedWithinHold: pendingChange(register, now.toISOString(), holdDays) !== null,
       // Null when no verified change sits inside the hold window: the machine then asks for
       // nothing beyond dual control.
       wireProposedByWithinHold: recent?.proposedBy.id ?? null,
@@ -527,7 +526,7 @@ export class CapitalService {
         ),
       );
     }
-    const ctx = { asOf: this.adapters.clock.today(), holdDays: this.holdDays(), principal };
+    const ctx = { asOf: this.adapters.clock.now(), holdDays: this.holdDays(), principal };
     return this.db.run(principal, requestId, async (tx) => {
       const rows = await buildTicketRows(tx, ctx, and(...conditions), {
         orderBy: TICKET_ORDER,
@@ -548,7 +547,7 @@ export class CapitalService {
   /** One ticket; 404 when its notice is not visible to the caller. The open is audited. */
   async ticketDetail(principal: Principal, requestId: string, id: string): Promise<TradeTicketRow> {
     requireUuid(id, TICKET_NOT_FOUND);
-    const ctx = { asOf: this.adapters.clock.today(), holdDays: this.holdDays(), principal };
+    const ctx = { asOf: this.adapters.clock.now(), holdDays: this.holdDays(), principal };
     return this.db.run(principal, requestId, async (tx, audit) => {
       const [row] = await buildTicketRows(tx, ctx, eq(ticket.id, id));
       if (row === undefined) throw new ProblemError(404, 'not-found', TICKET_NOT_FOUND);
@@ -610,15 +609,16 @@ export class CapitalService {
     const register: RegisterView =
       (await systemStep(tx, principal, () => loadRegisters(tx, [keys]))).get(keyOf(keys)) ??
       EMPTY_REGISTER;
-    const pending = pendingChange(register, asOf, holdDays);
-    const changedOn = pending === null ? null : isoDateOf(new Date(pending.proposedAt));
+    const pending = pendingChange(register, this.holdAt(asOf), holdDays);
     const wireChangeHold =
-      changedOn === null ? null : { until: addDays(changedOn, holdDays), holdDays };
+      pending === null ? null : { until: holdUntil(pending.proposedAt, holdDays), holdDays };
     const notes: string[] = [];
-    if (wireChangeHold !== null && changedOn !== null && !isSettled(row.state))
+    if (pending !== null && wireChangeHold !== null && !isSettled(row.state)) {
+      const changedOn = this.adapters.clock.dayOf(pending.proposedAt);
       notes.push(
         `Wire instructions changed on ${fmtDate(changedOn)}; release is held until ${fmtDate(wireChangeHold.until)} (SEC-12.3).`,
       );
+    }
     if (!cashFlows.some(({ status }) => status === APPROVED))
       notes.push(
         cashFlows.length === 0
@@ -627,7 +627,7 @@ export class CapitalService {
       );
     const [ticketRow] = await buildTicketRows(
       tx,
-      { asOf, holdDays, principal },
+      { asOf: this.holdAt(asOf), holdDays, principal },
       eq(ticket.capitalNoticeId, id),
     );
     // What left the account is the ticket's amount; the reconciliation books it (writeCashFlow).
@@ -656,6 +656,15 @@ export class CapitalService {
       activeWireInstruction: readsRegister(principal) ? register.active : null,
       alerts,
     };
+  }
+
+  /**
+   * What the hold window is judged on for a read of a date: this moment when the date is today, so
+   * that no zone ends the hold before another does, and the date itself when it is another day.
+   */
+  private holdAt(asOf: string): string {
+    const { clock } = this.adapters;
+    return asOf === clock.today() ? clock.now() : asOf;
   }
 
   private holdDays(): number {

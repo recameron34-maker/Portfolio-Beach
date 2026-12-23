@@ -409,13 +409,17 @@ export class KeptFilesFixture {
    * time, then every file the one renderer makes from the content as the contract reads it,
    * with the lock of that approval, kept. `alter` keeps one file's bytes changed by one byte,
    * with the hash of what is kept, so the guard takes it; `wrongHash` keeps one file under a
-   * hash not its own.
+   * hash not its own. `lock` is what the files are made with in place of the approval's own time
+   * or of UTC.
    */
   async approve(
     id: string,
     content: ReportPackageContent,
     approvedAt: string,
-    faults: { alter?: Which; wrongHash?: Which } = {},
+    {
+      lock = {},
+      ...faults
+    }: { alter?: Which; wrongHash?: Which; lock?: { zone?: string; approvedAt?: string } } = {},
   ): Promise<Kept[]> {
     const contentHash = sha256(canonicalJson(content));
     const [record] = await this.handle.db
@@ -434,7 +438,7 @@ export class KeptFilesFixture {
     const made = this.renderers.packageFiles(
       reportPackageContent.parse(content),
       this.renderers.templates,
-      fileLockOf({ version: record.version, contentHash, approvedAt }),
+      fileLockOf({ version: record.version, contentHash, approvedAt, zone: 'UTC', ...lock }),
     );
     if ('refused' in made) throw new Error(`refused: ${made.refused}`);
     const is = (which: Which | undefined, f: { code: string; vehicleRef: string | null }) =>

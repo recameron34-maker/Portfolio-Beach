@@ -21,6 +21,7 @@ import { atOrAboveVarianceFlag } from '@pb/calc';
 import { VALUATION_IN_FLIGHT_STATES, valuationMachine } from '@pb/workflows';
 import definitions from '../../../../../config/definitions.json';
 import type { InvestmentFilters } from '../../app/queries.js';
+import { dayOf } from '../../lib/day.js';
 import { formatDate, formatPct, labelOf, MISSING } from '../../lib/format.js';
 import { foundBy } from '../../lib/list-address.js';
 import { offered } from '../../lib/offered.js';
@@ -69,9 +70,7 @@ export function aboveVarianceFlag(changePct: string | null): boolean {
 
 /** "2025-08-09T15:00:00Z" to "Aug 9, 2025"; the missing placeholder when not approved. */
 export function approvedOn(approvedAt: string | null): string {
-  if (approvedAt === null) return MISSING;
-  const m = /^(\d{4}-\d{2}-\d{2})/.exec(approvedAt);
-  return m === null ? MISSING : formatDate(m[1]);
+  return approvedAt === null ? MISSING : formatDate(dayOf(approvedAt));
 }
 
 /** "Cobalt Energy Group, Jun 30, 2025 v1": how messages and buttons name a version. */

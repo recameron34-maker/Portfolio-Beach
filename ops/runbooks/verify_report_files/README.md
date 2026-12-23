@@ -13,7 +13,10 @@ an approval that was sent back included.
    file is made again through the one renderer (`@pb/report-engine`), from the stored content of
    its package or issue with the lock of its approval or issue, and the bytes are compared. The
    files of an approval are made together, as at the approval, from the template versions that
-   approval kept, whatever newer version stands beside them.
+   approval kept, whatever newer version stands beside them. A client's file prints the day it was
+   approved on where the portal was set to, and no row keeps which time zone that was: the files
+   are made with each day the approval had anywhere (at most three), and all of them are judged by
+   the one day that the most of them were kept with.
 
 A file is checked by its hash alone when its template version (or that of the content its approval
 was made from) has left config, or when its approval was sent back and the package generated

@@ -261,7 +261,7 @@ describe('valuation version screen', () => {
     expect(
       screen.getByText(/Creates a new Draft version and alerts prior approvers/),
     ).toBeInTheDocument();
-    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    expect(screen.getByTestId('valuation-action-status')).toBeEmptyDOMElement();
     expect(document.body.textContent).not.toContain(String.fromCharCode(0x2014));
   });
 
@@ -359,7 +359,7 @@ describe('valuation version screen', () => {
     expect(within(tile('Locked')).getByText('Not locked')).toBeInTheDocument();
     await userEvent.click(approve);
     expect(
-      await within(screen.getByRole('status')).findByText(
+      await within(screen.getByTestId('valuation-action-status')).findByText(
         'Deal team approve for Meridian Data Partners, Jun 30, 2025 v1: Blocked by a rule. The preparer cannot approve their own valuation',
       ),
     ).toHaveClass('pb-notice-bad');

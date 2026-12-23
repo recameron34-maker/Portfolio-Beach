@@ -10,7 +10,7 @@ import { TableWrap } from '../../components/TableWrap.js';
 import { Card, EmptyLine, SectionHeader } from '../../components/ui.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
-import { formatDate, formatDateTime } from '../../lib/format.js';
+import { formatDate } from '../../lib/format.js';
 import { tableFile } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';
 import { blockedTitle, useActionLog } from '../../lib/workflow.js';
@@ -18,6 +18,7 @@ import { FILE_FORMAT_WORDS } from './packages/packages.js';
 import { WayToCite } from './WayToCite.js';
 import {
   heldSentence,
+  issueTime,
   positionsCell,
   useIssueWeeklyReport,
   weeklyIssuesQuery,
@@ -62,7 +63,7 @@ export function IssuedReports({ report }: { report: WeeklyReport }): ReactNode {
         onSuccess: (made) =>
           log.record(
             'good',
-            `Issued the report as of ${formatDate(made.asOf)} on ${formatDateTime(made.issuedAt)}. ${heldSentence(made)}`,
+            `Issued the report as of ${formatDate(made.asOf)} on ${issueTime(made)}. ${heldSentence(made)}`,
           ),
         onError: (error) => log.record('bad', describeActionError(error)),
       },
@@ -130,16 +131,14 @@ export function IssuedReports({ report }: { report: WeeklyReport }): ReactNode {
                           time; the cell shows the date alone, and the time stands in its column. */}
                       <Link to="/reporting/issues/$id" params={{ id: row.id }}>
                         {formatDate(row.asOf)}
-                        <span className="pb-visually-hidden">
-                          , issued {formatDateTime(row.issuedAt)}
-                        </span>
+                        <span className="pb-visually-hidden">, issued {issueTime(row)}</span>
                       </Link>
                     </td>
                     {/* In words, of the positions this reader can read: never a count on record. */}
                     <td className="pb-nowrap">{positionsCell(row)}</td>
                     <td className="pb-nowrap">{filesOf(row)}</td>
                     <td className="pb-col-text">{row.issuedBy}</td>
-                    <td className="pb-nowrap">{formatDateTime(row.issuedAt)}</td>
+                    <td className="pb-nowrap">{issueTime(row)}</td>
                   </tr>
                 ))}
               </tbody>

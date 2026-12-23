@@ -13,8 +13,23 @@ export interface Seat {
   role: SeatRole;
 }
 
+/** Somebody with a place in the private area, as everybody there knows them: by name. */
+export type TeamName = Pick<Seat, 'id' | 'name'>;
+
+/** The people of the private area, for a book in which each can be named. */
+export interface Team {
+  names: readonly TeamName[];
+  /**
+   * Whether the names are at least as new as the book: only then has somebody who is on record and
+   * not among them lost their place. Older ones still say who can be named.
+   */
+  current: boolean;
+}
+
 export interface EngineStart {
   seat: Seat;
+  /** Everybody on the team by name; left out when nobody could say who they are. */
+  team?: Team | null;
   /** The team's name. Nothing of the API prints one today, so nothing is done with it yet. */
   organization: string;
   /** The saved book to open; null starts an empty one. */
@@ -65,7 +80,8 @@ export type EngineAsk = { id: number } & (
   | { ask: 'start'; input: EngineStart }
   | { ask: 'request'; input: EngineRequest }
   | { ask: 'book' }
-  | { ask: 'reopen'; book: Uint8Array | null }
+  | { ask: 'reopen'; book: Uint8Array | null; team: Team | null }
+  | { ask: 'team'; team: Team }
 );
 
 /** What the worker answers to each. */
@@ -74,6 +90,7 @@ export interface EngineAnswers {
   request: EngineResponse;
   book: Uint8Array;
   reopen: null;
+  team: null;
 }
 
 /** What went wrong with one ask, in words for the person; the reason when a book was refused. */

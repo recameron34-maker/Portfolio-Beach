@@ -99,6 +99,23 @@ describe('the card "As stated"', () => {
     expect(why({ ours: { ...open, value: null } })).toBe('- No Locked valuation by then');
   });
 
+  it('says of a deal nobody made a commitment to that it has none, not that payments are missing', () => {
+    // Every payment is on record: a direct investment is paid for, and nothing more can be called.
+    renderWithQuery(
+      <AsStatedCard
+        statements={[
+          statedFixture({ ...HELD, stated: { unfunded: '0' }, ours: { committed: null } }),
+        ]}
+      />,
+    );
+    const [heads, stated, record] = linesOf('Stated for Mar 31, 2025, holdings schedule');
+    expect([heads?.[6], stated?.[6], record?.[6]]).toEqual([
+      'Unfunded',
+      '$0.0M',
+      '- No commitment on record',
+    ]);
+  });
+
   it('shows what may still be called of a fund, and what else the source states', () => {
     renderWithQuery(
       <AsStatedCard

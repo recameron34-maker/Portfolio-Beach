@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { searchAnswer } from '@pb/contracts';
+import { searchAnswer, taskRow } from '@pb/contracts';
 import type { SearchAnswer, SearchGroup, SearchKind } from '@pb/contracts';
 import { createPreviewFetch } from '../shim.js';
 import { createPreviewState } from '../state.js';
@@ -61,6 +61,39 @@ describe('the search of the demo', () => {
     window.__pbPreviewMisses = [];
     expect((await search('ops.one', '&')).groups).toEqual([]);
     expect(window.__pbPreviewMisses).toEqual([]);
+  });
+
+  it('finds a task by what is to be done, open before done, for whoever reads what it is about', async () => {
+    const give = async (who: string, body: Record<string, unknown>): Promise<string> =>
+      taskRow.parse((await send(f, who, 'POST', '/api/v1/tasks', body)).json).id;
+    const member = USERS.dealWall.externalId;
+    const done = await give('ops.one', { title: 'Quillrush: the first draft' });
+    await send(f, 'ops.one', 'POST', `/api/v1/tasks/${done}/commands`, { command: 'done' });
+    const open = await give('ops.one', { title: 'Send the quillrush papers' });
+    const walled = await give(member, {
+      title: 'Ask for the quillrush budget',
+      about: { entity: 'deal.opportunity', id: IDS.opportunity.walled },
+      dueDate: '2026-03-31',
+    });
+    const seenBy = async (who: string) => {
+      const tasks = of(await search(who, 'quillr'), 'task');
+      return [tasks?.total, tasks?.items.map(({ id, about }) => [id, about?.name ?? null])];
+    };
+    const name = world.opportunities.find((d) => d.id === IDS.opportunity.walled)?.name;
+    expect(await seenBy(member)).toEqual([
+      3,
+      [
+        [walled, name],
+        [open, null],
+        [done, null],
+      ],
+    ]);
+    const others = [
+      [open, null],
+      [done, null],
+    ];
+    for (const who of ['ops.one', USERS.deal.externalId])
+      expect(await seenBy(who), who).toEqual([2, others]);
   });
 
   it('says where in a document the words stand, and never what it says there', async () => {

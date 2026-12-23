@@ -15,6 +15,7 @@ import { describeActionError } from '../../../app/mutations.js';
 import { clientsQuery } from '../../../app/queries.js';
 import { UnavailableState } from '../../../components/UnavailableState.js';
 import { Card, SectionHeader, SimulatedBadge } from '../../../components/ui.js';
+import { dayOf } from '../../../lib/day.js';
 import { formatDate, formatQuarter } from '../../../lib/format.js';
 import { humanizeState } from '../../../lib/states.js';
 import type { ActionLog } from '../../../lib/workflow.js';
@@ -216,7 +217,7 @@ export function StartPackageForm({
               hint={`Version ${standing.row.version} was released${
                 standing.row.releasedAt === null
                   ? ''
-                  : ` on ${formatDate(standing.row.releasedAt.slice(0, 10))}`
+                  : ` on ${formatDate(dayOf(standing.row.releasedAt))}`
               } and cannot be changed. This starts version ${standing.row.version + 1}.`}
               {...error('correctionReason')}
             >

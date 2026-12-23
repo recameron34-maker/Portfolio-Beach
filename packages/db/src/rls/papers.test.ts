@@ -322,10 +322,11 @@ describe('the papers of a deal and what is written down by hand (migration 0064)
     });
   });
 
-  it('a task about anything else is read as before', async () => {
+  it('a task about anything else is read where its record is (migration 0096)', async () => {
     const task = insertInto('ops.task')({
       id: "'f6400000-0000-4000-8000-0000000000c1'",
       regarding_entity: "'mon.valuation'",
+      regarding_id: `'${ids.valuationLocked}'`,
       title: "'Look at the value'",
     });
     const count =

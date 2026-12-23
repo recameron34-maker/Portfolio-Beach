@@ -51,7 +51,12 @@ function show(desk: BookDesk, ui: ReactNode, client = new QueryClient()) {
   );
 }
 
+/** What the browser makes of a picture; jsdom opens none. */
+const pictures = vi.fn<(file: Blob) => Promise<ImageBitmap>>();
+
 beforeEach(() => {
+  pictures.mockReset().mockResolvedValue({ width: 400, height: 64, close: () => undefined });
+  vi.stubGlobal('createImageBitmap', pictures);
   // jsdom has no modal dialogs: enough of them to see one open and close.
   HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
     this.open = true;
@@ -551,7 +556,12 @@ describe('versions and team', () => {
   it('invites a person, shows the code once, and removes access after asking', async () => {
     const store = people(new SmallStore());
     store.seat = { ...store.seat, role: 'owner' };
-    show(await deskOver(store), <TeamPage />);
+    const desk = await deskOver(store);
+    const teamChanged = vi.spyOn(desk, 'teamChanged');
+    const client = new QueryClient();
+    // A page that was open before: whom it offers may be somebody else now.
+    client.setQueryData(['people'], []);
+    show(desk, <TeamPage />, client);
     const table = await screen.findByRole('table', { name: 'People with access' });
     expect(table).toHaveTextContent('Not signed in yet');
     await userEvent.type(screen.getAllByRole('textbox', { name: 'Name' })[0]!, 'Kim Reader');
@@ -559,6 +569,11 @@ describe('versions and team', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Invite' }));
     expect(await screen.findByTestId('new-code')).toHaveTextContent('c0de-for-kim');
     expect(store.invite).toHaveBeenCalledWith('Kim Reader', 'reader');
+    // Kim can be given something to do at once, and before the first sign-in.
+    expect(teamChanged).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(client.getQueryState(['people'])?.isInvalidated).toBe(true);
+    });
     await userEvent.click(screen.getByRole('button', { name: 'I have passed it on' }));
     expect(screen.queryByText('c0de-for-kim')).toBeNull();
     await userEvent.click(
@@ -571,6 +586,29 @@ describe('versions and team', () => {
     await waitFor(() => {
       expect(store.revoke).toHaveBeenCalledWith('m1');
     });
+    await waitFor(() => {
+      expect(teamChanged).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("takes the owner's own new name into the open book", async () => {
+    const store = people(new SmallStore());
+    store.seat = { ...store.seat, role: 'owner' };
+    store.rename.mockImplementation(() => {
+      store.team = [{ id: 'seat-1', name: 'Alex Example-Smith' }];
+      return Promise.resolve();
+    });
+    const desk = await deskOver(store);
+    const teamChanged = vi.spyOn(desk, 'teamChanged');
+    show(desk, <TeamPage />);
+    const field = screen.getByDisplayValue('Alex Example');
+    await userEvent.clear(field);
+    await userEvent.type(field, 'Alex Example-Smith');
+    await userEvent.click(screen.getByRole('button', { name: 'Save the name' }));
+    expect(
+      await screen.findByText(/^Your name is Alex Example-Smith now, on what you did before/),
+    ).toBeVisible();
+    expect(teamChanged).toHaveBeenCalledTimes(1);
   });
 
   /** The page of the owner, over two versions somebody else saved. */
@@ -772,6 +810,32 @@ describe('versions and team', () => {
     ).toBeVisible();
     expect(desk.view.logo).toBeNull();
     expect(await choose()).toHaveFocus();
+  });
+
+  it('keeps the logo there is when the next picture does not open, or is a poster', async () => {
+    const { desk, user } = await ownersPage();
+    const choose = (): Promise<HTMLElement> => screen.findByLabelText(/^(?:Add|Replace) the logo/);
+    const give = async (name: string): Promise<void> => {
+      await user.upload(await choose(), new File(['png'], name, { type: 'image/png' }));
+    };
+    await give('first.png');
+    await waitFor(() => expect(desk.view.logo?.sha).toBe('of first.png'));
+
+    // Cut off on its way: its first bytes are those of a picture, which is all the store looks at.
+    pictures.mockRejectedValueOnce(new DOMException('The source image could not be decoded.'));
+    await give('cut.png');
+    expect(await screen.findByText(/^cut\.png does not open as a picture/)).toHaveTextContent(
+      'so nothing was changed',
+    );
+    // A page of one colour is a small file, and too much for a phone to open on every page.
+    pictures.mockResolvedValueOnce({ width: 20_000, height: 9_000, close: () => undefined });
+    await give('poster.png');
+    expect(await screen.findByText(/^poster\.png is 20,000 by 9,000 pixels/)).toBeVisible();
+    expect(desk.view.logo?.sha).toBe('of first.png');
+
+    await give('second.png');
+    expect(await screen.findByText(/^second\.png is the logo now\./)).toBeVisible();
+    expect(desk.view.logo?.sha).toBe('of second.png');
   });
 
   it('says how to pass a code on when the browser does not copy it', async () => {

@@ -28,6 +28,9 @@ const ADDED = new Set(
 const ROMAN = /^x{0,3}(?:ix|iv|v?i{0,3})$/;
 const ROMAN_VALUE: Readonly<Record<string, number>> = { i: 1, v: 5, x: 10 };
 
+/** Whether a word in small letters is a Roman numeral, as the members of a series are counted. */
+export const isRoman = (word: string): boolean => word !== '' && ROMAN.test(word);
+
 /** The number a word stands for in a series (III and 3 are one number), or the letter ("Vehicle B"); null for a word. */
 function markOf(word: string): string | null {
   if (/^\d+$/.test(word)) return word.replace(/^0+(?=\d)/, '');

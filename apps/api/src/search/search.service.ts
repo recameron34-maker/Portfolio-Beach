@@ -3,6 +3,7 @@ import type { AdapterSet, Principal } from '@pb/adapters';
 import { mayCall } from '@pb/contracts';
 import type { SearchAnswer } from '@pb/contracts';
 import { searchWords } from '@pb/workflows';
+import { zoneOf } from '../common/dates.js';
 import { ADAPTERS } from '../common/tokens.js';
 import { DbService } from '../db/db.service.js';
 import * as sources from './sources.js';
@@ -24,7 +25,8 @@ const KINDS: readonly { ask: typeof sources.vehicles; asOn: string }[] = [
   { ask: sources.documents, asOn: '/documents' },
   { ask: sources.notes, asOn: '/interactions/{id}' },
   { ask: sources.steps, asOn: '/next-steps' },
-  { ask: sources.tasks, asOn: '/opportunities/{id}' },
+  { ask: sources.tasks, asOn: '/tasks' },
+  { ask: sources.diligence, asOn: '/opportunities/{id}' },
 ];
 
 @Injectable()
@@ -42,9 +44,11 @@ export class SearchService {
    */
   search(principal: Principal, requestId: string, words: string): Promise<SearchAnswer> {
     if (searchWords(words).length === 0) return Promise.resolve({ q: words, groups: [] });
+    const { clock } = this.adapters;
     const asked = {
       words,
-      today: this.adapters.clock.today(),
+      today: clock.today(),
+      zone: zoneOf(clock),
       readsRecords: mayCall(principal.roles, 'GET', RECORDS),
     };
     return this.db.run(principal, requestId, async (tx) => {

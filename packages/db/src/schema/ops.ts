@@ -7,6 +7,7 @@ import {
   pgSchema,
   primaryKey,
   text,
+  time,
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
@@ -28,6 +29,10 @@ export const featureFlag = ops.table('feature_flag', {
   ...standardColumns,
 });
 
+/**
+ * A task (migrations 0003, 0064 and 0096): about one record, or about none ('none', no id). It is read
+ * where its record is.
+ */
 export const task = ops.table('task', {
   id: uuid('id').primaryKey().defaultRandom(),
   regardingEntity: text('regarding_entity').notNull(),
@@ -37,8 +42,67 @@ export const task = ops.table('task', {
   dueDate: date('due_date'),
   state: text('state').notNull().default('open'),
   priority: text('priority').notNull().default('normal'),
+  /** Who asked at the client, and when: a question of theirs only. */
+  askedBy: text('asked_by'),
+  askedOn: date('asked_on'),
+  /** What was written when it was done. */
+  closingNote: text('closing_note'),
+  closedBy: uuid('closed_by'),
+  closedAt: timestamp('closed_at', { withTimezone: true }),
   ...standardColumns,
 });
+
+/** What a person said about a record (migration 0096). Never changed and never deleted. */
+export const comment = ops.table('comment', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  entity: text('entity').notNull(),
+  entityId: uuid('entity_id').notNull(),
+  body: text('body').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  createdBy: uuid('created_by').notNull(),
+});
+
+/** Who a comment names; it waits in their work until they open the record. */
+export const commentMention = ops.table(
+  'comment_mention',
+  {
+    commentId: uuid('comment_id').notNull(),
+    userId: uuid('user_id').notNull(),
+    openedAt: timestamp('opened_at', { withTimezone: true }),
+  },
+  (t) => [primaryKey({ columns: [t.commentId, t.userId] })],
+);
+
+/**
+ * What the team wrote on its schedule itself: the first time of it and how it comes again; the days
+ * are worked out when it is read (controls-schedule.ts of @pb/workflows).
+ */
+export const scheduleEntry = ops.table('schedule_entry', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  kind: text('kind').notNull(),
+  title: text('title'),
+  firstDay: date('first_day').notNull(),
+  lastDay: date('last_day').notNull(),
+  startsAt: time('starts_at'),
+  endsAt: time('ends_at'),
+  place: text('place'),
+  note: text('note'),
+  regardingEntity: text('regarding_entity').notNull().default('none'),
+  regardingId: uuid('regarding_id'),
+  repeats: text('repeats').notNull().default('never'),
+  repeatsUntil: date('repeats_until'),
+  leftOut: date('left_out').array().notNull().default([]),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  cancelledBy: uuid('cancelled_by'),
+  ...standardColumns,
+});
+
+/** Whom an entry of the schedule is for. None: the whole team. */
+export const schedulePerson = ops.table(
+  'schedule_person',
+  { entryId: uuid('entry_id').notNull(), userId: uuid('user_id').notNull() },
+  (t) => [primaryKey({ columns: [t.entryId, t.userId] })],
+);
 
 export const dataException = ops.table('data_exception', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -110,7 +174,7 @@ export const idempotencyKey = ops.table(
 );
 
 /**
- * The views people keep of a page's list (migration 0094, decision 0041 D31): the filters of its
+ * The views people keep of a page's list (migration 0100, decision 0041 D31): the filters of its
  * address under a name. A shared one is the whole team's to open and its owner's to change.
  */
 export const keptView = ops.table('kept_view', {
@@ -123,7 +187,7 @@ export const keptView = ops.table('kept_view', {
   ...standardColumns,
 });
 
-/** The kept view a page shows a person first (migration 0094). */
+/** The kept view a page shows a person first (migration 0100). */
 export const firstView = ops.table(
   'first_view',
   {

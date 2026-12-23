@@ -13,14 +13,14 @@ import { ADAPTERS } from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
 import type { AuditWriter } from '../db/db.service.js';
-import { NOTE_ENTITY, aboutOf, onRecord, stepOf } from './interactions.js';
+import { NOTE_ENTITY, aboutOf, occurredOn, onRecord, stepOf } from './interactions.js';
 import type { StepRow } from './interactions.js';
 import { aboutSubject, subjectOf } from './subject.js';
 
 /*
  * The next step of a note: a task of ops.task that says which note asked for it (docs/18
  * section 27, decision 0041 D24). The database shows it to whoever may read that note and to
- * nobody else (note_wall, migration 0064), and it is moved by the machine alone.
+ * nobody else (follows_record, migration 0096), and it is moved by the machine alone.
  */
 
 const { appUser, interaction, investment, opportunity, sponsor, task } = schema;
@@ -94,7 +94,8 @@ export class NextStepsService {
     requestId: string,
     query: z.infer<typeof nextStepListQuery>,
   ): Promise<OpenNextStep[]> {
-    const reader = { principal, today: this.adapters.clock.today() };
+    const { clock } = this.adapters;
+    const reader = { principal, today: clock.today() };
     return this.db.run(principal, requestId, async (tx) => {
       const { mine, opportunityId, investmentId } = query;
       for (const [kind, id] of [
@@ -112,7 +113,7 @@ export class NextStepsService {
           state: task.state,
           noteId: interaction.id,
           noteType: interaction.type,
-          occurredAt: interaction.occurredAt,
+          occurredOn: occurredOn(clock.zone),
           writerId: interaction.capturedBy,
           sponsorId: sponsor.id,
           sponsorName: sponsor.name,
@@ -152,7 +153,7 @@ export class NextStepsService {
                 ...step,
                 noteId: row.noteId,
                 noteType: noteKind.parse(row.noteType),
-                occurredOn: row.occurredAt.toISOString().slice(0, 10),
+                occurredOn: row.occurredOn,
                 sponsor: { id: row.sponsorId, name: row.sponsorName },
                 about: aboutOf(row),
               },

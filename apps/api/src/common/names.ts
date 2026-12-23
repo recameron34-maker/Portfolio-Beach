@@ -56,7 +56,8 @@ const NAMES = {
   document: { own: [d.title, d.fileName] },
   note: { own: [note.note], under: ABOUT_A_NOTE },
   step: { own: [step.title], under: ABOUT_A_NOTE },
-  task: { own: [t.title], under: [o.name] },
+  task: { own: [step.title] },
+  diligence: { own: [t.title], under: [o.name] },
 } satisfies Record<string, Names>;
 
 export type Named = keyof typeof NAMES;

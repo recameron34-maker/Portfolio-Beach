@@ -123,9 +123,11 @@ export function investmentFixture(overrides: Partial<InvestmentSummary> = {}): I
   const row: Omit<InvestmentSummary, 'reported'> = {
     id: ID.inv1,
     investmentNumber: 'INV-0001',
+    companyId: null,
     companyName: 'Meridian Data Partners',
     sponsorId: ID.sponsor1,
     sponsorName: 'Kelpwood Capital Partners',
+    sponsorFundId: null,
     sponsorFundName: 'Kelpwood Fund IV',
     vehicleId: ID.vehicle1,
     vehicleName: 'Beach Co-Invest Fund I',

@@ -27,6 +27,7 @@ import {
   measureOf,
   NO_ONE_CURRENCY,
   OF_A_RATE,
+  SENTENCE_END,
   UNIT_WORDS,
   unmarked,
 } from './measures.js';
@@ -86,7 +87,15 @@ export interface SheetFacts {
   otherDays: Fact[];
   /** Years that stand by themselves, for the quarters and days that name none: "NAV by quarter, 2026". */
   years: Fact[];
-  unit: { unit: Unit; from: string } | null;
+  unit: {
+    unit: Unit;
+    from: string;
+    /**
+     * The sheet asks for whole amounts. So the unit holds only where the amounts are too small to be
+     * whole, and is asked about where they are not: such a line can be about the file they came from.
+     */
+    asksWhole?: true;
+  } | null;
   /** As `currencyNamed` gives it. */
   currency: Fact | null;
   /** Every currency that is stated, the one above first. */
@@ -519,6 +528,9 @@ export function factsAround(
 
   for (const { label, value, from, cell, isOver } of pairs) {
     if (MADE_LABEL.test(label)) continue;
+    // "All amounts in USD thousands. Source: ledger.xlsx" says the unit before its label.
+    const [ahead = '', ...labels] = label.split(SENTENCE_END);
+    if (labels.length > 0) measure(measureIn(ahead), ahead, from, isOver);
     const heading = readHeading(label);
     const line: Line = { text: value.text, from, cell, where: 'title' };
     const field = fieldOfLabel(kind, heading, value.text);
@@ -586,5 +598,23 @@ export function factsAround(
     unread,
     labelled,
     names,
+  };
+}
+
+/**
+ * What is said around a sheet of the entry workbook, of its amounts alone: the unit and the
+ * currency. The sheet says all else in its columns, and the line over its headings explains it, so
+ * no day and no name is taken from there.
+ */
+export function measuresAround(...around: Parameters<typeof factsAround>): SheetFacts {
+  const { unit, apart, currency, currencies, unread } = factsAround(...around);
+  const { day: _day, ...ofAmounts } = unread;
+  return {
+    ...NO_FACTS,
+    unit: unit === null || unit.unit === '1' ? unit : { ...unit, asksWhole: true },
+    ...(apart === undefined ? {} : { apart }),
+    currency,
+    currencies,
+    unread: ofAmounts,
   };
 }

@@ -52,7 +52,7 @@ const answer = await engine.request({
 | `src/ready-made.ts` | The empty databases the build makes once, so that a start does not have to: one at the newest migration, one at the last of those every saved book has |
 | `src/database.ts` | The in-process database, and its end when its program fails |
 | `src/planner.ts` | Has the database look at its tables again once enough of them has changed |
-| `src/host-clock.ts` | One clock for the whole team: the host's, not each computer's |
+| `src/host-clock.ts` | One clock for the whole team: the host's, not each computer's. Its days are those of the time zone of the computer it runs on (decision 0041, D47) |
 | `src/engine.ts`, `src/serve.ts`, `src/worker.ts` | The engine, the conversation with the page, the program of the worker |
 | `src/stand-ins/` | What the API uses of Node, for a browser. Each is tested against Node's own |
 

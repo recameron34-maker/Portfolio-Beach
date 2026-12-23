@@ -33,7 +33,7 @@ const actions = new Set([
   'approve',
   'restart',
 ]);
-const reads = new Set(['state', 'published', 'members', 'pulse', 'activity']);
+const reads = new Set(['state', 'published', 'members', 'names', 'pulse', 'activity']);
 // Where a sign-in leads: the team book, the earlier portal, the full portal (decision 0041), and
 // the page that sends a person back to the tab whose sign-in had ended. The store keeps the place
 // in this list, so an entry keeps its place.

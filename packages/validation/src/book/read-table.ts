@@ -37,6 +37,8 @@ import type { BookField } from './kinds.js';
 import { isSameVehicle } from './names.js';
 import { measureIn, UNIT_WORDS, unmarked } from './measures.js';
 import type { Measure } from './measures.js';
+import { noteOfOtherCase, oddAmounts, oddShares } from './odd-figures.js';
+import type { ReadFigure } from './odd-figures.js';
 import { BOOK_ANSWERS, answerTo, scaleOf } from './questions.js';
 import type { BookQuestion } from './questions.js';
 import { cityAndCountry } from './cities.js';
@@ -46,7 +48,7 @@ import { settleCurrencies } from './row-currency.js';
 import type { RowSaid } from './row-currency.js';
 import { rowText, sortRows } from './rows.js';
 import type { RecordRow, SortedRows } from './rows.js';
-import { cellsOf, positionsOf } from './positions.js';
+import { cellsOf, positionsOf, takeFromParts } from './positions.js';
 import type { Filled, PositionLine } from './positions.js';
 import { counted, inSentence, listed, say, spans, upper } from './say.js';
 import { DAY_OF, IDENTITY, askNames } from './sections.js';
@@ -62,6 +64,7 @@ import { totalsOf } from './totals.js';
 import { reportCurrencyOf, twinOf } from './two-currencies.js';
 import type { ReportCurrency } from './two-currencies.js';
 import { Unlisted } from './unlisted.js';
+import { withUnsaidTotals } from './unsaid-totals.js';
 import { LONGEST_TEXT, PLAIN_STYLE, faceAmount, isGap, isUnplaced, readCell } from './values.js';
 import type { CellReading, ColumnStyle, Question, Said, Unit, UpTo } from './values.js';
 import { YOUR_ANSWER, noYearAbove, sayYears, upToOf, whyNoYear } from './years.js';
@@ -99,6 +102,12 @@ function sampleOf({ text, kind, percent }: BookCell): string {
   const line = text.trim().replace(/\s+/g, ' ');
   return line.length > LONGEST_SAMPLE ? `${line.slice(0, LONGEST_SAMPLE - 3)}...` : line;
 }
+
+/** A heading that says whose the shares under it are, or that it counts a note by its amount. */
+const SAYS_WHOSE =
+  /\b(?:held|hold|holdings?|own|owned|our|ours|purchased|acquired|bought|principal|nominal|notional|face|par)\b/i;
+/** A column that sets each class against the whole company: "% fully diluted", "Ownership". */
+const OF_ALL = /\b(?:diluted|ownership|of company|of class|of total)\b/i;
 
 /** The scales the page knows. An amount in another is read as such, and shown as a whole one. */
 const pageScale = (unit: string): BookScale => (isPageScale(unit) ? unit : '1');
@@ -346,6 +355,7 @@ class TableReader {
       columns: recognition.columns,
       scale: scaleOf(choice),
       stated: facts.unit?.unit ?? null,
+      asksWhole: facts.unit?.asksWhole === true ? facts.unit.from : undefined,
       unread: facts.unread.unit,
       apart: facts.apart,
       currency: facts.currency?.value ?? null,
@@ -388,16 +398,17 @@ class TableReader {
     this.askYears(sorted.open);
     const drafts = sorted.records.flatMap((record, i) => this.draftsOf(record, i));
     const currencies = this.settleCurrency(drafts, sorted.titles);
-    this.askBlanks(drafts);
+    this.askBlanks(this.isOfPositions ? takeFromParts(kind, drafts) : drafts);
     this.askTypes(drafts);
     for (const draft of drafts) this.sayMissing(draft);
+    this.sayOdd(drafts);
     // Nobody is asked for the day of figures that no row states.
     if (drafts.length > 0 && this.openedAlone === drafts.length) this.forget(DAY_OF[kind]);
     this.sayOnce();
     this.sayBlank();
     this.sayDifferences();
     this.askSections(sorted);
-    const { lines, added } = this.addedUp(drafts);
+    const { lines, added, within } = this.addedUp(drafts);
     const said = this.saidLeftOut(sorted);
     const { totals, findings } = totalsOf(
       table,
@@ -405,6 +416,7 @@ class TableReader {
       this.read.columns,
       this.exactOf,
       (record) => currencies.get(record) ?? null,
+      within,
     );
     // A column that gives two fields is shown with the first.
     const byColumn = new Map([...this.read.columns].reverse().map((one) => [one.index, one]));
@@ -426,16 +438,19 @@ class TableReader {
         findings: [...tableNotes(table), ...this.findings, ...sorted.findings, ...findings],
         rowCount: sorted.records.length - added.length,
       },
-      rows: lines.map(({ row, values, findings: own }) => ({
-        sheet: table.name,
-        row,
+      rows: withUnsaidTotals(
         kind,
-        values: Object.fromEntries([...values].map(([key, { value }]) => [key, value])),
-        cells: Object.fromEntries(
-          [...values].flatMap(([key, { cell }]) => (cell === null ? [] : [[key, cell]])),
-        ),
-        findings: own,
-      })),
+        lines.map(({ row, values, findings: own }) => ({
+          sheet: table.name,
+          row,
+          kind,
+          values: Object.fromEntries([...values].map(([key, { value }]) => [key, value])),
+          cells: Object.fromEntries(
+            [...values].flatMap(([key, { cell }]) => (cell === null ? [] : [[key, cell]])),
+          ),
+          findings: own,
+        })),
+      ),
     };
   }
 
@@ -565,11 +580,26 @@ class TableReader {
     return said;
   }
 
+  /** Whether its rows are positions, of which one can have several lines. */
+  private get isOfPositions(): boolean {
+    const { kind, recognition } = this.input;
+    return OF_POSITIONS.has(kind) && recognition.plain !== true;
+  }
+
   /** The lines of one position as one row, with the rows that are added to another. */
-  private addedUp(drafts: Draft[]): { lines: Draft[]; added: BookSheet['skipped'] } {
-    const { kind, recognition, table } = this.input;
-    if (!OF_POSITIONS.has(kind) || recognition.plain === true) return { lines: drafts, added: [] };
+  private addedUp(drafts: Draft[]): {
+    lines: Draft[];
+    added: BookSheet['skipped'];
+    within: ReadonlyMap<number, number>;
+  } {
+    const { kind, table } = this.input;
+    if (!this.isOfPositions) return { lines: drafts, added: [], within: new Map() };
     const { lines, added } = positionsOf(kind, drafts);
+    const within = new Map(
+      added.flatMap(({ line, lead }) =>
+        lead === undefined ? [] : [[line.record, lead.record] as const],
+      ),
+    );
     // On a sheet over time a row can be added up at one date and stand alone at another.
     const said = new Set(lines.map(({ row }) => row));
     const rows = new Map<number, BookSheet['skipped'][number]>();
@@ -580,7 +610,7 @@ class TableReader {
           reason,
           text: rowText(table.grid.rows[line.index] ?? []),
         });
-    return { lines, added: [...rows.values()] };
+    return { lines, added: [...rows.values()], within };
   }
 
   /* ---- The person's answers ---- */
@@ -628,7 +658,36 @@ class TableReader {
       // An empty column of the portal's own workbook goes without saying.
       if (held > 0 || recognition.plain !== true) this.findings.push(whyLeftOut(use, held));
     }
+    const asked = this.sharesOfWhom();
+    if (asked !== null) this.findings.push(asked);
     this.findings.push(...this.read.findings);
+  }
+
+  /**
+   * "Shares" over a list of classes is what we hold of each, and in the table a company keeps of its
+   * own it is all there are, which would make every one of them ours. Asked where the heading does
+   * not say whose they are and nothing beside it does.
+   */
+  private sharesOfWhom(): BookFinding | null {
+    const { kind, recognition } = this.input;
+    if (kind !== 'security') return null;
+    const { columns } = recognition;
+    const read = new Map(columns.map((use) => [use.field, use]));
+    const held = read.get('sharesHeld');
+    if (held === undefined || held.strength === 'given' || read.has('sharesOutstanding'))
+      return null;
+    if (SAYS_WHOSE.test(held.column.heading.text)) return null;
+    const isOfAll = columns.some(
+      (use) => use.field === null && OF_ALL.test(use.column.heading.text),
+    );
+    if (!isOfAll && (read.has('cost') || read.has('costPerShare'))) return null;
+    return say(
+      'shares_of_whom',
+      'warning',
+      `${upper(columnWords(held.column))} is read as the shares we hold. In a company's own table of its shares they would be all there are of each class: if so, choose "${bookField(kind, 'sharesOutstanding')?.label ?? ''}" for this column.`,
+      'sharesHeld',
+      held.column.cell,
+    );
   }
 
   private looselyRead({ column, strength, of }: ColumnUse, key: string): BookFinding | null {
@@ -1090,6 +1149,34 @@ class TableReader {
         return [say('asked', 'error', message, key, filled.cell)];
       }),
     );
+  }
+
+  /** Says on its row what a figure is read as that is written in another way than the rest of its column. */
+  private sayOdd(drafts: readonly Draft[]): void {
+    const { table, kind } = this.input;
+    for (const { field, style, index } of this.read.columns) {
+      const isShare = field.key === 'ownership' && style.share === 'points';
+      if (!isShare && (!isMoney(field) || this.read.doubt !== null)) continue;
+      const rows = new Map<string, Draft>();
+      const figures: ReadFigure[] = [];
+      for (const draft of drafts) {
+        const at = cellAt(table, draft.index, index);
+        const filled = draft.values.get(field.key);
+        const cell = table.grid.rows[draft.index]?.[index];
+        if (cell === undefined || filled?.cell !== at || rows.has(at)) continue;
+        if (filled.value === null) continue;
+        rows.set(at, draft);
+        figures.push({ at, cell, value: filled.value });
+      }
+      const odd = isShare
+        ? oddShares(figures, field.key)
+        : oddAmounts(figures, { kind, field: field.key, unit: style.unit });
+      for (const [at, finding] of odd) rows.get(at)?.findings.push(finding);
+    }
+    for (const { values, findings } of drafts) {
+      const said = noteOfOtherCase(kind, values.get('note'));
+      if (said !== null) findings.push(said);
+    }
   }
 
   /** What an amount says of its own currency. */

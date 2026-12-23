@@ -1,5 +1,6 @@
 import './no-eval.js';
 import type { PGliteOptions } from '@electric-sql/pglite';
+import { zoneHere } from '@pb/calc';
 import { MIGRATIONS_DIR, loadMigrations } from '@pb/db';
 import { Engine } from './engine.js';
 import type { EngineParts } from './engine.js';
@@ -73,7 +74,7 @@ async function load(): Promise<EngineParts> {
       hostAhead(anyAnswer),
     ]),
   );
-  const clock = new HostClock(ahead);
+  const clock = new HostClock(ahead, zoneHere());
   // Where the database reads the time for every moment it writes down.
   Date.now = () => clock.nowMs();
   const options: Omit<PGliteOptions, 'dataDir'> = {

@@ -1,4 +1,6 @@
+import { runsOn, SENTENCE } from './lines.js';
 import type { Paper, PaperLine } from './paper.js';
+import { besideTimes } from './title-times.js';
 import { plainWords, together, withPlainQuotes } from './words.js';
 
 /*
@@ -98,7 +100,13 @@ function isTitle(text: string): boolean {
   if (SUBJECT.test(text)) return true;
   if (!/^["\u201c(]?[\p{Lu}\d]/u.test(text) || /[.;,:!?]$/.test(text.replace(/\bL\.P\.$/, '')))
     return false;
-  return joined(text).split(' ').length <= TITLE_WORDS;
+  const count = (words: string): number =>
+    words.split(' ').filter((word) => /[\p{L}\d]/u.test(word)).length;
+  const whole = joined(text);
+  if (count(whole) <= TITLE_WORDS) return true;
+  // The time it is of makes no sentence of a title: "... for the quarter ended September 30, 2026".
+  const isSentence = SENTENCE.test(text) || runsOn(text, '');
+  return !isSentence && count(besideTimes(whole, null).join(' ')) <= TITLE_WORDS;
 }
 
 /** "C A P I T A L  C A L L" set letter by letter, as the words it is. */

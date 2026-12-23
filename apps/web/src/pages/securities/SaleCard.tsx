@@ -39,7 +39,7 @@ import type { ChangingRight } from './sale.js';
 import { changesFile, saleFile } from './securities-files.js';
 import { isSomething } from './terms.js';
 import { WholeCompanyButton } from './WholeCompany.js';
-import { wordNeeded } from './words.js';
+import { expiredWords, notBegunWords, wordNeeded } from './words.js';
 
 type Classes = readonly SecurityHolding[];
 type OnSaid = (tone: 'good' | 'bad', words: string) => void;
@@ -331,11 +331,14 @@ export function SaleCard({
   investmentId,
   investmentNumber,
   classes,
+  doubts,
   maySay,
 }: {
   investmentId: string;
   investmentNumber: string;
   classes: Classes;
+  /** What of the record may make our part of a sale come out wrong, in words. */
+  doubts: readonly string[];
   /** Whether the person signed in may say that the classes on record are all there are. */
   maySay: boolean;
 }): ReactNode {
@@ -445,7 +448,17 @@ export function SaleCard({
         ) : null}
         {form}
         {start === null ? null : <p className="pb-meta pb-sec-start">{start}</p>}
+        {[...doubts, ...notBegunWords(answer.notBegun, classes, answer.asOf)].map((words) => (
+          <Notice key={words} tone="watch">
+            {words}
+          </Notice>
+        ))}
         <SaleFigures answer={answer} classes={classes} busy={sale.isPlaceholderData} />
+        {expiredWords(classes, answer.asOf).map((words) => (
+          <p key={words} className="pb-meta">
+            {words}
+          </p>
+        ))}
         <Payoff answer={answer} classes={classes} />
         <p className="pb-note">
           By the terms on record, before taxes, fees and what is held back in a sale.

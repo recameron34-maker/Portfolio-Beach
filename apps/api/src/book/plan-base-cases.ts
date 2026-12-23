@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { D } from '@pb/calc';
+import { D, daysBetween } from '@pb/calc';
+import type { Decimal } from '@pb/calc';
 import type { BookKind, UnderwritingCaseBody, UnderwritingVersionRef } from '@pb/contracts';
 import {
   UNDERWRITING_MAX_POINTS,
@@ -13,7 +14,7 @@ import { underwritingFormOf } from '../underwriting/comparison.js';
 import { dealTypeNow } from './finish.js';
 import { linkFigure } from './holders.js';
 import { showLink } from './links.js';
-import { finding, hasError, holderName, labelOf, planKey, rowWords } from './model.js';
+import { factNow, finding, hasError, holderName, labelOf, planKey, rowWords } from './model.js';
 import type { BaseCase, DraftRow, Facts, Holder, Position, Text } from './model.js';
 import type { KindPlanner, Plan } from './plan.js';
 import { inOneUnit } from './plan-quarters.js';
@@ -213,22 +214,44 @@ function compareCase(plan: Plan, row: DraftRow): void {
   if (kase?.kind !== 'base_case' || !holdsBaseCase(row, kase.position)) return;
   for (const field of TERMS)
     if (plan.speaks(row, field)) plan.fact(row, kase, field, { firm: true });
-  const { note = null, irr = null } = row.values;
+  const { note = null } = row.values;
   if ((note?.length ?? 0) > MAX_NOTE)
     finding(row, 'error', 'value', `The note is longer than ${MAX_NOTE} characters.`, 'note');
   // What is confirmed is not changed for a note: there it says why, when the case changes with it.
   else if (kase.state !== 'Confirmed' && plan.speaks(row, 'note')) plan.fact(row, kase, 'note');
   const twin = plan.twinOf(row, kase.id);
   if (twin !== null) keptAsOne(row, twin, 'base case');
-  // 18 for 18% would be compared as eighteen times the money a year.
-  if (irr !== null && D(irr).abs().gt(1))
-    finding(
-      row,
-      'warning',
-      'irr_scale',
-      `The gross IRR reads as ${fmtPct(irr)} a year. If ${D(irr).toFixed()}% is meant, correct the figure.`,
-      'irr',
-    );
+  plan.returnScale(row, 'irr', 'gross IRR');
+  returnsGoTogether(plan, row, kase);
+}
+
+/**
+ * The money goes in from the day of the case, or of the investment, and is back by the exit. So a
+ * multiple above one is at least so much a year, and more when some of it comes back early: a
+ * return below that says that one of the three is wrong, or that two columns changed places.
+ */
+function returnsGoTogether(plan: Plan, row: DraftRow, kase: BaseCase): void {
+  const [moic, irr] = [factNow(kase, 'moic'), factNow(kase, 'irr')];
+  const exit = factNow(kase, 'plannedExit');
+  if (moic === null || irr === null || exit === null) return;
+  if (row.findings.some(({ code }) => code === 'irr_scale')) return;
+  const caseDate = factNow(kase, 'caseDate') ?? kase.caseDate;
+  // The first date known of an investment counts too: the money was in by then.
+  const began = factNow(kase.position, 'entryDate') ?? caseDate;
+  const days = daysBetween(began < caseDate ? began : caseDate, exit);
+  if (days <= 0) return;
+  const aYear = (multiple: Decimal): Decimal => multiple.pow(D('365').div(days)).minus(1);
+  const multiple = D(moic);
+  // It is given to a tenth or finer, so it may be half of that less.
+  const lowest = multiple.minus(D('0.5').div(D('10').pow(Math.max(1, multiple.dp()))));
+  if (lowest.lte(1) || D(irr).plus(plan.input.irrTolerance).gte(aYear(lowest))) return;
+  finding(
+    row,
+    'warning',
+    'returns_apart',
+    `A gross multiple of ${multiple.toFixed()}x by ${fmtDate(exit)} is ${fmtPct(aYear(multiple).toFixed())} a year or more, and this gives ${fmtPct(irr)}. Check the multiple, the return and the dates.`,
+    'irr',
+  );
 }
 
 function compareYear(plan: Plan, row: DraftRow): void {

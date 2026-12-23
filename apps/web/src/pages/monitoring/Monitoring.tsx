@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Dropdown, Label, Option } from '@fluentui/react-components';
 import type { MonitoringBoard, MonitoringBoardRow } from '@pb/contracts';
 import { PORTFOLIO_TABS } from '../../app/nav.js';
-import { investmentsQuery, LIST_LIMIT, monitoringBoardQuery } from '../../app/queries.js';
+import { everyInvestmentQuery, LIST_LIMIT, monitoringBoardQuery } from '../../app/queries.js';
 import type { MonitoringBoardFilters } from '../../app/queries.js';
 import { DayFilter } from '../../components/DayFilter.js';
 import { ListBar } from '../../components/ListBar.js';
@@ -26,11 +26,10 @@ import {
 } from '../../components/ui.js';
 import { formatDate, labelOf, MISSING, plural } from '../../lib/format.js';
 import { useListAddress } from '../../lib/list-address.js';
-import { everyPage } from '../../lib/pages.js';
 import { expectedStatusTone, runStateTone, runStateWord } from '../../lib/states.js';
 import { tableFile, underFilters } from '../../lib/table-file.js';
 import { balanceTiles } from '../../lib/tiles.js';
-import { retryUnlessUnavailable } from '../../lib/unavailable.js';
+
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
 import { waitingCasesQuery } from '../deal/underwriting-api.js';
@@ -42,6 +41,7 @@ import {
   BOARD,
   documentStatusWord,
   DUE_DAYS_AFTER_QUARTER_END,
+
   flagsText,
   MONITORING_META,
   periodOptions,
@@ -117,17 +117,15 @@ function ReportCell({ row }: { row: MonitoringBoardRow }): ReactNode {
 /**
  * When the report is due, and under the date how early, late or far off it is, for every report:
  * quiet for a report received or still expected, in the report's own ink (watch or bad) once it is
- * late or missing. A row with no due date has no expected report: not yet, while the quarter's are
- * not generated, and none on record once they are (none may be due, or the position came on the
- * books after the quarter was generated).
+ * late or missing. A row with no due date is a position whose commitment the reader cannot see.
  */
-function DueCell({ row, generated }: { row: MonitoringBoardRow; generated: boolean }): ReactNode {
+function DueCell({ row }: { row: MonitoringBoardRow }): ReactNode {
   const age = ageLabel(row.documentStatus, row.ageDays);
   const overdue = row.documentStatus === 'late' || row.documentStatus === 'missing';
   return (
     <td className="pb-nowrap">
       {row.dueDate === null ? (
-        <span className="pb-meta">{generated ? 'None on record' : 'Not set yet'}</span>
+        <span className="pb-meta">None on record</span>
       ) : (
         formatDate(row.dueDate)
       )}
@@ -182,35 +180,6 @@ function ApprovalCell({ row }: { row: MonitoringBoardRow }): ReactNode {
   );
 }
 
-/**
- * Why a row has no due date, said once above the board. With no expected report on any row the
- * quarter's were not generated, and generating them on Expected documents sets the dates. Once
- * some are, a row without one has none on record: its sponsor fund may have no statement due, or
- * the position came on the books after the quarter was generated (a closing converted later), when
- * generating again adds it. The page cannot tell which, so it says both.
- */
-function NotGeneratedLine({ rows }: { rows: readonly MonitoringBoardRow[] }): ReactNode {
-  const n = rows.filter((r) => r.expectedDocumentId === null).length;
-  if (n === 0) return null;
-  return (
-    <p className="pb-meta" data-testid="monitoring-not-generated">
-      {n === rows.length ? (
-        <>
-          No report is expected for this quarter yet, so no position has a due date. The dates are
-          set when the quarter is generated on{' '}
-          <Link to="/documents/expected">Expected documents</Link>.
-        </>
-      ) : (
-        <>
-          {plural(n, 'position')} {n === 1 ? 'has' : 'have'} no expected report on record for this
-          quarter. Generating the quarter again on{' '}
-          <Link to="/documents/expected">Expected documents</Link> adds any now due.
-        </>
-      )}
-    </p>
-  );
-}
-
 function BoardTable({
   rows,
   busy,
@@ -218,7 +187,6 @@ function BoardTable({
   rows: readonly MonitoringBoardRow[];
   busy: boolean;
 }): ReactNode {
-  const generated = rows.some((r) => r.expectedDocumentId !== null);
   return (
     <TableWrap label="Monitoring board" busy={busy} file="above">
       <table className="pb-table pb-monitoring-table" aria-label="Monitoring board">
@@ -248,7 +216,7 @@ function BoardTable({
               <td className="pb-col-text">{row.sponsorFundName ?? MISSING}</td>
               <td className="pb-col-text">{labelOf(row.dealType)}</td>
               <ReportCell row={row} />
-              <DueCell row={row} generated={generated} />
+              <DueCell row={row} />
               <RunCell row={row} />
               <NumCell>{flagsText(row)}</NumCell>
               <ApprovalCell row={row} />
@@ -305,17 +273,7 @@ export function MonitoringPage(): ReactNode {
   // day. The board answers for every position held on a quarter end, those since exited included,
   // so the picker reads the whole list the reader may see, paged to its end: one page ordered by
   // investment number need not hold the earliest entry (docs/17 section 3).
-  const client = useQueryClient();
-  const positions = useQuery({
-    queryKey: ['investments', 'every-page'],
-    queryFn: () =>
-      everyPage((cursor) =>
-        client.fetchQuery(
-          investmentsQuery({ limit: LIST_LIMIT, ...(cursor === undefined ? {} : { cursor }) }),
-        ),
-      ),
-    retry: retryUnlessUnavailable,
-  });
+  const positions = useQuery(everyInvestmentQuery({ limit: LIST_LIMIT }));
 
   if (board.isPending || !isListRead) return <PageSkeleton tiles={6} rows={8} />;
 
@@ -370,7 +328,7 @@ export function MonitoringPage(): ReactNode {
                 onOptionSelect={(_e, d) => narrowBy({ quarter: d.optionValue ?? '' })}
               >
                 {periodOptions(
-                  positions.data?.map((i) => i.entryDate) ?? [],
+                  positions.data?.items.map((i) => i.entryDate) ?? [],
                   filters.asOf ?? data.asOf,
                   data.periodEnd,
                 ).map((end) => (
@@ -393,7 +351,7 @@ export function MonitoringPage(): ReactNode {
             <SectionHeader aside={plural(data.rows.length, 'position')}>
               Positions for the quarter
             </SectionHeader>
-            <NotGeneratedLine rows={data.rows} />
+
             {data.rows.length === 0 ? (
               <>
                 <EmptyState

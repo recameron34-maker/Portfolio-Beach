@@ -82,13 +82,13 @@ export function CountTile({
   count,
   hint,
   tone,
-  partial,
+  partial = false,
 }: {
   label: string;
   count: number;
   hint: string;
   tone?: 'good' | 'watch' | 'bad' | undefined;
-  partial: boolean;
+  partial?: boolean | undefined;
 }): ReactNode {
   return partial ? (
     <StatTile label={label} value={MISSING} hint={PARTIAL_PAGE_HINT} />
@@ -703,14 +703,18 @@ export function EmptyState({
   title,
   detail,
   testId,
+  children,
 }: {
   title: string;
   detail?: string | undefined;
   testId?: string | undefined;
+  /** What leads on from here, right under the title. */
+  children?: ReactNode;
 }): ReactNode {
   return (
     <div className="pb-empty" data-testid={testId}>
       <p className="pb-empty-title">{title}</p>
+      {children}
       {detail !== undefined ? <p className="pb-empty-detail">{detail}</p> : null}
     </div>
   );

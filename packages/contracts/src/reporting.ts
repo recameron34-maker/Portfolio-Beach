@@ -462,6 +462,8 @@ export const reportPackageDetail = reportPackageRow.extend({
   /** SHA-256 of the approved content, hex. */
   contentHash: z.string().nullable(),
   releasedBy: s.person.nullable(),
+  /** The day of its release as the portal counts days: a distribution is not sent before it. */
+  releasedOn: s.isoDate.nullable(),
   content: reportPackageContent.nullable(),
   /** The findings of the latest run, failed first. */
   findings: z.array(qaFindingRow),

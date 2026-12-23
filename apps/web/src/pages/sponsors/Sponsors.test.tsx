@@ -144,12 +144,14 @@ describe('sponsors directory', () => {
     ]);
   });
 
-  it('says when more sponsors exist than one page holds', async () => {
-    mockApi({ [SPONSORS]: ok(sponsorPageFixture(undefined, 'next-page')) });
+  it('lists every sponsor, however many pages of them there are', async () => {
+    const [first, ...rest] = sponsorPageFixture().items;
+    mockApi({
+      [SPONSORS]: ok(sponsorPageFixture([first!], 'next-page')),
+      [`${SPONSORS}&cursor=next-page`]: ok(sponsorPageFixture(rest)),
+    });
     renderWithQuery(<SponsorsPage />);
-    expect(await screen.findByTestId('sponsors-count')).toHaveTextContent(
-      '3 sponsors. Only the first 3 are listed; more sponsors exist.',
-    );
+    expect((await screen.findByTestId('sponsors-count')).textContent).toBe('3 sponsors');
   });
 
   it('says no sponsor is visible when the directory is empty', async () => {

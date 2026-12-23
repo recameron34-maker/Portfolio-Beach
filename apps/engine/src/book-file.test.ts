@@ -17,6 +17,14 @@ import { loseCopies, noMoreMemory } from './test/failures.js';
 const all = loadMigrations();
 const latest = all.at(-1)!.id;
 
+/**
+ * The steps of a book that was saved before one of them: the others, up to where the later ones
+ * begin to rest on it. What My work reads (0096) follows the papers of a deal and the walls as they
+ * are asked since 0068, so no book has the one without the others.
+ */
+const allBut = (...ids: string[]): Migration[] =>
+  all.filter(({ id }) => id < '0096' && !ids.includes(id));
+
 /** Making a database takes most of a second or two, so the tests open one made once. */
 let ready: OpenBookOptions;
 let fresh: () => Promise<DbHandle>;
@@ -369,10 +377,7 @@ describe('a saved book', () => {
 
   it('opens one saved before the papers of a deal and the notes by hand (0064) with nothing of it changed', async () => {
     const db = keep(await createDb({ kind: 'pglite' }));
-    await migrate(
-      db,
-      all.filter((m) => m.id !== '0064'),
-    );
+    await migrate(db, allBut('0064'));
     // The loader writes the columns of today, so the two tables have them while it runs.
     await db.exec(`alter table doc.document add column opportunity_id uuid;
       alter table rel.interaction add column note text, add column opportunity_id uuid,
@@ -418,10 +423,7 @@ describe('a saved book', () => {
     const book = generateDataset({ profile: 'small', seed: 42 });
     const db = keep(await createDb({ kind: 'pglite' }));
     // Every other step, as a book has them that was saved by a version without this one.
-    await migrate(
-      db,
-      all.filter((m) => m.id !== '0068'),
-    );
+    await migrate(db, allBut('0068'));
     await loadSyntheticDataset(db, book);
     const [wall] = book.walls;
     const kept = wall?.records.find((r) => r.entity === 'investment')?.entityId ?? '';
@@ -459,11 +461,55 @@ describe('a saved book', () => {
     expect(await rules(opened)).toEqual(await rules(keep(await fresh())));
   });
 
-  it('opens one saved before views were kept (0094) with nothing of it changed, and has the views from then on', async () => {
+  it('opens one saved before My work and the team schedule (0096 and 0097) with nothing of it changed', async () => {
     const db = keep(await createDb({ kind: 'pglite' }));
     await migrate(
       db,
-      all.filter((m) => m.id !== '0094'),
+      all.filter((m) => m.id !== '0096' && m.id !== '0097'),
+    );
+    await loadSyntheticDataset(db, generateDataset({ profile: 'small', seed: 42 }));
+    // The next steps of notes, which were the only tasks then, and a paper of a position and of a fund
+    // that a quarter waits for: rows of the two tables that these steps add columns to.
+    await db.exec(`insert into ops.task (regarding_entity, regarding_id, title, owner_id, due_date, state)
+      select 'rel.interaction', i.id, 'Trial step ' || n,
+             (select id from core.app_user order by id limit 1), '2026-12-30',
+             (array['open', 'done', 'cancelled'])[n]
+        from generate_series(1, 3) n
+        cross join lateral (select id from rel.interaction order by id offset n limit 1) i;
+      insert into doc.expected_document (investment_id, sponsor_fund_id, period_end, doc_type, due_date)
+      values ((select id from core.investment order by id limit 1), null, '2026-09-30',
+              'doc_type.capital_account_statement', '2026-11-14'),
+             (null, (select id from core.sponsor_fund order by id limit 1), '2026-09-30',
+              'doc_type.capital_account_statement', '2026-11-29');`);
+    const schemas = ['audit', 'core', 'deal', 'doc', 'mon', 'ops', 'rel', 'rpt', 'stg'];
+    const heldBy = await byColumnsOf(db, schemas);
+    const before = await heldBy(db);
+    expect(before.get('ops.task')).toHaveLength(3);
+    expect(before.get('doc.expected_document')).toHaveLength(2);
+
+    const opened = keep(await openBook(await writeBook(db), ready));
+    expect(await heldBy(opened)).toEqual(before);
+    // Nobody has said or planned anything yet, and the rules are those of a book begun today.
+    expect(
+      await one(
+        opened,
+        `select (select count(*)::int from ops.schedule_entry) as planned,
+                (select count(*)::int from ops.schedule_person) as named,
+                (select count(*)::int from ops.comment) as said`,
+      ),
+    ).toEqual({ planned: 0, named: 0, said: 0 });
+    const rules = (of: DbHandle): Promise<unknown[]> =>
+      of.query(`select schemaname, tablename, policyname, cmd, permissive, roles, qual, with_check
+        from pg_policies order by 1, 2, 3`);
+    expect(await rules(opened)).toEqual(await rules(keep(await fresh())));
+    expect(envelopeOf(await writeBook(opened))).toMatchObject({ migration: latest });
+  });
+
+  it('opens one saved before views were kept (0100) with nothing of it changed, and has the views from then on', async () => {
+    const db = keep(await createDb({ kind: 'pglite' }));
+    await migrate(
+      db,
+      all.filter((m) => m.id !== '0100'),
     );
     await loadSyntheticDataset(db, generateDataset({ profile: 'small', seed: 42 }));
     const schemas = ['audit', 'core', 'deal', 'doc', 'mon', 'ops', 'rel', 'rpt', 'stg'];

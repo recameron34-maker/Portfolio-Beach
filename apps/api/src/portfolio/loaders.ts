@@ -333,11 +333,9 @@ export const withValue = <
   positions: readonly P[],
 ): P[] => positions.filter((p) => p.row.isActive || D(p.summary.nav ?? ZERO).gt(ZERO));
 
-/** Base columns (with the vehicle and sponsor ids pages link to) and the figures worked out. */
+/** Base columns (with the ids pages link to) and the figures worked out. */
 function gridRow<Figures extends PositionFigures>(row: InvestmentBaseRow, figures: Figures) {
   const {
-    sponsorFundId: _f,
-    companyId: _c,
     entryDateBasis: _b,
     sponsorFundStrategy,
     hqCity,
@@ -356,10 +354,7 @@ function gridRow<Figures extends PositionFigures>(row: InvestmentBaseRow, figure
   };
 }
 
-/**
- * The grid row: base columns plus the calculated position metrics as of a date. The fund and
- * company ids stay with the detail.
- */
+/** The grid row: base columns plus the calculated position metrics as of a date. */
 export const summarizeInvestment = (
   row: InvestmentBaseRow,
   record: OnRecord,
