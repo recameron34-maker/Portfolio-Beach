@@ -20,6 +20,10 @@ export const EXCHANGE_RATE_PLANNERS = {
 } satisfies Partial<Record<BookKind, KindPlanner>>;
 
 const WRONG_WAY = 'wrong_way_round';
+const FAR_FROM_OTHERS = 'far_from_others';
+
+/** What of a rate looks like a slip: a file shows it before it is added, a form asks about it first. */
+export const RATE_DOUBTS: ReadonlySet<string> = new Set([WRONG_WAY, FAR_FROM_OTHERS]);
 
 function linkRate(plan: Plan, row: DraftRow): void {
   plan.notYet(row, 'date');
@@ -148,7 +152,7 @@ function askAboutFarOnes(plan: Plan): void {
       finding(
         row,
         'warning',
-        'far_from_others',
+        FAR_FROM_OTHERS,
         `This is far from the nearest rate${beside.length === 1 ? '' : 's'} of ${currency}: ${those}. Check the point and the currency.`,
         'dollars',
       );

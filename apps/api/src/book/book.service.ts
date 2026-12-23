@@ -50,7 +50,7 @@ import { WAITING, refreshStatus, rejectRows, rowsFor } from './commands.js';
 import { compareRows } from './compare.js';
 import type { Against } from './compare.js';
 import type { Planned } from './finish.js';
-import { requireAsShown, rowOfForm, toCorrect } from './form.js';
+import { askFirst, requireAsShown, rowOfForm, toCorrect } from './form.js';
 import { keepWithFile } from './keep.js';
 import { lockBook } from './lock.js';
 import type { PlannedRow } from './model.js';
@@ -581,6 +581,7 @@ export class BookService {
       const shown = readsAll(row.about, against.sees);
       // What a person outside a wall cannot settle is not said to them: the form waits for someone who may.
       if (shown && row.effect === 'problem') throw toCorrect(row.findings);
+      if (shown && body.confirmed !== true) askFirst(row, body.values);
       const staged = await this.stageEntry(tx, principal, row, planned, names, form);
       const { id, fileName } = staged.file;
       if (shown && row.effect !== 'problem') {

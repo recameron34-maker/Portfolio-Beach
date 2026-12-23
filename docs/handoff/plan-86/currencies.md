@@ -18,5 +18,7 @@ The part is built: decision 0041, D26 says what was decided, `docs/08` section 1
 
 - No value is suggested for a position in another currency, nor from the quarters of a company that reports in another one than the position is kept in.
 - What the exchange rate did is shown for a position and for all of them, by its own part of value created. A line of a client package says at which rates it was converted and not how much of its gain they made. The summary deck does not list the rates; the workbook and the document do.
+- An open figure names every rate its row waits for (three days and the number of the others), not only the one it waits for itself.
+- By how much the roll forward of a client package may be out (`rollForwardToleranceUsd`) counts in the currency of the package.
 - A book whose own currency is not the US dollar: `book.currency` is read everywhere the figures are worked out, and rates are always in US dollars, so its totals would be right. Its words are not ready: some labels, the templates of the weekly report and the deck print "$" or "(USD)" for the currency of the book.
 - Direct loans keep their terms and quarters without a currency (credit is parked, `CLAUDE.md` section 4).

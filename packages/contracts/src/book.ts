@@ -472,6 +472,11 @@ export const bookEntryBody = z
     shown: bookValues.optional(),
     names: z.array(bookNameChoice).max(20).optional(),
     reason: words(500).optional(),
+    /**
+     * The person was shown what looks like a slip, and says that it is right as typed. Without it
+     * such a form is refused (422, with `confirmed` among its errors) and nothing of it is kept.
+     */
+    confirmed: z.literal(true).optional(),
   })
   .strict();
 export type BookEntryBody = z.infer<typeof bookEntryBody>;

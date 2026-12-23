@@ -264,4 +264,54 @@ describe('the form of an exchange rate', () => {
     expect((await inForce()).map(({ what }) => what)).toContain('CAD 2024-11-30 0.73120000');
     expect((await ops.counts()).find(({ kind }) => kind === 'exchange_rate')?.count).toBe(5);
   });
+
+  it('asks about one that looks like a slip before it counts, and saves it once it is said to be right', async () => {
+    const kind = 'exchange_rate' as const;
+    const standing = async (): Promise<unknown> => [
+      await inForce(),
+      await countOf(h, 'stg.intake_file'),
+      await countOf(h, 'stg.intake_row'),
+    ];
+    const asked = async (values: object, recordId?: string): Promise<unknown> => {
+      const before = await standing();
+      const body = { kind, values, ...(recordId === undefined ? {} : { recordId }) };
+      const answer = await ops.post('entries', body).expect(422);
+      // Nothing of it was kept.
+      expect(await standing()).toEqual(before);
+      return problemDetails.parse(answer.body).errors;
+    };
+    const sure = { path: 'confirmed', message: 'If it is right as it is, save it as typed.' };
+    const turned = { date: '2024-10-31', currency: 'EUR', dollars: '0.9187' };
+    const why =
+      'This says that one EUR was worth 0.9187 US dollars. It looks like how many EUR one US dollar bought: if it is, write 1 divided by it.';
+    expect(await asked(turned)).toEqual([{ path: 'values.dollars', message: why }, sure]);
+    // The point slipped, beside the one on record.
+    expect(await asked({ date: '2024-10-31', currency: 'CAD', dollars: '0.0731' })).toEqual([
+      {
+        path: 'values.dollars',
+        message:
+          'This is far from the nearest rate of CAD: 0.7312 on Nov 30, 2024. Check the point and the currency.',
+      },
+      sure,
+    ]);
+    const cad = await kept('CAD', '2024-11-30');
+    expect(await asked({ dollars: '1.3676' }, cad?.id)).toEqual([
+      { path: 'values.dollars', message: expect.stringContaining('It looks like how many CAD') },
+      sure,
+    ]);
+
+    const saved = await ops.enter({ kind, values: turned, confirmed: true });
+    expect(saved.rows[0]).toMatchObject({ effect: 'new', status: 'promoted' });
+    // What was asked stays with the row, for whoever looks at it later.
+    expect(said(saved.rows[0], 'warning')).toEqual([why]);
+    // The same once more changes nothing, and what is typed beside it says nothing of the rate.
+    expect((await ops.enter({ kind, values: turned })).rows[0]).toMatchObject({
+      effect: 'unchanged',
+    });
+    const eur = await kept('EUR', '2024-10-31');
+    const noted = { kind, recordId: eur?.id ?? '', values: { note: 'As the bank wrote it' } };
+    expect(changesOf((await ops.enter(noted)).rows[0])).toEqual([
+      'Note on Oct 31, 2024: none to As the bank wrote it',
+    ]);
+  });
 });
