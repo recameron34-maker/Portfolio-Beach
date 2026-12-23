@@ -99,7 +99,7 @@ import { TradeTicketsPage } from '../pages/capital/TradeTickets.js';
 import { WireInstructionPage } from '../pages/capital/WireInstruction.js';
 import { WireRegisterPage } from '../pages/capital/WireRegister.js';
 import { SchedulePage } from '../pages/calendar/SchedulePage.js';
-import { parseScheduleSearch } from '../pages/calendar/shown.js';
+import { parseCalendarSearch } from '../pages/calendar/calendar.js';
 import { WorkPage } from '../pages/work/WorkPage.js';
 import { parseWorkSearch } from '../pages/work/list.js';
 import { previewMode, privateMode } from './env.js';
@@ -149,12 +149,12 @@ const workRoute = createRoute({
   component: WorkPage,
   validateSearch: parseWorkSearch,
 });
-/** What falls on which day (decision 0041 D32): the search says which months, whose and how. */
+/** What falls on which day (decision 0041 D32): the search says which days, whose and how. */
 const scheduleRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/schedule',
   component: SchedulePage,
-  validateSearch: parseScheduleSearch,
+  validateSearch: parseCalendarSearch,
 });
 const portfolioRoute = child('/portfolio', PortfolioPage);
 const vehiclesRoute = child('/portfolio/vehicles', VehiclesPage);

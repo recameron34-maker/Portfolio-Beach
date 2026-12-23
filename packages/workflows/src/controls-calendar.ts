@@ -2,6 +2,8 @@ import { addDays, addMonths, containingQuarterEnd, nextQuarterEnd } from '@pb/ca
 import { isSettled } from './controls-capital.js';
 import { reportDaysFor } from './controls-expected.js';
 import type { ReportDays } from './controls-expected.js';
+import { scheduleTimes } from './controls-schedule.js';
+import type { ScheduleDays, ScheduleKind } from './controls-schedule.js';
 import { closingMachine, dealStageMachine, nextStepMachine, taskMachine } from './machines.js';
 import type {
   CapitalNoticeState,
@@ -355,6 +357,36 @@ export const taskDay = <A extends CalendarAbout>(task: {
         { text: task.title, done: task.state !== taskMachine.initial },
         task.owner,
       );
+
+/**
+ * What the team wrote on its schedule, on each of its days in the window. It is done once its last
+ * day is behind: nobody says of a meeting that it took place.
+ */
+export const teamDays = <A extends CalendarAbout>(
+  entry: ScheduleDays & {
+    id: string;
+    about: A | null;
+    kind: ScheduleKind;
+    title: string | null;
+    startsAt: string | null;
+    endsAt: string | null;
+    place: string | null;
+    people: readonly string[];
+  },
+  window: CalendarWindow,
+  today: string,
+): CalendarEntry<A>[] =>
+  scheduleTimes(entry, window).map(({ on, until }) => ({
+    ...entryOf('team', entry.kind, on, entry, { text: entry.title, done: until < today }),
+    // One that repeats has many days, each an entry of its own.
+    key: `team:${entry.id}:${on}`,
+    until: until === on ? null : until,
+    startsAt: entry.startsAt,
+    endsAt: entry.endsAt,
+    place: entry.place,
+    people: [...entry.people],
+    wholeTeam: entry.people.length === 0,
+  }));
 
 /** The next step of a note on the day it is due. One that was dropped asks for nothing more. */
 export const stepDay = <A extends CalendarAbout>(step: {

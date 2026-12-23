@@ -51,7 +51,7 @@ export type CalendarDay = z.infer<typeof calendarDay>;
 
 const count = z.number().int().nonnegative();
 /** An hour of the day where the thing happens, on the clock of 24 hours. */
-const hour = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'must be an hour as HH:MM');
+export const hour = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'must be an hour as HH:MM');
 
 export const calendarEntry = z
   .object({
@@ -116,6 +116,8 @@ export const calendarQuery = z
     months: z.coerce.number().int().min(1).max(CALENDAR_MONTHS_MAX).default(1),
     /** The day on the reader's own calendar, which near midnight is not the clock's. */
     on: isoDate.optional(),
+    /** Only what is of this kind: who is away is asked of the team's own entries alone. */
+    kind: calendarKind.optional(),
   })
   .strict();
 export type CalendarQuery = z.infer<typeof calendarQuery>;
@@ -127,6 +129,8 @@ export const calendarPage = z
     /** The first and the last day of the months. */
     from: isoDate,
     to: isoDate,
+    /** The time zone its days are counted in and its hours are of. */
+    zone: z.string(),
     entries: z.array(calendarEntry).max(CALENDAR_ENTRIES_MAX),
     more: count,
     /** The days of records the reader's role does not open: nothing is said of them. */

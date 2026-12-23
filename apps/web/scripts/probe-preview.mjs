@@ -28,7 +28,7 @@ import { nodeInflate } from '@pb/pdf/node';
 import { EMU_PER_POINT, readDeckLayout } from '@pb/pptx';
 import { readWorkbook } from '@pb/xlsx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
-import { keyFor } from './preview-plan.mjs';
+import { CALENDAR_MONTHS, calendarYears, keyFor } from './preview-plan.mjs';
 import { bankDetailLeaks } from './preview-wires.mjs';
 
 const root = resolve(process.env.PB_PREVIEW_OUT ?? 'dist-preview');
@@ -283,6 +283,101 @@ check('viewer: data dictionary renders', true);
         .join(' | '),
     );
   }
+}
+{
+  // The team schedule (decision 0041 D32 and D50): before anything is done in the session, the days
+  // the demo shows each person are the API's own, entry by entry, in every year that was recorded.
+  for (const { externalId } of d.users.filter(({ roles }) => roles.length > 0)) {
+    let days = 0;
+    const apart = [];
+    for (const month of calendarYears(fixtures.asOf)) {
+      const path = `/api/v1/calendar?month=${month}&months=${CALENDAR_MONTHS}`;
+      const own = recorded(externalId, path).json?.entries ?? [];
+      const shown = (await api(externalId, 'GET', path)).json?.entries ?? [];
+      days += own.length;
+      for (let at = 0; at < Math.max(own.length, shown.length); at += 1)
+        if (!isDeepStrictEqual(own[at], shown[at]))
+          apart.push(`${month} ${at}: ${own[at]?.key} and ${shown[at]?.key}`);
+    }
+    check(
+      `team schedule: ${externalId} is shown the ${days} entries the API gives, and no other`,
+      days > 0 && apart.length === 0,
+      apart.slice(0, 3).join(' | '),
+    );
+  }
+}
+{
+  // What the team writes itself, from the page: somebody away is said before it is saved, a day of
+  // a meeting that comes again is left out and put back, and one that is off is gone.
+  await signIn('ops.one');
+  await page.goto(`${origin}/#/schedule`);
+  const main = page.getByRole('main');
+  await main.getByRole('table').first().waitFor();
+  const rows = await main.getByRole('table').first().getByRole('rowheader').allInnerTexts();
+  const team = d.users.filter(({ roles }) => roles.length > 0);
+  check(
+    'team schedule: it opens on the week of the demo, with a row for everybody on the team',
+    /Jun 30 to Jul 6, 2025/.test(await main.innerText()) &&
+      team.every(({ displayName }) => rows.some((row) => row.includes(displayName))),
+    rows.join(' | '),
+  );
+  const status = page.getByTestId('schedule-status');
+  const panel = page.getByRole('dialog');
+  const away = by('ops.two').displayName;
+  await main.getByRole('button', { name: 'Add to the schedule' }).click();
+  const form = page.getByRole('form', { name: 'Add to the schedule' });
+  await form.waitFor();
+  await page.waitForTimeout(300);
+  await form.getByLabel(/^What/).fill('Call with the lender');
+  await form.getByLabel(/^From/).fill('2025-07-03');
+  await form.getByLabel(/^Starts at/).fill('11:00');
+  await form.getByRole('combobox', { name: /^For whom/ }).click();
+  await page.getByRole('menuitemcheckbox', { name: away }).click();
+  await page.keyboard.press('Escape');
+  await page.getByTestId('entry-away').waitFor();
+  const warned = await page.getByTestId('entry-away').innerText();
+  await panel.getByRole('button', { name: 'Add to the schedule' }).click();
+  await status.filter({ hasText: 'was added' }).waitFor();
+  await panel.waitFor({ state: 'detached' });
+  const added = main.getByRole('button', { name: /Call with the lender/ });
+  check(
+    'team schedule: the form says who is away that day, and the meeting stands in the row of both',
+    warned.includes(`${away} is away on Jul 3, 2025`) && (await added.count()) === 2,
+    `${warned}; ${await added.count()} rows`,
+  );
+  await added.first().click();
+  await panel.getByRole('button', { name: 'Take it off the schedule' }).click();
+  await panel.getByRole('button', { name: 'Take it off', exact: true }).click();
+  await status.filter({ hasText: 'is off the schedule' }).waitFor();
+  await panel.waitFor({ state: 'detached' });
+  check('team schedule: what is taken off is gone from the week', (await added.count()) === 0);
+  const weekly = main.getByRole('button', { name: /Weekly meeting of the team/ });
+  await weekly.first().click();
+  await panel.getByRole('button', { name: 'Leave out Jun 30, 2025' }).click();
+  await status.filter({ hasText: 'is left out on Jun 30, 2025' }).waitFor();
+  await panel.waitFor({ state: 'detached' });
+  const without = await weekly.count();
+  await main.getByRole('button', { name: 'The week after' }).click();
+  await weekly.first().click();
+  await panel.getByRole('button', { name: 'Put back Jun 30, 2025' }).click();
+  await status.filter({ hasText: 'is back on Jun 30, 2025' }).waitFor();
+  await panel.waitFor({ state: 'detached' });
+  await main.getByRole('button', { name: 'Today' }).click();
+  await main.getByText('Jun 30 to Jul 6, 2025').waitFor();
+  await weekly.first().waitFor();
+  check(
+    'team schedule: one day of a weekly meeting is left out and put back, and its other days stay',
+    without === 0 && (await weekly.count()) === 1,
+    `${without} on the day left out, ${await weekly.count()} once it is back`,
+  );
+  await switchUser('viewer.one');
+  await page.goto(`${origin}/#/schedule`);
+  await main.getByRole('table').first().waitFor();
+  check(
+    'team schedule: a viewer reads it and is offered nothing to write',
+    (await weekly.count()) === 1 &&
+      (await page.getByRole('button', { name: /^Add (to the schedule|a task)$/ }).count()) === 0,
+  );
 }
 
 // A client allocation line follows the client's entitlement (review finding D1-06). The deal at

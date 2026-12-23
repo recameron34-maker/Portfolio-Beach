@@ -1,24 +1,32 @@
 import { addDays, addMonths } from '@pb/calc';
-import { calendarKind, calendarMonth } from '@pb/contracts';
-import type { CalendarDay, CalendarEntry, CalendarKind, CalendarPage } from '@pb/contracts';
-import { weekdayOf } from '@pb/workflows';
+import { calendarKind, calendarMonth, isoDate, uuid } from '@pb/contracts';
+import type { CalendarDay, CalendarEntry, CalendarKind } from '@pb/contracts';
 import { formatMonthYear, joinList } from '../../lib/format.js';
+import { DAYS_IN_WEEK, daysFrom, mondayOf, weekWords } from './week.js';
 
 /* How the calendar shows its entries: its address, its months and weeks, and what it counts. Pure. */
 
-export type CalendarView = 'month' | 'list';
+export type CalendarView = 'week' | 'month' | 'list';
 
 /** What the page reads from its address; what is left out is the usual. */
 export interface CalendarSearch {
-  /** A month on a wide screen and a list on a phone when it is left out. */
+  /** The week when it is left out. */
   view?: CalendarView;
+  /** The week shown, by its Monday; the week of today when it is left out. */
+  week?: string;
   /** The first month shown, as YYYY-MM; the month of today when it is left out. */
   month?: string;
-  /** How many months the list takes in; one when it is left out. */
-  months?: 3 | 12;
+  /** How many months the list takes in; three when it is left out. */
+  months?: 1 | 12;
   /** The kinds shown, a comma between them; every kind when it is left out. */
   kinds?: string;
+  /** Whose days: one's own, one person's by id, or everybody's when it is left out. */
+  who?: string;
 }
+export const MINE = 'mine';
+
+/** Three months: at the end of one, a list of that month alone would hold what is over. */
+export const monthsListed = ({ months }: Pick<CalendarSearch, 'months'>): 1 | 3 | 12 => months ?? 3;
 
 /** The kinds chosen, in the order of the kinds; none when every kind is shown. */
 export const kindsOf = ({ kinds }: Pick<CalendarSearch, 'kinds'>): CalendarKind[] => {
@@ -30,13 +38,21 @@ export const kindsOf = ({ kinds }: Pick<CalendarSearch, 'kinds'>): CalendarKind[
 export function parseCalendarSearch(search: Record<string, unknown>): CalendarSearch {
   const { view } = search;
   const month = calendarMonth.safeParse(search.month);
+  const day = isoDate.safeParse(search.week);
+  const week =
+    day.success && calendarMonth.safeParse(day.data.slice(0, 7)).success
+      ? mondayOf(day.data)
+      : null;
   const months = Number(search.months);
   const kinds = typeof search.kinds === 'string' ? kindsOf({ kinds: search.kinds }).join(',') : '';
+  const who = search.who === MINE ? MINE : uuid.safeParse(search.who).data;
   return {
-    ...(view === 'month' || view === 'list' ? { view } : {}),
+    ...(view === 'week' || view === 'month' || view === 'list' ? { view } : {}),
+    ...(week === null ? {} : { week }),
     ...(month.success ? { month: month.data } : {}),
-    ...(months === 3 || months === 12 ? { months } : {}),
+    ...(months === 1 || months === 12 ? { months } : {}),
     ...(kinds === '' ? {} : { kinds }),
+    ...(who === undefined ? {} : { who }),
   };
 }
 
@@ -46,23 +62,96 @@ export const monthsFrom = (month: string, months: number): string =>
 
 /** Every week that has a day of the month, from Monday to Sunday. */
 export function weeksOf(month: string): string[][] {
-  const first = `${month}-01`;
   const next = `${monthsFrom(month, 1)}-01`;
   const weeks: string[][] = [];
-  for (
-    let monday = addDays(first, -((weekdayOf(first) + 6) % 7));
-    monday < next;
-    monday = addDays(monday, 7)
-  )
-    weeks.push(Array.from({ length: 7 }, (_, day) => addDays(monday, day)));
+  for (let monday = mondayOf(`${month}-01`); monday < next; monday = addDays(monday, DAYS_IN_WEEK))
+    weeks.push(daysFrom(monday));
   return weeks;
 }
 
-/** "July 2025", or "November 2025 to January 2026". */
-export function periodWords({ from, to }: Pick<CalendarPage, 'from' | 'to'>): string {
+/* ---- What is shown ---- */
+
+/** The first and the last day on screen, and the months the calendar is asked for to show them. */
+export interface Period {
+  from: string;
+  to: string;
+  month: string;
+  months: number;
+}
+
+export function periodOf(search: CalendarSearch, view: CalendarView, today: string): Period {
+  if (view === 'week') {
+    const from = search.week ?? mondayOf(today);
+    const to = addDays(from, DAYS_IN_WEEK - 1);
+    const month = from.slice(0, 7);
+    // A week that begins in one month and ends in the next has days of both.
+    return { from, to, month, months: to.startsWith(month) ? 1 : 2 };
+  }
+  const month = search.month ?? today.slice(0, 7);
+  const months = view === 'list' ? monthsListed(search) : 1;
+  return {
+    from: `${month}-01`,
+    to: addDays(`${monthsFrom(month, months)}-01`, -1),
+    month,
+    months,
+  };
+}
+
+/** One step on or back: a week, or as many months as are shown. */
+export function stepped(
+  search: CalendarSearch,
+  view: CalendarView,
+  today: string,
+  way: 1 | -1,
+): Pick<CalendarSearch, 'week' | 'month'> {
+  const { from, month, months } = periodOf(search, view, today);
+  return view === 'week'
+    ? { week: addDays(from, way * DAYS_IN_WEEK) }
+    : { month: monthsFrom(month, way * months) };
+}
+
+/** The day most of a week's days are around: which month it belongs to. */
+const MIDWEEK = 3;
+
+/**
+ * The same time looked at another way: today's week or month while today is on screen, and else
+ * the first week of the month, or the month the week is in.
+ */
+export function turned(
+  search: CalendarSearch,
+  view: CalendarView,
+  to: CalendarView,
+  today: string,
+): Record<'view' | 'week' | 'month', string | undefined> {
+  const { from, to: last, month } = periodOf(search, view, today);
+  if (from <= today && today <= last) return { view: to, week: undefined, month: undefined };
+  return {
+    view: to,
+    week: to === 'week' ? (view === 'week' ? from : mondayOf(from)) : undefined,
+    month: to === 'week' ? undefined : view === 'week' ? addDays(from, MIDWEEK).slice(0, 7) : month,
+  };
+}
+
+/** Of the months that were asked for, what has a day on screen. */
+export const entriesIn = (
+  entries: readonly CalendarEntry[],
+  { from, to }: Pick<Period, 'from' | 'to'>,
+): CalendarEntry[] => entries.filter(({ on, until }) => on <= to && (until ?? on) >= from);
+
+/** Whether the days are whole months: a week can begin with one, and never ends with it too. */
+export const areMonths = ({ from, to }: Pick<Period, 'from' | 'to'>): boolean =>
+  from.endsWith('-01') && addDays(to, 1).endsWith('-01');
+
+/** "July 2025", "November 2025 to January 2026", or "Jun 30 to Jul 6, 2025" for a week. */
+export function periodWords({ from, to }: Pick<Period, 'from' | 'to'>): string {
+  if (!areMonths({ from, to })) return weekWords(from);
   const [first, last] = [formatMonthYear(from), formatMonthYear(to)];
   return first === last ? first : `${first} to ${last}`;
 }
+
+/** The same in the middle of a sentence: "in July 2025", "from Jun 30 to Jul 6, 2025". */
+export const duringWords = (period: Pick<Period, 'from' | 'to'>): string =>
+  `${areMonths(period) && period.from.slice(0, 7) === period.to.slice(0, 7) ? 'in' : 'from'} ${periodWords(period)}`;
 
 export interface Day {
   on: string;
@@ -107,6 +196,7 @@ const HIDDEN: Partial<Record<CalendarDay, string>> = {
   close: 'deals and their tasks',
   diligence_due: 'deals and their tasks',
   client_reports_due: 'reports to clients',
+  step_due: 'the next steps of notes',
 };
 
 /** What the reader's role does not open, in one sentence; null when it opens everything. */

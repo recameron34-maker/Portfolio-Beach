@@ -100,6 +100,12 @@ import {
 } from './reportPackages.js';
 import { resetRoute } from './reset.js';
 import {
+  addScheduleEntryRoute,
+  calendarRoute,
+  scheduleCommandRoute,
+  scheduleEntryRoute,
+} from './schedule.js';
+import {
   commentsRoute,
   createCommentRoute,
   createTaskRoute,
@@ -272,6 +278,10 @@ export const SIM_ROUTES: readonly SimRoute[] = [
   tasksRoute,
   createTaskRoute,
   taskCommandRoute,
+  calendarRoute,
+  scheduleEntryRoute,
+  addScheduleEntryRoute,
+  scheduleCommandRoute,
   commentsRoute,
   createCommentRoute,
   openCommentsRoute,

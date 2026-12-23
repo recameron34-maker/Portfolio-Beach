@@ -47,6 +47,8 @@ export {
 } from './aliases.js';
 export type { AliasGuard, AliasSource, AliasedDataset, CompanyAlias } from './aliases.js';
 export { csvCell, csvText } from './csv.js';
+export { withTeamWork } from './team-work.js';
+export type { MadeUpEntry, MadeUpTask } from './team-work.js';
 export {
   CAPTURED_MAIL_SCENARIOS,
   MAIL_SCENARIOS,

@@ -39,10 +39,11 @@ import type { ReaderRecords } from './records.js';
 /*
  * Tasks and comments (docs/18 section 26) simulated in the browser, in the words of
  * apps/api/src/work: each follows the record it is about, so who does not read that finds neither.
- * None is recorded: the demo starts with none, and what is written lasts as long as the session.
+ * The session opens on the tasks of the made-up book (openTeamWork, schedule.ts) and on no comment,
+ * and what is written lasts as long as it does.
  */
 
-const refused = (
+export const refused = (
   instance: string,
   status: number,
   code: string,
@@ -54,7 +55,7 @@ const refused = (
     simulated: true,
     ...(errors === undefined ? {} : { errors }),
   });
-const noRecord = (instance: string): Response =>
+export const noRecord = (instance: string): Response =>
   refused(instance, 404, 'not-found', 'Record not found');
 
 const peopleOf = (ctx: SimContext): PreviewUser[] =>
@@ -80,7 +81,7 @@ export const peopleRoute = defineSimRoute({
 });
 
 /** The people of these ids, or the refusal of one nobody is or who could not open the record. */
-function insiders(
+export function insiders(
   ctx: SimContext,
   about: RecordRef | null,
   ids: readonly string[],

@@ -8,7 +8,7 @@ Decision 0041 says what this is and why. This folder is the plan of the parts th
 |---|---|---|---|---|---|---|
 | 5, first | The day of the firm: in the evening the portal is a day ahead | `day.md` | `pb/86-day` | 0091 | D47 | |
 | 5, first | Search, downloads of every list, the data workbook, kept views | `lists.md` | `pb/86-lists` | 0094 | D31 | |
-| 5, first | My work, tasks, comments, the team schedule; what changed between two dates is left | `work.md` | `pb/86-my-work`, `pb/86-team-schedule` | 0096, 0097 | D32 | |
+| 5, first | My work, tasks, comments, the team schedule; what changed between two dates is left | `work.md` | `pb/86-my-work`, `pb/86-team-schedule` | 0096, 0097 | D32, D50 | |
 | 5, first | Deals in full | `deals.md` | `pb/86-deals` | 0095 | D33 | |
 | 5, second | Papers read further | `read-more.md` | `pb/86-read-more` | 0079 | D41 | |
 | 5, second | More than one currency | `currencies.md` | `pb/86-currencies` | 0093 | D26 | sales |

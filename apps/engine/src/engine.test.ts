@@ -2,10 +2,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createLogger } from '@pb/api/dist/common/logging.js';
 import {
   ROUTES,
+  auditPage,
   bookReading,
   noteVersionList,
+  openNextStepList,
   problemDetails,
   sponsorInteraction,
+  sponsorInteractionPage,
 } from '@pb/contracts';
 import { loadMigrations } from '@pb/db';
 import type { DbHandle, SyntheticDataset } from '@pb/db';
@@ -15,7 +18,7 @@ import { openBook, readBook } from './book-file.js';
 import type { FilePort } from './connections.js';
 import { Engine } from './engine.js';
 import type { EngineParts } from './engine.js';
-import type { EngineResponse, EngineStart, SeatRole } from './protocol.js';
+import type { EngineResponse, EngineStart, SeatRole, Team } from './protocol.js';
 import { makeReadyMade, readyMadeOr } from './ready-made.js';
 import { configFolder } from './test/configured.js';
 import { noMemoryFrom, useUpTheStack } from './test/failures.js';
@@ -411,6 +414,64 @@ describe('the engine', () => {
         ),
       ).toEqual([{ n: 0 }]);
       await db.close();
+    });
+
+    it('names everybody on the team in every book, before they have ever signed in', async () => {
+      const team = (...names: string[]): Team => ({
+        names: ['editor', ...names].map((id) => ({ id: `trial-${id}`, name: `Trial ${id}` })),
+        current: true,
+      });
+      const first = await start({ dataset, role: 'editor', team: team('kim') });
+      const [sponsor] = await sponsorsOf(first);
+      const at = `/api/v1/sponsors/${sponsor?.id ?? ''}/interactions`;
+      const people = async (engine: Engine): Promise<Map<string, string>> => {
+        const answer = (await ask(sending(engine), 'seat', 'GET', at, 200)).json();
+        const listed = sponsorInteractionPage.parse(answer).people;
+        return new Map(listed.map(({ id, name }) => [name, id]));
+      };
+      const colleagues = await first.book();
+      // Lee is invited while the portal is open, and can be given something at once.
+      expect((await people(first)).has('Trial lee')).toBe(false);
+      await first.team(team('kim', 'lee'));
+      const lee = (await people(first)).get('Trial lee') ?? '';
+      const events = '/api/v1/audit/events?entity=core.app_user&limit=1';
+      const trail = await ask(sending(first), 'seat', 'GET', events, 200);
+      expect(auditPage.parse(trail.json()).items).toEqual([
+        expect.objectContaining({
+          action: 'app_user.create',
+          entityId: lee,
+          record: { name: 'Trial lee', date: null },
+        }),
+      ]);
+      const call = {
+        type: 'call',
+        occurredOn: '2026-01-15',
+        contactIds: [],
+        note: 'They open the data room next week.',
+        nextStep: { title: 'Ask for the data room', dueDate: '2026-01-22', ownerId: lee },
+      };
+      const given = await post(first, at, call, 'given-to-lee-1');
+      expect(given.status, textOf(given)).toBe(201);
+
+      // Lee signs in for the first time with a book somebody else saved, and finds it.
+      const theirs = await start({
+        seat: { id: 'trial-lee', name: 'Trial lee', role: 'editor' },
+        book: await first.book(),
+      });
+      const mine = await ask(sending(theirs), 'seat', 'GET', '/api/v1/next-steps?mine=true', 200);
+      expect(openNextStepList.parse(mine.json()).items).toEqual([
+        expect.objectContaining({ title: 'Ask for the data room', dueDate: '2026-01-22' }),
+      ]);
+
+      // In the version of a colleague that was saved before Lee was invited, Lee is the same
+      // person: what was given to them is put on top of it word for word.
+      await first.reopen(colleagues, team('kim', 'lee'));
+      expect((await people(first)).get('Trial lee')).toBe(lee);
+      const again = await post(first, at, call, 'given-to-lee-2');
+      expect(again.status, textOf(again)).toBe(201);
+      // Kim has left meanwhile: what she did stays under her name, and nothing new is hers.
+      await first.reopen(colleagues, team('lee'));
+      expect([...(await people(first)).keys()]).not.toContain('Trial kim');
     });
 
     it('puts another book in place of this one, and keeps this one when it is refused', async () => {

@@ -417,6 +417,12 @@ const wire = idOf(
 const PORTFOLIO_PAGES: Visit[] = [
   { path: '/', open: openHome, ready: (p) => p.getByTestId('home-tiles') },
   { path: '/work?who=everyone', ready: (p) => p.getByTestId('work-line') },
+  // The team schedule as a week, a month and a list (decision 0041 D50).
+  ...['', '?view=month', '?view=list'].map((view) => ({
+    path: `/schedule${view}`,
+    ready: (p: Page) =>
+      p.getByTestId('schedule-body').getByRole('button', { name: /Weekly meeting of the team/ }),
+  })),
   ...ANALYTICS_TABS.map((t) => ({ path: t.to, ready: heading })),
   { path: '/portfolio/watchlist', ready: heading },
   { path: '/portfolio/monitoring', ready: (p) => p.getByTestId('monitoring-board') },

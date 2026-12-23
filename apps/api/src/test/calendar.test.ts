@@ -472,7 +472,7 @@ describe('the calendar', () => {
     const before = await count();
     await calendar('ops.one', 'months=12');
     expect(await count()).toBe(before);
-    for (const bad of ['month=2025-13', 'months=13', 'months=0', 'on=tomorrow', 'kind=notice'])
+    for (const bad of ['month=2025-13', 'months=13', 'months=0', 'on=tomorrow', 'kind=holiday'])
       await get('ops.one', `/calendar?${bad}`).expect(400);
     await h.http().get('/api/v1/calendar').expect(401);
   });

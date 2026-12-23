@@ -2,14 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { PERSON } from '../../test/fixtures-valuations.js';
 import { calendarEntry } from './fixtures.js';
 import {
+  firstOf,
   forWords,
+  kindWord,
   lateWords,
   listedDays,
   longDay,
   ofKinds,
   ofPerson,
   onEachDay,
-  parseScheduleSearch,
   smallOf,
 } from './shown.js';
 
@@ -34,18 +35,6 @@ const trip = calendarEntry({
 const notice = calendarEntry({ on: '2025-07-01' });
 const JULY = { from: '2025-07-01', to: '2025-07-31' };
 
-describe('the address of the schedule', () => {
-  it('says whose days are shown, and drops what is nobody', () => {
-    expect(parseScheduleSearch({ who: 'mine', view: 'list' })).toEqual({
-      who: 'mine',
-      view: 'list',
-    });
-    expect(parseScheduleSearch({ who: PERSON.deal.id })).toEqual({ who: PERSON.deal.id });
-    for (const who of ['everyone', 'Blake', 7, '', null, undefined])
-      expect(parseScheduleSearch({ who }), String(who)).toEqual({});
-  });
-});
-
 describe('whose days and which kinds', () => {
   const all = [trip, notice, task];
   it('are what names a person and what the whole team is at', () => {
@@ -69,6 +58,14 @@ describe('the days things stand on', () => {
     // One that goes on past the month stops with it.
     const long = calendarEntry({ on: '2025-07-30', until: '2025-08-04' });
     expect([...onEachDay([long], JULY).keys()]).toEqual(['2025-07-30', '2025-07-31']);
+  });
+
+  it('show the first of a full day, what is still to come before what is done', () => {
+    const paid = calendarEntry({ id: '0197a000-0000-7000-8000-0000000000b4', done: true });
+    expect(firstOf([paid, notice, task, trip], 3)).toEqual([notice, task, trip]);
+    // They stay in the order of the day, and what is done fills the room that is left.
+    expect(firstOf([paid, notice, task], 3)).toEqual([paid, notice, task]);
+    expect(firstOf([paid, notice, { ...paid }, task], 3)).toEqual([paid, notice, task]);
   });
 
   it('are in the list the first one in sight, and today for what is going on', () => {
@@ -98,6 +95,14 @@ describe('the days things stand on', () => {
 });
 
 describe('the words of a line', () => {
+  it('say what it is, and which of its kinds what the team wrote is', () => {
+    expect(kindWord(notice)).toBe('Capital notice');
+    expect(kindWord(task)).toBe('Task');
+    expect(kindWord(trip)).toBe('Travel');
+    expect(kindWord({ kind: 'team', what: 'away' })).toBe('Time away');
+    expect(kindWord({ kind: 'team', what: 'other' })).toBe('Team');
+  });
+
   it('name the day with its weekday', () => {
     expect(longDay('2025-07-05')).toBe('Saturday, Jul 5, 2025');
     expect(longDay('2024-02-29')).toBe('Thursday, Feb 29, 2024');
@@ -113,6 +118,17 @@ describe('the words of a line', () => {
     expect(smallOf(trip, '2025-06-29')).toBe('Until Jul 2, 2025');
     expect(smallOf(trip, '2025-07-01')).toBe('Since Jun 29, 2025. Until Jul 2, 2025');
     expect(smallOf(trip, '2025-07-02')).toBe('Since Jun 29, 2025');
+    // When and where, for what the team wrote: the title does not say it.
+    const call = calendarEntry({
+      kind: 'team',
+      what: 'meeting',
+      startsAt: '09:30',
+      endsAt: '10:15',
+      place: 'Room 2',
+    });
+    expect(smallOf(call, '2025-07-05')).toBe(
+      '9:30 to 10:15 AM. Room 2. Trial Cedar Holdings, Sample Beach Co-Invest I',
+    );
   });
 
   it('say for whom it is: the names, the whole team, or nothing', () => {

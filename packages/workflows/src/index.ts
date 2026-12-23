@@ -10,6 +10,7 @@ export * from './controls-expected.js';
 export * from './controls-override.js';
 export * from './controls-package.js';
 export * from './controls-pipeline.js';
+export * from './controls-schedule.js';
 export * from './controls-settlement.js';
 export * from './controls-statistic.js';
 export * from './controls-suggestion.js';

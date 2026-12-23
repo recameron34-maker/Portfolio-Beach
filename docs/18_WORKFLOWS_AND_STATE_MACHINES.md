@@ -311,6 +311,16 @@ Forbidden and tested, exactly two pairs: (Active, `switchPersonOn`) and (Inactiv
 
 This switch is the product's own and the smaller of two. Who may sign in at all, and with which role, is assigned in the firm's tenant (`docs/05` SEC-4.3) and is never edited here: switching a person on gives them nothing the tenant has not assigned.
 
+**In the private portal** (decision 0041, D50) the list of the people with access is the private store's, and the same column follows it. Built, in `apps/engine/src/seats.ts`: whenever a book is opened, and when the owner invites, removes or renames somebody, everybody on that list is on record, under one id in every book, before they have ever signed in.
+
+| From | To | Who | Preconditions |
+|---|---|---|---|
+| (none) | Active | The system | The person is on the store's list |
+| Active | Inactive | The system | The person is on record as one of the private area's and no longer on the list; the list is newer than the book; the person is not the one who has the book open |
+| Inactive | Active | The system | The person is on the list again |
+
+Each writes one audit event (`app_user.create`, `app_user.access_changed` with the old value, the new value and the reason, and `app_user.rename` for another name), and none is written when nothing changed. An inactive person keeps their name on everything they did and can be given nothing new. Being on record lets nobody in and gives nobody a role: both come with the sign-in, for whoever opens the book. A list the store does not give, or one older than the book, takes nobody's access away.
+
 ## 18. Report files (`rpt.report_file`, decision 0031)
 Designed by decision 0031 and built by the slices of `docs/handoff/spec-report-files.md`: the kept file with its Group A, the review copy with its Group B, the weekly issue and the distribution log with their own groups.
 
@@ -417,7 +427,23 @@ Forbidden, each with a rejection test: a change to a task that is done; `done` o
 
 **What waits for a person** (`packages/workflows/src/controls-work.ts`, shared by the API and the static preview) is worked out from the tables of this document each time it is read, and no list of it is kept: the roles that may take a record's next step are read from its table, so a list and a button never disagree. The next step of a note waits for whom it was given to and is finished there with its own command.
 
-**The team schedule** (`packages/workflows/src/controls-calendar.ts`, shared the same way) is worked out like the list: the days the record names, each once, with whom it is for. A task and a question of a client stand on their due day, a task of a deal and the next step of a note on theirs; a cancelled step has no day. Nothing on it is moved, not even off a weekend, and nothing is stored.
+**The team schedule** (`packages/workflows/src/controls-calendar.ts`, shared the same way) is worked out like the list: the days the record names, each once, with whom it is for. A task and a question of a client stand on their due day, a task of a deal and the next step of a note on theirs; a cancelled step has no day. Nothing on it is moved, not even off a weekend, and nothing is stored. The one thing on it that is a record of its own is what the team adds itself.
+
+**The team's own entries** (`ops.schedule_entry`, decision 0041 D50): a meeting, a manager's annual meeting, travel, time away or something else. `scheduleEntryMachine` in `packages/workflows/src/machines.ts`; an entry is planned until it is cancelled. The page says "take it off the schedule" for `cancel`.
+
+| Command | From | To | Who | Preconditions |
+|---|---|---|---|---|
+| (add) | (new) | planned | Deal Team, Operations, Approver, Investor Relations | The record it is about is one the person reads. Everybody named is active and inside every wall the record is behind |
+| `change` | planned | planned | The same | The whole entry is given, but for what it is about, which never changes. It is of every day the entry comes on. Whoever is named anew: the same rule |
+| `leave_out` | planned | planned | The same | It repeats, it begins on that day, the day is not left out already, and another day of it is left |
+| `put_back` | planned | planned | The same | The day is one that was left out |
+| `cancel` | planned | cancelled | The same | None. It is the end: one that comes back is added again |
+
+What an entry has to say is one rule for the form, the API and the preview (`scheduleFaults` in `packages/workflows/src/controls-schedule.ts`): a title unless it is time away; a last day no earlier than the first and within a year of it, both of the years 2000 to 2099; an hour only for something on one day, an end only with a start and after it; no longer than until it comes again; time away about no record; and at least one day left of it. Its days are worked out from the first time and how often it comes again (`scheduleTimes`): every 7 or 14 days, or on the same day of each month, on the last one of a month that is too short. A day left out that is no day of it any more, once it was changed, is dropped.
+
+An entry is read where its record is read, one about nothing by everyone signed in, by row-level security (migration 0097). Each move writes `audit.event` (`schedule_entry.add`, `.change`, `.leave_out`, `.put_back`, `.cancel`) with its kind, its days, whom it is for and the record it is about, and for a change what each was before. The title, the place and the note are never in it, only that they changed, because the trail is read outside the walls. Who is away when an entry names them is said in the form before it is saved and keeps nobody from saving it.
+
+Forbidden, each with a rejection test: every command on an entry that is cancelled; any of them by a viewer, the auditor or a platform admin (403); leaving out a day of one that comes only once, a day it does not begin on, one that is left out already, or its last one; putting back a day that is not left out; an entry about a record the person does not read, or a command on one (404); a person named who is outside its wall (422); a changed record in a change (400); and in SQL, a change of what it is about and deleting an entry.
 
 **Comments** (`ops.comment`) have no states: one is added and stays as it is. A correction is a new comment. They can be about every kind of record a task can, about a note, and never about a task. Whom it names finds it in My work until they have the record open (`ops.comment_mention.opened_at`, set once, by that person). They are read where the record is read, with one exception: what is said about a deal and about its diligence tasks is for the deal team, approvers, the auditor and the service alone (`pb.comment_readable`, decision 0040 D8), so the deal's answer says how often each task was commented on (`comments`) and says nothing, null, to a reader who is not shown it.
 
