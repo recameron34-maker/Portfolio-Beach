@@ -40,6 +40,7 @@ const fee = (date: string, amount: string): TypedCashFlow => ({
 
 const RECORD: AccountOnRecord = {
   committed: '10000000',
+  began: null,
   flows: [
     paid('2025-02-10', '4000000'),
     paid('2025-08-20', '2000000'),
@@ -168,6 +169,31 @@ describe('an account whose older payments are known as totals only', () => {
       answer: 'not_compared',
       because: 'older_payments',
     });
+  });
+
+  it('is one where the payment of the day we first invested is on record: nothing is older', () => {
+    const [first] = since;
+    if (first === undefined) throw new Error('a first payment');
+    const from = (began: string | null): string[] =>
+      short(check({}, { flows: since, statements: [], began })).filter((one) =>
+        /^(paid_in|unfunded)/.test(one),
+      );
+    expect(from(first.date)).toEqual(['paid_in differs', 'unfunded differs: same_difference']);
+    // It is on record that we invested before our first payment, or not on record when we did.
+    const isOpen = [
+      'paid_in not_compared: older_payments',
+      'unfunded not_compared: older_payments',
+    ];
+    expect(from('2025-02-10')).toEqual(isOpen);
+    expect(from(null)).toEqual(isOpen);
+    // Money that came back on that day is no payment of ours.
+    const back_ = [
+      back(first.date, '1'),
+      ...since.map((flow) => ({ ...flow, date: '2025-12-01' })),
+    ];
+    expect(
+      short(check({ paidIn: '7000000' }, { flows: back_, statements: [], began: first.date })),
+    ).toContain('paid_in not_compared: older_payments');
   });
 
   it('is one where the payments on record are more than it states, or its own period is short', () => {

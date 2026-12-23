@@ -229,7 +229,7 @@ def lines_against_record(said: Row, record: Row, tie_usd: str, pct_tolerance: st
 
     def may_be_older(name: str, theirs: Fraction, ours: Fraction) -> bool:
         """Nobody said what was paid before our first payment, and what is short may be that."""
-        if held.any_before:
+        if held.any_before or _has_the_first(record):
             return False
         if name == "unfunded":
             return theirs < ours and not is_whole("paid_in", "paid_in")
@@ -297,6 +297,14 @@ def lines_against_record(said: Row, record: Row, tie_usd: str, pct_tolerance: st
         else:
             out.append(total(name, theirs))
     return _told_once(out, tie)
+
+
+def _has_the_first(record: Row) -> bool:
+    """The day we first invested is stated, and a payment of ours by then is on record."""
+    if record["began"] is None:
+        return False
+    paid = [payments.day(f["date"]) for f in record["flows"] if f["kind"] == "contribution"]
+    return bool(paid) and min(paid) <= payments.day(record["began"])
 
 
 @dataclass(frozen=True)

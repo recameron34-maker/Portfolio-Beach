@@ -145,7 +145,11 @@ export function againstRecordCases(rnd: () => number, perKind: number): AgainstR
         way: PAID_OUT.includes(f.kind) ? ('paid_out' as const) : ('called' as const),
         amount: D(f.amount).abs().toFixed(2),
       }));
-    const record: AccountOnRecord = { committed, flows, notices, statements, marks };
+    // The day we first invested, where it is stated: that of a payment on record, or one beside it.
+    const paid = flows.filter(({ kind }) => kind === 'contribution').map(({ date }) => date);
+    const beganOn = paid.length === 0 ? asOf : pick(paid);
+    const began = rnd() < 0.5 ? null : addDays(beganOn, pick([0, 0, -1, 1, -40, 40]));
+    const record: AccountOnRecord = { committed, began, flows, notices, statements, marks };
     const share = '0.02';
     const lines = statementAgainstRecord(said, record, {
       tieToleranceUsd: tie,

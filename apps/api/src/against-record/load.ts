@@ -80,6 +80,7 @@ export async function loadAccounts(
           clientName: commitment?.clientName ?? null,
         },
         committed: commitment?.amount ?? null,
+        began: ifStated(row.entryDate, row.entryDateBasis),
         flows: typedFlows(flows),
         notices: noticesOf.get(row.id) ?? [],
         statements,
@@ -99,6 +100,7 @@ export async function loadAccounts(
         clientName: row.clientName,
       },
       committed: row.amount,
+      began: ifStated(row.commitmentDate, row.dateBasis),
       flows: typedFlows(flowsOf.get(row.id) ?? []),
       notices: noticesOf.get(row.id) ?? [],
       statements: statementsOf.get(row.id) ?? [],
@@ -112,6 +114,9 @@ export async function loadAccounts(
       compareText(a.id, b.id),
   );
 }
+
+/** The date something began, unless it is only the first date known of it (docs/03 section 2). */
+const ifStated = (date: string, basis: string): string | null => (basis === 'stated' ? date : null);
 
 /** An id no record has: a list of none is no condition a query can take. */
 const NONE = '00000000-0000-0000-0000-000000000000';

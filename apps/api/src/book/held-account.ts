@@ -1,7 +1,7 @@
 import { D, flowKindOf } from '@pb/calc';
 import type { HeldAccount, StatedLines } from '../against-record/lines.js';
 import { grouped } from '../common/grouped.js';
-import { factNow, hasError } from './model.js';
+import { factNow, hasError, statedBeginning } from './model.js';
 import type {
   FlowOnRecord,
   Holder,
@@ -78,6 +78,7 @@ export function accountsIn(plan: Plan): (holder: Holder) => HeldAccount {
       ids.flatMap((id) => of.get(id) ?? []);
     return {
       committed: holder.kind === 'commitment' ? factNow(holder, 'committed') : null,
+      began: statedBeginning((holder.kind === 'commitment' ? holder.position : null) ?? holder),
       flows: [...onRecord(figures.flows), ...brought(flows)].map(asFlow),
       notices: [...onRecord(figures.notices), ...brought(notices)].map(asNotice),
       statements: [

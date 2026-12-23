@@ -50,6 +50,8 @@ export interface NoticeDue {
 export interface HeldAccount {
   /** What was committed; null for a position in a deal. */
   committed: string | null;
+  /** The date it began as somebody stated it; null while it is only the first date known. */
+  began: string | null;
   /** Every approved payment, those after the date of the statement too. */
   flows: readonly TypedCashFlow[];
   notices: readonly NoticeDue[];
@@ -106,6 +108,7 @@ export function checkLines(
     stated,
     {
       committed: account.committed,
+      began: account.began,
       flows: account.flows,
       notices: account.notices.flatMap(dueOf),
       statements: account.statements,

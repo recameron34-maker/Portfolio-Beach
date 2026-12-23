@@ -375,6 +375,32 @@ describe('a statement that is not taken in yet', () => {
   });
 });
 
+describe('a deal whose first payment is on record, on the day we invested', () => {
+  // Nothing is older than its payments, so what they are short of is a difference and no gap.
+  const said = row('statement', {
+    ...CEDAR,
+    asOf: AS_OF,
+    paidIn: '10500000.00',
+    value: '12000000.00',
+  });
+
+  it('is short of a payment before it is taken in and after', async () => {
+    const [read] = (await ops.read([said])).rows;
+    expect(
+      read?.findings.filter(({ code }) => code === 'record_differs').map(({ message }) => message),
+    ).toEqual([
+      'The statement gives contributions to date of 10,500,000, and our record gives 10,000,000. Ours are the payments on record to Jun 30, 2025.',
+    ]);
+    await takeAndApprove(ops, [said]);
+    const cedar = itemOf(await check(), 'Trial Cedar Holdings');
+    expect(cedar).toMatchObject({ asOf: AS_OF, source: 'capital_account', differs: 1, others: 1 });
+    expect(linesOf(cedar)).toEqual([
+      'paid_in: 10500000 and 10000000, differs',
+      'closing: 12000000 and 12000000, agrees',
+    ]);
+  });
+});
+
 describe('who sees which account', () => {
   it("leaves a client's own account out for a person without that client", async () => {
     const data = await check({}, 'viewer.one');

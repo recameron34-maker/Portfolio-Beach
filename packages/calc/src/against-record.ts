@@ -63,7 +63,8 @@ export type LineAnswer = (typeof LINE_ANSWERS)[number];
  * called again, or as the year to date. It differs: by as much as a line above it, of which it is
  * the same difference; or from the payments and not from the notices. It is not compared: for each
  * thing the record or the statement does not say, `older_payments` where our payments come to less
- * than it and no statement before it says what was paid before them.
+ * than it and nothing on record says that none was made before them: no statement before it, and no
+ * day we first invested with its payment.
  */
 export const LINE_REASONS = [
   'counted_ahead',
@@ -112,6 +113,8 @@ export interface Noticed {
 export interface AccountOnRecord {
   /** Null where nothing was committed: a direct deal. */
   committed: DecimalInput | null;
+  /** The day we first invested, where the record states one; null where it knows our first payment only. */
+  began: IsoDate | null;
   /** The approved payments, those after the statement's date too. */
   flows: readonly TypedCashFlow[];
   notices: readonly Noticed[];
@@ -407,9 +410,13 @@ export function statementAgainstRecord(
   const isWhole = (stated: DecimalInput | null, ours: Decimal | null): boolean =>
     stated !== null && ours !== null && nearTotal(D(stated), ours);
 
-  /** With no statement before it, what our payments fall short of may have been paid before them. */
+  /** What we paid on the day we first invested is on record: nothing is older than our payments. */
+  const { began } = record;
+  const isFromStart =
+    began !== null && flows.some(({ kind, date }) => kind === 'contribution' && date <= began);
+  /** With nothing on record of what came before them, what our payments fall short of may be older. */
   const mayBeOlder = (line: TotalLine, stated: Decimal, ours: Decimal): boolean => {
-    if (!known.isFirst) return false;
+    if (!known.isFirst || isFromStart) return false;
     if (line === 'unfunded') return stated.lt(ours) && !isWhole(said.paidIn, paidInNow);
     if (line === 'recallable' && isWhole(said.distributions, receivedNow)) return false;
     return stated.gt(ours);
