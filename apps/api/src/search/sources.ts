@@ -7,7 +7,7 @@ import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { mayBeNamed } from '../book/records-parties.js';
 import { found, itselfFirst, whole } from '../common/names.js';
-import { placeBeyondNames } from '../common/text-search.js';
+import { textUpTo } from '../common/text-search.js';
 import { d, documentHolds } from '../documents/rows.js';
 import { PAGE_MARK } from '../documents/read.js';
 import { FUND_STAND_IN_DESCRIPTION } from '../portfolio/commitment-position.js';
@@ -244,8 +244,7 @@ export const notices: Source = async (tx, { words, today }) => ({
  */
 function placeOf(words: string): { foundIn: SQL<'name' | 'text'>; page: SQL<number | null> } {
   const inName = found('document', words);
-  const place = placeBeyondNames(d.textExcerpt, [d.title, d.fileName], words);
-  const before = sql`left(${d.textExcerpt}, ${place})`;
+  const before = textUpTo(d.textExcerpt, [d.title, d.fileName], words);
   return {
     foundIn: sql`case when ${inName} then 'name' else 'text' end`,
     page: sql`case when ${inName} then null

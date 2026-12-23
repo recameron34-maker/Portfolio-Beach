@@ -2,8 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { AdapterSet, Principal } from '@pb/adapters';
 import { mayCall } from '@pb/contracts';
 import type { SearchAnswer } from '@pb/contracts';
-import { searchWords } from '@pb/workflows';
 import { zoneOf } from '../common/dates.js';
+import { wordsIn } from '../common/text-search.js';
 import { ADAPTERS } from '../common/tokens.js';
 import { DbService } from '../db/db.service.js';
 import * as sources from './sources.js';
@@ -43,7 +43,7 @@ export class SearchService {
    * logged (SEC-11.4).
    */
   search(principal: Principal, requestId: string, words: string): Promise<SearchAnswer> {
-    if (searchWords(words).length === 0) return Promise.resolve({ q: words, groups: [] });
+    if (wordsIn(words).length === 0) return Promise.resolve({ q: words, groups: [] });
     const { clock } = this.adapters;
     const asked = {
       words,

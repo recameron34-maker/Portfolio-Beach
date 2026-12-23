@@ -23,6 +23,20 @@ describe('how a name is found by what a person types', () => {
     expect(namesHold(['Quarterly_Report-Q3.pdf'], 'report q3 pdf')).toBe(true);
   });
 
+  it('finds a name written with accents by the plain letters, and the other way round', () => {
+    const names = [
+      'Soci\u00e9t\u00e9 Trial',
+      'Wei\u00df & S\u00f8nner',
+      'Example \u0141\u00f3d\u017a',
+    ];
+    for (const words of ['societe', 'SOCI\u00c9T\u00c9', 'weiss', 'sonner', 'lodz'])
+      expect(namesHold(names, words), words).toBe(true);
+    expect(namesHold(['Societe Trial'], 'soci\u00e9t\u00e9')).toBe(true);
+    // Some files keep an accent as a sign of its own after its letter.
+    expect(namesHold(['Socie\u0301te\u0301 Trial'], 'soci\u00e9t\u00e9')).toBe(true);
+    expect(namesHold(['Soci\u00e9t\u00e9 Trial'], 'societa')).toBe(false);
+  });
+
   it('finds nothing for a search with no word in it', () => {
     expect(searchWords(' & - ')).toEqual([]);
     expect(namesHold(['Trial & Co.'], '&')).toBe(false);
@@ -69,6 +83,16 @@ describe('what a text gives away of a name behind a wall', () => {
     expect(says('The quarter\u2019s review', "Quillon's Trial Foods")).toBe(false);
     expect(says('Project S, what is late', 'Project S')).toBe(true);
     expect(says("Quillon's review", "Quillon's Trial Foods")).toBe(true);
+  });
+
+  it('is told by a name typed without its accents', () => {
+    expect(says('Merieux, what is late', 'M\u00e9rieux Trial Foods')).toBe(true);
+    expect(says('Mérieux', 'Me\u0301rieux Trial Foods')).toBe(true);
+    expect(says('For the sale of Weiss', 'Wei\u00df Test Works')).toBe(true);
+    // A word of a name in the open is one with an accent or without.
+    expect(
+      givenAway('Soci\u00e9t\u00e9', ['Soci\u00e9t\u00e9 Quillon'], ['Societe Trial']),
+    ).toBeUndefined();
   });
 
   it('is told by nothing when the text has no word of it', () => {

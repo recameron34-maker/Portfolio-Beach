@@ -12,7 +12,7 @@ import type {
 } from '@pb/contracts';
 import { namesHold } from '@pb/workflows';
 import { sql } from 'drizzle-orm';
-import { namesHold as heldInDatabase } from '../common/text-search.js';
+import { namesHold as heldInDatabase, textUpTo } from '../common/text-search.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
@@ -386,6 +386,8 @@ describe('the two places the word rule is written', () => {
       ['Sample_Beach_Co-Invest_I.pdf', 'Quarterly report: 30 June 2025'],
       ['Épicéa Prés “Trial” Nº 5', ''],
       ['100% Cedar\\Birch [A/B]', 'cedar@example.test'],
+      ['Société Weiß & Sønner', 'Exemple Łódź: Æsir, Þing, Đorđe, Işık'],
+      ['Socie\u0301te\u0301 \ufb01nale'],
       [null, null],
     ];
     const searches = [
@@ -401,6 +403,18 @@ describe('the two places the word rule is written', () => {
         'épi',
         'ÉPI',
         'prés trial',
+        'pres',
+        'societe',
+        'SOCIÉTÉ',
+        'socie\u0301te\u0301',
+        'societa',
+        'weiss',
+        'weiß sonner',
+        'lodz',
+        'aesir thing',
+        'dorde isik',
+        'finale',
+        '\u0301',
       ],
       ...[
         'trial',
@@ -433,8 +447,31 @@ describe('the two places the word rule is written', () => {
       inDatabase.push(found);
     }
     expect(inDatabase).toEqual(held);
-    expect(held.map((of) => of.length > 0)).toEqual([true, true, true, true, true, false]);
+    expect(held.map((of) => of.length > 0)).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+    ]);
   });
+});
+
+describe('the page a word stands on', () => {
+  it.each(['Cedar', 'Čédar', 'C\u030ce\u0301dar'])(
+    'is the one of %s, whatever the letters before it are written with',
+    async (word) => {
+      // On its first page letters that are shorter and longer once they are read without accents.
+      const text = `\fSocie\u0301te\u0301 ${'e\u0301'.repeat(40)} ${'ß'.repeat(10)}\f${word} works`;
+      const { rows } = await h.runtime.db.db.execute<{ before: string }>(
+        sql`select ${textUpTo(sql`${text}::text`, [sql`'Paper'`], 'cedar')} as before`,
+      );
+      expect(rows[0]?.before.split('\f')).toEqual(['', expect.any(String), 'c']);
+    },
+  );
 });
 
 describe('what stands behind a wall', () => {

@@ -265,7 +265,7 @@ describe('a view and a wall (SEC-5.3)', () => {
       [h.dataset.walls[0]?.id, sponsor.id],
     );
     await query(
-      `insert into core.record_alias (sponsor_id, alias) values ($1, 'Quandary Capital')`,
+      `insert into core.record_alias (sponsor_id, alias) values ($1, 'Quandary Capital'), ($1, 'Quémont Avoirs')`,
       [sponsor.id],
     );
     await query(
@@ -315,6 +315,7 @@ describe('a view and a wall (SEC-5.3)', () => {
       // As people write it: one word of the name, its other name, and what hangs on it.
       [{ ...view, name: 'Quillon, what is late' }, 'Quillon Test Partners'],
       [{ ...view, name: 'Quandary to call back' }, 'Quandary Capital'],
+      [{ ...view, name: 'Quemont to call back' }, 'Quémont Avoirs'],
       [{ ...view, name: 'Quorvex commitments' }, 'Quorvex Fund II'],
       [{ ...view, filters: { q: 'quenby' } }, 'Quenby Sample'],
       [{ ...view, name: "Quasselt's quarter" }, 'Quasselt Holdings'],
