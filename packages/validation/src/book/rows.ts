@@ -16,6 +16,8 @@ import type { LineOver } from './line-over.js';
 import { countOfList, goesOn, partOfList } from './list-lines.js';
 import { measureOf, unmarked } from './measures.js';
 import type { Measure } from './measures.js';
+import { namedTotals } from './named-totals.js';
+import type { NamedLine } from './named-totals.js';
 import { outlineRows } from './outline.js';
 import type { Outline, OutlineLine } from './outline.js';
 import { NOT_ON_RECORD, isOfPlans, isPlanned, planOf } from './plan-words.js';
@@ -30,6 +32,9 @@ import { cellAt, mergedRanges, rowAt, rowsUnder } from './table.js';
 import type { GridTable, SaidOver, TableColumn } from './table.js';
 import { listQuestion, termOf, wordsOfList } from './terms.js';
 import type { TermLists, TermWords } from './terms.js';
+import { isSaidOfSum, meansAll } from './total-names.js';
+import { roundingOf } from './totals.js';
+import { underTotal } from './under-total.js';
 import { dateParts, dayInYear, isGap, numberParts, unitNamed } from './values.js';
 import type { Unit, UpTo } from './values.js';
 import { datesOf, sayYears } from './years.js';
@@ -150,6 +155,10 @@ const givesTheir = (what: string): string =>
   `It is the heading of the rows under it, and gives their ${what}.`;
 const isPartOf = (row: number): string =>
   `It is a part of the position on row ${row}, which has it added up already.`;
+const addsUpRows = (rows: readonly number[], amounts: string): string =>
+  rows.length === 1
+    ? `It gives what row ${spans(rows)} does in ${amounts}, so it is read as a total of it.`
+    : `It adds up rows ${spans(rows)} in ${amounts}, so it is read as their total.`;
 
 /** Why a line of a ledger is no flow. */
 const NO_FLOW = {
@@ -282,6 +291,8 @@ type Sort =
       beside?: true;
       /** In a ledger, the types of the flows it names. */
       types?: ReadonlySet<string>;
+      /** The rows it adds up, where those say that it is a total and its name does not. */
+      covers?: readonly number[];
     }
   /** One text, or a name with its label in the cell before it. */
   | { is: 'alone'; at: number; text: string; label: string | null }
@@ -840,7 +851,10 @@ class Sorter {
     const { table } = this.input;
     const sorts: { row: number; sort: Sort }[] = [];
     for (const row of rowsUnder(table)) sorts.push({ row, sort: this.sortOf(row) });
+    const said = this.findSaidTotals(sorts);
     const outline = this.outlined(sorts);
+    this.findNamedTotals(sorts, said);
+    if (!this.input.plain) this.closeTotals(sorts);
     const { found: sections, first } = this.sectionsOf(sorts);
     const carried = this.carriedDown(sorts, sections, outline?.leads);
     for (let row = table.top; row < table.headerTop; row += 1)
@@ -1115,6 +1129,171 @@ class Sorter {
     return sum === undefined ? null : { is: 'aside', reason: sum, isApart: true };
   }
 
+  /** The column that names what each row is of. */
+  private get own(): ReadColumn | undefined {
+    return this.identity.find(({ field }) => field.type === 'name');
+  }
+
+  /** Sorts the rows whose name can mean nothing but all of them as totals, and gives those rows. */
+  private findSaidTotals(sorts: { row: number; sort: Sort }[]): ReadonlySet<number> {
+    const { own } = this;
+    const said = new Set<number>();
+    if (this.input.plain || own === undefined) return said;
+    for (const one of sorts) {
+      const label = one.sort.is === 'record' ? this.textOf(one.row, own.index) : '';
+      if (!meansAll(label)) continue;
+      one.sort = { is: 'total', label, at: own.index, rest: '', sure: true };
+      said.add(one.row);
+    }
+    return said;
+  }
+
+  /** The columns that say something of a row in words or by a day, beside its name. */
+  private wordsBeside(own: ReadColumn): readonly ReadColumn[] {
+    return this.input.columns.filter(
+      ({ index, field }) => index !== own.index && !isMoney(field) && !FIGURES.has(field.type),
+    );
+  }
+
+  /** The lines of the table with their names, for what tells its totals. */
+  private namedLines(
+    sorts: readonly { row: number; sort: Sort }[],
+    own: ReadColumn,
+    said: ReadonlySet<number> = new Set(),
+  ): NamedLine[] {
+    const others = this.wordsBeside(own);
+    return sorts.flatMap(({ row, sort }): NamedLine[] => {
+      const says = new Map<number, string>();
+      if (sort.is !== 'record' && !said.has(row)) {
+        const is = sort.is === 'total' ? 'total' : 'heading';
+        return sort.is === 'skip' || sort.is === 'aside' ? [] : [{ row, is, name: '', says }];
+      }
+      for (const column of others)
+        if (this.says(row, column)) says.set(column.index, this.textOf(row, column.index));
+      const name = this.says(row, own) ? this.textOf(row, own.index) : '';
+      return [{ row, is: 'record', name, says }];
+    });
+  }
+
+  /** Sorts the rows that add up others under a name of their own as the totals they are. */
+  private findNamedTotals(sorts: { row: number; sort: Sort }[], said: ReadonlySet<number>): void {
+    const { kind, plain, known, isListed = nowhere } = this.input;
+    const { own } = this;
+    if (plain || own === undefined) return;
+    const party = own.field.party ?? 'company';
+    const others = this.wordsBeside(own);
+    const indexesOf = (is: (field: BookField) => boolean): number[] =>
+      others.flatMap(({ index, field }) => (is(field) ? [index] : []));
+    const lines = this.namedLines(sorts, own, said);
+    const totals = namedTotals({
+      lines,
+      figuresOf: (row) =>
+        this.money.map((column) => {
+          const exact = this.input.exactOf(row, column);
+          return exact === null ? null : D(exact);
+        }),
+      roundingOf: (column, figures) =>
+        roundingOf(
+          figures.map((figure) => figure.toFixed()),
+          this.money[column]?.style.unit ?? '1',
+        ),
+      parts: indexesOf(
+        ({ type, key }) =>
+          type === 'currency' ||
+          key === 'vehicle' ||
+          key === 'client' ||
+          key === DAY_OF[kind] ||
+          key === 'flowType' ||
+          key === 'year',
+      ),
+      parties: new Set(indexesOf(({ key }) => key === 'vehicle' || key === 'client')),
+      areOurs: party === 'vehicle',
+      isVehicle: (name) => known('vehicle', name),
+      isListed: (name) => isListed(party, name),
+    });
+    for (const one of sorts) {
+      const covers = totals.get(one.row);
+      if (covers === undefined) continue;
+      const label = this.textOf(one.row, own.index);
+      one.sort = { is: 'total', label, at: own.index, rest: '', sure: true, covers };
+    }
+  }
+
+  /** Sets aside what stands under the last total and says something of the sum, and points out what may. */
+  private closeTotals(sorts: { row: number; sort: Sort }[]): void {
+    const { own } = this;
+    if (own === undefined) return;
+    const last = sorts.findLast(({ sort }) => sort.is === 'record');
+    const isClosed = sorts.some(({ sort }) => sort.is === 'total');
+    if (last === undefined || !(isClosed || isSaidOfSum(this.textOf(last.row, own.index)))) return;
+    const { table, isListed = nowhere } = this.input;
+    const party = own.field.party ?? 'company';
+    const what = inSentence(own.field.label);
+    const { said, open, total } = underTotal({
+      lines: this.namedLines(sorts, own),
+      describing: this.describing.flatMap(({ index, field: { key } }) =>
+        index === own.index || key === 'vehicle' || key === 'client' ? [] : [index],
+      ),
+      isListed: (name) => isListed(party, name),
+      addsUp: (row, over) => this.isSumOver(row, over),
+    });
+    for (const one of sorts) {
+      const over = said.get(one.row);
+      if (over === undefined) continue;
+      const where =
+        over === null
+          ? 'says something of the list over it'
+          : `stands under the total on row ${rowAt(table, over)}`;
+      one.sort = { is: 'skip', reason: `It ${where} and names no ${what}.` };
+    }
+    const [first] = open;
+    if (total === null || first === undefined) return;
+    const names = listed(
+      open.slice(0, LINES_QUOTED).map((row) => `"${this.textOf(row, own.index)}"`),
+    );
+    const [rows, stand, them, they] =
+      open.length === 1
+        ? ['Row', 'stands', 'it', `it names no ${what}`]
+        : ['Rows', 'stand', 'them', 'they name none'];
+    const numbers = spans(open.map((row) => rowAt(table, row)));
+    const message = `${rows} ${numbers} (${names}) ${stand} under the total on row ${rowAt(table, total)}, which does not count ${them}. Leave ${them} out if ${they}.`;
+    const cell = cellAt(table, first, own.index);
+    this.out.findings.push(say('under_total', 'warning', message, null, cell));
+  }
+
+  /** Whether a row states what some others add up to, in every amount it has. */
+  private isSumOver(row: number, over: readonly number[]): boolean {
+    const own = this.money.map((column) => this.input.exactOf(row, column));
+    if (own.every((stated) => stated === null)) return false;
+    return own.every((stated, i) => {
+      const column = this.money[i];
+      if (stated === null || column === undefined) return true;
+      const sum = over.reduce((so, one) => so.plus(this.input.exactOf(one, column) ?? 0), ZERO);
+      return sum.eq(stated);
+    });
+  }
+
+  /** Files a total that its figures give away with the rows it adds up. */
+  private takeNamedTotal(
+    row: number,
+    { label, covers = [] }: Extract<Sort, { is: 'total' }>,
+  ): boolean {
+    if (covers.length === 0) return false;
+    const covered = new Set(covers);
+    const places = this.out.records.flatMap(({ index }, place) =>
+      covered.has(index) ? [place] : [],
+    );
+    if (places.length < covers.length) return false;
+    const { table } = this.input;
+    const rows = covers.map((one) => rowAt(table, one));
+    const labels = this.money.flatMap((column) =>
+      this.input.exactOf(row, column) === null ? [] : [inSentence(column.field.label)],
+    );
+    this.skip(row, addsUpRows(rows, listed([...new Set(labels)])));
+    this.out.totals.push({ index: row, label, covers: places });
+    return true;
+  }
+
   /** Files the figures of the rows over groups as the totals of those. */
   private fileSums({ leads, heads }: Outline): void {
     // Where one column has every type of flow, their sum says nothing.
@@ -1200,6 +1379,7 @@ class Sorter {
     opened: boolean,
   ): 'filed' | 'ahead' | 'a record' {
     const { label, at, rest, sure, beside, types } = total;
+    if (this.takeNamedTotal(row, total)) return 'filed';
     const count = this.out.records.length;
     // The rows of that name so far: the same sector can come again under the next vehicle.
     const named = rest === '' ? undefined : this.byName.get(normalizeName(rest))?.slice();
