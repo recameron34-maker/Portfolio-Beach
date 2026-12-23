@@ -1,7 +1,10 @@
-import { and, eq } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { and, inArray, or, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import { D } from '@pb/calc';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import { inChunks } from '../common/batch.js';
 import { ProblemError } from '../common/problem.js';
 import type { AuditEntry } from '../db/db.service.js';
 import type { SuggestionDerivationService } from '../suggestions/derivation.service.js';
@@ -19,6 +22,9 @@ import type { SuggestionDerivationService } from '../suggestions/derivation.serv
  * file or the model. The Open valuation suggestions of the position are derived again in the same
  * transaction (docs/18 section 14), so a suggestion never outlives the figures it was worked out
  * from.
+ *
+ * The quarters of a file are promoted together (promoteQuarters): each is read, checked and
+ * audited as one alone is, and a thousand of them take a few statements.
  */
 
 const quarter = schema.quarterlyPerformance;
@@ -76,7 +82,7 @@ export interface QuarterNarrative {
   commentary?: string | null;
 }
 
-export interface PromoteQuarterInput {
+export interface QuarterToPromote {
   /** Names the promoter in refusals ('staging' for an intake, 'extraction' for a run). */
   label: string;
   investmentId: string;
@@ -99,6 +105,9 @@ export interface PromoteQuarterInput {
   check?: (existing: QuarterOnRecord | null) => void;
   /** What the audit event carries beside the figures before and after: ids and names, never content. */
   details: Record<string, unknown>;
+}
+
+export interface PromoteQuarterInput extends QuarterToPromote {
   /**
    * What the promotion owes the valuation suggestions of the position (docs/18 section 14,
    * decision 0023): once the figures are written, every Open suggestion of the position is
@@ -116,6 +125,11 @@ export interface PromotedQuarter {
   created: boolean;
   before: QuarterlyFigures;
   after: QuarterlyFigures;
+}
+
+/** One of many: with its audit event, which the caller writes in the order it owes. */
+export interface PromotedOfMany extends PromotedQuarter {
+  event: AuditEntry;
 }
 
 /** A refusal of the promotion: the record is not in the state the reviewer was shown (422). */
@@ -139,7 +153,7 @@ const RECORD_COLUMNS = {
 /** Whether a promotion may write the entry snapshot: an approver puts it right, or only gaps are filled. */
 function mayWriteEntry(
   held: QuarterOnRecord,
-  { atEntry, figures, narrative }: PromoteQuarterInput,
+  { atEntry, figures, narrative }: QuarterToPromote,
 ): boolean {
   if (atEntry === undefined) return false;
   if (atEntry.putsRight) return true;
@@ -155,11 +169,11 @@ function mayWriteEntry(
   );
 }
 
-/** The figures of a row for the keys a promotion names. */
-function figuresOf(
-  row: Record<QuarterlyFigureKey, string | null>,
-  keys: readonly QuarterlyFigureKey[],
-): QuarterlyFigures {
+/** A quarter's figures as the record holds them. */
+type Stored = Pick<QuarterOnRecord, 'id' | QuarterlyFigureKey>;
+
+/** The figures of a quarter for the keys a promotion names. */
+function figuresOf(row: Stored, keys: readonly QuarterlyFigureKey[]): QuarterlyFigures {
   const out: QuarterlyFigures = {};
   for (const key of keys) out[key] = row[key];
   return out;
@@ -174,34 +188,77 @@ function given<T extends object>(value: T | undefined): Partial<T> {
   return out;
 }
 
-/**
- * Writes the approved figures into the quarter on record, or creates it, in the transaction
- * given, under the identity the transaction holds (the caller's own row-level security for an
- * intake, the system actor for an extraction run), and audits the promotion with the figures
- * before and after. Refuses the entry snapshot, unless the promotion is about it, and whatever the
- * promoter's check refuses.
- */
-export async function promoteQuarterlyPerformance(
+/** The columns a promotion may write on a quarter that is on record; each writes those it names. */
+const WRITABLE = [
+  ...QUARTERLY_FIGURE_KEYS,
+  'highlights',
+  'commentary',
+  'isEntrySnapshot',
+  'status',
+  'sourceDocumentId',
+  'sourcePage',
+  'sourceLocator',
+  'extractionRunId',
+  'promptVersion',
+  'modelId',
+  'approvedBy',
+  'approvedAt',
+  'approvalReason',
+] as const;
+type Writes = Partial<Record<(typeof WRITABLE)[number], unknown>>;
+
+/** What one promotion writes, whether the quarter is on record or not. */
+function writesOf(input: QuarterToPromote): Writes {
+  return {
+    ...given(input.figures),
+    status: APPROVED,
+    ...input.approval,
+    ...given(input.lineage),
+    ...given(input.narrative),
+    // A second entry snapshot of one position is refused by its index (docs/03).
+    ...(input.atEntry === undefined ? {} : { isEntrySnapshot: input.atEntry.is }),
+  };
+}
+
+/** The quarter each promotion is about, as it stands in this transaction; null where there is none. */
+async function onRecord(
   tx: Tx,
-  audit: (entry: AuditEntry) => Promise<void>,
-  input: PromoteQuarterInput,
-): Promise<PromotedQuarter> {
-  const { label } = input;
-  const existing: QuarterOnRecord | null =
-    (
-      await tx
-        .select(RECORD_COLUMNS)
-        .from(quarter)
-        .where(
-          input.targetId !== undefined && input.targetId !== null
-            ? eq(quarter.id, input.targetId)
+  inputs: readonly QuarterToPromote[],
+): Promise<(QuarterOnRecord | null)[]> {
+  const byId = new Map<string, QuarterOnRecord>();
+  const byDate = new Map<string, QuarterOnRecord>();
+  for (const batch of inChunks(inputs)) {
+    const shown = batch.flatMap((input) => input.targetId ?? []);
+    const others = batch.filter((input) => (input.targetId ?? null) === null);
+    const rows = await tx
+      .select({ ...RECORD_COLUMNS, investmentId: quarter.investmentId })
+      .from(quarter)
+      .where(
+        or(
+          shown.length === 0 ? undefined : inArray(quarter.id, shown),
+          others.length === 0
+            ? undefined
             : and(
-                eq(quarter.investmentId, input.investmentId),
-                eq(quarter.periodEnd, input.periodEnd),
+                inArray(quarter.investmentId, [...new Set(others.map((o) => o.investmentId))]),
+                inArray(quarter.periodEnd, [...new Set(others.map((o) => o.periodEnd))]),
               ),
-        )
-        .limit(1)
-    )[0] ?? null;
+        ),
+      );
+    for (const { investmentId, ...row } of rows) {
+      byId.set(row.id, row);
+      byDate.set(`${investmentId}|${row.periodEnd}`, row);
+    }
+  }
+  return inputs.map(({ targetId, investmentId, periodEnd }) =>
+    targetId !== undefined && targetId !== null
+      ? (byId.get(targetId) ?? null)
+      : (byDate.get(`${investmentId}|${periodEnd}`) ?? null),
+  );
+}
+
+/** Refuses a promotion that the quarter on record does not allow. */
+function refuse(input: QuarterToPromote, existing: QuarterOnRecord | null): void {
+  const { label } = input;
   // The entry snapshot is the position's opening record (docs/03): no import and no extraction
   // ever changes it.
   if (existing?.isEntrySnapshot === true && !mayWriteEntry(existing, input))
@@ -215,69 +272,160 @@ export async function promoteQuarterlyPerformance(
       `${label}: the quarter on record is superseded, which a promotion never revives`,
     );
   input.check?.(existing);
+}
 
-  const keys = QUARTERLY_FIGURE_KEYS.filter((key) => key in input.figures);
-  const figures = given(input.figures);
-  const lineage = given(input.lineage);
-  const narrative = given(input.narrative);
-  // A second entry snapshot of one position is refused by its index (docs/03).
-  const flag = input.atEntry === undefined ? {} : { isEntrySnapshot: input.atEntry.is };
-  let written: Record<QuarterlyFigureKey, string | null> & { id: string };
-  let before: QuarterlyFigures;
-  let created: boolean;
-  if (existing !== null) {
-    const updated = await tx
-      .update(quarter)
-      .set({ ...figures, status: APPROVED, ...input.approval, ...lineage, ...narrative, ...flag })
-      .where(eq(quarter.id, existing.id))
-      .returning();
-    const result = updated[0];
-    if (result === undefined)
-      throw quarterPrecondition(`${label}: the quarter on record cannot be updated by this caller`);
-    written = result;
-    before = figuresOf(existing, keys);
-    created = false;
-  } else {
-    const inserted = await tx
-      .insert(quarter)
-      .values({
-        investmentId: input.investmentId,
-        periodEnd: input.periodEnd,
-        ...figures,
-        status: APPROVED,
-        ...input.approval,
-        ...lineage,
-        isEntrySnapshot: false,
-        ...flag,
-        currency: input.currency ?? 'USD',
-        highlights: narrative.highlights ?? [],
-        commentary: narrative.commentary ?? null,
-      })
-      .returning();
-    const result = inserted[0];
-    if (result === undefined) throw quarterPrecondition(`${label}: the quarter was not written`);
-    written = result;
-    before = Object.fromEntries(keys.map((key) => [key, null]));
-    created = true;
+/** The quarters the record lacked, each with its figures as stored. */
+async function create(
+  tx: Tx,
+  added: readonly { id: string; input: QuarterToPromote }[],
+): Promise<Stored[]> {
+  const stored: Stored[] = [];
+  for (const batch of inChunks(added))
+    stored.push(
+      ...(await tx
+        .insert(quarter)
+        .values(
+          batch.map(({ id, input }) => ({
+            id,
+            investmentId: input.investmentId,
+            periodEnd: input.periodEnd,
+            ...given(input.figures),
+            status: APPROVED,
+            ...input.approval,
+            ...given(input.lineage),
+            isEntrySnapshot: input.atEntry?.is ?? false,
+            currency: input.currency ?? 'USD',
+            highlights: input.narrative?.highlights ?? [],
+            commentary: input.narrative?.commentary ?? null,
+          })),
+        )
+        .returning()),
+    );
+  return stored;
+}
+
+/** A column of the quarter an update is about. */
+const column = (key: keyof typeof quarter.$inferSelect): SQL =>
+  sql`q.${sql.identifier(quarter[key].name)}`;
+
+/** The quarters on record that a promotion replaces, each in the columns it names and in no other. */
+async function replace(
+  tx: Tx,
+  replaced: readonly { id: string; input: QuarterToPromote }[],
+): Promise<Stored[]> {
+  const stored: Stored[] = [];
+  for (const batch of inChunks(replaced)) {
+    const items = batch.map(({ id, input }) => ({ id, sets: writesOf(input) }));
+    const set = WRITABLE.flatMap((key) =>
+      items.some(({ sets }) => key in sets)
+        ? sql`${sql.identifier(quarter[key].name)} = case when x.sets ? ${key}
+            then (x.sets->>${key})::${sql.raw(quarter[key].getSQLType())} else ${column(key)} end`
+        : [],
+    );
+    const figures = (['id', ...QUARTERLY_FIGURE_KEYS] as const).map(
+      (key) => sql`${column(key)} as ${sql.identifier(key)}`,
+    );
+    const { rows } = await tx.execute<Stored>(sql`
+      update mon.quarterly_performance q
+         set ${sql.join(set, sql`, `)}
+        from jsonb_to_recordset(${JSON.stringify(items)}::jsonb) as x(id uuid, sets jsonb)
+       where q.id = x.id
+      returning ${sql.join(figures, sql`, `)}`);
+    stored.push(...rows);
   }
+  return stored;
+}
+
+/**
+ * Writes the approved figures of many quarters, no two of them about one, in the transaction
+ * given and under the identity it holds: each into the quarter on record, or into the one the
+ * record lacked. Every one is read and checked before any is written. Answers in the order given,
+ * each with its audit event, which the caller owes the trail.
+ */
+export async function promoteQuarters(
+  tx: Tx,
+  inputs: readonly QuarterToPromote[],
+): Promise<PromotedOfMany[]> {
+  const held = await onRecord(tx, inputs);
+  const all = inputs.map((input, i) => {
+    const existing = held[i] ?? null;
+    refuse(input, existing);
+    return { id: existing?.id ?? randomUUID(), input, existing };
+  });
+  const created = await create(
+    tx,
+    all.filter(({ existing }) => existing === null),
+  );
+  const replaced = await replace(
+    tx,
+    all.filter(({ existing }) => existing !== null),
+  );
+  const stored = new Map([...created, ...replaced].map((row) => [row.id, row]));
+  return all.map(({ id, input, existing }) => {
+    const row = stored.get(id);
+    if (row === undefined)
+      throw quarterPrecondition(
+        `${input.label}: the quarter ${existing === null ? 'was not written' : 'on record cannot be updated by this caller'}`,
+      );
+    return promoted(input, existing, row);
+  });
+}
+
+/** What became of one quarter, with the event that says so. */
+function promoted(
+  input: QuarterToPromote,
+  existing: QuarterOnRecord | null,
+  row: Stored,
+): PromotedOfMany {
+  const keys = QUARTERLY_FIGURE_KEYS.filter((key) => key in input.figures);
+  const before: QuarterlyFigures =
+    existing === null
+      ? Object.fromEntries(keys.map((key) => [key, null]))
+      : figuresOf(existing, keys);
   // The figures after are the values as stored, read back from the row written (rule 6: the
   // audit records what the record now holds).
-  const after = figuresOf(written, keys);
-  const flagged = input.atEntry !== undefined;
-  await audit({
-    action: 'quarterly_performance.promote',
-    entity: 'mon.quarterly_performance',
-    entityId: written.id,
-    reason: input.approval.approvalReason,
-    details: {
-      ...input.details,
-      before: flagged ? { ...before, isEntrySnapshot: existing?.isEntrySnapshot ?? false } : before,
-      after: { ...after, ...flag },
+  const after = figuresOf(row, keys);
+  const { atEntry } = input;
+  return {
+    id: row.id,
+    created: existing === null,
+    before,
+    after,
+    event: {
+      action: 'quarterly_performance.promote',
+      entity: 'mon.quarterly_performance',
+      entityId: row.id,
+      reason: input.approval.approvalReason,
+      details: {
+        ...input.details,
+        before:
+          atEntry === undefined
+            ? before
+            : { ...before, isEntrySnapshot: existing?.isEntrySnapshot ?? false },
+        after: atEntry === undefined ? after : { ...after, isEntrySnapshot: atEntry.is },
+      },
     },
-  });
+  };
+}
+
+/**
+ * One quarter, written and audited: into the quarter on record, or the one the record lacked, in
+ * the transaction given, under the identity the transaction holds (the caller's own row-level
+ * security for an intake, the system actor for an extraction run). Refuses the entry snapshot,
+ * unless the promotion is about it, and whatever the promoter's check refuses.
+ */
+export async function promoteQuarterlyPerformance(
+  tx: Tx,
+  audit: (entry: AuditEntry) => Promise<void>,
+  input: PromoteQuarterInput,
+): Promise<PromotedQuarter> {
+  const [one] = await promoteQuarters(tx, [input]);
+  if (one === undefined) throw quarterPrecondition(`${input.label}: the quarter was not written`);
+  const { event, ...written } = one;
+  await audit(event);
   // The figures a suggestion rests on may just have moved (this quarter's, or the earlier
   // quarter's of a later suggestion).
   if (input.suggestions !== null)
     await input.suggestions.refreshPosition(tx, audit, input.investmentId);
-  return { id: written.id, created, before, after };
+  return written;
 }

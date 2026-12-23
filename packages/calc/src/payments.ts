@@ -242,9 +242,21 @@ const comesTo = ({ total, sums }: StatedSide, day: IsoDate): boolean =>
   total !== null &&
   sums(day).some((sum) => sum.minus(total).abs().lte(total.times(COMES_TO_STATED)));
 
-/** The sums of the payments on record by a day. */
-const onRecordBy = (flows: readonly TypedCashFlow[], day: IsoDate): FlowSummary =>
-  summarizeFlows(flows.filter((f) => f.date <= day));
+const summedBy = new WeakMap<readonly TypedCashFlow[], Map<IsoDate, FlowSummary>>();
+
+/**
+ * The sums of the payments on record by a day. The rules ask for the same few days again and again,
+ * on every date a position is worked out for, so a list that can no longer change (a frozen one) is
+ * added up once for each.
+ */
+export function onRecordBy(flows: readonly TypedCashFlow[], day: IsoDate): FlowSummary {
+  const sums = summedBy.get(flows)?.get(day) ?? summarizeFlows(flows.filter((f) => f.date <= day));
+  if (Object.isFrozen(flows)) {
+    const days = summedBy.get(flows) ?? new Map<IsoDate, FlowSummary>();
+    summedBy.set(flows, days.set(day, sums));
+  }
+  return sums;
+}
 
 /** The two totals of a statement beside the payments on record. */
 function sidesOf(
@@ -284,16 +296,18 @@ export const isStatedTotal = (total: DecimalInput, sum: DecimalInput): boolean =
  * are not on record. That is the statement's own date, where more on record than stated holds it
  * too (a manager may state calls net of what was returned); or the day of a payment made within 30
  * days after it that the statement counted ahead, where each sum has to be the total, or to have
- * been held and not to have moved since.
+ * been held and not to have moved since. Asked by a day, which is not before the statement, it
+ * reads the payments made by that day.
  */
-function heldOn(said: Said, flows: readonly TypedCashFlow[]): IsoDate | null {
+function heldOn(said: Said, flows: readonly TypedCashFlow[], by?: IsoDate): IsoDate | null {
   const { paidIn, received } = sidesOf(said, flows);
   const sides = [paidIn, received];
   const { asOf } = said;
   if (sides.every((side) => heldAt(side, asOf))) return asOf;
   const stands = (side: StatedSide, day: IsoDate): boolean =>
     reachedAt(side, day) || (heldAt(side, asOf) && side.sums(day)[0].eq(side.sums(asOf)[0]));
-  return daysAhead(said, flows).find((day) => sides.every((side) => stands(side, day))) ?? null;
+  const days = daysAhead(said, flows).filter((day) => by === undefined || day <= by);
+  return days.find((day) => sides.every((side) => stands(side, day))) ?? null;
 }
 
 /**
@@ -463,11 +477,10 @@ function moreReceived(record: PaymentRecord, known: Known): IsoDate | null {
  */
 export function paymentsOnDate(record: PaymentRecord): PaymentsOnDate {
   const { flows, asOf } = record;
-  const known = flows.filter((f) => f.date <= asOf);
   const statement = statementInForce(record.statements, asOf);
   const upTo = statement === null ? null : heldUpTo(statement, flows);
-  if (statement === null || upTo === null || heldOn(statement, known) !== null) {
-    const { contributions, distributions, recallable } = summarizeFlows(known);
+  if (statement === null || upTo === null || heldOn(statement, flows, asOf) !== null) {
+    const { contributions, distributions, recallable } = onRecordBy(flows, asOf);
     return {
       basis: 'dated',
       paidIn: contributions,

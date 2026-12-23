@@ -120,7 +120,69 @@ export interface LoadedCommitment {
   /** `stated` when somebody gave its date, `first_on_record` when it is only the first date known. */
   dateBasis: string;
   /** What its figures are worked out from; null where that is the record of its position. */
-  own: { flows: TypedCashFlow[]; statements: StatementRow[]; marks: FundMark[] } | null;
+  own: { flows: readonly TypedCashFlow[]; statements: StatementRow[]; marks: FundMark[] } | null;
+}
+
+/** A commitment as it stands on record, with the names of those it is between: no figure of it. */
+export type CommitmentOnRecord = Pick<
+  FundCommitmentRow,
+  | 'id'
+  | 'vehicleId'
+  | 'vehicleName'
+  | 'vehicleType'
+  | 'sponsorId'
+  | 'sponsorName'
+  | 'sponsorFundId'
+  | 'sponsorFundName'
+  | 'vintage'
+  | 'strategy'
+  | 'terms'
+  | 'clientName'
+  | 'amount'
+  | 'commitmentDate'
+  | 'positionId'
+  | 'investmentNumber'
+> & { clientId: string | null; dateBasis: string; positionExitDate: string | null };
+
+/**
+ * The commitments the caller can see that were made on or before a date, before any figure of
+ * theirs is worked out (loadCommitments): the deal pipeline reads the amounts alone.
+ */
+export async function loadCommitmentsOnRecord(
+  tx: Tx,
+  asOf: string,
+  where?: SQL,
+): Promise<CommitmentOnRecord[]> {
+  const c = schema.commitment;
+  return tx
+    .select({
+      id: c.id,
+      vehicleId: c.vehicleId,
+      vehicleName: schema.vehicle.name,
+      vehicleType: schema.vehicle.vehicleType,
+      sponsorId: schema.sponsor.id,
+      sponsorName: schema.sponsor.name,
+      sponsorFundId: schema.sponsorFund.id,
+      sponsorFundName: schema.sponsorFund.name,
+      vintage: schema.sponsorFund.vintage,
+      strategy: schema.sponsorFund.strategy,
+      terms: FUND_TERMS,
+      clientId: c.clientId,
+      clientName: schema.client.name,
+      amount: c.amount,
+      commitmentDate: c.commitmentDate,
+      dateBasis: c.dateBasis,
+      positionId: c.positionId,
+      investmentNumber: schema.investment.investmentNumber,
+      positionExitDate: schema.investment.exitDate,
+    })
+    .from(c)
+    .innerJoin(schema.vehicle, eq(schema.vehicle.id, c.vehicleId))
+    .innerJoin(schema.sponsorFund, eq(schema.sponsorFund.id, c.sponsorFundId))
+    .innerJoin(schema.sponsor, eq(schema.sponsor.id, schema.sponsorFund.sponsorId))
+    .leftJoin(schema.client, eq(schema.client.id, c.clientId))
+    .leftJoin(schema.investment, eq(schema.investment.id, c.positionId))
+    .where(and(lte(c.commitmentDate, asOf), where));
 }
 
 /**
@@ -156,36 +218,7 @@ export async function loadCommitments(
   asOf: string,
   where?: SQL,
 ): Promise<LoadedCommitment[]> {
-  const c = schema.commitment;
-  const rows = await tx
-    .select({
-      id: c.id,
-      vehicleId: c.vehicleId,
-      vehicleName: schema.vehicle.name,
-      vehicleType: schema.vehicle.vehicleType,
-      sponsorId: schema.sponsor.id,
-      sponsorName: schema.sponsor.name,
-      sponsorFundId: schema.sponsorFund.id,
-      sponsorFundName: schema.sponsorFund.name,
-      vintage: schema.sponsorFund.vintage,
-      strategy: schema.sponsorFund.strategy,
-      terms: FUND_TERMS,
-      clientId: c.clientId,
-      clientName: schema.client.name,
-      amount: c.amount,
-      commitmentDate: c.commitmentDate,
-      dateBasis: c.dateBasis,
-      positionId: c.positionId,
-      investmentNumber: schema.investment.investmentNumber,
-      positionExitDate: schema.investment.exitDate,
-    })
-    .from(c)
-    .innerJoin(schema.vehicle, eq(schema.vehicle.id, c.vehicleId))
-    .innerJoin(schema.sponsorFund, eq(schema.sponsorFund.id, c.sponsorFundId))
-    .innerJoin(schema.sponsor, eq(schema.sponsor.id, schema.sponsorFund.sponsorId))
-    .leftJoin(schema.client, eq(schema.client.id, c.clientId))
-    .leftJoin(schema.investment, eq(schema.investment.id, c.positionId))
-    .where(and(lte(c.commitmentDate, asOf), where));
+  const rows = await loadCommitmentsOnRecord(tx, asOf, where);
   const positions = rows.flatMap((r) => (r.positionId === null ? [] : [r.positionId]));
   const held = await loadPositionFlows(tx, positions);
   const marks = await loadPositionMarks(tx, positions);

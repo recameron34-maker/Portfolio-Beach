@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import fc from 'fast-check';
 import {
   D,
@@ -7,6 +7,7 @@ import {
   commitmentAccount,
   isStatedTotal,
   movedBetween,
+  multiplesOnDate,
   poolCoverage,
   pooledFigures,
   pooledOnDate,
@@ -27,6 +28,7 @@ import type {
   TypedCashFlow,
   ValuedMark,
 } from './index.js';
+import { Decimal as OurDecimal } from './decimal.js';
 
 /**
  * Property and unit tests for what a position has paid in and received when a source states totals
@@ -1736,6 +1738,20 @@ describe('pools with something open (docs/08 section 18)', () => {
     );
   });
 
+  it('gives its multiples alone as with its return, and works no return out for them', () => {
+    const pow = vi.spyOn(OurDecimal.prototype, 'pow');
+    fc.assert(
+      fc.property(fc.array(member, { maxLength: 5 }), (positions) => {
+        const { grossIrr: _irr, irrFlag: _flag, ...multiples } = pooledOnDate(positions);
+        pow.mockClear();
+        expect(multiplesOnDate(positions)).toEqual(multiples);
+        expect(pow).not.toHaveBeenCalled();
+      }),
+      { numRuns: 200 },
+    );
+    pow.mockRestore();
+  });
+
   it('counts what is open and pools the rest by the one pooled rule', () => {
     fc.assert(
       fc.property(fc.array(member, { maxLength: 5 }), (positions) => {
@@ -2118,5 +2134,53 @@ describe('a stated total beside a sum of payments (docs/08 rule 18.2)', () => {
     );
     expect(answers).toEqual([false, true, true, true, false]);
     expect([isStatedTotal('0', '0.00'), isStatedTotal('0', '0.01')]).toEqual([true, false]);
+  });
+});
+
+describe('what the payments on record cost to add up, counted and not timed', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+  const DAYS = 300;
+  const paidDaily = (): TypedCashFlow[] => [
+    flow(START, 'contribution', '1000.00'),
+    ...Array.from({ length: DAYS }, (_, i) => flow(addDays(START, i + 1), 'distribution', '1.00')),
+  ];
+  const worth = (flows: readonly TypedCashFlow[]): { value: Decimal; added: number } => {
+    const plus = vi.spyOn(OurDecimal.prototype, 'plus');
+    const { value } = valueOnDate(locked('900.00'), flows, AS_OF, [says('1000.00', '300.00')]);
+    const added = plus.mock.calls.length;
+    vi.restoreAllMocks();
+    return { value, added };
+  };
+
+  it('a list nobody can change any more is added up once for each day', () => {
+    const flows = Object.freeze(paidDaily());
+    const first = worth(flows);
+    expect(first.added).toBeGreaterThan(DAYS);
+    const again = worth(flows);
+    expect(again.value.eq(first.value)).toBe(true);
+    expect(again.added).toBeLessThan(DAYS / 10);
+  });
+
+  it('a list that can still change is read as it stands each time', () => {
+    const flows = paidDaily();
+    expect(worth(flows).value.eq('900')).toBe(true);
+    flows.push(flow(addDays(STATED, 40), 'distribution', '100.00'));
+    expect(worth(flows).value.eq('800')).toBe(true);
+  });
+
+  it('a pool whose open positions leave one set for its multiples and its IRR solves that one once', () => {
+    const paid = at({
+      flows: [flow(START, 'contribution', '1000.00')],
+      marks: [locked('1500.00')],
+    });
+    const unmarked = at({ flows: [flow(START, 'contribution', '1000.00')] });
+    const pow = vi.spyOn(OurDecimal.prototype, 'pow');
+    const coverage = poolCoverage([paid, unmarked, paid]);
+    expect(coverage).toMatchObject({ withoutValue: 1, irrOver: { count: 2, irrFlag: null } });
+    expect(coverage!.irrOver!.grossIrr).not.toBeNull();
+    // One solved rate raises a decimal to a power once (irr.test.ts).
+    expect(pow.mock.calls).toHaveLength(1);
   });
 });

@@ -32,7 +32,9 @@ export function D(value: DecimalInput): Decimal {
       'number_input',
     );
   }
-  const d = new Decimal(value);
+  // One of the library's own is handed back as it is: a decimal is never changed once it is made.
+  const isOurs = value instanceof Decimal && value.constructor === Decimal;
+  const d = isOurs ? value : new Decimal(value);
   if (!d.isFinite()) throw new CalcError(`not a finite decimal: ${String(value)}`, 'not_finite');
   return d;
 }

@@ -63,6 +63,7 @@ import type { RecordPage } from './records.js';
 import { bookSettingsOf } from './settings.js';
 import type { BookDefinitions, BookSettings } from './settings.js';
 import {
+  asStaged,
   cellsIn,
   countEffects,
   formName,
@@ -277,6 +278,7 @@ export class BookService {
     let planned: Planned = NOTHING_PLANNED;
     let filing: PaperFiling | null = null;
     let kept: { file: ReceivedFile; ref: DocumentRef; filing: PaperFiling } | null = null;
+    let staged: StagedBookRow[] = [];
     const received = await receiveFile<Prepared, IntakeFile & { book: BookFile }>(
       this.db,
       principal,
@@ -332,6 +334,7 @@ export class BookService {
             names,
           );
           await writeStaged(tx, schema.intakeRow, rows, []);
+          staged = rows.map(asStaged);
           if (kept !== null)
             await this.documents.filePaper(tx, audit, principal, {
               ...kept,
@@ -340,7 +343,7 @@ export class BookService {
           return {};
         },
         load: async (tx, fileId) => {
-          const loaded = await loadBookFile(tx, fileId);
+          const loaded = await loadBookFile(tx, fileId, staged);
           return loaded === null ? null : { ...loaded.header.file, book: loaded.book };
         },
       },
@@ -368,7 +371,7 @@ export class BookService {
       const loaded = await mustLoad(tx, fileId);
       const at = new Date(this.adapters.clock.now());
       await giveTotals(tx, audit, principal, loaded, totals, at);
-      return (await mustLoad(tx, fileId)).book;
+      return (await mustLoad(tx, fileId, loaded.rows)).book;
     });
   }
 
@@ -411,7 +414,7 @@ export class BookService {
           ...(body.reason === undefined ? {} : { reason: body.reason }),
           details: { fileName: loaded.book.fileName, rows, ...details },
         });
-        return (await mustLoad(tx, fileId)).book;
+        return (await mustLoad(tx, fileId, loaded.rows)).book;
       });
     } catch (error) {
       if (error instanceof ComparedAgain) await this.compareAgain(principal, requestId, fileId);
@@ -450,7 +453,7 @@ export class BookService {
       loaded.source === 'book' && movesFigures(taking.map((row) => row.payload.kind))
         ? await standingsOn(tx, asOf)
         : null;
-    const every = await loadEveryRow(tx, file.id);
+    const every = await loadEveryRow(tx, loaded);
     const taken = await approveRows(tx, audit, {
       principal,
       file,
@@ -494,9 +497,9 @@ export class BookService {
   ): Promise<BookFile> {
     return this.db.run(principal, requestId, async (tx, audit) => {
       await lockBook(tx);
-      const { book, rows } = await mustLoad(tx, fileId);
-      const theirs = new Set(rows.map((row) => row.id));
-      const every = (await loadEveryRow(tx, fileId)).filter(stillSpeaks);
+      const loaded = await mustLoad(tx, fileId);
+      const theirs = new Set(loaded.rows.map((row) => row.id));
+      const every = (await loadEveryRow(tx, loaded)).filter(stillSpeaks);
       const names = choicesOf(every);
       const planned = await compareRows(tx, {
         rows: every.map(inputOf),
@@ -537,10 +540,12 @@ export class BookService {
           action: 'intake.revalidate',
           entity: 'stg.intake_file',
           entityId: fileId,
-          details: { fileName: book.fileName, rows: settled },
+          details: { fileName: loaded.book.fileName, rows: settled },
         });
       }
-      return (await mustLoad(tx, fileId)).book;
+      const changed = new Set(items.map(({ id }) => id));
+      const asTheyWere = loaded.rows.filter(({ id }) => !changed.has(id));
+      return (await mustLoad(tx, fileId, asTheyWere)).book;
     });
   }
 
@@ -605,7 +610,7 @@ export class BookService {
         ...(body.reason === undefined ? {} : { reason: body.reason }),
         details: { fileName, kind },
       });
-      return (await mustLoad(tx, id)).book;
+      return (await mustLoad(tx, id, [staged.row])).book;
     });
   }
 
@@ -636,10 +641,7 @@ export class BookService {
       });
       await writeStaged(tx, schema.intakeRow, [staged], []);
     });
-    const every = await loadEveryRow(tx, id);
-    const only = every[0];
-    if (only === undefined) throw new Error('the form was not staged');
-    return { file: { id, source: 'entry', fileName, documentId: null }, row: only };
+    return { file: { id, source: 'entry', fileName, documentId: null }, row: asStaged(staged) };
   }
 
   /** How many records of each kind are on record. */
@@ -705,8 +707,12 @@ const paperFile = (name: string, bytes: Uint8Array, contentHash: string): Receiv
 const inFileOrder = (rows: readonly PlannedRow[]): PlannedRow[] =>
   [...rows].sort((a, b) => a.no - b.no);
 
-async function mustLoad(tx: Tx, fileId: string): Promise<LoadedBookFile> {
-  const loaded = await loadBookFile(tx, fileId);
+async function mustLoad(
+  tx: Tx,
+  fileId: string,
+  known: readonly StagedBookRow[] = [],
+): Promise<LoadedBookFile> {
+  const loaded = await loadBookFile(tx, fileId, known);
   if (loaded === null) throw new ProblemError(404, 'not-found', NOT_FOUND);
   return loaded;
 }
