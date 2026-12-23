@@ -14,10 +14,13 @@ import {
   gainByDriver,
   gainInCurrency,
   inCurrency,
+  movedBetween,
+  movedInCurrency,
   poolCoverage,
   pooledFigures,
   pooledOnDate,
   positionOnDate,
+  positionValue,
   rateOn,
   rateTable,
   ratesMissing,
@@ -468,6 +471,119 @@ describe('a commitment in another currency (docs/08 rules 19.4 and 19.6)', () =>
         // Why there is no value is said as in its own currency; a missing rate is named instead.
         expect(answer.markReason).toBe(inItsOwn.markReason);
       }),
+      { numRuns: 300 },
+    );
+  });
+});
+
+describe('what moved between two values, in another currency (docs/08 rule 19.8)', () => {
+  const days = fc
+    .tuple(fc.integer({ min: 0, max: DAYS - 1 }), fc.integer({ min: 1, max: 200 }), fc.boolean())
+    .map(([from, more, isFirst]) => ({
+      from: isFirst ? null : addDays(START, from),
+      to: addDays(START, Math.min(DAYS, from + more)),
+    }));
+  const SIDES = ['paidIn', 'received'] as const;
+  /** The payments between the last one the first value holds and the last one the second does. */
+  const between = (
+    input: Input,
+    side: (typeof SIDES)[number],
+    { from, to }: { from: IsoDate | null; to: IsoDate },
+  ): TypedCashFlow[] => {
+    const after = from === null ? '' : positionValue({ ...input, asOf: from }).holds[side];
+    const until = positionValue({ ...input, asOf: to }).holds[side];
+    const kinds = side === 'paidIn' ? ['contribution'] : BACK;
+    return input.flows.filter(
+      (f) => kinds.includes(f.kind) && f.date > after && f.date <= until && !D(f.amount).isZero(),
+    );
+  };
+
+  it('is what moved, untouched, in its own currency', () => {
+    fc.assert(
+      fc.property(position, days, ratesOf('EUR'), (input, { from, to }, rates) => {
+        const { open, needed, used, ...moved } = movedInCurrency(
+          input,
+          from,
+          to,
+          exchange(rates, 'EUR', 'EUR'),
+        );
+        expect(moved).toEqual(movedBetween(input, from, to));
+        expect([open, needed, used]).toEqual([{ paidIn: null, received: null }, [], []]);
+      }),
+    );
+  });
+
+  it('counts each payment at the rate of its day, and says why an amount is open', () => {
+    fc.assert(
+      fc.property(position, days, ratesOf('EUR'), (input, span, rates) => {
+        const own = movedBetween(input, span.from, span.to);
+        const there = movedInCurrency(input, span.from, span.to, exchange(rates));
+        expect(there.hasMoved).toBe(own.hasMoved);
+        for (const side of SIDES) {
+          const [told, why] = [own[side], there.open[side]];
+          const payments = between(input, side, span);
+          const sum = payments.reduce((all, f) => all.plus(D(f.amount).abs()), ZERO);
+          if (told === null || told.isZero()) {
+            // Open in its own currency, or nothing: no rate is asked for.
+            expect([there[side]?.toFixed() ?? null, why]).toEqual([
+              told === null ? null : '0',
+              null,
+            ]);
+            continue;
+          }
+          if (!sum.eq(told)) {
+            expect([there[side], why]).toEqual([null, 'no_day']);
+            continue;
+          }
+          const at = payments.map((f) => ({ ...f, rate: onRecord(rates, 'EUR', f.date) }));
+          if (at.some(({ rate }) => rate === null)) {
+            expect([there[side], why]).toEqual([null, 'no_rate']);
+            continue;
+          }
+          expect(why).toBeNull();
+          expect(there[side]!.toFixed()).toBe(
+            at
+              .reduce((all, f) => all.plus(atTen(D(f.amount).abs().times(f.rate!.dollars))), ZERO)
+              .toFixed(),
+          );
+        }
+        for (const { day } of there.needed) expect(onRecord(rates, 'EUR', day)).toBeNull();
+        expect(there.needed.length > 0).toBe(SIDES.some((side) => there.open[side] === 'no_rate'));
+      }),
+      { numRuns: 400 },
+    );
+  });
+
+  it('has each payment in one line, so the lines of a position come to what all of them do', () => {
+    fc.assert(
+      fc.property(
+        position,
+        fc.uniqueArray(fc.integer({ min: 0, max: DAYS }), { minLength: 2, maxLength: 5 }),
+        ratesOf('EUR', true),
+        (input, some, rates) => {
+          const ends = [...some].sort((a, b) => a - b).map((n) => addDays(START, n));
+          const lines = ends.map((to, i) =>
+            movedInCurrency(input, i === 0 ? null : ends[i - 1]!, to, exchange(rates)),
+          );
+          const last = ends.at(-1)!;
+          for (const side of SIDES) {
+            if (lines.some((line) => line[side] === null)) continue;
+            const sum = lines.reduce((all, line) => all.plus(line[side]!), ZERO);
+            const all = between(input, side, { from: null, to: last }).reduce(
+              (total, f) =>
+                total.plus(
+                  atTen(
+                    D(f.amount)
+                      .abs()
+                      .times(onRecord(rates, 'EUR', f.date)!.dollars),
+                  ),
+                ),
+              ZERO,
+            );
+            expect(sum.toFixed()).toBe(all.toFixed());
+          }
+        },
+      ),
       { numRuns: 300 },
     );
   });

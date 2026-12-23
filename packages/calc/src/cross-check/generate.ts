@@ -2843,6 +2843,11 @@ function run(seed: number, perKind: number): Case[] {
           marks: rnd() < 0.85 ? marks : null,
         };
       }),
+      // What a line of a client package has between its two values, and all of it up to the first.
+      moves: asked.flatMap((question) => [
+        { ...question, from: addDays(question.asOf, -int(1, 200)) },
+        { ...question, from: null },
+      ]),
     };
     cases.push({
       id: id++,

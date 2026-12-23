@@ -156,6 +156,36 @@ def test_a_pool_sums_what_its_positions_come_to_and_names_what_each_waits_for(
     assert named == {day for p in waiting for day, _ in p["needed"]}
 
 
+@settings(max_examples=150, deadline=None)
+@given(book(), rates(), st.lists(st.integers(1, 390), min_size=1, max_size=3, unique=True))
+def test_the_lines_of_a_position_have_each_payment_once_at_the_rate_of_its_day(
+    position: Row, table: list[Row], days: list[int]
+) -> None:
+    ends = [on_day(n) for n in sorted(days)]
+    own = [od.moved_between(position, a, b) for a, b in zip([None, *ends], ends, strict=False)]
+    there = [
+        currency.moved_in_currency(position, a, b, exchange(table))
+        for a, b in zip([None, *ends], ends, strict=False)
+    ]
+    held = od.worth_on_date({**position, "asOf": ends[-1]}).held_to
+    for side, key in enumerate(("paidIn", "received")):
+        for mine, theirs in zip(own, there, strict=True):
+            # Every payment is on record here, so a rate is all that can be missing.
+            assert theirs["open"][key] in (None, "no_rate")
+            assert (theirs[key] is None) == (mine[key] is None or theirs["open"][key] is not None)
+        if any(line[key] is None for line in there):
+            continue
+        kinds = ("contribution",) if side == 0 else ("distribution", "interest")
+        paid = [
+            exchange(table).put(currency.Leg(abs(Fraction(f["amount"])), f["date"]))
+            for f in position["flows"]
+            if f["kind"] in kinds and date.fromisoformat(f["date"]) <= held[side]
+        ]
+        assert None not in paid
+        total = sum((amount for amount in paid if amount is not None), Fraction(0))
+        assert sum((Fraction(line[key]) for line in there), Fraction(0)) == total
+
+
 def test_rates_that_cannot_be_are_refused() -> None:
     euro = {"currency": "EUR", "date": "2024-06-28", "dollars": "1.07"}
     for wrong in (

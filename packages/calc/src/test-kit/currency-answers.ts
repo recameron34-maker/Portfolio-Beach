@@ -7,6 +7,7 @@ import type {
   Exchange,
   GainInCurrency,
   IsoDate,
+  MovedInCurrency,
   PoolCoverage,
   PooledFigures,
   PositionOnDate,
@@ -24,6 +25,7 @@ import {
   gainByDriver,
   gainInCurrency,
   inCurrency,
+  movedInCurrency,
   poolCoverage,
   pooledFigures,
   pooledOnDate,
@@ -68,6 +70,8 @@ export interface CurrencyQuestions {
   /** Commitments, whose own amount and unfunded part are open (rule 19.4). */
   accounts: readonly (Asked &
     CommitmentAccountInput & { currency: string; openDaysBack: number })[];
+  /** What moved between the value of `from`, or the start, and that of the day asked for. */
+  moves: readonly (Asked & { position: string; from: IsoDate | null })[];
 }
 
 interface RateSaid {
@@ -94,6 +98,12 @@ export interface CurrencyAnswers {
     conversion: Pick<ConversionSaid, 'from' | 'to' | 'undated' | 'needed' | 'valueAt'> & {
       openAt: (RateNeeded & RateSaid)[];
     };
+  })[];
+  moves: (Pick<MovedInCurrency, 'hasMoved' | 'open'> & {
+    paidIn: string | null;
+    received: string | null;
+    needed: RateNeeded[];
+    used: (RateNeeded & RateSaid)[];
   })[];
 }
 
@@ -226,6 +236,23 @@ export function currencyAnswers(asked: CurrencyQuestions): CurrencyAnswers {
           valueAt: usedAsItTravels(conversion.valueAt),
           openAt: usedAsItTravels(conversion.openAt),
         },
+      };
+    }),
+    moves: asked.moves.map((question) => {
+      const { position, from, asOf } = question;
+      const { flows, marks, exitDate, statements } = named(position);
+      const moved = movedInCurrency(
+        { flows, marks, exitDate, ...(statements === undefined ? {} : { statements }) },
+        from,
+        asOf,
+        exchangeOf(position, question),
+      );
+      return {
+        ...moved,
+        paidIn: toDecimalString(moved.paidIn),
+        received: toDecimalString(moved.received),
+        needed: [...moved.needed],
+        used: usedAsItTravels(moved.used),
       };
     }),
   };

@@ -4,10 +4,11 @@ import { summarizeFlows, toSignedFlows } from './cashflows.js';
 import type { IsoDate } from './dates.js';
 import type { Decimal, DecimalInput } from './decimal.js';
 import { D, ONE } from './decimal.js';
+import type { MovedBetween, Side } from './payments.js';
 import { exchanged } from './rates.js';
-import type { Exchange, Exchanged, RateNeeded } from './rates.js';
-import type { PositionOnDate, ReportedValue } from './value.js';
-import { returnFlows } from './value.js';
+import type { Exchange, Exchanged, RateNeeded, RateUsed } from './rates.js';
+import type { PositionOnDate, PositionOnDateInput, ReportedValue } from './value.js';
+import { movedBetween, positionValue, returnFlows } from './value.js';
 
 /*
  * The figures of a position in another currency than its own (docs/08 section 19, decision 0041
@@ -135,6 +136,73 @@ export function inCurrency(
       valueAt: value === null ? [] : value.used,
       partsOn: hasGain ? (nav.isZero() ? lastMoved : valueDay) : null,
     },
+  };
+}
+
+/**
+ * Why an amount that is known in a position's own currency is open in another: a rate that is not
+ * on record (rule 19.6), or a total nobody gave a day of, which no rate fits (rule 19.5).
+ */
+export type Unconverted = 'no_rate' | 'no_day';
+
+/** What was paid in and received between the values of two days, in another currency. */
+export interface MovedInCurrency extends MovedBetween {
+  /** Null for an amount that is there, and for one that is open in the position's own currency too. */
+  open: Readonly<Record<Side, Unconverted | null>>;
+  /** The rates that are missing and those that counted, each once, by day. */
+  needed: readonly RateNeeded[];
+  used: readonly RateUsed[];
+}
+
+/**
+ * Rule 19.8: what moved between the values of two days (`movedBetween`, rule 18.10), in another
+ * currency. What it comes to is told in the position's own first. Where the payments on record of
+ * that time come to the same, each of them counts at the rate of its own day; where a total tells
+ * it, it has no day, and is open.
+ */
+export function movedInCurrency(
+  position: Omit<PositionOnDateInput, 'asOf'>,
+  from: IsoDate | null,
+  to: IsoDate,
+  exchange: Exchange,
+): MovedInCurrency {
+  const told = movedBetween(position, from, to);
+  if (exchange.from === exchange.to)
+    return { ...told, open: { paidIn: null, received: null }, needed: [], used: [] };
+  const first = from === null ? null : positionValue({ ...position, asOf: from }).holds;
+  const last = positionValue({ ...position, asOf: to }).holds;
+  const answers: Exchanged[] = [];
+  const put = (side: Side): { amount: Decimal | null; open: Unconverted | null } => {
+    const amount = told[side];
+    // Nothing is nothing in every currency.
+    if (amount === null || amount.isZero()) return { amount, open: null };
+    const sumOf = (flows: readonly TypedCashFlow[]): Decimal => {
+      const { contributions, distributions } = summarizeFlows(flows);
+      return side === 'paidIn' ? contributions : distributions;
+    };
+    const payments = position.flows.filter(
+      (f) =>
+        (first === null || f.date > first[side]) && f.date <= last[side] && !sumOf([f]).isZero(),
+    );
+    if (!sumOf(payments).eq(amount)) return { amount: null, open: 'no_day' };
+    const each = payments.map((flow) => {
+      const answer = exchanged(flow.amount, flow.date, exchange);
+      answers.push(answer);
+      return answer.amount === null ? null : { ...flow, amount: answer.amount };
+    });
+    const converted = each.filter((flow) => flow !== null);
+    return converted.length < each.length
+      ? { amount: null, open: 'no_rate' }
+      : { amount: sumOf(converted), open: null };
+  };
+  const [paidIn, received] = [put('paidIn'), put('received')];
+  return {
+    paidIn: paidIn.amount,
+    received: received.amount,
+    hasMoved: told.hasMoved,
+    open: { paidIn: paidIn.open, received: received.open },
+    needed: ratesOnce(answers.flatMap(({ needed }) => needed)),
+    used: ratesOnce(answers.flatMap(({ used }) => used)),
   };
 }
 

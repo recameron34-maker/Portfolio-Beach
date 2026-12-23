@@ -409,6 +409,48 @@ def account(question: Row, rates: dict[tuple[str, date], Fraction]) -> Row:
     }
 
 
+def moved_in_currency(inp: Row, start: str | None, end: str, exchange: Exchange) -> Row:
+    """Rule 19.8: what went in and came back between two values, in another currency, as it travels.
+
+    Our own payments of the time between are legs of their own days. Where they are not the whole of
+    what is known to have moved, a total says it, and a total has no day.
+    """
+    own = od.moved_between(inp, start, end)
+    if exchange.source == exchange.target:
+        return {**own, "open": {"paidIn": None, "received": None}, "needed": [], "used": []}
+    first = None if start is None else od.worth_on_date({**inp, "asOf": start})
+    until = od.worth_on_date({**inp, "asOf": end}).held_to
+    there: dict[str, Fraction | None] = {}
+    why: dict[str, str | None] = {}
+    for side, (key, kinds) in enumerate((("paidIn", PAID_IN), ("received", RECEIVED))):
+        there[key], why[key] = None, None
+        if own[key] is None:
+            continue
+        legs = [
+            Leg(size(f), f["date"])
+            for f in inp["flows"]
+            if f["kind"] in kinds
+            and size(f) != 0
+            and date.fromisoformat(f["date"]) <= until[side]
+            and (first is None or date.fromisoformat(f["date"]) > first.held_to[side])
+        ]
+        if Fraction(own[key]) == 0:
+            there[key] = Fraction(0)
+        elif sum((leg.amount for leg in legs), Fraction(0)) != Fraction(own[key]):
+            why[key] = "no_day"
+        else:
+            there[key] = _whole([exchange.put(leg) for leg in legs])
+            why[key] = "no_rate" if there[key] is None else None
+    return {
+        "paidIn": travels(there["paidIn"]),
+        "received": travels(there["received"]),
+        "hasMoved": own["hasMoved"],
+        "open": why,
+        "needed": _names(exchange.needed),
+        "used": _rates_used({"used": exchange.used}, exchange.used),
+    }
+
+
 def answers(inp: Row) -> Row:
     """Every question of a book in more than one currency, as fixture 56 and the cross-check ask."""
 
@@ -468,4 +510,13 @@ def answers(inp: Row) -> Row:
             for q in inp["gains"]
         ],
         "accounts": [account(q, table(q)) for q in inp["accounts"]],
+        "moves": [
+            moved_in_currency(
+                inp["positions"][q["position"]],
+                q["from"],
+                q["asOf"],
+                exchange_of(q["position"], q),
+            )
+            for q in inp["moves"]
+        ],
     }
