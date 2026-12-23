@@ -18,7 +18,10 @@ import { turnDownWaiting } from './waiting.js';
 const TAKEN_ITS_PLACE = 'The same file was added again, and that reading took its place.';
 
 /** An earlier file of the same bytes. */
-type Earlier = { id: string; fileName: string };
+interface Earlier extends Record<string, unknown> {
+  id: string;
+  fileName: string;
+}
 
 const mark = (
   tx: Tx,

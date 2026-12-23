@@ -100,14 +100,9 @@ export function decidedWords(request: TakeBackRequest): string {
   const { state, decidedAt, decidedBy, decisionReason, result } = request;
   const when = decidedAt === null ? '' : ` on ${dayOf(decidedAt)}`;
   const why = decisionReason === null ? '' : `: "${decisionReason}"`;
-  switch (state) {
-    case 'Refused':
-      return `Refused${when}${byWords(decidedBy)}${why}`;
-    case 'Withdrawn':
-      return `Withdrawn${when}${why}`;
-    default:
-      return `Taken back${when}, approved${byWords(decidedBy)}. ${result === null ? '' : resultWords(result)}`.trim();
-  }
+  if (state === 'Refused') return `Refused${when}${byWords(decidedBy)}${why}`;
+  if (state === 'Withdrawn') return `Withdrawn${when}${why}`;
+  return `Taken back${when}, approved${byWords(decidedBy)}. ${result === null ? '' : resultWords(result)}`.trim();
 }
 
 /** Over the rows of a file that was taken back. The reason is not given to who may not see all of it. */

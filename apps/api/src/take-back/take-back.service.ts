@@ -31,7 +31,7 @@ import { micros, named, writtenAt } from './catalog.js';
 import { planOf } from './plan.js';
 import type { Plan } from './plan.js';
 import { TABLE_OF } from './tables.js';
-import { isRestedOn, resultOf, viewOf } from './view.js';
+import { isRestedOn, viewOf } from './view.js';
 import { carryOut, changedMeanwhile, positionsTouched } from './write.js';
 
 /*
@@ -403,10 +403,7 @@ async function answer(
     source: file.source,
     ...(plan === null ? NOTHING : await viewOf(tx, plan, await loadLists(tx))),
     stops,
-    open:
-      open === undefined
-        ? null
-        : { ...open.request, changed: plan === null || open.shown !== plan.digest },
+    open: open === undefined ? null : { ...open.request, changed: open.shown !== plan?.digest },
     earlier: requests.flatMap(({ request }) => (request.state === 'Asked' ? [] : [request])),
   };
 }

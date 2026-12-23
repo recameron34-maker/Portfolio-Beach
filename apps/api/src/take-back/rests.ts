@@ -325,7 +325,7 @@ async function firmFigures(tx: Tx, { added, changed, times }: Written): Promise<
   });
 }
 
-type TakenInRow = {
+interface TakenInRow extends Record<string, unknown> {
   id: string;
   file: string;
   target: string | null;
@@ -337,7 +337,7 @@ type TakenInRow = {
     links: { recordId: string | null }[];
   };
   changes: { field: string; after: string | null }[];
-};
+}
 
 /** The records a staged row is about, by their ids. */
 const recordsIn = ({ target, payload }: TakenInRow): string[] =>

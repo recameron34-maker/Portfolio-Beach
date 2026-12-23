@@ -276,11 +276,11 @@ describe('what was taken out of the book (migration 0092)', () => {
         'core.lp_commitment',
       ]) {
         const settled = await readAfter([], table, ['service']);
-        expect(settled['service'], table).toBe(0);
+        expect(settled.service, table).toBe(0);
         const correcting = await readAfter([], table, ['service'], step(APPROVED));
         const all = await handle.query<{ n: number }>(`select count(*)::int as n from ${table}`);
-        expect(correcting['service'], table).toBe(all[0]?.n);
-        expect(correcting['service'], table).toBeGreaterThan(0);
+        expect(correcting.service, table).toBe(all[0]?.n);
+        expect(correcting.service, table).toBeGreaterThan(0);
       }
       // A person who sets the same words reads what their own roles read.
       const viewer = await readAfter([], 'audit.event', ['viewer', 'deal_team'], step(APPROVED));

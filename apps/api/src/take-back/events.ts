@@ -51,7 +51,7 @@ const BY_NAME: Readonly<Record<string, string>> = {
   sponsor_fund_id: 'core.sponsor_fund',
 };
 
-type Event = {
+interface Event extends Record<string, unknown> {
   table: OutTableName;
   id: string;
   at: string;
@@ -59,7 +59,7 @@ type Event = {
   details: Record<string, unknown>;
   /** The changes of the staged row the event is about. */
   staged: { field: string; before: string | null; after: string | null }[] | null;
-};
+}
 
 const isPair = (value: unknown): value is { before: unknown; after: unknown } =>
   typeof value === 'object' && value !== null && 'before' in value && 'after' in value;

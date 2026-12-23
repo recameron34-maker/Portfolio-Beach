@@ -61,23 +61,23 @@ export function takeBackAs(h: Harness, who: string): TakeBackAs {
 
 /** What the list of files says became of one, beside its rows. */
 export async function outcomeInList(h: Harness, fileId: string): Promise<unknown> {
-  const { body } = await h
+  const answer = await h
     .http()
     .get('/api/v1/intake/files?source=book&limit=100')
     .set('authorization', h.as('ops.one'))
     .expect(200);
-  const { items } = body as { items: { id: string; outcome?: unknown }[] };
+  const { items } = answer.body as { items: { id: string; outcome?: unknown }[] };
   return items.find(({ id }) => id === fileId)?.outcome;
 }
 
 /** What the audit trail tells somebody, of one action. */
 export async function trailOf(h: Harness, action: string, who: string): Promise<AuditEventRow[]> {
-  const { body } = await h
+  const answer = await h
     .http()
     .get(`/api/v1/audit/events?limit=200&action=${action}`)
     .set('authorization', h.as(who))
     .expect(200);
-  return auditPage.parse(body).items;
+  return auditPage.parse(answer.body).items;
 }
 
 /** Asked for by one person and approved by another. */

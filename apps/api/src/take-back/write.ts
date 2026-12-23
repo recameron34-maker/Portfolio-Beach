@@ -77,7 +77,10 @@ async function takeOut(tx: Tx, correctionId: string, rows: Iterable<Row>): Promi
   return figures;
 }
 
-type Returning = { row: Row; columns: ReadonlyMap<string, Return> };
+interface Returning {
+  row: Row;
+  columns: ReadonlyMap<string, Return>;
+}
 
 /** The values as one JSON text, each as the text it is: a figure keeps every decimal it has. */
 const patchOf = (columns: ReadonlyMap<string, Return>): string =>

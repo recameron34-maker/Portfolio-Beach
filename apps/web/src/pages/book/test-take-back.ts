@@ -35,9 +35,7 @@ function worded(
 ): string | null {
   if (value === null) return null;
   if (type === 'amount' || type === 'signed')
-    return D(value)
-      .toFixed(2)
-      .replace(/\B(?=(?:\d{3})+\.)/g, ',');
+    return Number(D(value).toFixed(2)).toLocaleString('en-US', { minimumFractionDigits: 2 });
   return type === 'percent' ? `${D(value).times(100).toFixed(1)}%` : dayWords(value);
 }
 
