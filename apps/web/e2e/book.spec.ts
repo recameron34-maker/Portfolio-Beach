@@ -537,7 +537,7 @@ for (const width of [1280, 360]) {
       );
       const address = `/capital-notices/${items.find(({ scenarioTag }) => scenarioTag === 'wire_change')?.id ?? ''}`;
       const share =
-        'It is 10% of the commitment. Sample Beach Co-Invest II was asked for 8% (due Jul 9, 2025). At 8% it would be $2,000,000.00.';
+        'It is 10% of the commitment. Sample Beach Co-Invest II was asked for 8% (due Jul 9, 2025). At 8% it would be 2,000,000.';
       // What is read of it follows what was said of it.
       const said: Record<string, unknown> = {
         state: 'Extracted',
@@ -552,7 +552,7 @@ for (const width of [1280, 360]) {
           {
             rule: 'may_be_called',
             answer: 'fits',
-            says: 'It fits the commitment: $12,500,000.00 may still be called on its due date.',
+            says: 'It fits the commitment: 12,500,000 may still be called on its due date.',
           },
         ],
       };
