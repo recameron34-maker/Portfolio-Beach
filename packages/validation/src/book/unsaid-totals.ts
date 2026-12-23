@@ -54,7 +54,8 @@ class Sums {
 /** The rows of a sheet, with a word on each that holds what other rows of it add up to. */
 export function withUnsaidTotals(kind: BookKind, rows: readonly BookReadRow[]): BookReadRow[] {
   const money = BOOK_KIND_SPECS[kind].fields.filter(isMoney);
-  const { day, type } = countedBy(kind);
+  // A plan has a sum for each year, as figures have one for each day.
+  const { day = kind === 'commitment_plan' ? 'year' : '', type = '' } = countedBy(kind);
   const nameField = ({ values }: BookReadRow): string =>
     IDENTITY[kind].find((key) => (values[key] ?? null) !== null) ?? '';
   const read = rows.map((row) => {
@@ -65,7 +66,7 @@ export function withUnsaidTotals(kind: BookKind, rows: readonly BookReadRow[]): 
       }),
     );
     // One sum is of one currency, one sort of movement and one day.
-    const parts = ['currency', type ?? '', day ?? ''].map((field) => row.values[field] ?? '');
+    const parts = ['currency', type, day].map((field) => row.values[field] ?? '');
     const name = normalizeName(row.values[nameField(row)] ?? '');
     return { row, name, figures, key: JSON.stringify(parts) };
   });

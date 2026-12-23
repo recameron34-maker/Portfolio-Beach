@@ -108,6 +108,28 @@ describe('a row that holds what the rows over it add up to', () => {
     );
   });
 
+  it('is found in each year of a commitment plan', () => {
+    expect(
+      doubted(
+        'Commitment plan',
+        `
+        Vehicle                 | Year | Planned commitments | Currency
+        Example Beach Program I | 2027 | 40,000,000          | USD
+        Sample Shore Program II | 2027 | 10,000,000          | USD
+        Trial Dune Program      | 2027 | 5,000,000           | USD
+        All programs            | 2027 | 55,000,000          | USD
+        Example Beach Program I | 2028 | 50,000,000          | USD
+        Sample Shore Program II | 2028 | 12,000,000          | USD
+        Trial Dune Program      | 2028 | 6,000,000           | USD
+        All programs            | 2028 | 68,000,000          | USD
+        `,
+      ),
+    ).toEqual([
+      `5 warning: "All programs" holds exactly what rows 2 to 4 add up to, in planned commitments. ${LEAVE}`,
+      `9 warning: "All programs" holds exactly what rows 6 to 8 add up to, in planned commitments. ${LEAVE}`,
+    ]);
+  });
+
   it('is not made of a company whose figures only happen to match', () => {
     // Two at cost under one that is as large as both: the same figure twice says it once.
     expect(

@@ -85,8 +85,22 @@ export const notRead = (
   finding,
 });
 
+/** What the name of a sheet or a title calls commitments that nobody has made yet. */
+const OF_A_PLAN =
+  /\b(?:plan|plans|planned|planning|pacing|budget|forecast|projected|target|targets)\b/i;
+
 /** The entry of a sheet whose figures are sums over a period of what happens on a day. */
 export function movedByPeriod(table: GridTable, what: 'cash flows' | 'commitments'): Recognition {
+  if (what === 'commitments' && wordsAround(table, '', false).some((w) => OF_A_PLAN.test(w.text)))
+    return notRead(
+      table,
+      'commitment_plan',
+      say(
+        'plan_by_year',
+        'warning',
+        'It has a column for each year, and is not read: a commitment plan has a row for each vehicle and year. Give every year its own row, with the vehicle, the year and the planned commitments in three columns.',
+      ),
+    );
   const [kind, own] =
     what === 'cash flows'
       ? (['cash_flow', 'a cash flow is recorded on the day it was paid'] as const)
