@@ -490,9 +490,88 @@ describe('My work', () => {
       'Not listed, because your role does not open them: wire instructions and suggested marks.',
     );
     expect(screen.getByText(/^40 more are not shown\./)).toBeInTheDocument();
-    // Somebody who only reads is offered no task to add and none to finish.
+    // Somebody who only reads is offered no task to add.
     expect(screen.queryByRole('button', { name: 'Add a task' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Answer/ })).not.toBeInTheDocument();
+  });
+
+  it('lets somebody who only reads finish their own task, and nobody else’s', async () => {
+    const given = (who: 'deal' | 'ops', id: string): WorkLine =>
+      workLine({
+        kind: 'task',
+        step: 'finish_task',
+        id,
+        about: null,
+        facts: { text: `A task of ${who}` },
+        with: { person: PERSON[who], roles: [] },
+        mine: who === 'deal' ? 'owner' : null,
+      });
+    withLines([given('deal', TASK), given('ops', VALUE)]);
+    mockApi(routes({}, ['viewer']));
+    renderWithQuery(<WorkPage />);
+    const button = await screen.findByRole('button', { name: 'Mark as done: A task of deal' });
+    expect(screen.queryByRole('button', { name: /A task of ops/ })).not.toBeInTheDocument();
+    await userEvent.setup().click(button);
+    const look = screen.getByTestId('work-look');
+    expect(within(look).getByRole('button', { name: 'Mark as done' })).toBeInTheDocument();
+    // What it says and whose it is stays with those who write tasks.
+    expect(within(look).queryByRole('button', { name: 'Change' })).not.toBeInTheDocument();
+  });
+
+  it('offers a reader of the private portal nothing to finish: nothing of theirs is saved there', async () => {
+    env.privateMode = true;
+    mockApi(routes({}, ['viewer']));
+    renderWithQuery(<WorkPage />);
+    const line = (await screen.findByText('What do we hold in software?')).closest('li');
+    expect(within(line as HTMLElement).queryByRole('button')).not.toBeInTheDocument();
+    expect(
+      within(line as HTMLElement).getByRole('link', {
+        name: 'Open: What do we hold in software?, Example Pension Trust',
+      }),
+    ).toHaveAttribute('href', `/reporting/clients/${CLIENT.id}`);
+  });
+
+  it('has the next step of a note, finished with one press and no word about it', async () => {
+    const user = userEvent.setup();
+    withLines([
+      workLine({
+        kind: 'next_step',
+        step: 'finish_step',
+        id: TASK,
+        facts: { text: 'Send them our questions', code: 'call', on: '2025-06-12' },
+        with: { person: PERSON.deal, roles: [] },
+        mine: 'owner',
+        due: '2025-07-02',
+        when: 'this_week',
+      }),
+    ]);
+    mockApi(
+      routes({
+        [`/api/v1/next-steps/${TASK}/commands`]: () => {
+          withLines([]);
+          return ok({
+            id: TASK,
+            title: 'Send them our questions',
+            dueDate: '2025-07-02',
+            owner: PERSON.deal,
+            state: 'done',
+          });
+        },
+      }),
+    );
+    renderWithQuery(<WorkPage />);
+    expect(await screen.findByTestId('work-line')).toHaveTextContent(
+      'Next stepSend them our questionsTrial Cedar Holdings, Sample Beach Co-Invest I. From the call of Jun 12, 2025',
+    );
+    await user.click(screen.getByRole('button', { name: /^Mark as done: Send them/ }));
+    await user.click(
+      within(screen.getByTestId('work-look')).getByRole('button', { name: 'Mark as done' }),
+    );
+    await waitFor(() =>
+      expect(sentPosts()).toEqual([
+        [`/api/v1/next-steps/${TASK}/commands`, { command: 'complete' }],
+      ]),
+    );
+    expect(await screen.findByTestId('work-empty')).toHaveTextContent('Nothing waits for you');
   });
 
   it('says why when the list cannot be read', async () => {

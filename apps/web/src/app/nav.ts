@@ -3,6 +3,8 @@ export const NAV_GROUPS: { label: string; to: string }[] = [
   { label: 'Home', to: '/' },
   // What waits for the person signed in (decision 0041 D32); a phone opens on it.
   { label: 'My work', to: '/work' },
+  // Who does what and when, and what is due (decision 0041 D32).
+  { label: 'Team schedule', to: '/schedule' },
   { label: 'Pipeline', to: '/pipeline' },
   { label: 'Portfolio', to: '/portfolio' },
   { label: 'Sponsors', to: '/sponsors' },

@@ -101,15 +101,23 @@ describe('my work: tasks, comments and reminders (migration 0096)', () => {
       ['doc.document', ids.documentOpen],
       ['rpt.package', ids.packageA],
       ['rel.interaction', ids.interactionOpen],
-      ['ops.task', ids.taskOpen],
     ];
     for (const [entity, id] of open)
       expect(
         await answer('deal_team', `pb.record_visible('${entity}', '${id}')`),
         `${entity} for the deal team`,
       ).toBe(true);
-    // A kind the list does not hold is closed, whatever id is given.
+    // A kind the list does not hold is closed, whatever id is given. A task is one: nothing is said
+    // about it but its own words.
     expect(await answer('deal_team', `pb.record_visible('core.wall', '${ids.wall}')`)).toBe(false);
+    expect(await answer('deal_team', `pb.record_visible('ops.task', '${ids.taskOpen}')`)).toBe(
+      false,
+    );
+    await refused(
+      'deal_team',
+      /row-level security/,
+      `insert into ops.comment (entity, entity_id, body, created_by) values ('ops.task', '${ids.taskOpen}', 'Done soon.', '${ids.users.dealTeam}')`,
+    );
     expect(
       await answer('deal_team', `pb.record_visible('core.vehicle', '${ids.investment1}')`),
     ).toBe(false);
@@ -135,7 +143,6 @@ describe('my work: tasks, comments and reminders (migration 0096)', () => {
       ['doc.document', ids.documentWalled],
       ['rpt.package', ids.packageWalledA],
       ['rel.interaction', ids.interactionWalled],
-      ['ops.task', ids.taskWalled],
     ];
     for (const [entity, id] of walled) {
       const asked = `pb.record_visible('${entity}', '${id}')`;
@@ -159,7 +166,6 @@ describe('my work: tasks, comments and reminders (migration 0096)', () => {
       ['mon.valuation', ids.valuationWalledDraft],
       ['mon.capital_notice', ids.capitalNoticeFundWalled],
       ['doc.document', ids.documentWalled],
-      ['ops.task', ids.taskWalled],
     ];
     for (const [entity, id] of walled) {
       expect(await answer('wall_member(deal_team)', of(entity, id, inside)), entity).toBe(true);
@@ -169,6 +175,27 @@ describe('my work: tasks, comments and reminders (migration 0096)', () => {
     }
     expect(await answer('operations', of('core.investment', ids.investment1, outside))).toBe(true);
     expect(await answer('operations', of('core.vehicle', ids.vehicle, outside))).toBe(true);
+  });
+
+  it('asks each question of the walls with one plan, however deep it goes', async () => {
+    // Without "offset 0" the planner makes two of every "exists", and two of each inside it: the
+    // names that wait for a person took twelve seconds to plan, for no row at all.
+    const { rows } = await handle.db.execute<{ policy: string; rule: string }>(
+      sql.raw(`select tablename || '.' || policyname as policy, coalesce(qual, '') || coalesce(with_check, '') as rule
+        from pg_policies where schemaname = 'ops' and tablename in ('task', 'comment', 'comment_mention')
+        order by 1`),
+    );
+    const asked = (rule: string, what: RegExp): number => rule.match(what)?.length ?? 0;
+    const deep = rows.filter(({ rule }) => asked(rule, /EXISTS/g) > 0);
+    expect(deep.map(({ policy }) => policy)).toEqual([
+      'comment.read_with_record',
+      'comment.say_it',
+      'comment_mention.name_someone',
+      'comment_mention.read_with_comment',
+      'task.follows_record',
+    ]);
+    for (const { policy, rule } of deep)
+      expect(asked(rule, /OFFSET 0/g), policy).toBe(asked(rule, /EXISTS/g));
   });
 
   it('keeps a comment as it was written', async () => {

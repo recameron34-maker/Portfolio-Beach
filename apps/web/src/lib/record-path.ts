@@ -29,7 +29,6 @@ export function pageOfRecord(entity: string, id: string): string | null {
 const LISTS: Partial<Record<RecordKind, string>> = {
   'core.commitment': '/capital-activity/commitments',
   'mon.deal_change_request': '/valuations/changes',
-  'ops.task': '/work',
 };
 
 /** The part of its owner's page a record is on, where that is not the first. */

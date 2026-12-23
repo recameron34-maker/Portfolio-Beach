@@ -1,6 +1,7 @@
 import { NOTE_WRITE_ROLES, rolesOfRoute, workKind } from '@pb/contracts';
 import type { WorkGroup, WorkKind, WorkLine, WorkPage, WorkStep, WorkWho } from '@pb/contracts';
 import { WORK_GROUPS } from '@pb/workflows';
+import { privateMode } from '../../app/env.js';
 import { joinList, lowerFirst, plural } from '../../lib/format.js';
 import { kindWords } from './words.js';
 
@@ -96,6 +97,14 @@ export const hiddenWords = (hidden: readonly WorkKind[]): string | null =>
 export const mayWriteTasks = (roles: readonly string[]): boolean =>
   rolesOfRoute('POST', '/tasks').some((role) => roles.includes(role));
 
+/**
+ * Who may finish a task and open it again: whoever may write one, and the person it was given to
+ * whatever their role (docs/18 section 26). In the private portal a reader saves nothing, so there
+ * it is not offered to one who only reads: a colleague says that it is done (decision 0041 D32).
+ */
+export const mayFinish = (roles: readonly string[], isTheirs: boolean): boolean =>
+  mayWriteTasks(roles) || (isTheirs && !privateMode);
+
 /** What is shown in the list itself before a step that needs no more than a look (Looks.tsx). */
 export type LookKind = 'value' | 'base_case' | 'wording' | 'statistic' | 'task' | 'step';
 
@@ -113,16 +122,25 @@ const LOOKS: Partial<Record<WorkStep, LookKind>> = {
 /**
  * The look a line's step is taken from, or null where the page of the record is needed: a step of
  * somebody else's, one that asks for more than a look, and a diligence task, which its deal keeps.
- * A task given to somebody else can be finished or changed by whoever may write one, and one's own
- * can be finished whatever one's role (docs/18 section 26). The next step of a note is finished by
- * whom it was given to, or on the page of the note by who wrote that (docs/18 section 27).
+ * The next step of a note is finished by whom it was given to, or on the page of the note by who
+ * wrote that (docs/18 section 27).
  */
 export function lookOf(line: WorkLine, roles: readonly string[]): LookKind | null {
   if (line.kind === 'task' || line.kind === 'question')
-    return mayWriteTasks(roles) || line.mine === 'owner' ? 'task' : null;
+    return mayFinish(roles, line.mine === 'owner') ? 'task' : null;
   if (line.kind === 'next_step')
     return line.mine === 'owner' && roles.some((role) => NOTE_WRITERS.includes(role))
       ? 'step'
       : null;
   return line.mine === null ? null : (LOOKS[line.step] ?? null);
 }
+
+/** The kinds that are finished in the list itself, and on no page of their own. */
+const FINISHED_HERE: ReadonlySet<WorkKind> = new Set(['task', 'question', 'next_step']);
+
+/**
+ * Whether a line offers its step to the reader, or no more than its record: a step of somebody
+ * else's is not theirs to take, and what is finished here needs its look.
+ */
+export const offersStep = (line: WorkLine, roles: readonly string[]): boolean =>
+  line.mine !== null && (!FINISHED_HERE.has(line.kind) || lookOf(line, roles) !== null);
