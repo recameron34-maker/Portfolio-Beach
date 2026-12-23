@@ -166,7 +166,9 @@ function Direction({ word }: { word: string }): ReactNode {
 function Movers({ report }: { report: ShownReport }): ReactNode {
   return (
     <Card>
-      <SectionHeader aside="Locked fair value against the prior quarter end">Movers</SectionHeader>
+      <SectionHeader aside="Locked fair value against the prior quarter end, cash paid in or received included">
+        Movers
+      </SectionHeader>
       {report.movers.length === 0 ? (
         <EmptyLine
           title="No movers"

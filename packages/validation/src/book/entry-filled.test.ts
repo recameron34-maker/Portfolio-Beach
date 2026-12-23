@@ -329,14 +329,14 @@ describe('a line over the headings that says what the amounts are in', () => {
   });
 
   it('is asked about when the amounts could be whole, as the workbook asks for', () => {
-    // 25 million in thousands, or the source is in thousands and somebody wrote the amounts out.
+    // 250 million in thousands, or the source is in thousands and somebody wrote the amounts out.
     const { amounts, needs } = read(
-      under('USD in thousands', flows('USD', '25000', '40000'), 'instead'),
+      under('USD in thousands', flows('USD', '250000', '400000'), 'instead'),
     );
     expect(needs).toEqual([
       'Are the amounts whole, or in thousands? The title in A1 says thousands, and the workbook asks for whole amounts.',
     ]);
-    expect(amounts).toEqual(['25000.00 USD', '40000.00 USD']);
+    expect(amounts).toEqual(['250000.00 USD', '400000.00 USD']);
     const inFull = under('Source in USD thousands.', flows('USD', '250000', '400000'), 'instead');
     expect(read(inFull).needs).toHaveLength(1);
     const large = under('USD in thousands', flows('USD', '25000000', '40000000'), 'instead');
