@@ -8,6 +8,7 @@ import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { foldAccents } from '@pb/validation';
 import { documentDirectory } from './link.js';
+import type { RecordLinks } from './link.js';
 
 /*
  * What a file without a figure is and what it is about (decision 0041, D24), as its name and its
@@ -93,6 +94,13 @@ export function aboutOf({ fileName, pageOne }: FileWords, from: Nameable): About
     namedIn(worded(fileName), from, 1) ?? namedIn(worded(pageOne.slice(0, HEAD)), from, 2);
   return said === 'several' ? null : said;
 }
+
+/** The record the book files a paper for, a position or else a fund, as it is offered to a person. */
+export const filedFor = (
+  { investmentId, sponsorFundId }: Pick<RecordLinks, 'investmentId' | 'sponsorFundId'>,
+  { lists }: Nameable,
+): About | null =>
+  lists.flat().find(({ about }) => about.id === (investmentId ?? sponsorFundId))?.about ?? null;
 
 /** A deal that is over is found by the position it became, or was passed on. */
 const OVER = ['Closed', 'Passed'] as const;

@@ -112,11 +112,12 @@ export const factsOf = ({ docType, home, periodEnd }: KeptAs): DocumentFacts | n
 /** Files that are read page by page. The sheets of any other can still be said to hold rows. */
 const isOfPages = (name: string): boolean => /\.(?:pdf|docx|pptx)$/i.test(name);
 
-/** What is offered for a file without rows, or null when it has some or the hub keeps no such file. */
+/**
+ * What is offered for a file that adds nothing: one without rows, or a paper whose rows are all on
+ * record. Null when it has something to add, or the hub keeps no such file.
+ */
 export const offerOf = ({ status, reading }: HeldFile): BookKeepAs | null =>
-  status === 'held' && reading !== null && reading.rows.length === 0
-    ? (reading.keepAs ?? null)
-    : null;
+  status === 'held' ? (reading?.keepAs ?? null) : null;
 
 /**
  * Whether it is a paper and no more, as far as is known: no row is read of it, and nobody has said

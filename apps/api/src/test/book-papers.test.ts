@@ -7,7 +7,7 @@ import {
   documentDetail,
   documentPage,
 } from '@pb/contracts';
-import type { BookChoices, BookFile, BookRecord, DocumentDetail } from '@pb/contracts';
+import type { BookChoices, BookFile, BookReading, BookRecord, DocumentDetail } from '@pb/contracts';
 import { writePdf } from '@pb/pdf';
 import { bookFileReader } from '../book/file-reader.js';
 import type { BookFileReader } from '../book/reader.js';
@@ -353,6 +353,62 @@ describe('a notice and a report added to the book', () => {
       [investment],
     );
     expect(expected).toEqual({ received_document_id: staged.documentId });
+  });
+});
+
+describe('a paper whose figures are all on record already', () => {
+  const read = async (fileName: string, bytes: Uint8Array): Promise<BookReading> =>
+    bookReading.parse(
+      (
+        await post('ops.one', 'book/readings', { fileName, contentBase64: base64(bytes) }).expect(
+          200,
+        )
+      ).body,
+    );
+  /** The same account in other words: another file, with the figures of the first. */
+  const sentAgain = (fund: string, investor: string): Uint8Array =>
+    paper([
+      [fund],
+      ['Capital Account Statement'],
+      ['As of December 31, 2025'],
+      [`Investor: ${investor}`],
+      ['Beginning balance', '$ 1,000,000'],
+      ['Net gain', '95,000'],
+      ['Ending balance', '$ 1,095,000'],
+      ['Sent again at your request'],
+    ]);
+
+  it('adds nothing, and is offered to be kept as the document it is', async () => {
+    const first = statementOf(FUND_FOUR, PROGRAM, 'December 31, 2025', 1_095_000);
+    const name = 'Growth IV year end.pdf';
+    // It has figures to add: it is kept with them, and nothing is asked.
+    expect((await read(name, first)).keepAs).toBeUndefined();
+    const { documentId } = await approve('ops.one', await take('ops.one', name, first));
+    const again = await read('Growth IV, second copy.pdf', sentAgain(FUND_FOUR, PROGRAM));
+    expect(again.counts).toEqual({ new: 0, changed: 0, unchanged: 1, problem: 0 });
+    expect(again.keepAs).toMatchObject({
+      docType: 'doc_type.capital_account_statement',
+      sure: true,
+      periodEnd: '2025-12-31',
+      about: { kind: 'fund', name: FUND_FOUR },
+      document: null,
+    });
+    // The file itself was kept when its figures were taken in.
+    expect((await read(name, first)).keepAs?.document?.id).toBe(documentId);
+    const report = reportOf(CEDAR, 'December 31, 2025');
+    await approve('ops.one', await take('ops.one', 'Cedar Q4.pdf', report));
+    expect((await read('Cedar Q4.pdf', report)).keepAs?.about).toMatchObject({
+      kind: 'position',
+      name: expect.stringContaining(CEDAR) as string,
+    });
+  });
+
+  it('is not offered where the book keeps none: the account of a client is not for everyone', async () => {
+    const first = statementOf(CLIENT_FUND, CLIENT, 'December 31, 2025', 1_095_000);
+    await approve('ops.one', await take('ops.one', 'Harvest II year end.pdf', first));
+    const again = await read('Harvest II, second copy.pdf', sentAgain(CLIENT_FUND, CLIENT));
+    expect(again.counts).toEqual({ new: 0, changed: 0, unchanged: 1, problem: 0 });
+    expect(again.keepAs).toBeUndefined();
   });
 });
 
