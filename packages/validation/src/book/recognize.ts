@@ -201,6 +201,7 @@ const SHOWS: Readonly<Record<BookKind, readonly (readonly string[])[]>> = {
   ],
   security_right: [['securityClass'], ['rightType'], ['summary']],
   reserve: [['vehicle'], ['reserve']],
+  limit: [['vehicle', 'client'], ['measure'], ['limit']],
 };
 /**
  * What the heading has to say outright, unless the sheet is called by the kind: an "Exit date"
@@ -210,6 +211,7 @@ const SAID_OUTRIGHT: Partial<Record<BookKind, string>> = {
   base_case: 'plannedExit',
   commitment_plan: 'planned',
   reserve: 'reserve',
+  limit: 'limit',
 };
 
 /** Another way to show it: remarks and dates are of a company only beside its name. */
@@ -232,10 +234,11 @@ const SHOWS_WHEN_NAMED: Partial<Record<BookKind, readonly (readonly string[])[]>
   security: [['securityClass'], ['securityType', 'sharesHeld', 'cost', 'costPerShare']],
   security_right: [['securityClass', 'company'], ['rightType'], ['summary']],
   reserve: SHOWS.reserve,
+  limit: SHOWS.limit,
 };
 
-/** What a vehicle does as a whole: a row with an investment of its own is of that one. */
-const OF_ONE_VEHICLE: ReadonlySet<BookKind> = new Set(['reserve'] as const);
+/** What a vehicle does or keeps to as a whole: a row with an investment of its own is of that one. */
+const OF_ONE_VEHICLE: ReadonlySet<BookKind> = new Set(['reserve', 'limit'] as const);
 const namesInvestment = ({ field, column }: ColumnUse): boolean =>
   field === null &&
   fieldsOfHeading('holding', column.heading).some(

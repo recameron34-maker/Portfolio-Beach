@@ -42,6 +42,7 @@ export const BOOK_KINDS = [
   'security',
   'security_right',
   'reserve',
+  'limit',
 ] as const;
 export const bookKind = z.enum(BOOK_KINDS);
 export type BookKind = z.infer<typeof bookKind>;

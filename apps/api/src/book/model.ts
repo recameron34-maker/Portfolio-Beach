@@ -37,6 +37,7 @@ export const FIGURE_KINDS: ReadonlySet<BookKind> = new Set([
   'base_case_year',
   'commitment_plan',
   'reserve',
+  'limit',
 ]);
 /** The fields that say where a figure belongs. */
 export const NAMING = ['investmentNumber', 'company', 'fund', 'vehicle', 'client'] as const;
@@ -249,6 +250,19 @@ export interface ReserveWrite {
   replaces: ReserveOnRecord | null;
 }
 
+/** At most a share of what was committed in one thing of a sort, from a day on. */
+export interface LimitWrite {
+  what: 'limit';
+  /** A vehicle or a client. */
+  holder: Party;
+  measure: string;
+  asOf: string;
+  /** What the row gives and the record does not hold yet, by the name of its column. */
+  figures: Facts;
+  /** The one it takes the place of, which had another day when its form moves it. */
+  replaces: LimitOnRecord | null;
+}
+
 /** A base case with its whole plan, as every row about it leaves it: written once, by one of them. */
 export interface CaseWrite {
   what: 'case';
@@ -348,6 +362,7 @@ export type Write =
   | FundHeldWrite
   | PlanWrite
   | ReserveWrite
+  | LimitWrite
   | CaseWrite
   | ValueWrite
   | QuarterWrite
@@ -395,6 +410,16 @@ export interface ReserveOnRecord {
   vehicleId: string;
   asOf: string;
   /** The amount, what it is for and its day, by the name of the column (mon.vehicle_reserve). */
+  figures: Facts;
+}
+
+export interface LimitOnRecord {
+  id: string;
+  /** The vehicle or the client. */
+  holderId: string;
+  measure: string;
+  asOf: string;
+  /** The share, where it is written and its day, by the name of the column (mon.exposure_limit). */
   figures: Facts;
 }
 

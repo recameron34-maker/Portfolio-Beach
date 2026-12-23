@@ -45,6 +45,7 @@ import { PositionLinks } from './positions.js';
 import { BASE_CASE_PLANNERS } from './plan-base-cases.js';
 import { COMMITMENT_PLAN_PLANNERS } from './plan-commitment-plan.js';
 import { FLOW_PLANNERS } from './plan-flows.js';
+import { LIMIT_PLANNERS } from './plan-limits.js';
 import { NOTICE_PLANNERS } from './plan-notices.js';
 import { PARTY_PLANNERS } from './plan-parties.js';
 import { POSITION_PLANNERS } from './plan-positions.js';
@@ -151,6 +152,7 @@ const PLANNERS: Partial<Record<BookKind, KindPlanner>> = {
   ...BASE_CASE_PLANNERS,
   ...COMMITMENT_PLAN_PLANNERS,
   ...RESERVE_PLANNERS,
+  ...LIMIT_PLANNERS,
   ...SECURITY_PLANNERS,
   ...SECURITY_RIGHT_PLANNERS,
 };

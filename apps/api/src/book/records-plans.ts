@@ -8,15 +8,19 @@ import type { RecordsOf } from './records.js';
 
 /*
  * The lists of what was planned (records.ts): the base case of each investment, its plan by date,
- * what a vehicle plans to commit by year, and what it keeps back. Of a base case the list has what is worked on for a
- * date: the draft that waits, else the one that is confirmed.
+ * what a vehicle plans to commit by year and what it keeps back, and the limits of a vehicle or a
+ * client. Of a base case the list has what is worked on for a date: the draft that waits, else the
+ * one that is confirmed.
  */
 
 const c = schema.underwritingCase;
 const p = schema.underwritingCasePoint;
 const pp = schema.pacingPlan;
 const vr = schema.vehicleReserve;
+const el = schema.exposureLimit;
 const v = schema.vehicle;
+const cl = schema.client;
+const t = schema.taxonomyTerm;
 const d = schema.document;
 
 /** A confirmed case whose correction waits is not the one to change. */
@@ -170,6 +174,44 @@ export const PLAN_RECORDS = {
       updatedAt,
       locator,
       values,
+    }));
+  },
+
+  limit: async (tx, ask) => {
+    const whose = sql<string>`coalesce(${v.name}, ${cl.name})`;
+    const list = ask({
+      sort: sql`lower(${whose}) || ' ' || lpad(${t.sortOrder}::text, 3, '0') || ' ' || ${el.asOf}::text`,
+      id: el.id,
+      names: [v.name, cl.name, t.label, el.document, el.note],
+    });
+    const rows = await tx
+      .select({
+        id: el.id,
+        sort: list.sort,
+        updatedAt: el.updatedAt,
+        locator: el.sourceLocator,
+        vehicle: v.name,
+        client: cl.name,
+        measure: el.measure,
+        share: el.share,
+        asOf: el.asOf,
+        document: el.document,
+        page: el.page,
+        note: el.note,
+      })
+      .from(el)
+      .innerJoin(t, eq(t.code, el.measure))
+      .leftJoin(v, eq(v.id, el.vehicleId))
+      .leftJoin(cl, eq(cl.id, el.clientId))
+      .where(and(list.where, eq(el.status, 'record_status.approved')))
+      .orderBy(...list.orderBy)
+      .limit(list.limit);
+    return rows.map(({ id, sort, updatedAt, locator, share, ...values }) => ({
+      id,
+      sort,
+      updatedAt,
+      locator,
+      values: { ...values, limit: plain(share) },
     }));
   },
 } satisfies Partial<Record<BookKind, RecordsOf>>;

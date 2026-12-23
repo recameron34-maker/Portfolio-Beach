@@ -49,6 +49,16 @@ const plans: GivenRow[] = [
     kind: 'reserve',
     values: { vehicle: PROGRAM, asOf: '2025-01-01', reserve: '2000000', reason: 'Costs' },
   },
+  {
+    kind: 'limit',
+    values: {
+      vehicle: PROGRAM,
+      measure: 'limit_measure.fund',
+      limit: '0.2',
+      asOf: '2025-01-01',
+      document: 'Limited partnership agreement',
+    },
+  },
 ];
 
 describe('the audit trail of a loaded book', () => {
@@ -112,6 +122,7 @@ describe('the audit trail of a loaded book', () => {
     ]);
     expect(await named('pacing_plan.create')).toEqual([`${PROGRAM}, 2026`]);
     expect(await named('vehicle_reserve.create')).toEqual([`${PROGRAM}, 2025-01-01`]);
+    expect(await named('exposure_limit.create')).toEqual([`${PROGRAM}, one fund, 2025-01-01`]);
     expect(await named('intake.approve')).toEqual(['holdings.xlsx', 'holdings.xlsx']);
     // Whatever the book writes has a name in the trail.
     expect((await trail('')).filter((e) => e.entityId !== null && e.record === null)).toEqual([]);

@@ -129,6 +129,8 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
   'mon.pacing_plan': { default: 'restricted_mnpi', retention: 'books_and_records' },
   // What a vehicle keeps back and does not invest (migration 0103): of the same class.
   'mon.vehicle_reserve': { default: 'restricted_mnpi', retention: 'books_and_records' },
+  // The limits of a vehicle or a client (migration 0103): of the class of what they are held against.
+  'mon.exposure_limit': { default: 'restricted_mnpi', retention: 'books_and_records' },
   'mon.realization_outlook': { default: 'restricted_mnpi', retention: 'books_and_records' },
   // The wire instruction register (migration 0013, SEC-12.2): payment data by default. The bank
   // details are ciphertext and the masked form still names the bank; who proposed and who called

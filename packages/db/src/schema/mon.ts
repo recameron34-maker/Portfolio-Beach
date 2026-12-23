@@ -414,6 +414,28 @@ export const vehicleReserve = mon.table('vehicle_reserve', {
   ...standardColumns,
 });
 
+/**
+ * At most a share of what was committed in one company, sponsor, sector, region or fund, for a
+ * vehicle or a client, from a day on (migration 0103, docs/08 rule 27.5, decision 0041 D27), with
+ * the document that says so. Kept as a reserve is; a share of 1 says that the limit no longer holds.
+ */
+export const exposureLimit = mon.table('exposure_limit', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** Whose it is: exactly one of the two. */
+  vehicleId: uuid('vehicle_id'),
+  clientId: uuid('client_id'),
+  measure: text('measure').notNull(),
+  asOf: date('as_of').notNull(),
+  share: numeric('share', { precision: 12, scale: 8 }).notNull(),
+  document: text('document'),
+  page: text('page'),
+  note: text('note'),
+  status: text('status').notNull().default('record_status.draft'),
+  ...lineageColumns,
+  ...approvalColumns,
+  ...standardColumns,
+});
+
 export const realizationOutlook = mon.table('realization_outlook', {
   id: uuid('id').primaryKey().defaultRandom(),
   investmentId: uuid('investment_id').notNull().unique(),

@@ -371,6 +371,10 @@ export const READ_MATRIX: Record<string, Row> = {
   // nobody through one client's entitlement. Three images in the history, for the same readers.
   'mon.vehicle_reserve': row(0, 2, 2, 2, 0, 0, 2, 2, 2),
   'mon.vehicle_reserve_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
+  // Limits (migration 0103, SEC-5.2): those of a vehicle for whoever reads every client, those of a
+  // client for whoever reads that one: client relations entitled to client A read its own.
+  'mon.exposure_limit': row(0, 4, 4, 4, 1, 0, 4, 4, 4),
+  'mon.exposure_limit_history': row(0, 0, 5, 5, 0, 0, 5, 0, 0),
   // The change history of a vehicle, a sponsor, a fund and a company (migration 0057) reads like
   // every history table, one image per insert; a sponsor's past, and that of its funds with their
   // terms, stay inside the sponsor's wall: one of two sponsors, two of three funds.
@@ -1701,6 +1705,26 @@ export const WRITE_MATRIX: WriteCase[] = [
   {
     name: 'delete what a vehicle keeps back',
     sql: `delete from mon.vehicle_reserve where id = '${ids.reserveOpen}'`,
+    allowed: [],
+  },
+  {
+    name: 'record a limit of a vehicle',
+    sql: `insert into mon.exposure_limit (vehicle_id, measure, as_of, share) values ('${ids.vehicle}', 'limit_measure.fund', '2025-06-30', 0.1)`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'record a limit of a client',
+    sql: `insert into mon.exposure_limit (client_id, measure, as_of, share) values ('${ids.clientA}', 'limit_measure.fund', '2025-06-30', 0.1)`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'supersede a limit',
+    sql: `update mon.exposure_limit set status = 'record_status.superseded' where id = '${ids.limitOfClientA}'`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'delete a limit',
+    sql: `delete from mon.exposure_limit where id = '${ids.limitOpen}'`,
     allowed: [],
   },
   // Securities held in a company (migration 0060, docs/18 section 24, decision 0035). The system

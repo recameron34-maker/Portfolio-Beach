@@ -35,6 +35,7 @@ const ABOUT: Record<string, string> = {
   'document.pages': 'Document pages',
   documents: 'Documents',
   expected_documents: 'List of expected documents',
+  exposure_limit: 'Limit',
   extraction_batch: 'Reading of documents',
   extraction_run: 'Reading of a document',
   extraction_value: 'Figure read from a document',
@@ -227,6 +228,7 @@ const FORM: Record<string, BookKind> = {
   'mon.underwriting_case': 'base_case',
   'mon.pacing_plan': 'commitment_plan',
   'mon.vehicle_reserve': 'reserve',
+  'mon.exposure_limit': 'limit',
   'mon.security_class': 'security',
   'mon.security_class_version': 'security',
   'mon.holding_movement': 'security',
@@ -256,6 +258,7 @@ const ON_FORM: Record<string, string> = {
 /** The same for one record, where the forms of others ask for a fact by that name. */
 const ON_ITS_FORM: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   'mon.vehicle_reserve': { amount: 'reserve' },
+  'mon.exposure_limit': { share: 'limit' },
 };
 
 /** Facts no form asks for, in words. */

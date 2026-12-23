@@ -44,6 +44,8 @@ describe('what an audit event says was done', () => {
     ['pacing_plan.create', 'Commitment plan added'],
     ['vehicle_reserve.create', 'Reserve of a vehicle added'],
     ['vehicle_reserve.supersede', 'Reserve of a vehicle replaced by a newer one'],
+    ['exposure_limit.create', 'Limit added'],
+    ['exposure_limit.supersede', 'Limit replaced by a newer one'],
     ['investment.securities.read', 'Securities of an investment opened'],
     ['security_terms.update', 'Terms of a class changed'],
     ['holding_movement.withdraw', 'Shares held withdrawn'],
@@ -170,6 +172,23 @@ describe('what an audit event says of a change', () => {
       'Reserve: $7,000,000, was $5,000,000',
       'Reason: Follow-on for Trial Cedar Holdings, was Costs',
       'Kept from: Feb 1, 2025, was Jan 1, 2025',
+    ]);
+  });
+
+  it('says what a limit was before, and where it is written', () => {
+    expect(
+      changeLines({
+        entity: 'mon.exposure_limit',
+        changes: [
+          { field: 'share', before: '0.15', after: '0.175' },
+          { field: 'document', before: 'Agreement', after: 'Side letter' },
+          { field: 'page', before: '24', after: null },
+        ],
+      }),
+    ).toEqual([
+      'At most: 17.5%, was 15.0%',
+      'Document: Side letter, was Agreement',
+      'Page: none, was 24',
     ]);
   });
 

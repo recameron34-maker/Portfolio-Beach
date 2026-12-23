@@ -274,6 +274,25 @@ export const FIELD_TEXTS: Readonly<Partial<Record<BookKind, FieldTexts>>> = {
     currency: ['The currency of the reserve.', 'USD'],
     reason: ['What it is kept for.', 'Follow-on for Example Cedar Holdings'],
   },
+  limit: {
+    vehicle: [
+      'The vehicle of ours that has the limit. Empty for a limit of a client.',
+      'Example Co-Invest Fund I',
+    ],
+    client: [
+      'The client that has the limit. Empty for a limit of a vehicle.',
+      'Example Pension Plan',
+    ],
+    measure: ['What no more than that may be in.'],
+    limit: ['The most of what was committed. 100% when the limit no longer holds.', '15%'],
+    asOf: [
+      'The day it counts from. A later row takes its place from its own day on.',
+      '2026-12-31',
+    ],
+    document: ['The document that says so, by its title.', 'Limited partnership agreement'],
+    page: ['Where it says so.', '24'],
+    note: ['Anything a reader should know.', 'More with the consent of the advisory committee.'],
+  },
   security: {
     statedAmount: [
       'The amount for each share that the preference is on, when the documents state one.',

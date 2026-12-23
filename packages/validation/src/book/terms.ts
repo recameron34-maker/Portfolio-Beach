@@ -197,6 +197,17 @@ const WORDS: Readonly<Record<string, string>> = {
   'right_type.management_ratchet':
     'management ratchets|sponsor ratchet|performance ratchet|exit ratchet|sweet equity ratchet',
   'right_type.catch_up': 'catch up provision|catchup',
+  // A country is not a region: a limit on one is not measured by the other.
+  'limit_measure.company':
+    'single company|any company|any one company|any single company|portfolio company|one portfolio company|single portfolio company|any one portfolio company|any single portfolio company|issuer|single issuer|one issuer|any one issuer|any single issuer|investment|single investment|one investment|any one investment|any single investment|single asset|one asset|position|single position|company concentration|issuer concentration',
+  'limit_measure.sponsor':
+    'single sponsor|any sponsor|any one sponsor|any single sponsor|manager|one manager|single manager|any one manager|any single manager|gp|one gp|single gp|any one gp|general partner|one general partner|fund manager|one fund manager|sponsor concentration|manager concentration|gp concentration',
+  'limit_measure.sector':
+    'single sector|any sector|any one sector|any single sector|industry|one industry|single industry|any one industry|any single industry|sector concentration|industry concentration',
+  'limit_measure.region':
+    'single region|any region|any one region|any single region|geography|one geography|single geography|any one geography|geographic region|one geographic region|region concentration|geographic concentration',
+  'limit_measure.fund':
+    'single fund|any fund|any one fund|any single fund|underlying fund|one underlying fund|single underlying fund|any one underlying fund|portfolio fund|one portfolio fund|any one portfolio fund|sponsor fund|one sponsor fund|fund commitment|one fund commitment|single fund commitment|fund concentration',
 };
 
 /** The codes of a list that words are written for here. */

@@ -332,6 +332,12 @@ export const ids = {
   // the later in force.
   reserveReplaced: 'fa300000-0000-4000-8000-000000000001',
   reserveOpen: 'fa300000-0000-4000-8000-000000000002',
+  // Limits (migration 0103): one of the vehicle recorded twice for one day, the later in force, and
+  // one of each of the two clients.
+  limitReplaced: 'fa300000-0000-4000-8000-000000000011',
+  limitOpen: 'fa300000-0000-4000-8000-000000000012',
+  limitOfClientA: 'fa300000-0000-4000-8000-000000000013',
+  limitOfClientB: 'fa300000-0000-4000-8000-000000000014',
   // Securities held in a company (migration 0060, decision 0035, D21). A follow-on co-investment
   // in the company of the open position, walled by the fixture wall, and entered after every
   // date the position counts are asked about. Each position records its own classes, each from
@@ -1053,6 +1059,17 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
     update mon.vehicle_reserve set status = 'record_status.superseded' where id = '${ids.reserveReplaced}';
     insert into mon.vehicle_reserve (id, vehicle_id, as_of, amount, reason, status, source_locator, approved_by, approved_at) values
       ('${ids.reserveOpen}', '${ids.vehicle}', '2024-06-30', 5000000, 'Follow-on and costs', 'record_status.approved', 'Reserves row 2', '${u.operations}', '2024-08-01T09:00:00Z');
+  `);
+  // The limits of the vehicle and of its two clients (migration 0103).
+  await handle.exec(`
+    insert into mon.exposure_limit (id, vehicle_id, measure, as_of, share, document, page, status, source_locator, approved_by, approved_at) values
+      ('${ids.limitReplaced}', '${ids.vehicle}', 'limit_measure.company', '2024-06-30', 0.2, 'Partnership agreement', '24', 'record_status.approved', 'Limits row 2', '${u.operations}', '2024-07-20T09:00:00Z');
+    update mon.exposure_limit set status = 'record_status.superseded' where id = '${ids.limitReplaced}';
+    insert into mon.exposure_limit (id, vehicle_id, measure, as_of, share, document, page, status, source_locator, approved_by, approved_at) values
+      ('${ids.limitOpen}', '${ids.vehicle}', 'limit_measure.company', '2024-06-30', 0.15, 'Partnership agreement', '24', 'record_status.approved', 'Limits row 2', '${u.operations}', '2024-08-01T09:00:00Z');
+    insert into mon.exposure_limit (id, client_id, measure, as_of, share, status, source_locator, approved_by, approved_at) values
+      ('${ids.limitOfClientA}', '${ids.clientA}', 'limit_measure.sponsor', '2024-06-30', 0.25, 'record_status.approved', 'Limits row 3', '${u.operations}', '2024-08-01T09:00:00Z'),
+      ('${ids.limitOfClientB}', '${ids.clientB}', 'limit_measure.sponsor', '2024-06-30', 0.3, 'record_status.approved', 'Limits row 4', '${u.operations}', '2024-08-01T09:00:00Z');
   `);
   // Securities held in a company (migration 0060): the walled follow-on in the company of the
   // open position, then one securities form file per position, each record written as promotion

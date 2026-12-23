@@ -80,6 +80,10 @@ export const LISTS: BookLists = new Map([
     'redemption=Redemption|mandatory_conversion=Mandatory conversion|pay_to_play=Pay to play|protective_provision=Protective provision|board_seat=Board seat|pre_emptive=Pre-emptive right|first_refusal=Right of first refusal|co_sale=Co-sale|tag_along=Tag-along|drag_along=Drag-along|registration=Registration rights|information=Information rights|deemed_liquidation=Deemed liquidation|most_favored_nation=Most favored nation|management_ratchet=Management ratchet|catch_up=Catch-up|other_economic=Other economic right|other=Other right',
   ),
   list(
+    'limit_measure',
+    'company=One company|sponsor=One sponsor|sector=One sector|region=One region|fund=One fund',
+  ),
+  list(
     'valuation_method',
     'sponsor_mark=Sponsor mark|market_multiple=Market multiple|dcf=Discounted cash flow|cost=Cost|par_plus_accrued=Par plus accrued (credit)|weekly_report=Weekly report value|report_indication=Indication from sponsor report',
   ),

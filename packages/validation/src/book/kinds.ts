@@ -97,6 +97,8 @@ export interface BookKindSpec {
   figures: boolean;
   /** At least one field of each group must be given, beyond the required ones. */
   oneOf?: readonly (readonly string[])[];
+  /** The workbook given out on 2026-12-22 has no sheet for it: in a workbook it stands behind the ones that has. */
+  added?: true;
   /** The 'term' field that gives the type of a record, where the other fields differ by it. */
   typeField?: string;
   fields: readonly BookField[];
@@ -703,6 +705,7 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
     plural: 'Reserves',
     says: 'What a vehicle keeps back and does not invest, from a day on.',
     figures: true,
+    added: true,
     fields: [
       need(vehicle),
       need({
@@ -724,6 +727,40 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         type: 'text',
         help: 'What it is kept for, such as follow-on investments or costs.',
       }),
+    ],
+  },
+  limit: {
+    kind: 'limit',
+    label: 'Limit',
+    plural: 'Limits',
+    says: 'At most a share of what was committed in one company, sponsor, sector, region or fund, for a vehicle or a client.',
+    figures: true,
+    added: true,
+    oneOf: [['vehicle', 'client']],
+    fields: [
+      as(vehicle, { help: 'Whose limit it is. Give a vehicle or a client, not both.' }),
+      as(client, { help: 'For a limit of one client, over all it committed to our vehicles.' }),
+      need({ key: 'measure', label: 'Limit on', type: 'term', domain: 'limit_measure' }),
+      need({
+        key: 'limit',
+        label: 'At most',
+        type: 'percent',
+        help: 'Of what was committed. 100% when the limit no longer holds.',
+      }),
+      need({
+        key: 'asOf',
+        label: 'Applies from',
+        type: 'date',
+        help: 'It stands until a later one is recorded.',
+      }),
+      {
+        key: 'document',
+        label: 'Document',
+        type: 'text',
+        help: 'What says so, by its title: the page links it when a document on record has the same.',
+      },
+      { key: 'page', label: 'Page', type: 'text', help: 'Where it says so, such as 24.' },
+      note,
     ],
   },
   security: {
@@ -1055,6 +1092,7 @@ export const BOOK_KIND_ORDER: readonly BookKind[] = [
   'security',
   'security_right',
   'reserve',
+  'limit',
 ];
 
 export const bookFieldsOf = (kind: BookKind): readonly BookField[] => BOOK_KIND_SPECS[kind].fields;

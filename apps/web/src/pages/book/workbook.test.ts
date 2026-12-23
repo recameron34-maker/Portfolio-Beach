@@ -90,7 +90,7 @@ describe('the sheets of records', () => {
         [...sheet.headings, ...addedTo(BOOK_KIND_ORDER[at])],
       ]),
     );
-    expect(sheets.slice(sent.length).map(({ name }) => name)).toEqual(['Reserves']);
+    expect(sheets.slice(sent.length).map(({ name }) => name)).toEqual(['Reserves', 'Limits']);
   });
 
   /** The field a heading stands for: its label, or the kind's own word over the names it lists. */

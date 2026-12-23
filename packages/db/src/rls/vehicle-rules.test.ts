@@ -9,8 +9,9 @@ import { expectDbRejection } from '../test-utils.js';
 import { ids, loadFixture } from './fixture.js';
 
 /**
- * What a vehicle keeps to, by migration 0103 (decision 0041 D27): the amount it does not invest.
- * Who reads and writes is in the matrix; here is what the table itself holds to.
+ * What a vehicle keeps to, by migration 0103 (decision 0041 D27): the amount it does not invest, and
+ * its limits, which a client has too. Who reads and writes is in the matrix; here is what the tables
+ * themselves hold to.
  */
 describe('what a vehicle keeps to (migration 0103)', () => {
   let handle: DbHandle;
@@ -84,6 +85,90 @@ describe('what a vehicle keeps to (migration 0103)', () => {
         );
       expect(await read('investor_relations', [ids.clientA, ids.clientB])).toBe(0);
       expect(await read('auditor', [])).toBe(2);
+    });
+  });
+
+  describe('mon.exposure_limit', () => {
+    const OF_VEHICLE = `'${ids.vehicle}', null`;
+    const OF_CLIENT = `null, '${ids.clientA}'`;
+    const limit = (
+      of: string,
+      share: string,
+      { asOf = '2025-06-30', measure = 'fund', status = 'approved', document = 'null' } = {},
+    ): string =>
+      `insert into mon.exposure_limit (vehicle_id, client_id, measure, as_of, share, document, status) values (${of}, 'limit_measure.${measure}', '${asOf}', ${share}, ${document}, 'record_status.${status}')`;
+
+    it('is of a vehicle or of a client, never of both and never of nobody', async () => {
+      await allowed(limit(OF_VEHICLE, '0.15'), limit(OF_CLIENT, '0.15'));
+      await refused(/exposure_limit_of_one/, limit(`'${ids.vehicle}', '${ids.clientA}'`, '0.15'));
+      await refused(/exposure_limit_of_one/, limit('null, null', '0.15'));
+    });
+
+    it('is more than nothing and at most all of it, on one of the five things there are', async () => {
+      await allowed(limit(OF_VEHICLE, '0.00000001'), limit(OF_CLIENT, '1'));
+      for (const share of ['0', '-0.1', '1.00000001'])
+        await refused(/check constraint/, limit(OF_VEHICLE, share));
+      await refused(/null value/, limit(OF_VEHICLE, 'null'));
+      await refused(/foreign key/, limit(OF_VEHICLE, '0.15', { measure: 'currency' }));
+      await refused(/check constraint/, limit(OF_VEHICLE, '0.15', { document: "' '" }));
+    });
+
+    it('has one in force for whose it is, what it is on and a day, changed by superseding it', async () => {
+      const again = { asOf: '2024-06-30', measure: 'company' };
+      await refused(/exposure_limit_one_of_vehicle/, limit(OF_VEHICLE, '0.1', again));
+      await refused(
+        /exposure_limit_one_of_client/,
+        limit(OF_CLIENT, '0.1', { ...again, measure: 'sponsor' }),
+      );
+      await allowed(
+        limit(OF_VEHICLE, '0.1', { ...again, status: 'draft' }),
+        limit(OF_VEHICLE, '0.1', { ...again, measure: 'sponsor' }),
+        limit(OF_VEHICLE, '0.1', { measure: 'company' }),
+        limit(OF_CLIENT, '0.1', again),
+      );
+      const change = (set: string, id: string = ids.limitOpen): string =>
+        `update mon.exposure_limit set ${set} where id = '${id}'`;
+      await allowed(change("status = 'record_status.superseded'"), limit(OF_VEHICLE, '0.1', again));
+      for (const set of [
+        'share = 0.5',
+        "as_of = '2025-06-30'",
+        "document = 'Another'",
+        "measure = 'limit_measure.fund'",
+        "status = 'record_status.draft'",
+      ])
+        await refused(/is approved: it can only be superseded/, change(set));
+      await refused(
+        /superseded and read-only/,
+        change("status = 'record_status.approved'", ids.limitReplaced),
+      );
+      await refused(/immutable/, `delete from mon.exposure_limit where id = '${ids.limitOpen}'`);
+    });
+
+    it('of a client is read by whoever may read that client, and one of a vehicle by none of them', async () => {
+      const read = (role: AppRole, clientIds: string[]): Promise<unknown[]> =>
+        withUserContext(
+          handle.db,
+          { userId: ids.users.viewer, roles: [role], clientIds },
+          async (tx) =>
+            (
+              await tx.execute(
+                sql.raw(
+                  "select id from mon.exposure_limit where status = 'record_status.approved' order by id",
+                ),
+              )
+            ).rows.map((row) => row.id),
+        );
+      expect(await read('investor_relations', [ids.clientB])).toEqual([ids.limitOfClientB]);
+      expect(await read('investor_relations', [ids.clientA, ids.clientB])).toEqual([
+        ids.limitOfClientA,
+        ids.limitOfClientB,
+      ]);
+      expect(await read('investor_relations', [])).toEqual([]);
+      expect(await read('auditor', [])).toEqual([
+        ids.limitOpen,
+        ids.limitOfClientA,
+        ids.limitOfClientB,
+      ]);
     });
   });
 });

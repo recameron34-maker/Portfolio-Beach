@@ -104,22 +104,26 @@ interface Sheet {
   columns: readonly Column[];
   /** The records on it are read; false for a sheet that no kind stands for yet. */
   isRead: boolean;
+  /** Where it stands among the others. */
+  place: number;
   styled: StyledSheetInput;
 }
 
 const [READ_ME, FIELD_GUIDE, LISTS] = ENTRY_EXPLAINS;
 
 /** Where a sheet stands that came after the first ones; -1 for one of those, which lead. */
-const placeOf = ({ name }: Sheet): number => LATER_SHEETS.findIndex((sheet) => sheet.name === name);
+const placeOf = (name: string): number => LATER_SHEETS.findIndex((sheet) => sheet.name === name);
 
 function sheetsOfRecords(): Sheet[] {
   const kinds = BOOK_KIND_ORDER.map((kind): Sheet => {
     const fields = fieldsGiven(kind, []);
-    const { plural: name } = BOOK_KIND_SPECS[kind];
+    const { plural: name, added } = BOOK_KIND_SPECS[kind];
     return {
       name,
       columns: columnsOf(kind, fields),
       isRead: true,
+      // A kind that came since was not in that workbook: it stands behind every sheet that was.
+      place: added === true ? LATER_SHEETS.length : placeOf(name),
       styled: sheetOfKind(kind, fields),
     };
   });
@@ -130,10 +134,16 @@ function sheetsOfRecords(): Sheet[] {
     });
     const needed = joinList(columns.flatMap(({ label, need }) => (need === 'needed' ? label : [])));
     const over = `${says} Needed: ${needed}. The portal reads this sheet next.`;
-    return { name, columns, isRead: false, styled: recordSheet(name, over, columns) };
+    return {
+      name,
+      columns,
+      isRead: false,
+      place: placeOf(name),
+      styled: recordSheet(name, over, columns),
+    };
   });
   // In the order of that workbook, whether a kind reads a later sheet by now or not.
-  return [...kinds, ...later].sort((a, b) => placeOf(a) - placeOf(b));
+  return [...kinds, ...later].sort((a, b) => a.place - b.place);
 }
 
 /** The rows a list is offered in, under the headings: as many as a team fills in by hand. */

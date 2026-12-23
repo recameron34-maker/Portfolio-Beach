@@ -112,6 +112,7 @@ export const IDENTITY: Readonly<Record<BookKind, readonly string[]>> = {
   security: ['company', 'investmentNumber'],
   security_right: ['company', 'investmentNumber'],
   reserve: ['vehicle'],
+  limit: ['vehicle', 'client'],
 };
 
 /** The field that holds the day the figures of a kind are of. */
@@ -123,6 +124,7 @@ export const DAY_OF: Partial<Record<BookKind, string>> = {
   quarter: 'periodEnd',
   fund_holding: 'asOf',
   reserve: 'asOf',
+  limit: 'asOf',
 };
 
 /** A name without the numeral at its end: "Sample Beach II" and "Sample Beach III" are one family. */

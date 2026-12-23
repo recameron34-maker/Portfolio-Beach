@@ -378,6 +378,7 @@ const OF_A_DAY: ReadonlySet<BookKind> = new Set([
   'base_case_year',
   'commitment_plan',
   'reserve',
+  'limit',
 ]);
 /** The fields that say what a figure is of, and neither its day nor how much it is. */
 const NAMING: ReadonlySet<BookFieldType> = new Set([

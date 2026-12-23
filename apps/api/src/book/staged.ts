@@ -75,6 +75,7 @@ export const TARGET_ENTITY: Readonly<Record<BookKind, string>> = {
   base_case_year: 'mon.underwriting_case_point',
   commitment_plan: 'mon.pacing_plan',
   reserve: 'mon.vehicle_reserve',
+  limit: 'mon.exposure_limit',
 };
 
 const payloadShape = z.object({

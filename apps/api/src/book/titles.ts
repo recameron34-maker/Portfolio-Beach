@@ -51,6 +51,7 @@ const DATE_OF: Partial<Record<BookKind, string>> = {
   base_case_year: 'periodEnd',
   security: 'termsFrom',
   reserve: 'asOf',
+  limit: 'asOf',
 };
 
 /** What moved: every amount of the row by its type, or the type alone when there is none. */
@@ -63,6 +64,7 @@ function flowTypes(values: BookValues, lists: BookLists): string | null {
 function whatOf(kind: BookKind, values: BookValues, lists: BookLists): string | null {
   if (kind === 'cash_flow') return flowTypes(values, lists);
   if (kind === 'notice') return label(lists, 'notice_type', values.noticeType ?? null);
+  if (kind === 'limit') return label(lists, 'limit_measure', values.measure ?? null);
   if (kind === 'security') return values.securityClass ?? null;
   if (kind !== 'security_right') return null;
   return joined(values.securityClass, label(lists, 'right_type', values.rightType ?? null));

@@ -1,6 +1,12 @@
 import { schema } from '@pb/db';
 import { entityName, holderName, keyOf } from './model.js';
-import type { FundHeldWrite, PlanWrite, ReserveWrite, StatementWrite } from './model.js';
+import type {
+  FundHeldWrite,
+  LimitWrite,
+  PlanWrite,
+  ReserveWrite,
+  StatementWrite,
+} from './model.js';
 import { HELD_FIGURES } from './plan-held.js';
 import { writeRestated } from './restated.js';
 import type { StatedTable } from './restated.js';
@@ -71,3 +77,22 @@ const RESERVES: StatedTable<ReserveWrite> = {
   isRow: (row) => row.kind === 'reserve',
 };
 export const writeReserves = (work: Work): Promise<void> => writeRestated(work, RESERVES);
+
+/** A limit: one for whose it is, what it is on and the day it counts from. It is a share, and in no currency. */
+const LIMITS: StatedTable<LimitWrite> = {
+  table: schema.exposureLimit,
+  entity: 'mon.exposure_limit',
+  action: 'exposure_limit',
+  called: 'A limit',
+  figures: new Set(['share']),
+  of: (write) => (write.what === 'limit' ? write : null),
+  keyOf: ({ holder, measure, asOf }) => `${holder.id}|${measure}|${asOf}`,
+  columns: ({ holder, measure, asOf }) => ({
+    [holder.kind === 'vehicle' ? 'vehicleId' : 'clientId']: holder.id,
+    measure,
+    asOf,
+  }),
+  about: ({ holder, measure, asOf }) => ({ about: holder.name, measure, asOf }),
+  isRow: (row) => row.kind === 'limit',
+};
+export const writeLimits = (work: Work): Promise<void> => writeRestated(work, LIMITS);

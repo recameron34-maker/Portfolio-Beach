@@ -594,6 +594,25 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     ],
     reason: ['reason|reason for reserve|purpose|purpose of reserve|kept for|reserved for', NOTE],
   },
+  limit: {
+    measure: [
+      'limit on|limit type|type of limit|limit measure|measure|measured on|limited to|exposure type|type of exposure',
+      'type|category|concentration|restriction|guideline|limit|test',
+    ],
+    limit: [
+      'at most|limit|maximum|max|cap|ceiling|upper limit|percent limit|limit percent|limit percentage|maximum percent|maximum percentage|max percent|maximum exposure|max exposure|maximum share|not more than|concentration limit',
+      'percent|percentage|share|threshold',
+    ],
+    asOf: [
+      'applies from|in force from|in force since|effective from|valid from|limit date|limit as of|date of limit',
+      `${AS_OF}|date|from`,
+    ],
+    document: [
+      'document|source document|governing document|document name|name of document|agreement|legal document',
+      'source|reference|where it is written',
+    ],
+    page: ['page|page number|section|clause|article|paragraph', 'where|reference'],
+  },
   security: {
     securityClass: [SHARE_CLASS, 'name'],
     securityType: [
@@ -953,4 +972,6 @@ export const SHEET_NAMES: Readonly<Record<BookKind, string>> = {
   security_right:
     'security right|share right|class right|right|right of class|shareholder right|investor right|preferred right|right by class|share class right',
   reserve: 'reserve|vehicle reserve|capital reserve|reserve by vehicle|reserved capital',
+  limit:
+    'limit|concentration limit|exposure limit|investment limit|investment restriction|investment guideline|portfolio limit|vehicle limit|fund limit|client limit|limit by vehicle|limit by client',
 };

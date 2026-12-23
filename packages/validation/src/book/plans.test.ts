@@ -425,3 +425,62 @@ describe('a sheet of what vehicles keep back', () => {
     expect(columnLines(sheetOf(held))).toContain('F Reserve: none');
   });
 });
+
+describe('a sheet of the limits of vehicles and clients', () => {
+  it('gives whose each is, what it is on, the share and where it is written', () => {
+    const reading = read(
+      'Limits',
+      'Vehicle                  | Client               | Limit on | At most | Applies from | Document                      | Page | Note',
+      'Sample Beach Co-Invest I |                      | Company  | 15%     | 2026-01-01   | Limited partnership agreement | 24   |',
+      '                         | Example Pension Plan | GP       | 12.5%   | 2026-01-01   | Side letter                   | 3    | More with consent',
+    );
+    expect(sheetOf(reading)).toMatchObject({ use: true, kind: 'limit', needs: [] });
+    expect(rowLines(reading)).toEqual([
+      expect.stringContaining(
+        'vehicle Sample Beach Co-Invest I A2, client none, measure limit_measure.company C2, limit 0.15 D2, asOf 2026-01-01 E2, document Limited partnership agreement F2, page 24 G2',
+      ),
+      expect.stringContaining(
+        'vehicle none, client Example Pension Plan B3, measure limit_measure.sponsor C3, limit 0.125 D3, asOf 2026-01-01 E3, document Side letter F3, page 3 G3, note More with consent H3',
+      ),
+    ]);
+    expect(reading.rows.flatMap(({ findings }) => findings)).toEqual([]);
+  });
+
+  it('is read under the headings of an agreement, and asks from when they count', () => {
+    const reading = read(
+      'Concentration limits',
+      'Vehicle                  | Concentration        | Maximum | Section',
+      'Sample Beach Co-Invest I | Any one company      | 15%     | 4.2',
+      'Sample Beach Co-Invest I | Single sponsor       | 30%     | 4.3',
+      'Sample Beach Co-Invest I | Industry             | 35%     | 4.4',
+      'Sample Beach Co-Invest I | Any one country      | 50%     | 4.5',
+    );
+    const sheet = sheetOf(reading);
+    expect(sheet.kind).toBe('limit');
+    expect(sheet.needs.map(({ field }) => field)).toContain('asOf');
+    expect(rowLines(reading).slice(0, 3)).toEqual([
+      expect.stringContaining('measure limit_measure.company B2, limit 0.15 C2, page 4.2 D2'),
+      expect.stringContaining('measure limit_measure.sponsor B3, limit 0.3 C3'),
+      expect.stringContaining('measure limit_measure.sector B4, limit 0.35 C4'),
+    ]);
+    // A limit on a country is not one on a region: nobody is told that it is.
+    expect(rowLines(reading)[3]).not.toContain('limit_measure');
+  });
+
+  it('is not what each investment is of its vehicle, and no column beside other figures', () => {
+    const held = read(
+      'Portfolio',
+      'Investment      | Vehicle                  | As of      | Cost       | Fair value | Limit',
+      'Trial Oak Group | Sample Beach Co-Invest I | 2026-06-30 | 10,000,000 | 12,000,000 | 15%',
+    );
+    expect(sheetOf(held).kind).toBe('holding');
+    const each = read(
+      'Limits',
+      'Investment      | Vehicle                  | Type    | Share | Limit',
+      'Trial Oak Group | Sample Beach Co-Invest I | Company | 12%   | 15%',
+      'Trial Elm Foods | Sample Beach Co-Invest I | Company | 9%    | 15%',
+    );
+    expect(sheetOf(each).kind).not.toBe('limit');
+    expect(each.rows).toEqual([]);
+  });
+});

@@ -20,6 +20,7 @@ import type {
   FundHolding,
   HeldOnRecord,
   Holder,
+  LimitOnRecord,
   Party,
   PartyKind,
   PlanOnRecord,
@@ -53,6 +54,8 @@ export interface OnRecord {
   commitmentPlans: readonly PlanOnRecord[];
   /** The reserve of each vehicle from each of its days on. */
   reserves: readonly ReserveOnRecord[];
+  /** The limits of each vehicle and client, from each of their days on. */
+  limits: readonly LimitOnRecord[];
   contacts: readonly Contact[];
   deals: readonly Deal[];
   /**
@@ -422,6 +425,7 @@ export function loadRecord(
             : [],
         commitmentPlans: kinds.has('commitment_plan') ? await loadCommitmentPlans(stx) : [],
         reserves: kinds.has('reserve') ? await loadReserves(stx) : [],
+        limits: kinds.has('limit') ? await loadLimits(stx) : [],
         contacts: kinds.has('contact') ? await loadContacts(stx, find) : [],
         // A deal follows its fund to another sponsor, so they are read for whatever may name one.
         deals: [...kinds].some((kind) => bookField(kind, 'sponsor') !== undefined)
@@ -610,6 +614,32 @@ async function loadReserves(tx: Tx): Promise<ReserveOnRecord[]> {
       .where(eq(r.status, 'record_status.approved'))
       .orderBy(asc(r.asOf), asc(r.id))
   ).map(({ amount, reason, ...one }) => ({ ...one, figures: { asOf: one.asOf, amount, reason } }));
+}
+
+async function loadLimits(tx: Tx): Promise<LimitOnRecord[]> {
+  const l = schema.exposureLimit;
+  return (
+    await tx
+      .select({
+        id: l.id,
+        vehicleId: l.vehicleId,
+        clientId: l.clientId,
+        measure: l.measure,
+        asOf: l.asOf,
+        share: l.share,
+        document: l.document,
+        page: l.page,
+        note: l.note,
+      })
+      .from(l)
+      .where(eq(l.status, 'record_status.approved'))
+      .orderBy(asc(l.asOf), asc(l.id))
+  ).flatMap(({ id, vehicleId, clientId, measure, asOf, share, ...texts }) => {
+    // The table holds exactly one of the two.
+    const holderId = vehicleId ?? clientId;
+    const figures = { asOf, share: plain(share), ...texts };
+    return holderId === null ? [] : [{ id, holderId, measure, asOf, figures }];
+  });
 }
 
 async function loadContacts(tx: Tx, find: Find): Promise<Contact[]> {
