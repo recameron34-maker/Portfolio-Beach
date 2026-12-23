@@ -205,6 +205,8 @@ export interface ColumnsInput {
   scale: BookScale | null;
   /** The unit a title or the sheet's name states. */
   stated: Unit | null;
+  /** Where it is stated on a sheet that asks for whole amounts. */
+  asksWhole?: string | undefined;
   /** What a title says of the unit that is none the reader knows. */
   unread?: Fact | undefined;
   /** A unit that is said of some rows and not of others, with what is said against it. */
@@ -366,8 +368,12 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
     const unit = isMoney(field) ? (heading.unit ?? stated) : null;
     if (isMoney(field)) {
       const here = [...cells()].flatMap((cell) => sizeOf(cell) ?? []);
-      if (unit === null) (OF_A_PERIOD.has(field.key) ? moved : sizes).push(...here);
-      else if (unitDoubt(kind, here, unit, heading.currency ?? input.currency ?? null) === 'large')
+      const isOpen = heading.unit === null && input.asksWhole !== undefined;
+      if (unit === null || isOpen) (OF_A_PERIOD.has(field.key) ? moved : sizes).push(...here);
+      if (
+        unit !== null &&
+        unitDoubt(kind, here, unit, heading.currency ?? input.currency ?? null) === 'large'
+      )
         large ??= { column, unit };
     }
     const style: ColumnStyle = {
@@ -419,7 +425,12 @@ function doubtOf(
   kind: BookKind,
   large: { column: TableColumn; unit: Unit } | null,
   sizes: number[],
-  { unread, apart }: Pick<ColumnsInput, 'unread' | 'apart'>,
+  {
+    stated,
+    asksWhole,
+    unread,
+    apart,
+  }: Pick<ColumnsInput, 'stated' | 'asksWhole' | 'unread' | 'apart'>,
 ): string | null {
   if (large !== null) {
     const { column, unit } = large;
@@ -432,6 +443,11 @@ function doubtOf(
   // What the sheet says and cannot be read holds for the amounts whose heading states no unit.
   if (unread !== undefined && sizes.length > 0)
     return `${upper(unread.from)} says "${unread.value}", and that is no unit this portal reads. Are the amounts whole, in thousands or in millions?`;
-  if (unitDoubt(kind, sizes, null, null) !== 'small') return null;
+  const isSmall = unitDoubt(kind, sizes, null, null) === 'small';
+  if (stated !== null && asksWhole !== undefined)
+    return isSmall || sizes.length === 0
+      ? null
+      : `Are the amounts whole, or in ${UNIT_WORDS[stated]}? ${upper(asksWhole)} says ${UNIT_WORDS[stated]}, and the workbook asks for whole amounts.`;
+  if (!isSmall) return null;
   return 'Are the amounts whole, in thousands or in millions? Nothing on the sheet says, and most of them are small for whole amounts.';
 }

@@ -346,6 +346,7 @@ class TableReader {
       columns: recognition.columns,
       scale: scaleOf(choice),
       stated: facts.unit?.unit ?? null,
+      asksWhole: facts.unit?.asksWhole === true ? facts.unit.from : undefined,
       unread: facts.unread.unit,
       apart: facts.apart,
       currency: facts.currency?.value ?? null,

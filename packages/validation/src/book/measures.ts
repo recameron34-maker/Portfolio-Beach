@@ -86,11 +86,14 @@ export function measureOf(phrase: string): Measure | null {
 }
 
 const BRACKETED = /[([]([^()[\]]*)[)\]]/g;
+/** Where a sentence ends and another begins: "USD in thousands. Source: ledger.xlsx", and not "U.S. Dollars". */
+export const SENTENCE_END = /(?<=[\p{L}\d)]{3})[.!?]\s+(?=\p{Lu})/u;
 /** The parts of a line, what stands in brackets first. A rate is said of no amount, with its label or without. */
 function partsOf(text: string): string[] {
   const inside = [...text.matchAll(BRACKETED)].flatMap((found) => (found[1] ?? '').split(/[;,]/));
   return [...inside, ...text.replace(BRACKETED, ' | ').split(/ - |[|;,_\u2013\u2014]/)]
     .filter((part) => !OF_A_RATE.test(part))
+    .flatMap((part) => part.split(SENTENCE_END))
     .flatMap((part) => part.split(': '))
     .filter((part) => part.trim() !== '' && !isPairOfCurrencies(part));
 }

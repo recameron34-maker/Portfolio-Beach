@@ -162,6 +162,92 @@ describe('rows nobody has filled in yet', () => {
   });
 });
 
+describe('a line over the headings that says what the amounts are in', () => {
+  /** The same sheet with a line over its headings: above the one that explains it, or in its place. */
+  const under = (line: string, { name, rows }: BookGrid, place: 'above' | 'instead'): BookGrid => {
+    const [said = []] = gridOfLines(name, [[line]]).rows;
+    return { name, rows: [said, ...(place === 'above' ? rows : rows.slice(1))] };
+  };
+  const holdings = (...values: string[]): BookGrid =>
+    filled(
+      'Holdings',
+      values.map((Value, i) => ({ ...(i === 0 ? cedar : maple), Value })),
+    );
+  const flows = (Currency: string, ...amounts: string[]): BookGrid =>
+    filled(
+      'Cash flows',
+      amounts.map((Amount, i) => ({
+        Date: i === 0 ? '2020-03-31' : '2021-06-30',
+        Company: 'Example Cedar Holdings',
+        Vehicle: 'Example Fund I',
+        Type: 'Contribution',
+        Amount,
+        Currency,
+      })),
+    );
+  const read = (grid: BookGrid): { amounts: string[]; needs: string[]; said: string[] } => {
+    const reading = readSheets([...SENT_EXPLAINS, grid]);
+    const { needs, findings } = sheetOf(reading, grid.name);
+    return {
+      amounts: reading.rows.map(
+        ({ values: { amount, value, currency } }) =>
+          `${amount ?? value ?? 'none'} ${currency ?? 'none'}`,
+      ),
+      needs: needs.map(({ reason }) => reason),
+      said: saidLines({ findings }),
+    };
+  };
+
+  it.each(['above', 'instead'] as const)('gives the unit of small amounts: %s its own', (place) => {
+    for (const [line, first, second] of [
+      ['USD in thousands', '4700', '9100'],
+      ['All amounts in USD thousands. Source: Holdings Q3.xlsx', '4700', '9100'],
+      ['Exported on Dec 20, 2026. All amounts in USD thousands.', '4700', '9100'],
+      ['USD in millions, except where noted', '4.7', '9.1'],
+    ] as const)
+      expect(read(under(line, holdings(first, second), place)), line).toEqual({
+        amounts: ['4700000.00 USD', '9100000.00 USD'],
+        needs: [],
+        said: [
+          `note: Amounts are read in ${first === '4.7' ? 'millions' : 'thousands'}, as the title in A1 says.`,
+        ],
+      });
+  });
+
+  it('is asked about when the amounts could be whole, as the workbook asks for', () => {
+    // 25 million in thousands, or the source is in thousands and somebody wrote the amounts out.
+    const { amounts, needs } = read(
+      under('USD in thousands', flows('USD', '25000', '40000'), 'instead'),
+    );
+    expect(needs).toEqual([
+      'Are the amounts whole, or in thousands? The title in A1 says thousands, and the workbook asks for whole amounts.',
+    ]);
+    expect(amounts).toEqual(['25000.00 USD', '40000.00 USD']);
+    const inFull = under('Source in USD thousands.', flows('USD', '250000', '400000'), 'instead');
+    expect(read(inFull).needs).toHaveLength(1);
+    const large = under('USD in thousands', flows('USD', '25000000', '40000000'), 'instead');
+    expect(read(large).needs).toEqual([
+      'Are the amounts whole, or in thousands? The sheet says thousands, and the figures look whole already.',
+    ]);
+  });
+
+  it('gives the currency of the rows that name none', () => {
+    const line = 'Prepared from Cash ledger.xlsx. All amounts in EUR.';
+    expect(read(under(line, flows('', '25000000', '40000000'), 'instead'))).toEqual({
+      amounts: ['25000000.00 EUR', '40000000.00 EUR'],
+      needs: [],
+      said: [],
+    });
+  });
+
+  it('says nothing else of the rows: a day in it is no day of theirs', () => {
+    const grid = filled('Holdings', [{ ...cedar, 'As of': '' }]);
+    const line = 'Holdings as of June 30, 2026, amounts in USD';
+    const [row] = readSheets([...SENT_EXPLAINS, under(line, grid, 'instead')]).rows;
+    expect(row?.values.asOf).toBeNull();
+  });
+});
+
 describe('sheets beside its own', () => {
   const summary = gridOfLines('Summary', [
     ['Sheet', 'Rows', 'Sum of Value', 'Rows in the source', 'Difference'],
