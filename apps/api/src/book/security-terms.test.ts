@@ -367,9 +367,11 @@ describe('figures in another unit', () => {
     ]);
     // Three times is seen; more is as likely an amount a share in the column of the multiple.
     const times = (preferenceMultiple: string, issuePrice?: string) =>
-      read('preferred', { ...ONE_TO_ONE, preferenceMultiple, issuePrice }).told.map(
-        ({ severity, code, message }) => [severity, code, message],
-      );
+      read('preferred', {
+        ...ONE_TO_ONE,
+        preferenceMultiple,
+        ...(issuePrice === undefined ? {} : { issuePrice }),
+      }).told.map(({ severity, code, message }) => [severity, code, message]);
     expect(times('3', '10')).toEqual([]);
     expect(times('8', '10')).toEqual([
       [
