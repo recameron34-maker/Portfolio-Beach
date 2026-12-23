@@ -666,3 +666,51 @@ describe('the page of a fund with our part of it beside', () => {
     ]);
   });
 });
+
+describe("the values of one company in a sponsor's fund", () => {
+  const values = (title: string, multiple: string): string => `
+      ${title}
+      Quarter end | Carrying value | Gross MOIC | ${multiple}
+      2026-03-31  | 197.0          | 2.4x       | 11.5x
+      2026-06-30  | 204.0          | 2.5x       | 11.5x
+      `;
+  const TITLE = 'Carrying value in Trial Harbor Partners V, GBP m';
+
+  it('are those of the whole of its stake, and no value of ours in that fund', () => {
+    const reading = read('NAV history', values(TITLE, 'EV / EBITDA used'), 'Water CV.xlsx');
+    expect(sheetOf(reading)).toMatchObject({ use: false, needs: [] });
+    expect(rowLines(reading)).toEqual([]);
+    expect(saidLines(sheetOf(reading))).toEqual([
+      'warning D2: Column D, "EV / EBITDA used", is a figure of a company, and the title in A1 names Trial Harbor Partners V, so these are the values of the whole stake which that fund has in one, and nothing on it is read. If they are ours, say that the sheet holds "Values" and name the company.',
+    ]);
+  });
+
+  it('are read once a person says whose they are', () => {
+    const lines = values(TITLE, 'EV / EBITDA used');
+    const reading = read('NAV history', lines, 'Book.xlsx', [
+      {
+        sheet: 'NAV history',
+        use: true,
+        kind: 'mark',
+        fixed: { company: 'Sample Water Testing', vehicle: 'Sample Water Testing CV' },
+      },
+    ]);
+    expect(rowLines(reading)).toEqual([
+      '3 mark: asOf 2026-03-31 A3, value 197000000.00 B3, company Sample Water Testing, vehicle Sample Water Testing CV, currency GBP',
+      '4 mark: asOf 2026-06-30 A4, value 204000000.00 B4, company Sample Water Testing, vehicle Sample Water Testing CV, currency GBP',
+    ]);
+  });
+
+  it('are our account with the fund where nothing is said of a company', () => {
+    const reading = read('NAV history', values(TITLE, 'DPI'), 'Water CV.xlsx');
+    expect(sheetOf(reading).use).toBe(true);
+    expect(rowLines(reading)[0]).toContain('fund Trial Harbor Partners V');
+  });
+
+  it('are ours under the name of the company', () => {
+    const title = 'Carrying value of Sample Water Testing Ltd, GBP m';
+    const reading = read('NAV history', values(title, 'EV / EBITDA used'), 'Book.xlsx');
+    expect(sheetOf(reading)).toMatchObject({ use: true, kind: 'mark' });
+    expect(rowLines(reading)[0]).toContain('company Sample Water Testing Ltd');
+  });
+});

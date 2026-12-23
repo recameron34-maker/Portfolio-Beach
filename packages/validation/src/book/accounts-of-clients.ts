@@ -1,10 +1,10 @@
 import type { BookKind } from '@pb/contracts';
 import { isClientLike } from './client-names.js';
-import { arePayments, callsOfVehicles } from './client-payments.js';
 import { columnWords } from './columns.js';
 import { contentsOf, isNumbered, isOurs, mostAre } from './contents.js';
 import type { FileNames } from './names.js';
 import { OTHER_LIST, plainWords } from './other-lists.js';
+import { arePayments } from './payments.js';
 import { recognize } from './recognize.js';
 import type { ColumnUse, Recognition, SheetContext } from './recognize.js';
 import { say, upper } from './say.js';
@@ -19,8 +19,18 @@ import { notRead } from './wide.js';
  * committed to a vehicle, and neither the value nor the payments of one. A sheet of them has the
  * headings of a capital account, of values or of cash flows, and nothing on it names an investment,
  * so each client became a company or a fund with a value, or the title over the payments did. The
- * people on a page of its pack were asked for their sponsor, with the client offered for it.
+ * people on a page of its pack were asked for their sponsor, with the client offered for it. The
+ * register of what clients committed has a client or a vehicle and an amount on each row, and so
+ * has a list of the drawdowns of a vehicle: read as commitments, what a client pays in October is
+ * all it ever promised.
  */
+
+/** Calls and payments of our own vehicles that do not say what they were for. */
+const CALLS_OF_VEHICLES = say(
+  OTHER_LIST,
+  'warning',
+  'Its amounts are calls or payments of our own vehicles, with no fund and no company beside them, and not what was committed, so nothing is read. A cash flow needs the fund or the company it was with.',
+);
 
 /** The kinds whose rows are figures of an investment. */
 const OF_AN_INVESTMENT: ReadonlySet<BookKind> = new Set([
@@ -145,5 +155,5 @@ export function accountsOfClients(
     const message = `${upper(columnWords(amounts))} gives what clients paid or got back. ${SO}`;
     return notRead(table, null, say(OTHER_LIST, 'note', message, null, amounts.cell));
   }
-  return isPromise ? notRead(table, null, callsOfVehicles()) : null;
+  return isPromise ? notRead(table, null, CALLS_OF_VEHICLES) : null;
 }

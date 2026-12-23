@@ -72,11 +72,13 @@ import type { BookQuestion } from './questions.js';
 import { byCells, VEHICLE } from './rows-of.js';
 import { inSentence, listed, say } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
+import { isSecurity } from './securities.js';
 import { takeSinceTheStart } from './since-the-start.js';
 import type { GridTable, TableColumn } from './table.js';
 import { wordsOfList } from './terms.js';
 import type { TermLists } from './terms.js';
 import { findSale } from './sold-on.js';
+import { splitOf } from './split-by-vehicle.js';
 import { LEFT_FOR, sidesOf } from './two-currencies.js';
 import { takeWays, whichWay } from './two-ways.js';
 import { typeByCells } from './types-by-cells.js';
@@ -88,6 +90,7 @@ import {
   askWhose,
   isSponsorsRecord,
   RESULTS_OF_THEIRS,
+  stakeOfFund,
   whoseFund,
 } from './whose-fund.js';
 
@@ -697,6 +700,14 @@ class Trial {
       );
       if (rival === undefined) continue;
       claim.rank = this.areOfFigures(claim.at, claims) ? 1.9 : 2.5;
+    }
+    // "Security" over "Common" and "Series A Preferred" is the class, and not the company where
+    // another column or the title says of whom.
+    for (const claim of claimsOf('company')) {
+      const isSaid = claims.some(({ at, match: { field } }) =>
+        at === claim.at ? field === 'securityClass' : field === 'company',
+      );
+      if (isSaid && mostAre(texts(claim.at), isSecurity)) claim.rank = RANK.near;
     }
     // The investor of a fund is a client, or one of our vehicles when it is named like one.
     for (const claim of claimsOf('vehicle')) {
@@ -1675,5 +1686,12 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
         'It lists people without their email addresses, and a contact needs one. Add a column with them to have this sheet read.',
       ),
     });
+  const stake = ACCOUNTS.has(choice.kind)
+    ? stakeOfFund(table, choice.columns, context.fileName)
+    : null;
+  if (stake !== null) return nothing('sure', stake);
+  const split =
+    choice.kind === 'client_commitment' ? splitOf(table, choice.columns, context) : null;
+  if (split !== null) return taken(trial.of(split));
   return unlessOpen(choice) ?? taken(choice);
 }

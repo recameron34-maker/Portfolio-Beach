@@ -1,5 +1,6 @@
 import type { BookFinding, BookKind } from '@pb/contracts';
-import { contentsOf, isFundLike, isNumbered, isOurs, mostAre } from './contents.js';
+import { columnWords } from './columns.js';
+import { contentsOf, isCompanyLike, isFundLike, isNumbered, isOurs, mostAre } from './contents.js';
 import { areCounted, isHowMany } from './cuts.js';
 import { fieldsOfHeading, headingKey, readHeading } from './headings.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
@@ -274,6 +275,35 @@ export function whoseFund(
   const cell = /\b[A-Z]{1,3}\d+\b/.exec(name.from)?.[0] ?? null;
   const says = `${upper(name.from)} says "${name.value}"`;
   return { is: 'open', says, count: 1, cell, beside: null };
+}
+
+/** Over a figure that a company has and a fund does not: "EV / EBITDA used", "Revenue". */
+const OF_A_COMPANY =
+  /\bebitda\b|\b(?:ev|tev|enterprise value)\b|\b(?:revenues?|turnover|net debt)\b/i;
+/**
+ * Why values by date under the name of a sponsor's fund are not read where a figure of a company
+ * stands beside them: they are what the whole stake of that fund in the company is worth.
+ */
+export function stakeOfFund(
+  table: GridTable,
+  uses: readonly ColumnUse[],
+  fileName: string,
+): BookFinding | null {
+  const figure = table.columns.find(({ heading }) => OF_A_COMPANY.test(heading.text));
+  if (figure === undefined || uses.some(({ field }) => field === 'company' || field === 'fund'))
+    return null;
+  const { names, labelled } = factsAround(table, 'mark', fileName);
+  const [name] = names;
+  if (name === undefined || labelled.has('company')) return null;
+  if (!isFundLike(name.value) || isOurs(name.value)) return null;
+  if (names.some(({ value }) => isCompanyLike(value))) return null;
+  return say(
+    'held_by_funds',
+    'warning',
+    `${upper(columnWords(figure))} is a figure of a company, and ${name.from} names ${name.value}, so these are the values of the whole stake which that fund has in one, and nothing on it is read. If they are ours, say that the sheet holds "${BOOK_KIND_SPECS.mark.plural}" and name the company.`,
+    null,
+    figure.cell,
+  );
 }
 
 /** Fields that only an account of ours in a fund gives. */
