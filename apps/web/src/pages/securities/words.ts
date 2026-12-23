@@ -8,7 +8,13 @@ import type {
   SecurityHolding,
   SecurityTerms,
 } from '@pb/contracts';
-import { CLAIM_TYPES, CONVERTING_TYPES, SECURITY_TYPE, TYPES_OVER_A_CLASS } from '@pb/validation';
+import {
+  CLAIM_TYPES,
+  CONVERTING_TYPES,
+  hasExpired,
+  SECURITY_TYPE,
+  TYPES_OVER_A_CLASS,
+} from '@pb/validation';
 import {
   formatDate,
   formatMoic,
@@ -30,12 +36,15 @@ import {
   fieldOfTerm,
   FULL,
   gapWords,
+  IN_SHARES,
   isByAmount,
   isNote,
   isNothing,
+  isOutgrown,
   isSomething,
   ON_ELECTION,
   ON_STATED_AMOUNT,
+  paysInShares,
 } from './terms.js';
 
 /*
@@ -264,15 +273,26 @@ function commonSale(cls: SecurityHolding, all: readonly SecurityHolding[]): Said
   return { text, gaps: [] };
 }
 
+/** Of a class whose last day has passed: what it was, and that a sale pays nothing for it. */
+const isOverWords = (what: string, { terms }: SecurityHolding): Said => ({
+  text: `${what} until ${formatDate(terms?.expiryDate ?? null)}. That day has passed, so a sale pays nothing for them.`,
+  gaps: [],
+});
+
 /** What a warrant or an option buys and when, and what it is worth then. */
-function warrantSale(cls: SecurityHolding, all: readonly SecurityHolding[]): Said {
+function warrantSale(cls: SecurityHolding, all: readonly SecurityHolding[], asOf: string): Said {
   const gaps: string[] = [];
   const { terms } = cls;
   const buys = all.find((one) => one.classId === terms?.underlyingClassId);
-  if (buys === undefined) gaps.push('the class it buys');
   const price = terms?.exercisePrice ?? null;
-  if (price === null) gaps.push('the exercise price');
   const until = terms?.expiryDate ?? null;
+  if (hasExpired(cls.securityType, until, asOf))
+    return isOverWords(
+      `Each could buy one share${buys === undefined ? '' : ` of ${buys.shortName}`}${price === null ? '' : ` at ${formatPerShare(price)}`}`,
+      cls,
+    );
+  if (buys === undefined) gaps.push('the class it buys');
+  if (price === null) gaps.push('the exercise price');
   const what =
     `Each buys one share${buys === undefined ? '' : ` of ${buys.shortName}`}` +
     (price === null ? '' : ` at ${formatPerShare(price)}`) +
@@ -286,7 +306,9 @@ function warrantSale(cls: SecurityHolding, all: readonly SecurityHolding[]): Sai
   };
 }
 
-function profitsSale({ terms }: SecurityHolding): Said {
+function profitsSale(cls: SecurityHolding, asOf: string): Said {
+  const { terms, securityType } = cls;
+  if (hasExpired(securityType, terms?.expiryDate, asOf)) return isOverWords('They took part', cls);
   const above = terms?.participationThreshold ?? null;
   return above === null
     ? { text: '', gaps: ['what a share of common is paid before they take part'] }
@@ -296,7 +318,7 @@ function profitsSale({ terms }: SecurityHolding): Said {
       };
 }
 
-function saleOf(cls: SecurityHolding, all: readonly SecurityHolding[]): Said {
+function saleOf(cls: SecurityHolding, all: readonly SecurityHolding[], asOf: string): Said {
   if (isNote(cls)) return noteSale(cls, all);
   switch (cls.securityType) {
     case SECURITY_TYPE.common:
@@ -305,9 +327,9 @@ function saleOf(cls: SecurityHolding, all: readonly SecurityHolding[]): Said {
       return preferredSale(cls, all);
     case SECURITY_TYPE.warrant:
     case SECURITY_TYPE.option:
-      return warrantSale(cls, all);
+      return warrantSale(cls, all, asOf);
     case SECURITY_TYPE.profitsInterest:
-      return profitsSale(cls);
+      return profitsSale(cls, asOf);
     default:
       return {
         text: `What they are paid in a sale is ${cls.rights.length === 0 ? 'not on record' : 'in their rights'}.`,
@@ -321,7 +343,7 @@ function saleOf(cls: SecurityHolding, all: readonly SecurityHolding[]): Said {
 const paidIn = (one: boolean): Readonly<Record<string, string>> => ({
   'dividend_form.cash': ', paid in cash',
   'dividend_form.pik_accrete': `, added to what ${one ? 'is' : 'they are'} owed (PIK)`,
-  'dividend_form.pik_shares': one
+  [IN_SHARES]: one
     ? ', paid in more of the same notes (PIK)'
     : ', paid in more of the same shares (PIK)',
   [ON_ELECTION]: ', in cash or in kind as chosen each time',
@@ -365,7 +387,7 @@ export function leadOf(
 ): string[] {
   const held = holdingSentence(cls);
   if (cls.terms === null) return [held, notYetWords(asOf)];
-  const parts = [saleOf(cls, classes), earnsOf(cls, asOf)];
+  const parts = [saleOf(cls, classes, asOf), earnsOf(cls, asOf)];
   const gaps = parts.flatMap((part) => part.gaps);
   return [
     held,
@@ -434,15 +456,29 @@ export function heldAs(classes: readonly ClassHeld[]): string {
 
 type Answer = Pick<PositionSecurities, 'classes' | 'company'>;
 
-const nameIn = ({ classes }: Pick<Answer, 'classes'>, id: string): string =>
+const nameIn = ({ classes }: { classes: readonly SecurityHolding[] }, id: string): string =>
   classes.find((cls) => cls.classId === id)?.shortName ?? 'a class no longer on record';
+
+/** Of a class that grew by a dividend in shares since it was counted. */
+const outgrownWords = ({ shortName, count }: SecurityHolding): string =>
+  `${shortName} was last counted on ${formatDate(count?.countedOn ?? null)}, and more of it was paid to us as a dividend since. How many are outstanding now is not on record.`;
 
 /** What a figure needs of the company as a whole and does not have: a word, or a count. */
 function companyWords({ classes, company }: Answer): string {
   const names = (ids: readonly string[]): string =>
     joinList(ids.map((id) => nameIn({ classes }, id)));
-  if (company.withoutCount.length > 0)
-    return `The number of shares outstanding is not on record for ${names(company.withoutCount)}.`;
+  if (company.withoutCount.length > 0) {
+    const outgrown = classes.filter((cls) => isOutgrown(cls, company));
+    const never = company.withoutCount.filter(
+      (id) => !outgrown.some(({ classId }) => classId === id),
+    );
+    return [
+      ...(never.length === 0
+        ? []
+        : [`The number of shares outstanding is not on record for ${names(never)}.`]),
+      ...outgrown.map(outgrownWords),
+    ].join(' ');
+  }
   if (company.said?.complete !== true)
     return 'Nobody has said yet that these are all the classes of the company.';
   if (company.addedSince.length > 0)
@@ -523,6 +559,66 @@ export function findingWords({
   });
   return [...new Set(said)];
 }
+
+/**
+ * Of a class that pays its dividend in shares and was counted after what we hold of it was last on
+ * record: the count holds what was paid since, and ours may not.
+ */
+export function behindWords({
+  classes,
+  movements,
+}: Pick<PositionSecurities, 'classes' | 'movements'>): string[] {
+  return classes.filter(isHeld).flatMap((cls) => {
+    const { countedOn = null } = cls.count ?? {};
+    const heldFrom = movements
+      .filter(({ classId }) => classId === cls.classId)
+      .map(({ movementDate }) => movementDate)
+      .sort()
+      .at(-1);
+    if (countedOn === null || heldFrom === undefined || heldFrom >= countedOn) return [];
+    if (!paysInShares(cls)) return [];
+    const counted = formatDate(countedOn);
+    return [
+      `${cls.shortName} pays its dividend in shares and was counted on ${counted}. What we hold of it is on record from ${formatDate(heldFrom)}: if that dividend added to ours too, give what we hold from ${counted} on. Until then our part of a sale comes out too low.`,
+    ];
+  });
+}
+
+/**
+ * What our shares cost beside what the position has at cost by its own record, while the two are
+ * apart: a sale is set against the first, so a class that is missing makes its multiple wrong.
+ */
+export function costWords({ costApart }: Pick<PositionSecurities, 'costApart'>): string[] {
+  if (costApart === null) return [];
+  const { classes, onRecord, statedOn } = costApart;
+  const other =
+    statedOn === null
+      ? `${formatWholeDollars(onRecord)} was paid in for this position`
+      : `this position has ${formatWholeDollars(onRecord)} at cost as of ${formatDate(statedOn)}`;
+  return [
+    `By the classes on record what we hold cost ${formatWholeDollars(classes)}, and ${other}. A class, a purchase or a cost is missing here or wrong. Until it is put right, what we paid and the multiple of a sale are those of the classes alone.`,
+  ];
+}
+
+/** The classes a sale on a day leaves out because their terms start after it. */
+export const notBegunWords = (
+  notBegun: readonly string[],
+  classes: readonly SecurityHolding[],
+  asOf: string,
+): string[] =>
+  notBegun.map(
+    (id) =>
+      `${nameIn({ classes }, id)}: left out, since its terms on record start after ${formatDate(asOf)}. If it was there by then, the day in "Terms from" is too late.`,
+  );
+
+/** The classes a sale on a day leaves out because their last day has passed, each with that day. */
+export const expiredWords = (classes: readonly SecurityHolding[], asOf: string): string[] =>
+  classes
+    .filter(({ securityType, terms }) => hasExpired(securityType, terms?.expiryDate, asOf))
+    .map(
+      ({ shortName, terms }) =>
+        `${shortName}: nothing, since they could be exercised until ${formatDate(terms?.expiryDate ?? null)}.`,
+    );
 
 /* ---- The table of classes ---- */
 
@@ -652,8 +748,13 @@ export function ownedCell(
 export function classRow(cls: SecurityHolding, answer: PositionSecurities): ClassRow {
   const { ownership } = answer;
   const uncounted = unsaidWords('sharesOutstanding');
+  const noPart = isOutgrown(cls, answer.company)
+    ? outgrownWords(cls)
+    : 'No shares of this class are outstanding.';
   const part = cls.ownership?.part ?? null;
-  const adds = isHeld(cls) ? OVER_A_CLASS[cls.securityType]?.adds : undefined;
+  const isOver = hasExpired(cls.securityType, cls.terms?.expiryDate, answer.asOf);
+  const over = OVER_A_CLASS[cls.securityType]?.adds;
+  const adds = !isHeld(cls) ? undefined : isOver ? 'expired' : over;
   return {
     classId: cls.classId,
     name: cls.shortName,
@@ -669,7 +770,7 @@ export function classRow(cls: SecurityHolding, answer: PositionSecurities): Clas
     ourPart:
       cls.ourPart !== null
         ? { text: ownershipText(cls.ourPart) }
-        : gap(cls.count === null ? uncounted : 'No shares of this class are outstanding.'),
+        : gap(cls.count === null ? uncounted : noPart),
     ownership:
       part !== null
         ? { text: ownershipText(part), ...(adds === undefined ? {} : { sub: adds }) }

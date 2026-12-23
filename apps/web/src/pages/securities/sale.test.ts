@@ -247,7 +247,7 @@ describe('what a sale needs before it can be worked out', () => {
       company: { ...saleFixture().company, withoutCount: [classId(2)] },
       missing: [{ record: 'class', key: classId(1), terms: ['dayCount', 'firstCompoundingDate'] }],
     });
-    expect(needsOf(answer, CLASSES)).toEqual([
+    expect(needsOf(answer, [SERIES_B, { ...COMMON, count: null }])).toEqual([
       {
         classId: classId(1),
         name: 'Series B Preferred',
@@ -266,7 +266,12 @@ describe('what a sale needs before it can be worked out', () => {
   });
 
   it('gives a term in the first version, and a count in the one in effect', () => {
-    const twice = { ...SERIES_B, versionId: versionId(9), firstVersionId: versionId(1) };
+    const twice = {
+      ...SERIES_B,
+      versionId: versionId(9),
+      firstVersionId: versionId(1),
+      count: null,
+    };
     const count = lacks({
       company: { ...saleFixture().company, withoutCount: [classId(1)] },
     });
@@ -278,6 +283,15 @@ describe('what a sale needs before it can be worked out', () => {
     expect(needsOf(both, [twice])[0]).toMatchObject({
       gaps: 'the number of shares outstanding and whether it shares in what is left',
       versionId: versionId(1),
+    });
+  });
+
+  it('asks for a new count of a class that grew by a dividend in shares since its last one', () => {
+    const answer = lacks({ company: { ...saleFixture().company, withoutCount: [classId(1)] } });
+    expect(needsOf(answer, CLASSES)[0]).toMatchObject({
+      name: 'Series B Preferred',
+      gaps: 'the number of shares outstanding now (it was last counted on Mar 31, 2022, and more were paid to us as a dividend since)',
+      beginAt: 'sharesOutstanding',
     });
   });
 

@@ -30,6 +30,19 @@ export const CLAIM_TYPES: readonly string[] = [preferred, ...NOTE_TYPES];
 export const CONVERTING_TYPES: readonly string[] = [preferred, convertibleNote, safe];
 /** The classes over another class: what they give is a right to its shares. */
 export const TYPES_OVER_A_CLASS: readonly string[] = [warrant, option, profitsInterest];
+/**
+ * Whether the last day of such a class has passed: it buys nothing from the day after, and a sale
+ * pays nothing for it (docs/08 section 15). No line of a sheet says that the day has come.
+ */
+export const hasExpired = (
+  securityType: string,
+  lastDay: string | null | undefined,
+  on: string,
+): boolean =>
+  lastDay !== null &&
+  lastDay !== undefined &&
+  lastDay < on &&
+  TYPES_OVER_A_CLASS.includes(securityType);
 /** What is held for itself, and was issued at a price: every class that is not over another. */
 export const ISSUED_TYPES: readonly string[] = [common, ...CLAIM_TYPES];
 /** The classes that may vote. */

@@ -26,7 +26,7 @@ const {
 const ISSUE_PRICE = 'preference_base.issue_price';
 const ISSUE_PRICE_AND_ACCRUED = 'preference_base.issue_price_and_accrued';
 const STATED_AMOUNT = 'preference_base.stated_amount';
-const SHARES_IN_WHAT_IS_LEFT: readonly (string | null)[] = [
+export const SHARES_IN_WHAT_IS_LEFT: readonly (string | null)[] = [
   'participation.full',
   'participation.capped',
 ];
