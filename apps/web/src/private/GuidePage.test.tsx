@@ -71,6 +71,7 @@ describe('the guide of the private portal', () => {
       'Add what you have',
       'Settle what it asks',
       'A figure it did not find',
+      'A paper for several accounts',
       'Add it to the book',
       'Close the gaps',
       'Compare the totals',
@@ -96,6 +97,7 @@ describe('the guide of the private portal', () => {
   it.each([
     ['Compare the totals', 'Performance'],
     ['A figure it did not find', 'A scan is a picture, and no word on it can be read'],
+    ['A paper for several accounts', 'what you ticked is added, and the rest waits'],
     ['Its payment', 'whole amount'],
     ['What is due', 'a date that moves later does not move there'],
     ['Statements and reports', 'you do not open it'],

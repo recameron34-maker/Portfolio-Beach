@@ -5,6 +5,7 @@ import type { BookChoices, BookRow, BookSheet } from '@pb/contracts';
 import { D } from '@pb/calc';
 import { bookField } from '@pb/validation';
 import { Badge, Card, EmptyLine, Notice, SectionHeader, Subhead } from '../../components/ui.js';
+import { withoutOtherAccounts } from './accounts.js';
 import {
   amountText,
   columnFindings,
@@ -160,6 +161,18 @@ function skippedTogether(
   return lines;
 }
 
+/** The accounts of a paper that are not read: they are counted here, and named in the list of them. */
+function accountsLeft(sheets: readonly BookSheet[], named: boolean): Left[] {
+  const papers = new Map<string, number>();
+  for (const { use, account } of sheets)
+    if (!use && account !== undefined) papers.set(account.of, (papers.get(account.of) ?? 0) + 1);
+  return [...papers].map(([paper, n]) => ({
+    key: `accounts|${paper}`,
+    where: named && papers.size > 1 ? paper : 'Other accounts',
+    why: `${n === 1 ? '1 account of the paper is' : `${count(n)} accounts of the paper are`} not read. The list above names ${n === 1 ? 'it' : 'them'}.`,
+  }));
+}
+
 /** What a paper says besides: figures the book has no field for, and lines left for a person. */
 function leftOnPaper(sheet: BookSheet, rows: readonly BookRow[], named: boolean): Left[] {
   const own = rows.filter((row) => row.sheet === sheet.name).flatMap((row) => row.findings);
@@ -199,7 +212,7 @@ export function LeftOutSection({
     named ? `${sheet.name}, ${place}` : place.charAt(0).toUpperCase() + place.slice(1);
   const read = sheets.filter((sheet) => sheet.use);
   const left: Left[] = [
-    ...sheets
+    ...withoutOtherAccounts(sheets)
       .filter((sheet) => !sheet.use)
       .map((sheet) => ({
         key: `sheet|${sheet.name}`,
@@ -214,6 +227,7 @@ export function LeftOutSection({
                   .map((finding) => finding.message)
                   .join(' '),
       })),
+    ...accountsLeft(sheets, named),
     ...(paper ? read : []).flatMap((sheet) => leftOnPaper(sheet, rows, named)),
     ...(paper ? [] : read).flatMap((sheet) =>
       sheet.columns

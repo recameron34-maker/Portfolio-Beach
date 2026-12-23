@@ -22,7 +22,9 @@ import { fieldsFromPage, takesPiece } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { dialogSurfaceMotion, useReducedMotion } from '../../components/motion.js';
 import { Notice } from '../../components/ui.js';
+import { joinList } from '../../lib/format.js';
 import { useNarrowScreen, useWideScreen } from '../../lib/media.js';
+import { calledAs, sharesAnswer } from './accounts.js';
 import { whyNotDone } from './api.js';
 import { isUnknown } from './book.js';
 import {
@@ -31,6 +33,7 @@ import {
   saidPointed,
   sayColumn,
   sayFact,
+  sayOfEach,
   sayPointed,
   takePointedBack,
 } from './choices.js';
@@ -249,6 +252,14 @@ function PointAtPage({
   // A picture is typed from: then the page as it is stands in the place of the drawn one.
   const showsOriginal = canShow && (isPicture || (isWide && !away));
   const onSay: Say = (change) => say(file.key, change);
+  /** The other accounts of the paper that lack the same, or were given the same: they are said it too. */
+  const othersFor = (paper: BookSheet, key: string): BookSheet[] =>
+    sharesAnswer(reading.sheets, choices, paper, key);
+  const sayEach = (
+    paper: BookSheet,
+    key: string,
+    change: (choices: BookChoices, one: BookSheet) => BookChoices,
+  ): void => onSay((c) => sayOfEach(c, [paper, ...othersFor(paper, key)], change));
   const said = inHand === undefined ? null : saidOf(inHand.key);
   const taken = drawn === undefined ? [] : takenOn(drawn, said);
   const marks =
@@ -280,7 +291,8 @@ function PointAtPage({
     // It stays in hand once it was given, so a wrong press is put right with the next one.
     take(inHand.key);
     const pressed = piece.kind === 'words' ? wordsFrom(drawn.pieces, taken, index) : [index];
-    onSay((c) => sayPointed(c, sheet, pointedAt(inHand.key, drawn, pressed)));
+    const pointed = pointedAt(inHand.key, drawn, pressed);
+    sayEach(sheet, inHand.key, (c, one) => sayPointed(c, one, pointed));
   };
   const motion = dialogSurfaceMotion(useReducedMotion());
   const [opener] = useState(() => document.activeElement);
@@ -301,16 +313,18 @@ function PointAtPage({
   const standingOf = (paper: BookSheet, { key }: BookField): Standing => {
     const by = saidOf(key);
     const takeBack = (onBack: () => void) => ({ back: { label: 'Take back', onBack } });
+    const others = othersFor(paper, key);
+    const also = others.length === 0 ? '' : ` It holds for ${joinList(others.map(calledAs))} too.`;
     if (by !== null)
       return {
-        says: givenWords(by),
+        says: `${givenWords(by)}${also}`,
         page: by.page,
-        ...takeBack(() => onSay((c) => takePointedBack(c, paper, key))),
+        ...takeBack(() => sayEach(paper, key, (c, one) => takePointedBack(c, one, key))),
       };
     if (saidFact(choices, paper.name, key) !== null)
       return {
-        says: 'You typed it.',
-        ...takeBack(() => onSay((c) => sayFact(c, paper, key, null))),
+        says: `You typed it.${also}`,
+        ...takeBack(() => sayEach(paper, key, (c, one) => sayFact(c, one, key, null))),
       };
     const read = columnOf(key);
     if (read !== undefined)
@@ -325,21 +339,21 @@ function PointAtPage({
         back: {
           label: 'Put it back',
           onBack: () =>
-            onSay((c) =>
-              left.reduce((said, { letter }) => sayColumn(said, paper, letter, key, true), c),
+            sayEach(paper, key, (c, one) =>
+              left.reduce((said, { letter }) => sayColumn(said, one, letter, key, true), c),
             ),
         },
       };
     return { says: isAsked(key) ? 'It was not found on the paper.' : null };
   };
   const empty = (paper: BookSheet, key: string): void => {
-    if (saidOf(key) !== null) onSay((c) => takePointedBack(c, paper, key));
+    if (saidOf(key) !== null) sayEach(paper, key, (c, one) => takePointedBack(c, one, key));
     else if (saidFact(choices, paper.name, key) !== null)
-      onSay((c) => sayFact(c, paper, key, null));
+      sayEach(paper, key, (c, one) => sayFact(c, one, key, null));
     else {
       const left = paper.columns.filter((column) => column.field === key);
       setLeftOut((before) => ({ ...before, [`${paper.name}|${key}`]: left }));
-      onSay((c) => leaveFieldOut(c, paper, key));
+      sayEach(paper, key, (c, one) => leaveFieldOut(c, one, key));
     }
   };
   const scale = SIZES[size] ?? 1;
@@ -570,7 +584,9 @@ function PointAtPage({
                     isInHand={field.key === inHand?.key}
                     onReach={() => take(field.key)}
                     onType={(typed) =>
-                      onSay((c) => sayPointed(c, sheet, { field: field.key, page, typed }))
+                      sayEach(sheet, field.key, (c, one) =>
+                        sayPointed(c, one, { field: field.key, page, typed }),
+                      )
                     }
                     onEmpty={() => empty(sheet, field.key)}
                     onPage={turnTo}

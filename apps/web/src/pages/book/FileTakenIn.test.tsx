@@ -118,6 +118,32 @@ describe('A file taken in', () => {
     expect(screen.getByTestId('left-out')).toHaveTextContent('Other figures');
   });
 
+  it('adds the papers of a pack one by one, as each was checked against its page', async () => {
+    const file = await open(STAND_IN_FILES.bundle);
+    expect(buttons()).toEqual(['Add to the book', 'Turn down 2 rows']);
+    const add = screen.getByRole('button', { name: 'Add to the book' });
+    expect(add).toHaveAttribute('aria-disabled', 'true');
+    expect(add).toHaveAccessibleDescription(
+      'Check the figures of each paper against its page, then tick it.',
+    );
+    const rows = screen.getByTestId('rows');
+    const [first] = within(rows).getAllByRole('checkbox', { name: /^Checked: / });
+    if (first === undefined) throw new Error('each paper has a tick');
+    await userEvent.click(first);
+    await userEvent.click(screen.getByRole('button', { name: 'Add the one you checked' }));
+    expect(await screen.findByText('1 row added to the book.')).toBeInTheDocument();
+    expect(commands()).toEqual([{ command: 'approve', rowIds: [file.rows[0]?.id] }]);
+    // One is left, and a file is one with several papers for as long as one of them waits.
+    const [left, ...none] = within(rows).getAllByRole('checkbox', { name: /^Checked: / });
+    expect(none).toEqual([]);
+    if (left === undefined) throw new Error('the second paper waits');
+    await userEvent.click(left);
+    await userEvent.click(screen.getByRole('button', { name: 'Add the one you checked' }));
+    await waitFor(() => expect(commands()).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByTestId('file-commands')).toBeNull());
+    expect(within(rows).queryByRole('checkbox')).toBeNull();
+  });
+
   it('says what a record is that no value of the row names', async () => {
     const name = 'Trial Fund II for Sample Program';
     const commitment: BookLink = {

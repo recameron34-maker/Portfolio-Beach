@@ -58,12 +58,12 @@ describe('the sheets of records', () => {
     const kinds = new Set(BOOK_KIND_ORDER.map((kind) => BOOK_KIND_SPECS[kind].plural));
     const sent = SENT_SHEETS.filter(({ name }) => kinds.has(name));
     expect(sent).toHaveLength(BOOK_KIND_ORDER.length);
-    // No other line is another one than teams were given.
-    expect(
-      Object.keys(SAID_ANEW).every((name) =>
-        sent.some((sheet) => sheet.name === name && sheet.over.endsWith(READ_NEXT)),
-      ),
-    ).toBe(true);
+    // No other line is another one than teams were given: a sheet that was not read yet says what it
+    // needs now, and a notice may be for a client's own account.
+    const notYetRead = sent.filter(({ over }) => over.endsWith(READ_NEXT)).map(({ name }) => name);
+    expect(Object.keys(SAID_ANEW).filter((name) => !notYetRead.includes(name))).toEqual([
+      'Capital notices',
+    ]);
     // A row copied from one to the other stands under its own headings: a field added since is behind them.
     const addedTo = (kind: BookKind | undefined): string[] =>
       bookFieldsOf(kind ?? 'vehicle')

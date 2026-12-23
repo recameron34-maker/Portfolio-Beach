@@ -18,10 +18,13 @@ import { ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js'
 import { useNarrowScreen } from '../../lib/media.js';
 import { blockedTitle, useActionLog } from '../../lib/workflow.js';
 import { addedLine } from '../documents/documents.js';
+import { isAboutAccounts } from './accounts.js';
+import { AccountsSection } from './Accounts.js';
 import { bookFileQuery, useBookWrite, whyNotDone } from './api.js';
 import { arriveWith } from './arrival.js';
 import {
   addable,
+  asksWhose,
   BOOK_ROLES,
   canUse,
   changesLocked,
@@ -38,6 +41,8 @@ import {
   thingsToSettle,
   whyNoRows,
 } from './book.js';
+import { addCheckedWords, CHECK_FIRST, checkedNow, checksOf, leftUnchecked } from './checked.js';
+import type { Checks } from './checked.js';
 import { sayExcept, sayRowLeftOut, saySheetUsed } from './choices.js';
 import { UntilKnown } from './CouldNotLoad.js';
 import { useFileDrop } from './file-drop.js';
@@ -48,6 +53,7 @@ import {
   markTaken,
   originalOf,
   say,
+  sayChecked,
   sayTotals,
   startAgain,
   startTaking,
@@ -68,7 +74,7 @@ import { PaperBeside } from './Paper.js';
 import { PointingHere } from './PointAtPage.js';
 import { RecordResult } from './RecordButton.js';
 import { FROM_ANSWER, READING_VIEWS, useShowRows } from './row-views.js';
-import { RowsSection } from './Rows.js';
+import { CheckedBox, RowsSection } from './Rows.js';
 import { SettleSection } from './Settle.js';
 import { addedBefore, takeIn, whatIsLeft, whatStaysOpen } from './take-in.js';
 import { apartNote, isPartial, openTotals, reasonSubject } from './totals.js';
@@ -133,6 +139,7 @@ function whyBlocked(
   file: HeldFile,
   { reading, settled, problem, before }: Current,
   roles: readonly string[],
+  checks: Checks | null,
 ): string | null {
   if (!canUse(roles, 'take')) return blockedTitle({ allowed: false, roles: BOOK_ROLES.take });
   if (file.taking !== null) return TAKING_WORDS[file.taking];
@@ -140,13 +147,16 @@ function whyBlocked(
   if (!settled) return 'Reading the file again with your answers.';
   if (before === null) return 'Looking up what was added from this file before.';
   const { rows, forApprover, forDealTeam, toSettle } = addable(reading.rows, roles);
-  if (rows.length > 0) return null;
+  if (rows.length > 0)
+    return checks !== null && checkedNow(rows, checks).papers === 0 ? CHECK_FIRST : null;
   if (forDealTeam.length > 0)
     return forApprover.length > 0
       ? 'What is in it is added by others: an approver, and the deal team. Send it for review.'
       : 'It only holds base cases. Send it for review: the deal team adds them.';
   if (forApprover.length > 0)
     return 'It only changes values that are locked. Send it for review: an approver adds it.';
+  if (reading.rows.length === 0 && asksWhose(reading))
+    return 'Choose the accounts that are yours first.';
   if (thingsToSettle(reading, file.choices) > 0 || toSettle.length > 0)
     return 'Settle what is below first.';
   return reading.rows.length === 0
@@ -182,11 +192,14 @@ function AddBar({
   now,
   totals,
   roles,
+  checks,
 }: {
   file: HeldFile;
   now: Current;
   totals: TotalsNow | null;
   roles: readonly string[];
+  /** The ticks of a file with several papers in it: only the ones that were checked are added. */
+  checks: Checks | null;
 }): ReactNode {
   const { reading, before } = now;
   const navigate = useNavigate();
@@ -195,9 +208,10 @@ function AddBar({
   const take = useBookWrite(takeIn);
   const isHere = useIsHere();
   const able = addable(reading.rows, roles);
-  const { rows } = able;
+  const checked = checks === null ? null : checkedNow(able.rows, checks);
+  const { rows } = checked ?? able;
   const left = whatIsLeft(reading, roles);
-  const blocked = whyBlocked(file, now, roles);
+  const blocked = whyBlocked(file, now, roles, checks);
   const mayTake = canUse(roles, 'take');
   // Someone who may take a file in and not add its rows sends it to those who may.
   const mayAdd = mayTake && canUse(roles, 'decide');
@@ -214,6 +228,7 @@ function AddBar({
       shown: reading.rows,
       roles,
       review,
+      ...(checked === null ? {} : { checked: checked.rows }),
     };
     // What came of it is kept with the file, wherever the person is by then.
     take.mutateAsync(reason === undefined ? request : { ...request, reason }).then(
@@ -237,12 +252,18 @@ function AddBar({
   const nothingToDo = current && mayTake && ready === 0 && left === null && !isAsked;
   const again = before === rows.length ? ' again' : '';
   const addWords =
-    left === null && again === '' ? 'Add to the book' : `Add ${rowsText(rows.length)}${again}`;
+    checked !== null
+      ? addCheckedWords(checked.papers)
+      : left === null && again === ''
+        ? 'Add to the book'
+        : `Add ${rowsText(rows.length)}${again}`;
+  const unchecked = checked === null ? null : leftUnchecked(checked.open);
   const open = whatStaysOpen(reading, file.choices);
   const apart = totals === null ? [] : openTotals(reading, totals);
   const note = (
     <span id="book-bar-note" className="pb-meta pb-book-bar-note" aria-live="polite">
-      {blocked ?? [left, open, apartNote(apart)].filter((words) => words !== null).join(' ')}
+      {blocked ??
+        [unchecked, left, open, apartNote(apart)].filter((words) => words !== null).join(' ')}
     </span>
   );
   // On a phone only the buttons stay in sight: the note would take a fifth of the window with them.
@@ -473,10 +494,16 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
         )}
       </>
     );
-  // Why there are no rows is said under the title already.
+  // Who only looks at a file, or sends it on, ticks nothing: it is checked by whoever adds it.
+  const checks =
+    canUse(roles, 'take') && canUse(roles, 'decide')
+      ? checksOf(reading, file.checked, (checked) => sayChecked(file.key, checked), roles)
+      : null;
+  // Why there are no rows is said under the title already, and what there is to say of the
+  // accounts of a paper in the list of them.
   const why = whyNoRows(reading);
   const notes = reading.findings
-    .filter((finding) => finding !== why)
+    .filter((finding) => finding !== why && !isAboutAccounts(finding))
     .map((finding, at) => (
       <Notice key={at} tone={noticeTone(finding)}>
         {finding.message}
@@ -486,6 +513,7 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
     <KeepPlace>
       <TakenBefore file={file} reading={reading} before={before} roles={roles} />
       {notes}
+      <AccountsSection file={file} reading={reading} isSaidAbove={(finding) => finding === why} />
       <TotalsNotice sheets={reading.sheets} />
       <SettleSection
         file={file}
@@ -526,7 +554,22 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
             unchanged: 'No row is on record already',
             [FROM_ANSWER]: 'No payment is made from your answer',
           }}
-          foot={(row) => <LeaveOutButton file={file} reading={reading} row={row} />}
+          checks={checks}
+          foot={(row) => (
+            <>
+              {checks?.mayCheck(row.sheet) === true ? (
+                <CheckedBox
+                  check={{
+                    isChecked: checks.isChecked(row.sheet),
+                    onCheck: (isChecked) => checks.onCheck(row.sheet, isChecked),
+                  }}
+                  label="Checked"
+                  about={row.title}
+                />
+              ) : null}
+              <LeaveOutButton file={file} reading={reading} row={row} />
+            </>
+          )}
         />
       )}
       <HowReadSection file={file} reading={reading} />
@@ -550,6 +593,7 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
           now={{ reading, settled, problem, before }}
           totals={totals}
           roles={roles}
+          checks={checks}
         />
       )}
       <RecordResult log={added} />

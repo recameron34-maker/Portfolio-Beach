@@ -39,6 +39,23 @@ function withoutPointed({ pointed, ...said }: BookSheetChoice, field: string): B
 export const saySheetUsed = (choices: BookChoices, sheet: SheetNow, use: boolean): BookChoices =>
   withSheet(choices, sheet, (said) => ({ ...said, use }));
 
+/** Whether the person said that a sheet is read, or left out; undefined when they said neither. */
+export const saidUse = (choices: BookChoices, sheet: string): boolean | undefined =>
+  choices.sheets?.find((one) => one.sheet === sheet)?.use;
+
+/** Says the same of several sheets: the accounts of a paper have its kind and its currency in common. */
+export const sayOfEach = <T extends SheetNow>(
+  choices: BookChoices,
+  sheets: readonly T[],
+  change: (choices: BookChoices, sheet: T) => BookChoices,
+): BookChoices => sheets.reduce((now, sheet) => change(now, sheet), choices);
+
+/** Takes back everything said about a sheet: it is read as the reader reads it itself. */
+export const forgetSheet = (choices: BookChoices, sheet: string): BookChoices => ({
+  ...choices,
+  sheets: (choices.sheets ?? []).filter((one) => one.sheet !== sheet),
+});
+
 /**
  * What the rows of a sheet are. What was said about its columns was said of another kind, whose
  * fields are not this one's, so it goes; a fact that holds for both kinds stays, whether it was

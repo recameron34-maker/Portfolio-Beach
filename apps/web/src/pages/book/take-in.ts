@@ -34,6 +34,11 @@ export interface TakeInRequest {
   roles: readonly string[];
   /** Leave every row waiting for someone else to check and add. */
   review: boolean;
+  /**
+   * Of a file with several papers in it, the ones that were checked: only these are added, by where
+   * they stand among the rows as the page showed them (checked.ts).
+   */
+  checked?: readonly BookRow[];
   /** Why a locked value changes, when one does. */
   reason?: string;
 }
@@ -72,6 +77,7 @@ export async function takeIn({
   shown,
   roles,
   review,
+  checked,
   reason,
 }: TakeInRequest): Promise<TakenFile> {
   const staged = await (review ? takeForReview(body) : takeBook(body));
@@ -107,8 +113,22 @@ export async function takeIn({
       'Nothing was added yet: the record changed after this file was read.',
       'The rows below are compared with it as it is now. Look them over, then add them.',
     ]);
+  const isAdded = (row: BookRow): boolean => {
+    const seen = shown[staged.rows.indexOf(row)];
+    return checked === undefined || (seen !== undefined && checked.includes(seen));
+  };
+  // What is on record already is closed with the papers that are added: nothing of it is new.
+  const rows = [...waiting.rows.filter(isAdded), ...waiting.unchanged];
+  if (checked !== undefined && !waiting.rows.some(isAdded))
+    return said(staged, 'bad', [
+      ...before,
+      'Nothing was added: what you checked is not waiting any more.',
+    ]);
   try {
-    const added = await commandFile(staged, approveBody(reason));
+    const added = await commandFile(
+      staged,
+      approveBody(reason, checked === undefined ? undefined : rows),
+    );
     return said(added, 'good', [addedWords(addedSince(staged.rows, added.rows))]);
   } catch (error) {
     if (error instanceof OutcomeUnknownError) throw error;

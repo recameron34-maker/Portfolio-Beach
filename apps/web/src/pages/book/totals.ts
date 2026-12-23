@@ -32,7 +32,7 @@ import type {
   TotalsCut,
   TotalsList,
 } from '@pb/validation';
-import { formatDate, joinList, labelOf } from '../../lib/format.js';
+import { formatDate, joinList, labelOf, upperFirst } from '../../lib/format.js';
 import { dayOf } from '../intake/intake.js';
 import {
   amountText,
@@ -128,7 +128,6 @@ function lineName(kind: BookKind, place: TotalPlace, among: readonly TotalPlace[
     ...(isSaid ? [currencyWords(currency)] : []),
   ].join(', ');
 }
-const upperFirst = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 /** A type of cash as the name of a line: "Contribution". */
 export const typeName = (type: string): string => upperFirst(typeWords(type));
 

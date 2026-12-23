@@ -6,6 +6,12 @@ import type { BookChoices, BookReading, BookSheet } from '@pb/contracts';
 import { BOOK_KIND_SPECS, bookField } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { Badge, Card, SectionHeader, TableWrap } from '../../components/ui.js';
+import {
+  accountsBeside,
+  saysTheSameAgain,
+  sharesAnswer,
+  withoutOtherAccounts,
+} from './accounts.js';
 import { answersTo } from './answers.js';
 import {
   byHand,
@@ -21,7 +27,7 @@ import {
   sheetFindings,
   valueText,
 } from './book.js';
-import { sayFact, sayHeaderRow, sayScale, takePointedBack } from './choices.js';
+import { sayFact, sayHeaderRow, sayOfEach, sayScale, takePointedBack } from './choices.js';
 import { ColumnChoice } from './ColumnChoice.js';
 import { FieldInput } from './FieldInput.js';
 import { asTyped, readTyped } from './form-values.js';
@@ -85,7 +91,15 @@ function HeaderRowChoice({ sheet, onSay }: { sheet: BookSheet; onSay: Say }): Re
   );
 }
 
-function ScaleChoice({ sheet, onSay }: { sheet: BookSheet; onSay: Say }): ReactNode {
+function ScaleChoice({
+  sheet,
+  others,
+  onSay,
+}: {
+  sheet: BookSheet;
+  others: readonly BookSheet[];
+  onSay: Say;
+}): ReactNode {
   return (
     <FluentField label="Amounts are">
       <Dropdown
@@ -94,7 +108,9 @@ function ScaleChoice({ sheet, onSay }: { sheet: BookSheet; onSay: Say }): ReactN
         onOptionSelect={(_e, data) => {
           const scale = bookScale.safeParse(data.optionValue);
           if (scale.success && scale.data !== sheet.scale)
-            onSay((c) => sayScale(c, sheet, scale.data));
+            onSay((c) =>
+              sayOfEach(c, [sheet, ...others], (now, one) => sayScale(now, one, scale.data)),
+            );
         }}
       >
         {bookScale.options.map((scale) => (
@@ -110,10 +126,13 @@ function ScaleChoice({ sheet, onSay }: { sheet: BookSheet; onSay: Say }): ReactN
 /** A fact taken for every row of the sheet, with where it came from. It can be typed over. */
 function FactChoice({
   sheet,
+  others,
   fact,
   onSay,
 }: {
   sheet: BookSheet;
+  /** The other accounts of the paper it was taken for as well. */
+  others: readonly BookSheet[];
   fact: BookSheet['fixed'][number];
   onSay: Say;
 }): ReactNode {
@@ -150,7 +169,11 @@ function FactChoice({
           const now = readTyped(field, text);
           if ('problem' in now) return;
           setTyped(null);
-          if (now.value !== fact.value) onSay((c) => sayFact(c, sheet, fact.field, now.value));
+          const { value } = now;
+          if (value !== fact.value)
+            onSay((c) =>
+              sayOfEach(c, [sheet, ...others], (all, one) => sayFact(all, one, fact.field, value)),
+            );
         }}
       />
     </FluentField>
@@ -290,11 +313,13 @@ function sheetLine(sheet: BookSheet, paper: boolean): string {
 
 function SheetRead({
   sheet,
+  sheets,
   paper,
   choices,
   onSay,
 }: {
   sheet: BookSheet;
+  sheets: readonly BookSheet[];
   paper: boolean;
   choices: BookChoices;
   onSay: Say;
@@ -304,8 +329,11 @@ function SheetRead({
   const doubted = said.some((finding) => finding.severity !== 'note');
   const check = sheet.confidence !== 'sure' || doubted;
   const pointing = usePointing();
-  // Folded away when there is nothing to check. Once open it stays, so an answer never folds it.
-  const [open, setOpen] = useState(check);
+  // Folded away when there is nothing to check, or when the account before it says what there is.
+  // Once open it stays, so an answer never folds it.
+  const [open, setOpen] = useState(check && !saysTheSameAgain(sheets, sheet));
+  // Its kind and how it writes its amounts are the paper's, whichever of its accounts they are said at.
+  const others = accountsBeside(sheets, sheet);
   // How the sheet is written is asked, and answered, under "To settle".
   const facts = sheet.fixed.filter((fact) => answersTo(fact.field) === undefined);
   const hasMoney =
@@ -341,13 +369,25 @@ function SheetRead({
             </p>
           ) : null}
           <div className="pb-form-grid">
-            <KindChoice sheet={sheet} paper={paper} choices={choices} onSay={onSay} />
+            <KindChoice
+              sheet={sheet}
+              others={others}
+              paper={paper}
+              choices={choices}
+              onSay={onSay}
+            />
             {sheet.use ? (
               <>
                 {paper ? null : <HeaderRowChoice sheet={sheet} onSay={onSay} />}
-                {hasMoney ? <ScaleChoice sheet={sheet} onSay={onSay} /> : null}
+                {hasMoney ? <ScaleChoice sheet={sheet} others={others} onSay={onSay} /> : null}
                 {facts.map((fact) => (
-                  <FactChoice key={fact.field} sheet={sheet} fact={fact} onSay={onSay} />
+                  <FactChoice
+                    key={fact.field}
+                    sheet={sheet}
+                    others={sharesAnswer(sheets, choices, sheet, fact.field)}
+                    fact={fact}
+                    onSay={onSay}
+                  />
                 ))}
               </>
             ) : null}
@@ -383,13 +423,17 @@ export function HowReadSection({
 }): ReactNode {
   const onSay: Say = (next) => say(file.key, next);
   const paper = isPaper(reading);
+  // Which accounts of a paper are read is said in the list of them.
+  const sheets = withoutOtherAccounts(reading.sheets);
+  if (sheets.length === 0) return null;
   return (
     <Card testId="how-read">
       <SectionHeader>How it was read</SectionHeader>
-      {reading.sheets.map((sheet) => (
+      {sheets.map((sheet) => (
         <SheetRead
           key={sheet.name}
           sheet={sheet}
+          sheets={sheets}
           paper={paper}
           choices={file.choices}
           onSay={onSay}

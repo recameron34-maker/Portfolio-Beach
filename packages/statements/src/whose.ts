@@ -104,8 +104,12 @@ export function isWhole(
   return isOurs && whole.gte(part.times('2')) && says(whole, part);
 }
 
-/** "Investor balance" and "LP commitment": the investor's, where a line beside it is not. */
-const isInvestors = ({ label }: Fact): boolean =>
+/**
+ * "Investor balance" and "LP commitment": the investor's, where a line beside it is not. "Client
+ * Gamma Separate Account" in a list of accounts is a name.
+ */
+const isInvestors = ({ label, across, account }: Fact): boolean =>
+  !(across && account !== null) &&
   /^(?:investor|limited partner|lp|partner|member|shareholder|client)(?:['\u2019]s)? /i.test(
     label.text,
   );

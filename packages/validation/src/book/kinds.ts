@@ -387,7 +387,7 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       fund,
       company,
       vehicle,
-      client,
+      { ...client, added: true },
       need({ key: 'issueDate', label: 'Notice date', type: 'date' }),
       need({ key: 'dueDate', label: 'Due date', type: 'date' }),
       need({ key: 'amount', label: 'Amount', type: 'amount' }),

@@ -9,6 +9,7 @@ import {
 import type { Decimal, PositionOnDate } from '@pb/calc';
 import { BOOK_PAGES_AT_ONCE, mayRecordKind } from '@pb/contracts';
 import type {
+  BookAccount,
   BookChange,
   BookChoices,
   BookCommandBody,
@@ -120,6 +121,10 @@ export const STAND_IN_FILES = {
   bundle: 'two-statements.pdf',
   /** A capital call that says where to pay. */
   call: 'capital-call.pdf',
+  /** A capital call that lists every partner of the fund: two of our vehicles stand among them. */
+  list: 'capital-call-list.pdf',
+  /** The same list for a fund none of whose partners goes by a name on record. */
+  strangers: 'capital-call-strangers.pdf',
   /** Two sheets with words that no list has: two sectors, and what a cash flow is. */
   words: 'company-list.xlsx',
   /** Seven holdings with what was paid in and when, no payment, and no distribution given. */
@@ -222,6 +227,10 @@ interface StandInSheet {
   besides?: string;
   /** Lines of its first page that were read for no field, over the ones that were. */
   prints?: readonly string[];
+  /** The account of a paper it is the reading of, when the paper gives several figures of their own. */
+  account?: BookAccount;
+  /** Not read unless somebody says so: an account of others, or a paper that is read by its accounts. */
+  isLeft?: true;
 }
 
 const note = (message: string, severity: BookFinding['severity'] = 'note'): BookFinding => ({
@@ -626,6 +635,56 @@ const callPaper = paper(
   },
 );
 
+/** Every partner of a fund with what it pays on one call, in the order of the paper. */
+const PARTNERS: readonly [name: string, amount: string, known: BookAccount['known']][] = [
+  ['Trial Pension Trust', '1,000,000', null],
+  ['Sample Beach Co-Invest I, L.P.', '500,000', { as: 'ours', name: 'Sample Beach Co-Invest I' }],
+  ['Placeholder Endowment', '700,000', null],
+  ['Trial Primary Program 2021', '300,000', { as: 'ours', name: 'Trial Primary Program 2021' }],
+];
+
+/** A capital call that lists the partners: the paper as one, and a reading for each of them. */
+function listPapers(file: string, partners: typeof PARTNERS): StandInSheet[] {
+  const name = file.replace('.pdf', '');
+  const about = `
+  Type | noticeType | notice_type.capital_call | CAPITAL CALL NOTICE
+  Sponsor fund | fund | Sample Ridge Capital IV | Sample Ridge Capital IV
+  Notice date | issueDate | 2026-09-01 | Notice Date: September 1, 2026
+  Due date | dueDate | 2026-09-15 | Due Date: September 15, 2026`;
+  const currency = {
+    fixed: [{ field: 'currency', value: 'USD', from: 'the currency of the book' }],
+    findings: [
+      note(
+        'The paper does not name its currency. Its amounts are taken in USD, the currency of the book.',
+        'warning',
+      ),
+    ],
+  };
+  return [
+    { ...paper(file, 'notice', about, currency), isLeft: true },
+    ...partners.map(([account, amount, known]): StandInSheet => ({
+      ...paper(
+        file,
+        'notice',
+        `${about}
+  Vehicle | vehicle | ${known?.name ?? account} | ${account}
+  Amount called | amount | ${amount} | ${account} ${amount}`,
+        currency,
+      ),
+      name: `${name}, ${account}`,
+      account: {
+        of: name,
+        name: account,
+        page: 1,
+        amount: amount.replace(/,/g, ''),
+        currency: 'USD',
+        known,
+      },
+      ...(known === null ? { isLeft: true } : {}),
+    })),
+  ];
+}
+
 const doubtfulPaper = paper(
   STAND_IN_FILES.doubtful,
   'statement',
@@ -789,6 +848,12 @@ const FILES: Readonly<Record<string, () => readonly StandInSheet[]>> = {
   [STAND_IN_FILES.report]: () => [reportPaper],
   [STAND_IN_FILES.letter]: () => [letterPaper],
   [STAND_IN_FILES.call]: () => [callPaper],
+  [STAND_IN_FILES.list]: () => listPapers(STAND_IN_FILES.list, PARTNERS),
+  [STAND_IN_FILES.strangers]: () =>
+    listPapers(
+      STAND_IN_FILES.strangers,
+      PARTNERS.map(([name, amount]) => [name, amount, null] as const),
+    ),
   [STAND_IN_FILES.words]: () => wordsSheets,
   [STAND_IN_FILES.once]: () => [onceSheet],
   [STAND_IN_FILES.bundle]: () => [
@@ -1415,7 +1480,8 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     words: UnlistedWords,
   ): { sheet: BookSheet; rows: BookRow[]; made: BookRow[] } => {
     const kind = said?.kind ?? sheet.kind;
-    const use = (said?.use ?? sheet.kind !== null) && kind !== null && sheet.rows.length > 0;
+    const isRead = sheet.kind !== null && sheet.isLeft !== true;
+    const use = (said?.use ?? isRead) && kind !== null && sheet.rows.length > 0;
     const { quotes, listed } = sheet;
     const isPaper = quotes !== undefined;
     const headerRow = isPaper ? null : (said?.headerRow ?? sheet.headerRow);
@@ -1683,6 +1749,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
           ...(sheet.besides !== undefined && listed !== undefined ? [unplaced(sheet.besides)] : []),
         ],
         rowCount: rows.length,
+        ...(sheet.account === undefined ? {} : { account: sheet.account }),
       },
     };
   };
@@ -1794,6 +1861,36 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     return { status: 200, body: { pageCount, pages } satisfies BookPages };
   };
 
+  /** What a file says of the accounts of its papers, as its reader words it. */
+  const ofAccounts = (sheets: readonly BookSheet[]): BookFinding[] => {
+    const papers = new Set(sheets.flatMap(({ account }) => account?.of ?? []));
+    return [...papers].map((paper) => {
+      const accounts = sheets.flatMap(({ account, use }) =>
+        account?.of === paper ? [{ ...account, use }] : [],
+      );
+      const read = accounts.filter(({ use }) => use).map(({ name }) => name);
+      const many = `The paper gives ${accounts.length} accounts figures of their own.`;
+      const isAsOne = sheets.some(({ name, use }) => name === paper && use);
+      const says = (code: string, words: string, severity: BookFinding['severity'] = 'note') => ({
+        ...note(`${many} ${words}`, severity),
+        code,
+      });
+      if (isAsOne) return says('accounts_listed', 'It is read as one paper, as you said.');
+      if (read.length > 0)
+        return says(
+          'accounts_listed',
+          `Each of yours is read by itself: ${listNames(read)}. The other ${accounts.length - read.length} are left out.`,
+        );
+      return accounts.some(({ known }) => known !== null)
+        ? says('accounts_listed', 'You left yours out.')
+        : says(
+            'whose_accounts',
+            'None goes by the name of a vehicle or a client of yours on record. Choose the ones that are yours.',
+            'error',
+          );
+    });
+  };
+
   const read = (body: BookUploadBody): BookReading | StandInAnswer => {
     if (body.fileName === STAND_IN_FILES.damaged)
       return problem(
@@ -1808,10 +1905,13 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       );
     const choices: BookChoices = body.choices ?? {};
     const words = new UnlistedWords(choices.sheets ?? []);
+    /** Read as one by a person's word, a paper has the figures of its accounts already. */
+    const isAsOne = (paper: string | undefined): boolean =>
+      choices.sheets?.some(({ sheet, use }) => sheet === paper && use === true) === true;
     const read = sheets
       .map((sheet) =>
         readSheet(
-          sheet,
+          isAsOne(sheet.account?.of) ? { ...sheet, isLeft: true } : sheet,
           choices.sheets?.find((said) => said.sheet === sheet.name),
           choices.names ?? [],
           words,
@@ -1859,7 +1959,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
             ]
           : sheets.length === 0
             ? [{ ...note(WORDS_ONLY, 'error'), code: 'not_read' }]
-            : [],
+            : ofAccounts(read.map(({ sheet }) => sheet)),
       ...(keepAs === null ? {} : { keepAs }),
     };
   };
@@ -2076,6 +2176,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       : null;
   };
 
+  const isWaitingToAdd = ({ status }: BookRow): boolean => status === 'validated';
   const command = (file: BookFile, body: BookCommandBody): StandInAnswer => {
     const { command: what, rowIds, reason } = body;
     const chosen = file.rows.filter((row) => {
@@ -2096,6 +2197,14 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       for (const row of chosen) row.status = 'rejected';
       return { status: 200, body: refresh(file) };
     }
+    const papers = new Set(file.rows.filter(isWaitingToAdd).map(({ sheet }) => sheet));
+    if (rowIds === undefined && file.fileName.endsWith('.pdf') && papers.size > 1)
+      return problem(400, 'Name the papers you have checked', [
+        {
+          path: 'rowIds',
+          message: `This file has ${papers.size} papers in it. Each is approved by itself: name the rows of the ones that were checked`,
+        },
+      ]);
     for (const row of chosen) {
       const held = heldByLock(row, row.sheet, reason);
       if (held !== null) return held;

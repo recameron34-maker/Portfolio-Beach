@@ -485,11 +485,11 @@ describe('a figure a person types from the page in sight', () => {
     });
     expect(asked.sheets[0]?.needs.map(({ field }) => field)).toEqual([
       'noticeType',
+      'fund',
       'vehicle',
       'issueDate',
       'dueDate',
       'amount',
-      'fund',
     ]);
     const told = await read(
       scan(),

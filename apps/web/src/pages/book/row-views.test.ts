@@ -59,7 +59,7 @@ describe('what is said once over many rows', () => {
       })),
     });
     const rows = [5, 6, 7, 8].map((row) => waiting(row, 'currency', 'asOf'));
-    expect(saidOnce([...rows, waiting(9, 'currency')], needs)).toEqual([
+    expect(saidOnce([...rows, waiting(9, 'currency')], () => needs)).toEqual([
       {
         about: 'As of and Currency',
         tone: 'bad',
@@ -83,7 +83,7 @@ describe('what is said once over many rows', () => {
     expect(
       saidOnce(
         [5, 6, 7, 8].map((row) => word(row, 'warning')),
-        needs,
+        () => needs,
       ),
     ).toEqual([]);
     // Nothing asks about it any more once the file is taken in: then it is said.
@@ -97,6 +97,17 @@ describe('what is said once over many rows', () => {
     expect(saidOnce(rows)[0]?.words).toBe(
       'Row 5, and 4 more like it: Nobody names the sponsor of 5.',
     );
+  });
+
+  it('speaks of papers by their names: they have no rows', () => {
+    const papers = ['Q1, page 1', 'Q1, page 3', 'Q1, page 5', 'Q1, page 7'].map(
+      (sheet, at): BookRow => ({ ...warned(1, `It names nobody for ${at}.`), sheet }),
+    );
+    expect(saidOnce(papers, undefined, true)[0]?.words).toBe(
+      'Q1, page 1, and 3 more like it: It names nobody for 0.',
+    );
+    const alike = papers.map((row): BookRow => ({ ...warned(1, SAME), sheet: row.sheet }));
+    expect(saidOnce(alike, undefined, true)[0]?.words).toBe(`4 of them: ${SAME}`);
   });
 
   it('leaves a few warnings beside their rows, and what holds a row always', () => {

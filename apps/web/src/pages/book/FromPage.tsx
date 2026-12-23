@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Button } from '@fluentui/react-components';
 import type { BookChoices, BookSheet } from '@pb/contracts';
 import { fieldsFromPage } from '@pb/validation';
-import { saidPointed, takePointedBack } from './choices.js';
+import { saidPointed, sayOfEach, takePointedBack } from './choices.js';
 import { givenWords, wayToPage } from './pointing.js';
 import { usePointing } from './pointing-at-hand.js';
 import './book.css';
@@ -10,11 +10,14 @@ import './book.css';
 /** The way from a question about a paper to its page, and what was given it from there. */
 export function FromPage({
   sheet,
+  others,
   field,
   choices,
   onSay,
 }: {
   sheet: BookSheet;
+  /** The accounts of the paper that the answer is said of too. */
+  others: readonly BookSheet[];
   field: string;
   choices: BookChoices;
   onSay: (next: (choices: BookChoices) => BookChoices) => void;
@@ -34,7 +37,11 @@ export function FromPage({
           <button
             type="button"
             className="pb-btn-quiet"
-            onClick={() => onSay((c) => takePointedBack(c, sheet, field))}
+            onClick={() =>
+              onSay((c) =>
+                sayOfEach(c, [sheet, ...others], (now, one) => takePointedBack(now, one, field)),
+              )
+            }
           >
             Take back
           </button>

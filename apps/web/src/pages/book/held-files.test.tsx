@@ -21,6 +21,8 @@ import {
   markTaken,
   originalOf,
   say,
+  sayChecked,
+  startAgain,
   startTaking,
   useHeldFiles,
   useReading,
@@ -365,6 +367,29 @@ describe('files held in the page', () => {
     });
     expect(bodyOf(file, {})).not.toBeNull();
     expect(held.files[0]?.asked).toHaveLength(1);
+  });
+});
+
+describe('what was checked of a file', () => {
+  it('stays with it, and goes when the answers are taken back or the papers are added', async () => {
+    show();
+    drop(fileNamed(STAND_IN_FILES.bundle));
+    await waitFor(() => expect(held.files[0]?.reading?.rows).toHaveLength(2));
+    const { key = '', reading } = held.files[0] ?? {};
+    const before = readings().length;
+    act(() => sayChecked(key, ['the first paper, as it was seen']));
+    expect(held.files[0]?.checked).toEqual(['the first paper, as it was seen']);
+    // A tick says nothing of how the file is read, so it is not read again for it.
+    expect(readings()).toHaveLength(before);
+    act(() => startAgain(key));
+    expect(held.files[0]?.checked).toEqual([]);
+    act(() => sayChecked(key, ['the first paper, as it was seen']));
+    const rows = (reading?.rows ?? []).map((row, at) => ({
+      ...row,
+      status: at === 0 ? ('promoted' as const) : ('flagged' as const),
+    }));
+    act(() => markTaken(key, { id: 'x', rows }));
+    expect(held.files[0]?.checked).toEqual([]);
   });
 });
 

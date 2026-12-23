@@ -193,8 +193,13 @@ CI-014|Example Cedar Holdings|Example Co-Invest Fund I|Series B Preferred|Board 
 
 /** Said at the end of a sheet's line in that workbook, where the portal did not read it yet. */
 export const READ_NEXT = ' The portal reads this sheet next.';
-/** The lines of such a sheet that say more now: what its rows hold, and what each of them needs. */
+/**
+ * The lines that say more now: of such a sheet, what its rows hold and what each of them needs; of
+ * notices, that one may be for a client's own account.
+ */
 export const SAID_ANEW: Readonly<Record<string, string>> = {
+  'Capital notices':
+    'A capital call or a distribution a sponsor gave notice of. Needed: Type, Notice date, Due date, Amount, one of Investment number, Sponsor fund or Company and one of Vehicle or Client.',
   'Base case years':
     'One date of a base case: what the company was planned to earn and owe by then. Needed: Company, Case date, Period end and one of Revenue, last twelve months, EBITDA, last twelve months or Net debt.',
   Securities:

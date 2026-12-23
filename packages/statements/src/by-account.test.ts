@@ -105,6 +105,22 @@ describe('a notice that lists every partner', () => {
     expect(reading.sheets[0]?.account).toBeUndefined();
   });
 
+  it('says what they add to when an account is called "Client", as a line of the investor would be', async () => {
+    const client = 'Client Gamma Separate Account';
+    const reading = await read(
+      list(
+        [OTHER, '$50,000,000', '$1,000,000'],
+        [client, '25,000,000', '500,000'],
+        ['Total', '$75,000,000', '$1,500,000'],
+      ),
+      { known: { [client]: ours(client) } },
+    );
+    expect(uses(reading)).toEqual(['left as one', `left ${OTHER}`, `read ${client}`]);
+    expect(said(reading)).toEqual([
+      `note: The paper gives 2 accounts figures of their own. The 2 accounts add to 1,500,000, as the total says. Each of yours is read by itself: ${client}. The other is left out.`,
+    ]);
+  });
+
   it('reads another when a person says that it is theirs, and leaves one of ours out', async () => {
     const reading = await read(list(...ALL), {
       sheets: [

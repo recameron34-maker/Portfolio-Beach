@@ -60,6 +60,10 @@ const PARTS: readonly Part[] = [
         ),
       },
       {
+        name: 'A paper for several accounts',
+        does: 'A pack of statements, or a notice that lists every partner of a fund, is read for each of your vehicles and clients it names. Hold the figures of each against its page and tick it: what you ticked is added, and the rest waits.',
+      },
+      {
         name: 'Add it to the book',
         does: (
           <>

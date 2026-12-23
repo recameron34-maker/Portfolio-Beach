@@ -9,7 +9,7 @@ Decision 0041 says what this is and why. This folder is the plan of the parts th
 | 5, first | Search, downloads of every list, the data workbook, kept views | `lists.md` | `pb/86-lists` | 0100 | D31 | |
 | 5, first | My work, tasks, comments, the team schedule; what changed between two dates is left | `work.md` | `pb/86-my-work`, `pb/86-team-schedule` | 0096, 0097 | D32, D50 | |
 | 5, first | Deals in full | `deals.md` | `pb/86-deals` | 0102 | D33 | |
-| 5, second | Papers read further | `read-more.md` | `pb/86-read-more` | 0079 | D41 | |
+| 5, second | Papers read further | `read-more.md` | `pb/86-read-more` | 0104 | D41 | |
 | 5, second | More than one currency | `currencies.md` | `pb/86-currencies` | 0101 | D26 | sales |
 | 5, second | One ledger, sales, companies across vehicles, capital left, limits | `ledger.md` | `pb/86-ledger` | 0084 | D27 | sales |
 | 5, second | Closing a quarter, tracing a figure, the cash forecast | `close.md` | `pb/86-quarter-close` | 0085 | D28 | sales |

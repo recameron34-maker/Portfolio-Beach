@@ -52,6 +52,12 @@ const wrong = (code: string, message: string): BookFinding => ({
   field: null,
   cell: null,
 });
+/** Says in the box of a currency that the amounts are in euro. */
+async function inEuro(currency: HTMLElement): Promise<void> {
+  await userEvent.clear(currency);
+  await userEvent.type(currency, 'eur');
+  await userEvent.tab();
+}
 /** The reading that holds the last answer is on the page. */
 const settled = (): Promise<void> =>
   waitFor(() => expect(bar()).not.toHaveTextContent('Reading the file again'), { timeout: 3000 });
@@ -1407,6 +1413,155 @@ describe('What was read of a PDF', () => {
     await userEvent.click(within(panel).getByRole('button', { name: 'Leave this paper out' }));
     await screen.findByText('Capital account statement: 1 new.', {}, { timeout: 3000 });
     expect(card('left-out')).toHaveTextContent('two-statements, page 1You left it out.');
+  });
+
+  it('adds the papers of a pack that were checked, and leaves the others waiting', async () => {
+    await open(STAND_IN_FILES.bundle);
+    const [add] = within(bar()).getAllByRole('button');
+    expect(add).toHaveTextContent('Add to the book');
+    expect(add).toHaveAttribute('aria-disabled', 'true');
+    expect(bar()).toHaveTextContent('Check the figures of each paper against its page');
+    // One table for both, with a tick for each.
+    const rows = within(card('rows')).getByRole('table', { name: 'Capital account statements' });
+    const [first, second] = within(rows).getAllByRole('checkbox', { name: /^Checked: / });
+    if (first === undefined || second === undefined) throw new Error('each paper has a tick');
+    await userEvent.click(second);
+    expect(bar()).toHaveTextContent('1 paper is not checked yet and stays waiting.');
+    await userEvent.click(within(bar()).getByRole('button', { name: 'Add the one you checked' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    const taken = [...sentPosts()].filter(([path]) => path.endsWith('/commands'));
+    expect(taken).toEqual([
+      [expect.anything(), { command: 'approve', rowIds: [expect.any(String)] }],
+    ]);
+    expect(api.records('statement').map(({ values }) => values.asOf)).toEqual(['2026-03-31']);
+  });
+
+  it('is ticked from the panel of a paper too, and loses its tick when it is read otherwise', async () => {
+    await open(STAND_IN_FILES.bundle);
+    const [first] = within(card('rows')).getAllByRole('button', {
+      name: /^Sample Ridge Capital IV/,
+    });
+    if (first === undefined) throw new Error('the file has two papers');
+    await userEvent.click(first);
+    const panel = await screen.findByRole('dialog');
+    await userEvent.click(within(panel).getByRole('checkbox', { name: /^Checked: / }));
+    expect(bar()).toHaveTextContent('1 paper is not checked yet and stays waiting.');
+    // Its amounts are in another currency than the ones that were looked at.
+    const how = card('how-read');
+    await userEvent.click(within(how).getByText('two-statements, page 1'));
+    const [currency] = within(how).getAllByRole('combobox', { name: 'Currency' });
+    if (currency === undefined) throw new Error('its currency can be said');
+    await inEuro(currency);
+    await settled();
+    expect(bar()).toHaveTextContent('Check the figures of each paper against its page');
+  });
+
+  it('has no tick for somebody who only sends it for review', async () => {
+    api.signIn(['deal_team']);
+    await open(STAND_IN_FILES.bundle);
+    expect(within(card('rows')).queryByRole('checkbox')).toBeNull();
+  });
+
+  it('reads the accounts of a paper that are ours, and another when it is ticked', async () => {
+    await open(STAND_IN_FILES.list);
+    expect(
+      screen.getByText('Capital call or distribution notice for 2 accounts: 2 new.'),
+    ).toBeInTheDocument();
+    const accounts = card('accounts');
+    expect(accounts).toHaveTextContent('The other 2 are left out.');
+    const ticked = (): [string | null, boolean][] =>
+      within(within(accounts).getByRole('list', { name: 'Accounts to read' }))
+        .getAllByRole<HTMLInputElement>('checkbox')
+        .map((box) => [box.getAttribute('aria-label'), box.checked]);
+    expect(ticked()).toEqual([
+      ['Sample Beach Co-Invest I, L.P., on record as Sample Beach Co-Invest I', true],
+      ['Trial Primary Program 2021, on record', true],
+      ['Trial Pension Trust', false],
+      ['Placeholder Endowment', false],
+    ]);
+    // What was left out is named in one place only.
+    expect(card('left-out')).toHaveTextContent(
+      '2 accounts of the paper are not read. The list above names them.',
+    );
+    expect(card('how-read')).not.toHaveTextContent('Trial Pension Trust');
+    await userEvent.click(within(accounts).getByRole('checkbox', { name: 'Trial Pension Trust' }));
+    await screen.findByText(/ for 3 accounts: 3 new\.$/, {}, { timeout: 3000 });
+    expect(lastReading().choices?.sheets).toEqual([
+      { sheet: 'capital-call-list, Trial Pension Trust', use: true },
+    ]);
+  });
+
+  it('asks whose the accounts are when none is on record, and reads the paper as one when told', async () => {
+    await open(STAND_IN_FILES.strangers);
+    expect(bar()).toHaveTextContent('Choose the accounts that are yours first.');
+    const accounts = card('accounts');
+    expect(accounts).toHaveTextContent('Tick the ones that are yours');
+    await userEvent.click(within(accounts).getByRole('button', { name: 'Read the paper as one' }));
+    const asOne = [{ sheet: 'capital-call-strangers', use: true }];
+    await waitFor(() => expect(lastReading().choices?.sheets).toEqual(asOne), { timeout: 3000 });
+    await waitFor(() => expect(accounts).toHaveTextContent('The paper is read as one.'), {
+      timeout: 3000,
+    });
+    const back = await within(accounts).findByRole('button', {
+      name: 'Read each account by itself',
+    });
+    await userEvent.click(back);
+    await within(accounts).findByRole('button', { name: 'Read the paper as one' });
+    await waitFor(() => expect(lastReading().choices?.sheets).toEqual([]), { timeout: 3000 });
+  });
+
+  it('says the currency of a paper of each of its accounts, wherever it is said', async () => {
+    await open(STAND_IN_FILES.list);
+    // The doubt is the same of both, so only the first opens with it.
+    const opened = within(card('how-read')).getAllByRole('combobox', { name: 'Currency' });
+    expect(opened).toHaveLength(1);
+    await inEuro(opened[0] ?? card('how-read'));
+    await settled();
+    expect(lastReading().choices?.sheets).toEqual([
+      {
+        sheet: 'capital-call-list, Sample Beach Co-Invest I, L.P.',
+        use: true,
+        fixed: { currency: 'EUR' },
+      },
+      {
+        sheet: 'capital-call-list, Trial Primary Program 2021',
+        use: true,
+        fixed: { currency: 'EUR' },
+      },
+    ]);
+  });
+
+  it('asks once for a day that the paper gives for none of its accounts', async () => {
+    readAs(STAND_IN_FILES.list, (reading) => ({
+      ...reading,
+      sheets: reading.sheets.map((sheet) =>
+        sheet.use
+          ? {
+              ...sheet,
+              needs: [
+                { field: 'dueDate', label: 'Due date', reason: 'It was not found on the paper.' },
+              ],
+            }
+          : sheet,
+      ),
+    }));
+    await open(STAND_IN_FILES.list);
+    const asked = within(card('to-settle')).getAllByRole('listitem');
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toHaveTextContent(
+      'For Sample Beach Co-Invest I, L.P. and Trial Primary Program 2021',
+    );
+    const day = within(card('to-settle')).getByLabelText(/^Due date/, { selector: 'input' });
+    await userEvent.type(day, '2026-10-01');
+    fireEvent.blur(day);
+    await waitFor(
+      () =>
+        expect(lastReading().choices?.sheets?.map(({ fixed }) => fixed)).toEqual([
+          { dueDate: '2026-10-01' },
+          { dueDate: '2026-10-01' },
+        ]),
+      { timeout: 3000 },
+    );
   });
 
   it('takes the companies of a fund together, and says where each stands', async () => {

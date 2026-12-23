@@ -9,8 +9,10 @@ import { bookField } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { taxonomyQuery } from '../../app/queries.js';
 import { Badge, Card, SectionHeader } from '../../components/ui.js';
+import { joinList } from '../../lib/format.js';
 import { sayable } from '../../lib/offered.js';
 import { termsOf } from '../pipeline/pipeline.js';
+import { calledAs, sharesAnswer } from './accounts.js';
 import { AnswerButtons, AnswerChoice } from './AnswerButtons.js';
 import {
   answersOfList,
@@ -38,6 +40,7 @@ import {
   sayColumn,
   sayFact,
   sayName,
+  sayOfEach,
   sayScale,
 } from './choices.js';
 import { ColumnChoice } from './ColumnChoice.js';
@@ -341,6 +344,7 @@ function NeedQuestion({
   item,
   answered,
   sheet,
+  others,
   subject,
   paper,
   sheetNamed,
@@ -351,6 +355,8 @@ function NeedQuestion({
   item: NeedItem;
   answered: boolean;
   sheet: BookSheet;
+  /** The other accounts of the paper that lack the same: what is answered is said of each. */
+  others: readonly BookSheet[];
   /** The paper itself, when the question is what it is about. */
   subject: BookRow | undefined;
   paper: boolean;
@@ -378,6 +384,10 @@ function NeedQuestion({
       : paper
         ? { value: same, words: text, from: 'as it is known' }
         : { value: same, words: `The same: ${text}`, from: 'as the other rows have it' };
+  const sayFor = (value: string | null): void =>
+    onSay((c) =>
+      sayOfEach(c, [sheet, ...others], (now, one) => sayFact(now, one, item.field, value)),
+    );
   const inColumn = !paper && FIGURES.has(field.type);
   const hasFreeColumn = sheet.columns.some((one) => one.field === null || one.letter === column);
   const misread = sheet.columns.find((one) => one.letter === item.column);
@@ -407,25 +417,18 @@ function NeedQuestion({
         label={item.label}
         answers={written}
         given={saidAnswer(choices, item.sheet, item.field)}
-        onAnswer={(value) =>
-          onSay((c) => {
-            const scale = item.field === 'scale' ? bookScale.safeParse(value) : undefined;
-            return scale?.success === true
-              ? sayScale(c, sheet, scale.data)
-              : sayFact(c, sheet, item.field, value);
-          })
-        }
+        onAnswer={(value) => {
+          const scale = item.field === 'scale' ? bookScale.safeParse(value) : undefined;
+          if (scale?.success === true)
+            onSay((c) =>
+              sayOfEach(c, [sheet, ...others], (now, one) => sayScale(now, one, scale.data)),
+            );
+          else sayFor(value);
+        }}
       />
     ) : (
       <>
-        {inColumn ? null : (
-          <FactAnswer
-            field={field}
-            said={said}
-            known={likely}
-            onSay={(value) => onSay((c) => sayFact(c, sheet, item.field, value))}
-          />
-        )}
+        {inColumn ? null : <FactAnswer field={field} said={said} known={likely} onSay={sayFor} />}
         {known !== undefined && hasFreeColumn ? (
           <ColumnAnswer
             label={
@@ -446,7 +449,13 @@ function NeedQuestion({
           />
         ) : null}
         {paper ? (
-          <FromPage sheet={sheet} field={item.field} choices={choices} onSay={onSay} />
+          <FromPage
+            sheet={sheet}
+            others={others}
+            field={item.field}
+            choices={choices}
+            onSay={onSay}
+          />
         ) : null}
       </>
     );
@@ -454,9 +463,11 @@ function NeedQuestion({
   const about =
     domain !== null
       ? ''
-      : [...(sheetNamed ? [sheet.name] : []), ...(paper ? [] : [rowsText(sheet.rowCount)])].join(
-          ', ',
-        );
+      : others.length > 0
+        ? `For ${joinList([sheet, ...others].map(calledAs))}`
+        : [...(sheetNamed ? [sheet.name] : []), ...(paper ? [] : [rowsText(sheet.rowCount)])].join(
+            ', ',
+          );
   return (
     <Question answered={answered} meta={about === '' ? undefined : about} answer={answer}>
       {/* "It was not found on the paper" needs its subject. */}
@@ -704,6 +715,7 @@ export function SettleSection({
               item={item}
               answered={answered}
               sheet={sheet}
+              others={sharesAnswer(reading.sheets, file.choices, sheet, item.field)}
               subject={
                 paper && item.field === INVESTMENT_NUMBER
                   ? reading.rows.find((row) => row.sheet === item.sheet)

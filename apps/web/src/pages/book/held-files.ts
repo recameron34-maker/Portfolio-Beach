@@ -81,6 +81,8 @@ export interface HeldFile {
   expected: readonly BookTotalGiven[];
   /** Everything the file has asked, in the order it did, so an answered question keeps its place. */
   asked: readonly SettleItem[];
+  /** The papers of a pack that were checked, each as it was seen then (checked.ts). */
+  checked: readonly string[];
   /** The last reading, shown while the file is read again. */
   reading: BookReading | null;
   /** Set while it is being taken in, which goes on when the person leaves the page. */
@@ -174,6 +176,7 @@ async function hold(file: File): Promise<void> {
     choices: {},
     expected: [],
     asked: [],
+    checked: [],
     reading: null,
     taking: null,
     notTaken: null,
@@ -237,9 +240,14 @@ export function sayTotals(key: string, said: TotalsSaid): void {
     change(key, { expected: withTotals(entry.expected, said), notTaken: null });
 }
 
+/** Holds which papers of a file were checked. How it is read stays as it is. */
+export function sayChecked(key: string, checked: readonly string[]): void {
+  change(key, { checked, notTaken: null });
+}
+
 /** Takes back everything said about a file, when it can no longer be read with it. */
 export function startAgain(key: string): void {
-  change(key, { choices: {}, asked: [], notTaken: null });
+  change(key, { choices: {}, asked: [], checked: [], notTaken: null });
 }
 
 /*
@@ -263,7 +271,8 @@ export function failTaking(key: string, why: string): void {
 export function markTaken(key: string, { id, rows }: Pick<BookFile, 'id' | 'rows'>): void {
   const taken = { fileId: id, words: takenWords(rows), ...standingOfFile(rows) };
   if (taken.counts.flagged > 0) {
-    change(key, { taking: null, taken });
+    // What was checked is in the book now, or waits with the file itself.
+    change(key, { taking: null, taken, checked: [] });
     return;
   }
   contents.delete(key);

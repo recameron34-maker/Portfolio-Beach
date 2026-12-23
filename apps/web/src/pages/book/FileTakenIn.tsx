@@ -38,6 +38,8 @@ import {
   rowsText,
   turnedDownBy,
 } from './book.js';
+import { addCheckedWords, CHECK_FIRST, checkedNow, checksOf, leftUnchecked } from './checked.js';
+import type { Checks } from './checked.js';
 import { CouldNotLoad, MayBeBehind, UntilKnown } from './CouldNotLoad.js';
 import { DownloadButton } from './DownloadButton.js';
 import { downloadTotals } from './downloads.js';
@@ -139,46 +141,62 @@ const addSubject = (
 
 /* ---- The whole file ---- */
 
+const COMMANDS_NOTE_ID = 'file-commands-note';
+
 function FileCommands({
   file,
   roles,
   apart,
+  checks,
   onDone,
   onFailed,
 }: {
   file: BookFile;
   roles: readonly string[];
   apart: Apart;
+  /** The ticks of a file with several papers in it: only the ones that were checked are added. */
+  checks: Checks | null;
   onDone: (words: string) => void;
   onFailed: (words: string) => void;
 }): ReactNode {
   const [asking, setAsking] = useState<Asking>(null);
   const { pending, issue } = useCommands(file, apart);
-  const { rows } = addable(file.rows.filter(isWaiting), roles);
+  const able = addable(file.rows.filter(isWaiting), roles);
+  const checked = checks === null ? null : checkedNow(able.rows, checks);
+  const { rows } = checked ?? able;
   const down = turnedDownBy(file.rows, roles);
-  const mayAdd = canUse(roles, 'decide') && rows.length > 0;
+  const mayAdd = canUse(roles, 'decide') && able.rows.length > 0;
   if (!mayAdd && down.length === 0) return null;
-  const addWords = `Add ${rowsText(rows.length)}`;
+  const isNoneChecked = checked?.papers === 0;
+  const addWords =
+    checked === null ? `Add ${rowsText(rows.length)}` : addCheckedWords(checked.papers);
+  const note = checked === null ? null : isNoneChecked ? CHECK_FIRST : leftUnchecked(checked.open);
   const downWords = `Turn down ${rowsText(down.length)}`;
   const outcome: Outcome = {
     done: onDone,
     failed: onFailed,
     ask: (why) => setAsking({ for: 'add', why }),
   };
-  const add = (reason?: string): void => issue(approveBody(reason), outcome);
+  // What is on record already is closed with the papers that are added: nothing of it is new.
+  const add = (reason?: string): void =>
+    issue(
+      approveBody(reason, checked === null ? undefined : [...rows, ...able.unchanged]),
+      outcome,
+    );
   return (
     <div className="pb-book-bar" data-testid="file-commands">
       <span className="pb-actions">
         {mayAdd ? (
           <Button
             appearance="primary"
-            disabledFocusable={pending}
+            disabledFocusable={pending || isNoneChecked}
+            {...(note === null ? {} : { 'aria-describedby': COMMANDS_NOTE_ID })}
             onClick={() => {
               if (rows.some(changesLocked) || apart.open.length > 0) setAsking({ for: 'add' });
               else add();
             }}
           >
-            {addWords}
+            {isNoneChecked ? 'Add to the book' : addWords}
           </Button>
         ) : null}
         {down.length === 0 ? null : (
@@ -187,6 +205,11 @@ function FileCommands({
           </Button>
         )}
       </span>
+      {mayAdd && note !== null ? (
+        <span id={COMMANDS_NOTE_ID} className="pb-meta pb-book-bar-note" aria-live="polite">
+          {note}
+        </span>
+      ) : null}
       {asking === null ? null : (
         <ReasonDialog
           title={asking.for === 'add' ? addWords : downWords}
@@ -456,6 +479,11 @@ function TakenInFile({
   const arrival = useArrival(file.id);
   const log = useActionLog();
   const [view, setView] = useState('all');
+  const [ticks, setTicks] = useState<readonly string[]>([]);
+  const checks =
+    canUse(roles, 'decide') && addable(file.rows.filter(isWaiting), roles).rows.length > 0
+      ? checksOf(file, ticks, setTicks, roles)
+      : null;
   const acted = useRef(false);
   const { record } = log;
   useEffect(() => {
@@ -530,6 +558,7 @@ function TakenInFile({
         views={FILE_VIEWS}
         view={view}
         onView={setView}
+        checks={checks}
         empty={{
           changed: 'No row changes what was on record',
           waiting: 'No row is waiting',
@@ -588,7 +617,14 @@ function TakenInFile({
           )
         }
       />
-      <FileCommands file={file} roles={roles} apart={apart} onDone={onDone} onFailed={onFailed} />
+      <FileCommands
+        file={file}
+        roles={roles}
+        apart={apart}
+        checks={checks}
+        onDone={onDone}
+        onFailed={onFailed}
+      />
       <ActionStatus latest={log.latest} testId={STATUS_ID} id={STATUS_ID} />
       {onAgain === null ? null : (
         <MayBeBehind onAgain={onAgain}>

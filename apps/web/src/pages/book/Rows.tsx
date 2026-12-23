@@ -1,6 +1,6 @@
 import { memo, useCallback, useDeferredValue, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button, Input, Label } from '@fluentui/react-components';
+import { Button, Checkbox, Input, Label } from '@fluentui/react-components';
 import { ChevronDown20Regular, ChevronUp20Regular } from '@fluentui/react-icons';
 import type {
   BookChange,
@@ -35,6 +35,7 @@ import {
   matchesText,
   needsOver,
   pageOfFigures,
+  papersWord,
   paperWord,
   partyWord,
   placeOnPaper,
@@ -47,6 +48,7 @@ import {
   valueText,
   wasWords,
 } from './book.js';
+import type { Checks } from './checked.js';
 import { PageOf } from './Paper.js';
 import { useFollowPage, usePaper } from './paper-at-hand.js';
 import { isPictures } from './pointing.js';
@@ -152,11 +154,12 @@ function Value({ row, field }: { row: BookRow; field: BookField }): ReactNode {
 type Needs = BookSheet['needs'];
 const NO_NEEDS: Needs = [];
 
-/** What a sheet's rows are read with: what it needs, and what is said once over all of them. */
+/** What a row is read with: what its sheet needs, and what is said once over all of the table. */
 interface Said {
   needs: Needs;
   once: readonly SaidOnce[];
 }
+const NOTHING_SAID: Said = { needs: NO_NEEDS, once: [] };
 
 /**
  * What is said under a row's name: changes that have no column, and what is wrong or worth a look.
@@ -220,6 +223,43 @@ interface LineProps {
   /** Tab stops at this row: the arrow keys go to the others. */
   stop: boolean;
   onOpen: (key: string) => void;
+  /** Each paper of the file is ticked once it was checked; null for one with nothing to add. */
+  check?: Check | null | undefined;
+}
+
+/** Whether a paper is ticked as checked, and what a press on its tick does. */
+interface Check {
+  isChecked: boolean;
+  onCheck: (isChecked: boolean) => void;
+}
+const checkOf = (checks: Checks | null, sheet: string): Check | null | undefined => {
+  if (checks === null) return undefined;
+  if (!checks.mayCheck(sheet)) return null;
+  return {
+    isChecked: checks.isChecked(sheet),
+    onCheck: (isChecked) => checks.onCheck(sheet, isChecked),
+  };
+};
+
+/** The tick that says a person held the figures of a paper against its page. */
+export function CheckedBox({
+  check: { isChecked, onCheck },
+  label,
+  about,
+}: {
+  check: Check;
+  /** The words beside it; without them it is named by what it is about. */
+  label?: string;
+  about: string;
+}): ReactNode {
+  return (
+    <Checkbox
+      {...(label === undefined ? {} : { label })}
+      aria-label={`${label ?? 'Checked'}: ${about}`}
+      checked={isChecked}
+      onChange={(_e, { checked }) => onCheck(checked === true)}
+    />
+  );
 }
 
 /** The number of a row in the file. A payment made from an answer has that of its holding. */
@@ -251,10 +291,16 @@ const TableLine = memo(function TableLine({
   selected,
   stop,
   onOpen,
+  check,
 }: LineProps): ReactNode {
   const { row } = entry;
   return (
     <tr className={selected ? 'is-selected' : undefined}>
+      {check === undefined ? null : (
+        <td className="pb-col-fit pb-book-row-check">
+          {check === null ? null : <CheckedBox check={check} about={row.title} />}
+        </td>
+      )}
       {numbered ? <td className="num pb-book-row-number">{row.row}</td> : null}
       {paged ? <td className="num pb-book-row-number">{pageOfFigures(row) ?? MISSING}</td> : null}
       <td className="pb-book-row-what">
@@ -282,6 +328,7 @@ const CardLine = memo(function CardLine({
   by,
   stop,
   onOpen,
+  check,
 }: LineProps): ReactNode {
   const { row } = entry;
   const told = columns.filter((field) => typeof row.values[field.key] === 'string');
@@ -309,6 +356,11 @@ const CardLine = memo(function CardLine({
         </dl>
       )}
       <UnderName row={row} columns={columns} said={said} />
+      {check === undefined || check === null ? null : (
+        <span className="pb-book-row-check">
+          <CheckedBox check={check} label="Checked" about={row.title} />
+        </span>
+      )}
     </li>
   );
 });
@@ -354,7 +406,11 @@ interface Group {
   sheet: string;
   kind: BookKind;
   columns: BookField[];
-  said: Said;
+  /** What is said once over its rows, and what each of its sheets needs. */
+  once: readonly SaidOnce[];
+  said: ReadonlyMap<string, Said>;
+  /** Papers with one record each, which stand in one table and not in one for each. */
+  papers: number | null;
   numbered: boolean;
   /** Payments an answer made: they have the numbers of their holdings. */
   made: boolean;
@@ -372,6 +428,7 @@ function GroupRows({
   by,
   open,
   onOpen,
+  checks,
 }: {
   group: Group;
   /** The sheet's name over its rows, when the file has rows on more than one. */
@@ -379,19 +436,25 @@ function GroupRows({
   by: By;
   open: string | null;
   onOpen: (key: string) => void;
+  checks: Checks | null;
 }): ReactNode {
   const narrow = useNarrowScreen();
-  const { rows, columns, said, numbered, made, paged } = group;
+  const { rows, columns, once, said, papers, numbered, made, paged } = group;
   const { shown, grow, end } = useGrowing(rows.length, narrow ? CARD_STEPS : TABLE_STEPS);
   const visible = rows.slice(0, shown);
   const { list, onFocus, onKeyDown, stop, goOn } = useRowKeys(visible.map((entry) => entry.key));
   const label = made
     ? `${madeWords(by)}: ${group.sheet}`
-    : `${group.sheet}: ${lowerFirst(BOOK_KIND_SPECS[group.kind].plural)}`;
+    : papers !== null && papers > 1
+      ? papersWord(group.kind)
+      : `${group.sheet}: ${lowerFirst(BOOK_KIND_SPECS[group.kind].plural)}`;
+  // A report lists several records and is still one paper: it is checked as a whole.
+  const whole = papers === null && !made ? checkOf(checks, group.sheet) : undefined;
   const line = (entry: NamedRow): LineProps => ({
     entry,
     columns,
-    said,
+    said: said.get(entry.row.sheet) ?? NOTHING_SAID,
+    check: papers === null ? undefined : checkOf(checks, entry.row.sheet),
     numbered,
     paged,
     by,
@@ -403,17 +466,32 @@ function GroupRows({
     <div className="pb-book-group" ref={list} onFocus={onFocus} onKeyDown={onKeyDown}>
       {heading ? (
         <h3 className="pb-subhead">
-          {made ? madeWords(by) : group.sheet}{' '}
+          {made
+            ? madeWords(by)
+            : papers !== null && papers > 1
+              ? papersWord(group.kind)
+              : group.sheet}{' '}
           <span className="pb-meta">
             {made
               ? `${count(rows.length)} for rows of ${group.sheet}`
-              : numbered
+              : papers === null
                 ? rowsText(rows.length)
-                : paperWord(group.kind)}
+                : papers > 1
+                  ? count(rows.length)
+                  : paperWord(group.kind)}
           </span>
         </h3>
       ) : null}
-      {said.once.map((one) => (
+      {whole === undefined || whole === null ? null : (
+        <p className="pb-book-row-check">
+          <CheckedBox
+            check={whole}
+            label="Every figure of it is checked against its page"
+            about={group.sheet}
+          />
+        </p>
+      )}
+      {once.map((one) => (
         <p key={one.about} className="pb-book-said">
           <span className="pb-book-finding" data-tone={one.tone}>
             {one.words}
@@ -431,6 +509,7 @@ function GroupRows({
           <table className="pb-table" aria-label={label}>
             <thead>
               <tr>
+                {papers === null || checks === null ? null : <th scope="col">Checked</th>}
                 {numbered ? (
                   <th scope="col" className="num">
                     {made ? 'From row' : 'Row'}
@@ -701,6 +780,7 @@ export function RowsSection({
   onView,
   empty,
   foot,
+  checks = null,
 }: {
   title: string;
   /** What a paper with one record on it is headed by. */
@@ -720,6 +800,8 @@ export function RowsSection({
   empty: Readonly<Record<string, string>>;
   /** The commands for one row, at the foot of its panel. They close it with usePanelClose. */
   foot?: ((row: BookRow) => ReactNode) | undefined;
+  /** The ticks of a file with several papers in it, each of which is checked by itself. */
+  checks?: Checks | null;
 }): ReactNode {
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState<string | null>(null);
@@ -728,26 +810,51 @@ export function RowsSection({
   const section = useRef<HTMLDivElement>(null);
   const all = useMemo(() => named(rows), [rows]);
   const groups = useMemo(() => {
-    const bySheet = new Map<string, NamedRow[]>();
+    const together = new Map<string, NamedRow[]>();
     for (const entry of all) {
-      const key = `${entry.row.sheet}|${entry.row.kind}|${isFromAnswer(entry.row)}`;
-      const list = bySheet.get(key);
-      if (list === undefined) bySheet.set(key, [entry]);
+      const { row } = entry;
+      // The papers of a pack are one table: each has one line, and a table a line says nothing.
+      const key = isOneRecord(paper, sheetOf(sheets, row))
+        ? `|${row.kind}`
+        : `${row.sheet}|${row.kind}|${isFromAnswer(row)}`;
+      const list = together.get(key);
+      if (list === undefined) together.set(key, [entry]);
       else list.push(entry);
     }
-    return [...bySheet].flatMap(([key, entries]): Group[] => {
+    return [...together].flatMap(([key, entries]): Group[] => {
       const first = entries[0];
       if (first === undefined) return [];
       const { sheet: name, kind } = first.row;
       const own = entries.map((entry) => entry.row);
-      const sheet = sheetOf(sheets, first.row);
-      const needs = by === 'effect' ? needsOver(sheets, sheet) : NO_NEEDS;
-      const said = { needs, once: saidOnce(own, needs) };
-      const numbered = !isOneRecord(paper, sheet);
-      const paged = paper && own.some((row) => pageOfFigures(row) !== null);
-      const columns = columnsFor(kind, own);
-      const made = isFromAnswer(first.row);
-      return [{ key, sheet: name, kind, columns, said, numbered, made, paged, rows: entries }];
+      const names = new Set(own.map((row) => row.sheet));
+      const needs = new Map(
+        [...names].map((one) => [
+          one,
+          by === 'effect'
+            ? needsOver(
+                sheets,
+                sheets.find((sheet) => sheet.name === one),
+              )
+            : NO_NEEDS,
+        ]),
+      );
+      const papers = isOneRecord(paper, sheetOf(sheets, first.row)) ? names.size : null;
+      const once = saidOnce(own, (row) => needs.get(row.sheet) ?? NO_NEEDS, papers !== null);
+      return [
+        {
+          key,
+          sheet: name,
+          kind,
+          columns: columnsFor(kind, own),
+          once,
+          said: new Map([...needs].map(([one, asked]) => [one, { needs: asked, once }])),
+          papers,
+          numbered: papers === null,
+          made: isFromAnswer(first.row),
+          paged: paper && own.some((row) => pageOfFigures(row) !== null),
+          rows: entries,
+        },
+      ];
     });
   }, [all, by, paper, sheets]);
   const counted = useMemo(
@@ -843,6 +950,7 @@ export function RowsSection({
               by={by}
               open={open}
               onOpen={setOpen}
+              checks={checks}
             />
           ))
         )}

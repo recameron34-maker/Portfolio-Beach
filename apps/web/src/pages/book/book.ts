@@ -40,6 +40,7 @@ import {
   labelOf,
   lowerFirst,
   MISSING,
+  upperFirst,
 } from '../../lib/format.js';
 import { mayUse, routeRoles } from '../pipeline/pipeline.js';
 import { answersTo, isAboutTotals, listAsked, mayBeEmpty } from './answers.js';
@@ -167,6 +168,9 @@ export const PAPER_KINDS: readonly BookKind[] = BOOK_KIND_ORDER.filter(
 );
 export const paperWord = (kind: BookKind): string =>
   PAPER_WORDS[kind]?.[0] ?? BOOK_KIND_SPECS[kind].label;
+/** Several of them, as a heading says it: "Capital account statements". */
+export const papersWord = (kind: BookKind): string =>
+  upperFirst(PAPER_WORDS[kind]?.[1] ?? BOOK_KIND_SPECS[kind].plural);
 
 /** The records a row can name, one and several. */
 const PARTY_WORDS: Readonly<Record<BookParty, readonly [string, string]>> = {
@@ -266,8 +270,14 @@ export function whatItIs(sheets: readonly BookSheet[]): string {
 /** "Capital account statement", or "2 capital account statements": what the papers of a PDF are. */
 function whatPapersAre(sheets: readonly BookSheet[]): string {
   const kinds = kindsIn(sheets);
-  const papersOf = (kind: BookKind): number =>
-    sheets.filter((sheet) => sheet.use && sheet.kind === kind && sheet.rowCount > 0).length;
+  const read = sheets.filter((sheet) => sheet.use && sheet.rowCount > 0);
+  // The accounts of a paper are readings of one paper.
+  const papersOf = (kind: BookKind): number => {
+    const of = read
+      .filter((sheet) => sheet.kind === kind)
+      .map(({ account }) => account?.of ?? null);
+    return of.filter((paper) => paper === null).length + new Set(of.filter(Boolean)).size;
+  };
   const [only, ...more] = kinds;
   if (only === undefined) return 'Nothing to add';
   if (more.length === 0 && papersOf(only) === 1) return paperWord(only);
@@ -300,10 +310,12 @@ export function whatAndHowMany(file: Pick<BookReading, 'fileName' | 'sheets' | '
     const besides = made === 0 ? '' : ` and ${paymentsText(made)} from an answer`;
     return `${whatItIs(sheets)}, ${rowsText(rows.length - made)}${besides}`;
   }
-  const papers = sheets.filter((sheet) => sheet.use && sheet.rowCount > 0).length;
+  const read = sheets.filter((sheet) => sheet.use && sheet.rowCount > 0);
+  const accounts = read.filter((sheet) => sheet.account !== undefined).length;
+  const whose = accounts > 1 ? ` for ${count(accounts)} accounts` : '';
   // A paper is one record, unless it lists several: its rows are said only then.
-  const many = rows.length === papers ? '' : `, ${rowsText(rows.length)}`;
-  return `${whatPapersAre(sheets)}${many}`;
+  const many = rows.length === read.length ? '' : `, ${rowsText(rows.length)}`;
+  return `${whatPapersAre(sheets)}${whose}${many}`;
 }
 
 /** "Holdings schedule, 42 rows: 38 new, 3 changed, 1 to settle.", "Capital account statement: 1 new." */
@@ -833,13 +845,35 @@ export const nameKey = (party: BookParty, name: string): string => `name|${party
 export const isNearInFile = ({ code }: Pick<BookFinding, 'code'>): boolean =>
   code === 'near_in_file';
 
+/** What one account of a paper has for itself: who holds it, and its figures. */
+const OF_ONE: ReadonlySet<string> = new Set(['investmentNumber', 'vehicle', 'client']);
+
+/**
+ * Whether a paper that gives several accounts says something once for all of them: a day, a
+ * currency, or how it writes its amounts.
+ */
+export function isOfThePaper({ kind, account }: BookSheet, field: string): boolean {
+  if (account === undefined || kind === null || OF_ONE.has(field)) return false;
+  const known = bookField(kind, field);
+  return field === 'scale' || (known !== undefined && !isFigure(known));
+}
+
 /**
  * What a reading asks: what the rows of a sheet are and each fact a sheet needs, sheet by sheet,
- * then each name that is close to another, once.
+ * then each name that is close to another, once. What several accounts of a paper lack alike is
+ * asked of the first of them, and the answer is said of each (accounts.ts).
  */
 export function askedBy(reading: Pick<BookReading, 'sheets' | 'rows'>): SettleItem[] {
   const items: SettleItem[] = [];
   const seen = new Set<string>();
+  const ofPapers = new Set<string>();
+  const isAskedBefore = (sheet: BookSheet, { field, reason }: SheetNeed): boolean => {
+    if (!isOfThePaper(sheet, field)) return false;
+    const alike = JSON.stringify([sheet.account?.of, field, reason]);
+    const before = ofPapers.has(alike);
+    ofPapers.add(alike);
+    return before;
+  };
   const ask = (item: Omit<NameItem, 'is' | 'key'>): void => {
     const key = nameKey(item.party, item.name);
     if (!seen.has(key)) items.push({ is: 'name', key, ...item });
@@ -849,6 +883,7 @@ export function askedBy(reading: Pick<BookReading, 'sheets' | 'rows'>): SettleIt
     if (isUnknown(sheet)) items.push({ is: 'kind', key: `kind|${sheet.name}`, sheet: sheet.name });
     else if (sheet.use)
       for (const need of sheet.needs) {
+        if (isAskedBefore(sheet, need)) continue;
         const same = sharedValue(reading.rows, sheet.name, need.field);
         items.push({
           is: 'need',
@@ -981,18 +1016,23 @@ export const isSheetLeftOut = (choices: BookChoices, sheet: string): boolean =>
 const stillAsked = (reading: BookReading, choices: BookChoices): SettleItem[] =>
   askedBy(reading).filter((item) => item.is !== 'kind' || !isSheetLeftOut(choices, item.sheet));
 
+/** A paper that gives several accounts, none of a name on record: a person says which are ours (D41). */
+export const asksWhose = ({ findings }: Pick<BookReading, 'findings'>): boolean =>
+  findings.some(({ code }) => code === 'whose_accounts');
+
 /** How many things a file still needs of the person, as its line says it: "2 things to settle". */
 export function thingsToSettle(reading: BookReading, choices: BookChoices): number {
   const rows = reading.rows.filter((row) => hasOwnProblem(row, reading.sheets)).length;
-  return stillAsked(reading, choices).length + (rows > 0 ? 1 : 0);
+  return stillAsked(reading, choices).length + (rows > 0 ? 1 : 0) + (asksWhose(reading) ? 1 : 0);
 }
 
 /**
- * How many open questions hold no row back: a sheet nobody has said the rows of is not read, two
- * new names that are close are opened as two, a word that is in no list is left empty, and a
- * holding is added without what its totals leave open.
+ * How many open questions hold no row back: a sheet nobody has said the rows of is not read, nor a
+ * paper whose accounts nobody has chosen from, two new names that are close are opened as two, a
+ * word that is in no list is left empty, and a holding is added without what its totals leave open.
  */
 export const openAnyway = (reading: BookReading, choices: BookChoices): number =>
+  (asksWhose(reading) ? 1 : 0) +
   stillAsked(reading, choices).filter((item) => {
     if (item.is === 'kind') return true;
     if (item.is === 'name') return item.candidates.length === 0;
@@ -1085,10 +1125,12 @@ export const isWaiting = (row: Pick<BookRow, 'status'>): boolean =>
 /**
  * What adds every waiting row of a file taken in that this person may add. The rows are not named:
  * the API leaves one that changes a locked value for an approver, and closes one that is on record
- * already with the others.
+ * already with the others. Of a file with several papers in it the rows are named: the ones of the
+ * papers that were checked (checked.ts).
  */
-export const approveBody = (reason?: string): BookCommandBody => ({
+export const approveBody = (reason?: string, rows?: readonly BookRow[]): BookCommandBody => ({
   command: 'approve',
+  ...(rows === undefined ? {} : { rowIds: rows.flatMap(({ id }) => (id === null ? [] : [id])) }),
   ...(reason === undefined ? {} : { reason }),
 });
 

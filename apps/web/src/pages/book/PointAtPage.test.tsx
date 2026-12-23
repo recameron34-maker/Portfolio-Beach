@@ -246,6 +246,53 @@ describe('Pointing at a page', () => {
     }
   });
 
+  it('says a day of the paper of each account that has the same, and an amount of one alone', async () => {
+    await open(STAND_IN_FILES.list);
+    const said = (): (readonly [string, string[]])[] =>
+      (
+        sentPosts()
+          .filter(([path]) => path.endsWith('/book/readings'))
+          .at(-1)?.[1] as BookUploadBody
+      ).choices?.sheets?.map(({ sheet, pointed = [] }) => [
+        sheet,
+        pointed.map(({ field }) => field),
+      ]) ?? [];
+    const [one, two] = [
+      'capital-call-list, Sample Beach Co-Invest I, L.P.',
+      'capital-call-list, Trial Primary Program 2021',
+    ];
+    const dialog = await point();
+    await goesTo(dialog, 'Amount');
+    await userEvent.click(piece(dialog, /^500,000/));
+    await waitFor(() => expect(said()).toEqual([[one, ['amount']]]), { timeout: 3000 });
+    expect(dialog).not.toHaveTextContent('It holds for');
+    // The day was read wrongly for both: put right for one, it is right for the other.
+    await goesTo(dialog, 'Due date');
+    const [day] = within(within(dialog).getByTestId('page-to-point')).getAllByRole('button', {
+      name: /^September 1, 2026/,
+    });
+    await userEvent.click(day ?? dialog);
+    const both = [
+      [one, ['amount', 'dueDate']],
+      [two, ['dueDate']],
+    ];
+    await waitFor(() => expect(said()).toEqual(both), { timeout: 3000 });
+    const due = within(within(dialog).getByRole('region', { name: 'The figures of the paper' }))
+      .getAllByRole('listitem')
+      .find((item) => item.textContent.startsWith('Due date'));
+    if (due === undefined) throw new Error('the day has a line of its own');
+    expect(due).toHaveTextContent('It holds for Trial Primary Program 2021 too.');
+    await userEvent.click(within(due).getByRole('button', { name: 'Take back' }));
+    await waitFor(
+      () =>
+        expect(said()).toEqual([
+          [one, ['amount']],
+          [two, []],
+        ]),
+      { timeout: 3000 },
+    );
+  });
+
   it('says why the page could not be drawn, and draws it at the next try', async () => {
     api.once(/\/book\/pages$/, () => ({
       status: 500,

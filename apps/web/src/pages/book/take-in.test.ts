@@ -25,12 +25,15 @@ async function take(
     roles = ['operations'],
     review = false,
     reason,
+    checked,
     between,
   }: {
     choices?: BookChoices;
     roles?: string[];
     review?: boolean;
     reason?: string;
+    /** The papers of a pack that were checked, by the names of their sheets. */
+    checked?: readonly string[];
     /** What happens after the file was read and before it is taken in. */
     between?: () => void;
   } = {},
@@ -44,6 +47,9 @@ async function take(
     roles,
     review,
     ...(reason === undefined ? {} : { reason }),
+    ...(checked === undefined
+      ? {}
+      : { checked: read.rows.filter(({ sheet }) => checked.includes(sheet)) }),
   });
 }
 
@@ -142,6 +148,37 @@ describe('taking a file in', () => {
     });
     expect(commands()).toEqual([]);
     expect(takenWords(taken.file.rows)).toBe('41 waiting, 1 to settle');
+  });
+
+  it('adds the papers of a pack that were checked, by name, and closes one on record with them', async () => {
+    const [one, two] = ['two-statements, page 1', 'two-statements, page 2'];
+    const taken = await take(STAND_IN_FILES.bundle, { checked: [two] });
+    const [first, second] = taken.file.rows;
+    expect(commands()).toEqual([{ command: 'approve', rowIds: [second?.id] }]);
+    expect([first?.status, second?.status]).toEqual(['validated', 'promoted']);
+    expect(taken.arrival.words).toBe('1 row added to the book.');
+    // Read another way it is another taking in: the paper that is on record is closed with the rest.
+    const fixed = { currency: 'USD' };
+    const again = await take(STAND_IN_FILES.bundle, {
+      choices: { sheets: [{ sheet: one, use: true, fixed }] },
+      checked: [one],
+    });
+    expect(again.file.rows.map(({ status }) => status)).toEqual(['promoted', 'promoted']);
+    expect(commands().at(-1)).toEqual({
+      command: 'approve',
+      rowIds: again.file.rows.map(({ id }) => id),
+    });
+  });
+
+  it('adds nothing when what was checked is not waiting any more', async () => {
+    const [one] = ['two-statements, page 1'];
+    await take(STAND_IN_FILES.bundle, { checked: [one] });
+    const again = await take(STAND_IN_FILES.bundle, { checked: [one] });
+    expect(again.arrival.tone).toBe('bad');
+    expect(again.arrival.words).toMatch(
+      /Nothing was added: what you checked is not waiting any more\.$/,
+    );
+    expect(commands()).toHaveLength(1);
   });
 
   it('says so when the file is in and its rows could not be added', async () => {

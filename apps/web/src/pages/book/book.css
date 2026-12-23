@@ -584,6 +584,42 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The accounts a paper gives, each with its figure and its page: the figures line up. */
+.pb-account {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: var(--pb-space-3);
+}
+.pb-item-list > .pb-account,
+.pb-item-list > .pb-account:first-child {
+  padding-block: 2px;
+}
+.pb-account .fui-Checkbox {
+  align-items: flex-start;
+}
+.pb-account .fui-Checkbox__label {
+  overflow-wrap: anywhere;
+}
+.pb-account-name {
+  display: block;
+}
+.pb-account-figure {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The tick of a paper that was checked stands on the first line of its row, and takes no more
+   room than the box itself. */
+.pb-book-row-check .fui-Checkbox {
+  margin-block: -8px;
+  margin-left: calc(-1 * var(--pb-space-2));
+}
+/* Beside its paper a table of papers has little room: a name breaks before a figure is cut off. */
+.pb-table:has(.pb-book-row-check) .pb-book-row-what {
+  min-width: 18ch;
+}
+
 /* A name can be one long word, as a file's often is: it breaks before it widens the page. */
 .pb-book-answers > button,
 .pb-book-only > strong,

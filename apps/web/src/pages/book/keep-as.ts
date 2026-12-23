@@ -5,6 +5,7 @@ import { hasPeriod } from '@pb/validation';
 import { privateMode } from '../../app/env.js';
 import { postDocument, refreshDocuments } from '../../app/mutations.js';
 import { whyNotDone } from './api.js';
+import { asksWhose } from './book.js';
 import { contentOf, failKeeping, markKept, startKeeping } from './held-files.js';
 import type { HeldFile, Home } from './held-files.js';
 
@@ -125,7 +126,8 @@ export const offerOf = ({ status, reading }: HeldFile): BookKeepAs | null =>
  */
 export const isPaperAlone = (file: HeldFile): boolean =>
   offerOf(file) !== null &&
-  file.reading?.sheets.every((sheet) => !sheet.use || sheet.kind === null) === true;
+  file.reading?.sheets.every((sheet) => !sheet.use || sheet.kind === null) === true &&
+  !asksWhose(file.reading);
 
 /** Whether a file stands among those to keep as documents, and not among those to add. */
 export const isToKeep = (file: HeldFile): boolean =>
