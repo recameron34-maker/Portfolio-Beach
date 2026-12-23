@@ -116,7 +116,15 @@ describe('the kept files', () => {
   it('are refused when they are not what was put there', async () => {
     const files = memory();
     files.kept.set(name, new TextEncoder().encode('Something else'));
-    await expect(connections(files).documents.read(name)).rejects.toThrow('has changed');
+    const refused: unknown = await connections(files)
+      .documents.read(name)
+      .catch((error: unknown) => error);
+    // Not a file that is gone: the API shows the person the words of this one.
+    expect(refused).toBeInstanceOf(AdapterError);
+    expect(refused).toMatchObject({
+      code: 'unreachable',
+      message: 'This file did not come whole from the store, so it is not shown. Try again.',
+    });
   });
 });
 

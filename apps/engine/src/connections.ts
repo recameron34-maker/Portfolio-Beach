@@ -125,7 +125,9 @@ function keptDocuments(files: FilePort, clock: Clock): DocumentStore {
       if (!/^[0-9a-f]{64}$/.test(id)) throw new Error(NOT_KEPT);
       const bytes = await files.get(id);
       if (sha256(bytes) !== id)
-        throw new Error('This file has changed since it was put here, so it is not shown.');
+        throw notAnswered(
+          'This file did not come whole from the store, so it is not shown. Try again.',
+        );
       return bytes;
     },
     async put(folder, name, bytes) {
