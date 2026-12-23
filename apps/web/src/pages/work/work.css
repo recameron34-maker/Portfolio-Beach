@@ -212,7 +212,8 @@
   }
 }
 @media (max-width: 760px) {
-  .pb-work-line {
+  .pb-work-line,
+  .pb-work-fields {
     grid-template-columns: minmax(0, 1fr);
   }
   .pb-work-do {
