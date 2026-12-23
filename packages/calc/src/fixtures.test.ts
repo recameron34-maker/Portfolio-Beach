@@ -48,6 +48,7 @@ import {
   markOnDate,
   median,
   leverageThroughTranche,
+  linesThatDiffer,
   loanToValue,
   navRollForward,
   netDebtToEbitda,
@@ -77,6 +78,7 @@ import {
   sinceEntryMeasures,
   sourceCrossCheck,
   splitFindings,
+  statementAgainstRecord,
   statementMark,
   statementTieTolerance,
   tableTieOut,
@@ -99,6 +101,7 @@ import {
 import { afterASaleAnswers, statedAnswers } from './test-kit/stated-answers.js';
 import type { SaleQuestions, StatedQuestions } from './test-kit/stated-answers.js';
 import type {
+  AccountOnRecord,
   AccountRecord,
   AccrualTerms,
   AntiDilutionInput,
@@ -141,6 +144,7 @@ import type {
   SharesOutstandingInput,
   SplitFindingsInput,
   StakeMarkInput,
+  StatedAccount,
   StatementLines,
   TieOutInput,
   TieTolerances,
@@ -1435,6 +1439,29 @@ describe('golden fixtures', () => {
             expect(run(c), c.name).toEqual(expected[i]);
           });
           expect(refusals(input.refused, run)).toEqual(fx.expected.refused);
+          break;
+        }
+        case 'statement_against_record': {
+          const input = fx.input as {
+            contributionsTolerancePct: string;
+            cases: {
+              note: string;
+              said: StatedAccount;
+              record: AccountOnRecord;
+              tieToleranceUsd: string;
+            }[];
+          };
+          const expected = fx.expected.results as unknown[];
+          expect(input.cases.length).toBe(expected.length);
+          input.cases.forEach(({ note, said, record, tieToleranceUsd }, i) => {
+            const { contributionsTolerancePct } = input;
+            const lines = statementAgainstRecord(said, record, {
+              tieToleranceUsd,
+              contributionsTolerancePct,
+            });
+            const differ = linesThatDiffer(lines).map(({ line }) => line);
+            expect({ lines, differ }, note).toEqual(expected[i]);
+          });
           break;
         }
         case 'cost_per_share': {

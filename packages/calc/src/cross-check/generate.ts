@@ -109,6 +109,7 @@ import type { WaterfallClass, WaterfallStackInput, WaterfallTerms } from '../wat
 import type { PerformanceScope, RecallablesBasis } from '../terms.js';
 import type { CashFlow, FlowKind, IndexPoint, TypedCashFlow } from '../index.js';
 import { afterASaleAnswers, statedAnswers } from '../test-kit/stated-answers.js';
+import { againstRecordCases } from './against-record-cases.js';
 
 /** mulberry32: small, fast, deterministic. Not for anything security related. */
 function prng(seed: number): () => number {
@@ -2742,6 +2743,9 @@ function run(seed: number, perKind: number): Case[] {
       result: afterASaleAnswers(input),
     });
   }
+
+  // A statement line by line beside our record (section 28), drawn apart as well.
+  for (const one of againstRecordCases(prng(seed + 2), perKind)) cases.push({ id: id++, ...one });
   return cases;
 }
 

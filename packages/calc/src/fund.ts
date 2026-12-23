@@ -247,13 +247,13 @@ function openSince(
  * open, what the statement in force says may still be called counts, brought to the date; without
  * that it is worked out from what is known.
  */
-function openOn(
+export function openOnDate(
   commitment: DecimalInput,
   record: PaymentRecord,
-  held: PositionOnDate,
+  isReceivedKnown = true,
 ): Decimal | null {
   const { paidIn, recallable, statement, heldUpTo, addedAfter } = paymentsOnDate(record);
-  const isWhole = addedAfter === null && held.totals.distributions !== null;
+  const isWhole = addedAfter === null && isReceivedKnown;
   // A payment it counted ahead is in what it says may still be called, as in its totals.
   if (!isWhole && statement !== null && statement.unfunded !== null)
     return openSince(statement.unfunded, record, heldUpTo ?? statement.asOf);
@@ -330,7 +330,7 @@ export function commitmentAccount(input: CommitmentAccountInput): CommitmentAcco
       // What a sale brought changes nothing of what may still be called.
       nothing || totals.contributions === null
         ? openAsLastStated(record, held)
-        : openOn(input.commitment, record, held),
+        : openOnDate(input.commitment, record, totals.distributions !== null),
     ),
     incomeToDate: sumOf('income'),
     returnOfCapitalToDate: sumOf('return_of_capital'),
@@ -612,6 +612,33 @@ export interface AccountChecks {
 }
 
 /**
+ * A figure of a statement, at our share, against the same figure of our record: the two tests of
+ * (b) and (c) below, for any total to its date.
+ */
+export function recordCheck(
+  theirs: Decimal,
+  ours: Decimal,
+  { tieToleranceUsd, contributionsTolerancePct }: StatementTolerances,
+): RecordCheck {
+  const tie = notNegative(tieToleranceUsd, 'the tie tolerance');
+  const share = notNegative(contributionsTolerancePct, 'the tolerance against the record');
+  const difference = theirs.minus(ours);
+  // The existing rule divides by our figure as signed; over its size the answer keeps the
+  // sign of the difference when our figure is below zero.
+  const change = valueChange(theirs, ours);
+  const pct =
+    change === null ? null : heldAsItTravels(ours.isNegative() ? change.negated() : change);
+  const withinPct = pct === null ? false : pct.abs().lte(share);
+  return {
+    statement: travels(theirs),
+    record: travels(ours),
+    difference: travels(difference),
+    differencePct: travels(pct),
+    agrees: withinPct || difference.abs().lte(tie),
+  };
+}
+
+/**
  * Rule 13.5: an approved capital account statement against our record of the commitment, beside
  * the two checks of rule 12.1 and changing nothing of that rule's answer. Every figure of the
  * statement is first taken at our share, to the cent; with a share not above 0 or above 1 nothing
@@ -635,10 +662,7 @@ export function accountChecks(
   tolerances: StatementTolerances,
 ): AccountChecks {
   const tie = notNegative(tolerances.tieToleranceUsd, 'the tie tolerance');
-  const pctTolerance = notNegative(
-    tolerances.contributionsTolerancePct,
-    'the tolerance against the record',
-  );
+  notNegative(tolerances.contributionsTolerancePct, 'the tolerance against the record');
   const paidIn = notNegative(record.paidIn, 'the contributions on record');
   const distributed = notNegative(record.distributed, 'the distributions on record');
   const recallable = notNegative(record.recallable, 'the recallable amount on record');
@@ -659,21 +683,7 @@ export function accountChecks(
 
   const against = (line: DecimalInput | null, ours: Decimal): RecordCheck | null => {
     const theirs = ourPart(line);
-    if (theirs === null) return null;
-    const difference = theirs.minus(ours);
-    // The existing rule divides by our figure as signed; over its size the answer keeps the
-    // sign of the difference when our figure is below zero.
-    const change = valueChange(theirs, ours);
-    const pct =
-      change === null ? null : heldAsItTravels(ours.isNegative() ? change.negated() : change);
-    const withinPct = pct === null ? false : pct.abs().lte(pctTolerance);
-    return {
-      statement: travels(theirs),
-      record: travels(ours),
-      difference: travels(difference),
-      differencePct: travels(pct),
-      agrees: withinPct || difference.abs().lte(tie),
-    };
+    return theirs === null ? null : recordCheck(theirs, ours, tolerances);
   };
 
   const begins = ourPart(statement.beginningBalance);

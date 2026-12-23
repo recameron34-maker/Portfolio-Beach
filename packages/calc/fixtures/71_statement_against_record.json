@@ -1,0 +1,2758 @@
+{
+  "id": "71_statement_against_record",
+  "function": "statement_against_record",
+  "note": "What a capital account statement states, line by line, beside our record of the account, by hand (docs/08 section 28). The account committed 25,000,000.00 and paid 6,250,000.00 on 2025-01-22, 3,750,000.00 on 2025-07-15 and 2,500,000.00 on 2025-11-05; 1,125,000.00 came back on 2025-12-18; the statement of 2025-09-30 closed on 10,480,000.00 with 10,000,000.00 paid in, unless a case says otherwise. A balance and a movement agree within the rounding of the unit, a total also within 2% of ours.",
+  "tolerance": "0",
+  "input": {
+    "contributionsTolerancePct": "0.02",
+    "cases": [
+      {
+        "note": "Every line agrees. The period is the last quarter of 2025: one call of 2,500,000.00 and one distribution of 1,125,000.00, each with its notice. Paid in 6,250,000 + 3,750,000 + 2,500,000 = 12,500,000.00; what may still be called is 25,000,000 - 12,500,000 = 12,500,000.00.",
+        "said": {
+          "asOf": "2025-12-31",
+          "periodStart": "2025-10-01",
+          "committed": "25000000.00",
+          "opening": "10480000.00",
+          "contributionsInPeriod": "2500000.00",
+          "distributionsInPeriod": "1125000.00",
+          "paidIn": "12500000.00",
+          "distributions": "1125000.00",
+          "recallable": "0.00",
+          "unfunded": "12500000.00",
+          "value": "12310000.00"
+        },
+        "record": {
+          "committed": "25000000.00",
+          "flows": [
+            {
+              "date": "2025-01-22",
+              "amount": "-6250000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-07-15",
+              "amount": "-3750000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-11-05",
+              "amount": "-2500000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-12-18",
+              "amount": "1125000.00",
+              "kind": "distribution"
+            }
+          ],
+          "notices": [
+            {
+              "date": "2025-07-15",
+              "way": "called",
+              "amount": "3750000.00"
+            },
+            {
+              "date": "2025-11-05",
+              "way": "called",
+              "amount": "2500000.00"
+            },
+            {
+              "date": "2025-12-18",
+              "way": "paid_out",
+              "amount": "1125000.00"
+            },
+            {
+              "date": "2026-01-20",
+              "way": "called",
+              "amount": "500000.00"
+            }
+          ],
+          "statements": [
+            {
+              "asOf": "2025-09-30",
+              "source": "capital_account",
+              "paidIn": "10000000.00",
+              "cost": null,
+              "distributions": "0.00",
+              "recallable": null,
+              "unfunded": null,
+              "value": "10480000.00"
+            }
+          ],
+          "marks": [
+            {
+              "asOf": "2025-09-30",
+              "value": "10480000.00"
+            },
+            {
+              "asOf": "2025-12-31",
+              "value": "12310000.00"
+            }
+          ]
+        },
+        "tieToleranceUsd": "1"
+      },
+      {
+        "note": "The call of 5 November is not on record as a payment, and its notice is. The period says so, and the total and what may still be called are off by the same 2,500,000.00: one difference, told once. 12,500,000 - 10,000,000 = 2,500,000 and 12,500,000 - 15,000,000 = -2,500,000.",
+        "said": {
+          "asOf": "2025-12-31",
+          "periodStart": "2025-10-01",
+          "committed": null,
+          "opening": null,
+          "contributionsInPeriod": "2500000.00",
+          "distributionsInPeriod": null,
+          "paidIn": "12500000.00",
+          "distributions": null,
+          "recallable": null,
+          "unfunded": "12500000.00",
+          "value": null
+        },
+        "record": {
+          "committed": "25000000.00",
+          "flows": [
+            {
+              "date": "2025-01-22",
+              "amount": "-6250000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-07-15",
+              "amount": "-3750000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-12-18",
+              "amount": "1125000.00",
+              "kind": "distribution"
+            }
+          ],
+          "notices": [
+            {
+              "date": "2025-07-15",
+              "way": "called",
+              "amount": "3750000.00"
+            },
+            {
+              "date": "2025-11-05",
+              "way": "called",
+              "amount": "2500000.00"
+            },
+            {
+              "date": "2025-12-18",
+              "way": "paid_out",
+              "amount": "1125000.00"
+            },
+            {
+              "date": "2026-01-20",
+              "way": "called",
+              "amount": "500000.00"
+            }
+          ],
+          "statements": [
+            {
+              "asOf": "2025-09-30",
+              "source": "capital_account",
+              "paidIn": "10000000.00",
+              "cost": null,
+              "distributions": "0.00",
+              "recallable": null,
+              "unfunded": null,
+              "value": "10480000.00"
+            }
+          ],
+          "marks": [
+            {
+              "asOf": "2025-09-30",
+              "value": "10480000.00"
+            },
+            {
+              "asOf": "2025-12-31",
+              "value": "12310000.00"
+            }
+          ]
+        },
+        "tieToleranceUsd": "1"
+      },
+      {
+        "note": "It opens 80,000.00 above where the statement before closed, and closes 10,000.00 below the value Locked for its date.",
+        "said": {
+          "asOf": "2025-12-31",
+          "periodStart": "2025-10-01",
+          "committed": null,
+          "opening": "10560000.00",
+          "contributionsInPeriod": null,
+          "distributionsInPeriod": null,
+          "paidIn": null,
+          "distributions": null,
+          "recallable": null,
+          "unfunded": null,
+          "value": "12300000.00"
+        },
+        "record": {
+          "committed": "25000000.00",
+          "flows": [
+            {
+              "date": "2025-01-22",
+              "amount": "-6250000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-07-15",
+              "amount": "-3750000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-11-05",
+              "amount": "-2500000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-12-18",
+              "amount": "1125000.00",
+              "kind": "distribution"
+            }
+          ],
+          "notices": [
+            {
+              "date": "2025-07-15",
+              "way": "called",
+              "amount": "3750000.00"
+            },
+            {
+              "date": "2025-11-05",
+              "way": "called",
+              "amount": "2500000.00"
+            },
+            {
+              "date": "2025-12-18",
+              "way": "paid_out",
+              "amount": "1125000.00"
+            },
+            {
+              "date": "2026-01-20",
+              "way": "called",
+              "amount": "500000.00"
+            }
+          ],
+          "statements": [
+            {
+              "asOf": "2025-09-30",
+              "source": "capital_account",
+              "paidIn": "10000000.00",
+              "cost": null,
+              "distributions": "0.00",
+              "recallable": null,
+              "unfunded": null,
+              "value": "10480000.00"
+            }
+          ],
+          "marks": [
+            {
+              "asOf": "2025-09-30",
+              "value": "10480000.00"
+            },
+            {
+              "asOf": "2025-12-31",
+              "value": "12310000.00"
+            }
+          ]
+        },
+        "tieToleranceUsd": "1"
+      },
+      {
+        "note": "Printed in thousands: 10,481,000 against 10,480,000.00 and 2,499,000 against 2,500,000.00 are inside the 2,500 of its unit; 12,315,000 against 12,310,000.00 is not.",
+        "said": {
+          "asOf": "2025-12-31",
+          "periodStart": "2025-10-01",
+          "committed": null,
+          "opening": "10481000",
+          "contributionsInPeriod": "2499000",
+          "distributionsInPeriod": null,
+          "paidIn": null,
+          "distributions": null,
+          "recallable": null,
+          "unfunded": null,
+          "value": "12315000"
+        },
+        "record": {
+          "committed": "25000000.00",
+          "flows": [
+            {
+              "date": "2025-01-22",
+              "amount": "-6250000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-07-15",
+              "amount": "-3750000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-11-05",
+              "amount": "-2500000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-12-18",
+              "amount": "1125000.00",
+              "kind": "distribution"
+            }
+          ],
+          "notices": [
+            {
+              "date": "2025-07-15",
+              "way": "called",
+              "amount": "3750000.00"
+            },
+            {
+              "date": "2025-11-05",
+              "way": "called",
+              "amount": "2500000.00"
+            },
+            {
+              "date": "2025-12-18",
+              "way": "paid_out",
+              "amount": "1125000.00"
+            },
+            {
+              "date": "2026-01-20",
+              "way": "called",
+              "amount": "500000.00"
+            }
+          ],
+          "statements": [
+            {
+              "asOf": "2025-09-30",
+              "source": "capital_account",
+              "paidIn": "10000000.00",
+              "cost": null,
+              "distributions": "0.00",
+              "recallable": null,
+              "unfunded": null,
+              "value": "10480000.00"
+            }
+          ],
+          "marks": [
+            {
+              "asOf": "2025-09-30",
+              "value": "10480000.00"
+            },
+            {
+              "asOf": "2025-12-31",
+              "value": "12310000.00"
+            }
+          ]
+        },
+        "tieToleranceUsd": "2500"
+      },
+      {
+        "note": "It counted the call paid on 9 January already: 2,500,000 + 500,000 = 3,000,000.00 in the period, 13,000,000.00 to date and 25,000,000 - 13,000,000 = 12,000,000.00 still to be called. A receipt of 15 February is too late to be in it.",
+        "said": {
+          "asOf": "2025-12-31",
+          "periodStart": "2025-10-01",
+          "committed": null,
+          "opening": null,
+          "contributionsInPeriod": "3000000.00",
+          "distributionsInPeriod": "1215000.00",
+          "paidIn": "13000000.00",
+          "distributions": null,
+          "recallable": null,
+          "unfunded": "12000000.00",
+          "value": null
+        },
+        "record": {
+          "committed": "25000000.00",
+          "flows": [
+            {
+              "date": "2025-01-22",
+              "amount": "-6250000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-07-15",
+              "amount": "-3750000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-11-05",
+              "amount": "-2500000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-12-18",
+              "amount": "1125000.00",
+              "kind": "distribution"
+            },
+            {
+              "date": "2026-01-09",
+              "amount": "-500000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2026-02-15",
+              "amount": "90000.00",
+              "kind": "distribution"
+            }
+          ],
+          "notices": [
+            {
+              "date": "2025-07-15",
+              "way": "called",
+              "amount": "3750000.00"
+            },
+            {
+              "date": "2025-11-05",
+              "way": "called",
+              "amount": "2500000.00"
+            },
+            {
+              "date": "2025-12-18",
+              "way": "paid_out",
+              "amount": "1125000.00"
+            },
+            {
+              "date": "2026-01-20",
+              "way": "called",
+              "amount": "500000.00"
+            }
+          ],
+          "statements": [
+            {
+              "asOf": "2025-09-30",
+              "source": "capital_account",
+              "paidIn": "10000000.00",
+              "cost": null,
+              "distributions": "0.00",
+              "recallable": null,
+              "unfunded": null,
+              "value": "10480000.00"
+            }
+          ],
+          "marks": [
+            {
+              "asOf": "2025-09-30",
+              "value": "10480000.00"
+            },
+            {
+              "asOf": "2025-12-31",
+              "value": "12310000.00"
+            }
+          ]
+        },
+        "tieToleranceUsd": "1"
+      },
+      {
+        "note": "The call of 3,750,000.00 was paid on 2 October, and the statement of 30 September had it in its 10,000,000.00: the period counts from 3 October.",
+        "said": {
+          "asOf": "2025-12-31",
+          "periodStart": "2025-10-01",
+          "committed": null,
+          "opening": null,
+          "contributionsInPeriod": "2500000.00",
+          "distributionsInPeriod": "1125000.00",
+          "paidIn": null,
+          "distributions": null,
+          "recallable": null,
+          "unfunded": null,
+          "value": null
+        },
+        "record": {
+          "committed": "25000000.00",
+          "flows": [
+            {
+              "date": "2025-01-22",
+              "amount": "-6250000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-10-02",
+              "amount": "-3750000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-11-05",
+              "amount": "-2500000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-12-18",
+              "amount": "1125000.00",
+              "kind": "distribution"
+            }
+          ],
+          "notices": [
+            {
+              "date": "2025-07-15",
+              "way": "called",
+              "amount": "3750000.00"
+            },
+            {
+              "date": "2025-11-05",
+              "way": "called",
+              "amount": "2500000.00"
+            },
+            {
+              "date": "2025-12-18",
+              "way": "paid_out",
+              "amount": "1125000.00"
+            },
+            {
+              "date": "2026-01-20",
+              "way": "called",
+              "amount": "500000.00"
+            }
+          ],
+          "statements": [
+            {
+              "asOf": "2025-09-30",
+              "source": "capital_account",
+              "paidIn": "10000000.00",
+              "cost": null,
+              "distributions": "0.00",
+              "recallable": null,
+              "unfunded": null,
+              "value": "10480000.00"
+            }
+          ],
+          "marks": [
+            {
+              "asOf": "2025-09-30",
+              "value": "10480000.00"
+            },
+            {
+              "asOf": "2025-12-31",
+              "value": "12310000.00"
+            }
+          ]
+        },
+        "tieToleranceUsd": "1"
+      },
+      {
+        "note": "Its contributions hold the fee of 310,000.00 that is on record beside the call: 2,810,000.00 in the period, 12,810,000.00 to date (2.48% above the calls alone) and 25,000,000 - 12,810,000 = 12,190,000.00 still to be called (2.48% below what the calls alone leave).",
+        "said": {
+          "asOf": "2025-12-31",
+          "periodStart": "2025-10-01",
+          "committed": null,
+          "opening": null,
+          "contributionsInPeriod": "2810000.00",
+          "distributionsInPeriod": null,
+          "paidIn": "12810000.00",
+          "distributions": null,
+          "recallable": null,
+          "unfunded": "12190000.00",
+          "value": null
+        },
+        "record": {
+          "committed": "25000000.00",
+          "flows": [
+            {
+              "date": "2025-01-22",
+              "amount": "-6250000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-07-15",
+              "amount": "-3750000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-11-05",
+              "amount": "-2500000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-12-18",
+              "amount": "1125000.00",
+              "kind": "distribution"
+            },
+            {
+              "date": "2025-11-05",
+              "amount": "-310000.00",
+              "kind": "fee"
+            }
+          ],
+          "notices": [
+            {
+              "date": "2025-07-15",
+              "way": "called",
+              "amount": "3750000.00"
+            },
+            {
+              "date": "2025-11-05",
+              "way": "called",
+              "amount": "2500000.00"
+            },
+            {
+              "date": "2025-12-18",
+              "way": "paid_out",
+              "amount": "1125000.00"
+            },
+            {
+              "date": "2026-01-20",
+              "way": "called",
+              "amount": "500000.00"
+            }
+          ],
+          "statements": [
+            {
+              "asOf": "2025-09-30",
+              "source": "capital_account",
+              "paidIn": "10000000.00",
+              "cost": null,
+              "distributions": "0.00",
+              "recallable": null,
+              "unfunded": null,
+              "value": "10480000.00"
+            }
+          ],
+          "marks": [
+            {
+              "asOf": "2025-09-30",
+              "value": "10480000.00"
+            },
+            {
+              "asOf": "2025-12-31",
+              "value": "12310000.00"
+            }
+          ]
+        },
+        "tieToleranceUsd": "1"
+      },
+      {
+        "note": "A manager that nets returned capital leaves 600,000.00 out of both lines, of the period and to date. Our received is 1,125,000 + 600,000 = 1,725,000.00, and what may still be called 25,000,000 - 12,500,000 + 600,000 = 13,100,000.00.",
+        "said": {
+          "asOf": "2025-12-31",
+          "periodStart": "2025-10-01",
+          "committed": null,
+          "opening": null,
+          "contributionsInPeriod": "1900000.00",
+          "distributionsInPeriod": "1125000.00",
+          "paidIn": "11900000.00",
+          "distributions": "1125000.00",
+          "recallable": null,
+          "unfunded": "13100000.00",
+          "value": null
+        },
+        "record": {
+          "committed": "25000000.00",
+          "flows": [
+            {
+              "date": "2025-01-22",
+              "amount": "-6250000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-07-15",
+              "amount": "-3750000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-11-05",
+              "amount": "-2500000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-12-18",
+              "amount": "1125000.00",
+              "kind": "distribution"
+            },
+            {
+              "date": "2025-12-18",
+              "amount": "600000.00",
+              "kind": "recallable"
+            }
+          ],
+          "notices": [
+            {
+              "date": "2025-07-15",
+              "way": "called",
+              "amount": "3750000.00"
+            },
+            {
+              "date": "2025-11-05",
+              "way": "called",
+              "amount": "2500000.00"
+            },
+            {
+              "date": "2025-12-18",
+              "way": "paid_out",
+              "amount": "1125000.00"
+            },
+            {
+              "date": "2026-01-20",
+              "way": "called",
+              "amount": "500000.00"
+            }
+          ],
+          "statements": [
+            {
+              "asOf": "2025-09-30",
+              "source": "capital_account",
+              "paidIn": "10000000.00",
+              "cost": null,
+              "distributions": "0.00",
+              "recallable": null,
+              "unfunded": null,
+              "value": "10480000.00"
+            }
+          ],
+          "marks": [
+            {
+              "asOf": "2025-09-30",
+              "value": "10480000.00"
+            },
+            {
+              "asOf": "2025-12-31",
+              "value": "12310000.00"
+            }
+          ]
+        },
+        "tieToleranceUsd": "1"
+      },
+      {
+        "note": "It does not say when its period began. The call is that of the quarter; the distributions are none it can be said of; the opening is that of the quarter before.",
+        "said": {
+          "asOf": "2025-12-31",
+          "periodStart": null,
+          "committed": null,
+          "opening": "10480000.00",
+          "contributionsInPeriod": "2500000.00",
+          "distributionsInPeriod": "700000.00",
+          "paidIn": null,
+          "distributions": null,
+          "recallable": null,
+          "unfunded": null,
+          "value": null
+        },
+        "record": {
+          "committed": "25000000.00",
+          "flows": [
+            {
+              "date": "2025-01-22",
+              "amount": "-6250000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-07-15",
+              "amount": "-3750000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-11-05",
+              "amount": "-2500000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-12-18",
+              "amount": "1125000.00",
+              "kind": "distribution"
+            }
+          ],
+          "notices": [
+            {
+              "date": "2025-07-15",
+              "way": "called",
+              "amount": "3750000.00"
+            },
+            {
+              "date": "2025-11-05",
+              "way": "called",
+              "amount": "2500000.00"
+            },
+            {
+              "date": "2025-12-18",
+              "way": "paid_out",
+              "amount": "1125000.00"
+            },
+            {
+              "date": "2026-01-20",
+              "way": "called",
+              "amount": "500000.00"
+            }
+          ],
+          "statements": [
+            {
+              "asOf": "2025-09-30",
+              "source": "capital_account",
+              "paidIn": "10000000.00",
+              "cost": null,
+              "distributions": "0.00",
+              "recallable": null,
+              "unfunded": null,
+              "value": "10480000.00"
+            }
+          ],
+          "marks": [
+            {
+              "asOf": "2025-09-30",
+              "value": "10480000.00"
+            },
+            {
+              "asOf": "2025-12-31",
+              "value": "12310000.00"
+            }
+          ]
+        },
+        "tieToleranceUsd": "1"
+      },
+      {
+        "note": "Nor does this one, and its contributions are those of the year: 6,250,000 + 3,750,000 + 2,500,000 = 12,500,000.00.",
+        "said": {
+          "asOf": "2025-12-31",
+          "periodStart": null,
+          "committed": null,
+          "opening": null,
+          "contributionsInPeriod": "12500000.00",
+          "distributionsInPeriod": null,
+          "paidIn": null,
+          "distributions": null,
+          "recallable": null,
+          "unfunded": null,
+          "value": null
+        },
+        "record": {
+          "committed": "25000000.00",
+          "flows": [
+            {
+              "date": "2025-01-22",
+              "amount": "-6250000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-07-15",
+              "amount": "-3750000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-11-05",
+              "amount": "-2500000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-12-18",
+              "amount": "1125000.00",
+              "kind": "distribution"
+            }
+          ],
+          "notices": [
+            {
+              "date": "2025-07-15",
+              "way": "called",
+              "amount": "3750000.00"
+            },
+            {
+              "date": "2025-11-05",
+              "way": "called",
+              "amount": "2500000.00"
+            },
+            {
+              "date": "2025-12-18",
+              "way": "paid_out",
+              "amount": "1125000.00"
+            },
+            {
+              "date": "2026-01-20",
+              "way": "called",
+              "amount": "500000.00"
+            }
+          ],
+          "statements": [
+            {
+              "asOf": "2025-09-30",
+              "source": "capital_account",
+              "paidIn": "10000000.00",
+              "cost": null,
+              "distributions": "0.00",
+              "recallable": null,
+              "unfunded": null,
+              "value": "10480000.00"
+            }
+          ],
+          "marks": [
+            {
+              "asOf": "2025-09-30",
+              "value": "10480000.00"
+            },
+            {
+              "asOf": "2025-12-31",
+              "value": "12310000.00"
+            }
+          ]
+        },
+        "tieToleranceUsd": "1"
+      },
+      {
+        "note": "A statement at a day that ends no quarter, without the first day of its period: nobody knows what its movements and its opening are of. Its totals are compared as ever: 10,000,000 + 2,500,000 on 30 November.",
+        "said": {
+          "asOf": "2025-11-30",
+          "periodStart": null,
+          "committed": null,
+          "opening": "10480000.00",
+          "contributionsInPeriod": "2500000.00",
+          "distributionsInPeriod": null,
+          "paidIn": "12500000.00",
+          "distributions": null,
+          "recallable": null,
+          "unfunded": null,
+          "value": null
+        },
+        "record": {
+          "committed": "25000000.00",
+          "flows": [
+            {
+              "date": "2025-01-22",
+              "amount": "-6250000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-07-15",
+              "amount": "-3750000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-11-05",
+              "amount": "-2500000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-12-18",
+              "amount": "1125000.00",
+              "kind": "distribution"
+            }
+          ],
+          "notices": [
+            {
+              "date": "2025-07-15",
+              "way": "called",
+              "amount": "3750000.00"
+            },
+            {
+              "date": "2025-11-05",
+              "way": "called",
+              "amount": "2500000.00"
+            },
+            {
+              "date": "2025-12-18",
+              "way": "paid_out",
+              "amount": "1125000.00"
+            },
+            {
+              "date": "2026-01-20",
+              "way": "called",
+              "amount": "500000.00"
+            }
+          ],
+          "statements": [
+            {
+              "asOf": "2025-09-30",
+              "source": "capital_account",
+              "paidIn": "10000000.00",
+              "cost": null,
+              "distributions": "0.00",
+              "recallable": null,
+              "unfunded": null,
+              "value": "10480000.00"
+            }
+          ],
+          "marks": [
+            {
+              "asOf": "2025-09-30",
+              "value": "10480000.00"
+            },
+            {
+              "asOf": "2025-12-31",
+              "value": "12310000.00"
+            }
+          ]
+        },
+        "tieToleranceUsd": "1"
+      },
+      {
+        "note": "Nothing is on record of it but the commitment and a notice: what the record cannot say is no difference.",
+        "said": {
+          "asOf": "2025-12-31",
+          "periodStart": "2025-10-01",
+          "committed": "25000000.00",
+          "opening": "1.00",
+          "contributionsInPeriod": "2500000.00",
+          "distributionsInPeriod": null,
+          "paidIn": "12500000.00",
+          "distributions": null,
+          "recallable": null,
+          "unfunded": "12500000.00",
+          "value": "12310000.00"
+        },
+        "record": {
+          "committed": "25000000.00",
+          "flows": [],
+          "notices": [
+            {
+              "date": "2025-11-05",
+              "way": "called",
+              "amount": "2500000.00"
+            }
+          ],
+          "statements": [],
+          "marks": []
+        },
+        "tieToleranceUsd": "1"
+      },
+      {
+        "note": "A direct deal has no commitment. Its opening is set against the value Locked for that day, since no statement gives one.",
+        "said": {
+          "asOf": "2025-12-31",
+          "periodStart": "2025-10-01",
+          "committed": "12500000.00",
+          "opening": "10480000.00",
+          "contributionsInPeriod": null,
+          "distributionsInPeriod": null,
+          "paidIn": null,
+          "distributions": null,
+          "recallable": null,
+          "unfunded": "0.00",
+          "value": null
+        },
+        "record": {
+          "committed": null,
+          "flows": [
+            {
+              "date": "2025-01-22",
+              "amount": "-6250000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-07-15",
+              "amount": "-3750000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-11-05",
+              "amount": "-2500000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-12-18",
+              "amount": "1125000.00",
+              "kind": "distribution"
+            }
+          ],
+          "notices": [
+            {
+              "date": "2025-07-15",
+              "way": "called",
+              "amount": "3750000.00"
+            },
+            {
+              "date": "2025-11-05",
+              "way": "called",
+              "amount": "2500000.00"
+            },
+            {
+              "date": "2025-12-18",
+              "way": "paid_out",
+              "amount": "1125000.00"
+            },
+            {
+              "date": "2026-01-20",
+              "way": "called",
+              "amount": "500000.00"
+            }
+          ],
+          "statements": [],
+          "marks": [
+            {
+              "asOf": "2025-09-30",
+              "value": "10480000.00"
+            },
+            {
+              "asOf": "2025-12-31",
+              "value": "12310000.00"
+            }
+          ]
+        },
+        "tieToleranceUsd": "1"
+      },
+      {
+        "note": "It names a commitment 5,000,000.00 above ours, and what may still be called is above ours by the same: one difference. Interest counts as received: 1,125,000 + 45,000 = 1,170,000.00.",
+        "said": {
+          "asOf": "2025-12-31",
+          "periodStart": "2025-10-01",
+          "committed": "30000000.00",
+          "opening": null,
+          "contributionsInPeriod": null,
+          "distributionsInPeriod": "1170000.00",
+          "paidIn": null,
+          "distributions": null,
+          "recallable": null,
+          "unfunded": "17500000.00",
+          "value": null
+        },
+        "record": {
+          "committed": "25000000.00",
+          "flows": [
+            {
+              "date": "2025-01-22",
+              "amount": "-6250000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-07-15",
+              "amount": "-3750000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-11-05",
+              "amount": "-2500000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-12-18",
+              "amount": "1125000.00",
+              "kind": "distribution"
+            },
+            {
+              "date": "2025-10-01",
+              "amount": "45000.00",
+              "kind": "interest"
+            }
+          ],
+          "notices": [
+            {
+              "date": "2025-07-15",
+              "way": "called",
+              "amount": "3750000.00"
+            },
+            {
+              "date": "2025-11-05",
+              "way": "called",
+              "amount": "2500000.00"
+            },
+            {
+              "date": "2025-12-18",
+              "way": "paid_out",
+              "amount": "1125000.00"
+            },
+            {
+              "date": "2026-01-20",
+              "way": "called",
+              "amount": "500000.00"
+            }
+          ],
+          "statements": [
+            {
+              "asOf": "2025-09-30",
+              "source": "capital_account",
+              "paidIn": "10000000.00",
+              "cost": null,
+              "distributions": "0.00",
+              "recallable": null,
+              "unfunded": null,
+              "value": "10480000.00"
+            }
+          ],
+          "marks": [
+            {
+              "asOf": "2025-09-30",
+              "value": "10480000.00"
+            },
+            {
+              "asOf": "2025-12-31",
+              "value": "12310000.00"
+            }
+          ]
+        },
+        "tieToleranceUsd": "1"
+      },
+      {
+        "note": "The paper prints the day of the opening balance as the first of its period. A call paid on that day is of the period before.",
+        "said": {
+          "asOf": "2025-12-31",
+          "periodStart": "2025-09-30",
+          "committed": null,
+          "opening": "10480000.00",
+          "contributionsInPeriod": "2500000.00",
+          "distributionsInPeriod": null,
+          "paidIn": null,
+          "distributions": null,
+          "recallable": null,
+          "unfunded": null,
+          "value": null
+        },
+        "record": {
+          "committed": "25000000.00",
+          "flows": [
+            {
+              "date": "2025-01-22",
+              "amount": "-6250000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-09-30",
+              "amount": "-3750000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-11-05",
+              "amount": "-2500000.00",
+              "kind": "contribution"
+            }
+          ],
+          "notices": [
+            {
+              "date": "2025-07-15",
+              "way": "called",
+              "amount": "3750000.00"
+            },
+            {
+              "date": "2025-11-05",
+              "way": "called",
+              "amount": "2500000.00"
+            },
+            {
+              "date": "2025-12-18",
+              "way": "paid_out",
+              "amount": "1125000.00"
+            },
+            {
+              "date": "2026-01-20",
+              "way": "called",
+              "amount": "500000.00"
+            }
+          ],
+          "statements": [
+            {
+              "asOf": "2025-09-30",
+              "source": "capital_account",
+              "paidIn": "10000000.00",
+              "cost": null,
+              "distributions": "0.00",
+              "recallable": null,
+              "unfunded": null,
+              "value": "10480000.00"
+            }
+          ],
+          "marks": [
+            {
+              "asOf": "2025-09-30",
+              "value": "10480000.00"
+            },
+            {
+              "asOf": "2025-12-31",
+              "value": "12310000.00"
+            }
+          ]
+        },
+        "tieToleranceUsd": "1"
+      },
+      {
+        "note": "More was called than committed: 27,500,000 of 25,000,000 leaves -2,500,000.00, and a statement that prints 0.00 is 2,500,000.00 above it.",
+        "said": {
+          "asOf": "2025-12-31",
+          "periodStart": "2025-10-01",
+          "committed": null,
+          "opening": null,
+          "contributionsInPeriod": null,
+          "distributionsInPeriod": null,
+          "paidIn": null,
+          "distributions": null,
+          "recallable": "400000.00",
+          "unfunded": "0.00",
+          "value": null
+        },
+        "record": {
+          "committed": "25000000.00",
+          "flows": [
+            {
+              "date": "2025-01-22",
+              "amount": "-25000000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-11-05",
+              "amount": "-2500000.00",
+              "kind": "contribution"
+            }
+          ],
+          "notices": [
+            {
+              "date": "2025-07-15",
+              "way": "called",
+              "amount": "3750000.00"
+            },
+            {
+              "date": "2025-11-05",
+              "way": "called",
+              "amount": "2500000.00"
+            },
+            {
+              "date": "2025-12-18",
+              "way": "paid_out",
+              "amount": "1125000.00"
+            },
+            {
+              "date": "2026-01-20",
+              "way": "called",
+              "amount": "500000.00"
+            }
+          ],
+          "statements": [
+            {
+              "asOf": "2025-09-30",
+              "source": "capital_account",
+              "paidIn": "10000000.00",
+              "cost": null,
+              "distributions": "0.00",
+              "recallable": null,
+              "unfunded": null,
+              "value": "10480000.00"
+            }
+          ],
+          "marks": [
+            {
+              "asOf": "2025-09-30",
+              "value": "10480000.00"
+            },
+            {
+              "asOf": "2025-12-31",
+              "value": "12310000.00"
+            }
+          ]
+        },
+        "tieToleranceUsd": "1"
+      },
+      {
+        "note": "The payments of before October are not on record, and the statement of 30 September says what they came to: 10,000,000.00 with the 2,500,000.00 paid since is 12,500,000.00, 0.00 with the 1,125,000.00 received since is 1,125,000.00, and 25,000,000 - 12,500,000 = 12,500,000.00.",
+        "said": {
+          "asOf": "2025-12-31",
+          "periodStart": "2025-10-01",
+          "committed": null,
+          "opening": null,
+          "contributionsInPeriod": "2500000.00",
+          "distributionsInPeriod": null,
+          "paidIn": "12500000.00",
+          "distributions": "1125000.00",
+          "recallable": null,
+          "unfunded": "12500000.00",
+          "value": null
+        },
+        "record": {
+          "committed": "25000000.00",
+          "flows": [
+            {
+              "date": "2025-11-05",
+              "amount": "-2500000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-12-18",
+              "amount": "1125000.00",
+              "kind": "distribution"
+            }
+          ],
+          "notices": [
+            {
+              "date": "2025-07-15",
+              "way": "called",
+              "amount": "3750000.00"
+            },
+            {
+              "date": "2025-11-05",
+              "way": "called",
+              "amount": "2500000.00"
+            },
+            {
+              "date": "2025-12-18",
+              "way": "paid_out",
+              "amount": "1125000.00"
+            },
+            {
+              "date": "2026-01-20",
+              "way": "called",
+              "amount": "500000.00"
+            }
+          ],
+          "statements": [
+            {
+              "asOf": "2025-09-30",
+              "source": "capital_account",
+              "paidIn": "10000000.00",
+              "cost": null,
+              "distributions": "0.00",
+              "recallable": null,
+              "unfunded": null,
+              "value": "10480000.00"
+            }
+          ],
+          "marks": [
+            {
+              "asOf": "2025-09-30",
+              "value": "10480000.00"
+            },
+            {
+              "asOf": "2025-12-31",
+              "value": "12310000.00"
+            }
+          ]
+        },
+        "tieToleranceUsd": "1"
+      },
+      {
+        "note": "The same without the payment of November: 10,000,000.00 is 2,500,000.00 short, as the period says already. That statement said that 14,900,000.00 may still be called, and this one says 12,400,000.00: short by the same 2,500,000.00.",
+        "said": {
+          "asOf": "2025-12-31",
+          "periodStart": "2025-10-01",
+          "committed": null,
+          "opening": null,
+          "contributionsInPeriod": "2500000.00",
+          "distributionsInPeriod": null,
+          "paidIn": "12500000.00",
+          "distributions": null,
+          "recallable": null,
+          "unfunded": "12400000.00",
+          "value": null
+        },
+        "record": {
+          "committed": "25000000.00",
+          "flows": [
+            {
+              "date": "2025-12-18",
+              "amount": "1125000.00",
+              "kind": "distribution"
+            }
+          ],
+          "notices": [
+            {
+              "date": "2025-07-15",
+              "way": "called",
+              "amount": "3750000.00"
+            },
+            {
+              "date": "2025-11-05",
+              "way": "called",
+              "amount": "2500000.00"
+            },
+            {
+              "date": "2025-12-18",
+              "way": "paid_out",
+              "amount": "1125000.00"
+            },
+            {
+              "date": "2026-01-20",
+              "way": "called",
+              "amount": "500000.00"
+            }
+          ],
+          "statements": [
+            {
+              "asOf": "2025-09-30",
+              "source": "capital_account",
+              "paidIn": "10000000.00",
+              "cost": null,
+              "distributions": "0.00",
+              "recallable": null,
+              "unfunded": "14900000.00",
+              "value": "10480000.00"
+            }
+          ],
+          "marks": [
+            {
+              "asOf": "2025-09-30",
+              "value": "10480000.00"
+            },
+            {
+              "asOf": "2025-12-31",
+              "value": "12310000.00"
+            }
+          ]
+        },
+        "tieToleranceUsd": "1"
+      },
+      {
+        "note": "No statement is on record before it, and our payments begin in November. What was paid before them nobody has said: 12,500,000 - 2,500,000 = 10,000,000.00 is a gap of our record and no difference, and what may still be called is off by the same.",
+        "said": {
+          "asOf": "2025-12-31",
+          "periodStart": "2025-10-01",
+          "committed": null,
+          "opening": null,
+          "contributionsInPeriod": "2500000.00",
+          "distributionsInPeriod": null,
+          "paidIn": "12500000.00",
+          "distributions": "1125000.00",
+          "recallable": null,
+          "unfunded": "12500000.00",
+          "value": null
+        },
+        "record": {
+          "committed": "25000000.00",
+          "flows": [
+            {
+              "date": "2025-11-05",
+              "amount": "-2500000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-12-18",
+              "amount": "1125000.00",
+              "kind": "distribution"
+            }
+          ],
+          "notices": [
+            {
+              "date": "2025-07-15",
+              "way": "called",
+              "amount": "3750000.00"
+            },
+            {
+              "date": "2025-11-05",
+              "way": "called",
+              "amount": "2500000.00"
+            },
+            {
+              "date": "2025-12-18",
+              "way": "paid_out",
+              "amount": "1125000.00"
+            },
+            {
+              "date": "2026-01-20",
+              "way": "called",
+              "amount": "500000.00"
+            }
+          ],
+          "statements": [],
+          "marks": [
+            {
+              "asOf": "2025-09-30",
+              "value": "10480000.00"
+            },
+            {
+              "asOf": "2025-12-31",
+              "value": "12310000.00"
+            }
+          ]
+        },
+        "tieToleranceUsd": "1"
+      },
+      {
+        "note": "Nor before this one, and what it is short of is the call of its own period: a difference.",
+        "said": {
+          "asOf": "2025-12-31",
+          "periodStart": "2025-10-01",
+          "committed": null,
+          "opening": null,
+          "contributionsInPeriod": "2500000.00",
+          "distributionsInPeriod": null,
+          "paidIn": "12500000.00",
+          "distributions": null,
+          "recallable": null,
+          "unfunded": "12500000.00",
+          "value": null
+        },
+        "record": {
+          "committed": "25000000.00",
+          "flows": [
+            {
+              "date": "2025-01-22",
+              "amount": "-6250000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-07-15",
+              "amount": "-3750000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-12-18",
+              "amount": "1125000.00",
+              "kind": "distribution"
+            }
+          ],
+          "notices": [
+            {
+              "date": "2025-07-15",
+              "way": "called",
+              "amount": "3750000.00"
+            },
+            {
+              "date": "2025-11-05",
+              "way": "called",
+              "amount": "2500000.00"
+            },
+            {
+              "date": "2025-12-18",
+              "way": "paid_out",
+              "amount": "1125000.00"
+            },
+            {
+              "date": "2026-01-20",
+              "way": "called",
+              "amount": "500000.00"
+            }
+          ],
+          "statements": [],
+          "marks": [
+            {
+              "asOf": "2025-09-30",
+              "value": "10480000.00"
+            },
+            {
+              "asOf": "2025-12-31",
+              "value": "12310000.00"
+            }
+          ]
+        },
+        "tieToleranceUsd": "1"
+      },
+      {
+        "note": "Our payments come to more than it states: 12,500,000.00 against 11,000,000.00 is a difference with no statement before it, too.",
+        "said": {
+          "asOf": "2025-12-31",
+          "periodStart": null,
+          "committed": null,
+          "opening": null,
+          "contributionsInPeriod": null,
+          "distributionsInPeriod": null,
+          "paidIn": "11000000.00",
+          "distributions": "1125000.00",
+          "recallable": null,
+          "unfunded": null,
+          "value": null
+        },
+        "record": {
+          "committed": "25000000.00",
+          "flows": [
+            {
+              "date": "2025-01-22",
+              "amount": "-6250000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-07-15",
+              "amount": "-3750000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-11-05",
+              "amount": "-2500000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-12-18",
+              "amount": "1125000.00",
+              "kind": "distribution"
+            }
+          ],
+          "notices": [
+            {
+              "date": "2025-07-15",
+              "way": "called",
+              "amount": "3750000.00"
+            },
+            {
+              "date": "2025-11-05",
+              "way": "called",
+              "amount": "2500000.00"
+            },
+            {
+              "date": "2025-12-18",
+              "way": "paid_out",
+              "amount": "1125000.00"
+            },
+            {
+              "date": "2026-01-20",
+              "way": "called",
+              "amount": "500000.00"
+            }
+          ],
+          "statements": [],
+          "marks": [
+            {
+              "asOf": "2025-09-30",
+              "value": "10480000.00"
+            },
+            {
+              "asOf": "2025-12-31",
+              "value": "12310000.00"
+            }
+          ]
+        },
+        "tieToleranceUsd": "1"
+      },
+      {
+        "note": "The first payment on record was made after it: there is none to compare it with.",
+        "said": {
+          "asOf": "2024-12-31",
+          "periodStart": null,
+          "committed": null,
+          "opening": null,
+          "contributionsInPeriod": "500000.00",
+          "distributionsInPeriod": null,
+          "paidIn": "500000.00",
+          "distributions": null,
+          "recallable": null,
+          "unfunded": "24500000.00",
+          "value": null
+        },
+        "record": {
+          "committed": "25000000.00",
+          "flows": [
+            {
+              "date": "2025-01-22",
+              "amount": "-6250000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-07-15",
+              "amount": "-3750000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-11-05",
+              "amount": "-2500000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-12-18",
+              "amount": "1125000.00",
+              "kind": "distribution"
+            }
+          ],
+          "notices": [
+            {
+              "date": "2025-07-15",
+              "way": "called",
+              "amount": "3750000.00"
+            },
+            {
+              "date": "2025-11-05",
+              "way": "called",
+              "amount": "2500000.00"
+            },
+            {
+              "date": "2025-12-18",
+              "way": "paid_out",
+              "amount": "1125000.00"
+            },
+            {
+              "date": "2026-01-20",
+              "way": "called",
+              "amount": "500000.00"
+            }
+          ],
+          "statements": [
+            {
+              "asOf": "2025-09-30",
+              "source": "capital_account",
+              "paidIn": "10000000.00",
+              "cost": null,
+              "distributions": "0.00",
+              "recallable": null,
+              "unfunded": null,
+              "value": "10480000.00"
+            }
+          ],
+          "marks": [
+            {
+              "asOf": "2025-09-30",
+              "value": "10480000.00"
+            },
+            {
+              "asOf": "2025-12-31",
+              "value": "12310000.00"
+            }
+          ]
+        },
+        "tieToleranceUsd": "1"
+      }
+    ]
+  },
+  "expected": {
+    "results": [
+      {
+        "lines": [
+          {
+            "line": "committed",
+            "stated": "25000000",
+            "ours": "25000000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": null,
+            "noticed": null,
+            "from": null,
+            "to": null,
+            "basis": "commitment"
+          },
+          {
+            "line": "opening",
+            "stated": "10480000",
+            "ours": "10480000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": null,
+            "noticed": null,
+            "from": null,
+            "to": "2025-09-30",
+            "basis": "statement"
+          },
+          {
+            "line": "contributions",
+            "stated": "2500000",
+            "ours": "2500000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": null,
+            "noticed": "2500000",
+            "from": "2025-10-01",
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "distributions",
+            "stated": "1125000",
+            "ours": "1125000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": null,
+            "noticed": "1125000",
+            "from": "2025-10-01",
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "paid_in",
+            "stated": "12500000",
+            "ours": "12500000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": null,
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "received",
+            "stated": "1125000",
+            "ours": "1125000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": null,
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "recallable",
+            "stated": "0",
+            "ours": "0",
+            "difference": "0",
+            "answer": "agrees",
+            "because": null,
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "unfunded",
+            "stated": "12500000",
+            "ours": "12500000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": null,
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "closing",
+            "stated": "12310000",
+            "ours": "12310000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": null,
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": "mark"
+          }
+        ],
+        "differ": []
+      },
+      {
+        "lines": [
+          {
+            "line": "contributions",
+            "stated": "2500000",
+            "ours": "0",
+            "difference": "2500000",
+            "answer": "differs",
+            "because": "as_noticed",
+            "noticed": "2500000",
+            "from": "2025-10-01",
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "paid_in",
+            "stated": "12500000",
+            "ours": "10000000",
+            "difference": "2500000",
+            "answer": "differs",
+            "because": "same_difference",
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "unfunded",
+            "stated": "12500000",
+            "ours": "15000000",
+            "difference": "-2500000",
+            "answer": "differs",
+            "because": "same_difference",
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": "payments"
+          }
+        ],
+        "differ": ["contributions"]
+      },
+      {
+        "lines": [
+          {
+            "line": "opening",
+            "stated": "10560000",
+            "ours": "10480000",
+            "difference": "80000",
+            "answer": "differs",
+            "because": null,
+            "noticed": null,
+            "from": null,
+            "to": "2025-09-30",
+            "basis": "statement"
+          },
+          {
+            "line": "closing",
+            "stated": "12300000",
+            "ours": "12310000",
+            "difference": "-10000",
+            "answer": "differs",
+            "because": null,
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": "mark"
+          }
+        ],
+        "differ": ["opening", "closing"]
+      },
+      {
+        "lines": [
+          {
+            "line": "opening",
+            "stated": "10481000",
+            "ours": "10480000",
+            "difference": "1000",
+            "answer": "agrees",
+            "because": null,
+            "noticed": null,
+            "from": null,
+            "to": "2025-09-30",
+            "basis": "statement"
+          },
+          {
+            "line": "contributions",
+            "stated": "2499000",
+            "ours": "2500000",
+            "difference": "-1000",
+            "answer": "agrees",
+            "because": null,
+            "noticed": "2500000",
+            "from": "2025-10-01",
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "closing",
+            "stated": "12315000",
+            "ours": "12310000",
+            "difference": "5000",
+            "answer": "differs",
+            "because": null,
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": "mark"
+          }
+        ],
+        "differ": ["closing"]
+      },
+      {
+        "lines": [
+          {
+            "line": "contributions",
+            "stated": "3000000",
+            "ours": "3000000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": "counted_ahead",
+            "noticed": "2500000",
+            "from": "2025-10-01",
+            "to": "2026-01-09",
+            "basis": "payments"
+          },
+          {
+            "line": "distributions",
+            "stated": "1215000",
+            "ours": "1125000",
+            "difference": "90000",
+            "answer": "differs",
+            "because": null,
+            "noticed": "1125000",
+            "from": "2025-10-01",
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "paid_in",
+            "stated": "13000000",
+            "ours": "13000000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": "counted_ahead",
+            "noticed": null,
+            "from": null,
+            "to": "2026-01-09",
+            "basis": "payments"
+          },
+          {
+            "line": "unfunded",
+            "stated": "12000000",
+            "ours": "12000000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": "counted_ahead",
+            "noticed": null,
+            "from": null,
+            "to": "2026-01-09",
+            "basis": "payments"
+          }
+        ],
+        "differ": ["distributions"]
+      },
+      {
+        "lines": [
+          {
+            "line": "contributions",
+            "stated": "2500000",
+            "ours": "2500000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": null,
+            "noticed": "2500000",
+            "from": "2025-10-03",
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "distributions",
+            "stated": "1125000",
+            "ours": "1125000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": null,
+            "noticed": "1125000",
+            "from": "2025-10-01",
+            "to": "2025-12-31",
+            "basis": "payments"
+          }
+        ],
+        "differ": []
+      },
+      {
+        "lines": [
+          {
+            "line": "contributions",
+            "stated": "2810000",
+            "ours": "2810000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": "with_fees",
+            "noticed": "2500000",
+            "from": "2025-10-01",
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "paid_in",
+            "stated": "12810000",
+            "ours": "12810000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": "with_fees",
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "unfunded",
+            "stated": "12190000",
+            "ours": "12190000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": "with_fees",
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": "payments"
+          }
+        ],
+        "differ": []
+      },
+      {
+        "lines": [
+          {
+            "line": "contributions",
+            "stated": "1900000",
+            "ours": "2500000",
+            "difference": "-600000",
+            "answer": "agrees",
+            "because": "net_of_returned",
+            "noticed": "2500000",
+            "from": "2025-10-01",
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "distributions",
+            "stated": "1125000",
+            "ours": "1725000",
+            "difference": "-600000",
+            "answer": "agrees",
+            "because": "net_of_returned",
+            "noticed": "1125000",
+            "from": "2025-10-01",
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "paid_in",
+            "stated": "11900000",
+            "ours": "12500000",
+            "difference": "-600000",
+            "answer": "agrees",
+            "because": "net_of_returned",
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "received",
+            "stated": "1125000",
+            "ours": "1725000",
+            "difference": "-600000",
+            "answer": "agrees",
+            "because": "net_of_returned",
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "unfunded",
+            "stated": "13100000",
+            "ours": "13100000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": null,
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": "payments"
+          }
+        ],
+        "differ": []
+      },
+      {
+        "lines": [
+          {
+            "line": "opening",
+            "stated": "10480000",
+            "ours": "10480000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": null,
+            "noticed": null,
+            "from": null,
+            "to": "2025-09-30",
+            "basis": "statement"
+          },
+          {
+            "line": "contributions",
+            "stated": "2500000",
+            "ours": "2500000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": null,
+            "noticed": "2500000",
+            "from": "2025-10-01",
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "distributions",
+            "stated": "700000",
+            "ours": "1125000",
+            "difference": "-425000",
+            "answer": "not_compared",
+            "because": "no_period",
+            "noticed": "1125000",
+            "from": "2025-10-01",
+            "to": "2025-12-31",
+            "basis": "payments"
+          }
+        ],
+        "differ": []
+      },
+      {
+        "lines": [
+          {
+            "line": "contributions",
+            "stated": "12500000",
+            "ours": "12500000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": "year_to_date",
+            "noticed": "2500000",
+            "from": "2025-01-01",
+            "to": "2025-12-31",
+            "basis": "payments"
+          }
+        ],
+        "differ": []
+      },
+      {
+        "lines": [
+          {
+            "line": "opening",
+            "stated": "10480000",
+            "ours": null,
+            "difference": null,
+            "answer": "not_compared",
+            "because": "no_period",
+            "noticed": null,
+            "from": null,
+            "to": null,
+            "basis": null
+          },
+          {
+            "line": "contributions",
+            "stated": "2500000",
+            "ours": null,
+            "difference": null,
+            "answer": "not_compared",
+            "because": "no_period",
+            "noticed": null,
+            "from": null,
+            "to": "2025-11-30",
+            "basis": null
+          },
+          {
+            "line": "paid_in",
+            "stated": "12500000",
+            "ours": "12500000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": null,
+            "noticed": null,
+            "from": null,
+            "to": "2025-11-30",
+            "basis": "payments"
+          }
+        ],
+        "differ": []
+      },
+      {
+        "lines": [
+          {
+            "line": "committed",
+            "stated": "25000000",
+            "ours": "25000000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": null,
+            "noticed": null,
+            "from": null,
+            "to": null,
+            "basis": "commitment"
+          },
+          {
+            "line": "opening",
+            "stated": "1",
+            "ours": null,
+            "difference": null,
+            "answer": "not_compared",
+            "because": "no_closing",
+            "noticed": null,
+            "from": null,
+            "to": "2025-09-30",
+            "basis": null
+          },
+          {
+            "line": "contributions",
+            "stated": "2500000",
+            "ours": null,
+            "difference": null,
+            "answer": "not_compared",
+            "because": "no_payments",
+            "noticed": "2500000",
+            "from": "2025-10-01",
+            "to": "2025-12-31",
+            "basis": null
+          },
+          {
+            "line": "paid_in",
+            "stated": "12500000",
+            "ours": null,
+            "difference": null,
+            "answer": "not_compared",
+            "because": "no_payments",
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": null
+          },
+          {
+            "line": "unfunded",
+            "stated": "12500000",
+            "ours": null,
+            "difference": null,
+            "answer": "not_compared",
+            "because": "no_payments",
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": null
+          },
+          {
+            "line": "closing",
+            "stated": "12310000",
+            "ours": null,
+            "difference": null,
+            "answer": "not_compared",
+            "because": "no_value",
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": null
+          }
+        ],
+        "differ": []
+      },
+      {
+        "lines": [
+          {
+            "line": "committed",
+            "stated": "12500000",
+            "ours": null,
+            "difference": null,
+            "answer": "not_compared",
+            "because": "no_commitment",
+            "noticed": null,
+            "from": null,
+            "to": null,
+            "basis": null
+          },
+          {
+            "line": "opening",
+            "stated": "10480000",
+            "ours": "10480000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": null,
+            "noticed": null,
+            "from": null,
+            "to": "2025-09-30",
+            "basis": "mark"
+          },
+          {
+            "line": "unfunded",
+            "stated": "0",
+            "ours": null,
+            "difference": null,
+            "answer": "not_compared",
+            "because": "no_commitment",
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": null
+          }
+        ],
+        "differ": []
+      },
+      {
+        "lines": [
+          {
+            "line": "committed",
+            "stated": "30000000",
+            "ours": "25000000",
+            "difference": "5000000",
+            "answer": "differs",
+            "because": null,
+            "noticed": null,
+            "from": null,
+            "to": null,
+            "basis": "commitment"
+          },
+          {
+            "line": "distributions",
+            "stated": "1170000",
+            "ours": "1170000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": null,
+            "noticed": "1125000",
+            "from": "2025-10-01",
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "unfunded",
+            "stated": "17500000",
+            "ours": "12500000",
+            "difference": "5000000",
+            "answer": "differs",
+            "because": "same_difference",
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": "payments"
+          }
+        ],
+        "differ": ["committed"]
+      },
+      {
+        "lines": [
+          {
+            "line": "opening",
+            "stated": "10480000",
+            "ours": "10480000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": null,
+            "noticed": null,
+            "from": null,
+            "to": "2025-09-30",
+            "basis": "statement"
+          },
+          {
+            "line": "contributions",
+            "stated": "2500000",
+            "ours": "2500000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": null,
+            "noticed": "2500000",
+            "from": "2025-10-01",
+            "to": "2025-12-31",
+            "basis": "payments"
+          }
+        ],
+        "differ": []
+      },
+      {
+        "lines": [
+          {
+            "line": "recallable",
+            "stated": "400000",
+            "ours": "0",
+            "difference": "400000",
+            "answer": "differs",
+            "because": null,
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "unfunded",
+            "stated": "0",
+            "ours": "-2500000",
+            "difference": "2500000",
+            "answer": "differs",
+            "because": null,
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": "payments"
+          }
+        ],
+        "differ": ["recallable", "unfunded"]
+      },
+      {
+        "lines": [
+          {
+            "line": "contributions",
+            "stated": "2500000",
+            "ours": "2500000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": null,
+            "noticed": "2500000",
+            "from": "2025-10-01",
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "paid_in",
+            "stated": "12500000",
+            "ours": "12500000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": null,
+            "noticed": null,
+            "from": "2025-09-30",
+            "to": "2025-12-31",
+            "basis": "statement_and_payments"
+          },
+          {
+            "line": "received",
+            "stated": "1125000",
+            "ours": "1125000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": null,
+            "noticed": null,
+            "from": "2025-09-30",
+            "to": "2025-12-31",
+            "basis": "statement_and_payments"
+          },
+          {
+            "line": "unfunded",
+            "stated": "12500000",
+            "ours": "12500000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": null,
+            "noticed": null,
+            "from": "2025-09-30",
+            "to": "2025-12-31",
+            "basis": "statement_and_payments"
+          }
+        ],
+        "differ": []
+      },
+      {
+        "lines": [
+          {
+            "line": "contributions",
+            "stated": "2500000",
+            "ours": "0",
+            "difference": "2500000",
+            "answer": "differs",
+            "because": "as_noticed",
+            "noticed": "2500000",
+            "from": "2025-10-01",
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "paid_in",
+            "stated": "12500000",
+            "ours": "10000000",
+            "difference": "2500000",
+            "answer": "differs",
+            "because": "same_difference",
+            "noticed": null,
+            "from": "2025-09-30",
+            "to": "2025-12-31",
+            "basis": "statement_and_payments"
+          },
+          {
+            "line": "unfunded",
+            "stated": "12400000",
+            "ours": "14900000",
+            "difference": "-2500000",
+            "answer": "differs",
+            "because": "same_difference",
+            "noticed": null,
+            "from": "2025-09-30",
+            "to": "2025-12-31",
+            "basis": "statement_and_payments"
+          }
+        ],
+        "differ": ["contributions"]
+      },
+      {
+        "lines": [
+          {
+            "line": "contributions",
+            "stated": "2500000",
+            "ours": "2500000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": null,
+            "noticed": "2500000",
+            "from": "2025-10-01",
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "paid_in",
+            "stated": "12500000",
+            "ours": "2500000",
+            "difference": "10000000",
+            "answer": "not_compared",
+            "because": "older_payments",
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "received",
+            "stated": "1125000",
+            "ours": "1125000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": null,
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "unfunded",
+            "stated": "12500000",
+            "ours": "22500000",
+            "difference": "-10000000",
+            "answer": "not_compared",
+            "because": "older_payments",
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": "payments"
+          }
+        ],
+        "differ": []
+      },
+      {
+        "lines": [
+          {
+            "line": "contributions",
+            "stated": "2500000",
+            "ours": "0",
+            "difference": "2500000",
+            "answer": "differs",
+            "because": "as_noticed",
+            "noticed": "2500000",
+            "from": "2025-10-01",
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "paid_in",
+            "stated": "12500000",
+            "ours": "10000000",
+            "difference": "2500000",
+            "answer": "differs",
+            "because": "same_difference",
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "unfunded",
+            "stated": "12500000",
+            "ours": "15000000",
+            "difference": "-2500000",
+            "answer": "differs",
+            "because": "same_difference",
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": "payments"
+          }
+        ],
+        "differ": ["contributions"]
+      },
+      {
+        "lines": [
+          {
+            "line": "paid_in",
+            "stated": "11000000",
+            "ours": "12500000",
+            "difference": "-1500000",
+            "answer": "differs",
+            "because": null,
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": "payments"
+          },
+          {
+            "line": "received",
+            "stated": "1125000",
+            "ours": "1125000",
+            "difference": "0",
+            "answer": "agrees",
+            "because": null,
+            "noticed": null,
+            "from": null,
+            "to": "2025-12-31",
+            "basis": "payments"
+          }
+        ],
+        "differ": ["paid_in"]
+      },
+      {
+        "lines": [
+          {
+            "line": "contributions",
+            "stated": "500000",
+            "ours": null,
+            "difference": null,
+            "answer": "not_compared",
+            "because": "no_payments",
+            "noticed": null,
+            "from": "2024-10-01",
+            "to": "2024-12-31",
+            "basis": null
+          },
+          {
+            "line": "paid_in",
+            "stated": "500000",
+            "ours": null,
+            "difference": null,
+            "answer": "not_compared",
+            "because": "no_payments",
+            "noticed": null,
+            "from": null,
+            "to": "2024-12-31",
+            "basis": null
+          },
+          {
+            "line": "unfunded",
+            "stated": "24500000",
+            "ours": null,
+            "difference": null,
+            "answer": "not_compared",
+            "because": "no_payments",
+            "noticed": null,
+            "from": null,
+            "to": "2024-12-31",
+            "basis": null
+          }
+        ],
+        "differ": []
+      }
+    ]
+  }
+}

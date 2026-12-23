@@ -25,6 +25,7 @@ from calc_check import (
     rollup,
     securities,
 )
+from calc_check import against_record as ar
 from calc_check import attribution as attr
 from calc_check import bridge as vc
 from calc_check import on_date as od
@@ -213,6 +214,10 @@ def check_case(case: dict[str, Any]) -> list[str]:
             inp["statement"], inp["record"], str(edge), settings["contributionsTolerancePct"]
         )
         problems.extend(uw.differences(checks, ts["checks"], "checks"))
+    elif kind == "against_record":
+        lines = ar.lines_against_record(inp["said"], inp["record"], inp["tie"], inp["share"])
+        differ = ar.differing(lines)
+        problems.extend(uw.differences({"lines": lines, "differ": differ}, ts, "against record"))
     elif kind == "fund_changes":
         moved = fund.reported_change(inp["current"], inp["prior"])
         problems.extend(uw.differences(moved, ts["change"], "change"))
