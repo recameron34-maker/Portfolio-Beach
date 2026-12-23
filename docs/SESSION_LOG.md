@@ -3246,4 +3246,6 @@ The second reviews of the parts that were live ended while the sales part was be
 
 **Verified.** Ten names with each of six ways to write the day, in a title, behind a comma, in brackets and behind a label, all failed first. The page with two blocks failed first too. All tests of the reader pass.
 
+**A speed test that measured the machine.** On GitHub a test of the reader of papers failed by one part in a hundred: a long board paper had to be read in 3,000 ms of work, and a slow machine took 3,035. It compares two papers on the same machine now, one with totals in its tables and one without: 1.4 times as long today, and more than six times with the code it was written against.
+
 **For whoever loaded files before this was live.** Look through the companies, vehicles and funds for a name that stops in the middle of a word. The name can be changed under Records.
