@@ -192,7 +192,7 @@ describe('a list of investments without figures', () => {
     const maple = ['Example Maple Works', 'Example Fund I', 'Example Pine', '', '', 'Healthcare'];
     const beside = sheetOf(readSheets([schedule, list(willow, maple)]), 'Deal list');
     expect(skippedLines(beside)).toEqual([
-      '3: No sheet of this file gives figures for this investment. With its vehicle and its investment date it goes in without them.',
+      '3: No sheet of this file gives figures for an investment of this name: where one writes the name in another way, make the two the same. With its vehicle and its investment date it goes in without them.',
     ]);
     const bare = readSheets(
       gridOf('Deal list', [

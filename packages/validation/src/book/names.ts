@@ -1,4 +1,5 @@
 import type { BookParty } from '@pb/contracts';
+import { inLaw } from '../legal-form.js';
 import { foldAccents, normalizeName } from '../linking.js';
 
 /** What an ID can stand for: a party, or one of those a commitment is between. */
@@ -36,6 +37,8 @@ export class FileNames {
   private readonly names = new Map<BookParty, Set<string>>();
   private readonly lists = new Map<BookParty, Set<string>>();
   private readonly ids = new Map<IdOf, Map<string, string>>();
+  /** The legal forms the names of a party end with, by the rest of the name. */
+  private readonly forms = new Map<string, Set<string>>();
 
   /** A name of a party, from the sheet that lists that party or from any other. */
   add(party: BookParty, name: string, isFromList = false): void {
@@ -46,6 +49,16 @@ export class FileNames {
       if (names === undefined) all.set(party, new Set([key]));
       else names.add(key);
     }
+    const { base, form } = inLaw(name);
+    if (form === null) return;
+    const forms = this.forms.get(`${party} ${base}`);
+    if (forms === undefined) this.forms.set(`${party} ${base}`, new Set([form]));
+    else forms.add(form);
+  }
+
+  /** Whether the file has "Trial Cedar, Inc." and "Trial Cedar, LLC", so that "Trial Cedar" is either. */
+  hasTwoForms(party: BookParty, name: string): boolean {
+    return (this.forms.get(`${party} ${inLaw(name).base}`)?.size ?? 0) > 1;
   }
 
   has(party: BookParty, name: string): boolean {
