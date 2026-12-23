@@ -23,7 +23,7 @@ import {
 
 const ABOVE_ZERO = 'Must be above zero';
 import { alignedQuarterEnd } from '@pb/calc';
-import { latestQuarterMarks } from '@pb/workflows';
+import { latestQuarterMarks, latestQuarterOf } from '@pb/workflows';
 import type { ValuationState } from '@pb/workflows';
 import {
   aboveVarianceFlag,
@@ -383,9 +383,9 @@ describe('lastMethodOf', () => {
 
 describe('quarters', () => {
   it('opens on the quarter data health names and counts the Locked marks it counts (latestQuarterMarks), whatever the tolerance', () => {
-    // The board and data health do not share a function: the API gives each row of the board
-    // the quarter its period end reports for (alignedQuarterEnd), the page opens on the latest
-    // (latestFirst) and counts it (periodCounts); data health counts the same versions with
+    // The two count by paths of their own: the API gives each row of the board the quarter its
+    // period end reports for (alignedQuarterEnd), the page opens on the latest quarter of them
+    // (latestQuarterOf) and counts it (periodCounts); data health counts the same versions with
     // latestQuarterMarks. Fed the same versions, the two must name one quarter and one count.
     const versions: readonly (readonly [periodEnd: string, state: ValuationState])[] = [
       ['2025-06-30', 'Locked'],
@@ -398,7 +398,8 @@ describe('quarters', () => {
       ['2025-03-28', 'Locked'],
       ['2025-03-31', 'Draft'],
       ['2024-12-31', 'Locked'],
-      // Dated after the latest quarter end and outside every tolerance below: a period of its own.
+      // A deal valued on the day it was bought: a period of its own, which neither page opens on
+      // while a quarter end is on record.
       ['2025-08-15', 'Locked'],
     ];
     const cases: readonly (readonly [asOf: string, toleranceDays: number])[] = [
@@ -429,7 +430,7 @@ describe('quarters', () => {
         asOf,
         toleranceDays,
       );
-      const period = latestFirst(rows.map((r) => r.quarterEnd))[0] ?? null;
+      const period = latestQuarterOf(rows.map((r) => r.quarterEnd));
       expect(period, label).toBe(health.quarterEnd);
       if (period === null) continue;
       expect(periodCounts(rows, period).locked, label).toBe(health.locked);
@@ -439,7 +440,7 @@ describe('quarters', () => {
     expect(
       latestQuarterMarks(
         versions.map(([periodEnd, state]) => ({ periodEnd, state })),
-        '2025-08-14',
+        '2025-08-15',
         7,
       ),
     ).toEqual({ quarterEnd: '2025-06-30', versions: 5, locked: 2 });
