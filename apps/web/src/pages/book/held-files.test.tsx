@@ -154,6 +154,14 @@ describe('files held in the page', () => {
     expect(held.files[0]?.name).toBe(long);
   });
 
+  it('leaves out of a name what nobody sees, which would have the file refused when it is kept', async () => {
+    show();
+    // What an archive packed on another system makes of a dash.
+    drop(fileNamed('Trial Cedar Holdings \u0096 board deck.pdf'));
+    await waitFor(() => expect(readings()).toHaveLength(1));
+    expect(readings()).toMatchObject([{ fileName: 'Trial Cedar Holdings  board deck.pdf' }]);
+  });
+
   it('says why a file is refused in the words of what is wrong with it', async () => {
     api.once(/\/book\/readings$/, () => ({
       status: 400,

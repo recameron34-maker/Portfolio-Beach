@@ -115,6 +115,22 @@ describe('the documents of a position in the private portal', () => {
     expect(await screen.findByRole('link', { name: 'Trial operating model' })).toBeInTheDocument();
   });
 
+  it('takes a file whatever its name: one too long is cut, and what nobody sees is left out', async () => {
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a document' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a document' });
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'What it is' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Other' }, TIMEOUT));
+    await choose(
+      dialog,
+      new File(['cells'], `Trial \u0096 model ${'of a plan '.repeat(20)}v2.xlsx`),
+    );
+    await waitFor(() => expect(sentPosts()).toHaveLength(1));
+    const [, sent] = sentPosts()[0] as [string, { fileName: string }];
+    expect(sent.fileName).toMatch(/^Trial {2}model of a plan .*v2\.xlsx$/);
+    expect(sent.fileName.length).toBeLessThanOrEqual(200);
+  });
+
   it('sets no hidden stop for the Tab key on the page before the form is opened', async () => {
     open();
     await screen.findByRole('button', { name: 'Add a document' });
