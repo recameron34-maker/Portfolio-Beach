@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4 # pin to SHA
+      - uses: actions/checkout@v7 # pin to SHA
       - run: bash scripts/check-employer-data.sh
       - run: bash scripts/check-style.sh
   code:
@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4 # pin to SHA
+      - uses: actions/checkout@v7 # pin to SHA
       - uses: pnpm/action-setup@v4 # pin to SHA
         with: { version: '${{ env.PNPM_VERSION }}' }
       - uses: actions/setup-node@v4 # pin to SHA
@@ -111,7 +111,7 @@ jobs:
       fail-fast: false
       matrix: { part: [1, 2, 3, 4] }
     steps:
-      - uses: actions/checkout@v4 # pin to SHA
+      - uses: actions/checkout@v7 # pin to SHA
       - uses: pnpm/action-setup@v4 # pin to SHA
         with: { version: '${{ env.PNPM_VERSION }}' }
       - uses: actions/setup-node@v4 # pin to SHA
@@ -151,7 +151,7 @@ jobs:
       # checks after them run always; the static analysis runs in the ci job's lint (decision 0016).
       HOSTED_SCANNING: ${{ github.event.repository.private == false || vars.CODE_SCANNING == 'on' }}
     steps:
-      - uses: actions/checkout@v4 # pin to SHA
+      - uses: actions/checkout@v7 # pin to SHA
       - uses: github/codeql-action/init@v3 # pin to SHA
         if: env.HOSTED_SCANNING == 'true'
         with: { languages: 'javascript-typescript,python' }
