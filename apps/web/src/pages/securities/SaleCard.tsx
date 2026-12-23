@@ -219,7 +219,7 @@ function SaleFigures({
           }
         />
       </div>
-      <TableWrap label={name} file={saleFile(answer, classes)}>
+      <TableWrap label={name} file={saleFile(answer, classes, words)}>
         <table className="pb-table pb-deal-totals" aria-label={name}>
           <thead>
             <tr>
@@ -298,7 +298,7 @@ function Payoff({ answer, classes }: { answer: CapitalStructure; classes: Classe
       ) : (
         <>
           <Subhead>{name}</Subhead>
-          <TableWrap label={name} file={changesFile(answer, classes)}>
+          <TableWrap label={name} file={changesFile(answer, classes, words)}>
             <table className="pb-table pb-sec-changes-table" aria-label={name}>
               <thead>
                 <tr>

@@ -25,10 +25,10 @@ const COLUMNS = [
  * figure that is not there says why under the pointer and to a screen reader.
  */
 export function ClassTable({ answer }: { answer: PositionSecurities }): ReactNode {
-  const { cell } = useAmounts();
+  const { cell, words } = useAmounts();
   const rows = inOrder(answer.classes).map((cls) => classRow(cls, answer));
   return (
-    <TableWrap label={TITLE} file={classesFile(answer)}>
+    <TableWrap label={TITLE} file={classesFile(answer, words)}>
       <table className="pb-table pb-deal-totals pb-sec-table" aria-label={TITLE}>
         <thead>
           <tr>

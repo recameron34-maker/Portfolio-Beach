@@ -34,7 +34,7 @@ import { commitmentColumns, commitmentLines } from '../pages/capital/commitment-
 import { useListAddress } from '../lib/list-address.js';
 import { isBehind } from '../lib/pages.js';
 import { WHO_READS_EVERY_CLIENT } from '../lib/roles.js';
-import { tableFile, underFilters } from '../lib/table-file.js';
+import { inOneCurrency, tableFile, underFilters } from '../lib/table-file.js';
 import type { FileColumn } from '../lib/table-file.js';
 import { balanceTiles } from '../lib/tiles.js';
 import { anyConverted, inBookCurrency, keptIn, unconverted } from '../lib/currency-words.js';
@@ -53,17 +53,20 @@ const CLIENTS: readonly FileColumn<ClientSummary>[] = [
   ['NAV share', 'money', (c) => c.totals.nav],
   ['Gross MOIC', 'multiple', (c) => c.totals.grossMoic],
 ];
-const CLIENT_VEHICLES: readonly FileColumn<ClientSummary['vehicles'][number]>[] = [
-  ['Vehicle', 'text', (v) => v.vehicleName],
-  ['Vehicle type', 'text', (v) => labelOf(v.vehicleType)],
-  ['Commitment', 'money', (v) => v.commitment],
-  ['Closing no.', 'count', (v) => v.closingNumber],
-  ['Ownership', 'percent', (v) => v.ownershipPct],
-  ['Invested share', 'money', (v) => v.invested],
-  ['Distributions share', 'money', (v) => v.distributions],
-  ['NAV share', 'money', (v) => v.nav],
-  ['Gross MOIC', 'multiple', (v) => v.grossMoic],
-];
+const CLIENT_VEHICLES = inOneCurrency<ClientSummary['vehicles'][number]>(
+  [
+    ['Vehicle', 'text', (v) => v.vehicleName],
+    ['Vehicle type', 'text', (v) => labelOf(v.vehicleType)],
+    ['Commitment', 'money', (v) => v.commitment],
+    ['Closing no.', 'count', (v) => v.closingNumber],
+    ['Ownership', 'percent', (v) => v.ownershipPct],
+    ['Invested share', 'money', (v) => v.invested],
+    ['Distributions share', 'money', (v) => v.distributions],
+    ['NAV share', 'money', (v) => v.nav],
+    ['Gross MOIC', 'multiple', (v) => v.grossMoic],
+  ],
+  (v) => v,
+);
 
 /** Why some share of a vehicle's figures is open, in a sentence; null when none is. */
 function openShare(v: ClientSummary['vehicles'][number]): string | null {

@@ -24,7 +24,7 @@ import {
 import { keptIn, unconverted } from '../../lib/currency-words.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import { humanizeState } from '../../lib/states.js';
-import { irrValue, tableFile } from '../../lib/table-file.js';
+import { inOneCurrency, irrValue, tableFile } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';
 import {
   noIrrReason,
@@ -149,28 +149,32 @@ const MOVES: readonly FileColumn<Move>[] = [
 /** A row of the schedule's file: a position, or the total. What a vehicle comes to is the file by vehicle. */
 interface ScheduleRow extends Pick<Line, 'invested' | 'distributions' | 'nav' | 'grossMoic'> {
   what: string;
-  vehicle: string | null;
+  /** Null in the total. */
+  of: (Line & { vehicle: string }) | null;
   grossIrr: string | null;
 }
-const SCHEDULE: readonly FileColumn<ScheduleRow>[] = [
-  ['Position', 'text', (r) => r.what],
-  ['Vehicle', 'text', (r) => r.vehicle],
-  ['Invested', 'money', (r) => r.invested],
-  ['Distributions', 'money', (r) => r.distributions],
-  ['NAV', 'money', (r) => r.nav],
-  ['Gross MOIC', 'multiple', (r) => r.grossMoic],
-  ['Gross IRR', 'percent', (r) => r.grossIrr],
-];
+const SCHEDULE = inOneCurrency<ScheduleRow>(
+  [
+    ['Position', 'text', (r) => r.what],
+    ['Vehicle', 'text', (r) => r.of?.vehicle],
+    ['Invested', 'money', (r) => r.invested],
+    ['Distributions', 'money', (r) => r.distributions],
+    ['NAV', 'money', (r) => r.nav],
+    ['Gross MOIC', 'multiple', (r) => r.grossMoic],
+    ['Gross IRR', 'percent', (r) => r.grossIrr],
+  ],
+  (r) => r.of,
+);
 const scheduleRows = (report: ShownReport): ScheduleRow[] => [
   ...(report.schedule ?? []).flatMap((v) =>
     v.lines.map((line) => ({
       ...line,
       what: `${line.investmentNumber} ${line.companyName}`,
-      vehicle: v.vehicleName,
+      of: { ...line, vehicle: v.vehicleName },
       grossIrr: irrValue(line),
     })),
   ),
-  { ...report.summary, what: 'Total', vehicle: null, grossIrr: irrValue(report.summary) },
+  { ...report.summary, what: 'Total', of: null, grossIrr: irrValue(report.summary) },
 ];
 
 function StageTable({ pipeline, asOf }: { pipeline: Pipeline; asOf: string }): ReactNode {

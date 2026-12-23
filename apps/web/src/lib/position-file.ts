@@ -1,7 +1,7 @@
 import type { InvestmentSummary, PooledMetrics } from '@pb/contracts';
 import { labelOf } from './format.js';
-import { irrValue } from './table-file.js';
-import type { FileColumn } from './table-file.js';
+import { inOneCurrency, irrValue } from './table-file.js';
+import type { FileColumn, FileColumns } from './table-file.js';
 import { entryDay } from './value-words.js';
 
 /*
@@ -38,23 +38,27 @@ const text = (
 export const positionColumns = (
   whose: readonly ('Vehicle' | 'Sponsor')[],
   { distributed = true }: { distributed?: boolean } = {},
-): FileColumn<PositionLine>[] => [
-  ['Inv #', 'text', ({ of }) => of?.investmentNumber ?? 'Total'],
-  text('Company', (p) => p.companyName),
-  ...whose.map((heading) =>
-    text(heading, (p) => (heading === 'Vehicle' ? p.vehicleName : p.sponsorName)),
-  ),
-  text('Deal type', (p) => labelOf(p.dealType)),
-  ['Entry', 'day', ({ of }) => of && entryDay(of)],
-  ['Invested', 'money', ({ figures }) => figures.invested],
-  ...(distributed
-    ? [['Distributed', 'money', ({ figures }: PositionLine) => figures.distributions] as const]
-    : []),
-  ['NAV', 'money', ({ figures }) => figures.nav],
-  ['Gross MOIC', 'multiple', ({ figures }) => figures.grossMoic],
-  ['Gross IRR', 'percent', ({ figures }) => irrValue(figures)],
-  text('Status', (p) => statusWord(p.isActive)),
-];
+): FileColumns<PositionLine> =>
+  inOneCurrency(
+    [
+      ['Inv #', 'text', ({ of }) => of?.investmentNumber ?? 'Total'],
+      text('Company', (p) => p.companyName),
+      ...whose.map((heading) =>
+        text(heading, (p) => (heading === 'Vehicle' ? p.vehicleName : p.sponsorName)),
+      ),
+      text('Deal type', (p) => labelOf(p.dealType)),
+      ['Entry', 'day', ({ of }) => of && entryDay(of)],
+      ['Invested', 'money', ({ figures }) => figures.invested],
+      ...(distributed
+        ? [['Distributed', 'money', ({ figures }: PositionLine) => figures.distributions] as const]
+        : []),
+      ['NAV', 'money', ({ figures }) => figures.nav],
+      ['Gross MOIC', 'multiple', ({ figures }) => figures.grossMoic],
+      ['Gross IRR', 'percent', ({ figures }) => irrValue(figures)],
+      text('Status', (p) => statusWord(p.isActive)),
+    ],
+    ({ of }) => of,
+  );
 
 /** The scheduled repayments of a loan, on its own page and in the credit book. */
 export const AMORTIZATION: readonly FileColumn<{ date: string; amount: string }>[] = [

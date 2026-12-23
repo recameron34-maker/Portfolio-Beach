@@ -61,11 +61,13 @@ import {
   POOLED_IRR_BASIS,
   pooledNavWords,
   salesAmong,
-  totalWaits,
 } from '../../lib/value-words.js';
 import {
   chartedWords,
+  committedWaits,
   fundSizeLabel,
+  fundWaits,
+  ourCommitment,
   navByPosition,
   RELATIONSHIP_WORDS,
   sponsorCountLabel,
@@ -210,10 +212,6 @@ function StatusBadge({ active }: { active: boolean }): ReactNode {
   return active ? <Badge tone="brand">Active</Badge> : <Badge tone="neutral">Realized</Badge>;
 }
 
-/** Why what was committed is open: one of the commitments waits for an exchange rate. */
-const committedWaits = (rows: SponsorDetail['commitments']): string | undefined =>
-  totalWaits(rows, 'committed', 'commitment');
-
 function CommittedTile({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
   const n = sponsor.commitments.length;
   return (
@@ -320,7 +318,9 @@ function ExposureCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
   );
 }
 
-const FUNDS: readonly FileColumn<SponsorDetail['funds'][number]>[] = [
+const fundColumns = (
+  funds: SponsorDetail['funds'],
+): readonly FileColumn<SponsorDetail['funds'][number]>[] => [
   ['Name', 'text', (f) => f.name],
   ['Vintage', 'year', (f) => f.vintage],
   ['Strategy', 'text', (f) => labelOf(f.strategy)],
@@ -331,7 +331,7 @@ const FUNDS: readonly FileColumn<SponsorDetail['funds'][number]>[] = [
   ['Aliases', 'text', (f) => f.aliases.join(', ')],
   ['Holdings', 'count', (f) => f.holdings],
   ['Our positions', 'count', (f) => f.ourPositions],
-  ['Our commitment', 'money', (f) => f.ourCommitment],
+  ourCommitment(funds),
 ];
 
 /** What a fund charges, with when it stops investing and ends under it. */
@@ -372,7 +372,7 @@ function FundsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
           <AddFilesLine />
         </>
       ) : (
-        <TableWrap label="Funds" file={tableFile('sponsor.funds', FUNDS, funds)}>
+        <TableWrap label="Funds" file={tableFile('sponsor.funds', fundColumns(funds), funds)}>
           <table className="pb-table" aria-label="Funds">
             <thead>
               <tr>
@@ -406,12 +406,7 @@ function FundsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
                   </td>
                   <NumCell>{String(f.holdings)}</NumCell>
                   <NumCell>{String(f.ourPositions)}</NumCell>
-                  <ReasonCell
-                    text={formatMoneyM(f.ourCommitment)}
-                    why={committedWaits(
-                      sponsor.commitments.filter((c) => c.sponsorFundId === f.id),
-                    )}
-                  />
+                  <ReasonCell text={formatMoneyM(f.ourCommitment)} why={fundWaits(sponsor, f)} />
                 </tr>
               ))}
             </tbody>

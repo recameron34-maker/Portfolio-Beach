@@ -259,6 +259,71 @@ describe('whether a file is the table it was made from', () => {
     ]);
   });
 
+  it('holds an amount to the currency the page has it in, wherever the file says one', () => {
+    const headings = ['Company', 'Size', 'Our commitment'];
+    const rows = [
+      ['Trial Alder Works', '-EUR 2.5M', '$1.0M'],
+      ['Trial Cedar Holdings', '$4.0M', '$2.0M'],
+    ].map((cells) => (
+      <tr key={cells[0]}>
+        {cells.map((says) => (
+          <td key={says}>{says}</td>
+        ))}
+      </tr>
+    ));
+    const about = new Map([['Currency', 'USD unless a column says otherwise, amounts in full']]);
+    const wrong = (names: readonly string[], currency: readonly string[]): string[] => {
+      const lines = [
+        [text('Trial Alder Works'), money('-2500000'), money('1000000')],
+        [text('Trial Cedar Holdings'), money('4000000'), money('2000000')],
+      ].map((line, r) => [...line, ...(currency.length === 0 ? [] : [text(currency[r]!)])]);
+      const found = differences(shown(rows, headings), {
+        headings: [...names],
+        rows: lines,
+        about,
+      });
+      cleanup();
+      return found;
+    };
+    expect(wrong(headings, [])).toEqual(['row 1, Size: "-EUR 2.5M" is in USD in the file']);
+    const beside = [...headings, 'Currency'];
+    expect(wrong(beside, ['EUR', 'USD'])).toEqual([
+      'row 1, Our commitment: "$1.0M" is in EUR in the file',
+    ]);
+    const named = ['Company', 'Size', 'Our commitment, in USD', 'Currency'];
+    expect(wrong(named, ['EUR', 'USD'])).toEqual([]);
+    // A file that says each amount has its currency beside it has a column for them.
+    about.set('Currency', 'The one beside each amount, amounts in full');
+    expect(wrong(headings, [])).toEqual([
+      'row 1, Size: "-EUR 2.5M" is in no currency in the file',
+      'row 1, Our commitment: "$1.0M" is in no currency in the file',
+      'row 2, Size: "$4.0M" is in no currency in the file',
+      'row 2, Our commitment: "$2.0M" is in no currency in the file',
+    ]);
+  });
+
+  it('finds a record kept in another currency that the file does not name', () => {
+    const table = shown(
+      <tr>
+        <td>
+          Trial Alder Works<span>Kept in EUR</span>
+        </td>
+        <td>$1.2M</td>
+      </tr>,
+      ['Company', 'NAV'],
+    );
+    const line = [text('Trial Alder Works'), money('1200000')];
+    const headings = ['Company', 'NAV'];
+    expect(differences(table, { headings, rows: [line] })).toEqual([
+      'row 1: the page says "Kept in EUR", the file ""',
+    ]);
+    const named = [...headings, 'Kept in'];
+    expect(differences(table, { headings: named, rows: [[...line, text('GBP')]] })).toEqual([
+      'row 1: the page says "Kept in EUR", the file "GBP"',
+    ]);
+    expect(differences(table, { headings: named, rows: [[...line, text('EUR')]] })).toEqual([]);
+  });
+
   it('counts no line that only names or opens what is under it, and knows a row that stands indented under its group', () => {
     const table = shown(
       <>

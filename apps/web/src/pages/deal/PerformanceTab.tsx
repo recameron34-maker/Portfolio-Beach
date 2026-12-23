@@ -43,7 +43,7 @@ import {
 } from '../../lib/format.js';
 import { creditStatusTone, isFundPosition } from '../../lib/labels.js';
 import { AMORTIZATION } from '../../lib/position-file.js';
-import { tableFile } from '../../lib/table-file.js';
+import { eachInItsOwn, tableFile } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';
 import { isReason, resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
@@ -77,22 +77,25 @@ import { balanceTiles } from '../../lib/tiles.js';
 
 type CreditBlock = NonNullable<InvestmentPerformance['credit']>;
 
-const QUARTERS: readonly FileColumn<QuarterRow>[] = [
-  ['Period', 'day', (q) => q.periodEnd],
-  ['Status', 'text', (q) => labelOf(q.status)],
-  ['Revenue LTM', 'money', (q) => q.revenueLtm],
-  ['EBITDA LTM', 'money', (q) => q.ebitdaLtm],
-  ['Margin', 'percent', (q) => q.ebitdaMargin],
-  ['EV', 'money', (q) => q.ev],
-  ['Net debt', 'money', (q) => q.netDebt],
-  ['Cash', 'money', (q) => q.cash],
-  ['Equity', 'money', (q) => q.totalEquity],
-  ['EV / EBITDA', 'multiple', (q) => q.evToEbitda],
-  ['Net debt / EBITDA', 'multiple', (q) => q.netDebtToEbitda],
-  ['Revenue YoY', 'percent', (q) => q.revenueYoy],
-  ['EBITDA YoY', 'percent', (q) => q.ebitdaYoy],
-  ['Source', 'text', (q) => sourceLabel(q.source)],
-];
+const QUARTERS = eachInItsOwn<QuarterRow>(
+  [
+    ['Period', 'day', (q) => q.periodEnd],
+    ['Status', 'text', (q) => labelOf(q.status)],
+    ['Revenue LTM', 'money', (q) => q.revenueLtm],
+    ['EBITDA LTM', 'money', (q) => q.ebitdaLtm],
+    ['Margin', 'percent', (q) => q.ebitdaMargin],
+    ['EV', 'money', (q) => q.ev],
+    ['Net debt', 'money', (q) => q.netDebt],
+    ['Cash', 'money', (q) => q.cash],
+    ['Equity', 'money', (q) => q.totalEquity],
+    ['EV / EBITDA', 'multiple', (q) => q.evToEbitda],
+    ['Net debt / EBITDA', 'multiple', (q) => q.netDebtToEbitda],
+    ['Revenue YoY', 'percent', (q) => q.revenueYoy],
+    ['EBITDA YoY', 'percent', (q) => q.ebitdaYoy],
+    ['Source', 'text', (q) => sourceLabel(q.source)],
+  ],
+  (q) => q.currency,
+);
 const CREDIT_QUARTERS: readonly FileColumn<CreditBlock['quarters'][number]>[] = [
   ['Period', 'day', (q) => q.periodEnd],
   ['Par', 'money', (q) => q.parValue],

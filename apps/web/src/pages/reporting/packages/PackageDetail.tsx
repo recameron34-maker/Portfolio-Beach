@@ -47,7 +47,7 @@ import {
   plural,
 } from '../../../lib/format.js';
 import { humanizeState } from '../../../lib/states.js';
-import { as, tableFile } from '../../../lib/table-file.js';
+import { as, keptInOf, tableFile } from '../../../lib/table-file.js';
 import type { FileColumn, OfKind } from '../../../lib/table-file.js';
 import { useActionLog } from '../../../lib/workflow.js';
 import type { ActionLog } from '../../../lib/workflow.js';
@@ -564,15 +564,10 @@ function PositionsCard({
     mark: markCell(line, content?.periodEnd ?? ''),
   }));
   // The reasons in the order a reader meets them, row by row and left to right.
-  const reasons = [
-    ...new Set(
-      lines.flatMap((l) =>
-        [l.begin, l.paidIn, l.received, l.gain, l.end, l.mark].flatMap((c) =>
-          c.why === undefined ? [] : [c.why],
-        ),
-      ),
-    ),
+  const reasonsOf = (l: (typeof lines)[number]): string[] => [
+    ...new Set([l.begin, l.paidIn, l.received, l.gain, l.end, l.mark].flatMap((c) => c.why ?? [])),
   ];
+  const reasons = [...new Set(lines.flatMap(reasonsOf))];
   const letterOf = (cell: FigureCell): string | undefined =>
     cell.why === undefined ? undefined : String.fromCharCode(97 + reasons.indexOf(cell.why));
   return (
@@ -597,9 +592,9 @@ function PositionsCard({
             <>
               <TableWrap
                 label="Positions"
-                file={tableFile(
+                file={tableFile<(typeof lines)[number]>(
                   'package.positions',
-                  [
+                  (all, currency) => [
                     ...whichPosition<(typeof lines)[number]>(names, ({ line }) => line.ref),
                     // New in the quarter, its first figure is that word, as the page has it.
                     [
@@ -615,16 +610,8 @@ function PositionsCard({
                     ['Gain or loss', 'money', ({ line }) => line.gainLoss],
                     ['End NAV', 'money', ({ line }) => line.endNav],
                     ['Mark', 'text', ({ mark }) => mark.text],
-                    [
-                      'What is missing',
-                      'text',
-                      (row) =>
-                        [
-                          ...new Set(
-                            [row.begin, row.gain, row.end, row.mark].flatMap((c) => c.why ?? []),
-                          ),
-                        ].join(' '),
-                    ],
+                    ...keptInOf(all, currency, ({ line }) => ({ converted: line.exchange })),
+                    ['What is missing', 'text', (row) => reasonsOf(row).join(' ')],
                   ],
                   lines,
                   { asOf: content.periodEnd },

@@ -13,7 +13,7 @@ import {
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import { alsoStated, besideWords, SOURCE_NAMES } from '../../lib/stated-words.js';
-import { tableFile } from '../../lib/table-file.js';
+import { eachInItsOwn, tableFile } from '../../lib/table-file.js';
 import type { FileColumn, TableFile } from '../../lib/table-file.js';
 import { PAYMENTS_MISSING } from '../../lib/value-words.js';
 
@@ -123,12 +123,10 @@ function Statement({
   const id = `${said.asOf}-${said.source}`;
   // A statement is in the currency of its position, and so is our record beside it.
   const inIts = (text: string): string => inItsCurrency(text, said.currency);
-  const beside = besideWords(said).map(inIts);
-  const states = alsoStated(said);
-  const also = [
-    states === null ? null : inIts(states),
-    said.note === null ? null : `Note: ${said.note}`,
-  ].filter((words) => words !== null);
+  const beside = besideWords(said);
+  const also = [alsoStated(said), said.note === null ? null : `Note: ${said.note}`].filter(
+    (words) => words !== null,
+  );
   return (
     <div className="pb-as-stated">
       <Subhead>
@@ -188,37 +186,40 @@ function statementsFile(
 ): TableFile {
   return tableFile<{ said: StatementBeside; ours: boolean }>(
     'deal.statements',
-    [
-      ['Stated for', 'day', ({ said }) => said.asOf],
-      ['Source', 'text', ({ said }) => SOURCE_NAMES[said.source]],
-      ['Whose figures', 'text', ({ ours }) => (ours ? 'Our record' : 'Stated')],
-      ...figures.map(
-        ({
-          head,
-          kind,
-          stated,
-          ours,
-        }): FileColumn<{
-          said: StatementBeside;
-          ours: boolean;
-        }> => [
-          head,
-          kind,
-          (row) => {
-            if (!row.ours) return stated(row.said);
-            const { value, text } = ours(row.said);
-            return text === 'NM' ? text : value;
-          },
-        ],
-      ),
+    eachInItsOwn(
       [
-        'What sets them apart',
-        'text',
-        ({ said, ours }) => (ours ? besideWords(said).join(' ') : null),
+        ['Stated for', 'day', ({ said }) => said.asOf],
+        ['Source', 'text', ({ said }) => SOURCE_NAMES[said.source]],
+        ['Whose figures', 'text', ({ ours }) => (ours ? 'Our record' : 'Stated')],
+        ...figures.map(
+          ({
+            head,
+            kind,
+            stated,
+            ours,
+          }): FileColumn<{
+            said: StatementBeside;
+            ours: boolean;
+          }> => [
+            head,
+            kind,
+            (row) => {
+              if (!row.ours) return stated(row.said);
+              const { value, text } = ours(row.said);
+              return text === 'NM' ? text : value;
+            },
+          ],
+        ),
+        [
+          'What sets them apart',
+          'text',
+          ({ said, ours }) => (ours ? besideWords(said).join(' ') : null),
+        ],
+        ['Also stated', 'text', ({ said, ours }) => (ours ? null : alsoStated(said))],
+        ['Note', 'text', ({ said, ours }) => (ours ? null : said.note)],
       ],
-      ['Also stated', 'text', ({ said, ours }) => (ours ? null : alsoStated(said))],
-      ['Note', 'text', ({ said, ours }) => (ours ? null : said.note)],
-    ],
+      ({ said }) => said.currency,
+    ),
     statements.flatMap((said) => [
       { said, ours: false },
       { said, ours: true },

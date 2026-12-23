@@ -74,7 +74,7 @@ export function DownloadTable({
     <DownloadButton
       title={file.title ?? LISTS[file.list].title}
       busy={busy}
-      read={file.read}
+      read={() => file.read(currency)}
       make={(rows, reason) => takeAway(file, rows, { record, currency }, reason)}
     />
   );

@@ -5,7 +5,7 @@ import { DECK_MEDIA_TYPE, DOCUMENT_MEDIA_TYPE, WORKBOOK_MEDIA_TYPE } from '@pb/c
 import type { ReportPackageDetail, ReportPackageLine } from '@pb/contracts';
 import type { MockRoutes } from '../../../test/api-mock.js';
 import { failing, mockApi, ok, okBytes } from '../../../test/api-mock.js';
-import { everyFile, exportRoute } from '../../../test/downloads.js';
+import { downloadOf, everyFile, exportRoute, tablesTaken } from '../../../test/downloads.js';
 import { investmentPageFixture } from '../../../test/fixtures.js';
 import {
   CLIENT_ID,
@@ -767,7 +767,9 @@ describe('the cards of a reporting package', () => {
   });
 
   it('writes a package in euros in euros, and says which position is kept in another currency and at which rates', async () => {
-    open(generatedDetailFixture({ label: 'preliminary' }, currencyContentFixture()));
+    open(generatedDetailFixture({ label: 'preliminary' }, currencyContentFixture()), {
+      '/api/v1/exports': exportRoute,
+    });
     await screen.findByTestId('package-positions');
     expect(screen.getByTestId('package-banner')).toHaveTextContent('In EUR');
     expect(cellsOf('Positions')).toEqual([
@@ -823,10 +825,23 @@ describe('the cards of a reporting package', () => {
     ]);
     // Nothing of the package is in dollars, so nothing on the page is.
     expect(screen.getByTestId('package-detail')).not.toHaveTextContent('$');
+    // Its files say so too, and which position is kept in another currency.
+    const taken = await tablesTaken();
+    expect(taken.flatMap(({ wrong }) => wrong)).toEqual([]);
+    const says = new Map(taken.map(({ title, file }) => [title, file.about.get('Currency')]));
+    expect(says.get('Positions')).toBe(
+      'EUR, amounts in full. What is kept in another currency is converted at the exchange rates on record',
+    );
+    says.delete('Positions');
+    expect(new Set(says.values())).toEqual(
+      new Set(['EUR unless a column says otherwise, amounts in full']),
+    );
   });
 
   it('names the exchange rate a figure waits for, and never calls it a missing mark or payment', async () => {
-    open(generatedDetailFixture({ label: 'preliminary' }, currencyContentFixture(true)));
+    open(generatedDetailFixture({ label: 'preliminary' }, currencyContentFixture(true)), {
+      '/api/v1/exports': exportRoute,
+    });
     await screen.findByTestId('package-positions');
     const why = 'Not calculable: no exchange rate for GBP on May 14, 2025';
     expect(cellsOf('Positions')[0]).toEqual([
@@ -843,6 +858,9 @@ describe('the cards of a reporting package', () => {
         .getAllByRole('listitem')
         .map((li) => li.textContent),
     ).toEqual([`a. ${why}`]);
+    const { file } = await downloadOf('Positions');
+    const said = file.headings.indexOf('What is missing');
+    expect(file.rows.map((row) => row[said]?.text)).toEqual([why, '', '']);
   });
 
   it('names a position by its company when the reader can list it, and by its number alone when not', async () => {

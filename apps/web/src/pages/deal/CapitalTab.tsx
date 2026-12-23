@@ -22,8 +22,7 @@ import { isFundPosition } from '../../lib/labels.js';
 import { isSettled, noticeState, paymentNote } from '../../lib/notices.js';
 import { dueLabel, dueTone } from '../../lib/states.js';
 import { everyRow } from '../../lib/pages.js';
-import { tableFile } from '../../lib/table-file.js';
-import type { FileColumn } from '../../lib/table-file.js';
+import { eachInItsOwn, tableFile } from '../../lib/table-file.js';
 import { openReasons, paymentsBasis } from '../../lib/value-words.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { CashFlowTable } from './CashFlowTable.js';
@@ -41,14 +40,17 @@ function NoticesTable({
   investmentId: string;
 }): ReactNode {
   const rows = latestDueFirst(page.items);
-  const columns: readonly FileColumn<CapitalNoticeRow>[] = [
-    ['Due', 'day', (n) => n.dueDate],
-    ['Payment', 'text', (n) => paymentNote(n, page)],
-    ['Type', 'text', (n) => labelOf(n.noticeType)],
-    ['Amount', 'money', (n) => n.amount],
-    [privateMode ? 'Paid' : 'Settled', 'money', (n) => n.settledAmount],
-    ['State', 'text', (n) => noticeState(n.state).word],
-  ];
+  const columns = eachInItsOwn<CapitalNoticeRow>(
+    [
+      ['Due', 'day', (n) => n.dueDate],
+      ['Payment', 'text', (n) => paymentNote(n, page)],
+      ['Type', 'text', (n) => labelOf(n.noticeType)],
+      ['Amount', 'money', (n) => n.amount],
+      [privateMode ? 'Paid' : 'Settled', 'money', (n) => n.settledAmount],
+      ['State', 'text', (n) => noticeState(n.state).word],
+    ],
+    (n) => n.currency,
+  );
   const file = tableFile(
     'deal.notices',
     columns,

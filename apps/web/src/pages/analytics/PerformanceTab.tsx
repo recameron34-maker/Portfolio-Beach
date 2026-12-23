@@ -27,7 +27,7 @@ import {
   moneyLabel,
   plural,
 } from '../../lib/format.js';
-import { inBookCurrency, keptIn, noRateWords } from '../../lib/currency-words.js';
+import { inBookCurrency, keptIn } from '../../lib/currency-words.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import {
   leftOutNote,
@@ -43,7 +43,7 @@ import { tableFile } from '../../lib/table-file.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { toNumber } from '../deal/data.js';
-import { CASH_YEARS, LARGEST } from './analytics-files.js';
+import { cashYears, LARGEST, yearsWaitFor } from './analytics-files.js';
 
 /**
  * Whose payments the flows by year do not hold: they are totals without dates, or missing, or
@@ -64,21 +64,13 @@ function flowsLeftOut(coverage: PooledMetrics['coverage']): string | null {
     : `Only dated payments are in these figures. ${parts.join(', and ')}.`;
 }
 
-type YearOfFlows = AnalyticsSummary['flowsByYear'][number];
-
-/** Why a figure of a year is open: an exchange rate no payment of another currency has (docs/08 section 19). */
-const waitsFor = (years: readonly YearOfFlows[]): string | undefined => {
-  const missing = years.flatMap((y) => y.ratesMissing ?? []);
-  return missing.length === 0 ? undefined : noRateWords(missing);
-};
-
 /** Where the running total ends, or from which year on it has none and why. */
-function runningWords(years: readonly YearOfFlows[]): string {
+function runningWords(years: AnalyticsSummary['flowsByYear']): string {
   const last = years[years.length - 1];
   const open = years.find((y) => y.cumulativeNet === null);
   if (open === undefined)
     return `Cumulative net cash flow ends at ${formatMoneyM(last?.cumulativeNet)} in ${last?.period ?? ''}.`;
-  return `Cumulative net cash flow is not calculable from ${open.period} on: ${lowerFirst(waitsFor(years) ?? NO_FIGURE)}.`;
+  return `Cumulative net cash flow is not calculable from ${open.period} on: ${lowerFirst(yearsWaitFor(years) ?? NO_FIGURE)}.`;
 }
 const NO_FIGURE = 'A payment has no figure';
 
@@ -143,7 +135,7 @@ function CashFlowsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
       />
       <TableWrap
         label="Cash flows by year"
-        file={tableFile('cash_years', CASH_YEARS, years, { asOf: summary.asOf })}
+        file={tableFile('cash_years', cashYears, years, { asOf: summary.asOf })}
       >
         <table className="pb-table pb-analytics-flows" aria-label="Cash flows by year">
           <thead>
@@ -157,7 +149,7 @@ function CashFlowsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
           </thead>
           <tbody>
             {years.map((y, i) => {
-              const why = waitsFor([y]);
+              const why = yearsWaitFor([y]);
               return (
                 <tr key={y.period}>
                   <td>{y.period}</td>
@@ -166,7 +158,7 @@ function CashFlowsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
                   <ReasonCell text={formatMoneyM(y.net)} why={why} />
                   <ReasonCell
                     text={formatMoneyM(y.cumulativeNet)}
-                    why={waitsFor(years.slice(0, i + 1))}
+                    why={yearsWaitFor(years.slice(0, i + 1))}
                   />
                 </tr>
               );
@@ -182,9 +174,9 @@ function CashFlowsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
           {leftOut}
         </p>
       )}
-      {waitsFor(years) === undefined ? null : (
+      {yearsWaitFor(years) === undefined ? null : (
         <p className="pb-meta pb-analytics-note" data-testid="flows-wait-for-rates">
-          {waitsFor(years)}. <Link to="/data/missing">See what is missing</Link>.
+          {yearsWaitFor(years)}. <Link to="/data/missing">See what is missing</Link>.
         </p>
       )}
     </Card>

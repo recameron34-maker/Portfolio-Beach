@@ -12,6 +12,7 @@ import {
   EmptyState,
   NumCell,
   PageSkeleton,
+  ReasonCell,
   SectionHeader,
   StatTile,
 } from '../../components/ui.js';
@@ -26,7 +27,7 @@ import { useDealDetail } from './data.js';
 import './deal.css';
 import { balanceTiles } from '../../lib/tiles.js';
 import { pooledNavWords, salesAmong } from '../../lib/value-words.js';
-import { fundSizeLabel } from '../sponsors/sponsor-ui.js';
+import { fundSizeLabel, fundWaits, ourCommitment } from '../sponsors/sponsor-ui.js';
 
 type SponsorFund = SponsorDetail['funds'][number];
 
@@ -96,7 +97,7 @@ function SizeCell({ fund }: { fund: SponsorFund }): ReactNode {
   );
 }
 
-const FUNDS: readonly FileColumn<SponsorFund>[] = [
+const fundColumns = (funds: readonly SponsorFund[]): readonly FileColumn<SponsorFund>[] => [
   ['Name', 'text', (f) => f.name],
   ['Vintage', 'year', (f) => f.vintage],
   ['Strategy', 'text', (f) => labelOf(f.strategy)],
@@ -105,7 +106,7 @@ const FUNDS: readonly FileColumn<SponsorFund>[] = [
   // The target of a fund that has not closed is no size it has.
   ['Size is', 'text', (f) => (f.sizeFinal !== null ? 'final' : f.sizeTarget && 'target')],
   ['Our positions', 'count', (f) => f.ourPositions],
-  ['Our commitment', 'money', (f) => f.ourCommitment],
+  ourCommitment(funds),
 ];
 const OTHER_POSITIONS: readonly FileColumn<SponsorDetail['positions'][number]>[] = [
   ['Company', 'text', (p) => p.companyName],
@@ -130,7 +131,10 @@ function FundsCard({
           detail="The sponsor's funds appear here with their vintage, strategy and size."
         />
       ) : (
-        <TableWrap label="Sponsor funds" file={tableFile('deal.sponsor_funds', FUNDS, s.funds)}>
+        <TableWrap
+          label="Sponsor funds"
+          file={tableFile('deal.sponsor_funds', fundColumns(s.funds), s.funds)}
+        >
           <table className="pb-table" aria-label="Sponsor funds">
             <thead>
               <tr>
@@ -157,7 +161,7 @@ function FundsCard({
                   <td>{labelOf(f.strategy)}</td>
                   <SizeCell fund={f} />
                   <NumCell>{String(f.ourPositions)}</NumCell>
-                  <NumCell>{formatMoneyM(f.ourCommitment)}</NumCell>
+                  <ReasonCell text={formatMoneyM(f.ourCommitment)} why={fundWaits(s, f)} />
                 </tr>
               ))}
             </tbody>

@@ -51,7 +51,7 @@ import { irrFlagHint } from '../../lib/labels.js';
 import { useListAddress } from '../../lib/list-address.js';
 import { isBehind } from '../../lib/pages.js';
 import { positionColumns, positionLines } from '../../lib/position-file.js';
-import { tableFile, underFilters } from '../../lib/table-file.js';
+import { eachInItsOwn, tableFile, underFilters } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';
 import { fundEnds } from '../../lib/terms.js';
 import { useActionLog } from '../../lib/workflow.js';
@@ -85,13 +85,16 @@ import { balanceTiles } from '../../lib/tiles.js';
 
 /* ---- Vehicles list (/portfolio/vehicles) ---- */
 
-const VEHICLES: readonly FileColumn<VehicleSummary>[] = [
-  ['Name', 'text', (v) => v.name],
-  ['Type', 'text', (v) => labelOf(v.vehicleType)],
-  ['Vintage', 'year', (v) => v.vintage],
-  ['Active positions', 'count', (v) => v.activeInvestments],
-  ['LP commitments', 'money', (v) => v.lpCommitmentsTotal],
-];
+const VEHICLES = eachInItsOwn<VehicleSummary>(
+  [
+    ['Name', 'text', (v) => v.name],
+    ['Type', 'text', (v) => labelOf(v.vehicleType)],
+    ['Vintage', 'year', (v) => v.vintage],
+    ['Active positions', 'count', (v) => v.activeInvestments],
+    ['LP commitments', 'money', (v) => v.lpCommitmentsTotal],
+  ],
+  (v) => v.currency,
+);
 
 function VehiclesTable({ items }: { items: VehicleSummary[] }): ReactNode {
   return (

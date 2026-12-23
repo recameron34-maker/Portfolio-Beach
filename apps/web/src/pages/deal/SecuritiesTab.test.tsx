@@ -11,7 +11,7 @@ import { clearTaxonomyLabels, MISSING, registerTaxonomyLabels } from '../../lib/
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import type { MockRoutes } from '../../test/api-mock.js';
 import { bookTaxonomy, mockBookApi } from '../../test/book-api.js';
-import { downloadOf, exportRoute, shownTable } from '../../test/downloads.js';
+import { downloadOf, exportRoute, shownTable, tablesTaken } from '../../test/downloads.js';
 import {
   DEAL_ID,
   DEAL_PATHS,
@@ -171,7 +171,7 @@ describe('Securities tab', () => {
   });
 
   it('is in the currency the investment is kept in: the classes, a sale and what each class is paid', async () => {
-    show({ currency: 'EUR' });
+    show({ currency: 'EUR', routes: { '/api/v1/exports': exportRoute } });
     const held = await screen.findByTestId('securities-held');
     expect(within(held).getAllByTestId('securities-lead')[0]).toHaveTextContent(
       'We hold 1,250,000 Series B Preferred, bought at EUR 10.00 a share.',
@@ -186,6 +186,17 @@ describe('Securities tab', () => {
     expect(sale).toHaveTextContent('In EUR, against the equity value of the company');
     expect(screen.getByTestId('securities-held').textContent).not.toContain('$');
     expect(sale.textContent).not.toContain('$');
+    // Taken away, each table says the same, in its words too.
+    const taken = await tablesTaken();
+    expect(taken.map(({ title }) => title)).toEqual(
+      expect.arrayContaining(['Classes of the company', 'A sale, class by class']),
+    );
+    for (const { title, file, wrong } of taken) {
+      expect(wrong).toEqual([]);
+      expect(file.about.get('Currency'), title).toMatch(/^EUR unless a column says otherwise/);
+      const cells = [...file.aboutLines.flat(), ...file.rows.flat().map(({ text }) => text)];
+      expect(cells.join(' '), title).not.toContain('$');
+    }
   });
 
   it('says why a figure is not there, and leaves it a gap', async () => {

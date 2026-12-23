@@ -29,7 +29,7 @@ import { tableFile } from '../../lib/table-file.js';
 import { openReasons, owedOn, saleBasis, stillOwed } from '../../lib/value-words.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
-import { realizedColumns, somethingOwed } from './analytics-files.js';
+import { REALIZED, somethingOwed } from './analytics-files.js';
 import { REALIZED_POSITIONS } from './constants.js';
 import { balanceTiles } from '../../lib/tiles.js';
 
@@ -101,7 +101,7 @@ function RealizedTable({ page }: { page: InvestmentPage }): ReactNode {
   return (
     <TableWrap
       label="Realized positions"
-      file={tableFile('realized', realizedColumns, page.items, { asOf: page.asOf })}
+      file={tableFile('realized', REALIZED, page.items, { asOf: page.asOf })}
     >
       <table
         className={owed ? 'pb-table pb-analytics-dense' : 'pb-table'}

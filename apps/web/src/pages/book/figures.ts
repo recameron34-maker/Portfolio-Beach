@@ -3,7 +3,8 @@ import type { BookFigures, BookPool, BookPools } from '@pb/contracts';
 import { BOOK_CURRENCY, currencyName } from '../../lib/currency-words.js';
 import { formatDate, formatMoic, formatMoneyM, inItsCurrency } from '../../lib/format.js';
 import { coverageNotes, openTotals } from '../../lib/value-words.js';
-import type { FileColumn } from '../../lib/table-file.js';
+import { eachInItsOwn } from '../../lib/table-file.js';
+import type { FileColumn, FileColumns } from '../../lib/table-file.js';
 import { amountText, count, wasWords } from './book.js';
 
 /*
@@ -59,6 +60,8 @@ const FIGURES: readonly {
 /** A vehicle, or a line under them, as the file of the table has it. */
 interface FiguresRow {
   name: string;
+  /** Left out where it is the book's, which all of them together are in. */
+  currency?: string | undefined;
   pools: BookPools;
 }
 /** The day each side is as of, which is another where a file was added over two days. */
@@ -74,20 +77,24 @@ const sides = (
 ];
 
 /** The columns of that file: each figure before the file and after it, and the day of each. */
-export const figuresColumns = ({ before, after }: Days): FileColumn<FiguresRow>[] => [
-  ['Vehicle', 'text', ({ name }) => name],
-  ...sides('Positions', 'count', (pool) => pool.count),
-  ...sides('Active positions', 'count', (pool) => pool.held),
-  ...FIGURES.flatMap(({ key, label, isMoney }) =>
-    sides(label, isMoney ? 'money' : 'multiple', (pool) => pool[key]),
-  ),
-  ['As of, before', 'day', () => before.asOf],
-  ['As of, after', 'day', () => after.asOf],
-];
+export const figuresColumns = ({ before, after }: Days): FileColumns<FiguresRow> =>
+  eachInItsOwn(
+    [
+      ['Vehicle', 'text', ({ name }) => name],
+      ...sides('Positions', 'count', (pool) => pool.count),
+      ...sides('Active positions', 'count', (pool) => pool.held),
+      ...FIGURES.flatMap(({ key, label, isMoney }) =>
+        sides(label, isMoney ? 'money' : 'multiple', (pool) => pool[key]),
+      ),
+      ['As of, before', 'day', () => before.asOf],
+      ['As of, after', 'day', () => after.asOf],
+    ],
+    ({ currency }) => currency,
+  );
 
 /** Its rows: the vehicles a figure of which moved, then the totals as the table has them. */
 export const figuresRows = (figures: BookFigures): FiguresRow[] => [
-  ...figures.vehicles.map(({ name, ...pools }) => ({ name, pools })),
+  ...figures.vehicles.map(({ name, currency, ...pools }) => ({ name, currency, pools })),
   ...totalsOf(figures).map(({ name, pools }) => ({ name, pools })),
 ];
 
