@@ -1071,6 +1071,35 @@ describe('What was read of a PDF', () => {
     );
   });
 
+  it('says how a paper is kept that adds nothing, and says it of no other file', async () => {
+    const allOnRecord = (reading: BookReading): BookReading => ({
+      ...reading,
+      rows: reading.rows.map((row) => ({ ...row, effect: 'unchanged', changes: [], findings: [] })),
+      sheets: reading.sheets.map((sheet) => ({ ...sheet, needs: [], findings: [] })),
+      counts: { new: 0, changed: 0, unchanged: reading.rows.length, problem: 0 },
+      opens: [],
+    });
+    const { statement, takenIn } = STAND_IN_FILES;
+    const wordsOf = async (name: string, change = allOnRecord): Promise<string | null> => {
+      cleanup();
+      forgetHeldFiles();
+      readAs(name, change);
+      await open(name);
+      return bar().textContent;
+    };
+    const plain = 'Everything in it is on record already.';
+    const more = `${plain} To keep the paper itself, add it under Documents.`;
+    expect(await wordsOf(statement)).toContain(more);
+    // One that was taken in before was kept then.
+    const fileId = '00000000-0000-4000-8000-000000000001';
+    const before = await wordsOf(statement, (read) => ({ ...allOnRecord(read), fileId }));
+    expect(before).toContain(plain);
+    expect(before).not.toContain('Documents');
+    const workbook = await wordsOf(takenIn, (read) => ({ ...allOnRecord(read), fileId: null }));
+    expect(workbook).toContain(plain);
+    expect(workbook).not.toContain('Documents');
+  });
+
   it('asks whether figures that contradict each other stand, then for the record it lacks', async () => {
     await open(STAND_IN_FILES.doubtful);
     const asked = card('to-settle');

@@ -23,7 +23,7 @@ import { noRecordsReason, recognize } from './recognize.js';
 import type { Recognition, SheetContext } from './recognize.js';
 import { REASONS } from './rows.js';
 import { counted, say } from './say.js';
-import { factsAround, NO_FACTS, titlesOf } from './sheet-facts.js';
+import { factsAround, measuresAround, titlesOf } from './sheet-facts.js';
 import { isOfSomebody, oneAmount } from './one-amount.js';
 import { controlFindings, isTemplate, settled, templateKind, templateReason } from './template.js';
 import { withSecurities } from './securities.js';
@@ -402,8 +402,8 @@ function readAsItIs(draft: Draft, file: FileContext): { sheet: BookSheet; rows: 
     const none = `It has headings for ${BOOK_KIND_SPECS[kind].plural.toLowerCase()} and no rows under them.`;
     return only(leftOut(draft, say('no_rows', 'note', none)));
   }
-  const facts =
-    draft.entry === undefined ? factsAround(table, kind, file.fileName, titleRows) : NO_FACTS;
+  const around = draft.entry === undefined ? factsAround : measuresAround;
+  const facts = around(table, kind, file.fileName, titleRows);
   const { years = NO_YEARS } = draft;
   if (turned === null) return readTable({ table, kind, recognition, facts, years, choice, file });
   // Its rows are not the sheet's, so the rows a person left out are already out of it.

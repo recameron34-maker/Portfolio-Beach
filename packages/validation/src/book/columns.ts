@@ -160,6 +160,18 @@ const FEWEST_DIGITS: Partial<Record<BookKind, number>> = {
   security: 5,
 };
 const FEWEST = 7;
+/**
+ * And how many where a title says thousands on a sheet that asks for whole amounts: a payment of
+ * 25,000 is small and still possible, so that is asked. With fewer the title is borne out.
+ */
+const FEWEST_BESIDE_A_TITLE: Partial<Record<BookKind, number>> = {
+  quarter: 7,
+  fund: 7,
+  cash_flow: 5,
+  notice: 5,
+  security: 5,
+};
+const FEWEST_BESIDE = 6;
 /** And at the most: more digits than this once a stated unit is applied, and the unit is doubted. */
 const MOST_DIGITS: Partial<Record<BookKind, number>> = { quarter: 12, fund: 12 };
 const MOST = 9;
@@ -206,6 +218,8 @@ export interface ColumnsInput {
   scale: BookScale | null;
   /** The unit a title or the sheet's name states. */
   stated: Unit | null;
+  /** Where it is stated on a sheet that asks for whole amounts. */
+  asksWhole?: string | undefined;
   /** What a title says of the unit that is none the reader knows. */
   unread?: Fact | undefined;
   /** A unit that is said of some rows and not of others, with what is said against it. */
@@ -367,8 +381,12 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
     const unit = isMoney(field) ? (heading.unit ?? stated) : null;
     if (isMoney(field)) {
       const here = [...cells()].flatMap((cell) => sizeOf(cell) ?? []);
-      if (unit === null) (OF_A_PERIOD.has(field.key) ? moved : sizes).push(...here);
-      else if (unitDoubt(kind, here, unit, heading.currency ?? input.currency ?? null) === 'large')
+      const isOpen = heading.unit === null && input.asksWhole !== undefined;
+      if (unit === null || isOpen) (OF_A_PERIOD.has(field.key) ? moved : sizes).push(...here);
+      if (
+        unit !== null &&
+        unitDoubt(kind, here, unit, heading.currency ?? input.currency ?? null) === 'large'
+      )
         large ??= { column, unit };
     }
     const style: ColumnStyle = {
@@ -420,7 +438,12 @@ function doubtOf(
   kind: BookKind,
   large: { column: TableColumn; unit: Unit } | null,
   sizes: number[],
-  { unread, apart }: Pick<ColumnsInput, 'unread' | 'apart'>,
+  {
+    stated,
+    asksWhole,
+    unread,
+    apart,
+  }: Pick<ColumnsInput, 'stated' | 'asksWhole' | 'unread' | 'apart'>,
 ): string | null {
   if (large !== null) {
     const { column, unit } = large;
@@ -433,6 +456,12 @@ function doubtOf(
   // What the sheet says and cannot be read holds for the amounts whose heading states no unit.
   if (unread !== undefined && sizes.length > 0)
     return `${upper(unread.from)} says "${unread.value}", and that is no unit this portal reads. Are the amounts whole, in thousands or in millions?`;
+  if (stated !== null && asksWhole !== undefined) {
+    const size = middle(sizes);
+    return size === null || size < (FEWEST_BESIDE_A_TITLE[kind] ?? FEWEST_BESIDE)
+      ? null
+      : `Are the amounts whole, or in ${UNIT_WORDS[stated]}? ${upper(asksWhole)} says ${UNIT_WORDS[stated]}, and the workbook asks for whole amounts.`;
+  }
   if (unitDoubt(kind, sizes, null, null) !== 'small') return null;
   return 'Are the amounts whole, in thousands or in millions? Nothing on the sheet says, and most of them are small for whole amounts.';
 }

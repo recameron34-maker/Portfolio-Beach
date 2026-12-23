@@ -1,3 +1,4 @@
+import { columnLetters } from '@pb/xlsx';
 import { describe, expect, it } from 'vitest';
 import { gridOfLines, SENT_EXPLAINS, SENT_SHEETS, sentWorkbook } from './entry-workbook.sent.js';
 import { columnLines, readSheets, rowLines, saidLines, sheetOf, skippedLines } from './fixtures.js';
@@ -71,6 +72,101 @@ describe('rows that are no record', () => {
     const grids = sentWorkbook();
     const said = readSheets(grids, [{ sheet: 'Holdings', use: true, headerRow: 2 }]);
     expect(said).toEqual(readSheets(grids));
+  });
+});
+
+describe('a total of some of the rows', () => {
+  const { headings } = sent('Holdings');
+  const [first, second] = ['Example Fund I', 'Example Fund II'];
+  const oak = { ...cedar, Company: 'Example Oak Logistics', Vehicle: second, Value: '6000000' };
+  const elm = { ...oak, Company: 'Example Elm Dental', Value: '2500000' };
+  /** What a holding sheet is read as: the companies on record, the totals that are none, what is said. */
+  const read = (
+    ...rows: readonly Readonly<Record<string, string>>[]
+  ): { companies: (string | null | undefined)[]; totals: string[]; said: string[] } => {
+    const reading = readSheets([...SENT_EXPLAINS, filled('Holdings', rows)]);
+    const sheet = sheetOf(reading, 'Holdings');
+    return {
+      companies: reading.rows.map(({ values }) => values.company),
+      totals: sheet.totals.map(({ row, stated, added }) => `${row}: ${stated} of ${added}`),
+      said: saidLines(sheet),
+    };
+  };
+  const names = [cedar, maple, oak, elm].map(({ Company }) => Company);
+  const day = { 'As of': '2026-09-30', Currency: 'USD' };
+
+  it.each<[string, (vehicle: string) => Readonly<Record<string, string>>]>([
+    ['beside its vehicle', (v) => ({ ...day, Company: `Subtotal ${v}`, Vehicle: v })],
+    ['with nothing beside it', (v) => ({ Company: `Total ${v}` })],
+    ['where the vehicle would be', (v) => ({ ...day, Vehicle: `${v} total` })],
+    [
+      'where the number would be',
+      (v) => ({ ...day, 'Investment number': `Total ${v}`, Vehicle: v }),
+    ],
+    ['with a note', (v) => ({ ...day, Company: `Subtotal: ${v}`, Vehicle: v, Note: 'Two rows' })],
+  ])('is no holding: by the name of a vehicle, %s', (_where, totalOf) => {
+    expect(
+      read(
+        cedar,
+        maple,
+        { ...totalOf(first), Value: '13800000' },
+        oak,
+        elm,
+        { ...totalOf(second), Value: '8500000' },
+        { Company: 'Grand total', Value: '22300000' },
+      ),
+    ).toEqual({
+      companies: names,
+      totals: [
+        '5: 13800000.00 of 13800000.00',
+        '8: 8500000.00 of 8500000.00',
+        '9: 22300000.00 of 22300000.00',
+      ],
+      said: [],
+    });
+  });
+
+  it('is no holding by what it adds up, whatever it calls the vehicle', () => {
+    const subtotal = { ...day, Company: 'Total first fund', Vehicle: first, Value: '13800000' };
+    expect(read(cedar, maple, subtotal, oak).companies).toEqual(names.slice(0, 3));
+  });
+
+  it('is compared with the rows of the vehicle it names, and says where they differ', () => {
+    const subtotal = { ...day, Company: `Total ${first}`, Vehicle: first, Value: '14000000' };
+    const { companies, said } = read(cedar, maple, subtotal, oak);
+    expect(companies).toEqual(names.slice(0, 3));
+    const at = `${columnLetters(headings.indexOf('Value'))}5`;
+    expect(said).toEqual([
+      `warning ${at}: Cell ${at} states 14,000,000.00 for the value, and the 2 rows it covers add up to 13,800,000.00. Check that no row is missing.`,
+    ]);
+  });
+
+  it('is told from a company and from a vehicle that are called so', () => {
+    // As much as the row over it, and as the two rows over it with a number of its own.
+    const access = { ...cedar, Company: 'Total Access Systems' };
+    const named = { ...access, 'Investment number': 'CI-9', Value: '9400000' };
+    expect(read(cedar, access, named).companies).toEqual([
+      'Example Cedar Holdings',
+      'Total Access Systems',
+      'Total Access Systems',
+    ]);
+    const returns = { Vehicle: 'Total Return Fund I' };
+    expect(read({ ...cedar, ...returns }, { ...maple, ...returns }).companies).toEqual(
+      names.slice(0, 2),
+    );
+  });
+
+  it('is said to be read as a company when nothing proves it', () => {
+    const { companies, said } = read(cedar, maple, {
+      ...day,
+      Company: 'Total first fund',
+      Vehicle: first,
+      Value: '14000000',
+    });
+    expect(companies).toEqual([...names.slice(0, 2), 'Total first fund']);
+    expect(said).toEqual([
+      'warning B5: "Total first fund" starts like a total and adds up no rows above it, so it is read as a name. Leave the row out if it is a total.',
+    ]);
   });
 });
 
@@ -159,6 +255,92 @@ describe('rows nobody has filled in yet', () => {
       ['Example Maple Diagnostics', 'Example Fund I', '', 'Contribution', ''],
     ]);
     expect(readSheets(own).rows).toHaveLength(2);
+  });
+});
+
+describe('a line over the headings that says what the amounts are in', () => {
+  /** The same sheet with a line over its headings: above the one that explains it, or in its place. */
+  const under = (line: string, { name, rows }: BookGrid, place: 'above' | 'instead'): BookGrid => {
+    const [said = []] = gridOfLines(name, [[line]]).rows;
+    return { name, rows: [said, ...(place === 'above' ? rows : rows.slice(1))] };
+  };
+  const holdings = (...values: string[]): BookGrid =>
+    filled(
+      'Holdings',
+      values.map((Value, i) => ({ ...(i === 0 ? cedar : maple), Value })),
+    );
+  const flows = (Currency: string, ...amounts: string[]): BookGrid =>
+    filled(
+      'Cash flows',
+      amounts.map((Amount, i) => ({
+        Date: i === 0 ? '2020-03-31' : '2021-06-30',
+        Company: 'Example Cedar Holdings',
+        Vehicle: 'Example Fund I',
+        Type: 'Contribution',
+        Amount,
+        Currency,
+      })),
+    );
+  const read = (grid: BookGrid): { amounts: string[]; needs: string[]; said: string[] } => {
+    const reading = readSheets([...SENT_EXPLAINS, grid]);
+    const { needs, findings } = sheetOf(reading, grid.name);
+    return {
+      amounts: reading.rows.map(
+        ({ values: { amount, value, currency } }) =>
+          `${amount ?? value ?? 'none'} ${currency ?? 'none'}`,
+      ),
+      needs: needs.map(({ reason }) => reason),
+      said: saidLines({ findings }),
+    };
+  };
+
+  it.each(['above', 'instead'] as const)('gives the unit of small amounts: %s its own', (place) => {
+    for (const [line, first, second] of [
+      ['USD in thousands', '4700', '9100'],
+      ['All amounts in USD thousands. Source: Holdings Q3.xlsx', '4700', '9100'],
+      ['Exported on Dec 20, 2026. All amounts in USD thousands.', '4700', '9100'],
+      ['USD in millions, except where noted', '4.7', '9.1'],
+    ] as const)
+      expect(read(under(line, holdings(first, second), place)), line).toEqual({
+        amounts: ['4700000.00 USD', '9100000.00 USD'],
+        needs: [],
+        said: [
+          `note: Amounts are read in ${first === '4.7' ? 'millions' : 'thousands'}, as the title in A1 says.`,
+        ],
+      });
+  });
+
+  it('is asked about when the amounts could be whole, as the workbook asks for', () => {
+    // 25 million in thousands, or the source is in thousands and somebody wrote the amounts out.
+    const { amounts, needs } = read(
+      under('USD in thousands', flows('USD', '25000', '40000'), 'instead'),
+    );
+    expect(needs).toEqual([
+      'Are the amounts whole, or in thousands? The title in A1 says thousands, and the workbook asks for whole amounts.',
+    ]);
+    expect(amounts).toEqual(['25000.00 USD', '40000.00 USD']);
+    const inFull = under('Source in USD thousands.', flows('USD', '250000', '400000'), 'instead');
+    expect(read(inFull).needs).toHaveLength(1);
+    const large = under('USD in thousands', flows('USD', '25000000', '40000000'), 'instead');
+    expect(read(large).needs).toEqual([
+      'Are the amounts whole, or in thousands? The sheet says thousands, and the figures look whole already.',
+    ]);
+  });
+
+  it('gives the currency of the rows that name none', () => {
+    const line = 'Prepared from Cash ledger.xlsx. All amounts in EUR.';
+    expect(read(under(line, flows('', '25000000', '40000000'), 'instead'))).toEqual({
+      amounts: ['25000000.00 EUR', '40000000.00 EUR'],
+      needs: [],
+      said: [],
+    });
+  });
+
+  it('says nothing else of the rows: a day in it is no day of theirs', () => {
+    const grid = filled('Holdings', [{ ...cedar, 'As of': '' }]);
+    const line = 'Holdings as of June 30, 2026, amounts in USD';
+    const [row] = readSheets([...SENT_EXPLAINS, under(line, grid, 'instead')]).rows;
+    expect(row?.values.asOf).toBeNull();
   });
 });
 
