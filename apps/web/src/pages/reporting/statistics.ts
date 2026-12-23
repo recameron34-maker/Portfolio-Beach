@@ -14,6 +14,7 @@ import type {
 import { statisticExpired } from '@pb/workflows';
 import definitions from '../../../../../config/definitions.json';
 import type { Tone } from '../../components/ui.js';
+import { dayOf } from '../../lib/day.js';
 import { formatDate, groupThousands } from '../../lib/format.js';
 import { quarterChoices } from './packages/packages.js';
 
@@ -53,7 +54,7 @@ export const statisticTitle = (s: Pick<ApprovedStatistic, 'name' | 'asOf'>): str
 export const statisticValue = (s: Pick<ApprovedStatistic, 'value'>): string =>
   groupThousands(s.value);
 
-const dayOf = (at: string | null): string => formatDate(at?.slice(0, 10));
+const onDay = (at: string | null): string => formatDate(at === null ? null : dayOf(at));
 
 /**
  * A statistic's facts in words: its as-of date, its expiry (the last day a report may cite it),
@@ -65,10 +66,10 @@ export function statisticFacts(s: ApprovedStatistic, today: string): string[] {
   const facts = [
     `As of ${formatDate(s.asOf)}`,
     expired ? `Its last day was ${formatDate(s.expiresAt)}` : `Expires ${formatDate(s.expiresAt)}`,
-    `Proposed by ${s.proposedBy.name} on ${dayOf(s.proposedAt)}`,
+    `Proposed by ${s.proposedBy.name} on ${onDay(s.proposedAt)}`,
   ];
   if (s.approvedBy !== null)
-    facts.push(`Approved by ${s.approvedBy.name} on ${dayOf(s.approvedAt)}`);
+    facts.push(`Approved by ${s.approvedBy.name} on ${onDay(s.approvedAt)}`);
   else if (s.state === 'Proposed')
     facts.push(
       expired
@@ -77,7 +78,7 @@ export function statisticFacts(s: ApprovedStatistic, today: string): string[] {
     );
   if (s.state === 'Withdrawn' && s.withdrawnBy !== null)
     facts.push(
-      `Withdrawn by ${s.withdrawnBy.name} on ${dayOf(s.withdrawnAt)}: ${s.withdrawReason ?? ''}`.trim(),
+      `Withdrawn by ${s.withdrawnBy.name} on ${onDay(s.withdrawnAt)}: ${s.withdrawReason ?? ''}`.trim(),
     );
   return facts;
 }

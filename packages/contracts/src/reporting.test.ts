@@ -43,6 +43,7 @@ const draft: ReportPackageDetail = {
   correctionReason: null,
   contentHash: null,
   releasedBy: null,
+  releasedOn: null,
   content: null,
   findings: [],
   tieOutExplanations: {},

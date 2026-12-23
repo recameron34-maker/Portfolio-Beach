@@ -7,6 +7,7 @@ import { previewMode } from '../../app/env.js';
 import { describeActionError } from '../../app/mutations.js';
 import { documentsOfQuery, documentsQuery, meQuery } from '../../app/queries.js';
 import type { DocumentHome } from '../../app/queries.js';
+import { dayOf } from '../../lib/day.js';
 import { formatDate } from '../../lib/format.js';
 import { NEVER_TYPED } from '../../lib/never-typed.js';
 import { AddFile } from './AddFile.js';
@@ -36,7 +37,7 @@ function useRested(words: string): string {
 const aboutLine = (doc: DocumentSummary): string =>
   [
     doc.docType === null ? 'Type not known yet' : docTypeLabel(doc.docType),
-    formatDate(doc.periodEnd ?? doc.receivedAt.slice(0, 10)),
+    formatDate(doc.periodEnd ?? dayOf(doc.receivedAt)),
   ].join(', ');
 
 const asChosen = ({ id, title }: ChosenDocument): ChosenDocument => ({ id, title });

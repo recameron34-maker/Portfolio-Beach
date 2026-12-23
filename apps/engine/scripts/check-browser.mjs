@@ -51,9 +51,13 @@ for (const name of [manifest.worker, ...manifest.files])
     read('dist-browser', name),
   ]);
 
+// A person's computer keeps another time and speaks another language than a server. The days of
+// what happened are those of its own time zone, so Node, which this is compared with, counts them
+// there too; on nothing else of it may an answer depend.
+const ELSEWHERE = { timeZone: 'America/Chicago', locale: 'de-DE' };
 // This process is the host. The computer in front of it, where the browser runs, is seven minutes
 // behind, and nothing on record may show that.
-const clock = new HostClock(7 * 60_000);
+const clock = new HostClock(7 * 60_000, ELSEWHERE.timeZone);
 Date.now = () => clock.nowMs();
 
 /** What only a book from before the newest step needs, and everything that was asked for. */
@@ -77,9 +81,6 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 
 // ---- The page ----------------------------------------------------------------------------------
 
-// A person's computer keeps another time and speaks another language than a server, and no answer
-// may depend on either: Node, which this is compared with, runs on the settings of the machine.
-const ELSEWHERE = { timeZone: 'America/Chicago', locale: 'de-DE' };
 const browser = await chromium.launch({
   env: { ...process.env, TZ: ELSEWHERE.timeZone },
   ...(process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {}),

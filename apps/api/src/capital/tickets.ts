@@ -32,7 +32,7 @@ const approver = alias(schema.appUser, 'ticket_approver');
 export const TICKET_ORDER: readonly SQL[] = [desc(ticket.fundingDate), asc(ticket.id)];
 
 export interface TicketContext {
-  /** The date the hold window is judged on: today for a command, the as-of date for a read. */
+  /** What the hold window is judged on: this moment, or the date a read asks about. */
   asOf: string;
   holdDays: number;
   /**

@@ -1,11 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, count, eq, isNotNull, max } from 'drizzle-orm';
+import { and, asc, count, eq, isNotNull, max, sql } from 'drizzle-orm';
 import type { AdapterSet, Principal } from '@pb/adapters';
 import type { SponsorContactList, SponsorInteractionPage } from '@pb/contracts';
 import { schema } from '@pb/db';
 import { ADAPTERS } from '../common/tokens.js';
 import { DbService } from '../db/db.service.js';
-import { onRecord, peopleFor, readInteractions, writesNotes } from './interactions.js';
+import { occurredOn, onRecord, peopleFor, readInteractions, writesNotes } from './interactions.js';
 import { aboutSubject, subjectOf } from './subject.js';
 import type { SubjectKind } from './subject.js';
 
@@ -51,6 +51,7 @@ export class RelationshipsService {
           contactId: interactionAttendee.contactId,
           interactions: count(),
           lastAt: max(interaction.occurredAt),
+          lastOn: sql<string>`max(${occurredOn(this.adapters.clock.zone)})`,
         })
         .from(interaction)
         .innerJoin(interactionAttendee, eq(interactionAttendee.interactionId, interaction.id))
@@ -68,6 +69,7 @@ export class RelationshipsService {
           ...p,
           interactions: byContact.get(p.id)?.interactions ?? 0,
           lastInteractionAt: byContact.get(p.id)?.lastAt?.toISOString() ?? null,
+          lastInteractionOn: byContact.get(p.id)?.lastOn ?? null,
         })),
       };
     });
@@ -84,11 +86,13 @@ export class RelationshipsService {
     id: string,
     page: { limit: number; cursor?: string | undefined },
   ): Promise<SponsorInteractionPage> {
-    const today = this.adapters.clock.today();
+    const { clock } = this.adapters;
+    const today = clock.today();
     return this.db.run(principal, requestId, async (tx) => {
       const { open, walled } = await subjectOf(tx, kind, id);
       const which = await aboutSubject(tx, kind, id);
-      const found = await readInteractions(tx, { principal, today }, which, page);
+      const reader = { principal, today, zone: clock.zone };
+      const found = await readInteractions(tx, reader, which, page);
       const people = open && writesNotes(principal) ? await peopleFor(tx, walled) : [];
       return { asOf: today, ...found, people };
     });

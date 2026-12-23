@@ -96,7 +96,7 @@ export class DistributionsService {
             )[0];
       const refusal = distributionRefusal({
         state: found.state,
-        releasedAt: found.releasedAt === null ? null : found.releasedAt.toISOString(),
+        releasedOn: found.releasedAt === null ? null : this.adapters.clock.dayOf(found.releasedAt),
         fileServed: served !== undefined,
         sentOn: body.sentOn,
         today,

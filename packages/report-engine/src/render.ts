@@ -1,4 +1,4 @@
-import { quarterOf, yearOf } from '@pb/calc';
+import { dayIn, quarterOf, yearOf } from '@pb/calc';
 import { DocumentError, writeDocument } from '@pb/docx';
 import type { DocumentInput, DocumentPosition } from '@pb/docx';
 import { DeckError, writeDeck } from '@pb/pptx';
@@ -258,19 +258,22 @@ export function fileRefusalOf(
 
 /**
  * The lock of an approval as a file prints it: the package's version, the hash of its approved
- * content, and the day of the approval, which is the UTC date of the approval time. The API and
- * the static preview both make the lock here, so the same approval gives the same bytes.
+ * content, and the day of the approval in the time zone of whoever keeps the file (decision 0041,
+ * D47). The API and the static preview both make the lock here, so the same approval in the same
+ * zone gives the same bytes; the bytes fix the day from then on.
  */
 export function fileLockOf(approval: {
   version: number;
   contentHash: string;
-  /** The approval time as an ISO timestamp in UTC. */
+  /** The approval time as an ISO timestamp. */
   approvedAt: string;
+  /** The IANA name of the time zone the day is counted in: the one of the portal's clock. */
+  zone: string;
 }): KeptLock {
   return {
     version: approval.version,
     contentHash: approval.contentHash,
-    approvedOn: new Date(approval.approvedAt).toISOString().slice(0, 10),
+    approvedOn: dayIn(approval.approvedAt, approval.zone),
   };
 }
 

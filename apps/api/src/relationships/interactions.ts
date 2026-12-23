@@ -143,7 +143,7 @@ async function lastSteps(tx: Tx, ids: readonly string[]): Promise<ReadonlyMap<st
 /** The interactions that match, newest first, a page of them: by their day, then as written. */
 export async function readInteractions(
   tx: Tx,
-  reader: Reader,
+  reader: Reader & { zone: string },
   where: SQL | undefined,
   page: { limit: number; cursor?: string | undefined },
 ): Promise<{ items: SponsorInteraction[]; nextCursor: string | null }> {
@@ -153,6 +153,7 @@ export async function readInteractions(
       id: interaction.id,
       type: interaction.type,
       occurredAt: interaction.occurredAt,
+      occurredOn: occurredOn(reader.zone),
       exactAt: exact(interaction.occurredAt),
       writtenAt: exact(interaction.createdAt),
       aiSummary: interaction.aiSummary,
@@ -197,6 +198,7 @@ export async function readInteractions(
         id: row.id,
         type: interactionType.parse(row.type),
         occurredAt: row.occurredAt.toISOString(),
+        occurredOn: row.occurredOn,
         aiSummary: row.aiSummary,
         note: row.note,
         about: aboutOf(row),

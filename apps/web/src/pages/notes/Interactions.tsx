@@ -16,6 +16,7 @@ import { previewMode } from '../../app/env.js';
 import { describeActionError } from '../../app/mutations.js';
 import { dialogSurfaceMotion, useReducedMotion } from '../../components/motion.js';
 import { AiDraftBadge } from '../../components/ui.js';
+import { dayOf } from '../../lib/day.js';
 import { formatDate, formatDateTime, joinList } from '../../lib/format.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { lowerFirst } from '../book/book.js';
@@ -23,7 +24,7 @@ import { noteVersionsQuery, useTakeBack, useWriter } from './api.js';
 import type { NoteAbout } from './api.js';
 import { NextStepLine } from './NextStepLine.js';
 import { NotePanel } from './NotePanel.js';
-import { KIND_WORDS, dayOf, nameOfNote } from './notes.js';
+import { KIND_WORDS, nameOfNote } from './notes.js';
 import './notes.css';
 
 /*
@@ -277,8 +278,8 @@ export function InteractionList({
       <ol className="pb-list pb-notes-list" aria-label={label} tabIndex={-1}>
         {items.map((item) => (
           <li key={item.id}>
-            <time className="pb-notes-date" dateTime={dayOf(item.occurredAt)}>
-              {formatDate(dayOf(item.occurredAt))}
+            <time className="pb-notes-date" dateTime={item.occurredOn}>
+              {formatDate(item.occurredOn)}
             </time>
             <span className="pb-notes-kind">{KIND_WORDS[item.type]}</span>
             <InteractionText item={item} onCorrect={setCorrecting} {...of} />

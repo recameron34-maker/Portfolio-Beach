@@ -1,8 +1,9 @@
-import { conversionRatioWords, D } from '@pb/calc';
+import { conversionRatioWords, D, dayIn } from '@pb/calc';
 import type { Decimal } from '@pb/calc';
 import { DECIMAL_PATTERN } from '@pb/contracts';
 import { listCodeWords } from '@pb/report-engine';
 import brand from '../../../../config/brand.json';
+import { zoneOfPerson } from './day.js';
 
 /** Display rules from docs/06 section 3. Inputs are decimal strings or null; null renders the missing placeholder. */
 export const MISSING: string = brand.missingValue;
@@ -306,9 +307,35 @@ export function irrDisplay(row: { grossIrr: string | null; irrFlag: string | nul
   return formatPct(row.grossIrr);
 }
 
-/** "2025-06-30T12:00:00.000Z" to "Jun 30, 2025 12:00:00 UTC" through formatDate; the raw text when not ISO. */
-export function formatDateTime(iso: string): string {
-  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})/.exec(iso);
-  if (m === null) return iso;
-  return `${formatDate(m[1] ?? '')} ${m[2] ?? ''} UTC`;
+/** What tells the time of day in each zone: made once, for a list asks for the time of many moments. */
+const clocks = new Map<string, Intl.DateTimeFormat>();
+function clockIn(zone: string): Intl.DateTimeFormat {
+  const kept = clocks.get(zone);
+  if (kept !== undefined) return kept;
+  const made = new Intl.DateTimeFormat('en-US', {
+    timeZone: zone,
+    hourCycle: 'h23',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    timeZoneName: 'short',
+  });
+  clocks.set(zone, made);
+  return made;
+}
+
+/**
+ * "Jun 30, 2025 07:00:00 CDT" from a moment: its day and time where the person is, and the name of
+ * that zone, without which a time says nothing to anybody elsewhere (decision 0041, D47). What
+ * people in several places read against each other is told in UTC. Text that names no moment stays
+ * as it is written.
+ */
+export function formatDateTime(moment: string, zone = zoneOfPerson()): string {
+  try {
+    const day = dayIn(moment, zone);
+    // A date has no time of day.
+    return day === moment ? moment : `${formatDate(day)} ${clockIn(zone).format(new Date(moment))}`;
+  } catch {
+    return moment;
+  }
 }

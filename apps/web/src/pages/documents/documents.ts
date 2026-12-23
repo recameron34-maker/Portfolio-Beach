@@ -22,6 +22,7 @@ import {
 import { isCalendarDate, isQuarterEnd, previousQuarterEnd } from '@pb/calc';
 import { isStatementHoldReason, STATEMENT_HOLD_REASONS } from '@pb/validation';
 import { ApiError } from '../../api/client.js';
+import { dayOf as isoDayOf } from '../../lib/day.js';
 import {
   formatDate,
   formatPct,
@@ -257,9 +258,9 @@ export function confidenceText(value: string | null): string {
   return formatPct(value, 0);
 }
 
-/** "Jul 1, 2025" from an API timestamp: the date part only. */
+/** "Jul 1, 2025" from an API timestamp: the day alone. */
 export function dayOf(iso: string | null): string {
-  return iso === null ? MISSING : formatDate(iso.slice(0, 10));
+  return iso === null ? MISSING : formatDate(isoDayOf(iso));
 }
 
 /** What the address of a document may say: the page it is opened for. Anything else is dropped. */

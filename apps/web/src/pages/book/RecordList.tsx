@@ -17,6 +17,7 @@ import {
 } from '../../components/ui.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
+import { dayOf } from '../../lib/day.js';
 import { formatDate, MISSING } from '../../lib/format.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from './AddFilesLine.js';
@@ -131,7 +132,7 @@ function RecordTable({
               ))}
               <td className="pb-book-source">{record.source ?? MISSING}</td>
               <td className="pb-nowrap">
-                {record.updatedAt === null ? MISSING : formatDate(record.updatedAt.slice(0, 10))}
+                {record.updatedAt === null ? MISSING : formatDate(dayOf(record.updatedAt))}
               </td>
             </tr>
           ))}

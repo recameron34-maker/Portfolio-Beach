@@ -10,6 +10,7 @@ import type {
   ReportPackageOverride,
   ReportPackageRow,
 } from '@pb/contracts';
+import { dayIn, UTC } from '@pb/calc';
 import { WORKBOOK_MEDIA_TYPE } from '@pb/contracts';
 import { runReportQa } from '@pb/report-engine';
 import { ID } from './fixtures.js';
@@ -247,6 +248,10 @@ export function packageFileFixture(overrides: Partial<ReportPackageFile> = {}): 
   };
 }
 
+/** The day a portal in UTC says a package was released: a test names the moment alone. */
+const releasedOnOf = ({ releasedAt }: Partial<ReportPackageDetail>): string | null =>
+  typeof releasedAt === 'string' ? dayIn(releasedAt, UTC) : null;
+
 /** A Draft as its page opens on it: nothing generated, no findings, no run. */
 export function packageDetailFixture(
   overrides: Partial<ReportPackageDetail> = {},
@@ -256,6 +261,7 @@ export function packageDetailFixture(
     correctionReason: null,
     contentHash: null,
     releasedBy: null,
+    releasedOn: releasedOnOf(overrides),
     content: null,
     findings: [],
     tieOutExplanations: {},
@@ -333,6 +339,7 @@ export function overriddenDetailFixture(
     findings,
     qa: qaOf(findings),
     rowVersion: generated.rowVersion + 1,
+    releasedOn: releasedOnOf(overrides),
     ...overrides,
   };
 }

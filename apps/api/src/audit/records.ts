@@ -24,7 +24,10 @@ const PLACES = sql`place as not materialized (
     join core.vehicle v on v.id = k.vehicle_id
 )`;
 
-/** What a record is called, and its day where records share a name, by the entity its events name. */
+/**
+ * What a record is called, and its day where records share a name, by the entity its events name.
+ * The day of a moment is that of UTC, in which the trail tells every time.
+ */
 const NAMES: Readonly<Record<string, SQL>> = {
   'core.investment': sql`select id, concat_ws(' ', number, name) as name, null::date as day from place where number is not null`,
   'core.commitment': sql`select id, name || ' in ' || vehicle, null from place where number is null`,

@@ -845,7 +845,9 @@ export class ReportsService {
     activityDays: number,
     agingDays: Record<string, number>,
   ): Promise<WeeklyReport['pipeline']> {
+    const { clock } = this.adapters;
     const deals = await loadOpportunities(tx, {
+      zone: clock.zone,
       where: lte(schema.opportunity.receivedDate, asOf),
     });
     const h = schema.opportunityStageHistory;
@@ -871,8 +873,8 @@ export class ReportsService {
     for (const row of history) {
       const list = moves.get(row.opportunityId) ?? [];
       list.push({
-        // The day as the live pipeline dates a stage: the UTC date of the move.
-        on: row.at.slice(0, 10),
+        // The day as the live pipeline dates a stage. The instant is written in UTC and says no zone.
+        on: clock.dayOf(`${row.at}Z`),
         fromStage: row.fromStage === null ? null : stageOf(row.fromStage),
         toStage: stageOf(row.toStage),
       });

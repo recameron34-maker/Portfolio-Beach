@@ -7,6 +7,7 @@ import {
 import type { ExpectedDocumentStatus, MonitoringApproval, MonitoringBoardRow } from '@pb/contracts';
 import definitions from '../../../../../config/definitions.json';
 import type { Tone } from '../../components/ui.js';
+import { dayOf } from '../../lib/day.js';
 import { downloadBytes } from '../../lib/download.js';
 import { formatDate, formatQuarter, MISSING, plural } from '../../lib/format.js';
 
@@ -99,7 +100,7 @@ export function flagsText(row: Pick<MonitoringBoardRow, 'runId' | 'flagsCount'>)
  * row can be approved with no date: the placeholder, never an error (wave 2 as built).
  */
 export function approvedOnText(approvedAt: string | null): string {
-  return approvedAt === null ? MISSING : formatDate(approvedAt.slice(0, 10));
+  return approvedAt === null ? MISSING : formatDate(dayOf(approvedAt));
 }
 
 /** "Q2 2025 (Jun 30, 2025)": how the quarter picker names a quarter end. */

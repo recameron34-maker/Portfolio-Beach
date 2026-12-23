@@ -1,3 +1,4 @@
+import { UTC, addDays, dayIn, daysBetween } from '@pb/calc';
 import {
   STATISTIC_READERS,
   STATISTIC_REFUSALS,
@@ -18,6 +19,7 @@ import {
   statisticCommandRecord,
 } from '@pb/workflows';
 import type { CitedStatistic, RegisterStatistic } from '@pb/workflows';
+import { dayOf } from '../../lib/day.js';
 import type { Recordings } from '../fixtures.js';
 import { jsonResponse, problem, workflowProblem } from '../problems.js';
 import { createdInvestmentVisible } from '../state.js';
@@ -64,12 +66,17 @@ export function ensureStatistics(
 }
 
 /**
- * When a command is taken on the register, by the preview's clock: the recorded day the register
- * is judged on (the API's clock when the preview was built), at the browser's time of day. A
- * statistic's dates then read in one calendar, proposed on the day its expiry is counted from, as
- * the API's own clock stamps them; the browser's date would put it after an expiry it has not met.
+ * When a command is taken on the register, by the preview's clock: now, set back by whole days to
+ * the recorded day the register is judged on (the API's clock when the preview was built), as the
+ * visitor's own calendar tells that day. A statistic's dates then read in one calendar, proposed on
+ * the day its expiry is counted from, as the API's own clock stamps them; the browser's date would
+ * put it after an expiry it has not met.
  */
-const registerNow = (ctx: SimContext): string => `${ctx.recordings.asOf}${ctx.env.now().slice(10)}`;
+function registerNow(ctx: SimContext): string {
+  const now = ctx.env.now();
+  const day = addDays(dayIn(now, UTC), daysBetween(dayOf(now), ctx.recordings.asOf));
+  return `${day}${now.slice(10)}`;
+}
 
 /**
  * The register as a report reads it: each Approved statistic with the rule counted again at its

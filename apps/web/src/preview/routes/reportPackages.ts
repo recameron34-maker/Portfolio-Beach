@@ -90,6 +90,7 @@ import type {
   PackagePriorRelease,
   ReportingPackageCommand,
 } from '@pb/workflows';
+import { dayOf, zoneOfPerson } from '../../lib/day.js';
 import { sha256Hex, subtleCrypto } from '../hash.js';
 import { versionsNow } from '../overlay.js';
 import {
@@ -350,6 +351,7 @@ function fileRefusalFor(
         version: sim.version,
         contentHash: sim.contentHash,
         approvedAt: sim.approvedAt,
+        zone: zoneOfPerson(),
       }),
     );
     return 'refused' in again ? again.refused : null;
@@ -394,6 +396,7 @@ const detailOf = ({
 }: SimReportPackage): ReportPackageDetail => ({
   ...sim,
   qa: qaOf(sim),
+  releasedOn: sim.releasedAt === null ? null : dayOf(sim.releasedAt),
   files: sim.files.map(({ body: _body, ...file }) => file),
   fileRefusal: fileRefusalFor(sim),
   reviewCopies: reviewCopiesOf(sim),
@@ -416,7 +419,7 @@ async function renderFiles(
   const rendered = previewFileRenderer()(
     sim.content,
     templates,
-    fileLockOf({ version: sim.version, contentHash, approvedAt }),
+    fileLockOf({ version: sim.version, contentHash, approvedAt, zone: zoneOfPerson() }),
   );
   if ('refused' in rendered) return [];
   // Listed as the API lists them: by code, then by the vehicle's place, no vehicle first.

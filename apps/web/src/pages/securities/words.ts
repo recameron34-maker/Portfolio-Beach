@@ -15,6 +15,7 @@ import {
   SECURITY_TYPE,
   TYPES_OVER_A_CLASS,
 } from '@pb/validation';
+import { dayOf } from '../../lib/day.js';
 import {
   formatDate,
   formatMoic,
@@ -819,7 +820,7 @@ export function wholeWords(company: CompanyClasses, classes: readonly SecurityHo
   const { said } = company;
   if (said?.complete !== true)
     return 'Nobody has said yet that these are all the classes of this company. Our ownership and what a sale brings are worked out once somebody does: a class that is not on record would be left out of both.';
-  const who = `${said.by.name} said on ${formatDate(said.at.slice(0, 10))} that these are all the classes of this company.`;
+  const who = `${said.by.name} said on ${formatDate(dayOf(said.at))} that these are all the classes of this company.`;
   return company.complete
     ? who
     : `${who} ${sinceWords(company, classes)}, so it has to be said again.`;

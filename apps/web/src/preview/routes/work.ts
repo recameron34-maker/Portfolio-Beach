@@ -59,6 +59,7 @@ import {
   workShown,
 } from '@pb/workflows';
 import type { WorkDesk, WorkItem } from '@pb/workflows';
+import { dayOf } from '../../lib/day.js';
 import definitions from '../../../../../config/definitions.json';
 import { LIST_LIMIT } from '../../app/queries.js';
 import { jsonResponse, problem } from '../problems.js';
@@ -102,7 +103,7 @@ const key = (entity: RecordKind, id: string): RecordRef => ({ entity, id, name: 
 const keyOf = (entity: RecordKind, id: string | null): RecordRef | null =>
   id === null ? null : key(entity, id);
 const position = (id: string): RecordRef => key('core.investment', id);
-const dayIn = (at: string | null): string | null => at?.slice(0, 10) ?? null;
+const dayIn = (at: string | null): string | null => (at === null ? null : dayOf(at));
 const limited = (path: string): string => `/api/v1/${path}?limit=${String(LIST_LIMIT)}`;
 
 /** Whether a record of a position belongs on the list asked for. */
@@ -490,7 +491,7 @@ const mentions = ({ ctx, req }: At): (Found | null)[] => {
         about: key(about.entity, about.id),
         body,
         by,
-        on: at.slice(0, 10),
+        on: dayOf(at),
         reader,
       }),
     );
