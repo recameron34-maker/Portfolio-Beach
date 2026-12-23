@@ -439,6 +439,18 @@ describe('what a base case from a file has to be', () => {
     ]);
   });
 
+  it('asks about a planned return a hundred times too small, as 0.18 is in a column of 17 and 20', async () => {
+    const read = await team.read([
+      caseOf({ irr: '0.0018', note: 'The model was run again' }),
+      caseOf({ company: BIRCH, vehicle: CONTINUATION, irr: '0.02' }),
+    ]);
+    expect(problemsOf(read.rows)).toEqual([]);
+    expect(read.rows.map((row) => said(row, 'warning'))).toEqual([
+      ['The gross IRR reads as 0.18% a year. If 18% is meant, correct the figure.'],
+      [],
+    ]);
+  });
+
   it('says of a fund and of a loan that this is not their record', async () => {
     const read = await team.read([
       caseOf({ company: FUND_FOUR, vehicle: PROGRAM }),
