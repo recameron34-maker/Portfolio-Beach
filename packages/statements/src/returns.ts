@@ -2,7 +2,7 @@ import { D, ZERO } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
 import { choose, doubted } from './answers.js';
 import type { Candidate } from './answers.js';
-import { doubt } from './draft.js';
+import { check, doubt } from './draft.js';
 import type { Draft } from './draft.js';
 import type { Fact } from './facts.js';
 import type { Fees } from './headings.js';
@@ -85,12 +85,9 @@ function checkMultiples([tvpi, dpi, rvpi]: readonly (Fact | null)[], draft: Draf
   const verdict = off.isZero()
     ? 'as the paper says'
     : `and the paper says ${show(all)}: ${show(off)} apart${agrees ? ', which rounding explains' : ''}`;
-  draft.checks.push({
-    name: 'DPI and RVPI make TVPI',
-    agrees,
-    says: `${show(paid)} + ${show(left)} = ${show(sum)}, ${verdict}.`,
-  });
-  if (!agrees) doubt(draft, MULTIPLES, 'DPI and RVPI do not add up to TVPI.');
+  const says = `${show(paid)} + ${show(left)} = ${show(sum)}, ${verdict}.`;
+  const why = 'DPI and RVPI do not add up to TVPI.';
+  check(draft, { name: 'DPI and RVPI make TVPI', agrees, says }, MULTIPLES, why);
 }
 
 /** Half of the last printed place of an answered money figure, in whole units. */
@@ -155,17 +152,17 @@ export function holdToAmounts(
   const told = made.filter(({ used }) => !used.some((key) => untimed.includes(key)));
   if (told.length === 0) return untimed;
   const odd = told.filter(({ agrees }) => !agrees);
-  draft.checks.push({
-    name: 'Multiples from the amounts',
-    agrees: odd.length === 0,
-    says: `${(odd.length === 0 ? told : odd).map(({ says }) => says).join('; ')}.`,
-  });
-  if (odd.length > 0)
-    doubt(
-      draft,
-      [...new Set(odd.flatMap(({ used }) => used))],
-      'The amounts do not make the multiple the paper prints.',
-    );
+  const toSay = odd.length === 0 ? told : odd;
+  check(
+    draft,
+    {
+      name: 'Multiples from the amounts',
+      agrees: odd.length === 0,
+      says: `${toSay.map(({ says }) => says).join('; ')}.`,
+    },
+    [...new Set(toSay.flatMap(({ used }) => used))],
+    'The amounts do not make the multiple the paper prints.',
+  );
   return [...untimed, ...(odd.length > 0 ? [] : told.flatMap(({ used }) => used))];
 }
 

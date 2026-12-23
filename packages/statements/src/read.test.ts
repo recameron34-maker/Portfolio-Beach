@@ -135,7 +135,7 @@ describe('a paper that cannot be read', () => {
     const reading = await read(REPORTS.scan());
     expect(tell(reading)).toEqual(
       nothing(
-        'No page of this paper has text on it that can be read: it is a scan or a picture, or its letters are stored in a way that cannot be told. Ask the sender for the original file, or enter the figures by hand.',
+        'No page of this paper has text on it that can be read: it is a scan or a picture, or its letters are stored in a way that cannot be told. Ask the sender for the original file, or say what the paper is and type its figures with the page beside them.',
       ),
     );
     expect(reading.fund).toEqual({

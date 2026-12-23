@@ -4,6 +4,7 @@ import type {
   BookFinding,
   BookKind,
   BookLink,
+  BookPlace,
   BookValues,
   UnderwritingCaseBody,
   UnderwritingCaseState,
@@ -480,6 +481,10 @@ export interface DraftRow {
   readonly cells: Readonly<Record<string, string>>;
   /** The words each value was read from on a paper; none for a row of a sheet. */
   readonly words: Readonly<Record<string, string>>;
+  /** Where on its page each value stands, as far as that is known (D41). */
+  readonly places: Readonly<Record<string, BookPlace>>;
+  /** The fields a person pointed at on the page: the reader had not found them, or had found another. */
+  readonly pointed: readonly string[];
   /** Taken in before: it only keeps what is its own from being matched by another row. */
   readonly done: boolean;
   readonly findings: BookFinding[];

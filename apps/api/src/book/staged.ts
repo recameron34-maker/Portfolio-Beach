@@ -8,6 +8,7 @@ import {
   bookKind,
   bookLink,
   bookNameChoice,
+  bookPlace,
   bookSheet,
   bookTotalKept,
   bookValues,
@@ -87,6 +88,9 @@ const payloadShape = z.object({
   cells: z.record(z.string(), z.string()),
   /** The words of a paper its values were read from (D24). A row staged before has none. */
   words: z.record(z.string(), z.string()).optional(),
+  /** Where on its page each value stands, and the fields a person pointed at there (D41). */
+  places: z.record(z.string(), bookPlace).optional(),
+  pointed: z.array(z.string()).optional(),
   links: z.array(bookLink),
   effect: bookEffect,
   needsApprover: z.boolean(),
@@ -149,9 +153,11 @@ export function cameFrom(
  * out: the columns of the sheet say where it is, and a book has thousands of rows. The words are
  * the row's own, so whoever may read the row may read them, whatever the rest of the file holds.
  */
-export function cellsIn(
-  sheets: readonly BookSheet[],
-): (row: Pick<StagedPayload, 'sheet' | 'row' | 'cells' | 'words'>) => Pick<BookRow, 'cells'> {
+export function cellsIn(sheets: readonly BookSheet[]): (
+  row: Pick<StagedPayload, 'sheet' | 'row' | 'cells' | 'words' | 'places'> & {
+    pointed?: readonly string[] | undefined;
+  },
+) => Pick<BookRow, 'cells'> {
   const columns = new Map(
     sheets.map((sheet) => {
       const byField = new Map<string, BookSheet['columns']>();
@@ -161,7 +167,7 @@ export function cellsIn(
       return [sheet.name, byField];
     }),
   );
-  return ({ sheet, row, cells, words = {} }) => {
+  return ({ sheet, row, cells, words = {}, places = {}, pointed = [] }) => {
     const own: NonNullable<BookRow['cells']> = {};
     for (const [field, place] of Object.entries(cells)) {
       const over = columns.get(sheet)?.get(field) ?? [];
@@ -180,6 +186,8 @@ export function cellsIn(
         page,
         cell: page === null ? place : null,
         words: words[field] ?? (quoted.length === 0 ? null : quoted.join('; ')),
+        ...(places[field] === undefined ? {} : { place: places[field] }),
+        ...(pointed.includes(field) ? { pointed: true as const } : {}),
       };
     }
     return Object.keys(own).length === 0 ? {} : { cells: own };
@@ -247,6 +255,8 @@ export function stagedRows(
       values: row.values,
       cells: { ...row.cells },
       ...(Object.keys(row.words).length === 0 ? {} : { words: { ...row.words } }),
+      ...(Object.keys(row.places).length === 0 ? {} : { places: { ...row.places } }),
+      ...(row.pointed.length === 0 ? {} : { pointed: [...row.pointed] }),
       links: row.links,
       effect: row.effect,
       needsApprover: row.needsApprover,

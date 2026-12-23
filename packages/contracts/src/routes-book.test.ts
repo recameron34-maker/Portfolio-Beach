@@ -3,6 +3,7 @@ import {
   BOOK_KINDS,
   bookCommandBody,
   bookEntryBody,
+  bookPagesBody,
   bookTotalsBody,
   bookUploadBody,
 } from './book.js';
@@ -26,6 +27,7 @@ describe('the routes of the book (decision 0041, D6)', () => {
       ),
     ).toEqual([
       'POST /book/readings: operations, deal_team',
+      'POST /book/pages: operations, deal_team',
       'POST /book/files: operations',
       'GET /book/files/{id}: operations, deal_team, approver, auditor',
       'POST /book/files/{id}/totals: operations, deal_team, approver',
@@ -49,6 +51,33 @@ describe('the routes of the book (decision 0041, D6)', () => {
     expect(bookEntryBody.safeParse({ kind: 'mark', values: {}, nope: 1 }).success).toBe(false);
     expect(bookCommandBody.safeParse({ command: 'reject', reason: '  ' }).success).toBe(false);
     expect(bookCommandBody.safeParse({ command: 'approve', rowIds: [] }).success).toBe(false);
+  });
+
+  it('take what a person pointed at by its page, its place and its words', () => {
+    const piece = { left: 484.4, up: 544, words: '20,050,000' };
+    const taken = (pointed: object): boolean =>
+      bookUploadBody().safeParse({
+        fileName: 'Statement.pdf',
+        contentBase64: 'AAAA',
+        choices: { sheets: [{ sheet: 'Statement', use: true, pointed: [pointed] }] },
+      }).success;
+    expect(taken({ field: 'value', page: 1, pieces: [piece] })).toBe(true);
+    expect(taken({ field: 'value', page: 0, pieces: [piece] })).toBe(false);
+    expect(taken({ field: 'value', page: 1, pieces: [] })).toBe(false);
+    expect(taken({ field: 'value', page: 1, pieces: [{ ...piece, words: ' ' }] })).toBe(false);
+    expect(taken({ field: 'value', page: 1, pieces: [piece], value: '1' })).toBe(false);
+    // Typed from the page in sight, where nothing on it can be pointed at: the one or the other.
+    expect(taken({ field: 'value', page: 1, typed: '20,050,000' })).toBe(true);
+    expect(taken({ field: 'value', page: 1, typed: ' ' })).toBe(false);
+    expect(taken({ field: 'value', page: 1 })).toBe(false);
+    expect(taken({ field: 'value', page: 1, typed: '1', pieces: [piece] })).toBe(false);
+  });
+
+  it('draw the pages of a paper from one on', () => {
+    const body = { fileName: 'Statement.pdf', contentBase64: 'AAAA', from: 1 };
+    expect(bookPagesBody().safeParse(body).success).toBe(true);
+    expect(bookPagesBody().safeParse({ ...body, from: 0 }).success).toBe(false);
+    expect(bookPagesBody(3).safeParse(body).success).toBe(false);
   });
 
   it('take what a line of a file should be, or take it away, and no other line than it can have', () => {

@@ -17,6 +17,7 @@ import type {
   BookValues,
 } from '@pb/contracts';
 import type { BookFileReading } from '@pb/validation';
+import { bookFileReader } from '../book/file-reader.js';
 import type { BookFileReader } from '../book/reader.js';
 import type { Harness } from './harness.js';
 
@@ -43,6 +44,7 @@ interface GivenFile {
 const FIRST_ROW = 2;
 
 export const rowsReader: BookFileReader = {
+  pages: (file) => bookFileReader.pages(file),
   read: ({ bytes }): Promise<BookFileReading> => {
     const given = JSON.parse(Buffer.from(bytes).toString('utf8')) as GivenFile;
     const next = new Map<string, number>();

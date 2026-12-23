@@ -1,4 +1,5 @@
 import { ProblemError } from '../common/problem.js';
+import type { BookPages } from '@pb/contracts';
 import type { BookFileReading, BookReadInput } from '@pb/validation';
 
 /*
@@ -8,15 +9,24 @@ import type { BookFileReading, BookReadInput } from '@pb/validation';
  * (composition.ts), so a test hands in rows and everything after the reading is the same code.
  */
 
+/** The limits the document hub reads a PDF within. */
+export interface PaperLimits {
+  maxPdfBytes: number;
+  maxPages: number;
+}
+
 /** A file as it was sent, with what the person said about it and what the record knows. */
 export interface BookFileInput extends Pick<BookReadInput, 'choices' | 'lists' | 'bookCurrency'> {
   fileName: string;
   bytes: Uint8Array;
-  limits: BookReadInput['limits'] & {
-    /** The limits the document hub reads a PDF within. */
-    maxPdfBytes: number;
-    maxPages: number;
-  };
+  limits: BookReadInput['limits'] & PaperLimits;
+}
+
+/** A PDF, and the page to begin at. */
+export interface BookPagesInput {
+  bytes: Uint8Array;
+  from: number;
+  limits: PaperLimits;
 }
 
 /** The finding of a paper that is not read for figures at all, and can only be kept (D24). */
@@ -31,6 +41,8 @@ export interface ReadBookFile extends BookFileReading {
 export interface BookFileReader {
   /** The file as rows of the kinds. One it cannot read is refused in a sentence (BookFileRefusal). */
   read(file: BookFileInput): Promise<ReadBookFile>;
+  /** Some pages of a PDF as they are drawn to be pointed at (D41), refused in the same way. */
+  pages(file: BookPagesInput): Promise<BookPages>;
 }
 
 /** A file refused as a whole. The message is written for the person who added it. */

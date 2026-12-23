@@ -31,6 +31,18 @@ export function doubt(draft: Draft, keys: readonly string[], why: string): void 
   }
 }
 
+/** What some figures come to beside another. Where it does not agree, those that are doubted say so. */
+export function check(
+  draft: Draft,
+  found: Omit<PaperCheck, 'about'>,
+  keys: readonly string[],
+  why: string,
+  doubted: readonly string[] = keys,
+): void {
+  draft.checks.push({ ...found, about: { keys, why } });
+  if (!found.agrees) doubt(draft, doubted, why);
+}
+
 /** Adds a note once. */
 export function note(draft: Draft, text: string): void {
   if (!draft.notes.includes(text)) draft.notes.push(text);

@@ -5,7 +5,7 @@ import type { Answer, Candidate } from './answers.js';
 import { NO_TIME, meets, nameOn } from './balances.js';
 import { commitmentLines, readCommitment } from './commitment.js';
 import { isShortOf } from './companies.js';
-import { doubt, draftOf, isUnread, note } from './draft.js';
+import { check, doubt, draftOf, isUnread, note } from './draft.js';
 import type { Draft } from './draft.js';
 import { roomFor, wholeUnits } from './facts.js';
 import type { Clock, Fact } from './facts.js';
@@ -375,17 +375,13 @@ function checkMargin(flows: ReadonlyMap<string, Fact>, all: readonly Fact[], dra
   const agrees = made.minus(D(margin.value)).abs().lte(room);
   const { show, unit } = shownFor([sales, earned]);
   const percent = (value: DecimalValue): string => `${value.mul('100').toFixed(margin.places)}%`;
-  draft.checks.push({
-    name: 'EBITDA margin',
-    agrees,
-    says: `${show(part)} of EBITDA over ${show(whole)} of revenue${unit} is ${percent(made)}, ${agrees ? 'as the paper says' : `and the paper says ${percent(D(margin.value))}`}.`,
-  });
-  if (!agrees)
-    doubt(
-      draft,
-      ['revenue_ltm', 'ebitda_ltm'],
-      'The margin the paper prints is not what its revenue and EBITDA make.',
-    );
+  const says = `${show(part)} of EBITDA over ${show(whole)} of revenue${unit} is ${percent(made)}, ${agrees ? 'as the paper says' : `and the paper says ${percent(D(margin.value))}`}.`;
+  check(
+    draft,
+    { name: 'EBITDA margin', agrees, says },
+    ['revenue_ltm', 'ebitda_ltm'],
+    'The margin the paper prints is not what its revenue and EBITDA make.',
+  );
 }
 
 /** Half of the last printed place of a figure, as a share of it. */
@@ -447,12 +443,9 @@ function subtract(
     const name = index === 0 ? words.off : `of "${nameOn(facts.off[index] ?? facts.of)}"`;
     return ` ${value.isNegative() ? '+' : '-'} ${show(value.abs())} ${name}`;
   });
-  draft.checks.push({
-    name: words.name,
-    agrees,
-    says: `${show(whole)} ${words.of}${taken.join('')} = ${show(made)}, ${agrees ? `as the ${words.left} says` : `and the ${words.left} says ${show(left)}: ${show(made.minus(left).abs())} apart`}${unit}.`,
-  });
-  if (!agrees) doubt(draft, keys, `${words.name} is another figure than the ${words.left}.`);
+  const says = `${show(whole)} ${words.of}${taken.join('')} = ${show(made)}, ${agrees ? `as the ${words.left} says` : `and the ${words.left} says ${show(left)}: ${show(made.minus(left).abs())} apart`}${unit}.`;
+  const why = `${words.name} is another figure than the ${words.left}.`;
+  check(draft, { name: words.name, agrees, says }, keys, why);
 }
 
 // A whole fund.

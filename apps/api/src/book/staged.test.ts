@@ -89,6 +89,22 @@ describe('where the values of a row stand', () => {
     expect(at({ ...paper, words: own }).cells?.value?.words).toBe(own.value);
   });
 
+  it('is a place on that page where it is known, and says when a person pointed at it', () => {
+    const at = cellsIn([sheet([column('A', 'Ending balance', 'value', 'Ending balance 1,075')])]);
+    const place = { left: 484.4, right: 540, up: 544, size: 10 };
+    const cells = { value: 'page 2', committed: 'page 1' };
+    const row = { sheet: 'Holdings', row: 1, cells, places: { value: place }, pointed: ['value'] };
+    expect(at(row).cells?.value).toEqual({
+      column: 'Ending balance',
+      page: 2,
+      cell: null,
+      words: 'Ending balance 1,075',
+      place,
+      pointed: true,
+    });
+    expect(at(row).cells?.committed).toEqual({ column: null, page: 1, cell: null, words: null });
+  });
+
   it('is nowhere for what was typed into a form', () => {
     expect(cellsIn([])({ sheet: '', row: 1, cells: {} })).toEqual({});
   });

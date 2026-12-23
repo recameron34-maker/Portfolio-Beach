@@ -2,7 +2,7 @@ import { D, ZERO, dateWords } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
 import { alsoSays, choose, figureOf, sameFigure } from './answers.js';
 import type { Candidate } from './answers.js';
-import { doubt, isUnread, note } from './draft.js';
+import { check, doubt, isUnread, note } from './draft.js';
 import type { Draft } from './draft.js';
 import { roomFor, saysTime, wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
@@ -91,9 +91,8 @@ export function readBalances(
   if (roll.opening === null && ![...roll.adds.keys()].some(saysTime))
     doubt(draft, MOVEMENTS, NO_TIME);
   if (roll.check !== null) {
-    draft.checks.push({ name: OPENING_TO_CLOSING, ...roll.check });
-    if (!roll.check.agrees)
-      doubt(draft, BALANCE_KEYS, 'The lines between the two balances do not add up.');
+    const why = 'The lines between the two balances do not add up.';
+    check(draft, { name: OPENING_TO_CLOSING, ...roll.check }, BALANCE_KEYS, why);
   }
   if (best.mixed) doubt(draft, BALANCE_KEYS, MIXED);
   sayRival(best, equals, draft);
@@ -390,20 +389,16 @@ function checkClosings(best: TimedStrip, strips: readonly TimedStrip[], draft: D
   if (columns.size < 2) return;
   const { show, unit } = shownFor([closing, ...closings]);
   const other = odd === undefined ? null : wholeUnits(odd);
-  draft.checks.push({
-    name: 'One closing balance in every column',
-    agrees: odd === undefined,
-    says:
-      other === null
-        ? `The ${String(columns.size)} columns that end on this day all close on ${show(value)}${unit}.`
-        : `One column closes on ${show(value)} and another on ${show(other)}: ${show(other.minus(value).abs())} apart${unit}.`,
-  });
-  if (odd !== undefined)
-    doubt(
-      draft,
-      ['ending_capital_balance'],
-      'Another column for the same day closes on another balance.',
-    );
+  const says =
+    other === null
+      ? `The ${String(columns.size)} columns that end on this day all close on ${show(value)}${unit}.`
+      : `One column closes on ${show(value)} and another on ${show(other)}: ${show(other.minus(value).abs())} apart${unit}.`;
+  check(
+    draft,
+    { name: 'One closing balance in every column', agrees: odd === undefined, says },
+    ['ending_capital_balance'],
+    'Another column for the same day closes on another balance.',
+  );
 }
 
 const sharesIn = (strips: readonly Strip[]): Fact[] =>
@@ -444,15 +439,15 @@ function checkShare(closing: Fact | null, strips: readonly Strip[], draft: Draft
     .lte(room.plus(roomFor([closing, own])));
   const { show, unit } = shownFor([closing, own]);
   const sum = `${said(part.times('100'), share.places)}% of ${show(whole)} = ${show(made)}`;
-  draft.checks.push({
-    name: 'Our share of the balance',
-    agrees,
-    says: agrees
-      ? `${sum}, as the paper says${unit}.`
-      : `${sum}, and the paper says ${show(ours)}: ${show(made.minus(ours).abs())} apart${unit}. Fees and carried interest that are not the same for every investor can explain it.`,
-  });
-  if (!agrees)
-    doubt(draft, ['ending_capital_balance'], 'Our share of the whole balance is another figure.');
+  const says = agrees
+    ? `${sum}, as the paper says${unit}.`
+    : `${sum}, and the paper says ${show(ours)}: ${show(made.minus(ours).abs())} apart${unit}. Fees and carried interest that are not the same for every investor can explain it.`;
+  check(
+    draft,
+    { name: 'Our share of the balance', agrees, says },
+    ['ending_capital_balance'],
+    'Our share of the whole balance is another figure.',
+  );
 }
 
 function noteShare(strips: readonly Strip[], draft: Draft): void {

@@ -28,7 +28,8 @@ import type { Vocabulary } from './vocabulary.js';
  * it stands, as the reader would have read it: an amount in the unit of its column and its page, a
  * payment by its size, a day as the paper writes its days, a name as it is printed. What stood there
  * when it was pointed at has to stand there still, and has to be a value of its field: if not, that
- * is said, and what the reader found itself stands.
+ * is said, and what the reader found itself stands. A page that is a picture has nothing to point at:
+ * what a person types with it in sight is taken as an answer in a form is, with the page beside it.
  */
 
 export type PointedType = FigureKind | 'name' | 'term';
@@ -38,7 +39,8 @@ export interface PointedFigure {
   heading: string;
   type: PointedType;
   figure: ReadFigure;
-  place: PaperPlace;
+  /** Null for one that was typed with the page in sight. */
+  place: PaperPlace | null;
   /** The currency of an amount, as it is printed with it or said over it. */
   currency: string | null;
 }
@@ -47,6 +49,8 @@ export interface PointedInVain {
   field: string;
   page: number;
   why: string;
+  /** It was typed with the page in sight, not pointed at. */
+  typed: boolean;
 }
 
 export interface PointedInput {
@@ -72,9 +76,16 @@ export function readPointed(input: PointedInput): {
   for (const one of input.pointed) {
     const field = bookField(input.kind, one.field);
     if (field === undefined) continue;
-    const read = readOne(one, field, pages(one.page), input);
-    if (typeof read === 'string') inVain.push({ field: field.key, page: one.page, why: read });
-    else figures.set(field.key, { ...read, figure: look(read.figure) });
+    const { typed } = one;
+    const read =
+      typed === undefined
+        ? readOne(one, field, pages(one.page), input)
+        : readTyped(typed, one.page, field, input);
+    if (typeof read === 'string')
+      inVain.push({ field: field.key, page: one.page, why: read, typed: typed !== undefined });
+    // Nothing on the page says how sure what was typed is, so nothing of the page speaks against it.
+    else
+      figures.set(field.key, typed === undefined ? { ...read, figure: look(read.figure) } : read);
   }
   return { figures: [...figures.values()], inVain };
 }
@@ -121,6 +132,25 @@ function pagesRead({ file, paperKind }: PointedInput): (page: number) => PageRea
   };
 }
 
+/** What was typed with a page in sight, for a field. An amount is in full. */
+function readTyped(
+  text: string,
+  page: number,
+  field: BookField,
+  { file, kind, lists, bookCurrency }: PointedInput,
+): PointedFigure | string {
+  if (page > file.pages) return `The file has no page ${String(page)}.`;
+  const { value, why } = answered(kind, field.key, text, { lists, bookCurrency });
+  if (value === null) return why;
+  const type = typeOf(field);
+  const own = { ...gap(), value, page, sure: true, why: null };
+  const figure: ReadFigure =
+    type === 'money'
+      ? { ...own, amount: value, ownUnit: true, sure: false, why: CURRENCY_UNKNOWN }
+      : own;
+  return { field: field.key, heading: field.label, type, figure, place: null, currency: null };
+}
+
 function readOne(
   one: BookPointed,
   field: BookField,
@@ -128,7 +158,7 @@ function readOne(
   { file, kind, lists, bookCurrency }: PointedInput,
 ): PointedFigure | string {
   const pieces: PaperPiece[] = [];
-  for (const asked of one.pieces) {
+  for (const asked of one.pieces ?? []) {
     const piece = pieceAt(page.pieces, asked);
     if (piece === undefined) return goneFrom(asked.words, one.page);
     pieces.push(piece);
@@ -175,7 +205,7 @@ const NEAR = 2;
 
 const pieceAt = (
   pieces: readonly PaperPiece[],
-  { left, up, words }: BookPointed['pieces'][number],
+  { left, up, words }: NonNullable<BookPointed['pieces']>[number],
 ): PaperPiece | undefined =>
   pieces.find(
     (piece) =>

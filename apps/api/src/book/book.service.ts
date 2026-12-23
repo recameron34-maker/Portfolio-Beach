@@ -9,6 +9,8 @@ import type {
   BookFile,
   BookFinding,
   BookKind,
+  BookPages,
+  BookPagesBody,
   BookReading,
   BookRecordCounts,
   BookRecordList,
@@ -179,6 +181,8 @@ export class BookService {
           values: checked.values,
           cells: row.cells,
           words: row.words,
+          places: row.places,
+          pointed: row.pointed,
           findings: [...said, ...missingFrom(row.kind, checked.values, said)],
         };
       });
@@ -254,6 +258,21 @@ export class BookService {
     const file = { fileName, bytes, contentHash, pages: read.pages };
     const keepAs = await this.documents.keepAs(principal, requestId, file, filing);
     return keepAs === null ? answer : { ...answer, keepAs };
+  }
+
+  /** Some pages of a paper as they are drawn to be pointed at (D41). Nothing is written, and nothing of the record is said. */
+  async pages({ contentBase64, from }: BookPagesBody): Promise<BookPages> {
+    const { maxPdfBytes, maxPages } = documentSettingsOf(this.definitions);
+    try {
+      return await this.reader.pages({
+        bytes: Buffer.from(contentBase64, 'base64'),
+        from,
+        limits: { maxPdfBytes, maxPages },
+      });
+    } catch (error) {
+      if (error instanceof BookFileRefusal) throw fileProblem(error);
+      throw error;
+    }
   }
 
   /**

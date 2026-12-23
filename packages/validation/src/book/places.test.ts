@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pageOfPlace, pageOfRow } from './places.js';
+import { pageOfPlace, pageOfRow, samePlace } from './places.js';
 
 describe('a place in a file', () => {
   it('is a page of a paper, or a cell of a sheet', () => {
@@ -30,5 +30,15 @@ describe('a place in a file', () => {
       ['company', 6],
     ] as const;
     expect(pageOfRow('fund_holding', pages)).toBe(6);
+  });
+});
+
+describe('two places on a page', () => {
+  const amount = { left: 480, right: 540, up: 632, size: 10 };
+
+  it('are the same on one line, where the one lies within the other', () => {
+    expect(samePlace(amount, { ...amount, left: 486, up: 632.4 })).toBe(true);
+    expect(samePlace(amount, { ...amount, up: 617 })).toBe(false);
+    expect(samePlace(amount, { ...amount, left: 300, right: 360 })).toBe(false);
   });
 });

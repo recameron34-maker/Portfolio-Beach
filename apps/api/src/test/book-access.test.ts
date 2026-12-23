@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appRole, commitmentList, investmentPage, problemDetails } from '@pb/contracts';
 import type { AppRole, BookKind, BookRecord, BookRecordList, BookValues } from '@pb/contracts';
+import { writePdf } from '@pb/pdf';
 import { BOOK_KIND_ORDER } from '@pb/validation';
 import {
   CLIENT_FUND,
@@ -40,6 +41,23 @@ const INSIDER_ID = randomUUID();
 
 const CEDAR = 'Trial Cedar Holdings';
 const FERN = 'Trial Fern Logistics';
+
+/** A made-up paper of one line, to be drawn. */
+const PAPER = {
+  fileName: 'Trial notice.pdf',
+  contentBase64: Buffer.from(
+    writePdf({
+      pages: [
+        {
+          items: [
+            { kind: 'text', text: 'Trial notice', x: 72, y: 720, size: 10, font: 'Helvetica' },
+          ],
+        },
+      ],
+    }),
+  ).toString('base64'),
+  from: 1,
+};
 
 beforeAll(async () => {
   h = await startHarness({
@@ -101,6 +119,11 @@ describe('each route by each role', () => {
       roles: ['operations', 'deal_team'],
       ok: 200,
       call: async (who) => (await who.post('readings', who.upload([...upload()]))).status,
+    },
+    'POST /book/pages': {
+      roles: ['operations', 'deal_team'],
+      ok: 200,
+      call: async (who) => (await who.post('pages', PAPER)).status,
     },
     'POST /book/files': {
       roles: ['operations'],

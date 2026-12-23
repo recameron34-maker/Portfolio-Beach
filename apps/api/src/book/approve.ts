@@ -72,6 +72,8 @@ export const inputOf = (row: StagedBookRow): RowInput => ({
   values: row.payload.values,
   cells: row.payload.cells,
   words: row.payload.words,
+  places: row.payload.places,
+  pointed: row.payload.pointed,
   findings: row.payload.read,
   done: row.status === 'promoted',
 });

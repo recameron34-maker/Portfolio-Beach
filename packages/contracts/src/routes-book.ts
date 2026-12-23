@@ -30,6 +30,18 @@ export const BOOK_ROUTES: readonly RouteDefinition[] = [
   },
   {
     method: 'POST',
+    path: `${API_PREFIX}/book/pages`,
+    summary:
+      'Some pages of a PDF as they are drawn to be pointed at: each amount, each date and each name with its place on the page. Nothing is written (operations, deal team)',
+    tags: ['book'],
+    roles: ['operations', 'deal_team'],
+    auth: true,
+    body: b.bookPagesBody(),
+    carriesFile: true,
+    response: b.bookPages,
+  },
+  {
+    method: 'POST',
     path: `${API_PREFIX}/book/files`,
     summary:
       'Take a file in: read as above and staged for approval, once for the same content, the same choices and the same reading of it; the same file again answers the one on record (operations)',

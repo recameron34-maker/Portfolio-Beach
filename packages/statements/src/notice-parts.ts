@@ -1,7 +1,7 @@
 import { ZERO } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
 import { meets, nameOn, whole } from './balances.js';
-import { doubt, isUnread } from './draft.js';
+import { check, doubt, isUnread } from './draft.js';
 import type { Draft } from './draft.js';
 import { wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
@@ -343,15 +343,14 @@ export function checkParts(parts: Parts, amount: Fact, draft: Draft): void {
   const made = sumOf(way);
   const total = isBelow(amount) && !flipped ? size.neg() : size;
   const agrees = fitting !== undefined;
-  draft.checks.push({
-    name: payment ? 'Parts of the payment' : 'Parts of the call',
-    agrees,
-    says: `${text} = ${show(made)}, ${agrees ? 'as the amount says' : `and the amount says ${show(total)}: ${show(made.minus(total).abs())} apart`}${unit}.`,
-  });
-  if (!agrees)
-    doubt(
-      draft,
-      ['amount', ...lines.flatMap(({ part }) => part.key ?? [])],
-      'The parts do not add up to the amount.',
-    );
+  check(
+    draft,
+    {
+      name: payment ? 'Parts of the payment' : 'Parts of the call',
+      agrees,
+      says: `${text} = ${show(made)}, ${agrees ? 'as the amount says' : `and the amount says ${show(total)}: ${show(made.minus(total).abs())} apart`}${unit}.`,
+    },
+    ['amount', ...lines.flatMap(({ part }) => part.key ?? [])],
+    'The parts do not add up to the amount.',
+  );
 }

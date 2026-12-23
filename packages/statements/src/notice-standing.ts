@@ -4,7 +4,7 @@ import { choose, figureOf } from './answers.js';
 import type { Answer, Candidate } from './answers.js';
 import { meets, whole } from './balances.js';
 import { holdUnfunded } from './commitment.js';
-import { doubt } from './draft.js';
+import { check, doubt } from './draft.js';
 import type { Draft } from './draft.js';
 import type { Fact } from './facts.js';
 import { gap } from './reading.js';
@@ -108,12 +108,11 @@ export function readStanding(
     { value: sizeOf(totalOf(stated, 'outside_commitment')), words: 'called outside it' },
   ];
   const facts = { commitment: own, contributed, unfunded };
-  if (holdUnfunded(facts, beside, draft) === false && open.before === null)
-    doubt(
-      draft,
-      ['remaining_commitment'],
-      'The commitment less what was called is another figure.',
-    );
+  holdUnfunded(facts, beside, draft, {
+    keys: ['total_commitment', 'cumulative_called', 'remaining_commitment'],
+    why: 'The commitment less what was called is another figure.',
+    doubted: open.before === null ? ['remaining_commitment'] : [],
+  });
   return isMoved;
 }
 
@@ -313,16 +312,12 @@ function checkMoves(open: Stages, sums: Stages, known: Known, draft: Draft): voi
     const mark = (sign === '-') === by.value.isNegative() ? '+' : '-';
     const step =
       by.facts.length === 0 ? '' : ` ${mark} ${show(by.value.abs())} ${by.words} = ${show(made)}`;
-    draft.checks.push({
-      name: texts.name,
-      agrees,
-      says:
-        by.facts.length === 0 && agrees
-          ? `${show(was)} before this ${word} and after it${unit}.`
-          : `${show(was)} before this ${word}${step}, ${agrees ? 'as the paper says' : `and the paper says ${show(now)} after it: ${show(made.minus(now).abs())} apart`}${unit}.${agrees ? '' : ` ${texts.explains}`}`,
-    });
-    if (!agrees)
-      doubt(draft, [texts.key], `What stood before this ${word} and the ${word} do not make it.`);
+    const says =
+      by.facts.length === 0 && agrees
+        ? `${show(was)} before this ${word} and after it${unit}.`
+        : `${show(was)} before this ${word}${step}, ${agrees ? 'as the paper says' : `and the paper says ${show(now)} after it: ${show(made.minus(now).abs())} apart`}${unit}.${agrees ? '' : ` ${texts.explains}`}`;
+    const why = `What stood before this ${word} and the ${word} do not make it.`;
+    check(draft, { name: texts.name, agrees, says }, [texts.key], why);
   };
   compare(open, moved, payment ? '+' : '-', {
     name: `Commitment before and after this ${word}`,

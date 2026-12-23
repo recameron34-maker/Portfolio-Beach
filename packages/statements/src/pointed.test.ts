@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { BookPointed, BookSheetChoice } from '@pb/contracts';
 import type { BookFileReading, BookLists, BookReadRow } from '@pb/validation';
+import { doubted, undoubted } from './answers.js';
 import { readBookPaper } from './book.js';
 import { paperOfPdf } from './paper.js';
 import type { Paper } from './paper.js';
 import { piecesOn } from './pieces.js';
+import { gap } from './reading.js';
 import { NOTICES } from './test/notices.js';
 import { left, page, pdfOf, right } from './test/papers.js';
 import type { PaperPage } from './test/papers.js';
@@ -66,7 +68,7 @@ async function read(
   sheet: Partial<BookSheetChoice> = {},
 ): Promise<BookFileReading> {
   const paper = paperOfPdf(await pdfOf(...pages));
-  const pointed = presses.map((press) => ('pieces' in press ? press : pointAt(paper, press)));
+  const pointed = presses.map((press) => ('words' in press ? pointAt(paper, press) : press));
   const choices = { sheets: [{ sheet: NAME, use: true, ...sheet, pointed }] };
   return readBookPaper({
     fileName: `${NAME}.pdf`,
@@ -294,7 +296,98 @@ describe('a figure a person points at', () => {
   });
 });
 
+describe('what the paper adds up to, once a person has pointed at a figure of it', () => {
+  /** The closing balance the reader finds is not what the lines come to; the right one stands below. */
+  const twoClosings = (): PaperPage[] => [
+    page((p) => {
+      p.middle('Example Growth Partners III, L.P.');
+      p.middle('Capital Account Statement');
+      p.middle('For the quarter ended June 30, 2026');
+      p.text('Investor: Sample Beach Co-Invest I, L.P.');
+      p.skip(10);
+      p.row('Beginning balance', '$18,250,000');
+      p.row('Contributions', '1,750,000');
+      p.row('Net gain', '50,000');
+      p.row('Ending balance', '19,900,000');
+      p.skip(10);
+      p.row('What the account stands at after the correction', '20,050,000');
+    }),
+  ];
+
+  it('is not held against the others any more', async () => {
+    const own = await read(twoClosings(), []);
+    expect(own.sheets[0]?.needs.map(({ field }) => field)).toEqual(['asPrinted']);
+    expect(said(own).join(' ')).toContain('do not add up');
+    const reading = await read(twoClosings(), [{ field: 'value', words: '20,050,000' }]);
+    expect(reading.sheets[0]?.needs).toEqual([]);
+    expect(said(reading)).toEqual([]);
+    expect(rowOf(reading).values).toMatchObject({
+      opening: '18250000.00',
+      contributionsInPeriod: '1750000.00',
+      gainInPeriod: '50000.00',
+      value: '20050000.00',
+    });
+  });
+
+  it('is still said where the figure is the one the reader had', async () => {
+    const reading = await read(twoClosings(), [{ field: 'value', words: '19,900,000' }]);
+    expect(reading.sheets[0]?.needs.map(({ field }) => field)).toEqual(['asPrinted']);
+    expect(said(reading).join(' ')).toContain('do not add up');
+  });
+
+  it('takes one reason to look from a figure and leaves it the others', () => {
+    const [sum, other] = ['The lines do not add up.', 'The paper also has "18,240,000".'];
+    const figure = { ...gap(), value: '18250000', sure: true, why: null };
+    const both = doubted(doubted(figure, sum), other);
+    expect(undoubted(both, [sum])).toMatchObject({ sure: false, why: other });
+    expect(undoubted(both, [sum, other])).toMatchObject({ sure: true, why: null });
+    expect(undoubted(both, ['Another.'])).toBe(both);
+    expect(undoubted(gap(sum), [sum])).toMatchObject({ value: null, why: sum });
+  });
+});
+
 describe('words a person points at', () => {
+  it('are the currency of the paper', async () => {
+    const pages = [
+      page((p) => {
+        p.middle('Capital Account Statement');
+        p.middle('As of June 30, 2026');
+        p.text('Investor: Sample Beach Co-Invest I, L.P.');
+        p.text('Kept in GBP');
+        p.row('Ending balance', '20,050,000.00');
+      }),
+    ];
+    const reading = await read(pages, [{ field: 'currency', words: 'GBP' }]);
+    const row = rowOf(reading);
+    expect(row.values.currency).toBe('GBP');
+    expect(row.pointed).toEqual(['currency']);
+    expect(row.cells.currency).toBe('page 1');
+    expect(reading.sheets[0]?.fixed).toEqual([]);
+    expect(said(reading)).toEqual([]);
+  });
+
+  it('are the note of a notice, before what its money is for', async () => {
+    const pages = [
+      page((p) => {
+        p.middle('Example Growth Partners III, L.P.');
+        p.middle('Capital Call Notice');
+        p.text('To: Sample Beach Co-Invest I, L.P.');
+        p.text('For the purchase of Trial Cedar Holdings');
+        p.row('Due date', 'July 15, 2026');
+        p.row('Investments', '$1,000,000');
+        p.row('Management fees', '50,000');
+        p.row('Total amount due', '$1,050,000');
+      }),
+    ];
+    const reading = await read(pages, [
+      { field: 'note', words: ['For', 'the', 'purchase', 'of', 'Trial Cedar Holdings'] },
+    ]);
+    expect(rowOf(reading).values.note).toMatch(
+      /^For the purchase of Trial Cedar Holdings\. For investments/,
+    );
+    expect(rowOf(reading).pointed).toEqual(['note']);
+  });
+
   it('are the name behind its label', async () => {
     const reading = await read(
       [
@@ -342,6 +435,92 @@ describe('words a person points at', () => {
     );
     expect(rowOf(reading).values.noticeType).toBe('notice_type.distribution');
     expect(rowOf(reading).pointed).toEqual(['noticeType']);
+  });
+});
+
+describe('a figure a person types from the page in sight', () => {
+  /** A statement that was printed and scanned: its page holds no words at all. */
+  const scan = (): PaperPage[] => [page(() => undefined)];
+  const onPage = (field: string, typed: string, on = 1): BookPointed => ({
+    field,
+    page: on,
+    typed,
+  });
+
+  it('is in its field with the page it was typed from, and no words or place there', async () => {
+    const reading = await read(
+      scan(),
+      [
+        onPage('fund', 'Example Growth Partners III, L.P.'),
+        onPage('vehicle', 'Sample Beach Co-Invest I'),
+        onPage('asOf', '30 Jun 2026'),
+        onPage('value', '20,050,000'),
+      ],
+      { kind: 'statement' },
+    );
+    const row = rowOf(reading);
+    expect(row.values).toMatchObject({
+      fund: 'Example Growth Partners III, L.P.',
+      vehicle: 'Sample Beach Co-Invest I',
+      asOf: '2026-06-30',
+      value: '20050000.00',
+    });
+    expect(row.cells).toMatchObject({ asOf: 'page 1', value: 'page 1' });
+    expect(row.words).toEqual({});
+    expect(row.places).toEqual({});
+    expect(row.pointed).toEqual(['fund', 'vehicle', 'asOf', 'value']);
+    expect(reading.sheets[0]?.needs).toEqual([]);
+    expect(columnsFor(reading, 'value')).toMatchObject([
+      { heading: 'Closing balance', page: 1, samples: [], pointed: true, scale: '1' },
+    ]);
+  });
+
+  it('settles what a scanned notice is, which nothing on it says', async () => {
+    const asked = await read(scan(), [], { kind: 'notice' });
+    expect(asked.sheets[0]).toMatchObject({ use: true, kind: 'notice', confidence: 'sure' });
+    expect(asked.sheets[0]?.needs.map(({ field }) => field)).toEqual([
+      'noticeType',
+      'vehicle',
+      'issueDate',
+      'dueDate',
+      'amount',
+      'fund',
+    ]);
+    const told = await read(
+      scan(),
+      [onPage('noticeType', 'Distribution'), onPage('amount', '1,250,000')],
+      { kind: 'notice' },
+    );
+    expect(rowOf(told).values).toMatchObject({
+      noticeType: 'notice_type.distribution',
+      amount: '1250000.00',
+    });
+    expect(told.sheets[0]?.needs.map(({ field }) => field)).not.toContain('noticeType');
+  });
+
+  it('is in full, whatever the tables of the paper are in', async () => {
+    const pages = [
+      page((p) => {
+        p.middle('Capital Account Statement');
+        p.middle('As of June 30, 2026 (in thousands)');
+        p.text('Investor: Sample Beach Co-Invest I, L.P.');
+        p.row('Ending balance', '20,050');
+      }),
+    ];
+    const reading = await read(pages, [onPage('unfunded', '4,950,000')]);
+    expect(rowOf(reading).values).toMatchObject({ unfunded: '4950000.00', value: '20050000.00' });
+  });
+
+  it('is said when it cannot be read, or its page is not in the file', async () => {
+    const reading = await read(STATEMENTS.oneColumn(), [
+      onPage('value', 'about twenty'),
+      onPage('committed', '25,000,000', 9),
+    ]);
+    expect(rowOf(reading).values.value).toBe('20050000.00');
+    expect(said(reading)).toEqual([
+      expect.stringContaining('What you typed for the closing balance was not used: '),
+      'warning: What you typed for the commitment was not used: The file has no page 9.',
+    ]);
   });
 });
 

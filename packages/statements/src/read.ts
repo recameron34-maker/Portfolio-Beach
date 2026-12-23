@@ -39,7 +39,8 @@ export interface ReadOptions {
  * asked for, and a note says what else it holds: `papersIn` gives each to be read by itself.
  */
 export function readPaper(paper: Paper, options: ReadOptions = {}): PaperReading {
-  if (paper.lines.length === 0) return unread([NOTHING_TO_READ]);
+  // What a person says it is stands, and every figure of it is theirs to give from its page.
+  if (paper.lines.length === 0) return { ...unread([NOTHING_TO_READ]), kind: options.as ?? null };
   const parts = partsOf(paper, titlesOf(paper));
   const part = partFor(parts, options.as);
   const as = options.as ?? null;
@@ -135,8 +136,8 @@ const UNTITLED =
 const amountsIn = ({ figures }: Draft): string[] =>
   Object.entries(figures).flatMap(([key, { amount }]) => (amount === null ? [] : [key]));
 
-const NOTHING_TO_READ =
-  'No page of this paper has text on it that can be read: it is a scan or a picture, or its letters are stored in a way that cannot be told. Ask the sender for the original file, or enter the figures by hand.';
+export const NOTHING_TO_READ =
+  'No page of this paper has text on it that can be read: it is a scan or a picture, or its letters are stored in a way that cannot be told. Ask the sender for the original file, or say what the paper is and type its figures with the page beside them.';
 const PAYMENT_DETAILS =
   'The paper says where to pay. Those lines are left out here: check them with the manager by phone before any money moves.';
 

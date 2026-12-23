@@ -4,7 +4,7 @@ import { alsoSays, choose, doubted, sameFigure } from './answers.js';
 import type { Candidate } from './answers.js';
 import { meets, sumOf } from './balances.js';
 import { readDays } from './days.js';
-import { doubt, draftOf, note } from './draft.js';
+import { check, doubt, draftOf, note } from './draft.js';
 import type { Draft } from './draft.js';
 import type { Fact } from './facts.js';
 import {
@@ -315,12 +315,13 @@ function saySetOff(
   ].sort((a, b) => b.value.cmp(a.value));
   const made = whole.minus(against.value).abs();
   const agrees = meets(made, rest, facts);
-  draft.checks.push({
-    name: 'The two halves and the net amount',
-    agrees,
-    says: `${sides.map(({ value, words }) => `${show(value)} ${words}`).join(' - ')} = ${show(made)}, ${agrees ? 'as the net amount says' : `and the net amount says ${show(rest)}: ${show(made.minus(rest).abs())} apart`}${unit}.`,
-  });
-  if (!agrees) doubt(draft, ['amount'], 'The two halves do not make the net amount.');
+  const says = `${sides.map(({ value, words }) => `${show(value)} ${words}`).join(' - ')} = ${show(made)}, ${agrees ? 'as the net amount says' : `and the net amount says ${show(rest)}: ${show(made.minus(rest).abs())} apart`}${unit}.`;
+  check(
+    draft,
+    { name: 'The two halves and the net amount', agrees, says },
+    ['amount'],
+    'The two halves do not make the net amount.',
+  );
 }
 
 /**

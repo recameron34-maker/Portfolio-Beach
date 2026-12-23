@@ -1,7 +1,7 @@
 import { daysBetween } from '@pb/calc';
 import { datesIn, readBothWays } from './dates.js';
 import type { DayOrder, FoundDate } from './dates.js';
-import { doubt } from './draft.js';
+import { check } from './draft.js';
 import type { Draft } from './draft.js';
 import type { Fact } from './facts.js';
 import { dueInProse } from './prose.js';
@@ -103,13 +103,14 @@ function checkOrder(draft: Draft): void {
   if (!notice?.value || !due?.value) return;
   const days = daysBetween(notice.value, due.value);
   const many = `${String(Math.abs(days))} ${Math.abs(days) === 1 ? 'day' : 'days'}`;
-  draft.checks.push({
-    name: 'Due date after notice date',
-    agrees: days >= 0,
-    says:
-      days >= 0
-        ? `The money is due ${many} after the date of the notice.`
-        : `The due date is ${many} before the date of the notice.`,
-  });
-  if (days < 0) doubt(draft, ['notice_date', 'due_date'], 'It is due before the notice is dated.');
+  const says =
+    days >= 0
+      ? `The money is due ${many} after the date of the notice.`
+      : `The due date is ${many} before the date of the notice.`;
+  check(
+    draft,
+    { name: 'Due date after notice date', agrees: days >= 0, says },
+    ['notice_date', 'due_date'],
+    'It is due before the notice is dated.',
+  );
 }

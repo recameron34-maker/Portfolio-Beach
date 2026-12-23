@@ -213,7 +213,8 @@ function loose(word: string): number {
 
 /**
  * The place of a figure the reader gives with its page and its words: the piece its words end
- * with, on the line that has them. Words that begin above are looked for by their last line.
+ * with, on the line that has them. Words that begin above are looked for by their last line, which
+ * has to be one line alone: a bare amount that stands on two of them says nothing of which it is.
  */
 export function placeOfQuote(
   paper: Paper,
@@ -224,14 +225,13 @@ export function placeOfQuote(
   const words = quote.split(' ');
   for (let from = 0; from < words.length; from += 1) {
     const part = words.slice(from).join(' ');
-    for (const [at, line] of paper.lines.entries()) {
-      if (line.page !== page) continue;
-      const start = line.text.indexOf(part);
-      if (start === -1) continue;
-      const own = pieces.filter((piece) => piece.at === at);
-      const found = endingAt(line.text, start + part.length, own);
-      if (found !== null) return placeOf(found);
-    }
+    const found = paper.lines.flatMap((line, at) => {
+      const start = line.page === page ? line.text.indexOf(part) : -1;
+      const own = start === -1 ? [] : pieces.filter((piece) => piece.at === at);
+      return endingAt(line.text, start + part.length, own) ?? [];
+    });
+    const [first, ...others] = found;
+    if (first !== undefined) return from > 0 && others.length > 0 ? null : placeOf(first);
   }
   return null;
 }
@@ -249,10 +249,6 @@ export function placesOn(
     return placeOfQuote(paper, { page, quote }, pieces);
   };
 }
-
-/** Whether two places on a page are one: the same line, and the one within the other. */
-export const samePlace = (a: PaperPlace, b: PaperPlace): boolean =>
-  Math.abs(a.up - b.up) < 1 && a.left < b.right && b.left < a.right;
 
 /** The piece that ends at a place in the text of its line: the pieces are found there one after another. */
 function endingAt(text: string, end: number, pieces: readonly PaperPiece[]): PaperPiece | null {

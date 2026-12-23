@@ -4,12 +4,14 @@ import {
   bookCommandBody,
   bookEntryBody,
   bookKind,
+  bookPagesBody,
   bookRecordQuery,
   bookTotalsBody,
   bookUploadBody,
 } from '@pb/contracts';
 import type {
   BookFile,
+  BookPages,
   BookReading,
   BookRecordCounts,
   BookRecordList,
@@ -46,6 +48,15 @@ export class BookController {
     @Req() req: RequestWithPrincipal,
   ): Promise<BookReading> {
     return this.service.reading(principal, req.id ?? 'unknown', this.uploadOf(body));
+  }
+
+  @Post('pages')
+  @Roles('operations', 'deal_team')
+  @HttpCode(200)
+  pages(@Body() body: unknown): Promise<BookPages> {
+    return this.service.pages(
+      parseOrProblem(bookPagesBody(this.service.maxFileBase64Chars()), body, 'file'),
+    );
   }
 
   @Post('files')

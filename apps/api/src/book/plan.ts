@@ -5,6 +5,7 @@ import type {
   BookFinding,
   BookKind,
   BookNameChoice,
+  BookPlace,
   BookValues,
   UnderwritingRevenueBounds,
 } from '@pb/contracts';
@@ -66,8 +67,10 @@ export interface RowInput {
   given?: ReadonlySet<string>;
   values: BookValues;
   cells: Readonly<Record<string, string>>;
-  /** The words each value was read from on a paper. */
+  /** The words each value was read from on a paper, where on its page they stand, and which a person pointed at. */
   words?: Readonly<Record<string, string>> | undefined;
+  places?: Readonly<Record<string, BookPlace>> | undefined;
+  pointed?: readonly string[] | undefined;
   findings: readonly BookFinding[];
   /**
    * Already taken in: it changes nothing any more, and the flow it stands for is its own, so an
@@ -485,6 +488,8 @@ function draftOf(input: RowInput): DraftRow {
     values: { ...input.values },
     cells: input.cells,
     words: input.words ?? {},
+    places: input.places ?? {},
+    pointed: input.pointed ?? [],
     done: input.done === true,
     findings: input.findings.map((f) => ({ ...f })),
     // A copy: what an answer says is added to it, and the same rows are read again.

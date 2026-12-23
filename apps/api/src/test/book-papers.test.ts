@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   bookFile,
+  bookPages,
   bookReading,
   documentAddResult,
   documentDetail,
@@ -43,6 +44,7 @@ const FERN = 'Trial Fern Logistics';
 
 /** Papers go through the reader the API runs with, and the rows of the small book as they are given. */
 const reader: BookFileReader = {
+  pages: (file) => bookFileReader.pages(file),
   read: (file) => (looksLikePdf(file.bytes) ? bookFileReader : rowsReader).read(file),
 };
 
@@ -304,6 +306,115 @@ describe('a statement added to the book', () => {
     expect(again.documentId).toBe(staged.documentId);
     expect(await countOf(h, 'doc.document')).toBe(before);
     expect((await open('head.one', staged.documentId)).fileName).toBe(NAME);
+  });
+});
+
+describe('a figure a person points at on the page', () => {
+  /** The closing balance stands under a name the reader does not know. */
+  const NAME = 'Growth IV pointed statement.pdf';
+  const BYTES = paper([
+    [FUND_FOUR],
+    ['Capital Account Statement'],
+    ['As of September 30, 2025'],
+    [`Investor: ${PROGRAM}`],
+    ['Beginning balance', '$ 1,000,000'],
+    ['Net gain', '86,000'],
+    ['Your interest stands at', '$ 1,086,000'],
+  ]);
+  const SHEET = 'Growth IV pointed statement';
+  const pagesOf = (who: string, body: object) => post(who, 'book/pages', body);
+  const upload = { fileName: NAME, contentBase64: base64(BYTES) };
+  let choices: BookChoices;
+  let staged: BookFile;
+
+  beforeAll(async () => {
+    const { pages } = bookPages.parse(
+      (await pagesOf('ops.one', { ...upload, from: 1 }).expect(200)).body,
+    );
+    const piece = pages[0]?.pieces.find(({ text }) => text === '$ 1,086,000');
+    if (piece === undefined) throw new Error('the figure is not on the page as it is drawn');
+    choices = {
+      sheets: [
+        {
+          sheet: SHEET,
+          use: true,
+          pointed: [
+            {
+              field: 'value',
+              page: 1,
+              pieces: [{ left: piece.left, up: piece.up, words: piece.text }],
+            },
+          ],
+        },
+      ],
+    };
+    staged = await take('ops.one', NAME, BYTES, choices);
+  });
+
+  it('is said to be missing until somebody has, and is the value once it is pointed at', async () => {
+    const read = async (said?: BookChoices): Promise<BookReading> =>
+      bookReading.parse(
+        (
+          await post('ops.one', 'book/readings', {
+            ...upload,
+            ...(said === undefined ? {} : { choices: said }),
+          }).expect(200)
+        ).body,
+      );
+    const unread = await read();
+    expect(unread.rows[0]?.values.value ?? null).toBeNull();
+    const missing = 'ending capital balance are left out. The account has a line whose name is not';
+    const saysIt = ({ rows }: BookReading): boolean =>
+      rows[0]?.findings.some(({ message }) => message.includes(missing)) === true;
+    expect(saysIt(unread)).toBe(true);
+    const pointed = await read(choices);
+    expect(pointed.rows[0]?.values.value).toBe('1086000.00');
+    expect(saysIt(pointed)).toBe(false);
+    expect(pointed.sheets[0]?.columns.find(({ field }) => field === 'value')).toMatchObject({
+      pointed: true,
+      page: 1,
+      samples: ['Your interest stands at $ 1,086,000'],
+    });
+  });
+
+  it('is taken in with its page, its place there and its words, and says that a person pointed at it', () => {
+    expect(staged.rows[0]?.cells?.value).toEqual({
+      column: 'Closing balance',
+      page: 1,
+      cell: null,
+      words: 'Your interest stands at $ 1,086,000',
+      place: { left: 372, right: expect.closeTo(424.8, 0) as number, up: 612, size: 10 },
+      pointed: true,
+    });
+    // What the reader found by itself has its place as well, and nobody pointed at it.
+    expect(staged.rows[0]?.cells?.opening).toMatchObject({ page: 1, place: { up: 648 } });
+    expect(staged.rows[0]?.cells?.opening).not.toHaveProperty('pointed');
+  });
+
+  it('keeps all of that with the row, before and after it is approved', async () => {
+    const before = await bookAs(h, 'head.one').file(staged.id);
+    expect(before.rows[0]?.cells).toEqual(staged.rows[0]?.cells);
+    const after = await approve('ops.one', staged);
+    expect(after.rows[0]?.cells).toEqual(staged.rows[0]?.cells);
+    const [statement] = await h.runtime.db.query<Record<string, unknown>>(
+      `select source_document_id, source_page from mon.position_statement where id = $1`,
+      [after.rows[0]?.recordId],
+    );
+    expect(statement).toEqual({ source_document_id: staged.documentId, source_page: 1 });
+  });
+
+  it('draws a page for whoever may add papers, and says why there is none', async () => {
+    const past = bookPages.parse(
+      (await pagesOf('deal.one', { ...upload, from: 9 }).expect(200)).body,
+    );
+    expect(past).toEqual({ pageCount: 1, pages: [] });
+    await pagesOf('head.one', { ...upload, from: 1 }).expect(403);
+    const sheet = await pagesOf('ops.one', {
+      fileName: 'Holdings.csv',
+      contentBase64: Buffer.from('Vehicle').toString('base64'),
+      from: 1,
+    }).expect(422);
+    expect(sheet.body).toMatchObject({ detail: 'Only a PDF has pages to point at.' });
   });
 });
 

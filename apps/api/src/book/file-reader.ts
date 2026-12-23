@@ -1,13 +1,14 @@
+import { BOOK_PAGES_AT_ONCE } from '@pb/contracts';
 import { PdfError, readPdf } from '@pb/pdf';
 import type { PdfDocument, PdfErrorCode } from '@pb/pdf';
 import { nodeInflate } from '@pb/pdf/node';
-import { paperOfPdf, readBookPaper } from '@pb/statements';
+import { drawnPages, paperOfPdf, readBookPaper } from '@pb/statements';
 import { BOOK_FILE_LIMITS, BookFileError, bookGrids, readBookFile } from '@pb/validation';
 import { nodeInflateRaw } from '@pb/xlsx/node';
 import { firstWordsOf, officeByContent } from '../documents/office.js';
 import { looksLikePdf, officeByName, whyNotKept } from '../documents/receive.js';
 import { BookFileRefusal, NOT_READ } from './reader.js';
-import type { BookFileInput, BookFileReader, ReadBookFile } from './reader.js';
+import type { BookFileReader, PaperLimits, ReadBookFile } from './reader.js';
 
 /** The reader the API runs with: a file is what it holds, whatever its name says (decision 0041, D7 and D10). */
 export const bookFileReader: BookFileReader = {
@@ -32,7 +33,27 @@ export const bookFileReader: BookFileReader = {
       throw error;
     }
   },
+  pages: async ({ bytes, from, limits }) => {
+    const pdf = looksLikePdf(bytes) ? await openPdf(bytes, limits) : NO_PAGES;
+    if (typeof pdf === 'string') throw new BookFileRefusal(pdf);
+    return {
+      pageCount: pdf.pages.length,
+      pages: drawnPages(pdf, paperOfPdf(pdf), from, BOOK_PAGES_AT_ONCE).map((page) => ({
+        ...page,
+        pieces: page.pieces.map(({ text, kind, left, right, up, size }) => ({
+          text,
+          kind,
+          left,
+          right,
+          up,
+          size,
+        })),
+      })),
+    };
+  },
 };
+
+const NO_PAGES = 'Only a PDF has pages to point at.';
 
 /** A paper no figure is read from, which can be kept as the document it is (D24). */
 const kept = (message: string, pages: readonly string[] = []): ReadBookFile => ({
@@ -72,10 +93,7 @@ const DAMAGED =
   'This PDF is damaged, or saved in a way that cannot be read here. If it opens on your computer, keep it as a document, or print it to a new PDF and add that one for its figures. If it does not open, ask the sender for it again.';
 
 /** The PDF, or why it is not read. */
-async function openPdf(
-  bytes: Uint8Array,
-  limits: BookFileInput['limits'],
-): Promise<PdfDocument | string> {
+async function openPdf(bytes: Uint8Array, limits: PaperLimits): Promise<PdfDocument | string> {
   try {
     return await readPdf(bytes, {
       inflate: nodeInflate,

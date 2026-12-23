@@ -124,7 +124,11 @@ export function bookPagesBody(maxBase64Chars?: number): z.ZodObject<{
 }
 export type BookPagesBody = z.infer<ReturnType<typeof bookPagesBody>>;
 
-/** What a person pointed at for one field: its pieces in the order they are read, each by its place and its words. */
+/**
+ * What a person gave one field from a page of the paper: the pieces they pointed at, in the order
+ * they are read, each by its place and its words; or, where there is nothing to point at, what they
+ * typed with that page in sight, an amount in full.
+ */
 export const bookPointed = z
   .object({
     field: z.string().max(60),
@@ -132,9 +136,14 @@ export const bookPointed = z
     pieces: z
       .array(z.object({ left: z.number(), up: z.number(), words: words(400) }).strict())
       .min(1)
-      .max(20),
+      .max(20)
+      .optional(),
+    typed: words(400).optional(),
   })
-  .strict();
+  .strict()
+  .refine(({ pieces, typed }) => (pieces === undefined) !== (typed === undefined), {
+    message: 'Give what was pointed at, or what was typed.',
+  });
 export type BookPointed = z.infer<typeof bookPointed>;
 
 /* ---- What the person says about a file before it is taken in ---- */
@@ -311,7 +320,7 @@ export const bookCell = z.object({
   words: z.string().nullable(),
   /** Where it stands on its page, when that is known. */
   place: bookPlace.optional(),
-  /** A person pointed at it there: the reader had not found it, or had found another. */
+  /** A person gave it from that page: the reader had not found it, or had found another. */
   pointed: z.literal(true).optional(),
 });
 export type BookCell = z.infer<typeof bookCell>;
@@ -354,7 +363,7 @@ export const bookColumn = z.object({
   page: z.number().int().min(1).optional(),
   /** Where it stands on that page, when it is known. */
   place: bookPlace.optional(),
-  /** A person pointed at it there. */
+  /** A person gave it from that page, by pointing at it there or by typing it. */
   pointed: z.literal(true).optional(),
 });
 export type BookColumn = z.infer<typeof bookColumn>;

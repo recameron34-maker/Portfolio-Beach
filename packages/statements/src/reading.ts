@@ -31,6 +31,8 @@ export interface PaperCheck {
   name: string;
   agrees: boolean;
   says: string;
+  /** The figures it is about, by their keys, and what is said of the doubted ones where it does not agree. */
+  about?: { keys: readonly string[]; why: string };
 }
 
 /** A row of a fund's schedule of investments: a company, or one of the securities held in it. */

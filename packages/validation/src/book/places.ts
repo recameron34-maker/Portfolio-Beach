@@ -1,4 +1,4 @@
-import type { BookKind } from '@pb/contracts';
+import type { BookKind, BookPlace } from '@pb/contracts';
 import { bookField } from './kinds.js';
 
 /*
@@ -22,6 +22,10 @@ export function pageOfPlace(place: string): number | null {
   const page = PAGE.exec(place)?.[1];
   return page === undefined ? null : Number(page);
 }
+
+/** Whether two places on one page are the same: on the same line, and the one within the other. */
+export const samePlace = (a: BookPlace, b: BookPlace): boolean =>
+  Math.abs(a.up - b.up) < 1 && a.left < b.right && b.left < a.right;
 
 /**
  * The page the figures of a row stand on: the one that holds most of them, the first of two that

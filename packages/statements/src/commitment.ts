@@ -3,7 +3,7 @@ import type { DecimalValue } from '@pb/calc';
 import { choose } from './answers.js';
 import type { Answer, Candidate } from './answers.js';
 import { meets, nameOn, severalAccounts, sumOf, whole } from './balances.js';
-import { doubt, isUnread } from './draft.js';
+import { check, doubt, isUnread } from './draft.js';
 import type { Draft } from './draft.js';
 import { ownSpan, saysTime, wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
@@ -298,9 +298,11 @@ function checkUnfunded(
     .toSorted((a, b) => a.far - b.far);
   const value = again === undefined ? null : (wholeUnits(again.fact)?.abs() ?? null);
   const beside = [{ value, words: 'that may be called again' }];
-  const agrees = holdUnfunded({ commitment, contributed, unfunded }, beside, draft);
-  if (agrees === false && key !== undefined)
-    doubt(draft, [key], 'The commitment less the contributions is another figure.');
+  holdUnfunded({ commitment, contributed, unfunded }, beside, draft, {
+    keys: lines.map((line) => line.key),
+    why: 'The commitment less the contributions is another figure.',
+    doubted: key === undefined ? [] : [key],
+  });
 }
 
 /** What can stand between what is committed less what was paid in, and what can still be called. */
@@ -312,17 +314,18 @@ export interface Beside {
 
 /**
  * What is committed, less what was paid in, can still be called, give or take what may be called
- * again and what was called outside the commitment. Answers whether it does, or null when the
- * unit of one of them is not known.
+ * again and what was called outside the commitment. Says whether it does, unless the unit of one
+ * of them is not known.
  */
 export function holdUnfunded(
   { commitment, contributed, unfunded }: { commitment: Fact; contributed: Fact; unfunded: Fact },
   beside: readonly Beside[],
   draft: Draft,
-): boolean | null {
+  about: { keys: readonly string[]; why: string; doubted: readonly string[] },
+): void {
   const facts = [commitment, contributed, unfunded];
   const [all, paid, open] = facts.map(wholeUnits);
-  if (!all || !paid || !open) return null;
+  if (!all || !paid || !open) return;
   const { show, unit } = shownFor(facts);
   const left = all.minus(paid.abs());
   const parts = beside.flatMap(({ value, words }) =>
@@ -337,12 +340,9 @@ export function holdUnfunded(
   const agrees = way !== undefined;
   const added = (way ?? []).map(({ value, words }) => ` + ${show(value)} ${words}`).join('');
   const sum = `${show(all)} committed - ${show(paid.abs())} paid in${added} = ${show(made)}`;
-  draft.checks.push({
-    name: 'Commitment less contributions',
-    agrees,
-    says: agrees
-      ? `${sum}, as the unfunded commitment says${unit}.`
-      : `${sum}, and the paper says ${show(open)} is unfunded: ${show(made.minus(open).abs())} apart${unit}. Fees paid outside the commitment, or distributions that may be called again, can explain it.`,
-  });
-  return agrees;
+  const says = agrees
+    ? `${sum}, as the unfunded commitment says${unit}.`
+    : `${sum}, and the paper says ${show(open)} is unfunded: ${show(made.minus(open).abs())} apart${unit}. Fees paid outside the commitment, or distributions that may be called again, can explain it.`;
+  const { keys, why, doubted } = about;
+  check(draft, { name: 'Commitment less contributions', agrees, says }, keys, why, doubted);
 }

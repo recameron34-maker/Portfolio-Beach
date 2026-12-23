@@ -106,6 +106,43 @@ describe('the reader of files', () => {
     expect(rows[0]?.values.value).toBe('1080000.00');
   });
 
+  it('draws the pages of a PDF, each amount, date and name with its place', async () => {
+    const { pageCount, pages } = await bookFileReader.pages({
+      bytes: STATEMENT,
+      from: 1,
+      limits: LIMITS,
+    });
+    expect(pageCount).toBe(1);
+    expect(pages).toMatchObject([{ page: 1, width: 612, height: 792, state: 'read' }]);
+    expect(pages[0]?.pieces.map(({ kind, text: words }) => `${kind}: ${words}`)).toContain(
+      'words: Sample Beach Co-Invest I, L.P.',
+    );
+    const amount = pages[0]?.pieces.find(({ text: words }) => words === '$ 1,075,000');
+    expect(amount).toEqual({
+      text: '$ 1,075,000',
+      kind: 'amount',
+      left: 372,
+      right: expect.closeTo(424.8, 0) as number,
+      up: 612,
+      size: 10,
+    });
+    const later = await bookFileReader.pages({ bytes: STATEMENT, from: 2, limits: LIMITS });
+    expect(later).toEqual({ pageCount: 1, pages: [] });
+  });
+
+  it('draws no page of a workbook or of a locked PDF, and says why', async () => {
+    const pages = (bytes: Uint8Array) => bookFileReader.pages({ bytes, from: 1, limits: LIMITS });
+    await expect(pages(text('Vehicle\nSample'))).rejects.toMatchObject({
+      name: 'BookFileRefusal',
+      message: 'Only a PDF has pages to point at.',
+    });
+    const written = new TextDecoder('latin1').decode(STATEMENT);
+    const locked = written.replace(/trailer\s*<</, (start) => `${start} /Encrypt 99 0 R`);
+    await expect(pages(latin1(locked))).rejects.toMatchObject({
+      message: expect.stringContaining('This PDF is locked') as unknown,
+    });
+  });
+
   it('tells a PDF by what it holds and not by its name', async () => {
     const [row] = (await read('Q2 statement.xlsx', STATEMENT)).rows;
     expect(row?.kind).toBe('statement');

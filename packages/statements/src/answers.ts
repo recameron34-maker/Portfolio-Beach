@@ -203,3 +203,14 @@ export function doubted(figure: ReadFigure, why: string): ReadFigure {
   if (figure.value === null) return figure;
   return { ...figure, sure: false, why: figure.why === null ? why : `${figure.why} ${why}` };
 }
+
+/** An answer without some of the reasons to look at it: what they rested on is no longer so. */
+export function undoubted(figure: ReadFigure, reasons: readonly string[]): ReadFigure {
+  if (figure.value === null || figure.why === null) return figure;
+  const why = reasons
+    .reduce((left, reason) => left.replace(reason, ''), figure.why)
+    .replace(/ {2,}/g, ' ')
+    .trim();
+  if (why === figure.why) return figure;
+  return { ...figure, sure: why === '', why: why === '' ? null : why };
+}

@@ -196,6 +196,22 @@ describe('the place of what was read', () => {
     ).toMatchObject({ up: 687, left: expect.closeTo(72, 0) as number });
   });
 
+  it('is not known where only the end of the words is on the page, and on more than one line', async () => {
+    const paper = paperOfPdf(
+      await pdfOf(
+        page((p) => {
+          p.row('Net assets', '1,000');
+          p.row('Other', '1,000');
+          p.row('Ending balance', '2,000');
+        }),
+      ),
+    );
+    expect(placeOfQuote(paper, { page: 1, quote: 'Closing value 1,000' })).toBeNull();
+    expect(placeOfQuote(paper, { page: 1, quote: 'Closing value 2,000' })).not.toBeNull();
+    // Words that stand whole on two lines are where the reader found them first.
+    expect(placeOfQuote(paper, { page: 1, quote: '1,000' })).not.toBeNull();
+  });
+
   it('is not known where the words are not on the page', async () => {
     const paper = paperOfPdf(await pdfOf(rows));
     expect(placeOfQuote(paper, { page: 1, quote: 'Closing balance 20,050,000' })).toBeNull();
