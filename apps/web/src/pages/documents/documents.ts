@@ -20,6 +20,7 @@ import {
 } from '@pb/contracts';
 import { isCalendarDate, isQuarterEnd, latestQuarterEndOnOrBefore } from '@pb/calc';
 import { isStatementHoldReason, STATEMENT_HOLD_REASONS } from '@pb/validation';
+import { ApiError } from '../../api/client.js';
 import { formatDate, formatPct, labelOf, MISSING, plural } from '../../lib/format.js';
 import { humanizeState } from '../../lib/states.js';
 import { previewMode, privateMode } from '../../app/env.js';
@@ -198,6 +199,12 @@ export function noTextLine(doc: FileFacts): string | null {
   const ending = documentFileEnding(doc.fileName);
   return `This is ${ending === null ? 'not a PDF' : FILE_KINDS[ending]}, and only the text of a PDF is shown here. Download it to read it.`;
 }
+
+/** Why the text of a PDF that was asked for is not one that can be shown, or null for any other failure. */
+export const unreadLine = (error: unknown): string | null =>
+  error instanceof ApiError && error.code === 'unreadable-document'
+    ? `${error.message} Download it to read it.`
+    : null;
 
 /** How many documents a list shows: said as their number only when no more of them exist. */
 export const countLine = (shown: number, more: boolean): string =>

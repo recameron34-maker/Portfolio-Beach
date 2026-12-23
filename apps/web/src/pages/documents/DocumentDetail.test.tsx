@@ -207,7 +207,7 @@ describe('a document', () => {
             type: 'https://portfolio-beach.example/problems/unreadable-document',
             title: 'Unprocessable',
             status: 422,
-            detail: 'unreadable document (encrypted): the file is encrypted',
+            detail: 'This PDF is locked, so its text cannot be shown here.',
             instance: pagesPath(doc.id),
             request_id: 'test',
           },
@@ -216,9 +216,11 @@ describe('a document', () => {
     );
     renderWithQuery(<DocumentDetailPage />);
     await screen.findByTestId('document-banner');
-    expect(await screen.findByTestId('document-pages-unavailable')).toHaveTextContent(
-      "The document's text could not load: unreadable document (encrypted): the file is encrypted",
+    expect((await screen.findByTestId('document-no-text')).textContent).toBe(
+      'This PDF is locked, so its text cannot be shown here. Download it to read it.',
     );
+    // Nothing failed: the paper is kept, and its text is not one that can be read.
+    expect(screen.queryByTestId('document-pages-unavailable')).not.toBeInTheDocument();
     expect(metadata()).toBeInTheDocument();
   });
 

@@ -55,6 +55,7 @@ import type {
   ExtractionValueCounts,
   PageLayout,
 } from '@pb/contracts';
+import { WHY_UNREAD } from '@pb/pdf';
 import { attempt, extractionRunMachine, openShareRefusal } from '@pb/workflows';
 import type { ExtractionCommand, ExtractionState } from '@pb/workflows';
 import { ZodError } from 'zod';
@@ -416,12 +417,10 @@ function toDetail(
   const doc = visibleDocument(ctx, credential, run.documentId);
   if (doc === undefined) return runNotFound(instance);
   if (doc.pages === null)
-    return problem(
-      422,
-      'unreadable-document',
-      `unreadable document (${doc.unreadableCode ?? 'corrupt'}): the reader refused this item`,
-      { instance, simulated: true },
-    );
+    return problem(422, 'unreadable-document', WHY_UNREAD[doc.unreadableCode ?? 'corrupt'], {
+      instance,
+      simulated: true,
+    });
   const values = valuesOfRun(ctx.state, run.id);
   const byField = new Map(values.map((v) => [v.field, v]));
   const pages: PageLayout[] = doc.pages.map((p) => ({

@@ -1,6 +1,6 @@
 import { AdapterError } from '@pb/adapters';
 import type { DocumentStore } from '@pb/adapters';
-import { PdfError, readPdf } from '@pb/pdf';
+import { PdfError, WHY_UNREAD, readPdf } from '@pb/pdf';
 import type { PdfDocument } from '@pb/pdf';
 import { nodeInflate } from '@pb/pdf/node';
 import type { DocumentDefinitions } from '@pb/contracts';
@@ -92,9 +92,9 @@ export function storedDocumentProblem(error: unknown): ProblemError {
   throw error;
 }
 
-/** The reader's refusal as the caller's problem: the code and the plain message, never a byte of the file. */
+/** The reader's refusal as the caller's problem: why in plain words, never a byte of the file. */
 export function unreadableProblem(error: PdfError): ProblemError {
-  return new ProblemError(422, UNREADABLE, `unreadable document (${error.code}): ${error.message}`);
+  return new ProblemError(422, UNREADABLE, WHY_UNREAD[error.code]);
 }
 
 /** The file name without its extension, the title of a document whose Info dictionary has none. */

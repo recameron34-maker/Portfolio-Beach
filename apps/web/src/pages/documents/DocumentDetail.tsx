@@ -56,6 +56,7 @@ import {
   keywordsText,
   mayClassify,
   noTextLine,
+  unreadLine,
   reviewWord,
   sizeText,
   statementHoldLine,
@@ -297,8 +298,9 @@ function PagesView({ pages, start }: { pages: DocumentPages; start: number | nul
 
 /** The document's text page by page, read from the store on demand (audited); a file the reader refuses says so. */
 function PagesCard({ doc, start }: { doc: DocumentDetail; start: number | null }): ReactNode {
-  const without = noTextLine(doc);
-  const q = useQuery({ ...documentPagesQuery(doc.id), enabled: without === null });
+  const other = noTextLine(doc);
+  const q = useQuery({ ...documentPagesQuery(doc.id), enabled: other === null });
+  const without = other ?? unreadLine(q.error);
   return (
     <Card testId="document-pages">
       <SectionHeader aside={doc.pageCount === null ? undefined : plural(doc.pageCount, 'page')}>
