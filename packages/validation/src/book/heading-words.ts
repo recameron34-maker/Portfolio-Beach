@@ -173,6 +173,10 @@ export const SHARED: Readonly<Record<string, Words>> = {
   ],
 };
 
+/** What we ask for of a deal, or would hold of it. Over words these are a request or an answer. */
+export const ASKED_FOR =
+  'ask|our ask|current ask|revised ask|final ask|ask amount|ask size|ic ask|hold|our hold|final hold|proposed hold|bite|our bite|bite size|our bite size|target bite size|our interest|our participation|our portion|our part';
+
 /** What a kind says differently, or only it says. */
 export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>> = {
   holding: {
@@ -493,12 +497,16 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       'date received|received|received date|date added|date sourced|sourced date|sourcing date|intro date|date introduced|inbound date|date of receipt|intake date|date in|date logged|log date|first contact|first contact date|first seen|created date|date created|date of introduction|date reviewed|date opened|open date|opened|initial contact|initial contact date|date of first contact|teaser date|teaser received|cim date|cim received',
       'date|created|added|entry date|initial date|sourced|date shown|date presented|reviewed',
     ],
+    // What is ours says so. The size of a deal, and of the co-investment in it, is everybody's.
     targetCommitment: [
       `${each(
-        'target|proposed|expected|potential|anticipated|indicative|indicated|requested|estimated|max|maximum|planned|initial|our|our target',
-        'commitment|check|cheque|check size|cheque size|investment|equity|equity check|equity cheque|equity commitment|amount|size|allocation|ticket|ticket size|hold|coinvest|coinvest amount|coinvest size',
-      )}|equity check|equity cheque|check size|cheque size|ticket|ticket size|coinvest amount|coinvest size|coinvest available|commitment|commitment amount|our share|our target|target hold|hold size`,
-      'amount|size|investment amount|allocation|equity|equity amount|equity need|equity needed|equity required|equity available|available equity|coinvest opportunity|coinvest|capital need',
+        'target|proposed|expected|potential|anticipated|indicative|indicated|requested|estimated|max|maximum|planned|initial|our|our target|approved|ic approved|ic|recommended',
+        'commitment|check|cheque|check size|cheque size|investment|equity|equity check|equity cheque|equity commitment|amount|allocation|ticket|ticket size|hold',
+      )}|${each(
+        'our|our target|proposed|requested|planned|approved|ic approved|recommended',
+        'size|coinvest|coinvest amount|coinvest size|coinvest commitment',
+      )}|equity check|equity cheque|check size|cheque size|ticket|ticket size|commitment|commitment amount|our share|our target|hold size|${ASKED_FOR}|approval amount|ic approval amount|soft circle|soft circled|soft circled amount`,
+      'amount|size|investment amount|allocation|equity amount|coinvest amount|coinvest',
     ],
     source: [
       'source|deal source|source of deal|lead source|sourced by|sourced from|introduced by|referral|referred by|intermediary|origination|originator|channel|adviser|advisor|placement agent|broker|sourcing|origination source|source type|sourcing channel|how sourced|contact source|source referral|sell side adviser|sell side advisor|sell side|deal sourcing|sourced through',
@@ -749,6 +757,11 @@ const OF_THE_WHOLE_FUND: readonly [string, string] = [
   'total fund commitment|total commitment to the fund|total lp commitment|total partner commitment|total commitment all partner|aggregate commitment|aggregate fund commitment|total fund size|fund size|final fund size',
   'it is the size of the whole fund, not our part of it',
 ];
+/** Why the amounts of a deal that are not ours, or may not be, are left out (`deal-amounts.ts`). */
+export const OF_THE_WHOLE_DEAL = 'it is the size of the whole deal, not our part of it';
+export const ON_OFFER = 'it is what is on offer in the deal, not our part of it';
+export const OPEN_PART =
+  'it does not say whether it is our part or that of all investors. If it is ours, choose the target commitment for the column';
 export const LEFT_OUT: Partial<Record<BookKind, readonly (readonly [string, string])[]>> = {
   holding: [OF_THE_WHOLE_FUND],
   commitment: [OF_THE_WHOLE_FUND],
@@ -759,9 +772,20 @@ export const LEFT_OUT: Partial<Record<BookKind, readonly (readonly [string, stri
       'the pipeline keeps the stage a deal is at, not what may come next',
     ],
     [
-      'deal size|transaction size|enterprise value|ev|total equity|ebitda|revenue',
-      'it is the size of the whole deal, not our part of it',
+      `deal size|size of deal|transaction size|transaction value|enterprise value|ev|total equity|${each(
+        'target|expected|estimated|indicative|total',
+        'size|deal size',
+      )}|equity need|equity needed|equity required|equity requirement|equity raise|equity size|equity purchase price|capital need|capital needed|capital raise|raise|raise size|target raise|round|round size|ebitda|revenue`,
+      OF_THE_WHOLE_DEAL,
     ],
+    [
+      `available|amount available|equity available|available equity|coinvest size|coinvest opportunity|${each(
+        'available|target|expected|estimated|indicative|potential|total|max|maximum',
+        'coinvest|coinvest amount|coinvest size',
+      )}|available to us|offered to us|coinvest availability|coinvest capacity|coinvest on offer|coinvest offered|on offer|amount on offer|offered|amount offered`,
+      ON_OFFER,
+    ],
+    ['equity', OPEN_PART],
   ],
   statement: [
     OF_THE_WHOLE_FUND,

@@ -105,7 +105,7 @@ gainInPeriod strong: Realized Gain | Net Realized Gain/(Loss) | Net Change in Un
         'deal',
         `
 targetCommitment strong: Potential Investment | Proposed Check | Proposed Check Size | Est. Commitment | Expected Check Size | Requested Amount | Max Check
-targetCommitment weak: Equity Need | Equity Available | Co-Invest Opportunity ($mm)
+targetCommitment weak: Co-Invest ($mm) | Co-Invest Amount | Allocation
 receivedDate strong: Date Reviewed | Initial Contact | Date Opened | Teaser Date
 source strong: Sourcing | Origination Source | Source Type | Sourcing Channel | How Sourced | Sell-Side Advisor
 name strong: Deal Title | Pipeline Deal

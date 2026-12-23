@@ -6,6 +6,7 @@ import { OF_A_PERIOD, givenAlready, isMoney, namedAt, placeOf } from './columns.
 import { bookCurrencyOf } from './currencies.js';
 import { contentsOf, fits, isFundLike, isVehicleLike, mostAre, readAsTerms } from './contents.js';
 import type { Contents } from './contents.js';
+import { oursAlone } from './deal-amounts.js';
 import { NOT_KEPT_YET } from './entry-workbook.js';
 import type { EntrySheet } from './entry-workbook.js';
 import { DATED_KINDS } from './figures.js';
@@ -477,7 +478,8 @@ class Trial {
       }
     });
     this.preferByContents(kind, uses, claims);
-    return this.onOneSide(kind, uses, claims).sort(
+    const own = kind === 'deal' ? oursAlone(this.table, uses, claims) : claims;
+    return this.onOneSide(kind, uses, own).sort(
       (a, b) => a.rank - b.rank || a.yields - b.yields || a.at - b.at,
     );
   }
