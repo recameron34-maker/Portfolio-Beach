@@ -87,40 +87,38 @@ function StateBadge({ state }: { state: CapitalNoticeState }): ReactNode {
 }
 
 function Tiles({ page }: { page: CapitalNoticePage }): ReactNode {
-  const c = noticeCounts(page.items, page.alertDaysBeforeDue);
+  // Every notice that waits comes with each page of the register, however long that is; the paid
+  // ones are counted on the page alone, so a register of several pages has no count of them.
+  const waiting = noticeCounts(page.attention, page.alertDaysBeforeDue);
+  const { reconciled } = noticeCounts(page.items, page.alertDaysBeforeDue);
   // A funded notice is no longer due, though it still waits to be reconciled; the private portal
   // funds nothing (decision 0041, D11).
   const waits = privateMode ? openWords() : 'not yet funded';
   const open = openWords();
-  // Counts of the first page would not be counts of the register.
-  const partial = page.nextCursor !== null;
   return (
     <div ref={balanceTiles} className="pb-tiles" data-testid="notice-tiles">
       <CountTile
         label="Overdue"
-        count={c.overdue}
+        count={waiting.overdue}
         hint={`Past the due date, ${waits}`}
-        tone={c.overdue > 0 ? 'bad' : undefined}
-        partial={partial}
+        tone={waiting.overdue > 0 ? 'bad' : undefined}
       />
       <CountTile
         label="Due soon"
-        count={c.dueSoon}
+        count={waiting.dueSoon}
         hint={`Due within ${plural(page.alertDaysBeforeDue, 'day')}, ${waits}`}
-        tone={c.dueSoon > 0 ? 'watch' : undefined}
-        partial={partial}
+        tone={waiting.dueSoon > 0 ? 'watch' : undefined}
       />
       <CountTile
         label="In flight"
-        count={c.inFlight}
+        count={waiting.inFlight}
         hint={open.charAt(0).toUpperCase() + open.slice(1)}
-        partial={partial}
       />
       <CountTile
         label={noticeState('Reconciled').word}
-        count={c.reconciled}
+        count={reconciled}
         hint="The payment is on record"
-        partial={partial}
+        partial={page.nextCursor !== null}
       />
     </div>
   );
