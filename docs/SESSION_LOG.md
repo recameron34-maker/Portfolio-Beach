@@ -3203,3 +3203,14 @@ The second reviews of the parts that were live ended while the sales part was be
 **What changed.** `scripts/branch-build.mjs` ends the host's build of any branch but `main` within a second, before anything is installed. Tests first (6); proven with pnpm itself: with a branch named the install stops with exit 1, with `main` it goes through. Whoever releases looks at the check "Workers Builds" of the merge commit: one that failed in the second it started was skipped.
 
 **For the owner.** Either the host's paid plan (from 5 US dollars a month) and "Retry build" on the newest build of `main`, or wait for the day the free minutes are filled again. Either way "Enable Preview Builds" can go off.
+
+
+### Session 73 (2026-12-23): issue 86, three small faults of the pages
+
+**What changed for a person.**
+
+- The list of exceptions counts days by the calendar of where the reader is, as an exception's own page does. One opened at ten in the evening said "today" until ten the next evening.
+- Rows pasted into the team schedule are not said to be added before the schedule was looked at. While it is being read the panel says so. It said "Will be added" of a row that was there already, for as long as the answer took.
+- Every chart's "Show table" button says which chart it is of to someone who uses a screen reader. Performance has five of them, and they all had the same name. The button's words change with what is shown, so it no longer says "pressed" as well: with both, a reader heard "Show chart, pressed" while the table was up.
+
+**Verified.** Each has a test that failed first. The tests of the schedule, of the exceptions, of the charts and of the pages with charts (371) pass, with types, lint, format, style and employer-data checks.

@@ -121,10 +121,20 @@ describe('exceptions helpers', () => {
 
   it('ages an exception in whole days by the calendar, never a negative age', () => {
     const now = new Date('2025-07-14T09:00:00Z');
-    expect(ageLabel('2025-07-14T08:00:00.000Z', now)).toBe('today');
-    expect(ageLabel('2025-07-13T08:00:00.000Z', now)).toBe('1 day');
-    expect(ageLabel('2025-07-02T10:15:00.000Z', now)).toBe('11 days');
-    expect(ageLabel('2025-07-15T10:15:00.000Z', now)).toBe('today');
+    expect(ageLabel('2025-07-14T08:00:00.000Z', now, 'UTC')).toBe('today');
+    expect(ageLabel('2025-07-13T08:00:00.000Z', now, 'UTC')).toBe('1 day');
+    expect(ageLabel('2025-07-02T10:15:00.000Z', now, 'UTC')).toBe('12 days');
+    expect(ageLabel('2025-07-15T10:15:00.000Z', now, 'UTC')).toBe('today');
+  });
+
+  it('ages it by the days of where the reader is, as its own page dates it', () => {
+    // Nine in the morning in Chicago; the first was opened at ten the evening before.
+    const morning = new Date('2025-07-15T14:00:00Z');
+    expect(ageLabel('2025-07-15T03:00:00.000Z', morning, 'America/Chicago')).toBe('1 day');
+    expect(ageLabel('2025-07-15T05:30:00.000Z', morning, 'America/Chicago')).toBe('today');
+    // Eight in the evening there, when the day in UTC is the next one already.
+    const evening = new Date('2025-07-16T01:00:00Z');
+    expect(ageLabel('2025-07-15T13:00:00.000Z', evening, 'America/Chicago')).toBe('today');
   });
 
   it('reads the command roles from the contract and gates the transitions by the table', () => {
