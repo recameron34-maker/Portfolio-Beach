@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Field as FluentField, Textarea } from '@fluentui/react-components';
@@ -13,6 +13,7 @@ import { commandLabel, commandOptions, humanizeState } from '../../lib/states.js
 import type { CommandOption } from '../../lib/states.js';
 import { resultSuffix } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
+import { useNextPlace } from '../book/next-place.js';
 import { CaseBlock } from '../deal/UnderwritingCard.js';
 import { STALE_CASE } from '../deal/underwriting.js';
 import {
@@ -307,6 +308,8 @@ function TaskLook({ line, roles, log, onDone }: LookProps): ReactNode {
   const command = useTaskCommand();
   const [note, setNote] = useState('');
   const [changing, setChanging] = useState(false);
+  const change = useId();
+  useNextPlace(changing ? 1 : 0, [change]);
   const question = line.kind === 'question';
   if (changing)
     return (
@@ -315,7 +318,7 @@ function TaskLook({ line, roles, log, onDone }: LookProps): ReactNode {
           id: line.id,
           rowVersion: line.rowVersion ?? 0,
           title: line.facts.text ?? '',
-          ownerId: line.with.person?.id ?? null,
+          owner: line.with.person,
           dueDate: line.due,
         }}
         log={log}
@@ -368,7 +371,7 @@ function TaskLook({ line, roles, log, onDone }: LookProps): ReactNode {
           Mark as done
         </Button>
         {mayWriteTasks(roles) ? (
-          <Button size="small" appearance="subtle" onClick={() => setChanging(true)}>
+          <Button id={change} size="small" appearance="subtle" onClick={() => setChanging(true)}>
             Change
           </Button>
         ) : null}

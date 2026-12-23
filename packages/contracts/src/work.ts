@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { decimalString, isoDate, person, uuid } from './schemas.js';
-import { recordRef } from './tasks.js';
+import { decimalString, isoDate, uuid } from './schemas.js';
+import { givenTo, recordRef } from './tasks.js';
 
 /*
  * My work (decision 0041 D32, docs/18 section 26): what waits for a person over the whole book,
@@ -114,7 +114,7 @@ export const workLine = z
       })
       .strict(),
     /** Whom it waits for: a person when it was given to one, else whoever holds one of the roles. */
-    with: z.object({ person: person.nullable(), roles: z.array(z.string()) }).strict(),
+    with: z.object({ person: givenTo.nullable(), roles: z.array(z.string()) }).strict(),
     since: isoDate.nullable(),
     due: isoDate.nullable(),
     when: workGroup,
@@ -127,8 +127,8 @@ export const workLine = z
   .strict();
 export type WorkLine = z.infer<typeof workLine>;
 
-/** The reader's own lines, or everything that waits for somebody. */
-export const workWho = z.enum(['mine', 'everyone']);
+/** The reader's own lines, everything that waits for somebody, or what waits with nobody. */
+export const workWho = z.enum(['mine', 'everyone', 'nobody']);
 export type WorkWho = z.infer<typeof workWho>;
 
 /** The most lines one answer holds; `more` says how many it leaves out. */
@@ -160,12 +160,14 @@ export const workPage = z
         everyone: count,
         /** The reader's role would take the step, and a second person has to. */
         secondPerson: count,
-        /** Given to nobody yet. */
+        /** Given to nobody yet, or to somebody who cannot open it any more. */
         nobody: count,
       })
       .strict(),
     /** The kinds there is something of, in the order they are listed. */
-    kinds: z.array(z.object({ kind: workKind, mine: count, everyone: count }).strict()),
+    kinds: z.array(
+      z.object({ kind: workKind, mine: count, everyone: count, nobody: count }).strict(),
+    ),
     /** The kinds whose own list the reader's role does not open: nothing is said of them. */
     hidden: z.array(workKind),
   })

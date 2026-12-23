@@ -62,6 +62,13 @@ export const taskState = z.enum(['open', 'done']);
 export const clientQuestion = z.object({ askedBy: trimmedText(200).min(1), askedOn: isoDate });
 export type ClientQuestion = z.infer<typeof clientQuestion>;
 
+/**
+ * Whoever something was given to. `gone` is there only when they cannot open it any more: they left,
+ * or a wall stands before its record now. It waits for somebody else to take it then.
+ */
+export const givenTo = person.extend({ gone: z.boolean().optional() });
+export type GivenTo = z.infer<typeof givenTo>;
+
 export const taskRow = z
   .object({
     id: uuid,
@@ -69,7 +76,7 @@ export const taskRow = z
     state: taskState,
     /** What it is about; null for a task about nothing on record. */
     about: recordRef.nullable(),
-    owner: person.nullable(),
+    owner: givenTo.nullable(),
     dueDate: isoDate.nullable(),
     createdOn: isoDate,
     createdBy: person.nullable(),

@@ -71,16 +71,23 @@ export function listedDays(entries: readonly CalendarEntry[], from: string, toda
   return [...days].map(([on, of]) => ({ on, entries: of })).sort((a, b) => (a.on < b.on ? -1 : 1));
 }
 
-/** What is nearest to days with nothing on them: the next entry, and what of the weeks before is still open. */
-export const nearestTo = (
+/**
+ * What is nearest to days with nothing on them: the next entry that is still to come, and what of
+ * the weeks before is still open. A notice that was paid early is not what comes next, unless
+ * everything after these days is done, as it is after days long gone.
+ */
+export function nearestTo(
   entries: readonly CalendarEntry[],
   { from, to }: { from: string; to: string },
-): { next: CalendarEntry | null; open: CalendarEntry[] } => ({
-  next: entries.find(({ on }) => on > to) ?? null,
-  open: entries.filter(
-    (entry) => !entry.done && lastDay(entry) < from && lastDay(entry) >= lookedBackTo(from),
-  ),
-});
+): { next: CalendarEntry | null; open: CalendarEntry[] } {
+  const after = entries.filter(({ on }) => on > to);
+  return {
+    next: after.find(({ done }) => !done) ?? after[0] ?? null,
+    open: entries.filter(
+      (entry) => !entry.done && lastDay(entry) < from && lastDay(entry) >= lookedBackTo(from),
+    ),
+  };
+}
 
 /* ---- Words ---- */
 
@@ -157,5 +164,7 @@ export const nextWords = (
 /** What is said of a day that has passed with something still to do; null for everything else. */
 export function lateWords(entry: CalendarEntry, today: string): string | null {
   if (entry.done || lastDay(entry) >= today) return null;
-  return entry.what === 'planned_exit' ? 'Still held' : 'Still open';
+  return entry.what === 'planned_exit' || entry.what === 'loan_matures'
+    ? 'Still held'
+    : 'Still open';
 }

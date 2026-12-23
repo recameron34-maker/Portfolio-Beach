@@ -8,6 +8,7 @@ import {
   problemDetails,
   taskPage,
   taskRow,
+  workPage,
 } from '@pb/contracts';
 import type { CommentRow, RecordKey, TaskRow } from '@pb/contracts';
 import { SYSTEM_USER_ID } from '@pb/db';
@@ -247,6 +248,73 @@ describe('tasks and comments', () => {
       await post('viewer.one', `/tasks/${id}/commands`, away).expect(403);
       await move('ops.one', id, away);
       await post('viewer.one', `/tasks/${id}/commands`, { command: 'done' }).expect(422);
+    });
+
+    it('waits for somebody again once whoever has it left, or is put outside the wall of its record', async () => {
+      const gone = user('deal.three');
+      const left = await add('ops.one', {
+        title: 'Read the lease',
+        ownerId: gone.id,
+        dueDate: h.dataset.asOf,
+      });
+      const kept = await add('ops.one', { title: 'File the lease', ownerId: gone.id });
+      await move('ops.one', kept.id, { command: 'change', ownerId: user('ops.two').id });
+      const member = user(inside());
+      const behind = await add(inside(), {
+        title: 'Read the draft terms again',
+        about: walled(),
+        ownerId: member.id,
+      });
+      const second = h.dataset.users.find(
+        (u) =>
+          u.id !== member.id &&
+          u.roles.some((r) => r === 'deal_team' || r === 'approver') &&
+          h.dataset.walls[0]!.memberUserIds.includes(u.id),
+      )!;
+      const waiting = async (who: string) =>
+        workPage.parse((await get(who, '/work?who=nobody').expect(200)).body);
+      const before = await waiting('ops.one');
+      expect(before.lines.map(({ id }) => id)).not.toContain(left.id);
+      await h.runtime.db.query('update core.app_user set is_active = false where id = $1', [
+        gone.id,
+      ]);
+      const wall = await h.runtime.db.query<{ wall_id: string }>(
+        'delete from core.wall_member where user_id = $1 returning wall_id',
+        [member.id],
+      );
+      try {
+        const page = await waiting('ops.one');
+        const line = page.lines.find(({ id }) => id === left.id);
+        expect(line).toMatchObject({
+          mine: null,
+          when: 'this_week',
+          with: { person: { ...person('deal.three'), gone: true }, roles: [] },
+        });
+        expect(page.counts.nobody).toBe(before.counts.nobody + 1);
+        expect(page.lines.map(({ id }) => id)).not.toContain(kept.id);
+        expect((await tasksOf('ops.one', 'limit=200')).find(({ id }) => id === left.id)).toEqual({
+          ...left,
+          owner: { ...person('deal.three'), gone: true },
+        });
+        // Whoever is still inside the wall learns it; nobody outside it learns that there is a task.
+        const inWall = (await waiting(second.externalId)).lines.find(({ id }) => id === behind.id);
+        expect(inWall?.with.person).toEqual({ ...person(inside()), gone: true });
+        expect(page.lines.map(({ id }) => id)).not.toContain(behind.id);
+        expect((await waiting(member.externalId)).lines.map(({ id }) => id)).not.toContain(
+          behind.id,
+        );
+        await move('ops.one', left.id, { command: 'change', ownerId: user('ops.two').id });
+        expect((await waiting('ops.one')).counts.nobody).toBe(before.counts.nobody);
+      } finally {
+        await h.runtime.db.query('update core.app_user set is_active = true where id = $1', [
+          gone.id,
+        ]);
+        for (const { wall_id } of wall)
+          await h.runtime.db.query(
+            'insert into core.wall_member (wall_id, user_id) values ($1, $2)',
+            [wall_id, member.id],
+          );
+      }
     });
 
     it('leaves the next step of a note to its note: it is in no list here and takes no command', async () => {

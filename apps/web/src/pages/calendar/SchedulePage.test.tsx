@@ -756,6 +756,41 @@ describe('what is done from the schedule', () => {
     }
   });
 
+  it('gives the keyboard the days on screen when the entry it came from is gone', async () => {
+    const user = userEvent.setup();
+    entries = [{ ...CALL, done: false }, ...JULY];
+    answer = { asOf: '2025-07-01' };
+    mockApi(
+      routes({
+        [`/api/v1/schedule-entries/${id(6)}`]: ok(CALL_ROW),
+        [`/api/v1/schedule-entries/${id(6)}/commands`]: () => {
+          entries = [...JULY];
+          return ok({ ...CALL_ROW, cancelled: { on: '2025-07-01', by: PERSON.ops } });
+        },
+      }),
+    );
+    renderWithQuery(<SchedulePage />);
+    (await screen.findAllByRole('button', { name: /Weekly call/ }))[0]!.focus();
+    await user.keyboard('{Enter}');
+    await user.click(await screen.findByRole('button', { name: 'Take it off the schedule' }));
+    await user.click(screen.getByRole('button', { name: 'Take it off' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: /Weekly call/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Jun 30 to Jul 6, 2025' })).toHaveFocus();
+  });
+
+  it('gives the keyboard back to the button that opened the form of a task', async () => {
+    const user = userEvent.setup();
+    mockApi(routes());
+    renderWithQuery(<SchedulePage />);
+    (await screen.findByRole('button', { name: 'Add a task' })).focus();
+    await user.keyboard('{Enter}');
+    expect(within(screen.getByTestId('schedule-add')).getByLabelText(/^What/)).toHaveFocus();
+    screen.getByRole('button', { name: 'Cancel' }).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: 'Add a task' })).toHaveFocus();
+  });
+
   it('adds something of the team’s own, which begins today or on the first day on screen', async () => {
     const user = userEvent.setup();
     entries = [];

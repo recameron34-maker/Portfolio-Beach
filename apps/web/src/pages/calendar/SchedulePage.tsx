@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
@@ -21,6 +21,7 @@ import { today } from '../../lib/day.js';
 import { downloadBytes, downloadStartedWords } from '../../lib/download.js';
 import { formatDate, lowerFirst } from '../../lib/format.js';
 import { useActionLog } from '../../lib/workflow.js';
+import { useNextPlace } from '../book/next-place.js';
 import { peopleQuery } from '../work/api.js';
 import { mayWriteTasks } from '../work/list.js';
 import { TaskForm } from '../work/TaskForm.js';
@@ -57,7 +58,7 @@ import './schedule.css';
 
 const TITLE = 'Team schedule';
 const WHAT_STANDS_HERE =
-  'What has a day stands here, worked out from the records each time the page is opened: notices to pay, dates of deals, the papers, values and reports of each quarter, terms that end, and the tasks of each person. Meetings, trips and time away are what the team adds.';
+  'What has a day stands here, worked out from the records each time the page is opened: notices to pay, dates of deals, the papers, values and reports of each quarter, terms and loans that end, and the tasks of each person. Meetings, trips and time away are what the team adds.';
 
 const VIEWS: readonly { view: CalendarView; words: string }[] = [
   { view: 'week', words: 'Week' },
@@ -70,6 +71,9 @@ const SPANS = [
   { months: 3, words: '3 months' },
   { months: 12, words: '12 months' },
 ] as const;
+
+/** The days on screen by their name: where the keyboard goes on when what it was on is gone. */
+const PERIOD_ID = 'schedule-period';
 
 type Go = (change: Partial<Record<keyof CalendarSearch, string | number | undefined>>) => void;
 
@@ -132,7 +136,7 @@ function Steps({
           onClick={() => go(stepped(search, view, day, 1))}
         />
       </div>
-      <h2 className="pb-schedule-period" aria-live="polite">
+      <h2 id={PERIOD_ID} className="pb-schedule-period" aria-live="polite" tabIndex={-1}>
         {periodWords(period)}
       </h2>
     </Toolbar>
@@ -410,6 +414,10 @@ export function SchedulePage(): ReactNode {
   // A new entry begins today, or on the first day on screen when today is not one of them.
   const { from, to } = screen?.period ?? asked;
   const isEmpty = screen !== null && entries.length === 0;
+  const addTask = useId();
+  useNextPlace(adding ? 1 : 0, [addTask]);
+  // An entry can go after its panel has closed and given the keyboard back to it.
+  useNextPlace(entries.length, [PERIOD_ID]);
   const around = useQuery({
     ...calendarQuery({ ...aroundOf(screen?.period ?? asked), on: today() }),
     enabled: isEmpty,
@@ -454,7 +462,7 @@ export function SchedulePage(): ReactNode {
               </Button>
             ) : null}
             {adds.task === null ? null : (
-              <Button appearance="secondary" onClick={adds.task}>
+              <Button id={addTask} appearance="secondary" onClick={adds.task}>
                 Add a task
               </Button>
             )}
@@ -530,6 +538,7 @@ export function SchedulePage(): ReactNode {
           opened={opened}
           onSaid={log.record}
           onClosed={() => setOpened(null)}
+          onFocusLost={() => document.getElementById(PERIOD_ID)?.focus({ preventScroll: true })}
         />
       )}
       {pasting ? (

@@ -25,7 +25,14 @@ import { ADAPTERS } from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
 import { NOTE_ENTITY } from '../relationships/interactions.js';
-import { loadRecordRefs, recordKeyText, requireInside, requireRecord } from './records.js';
+import {
+  givenToOf,
+  isShutOut,
+  loadRecordRefs,
+  recordKeyText,
+  requireInside,
+  requireRecord,
+} from './records.js';
 
 /*
  * Tasks (decision 0041 D32, docs/18 section 26). A task follows the record it is about: one about
@@ -53,6 +60,7 @@ const columns = (zone: string) => ({
   recordId: task.regardingId,
   ownerId: task.ownerId,
   ownerName: owner.displayName,
+  ownerGone: isShutOut(owner, task.regardingEntity, task.regardingId),
   dueDate: task.dueDate,
   createdOn: dayOnRecord(task.createdAt, zone),
   createdBy: task.createdBy,
@@ -103,7 +111,7 @@ export async function loadTasks(
       title: row.title,
       state: taskState.parse(row.state),
       about: key === undefined ? null : (records.get(recordKeyText(key)) ?? null),
-      owner: personOf(row.ownerId, row.ownerName),
+      owner: givenToOf(row.ownerId, row.ownerName, row.ownerGone),
       dueDate: row.dueDate,
       createdOn: row.createdOn,
       createdBy: personOf(row.createdBy, row.createdByName),

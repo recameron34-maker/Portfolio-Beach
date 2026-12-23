@@ -130,6 +130,24 @@ describe('comments on a record', () => {
     expect(sentPosts()[0]?.[1]).toMatchObject({ body: 'At @b', names: [] });
   });
 
+  it('says so when a name typed by hand reaches nobody, and sends it all the same', async () => {
+    const user = userEvent.setup();
+    mockApi(routes());
+    renderWithQuery(<RecordComments about={POSITION} />);
+    const field = await screen.findByLabelText('New comment');
+    await user.type(field, 'See the second page, @avry please');
+    expect(field).toHaveAccessibleDescription(
+      '"@avry" names nobody on the team, so nobody is told. Choose the name from the list after the @.',
+    );
+    await user.clear(field);
+    await user.type(field, 'See the second page, @ave');
+    // The list is open for it: there is nothing to say yet.
+    expect(await screen.findByRole('listbox')).toBeInTheDocument();
+    expect(field).toHaveAccessibleDescription(/^Type @ to name a colleague/);
+    await user.keyboard('{Enter}');
+    expect(field).toHaveAccessibleDescription(/^Type @ to name a colleague/);
+  });
+
   it('sends nothing empty', async () => {
     const user = userEvent.setup();
     mockApi(routes());

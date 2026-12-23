@@ -6,6 +6,7 @@ import {
   auditEvidence,
   auditPage,
   problemDetails,
+  taskRow,
 } from '@pb/contracts';
 import type { AuditPage } from '@pb/contracts';
 import { SYSTEM_USER_ID, schema, withUserContext } from '@pb/db';
@@ -135,6 +136,43 @@ describe('audit trail (SEC-11)', () => {
     });
     // The event itself is there for every audit reader; what it is about stays behind the wall.
     expect(await recordOf('ops.one', walled)).toBeNull();
+  });
+
+  it('names a task and says which day it had to a reader who may read it, and to nobody else', async () => {
+    const send = async (who: string, path: string, body: object, status: number) => {
+      const res = await h
+        .http()
+        .post(`/api/v1${path}`)
+        .set('authorization', h.as(who))
+        .send(body)
+        .expect(status);
+      return taskRow.parse(res.body);
+    };
+    const eventsOf = async (who: string, id: string) =>
+      auditPage.parse(
+        (
+          await h
+            .http()
+            .get(`/api/v1/audit/events?action=task.change&entityId=${id}`)
+            .set('authorization', h.as(who))
+            .expect(200)
+        ).body,
+      ).items;
+    const task = { title: 'Read the lease', dueDate: '2025-07-01' };
+    const later = { command: 'change', dueDate: '2025-07-08' };
+    const plain = await send('ops.one', '/tasks', task, 201);
+    await send('ops.one', `/tasks/${plain.id}/commands`, later, 200);
+    expect(await eventsOf('audit.one', plain.id)).toMatchObject([
+      {
+        record: { name: 'Read the lease', date: '2025-07-08' },
+        changes: [{ field: 'dueDate', before: '2025-07-01', after: '2025-07-08' }],
+      },
+    ]);
+    const about = { entity: 'core.investment', id: h.dataset.scenarios.walled_deal![0]! };
+    const walled = await send('deal.three', '/tasks', { ...task, about }, 201);
+    await send('deal.three', `/tasks/${walled.id}/commands`, later, 200);
+    // The event is there for every reader of the trail; what the task says stays behind the wall.
+    expect(await eventsOf('audit.one', walled.id)).toMatchObject([{ record: null, changes: [] }]);
   });
 
   it('leaves out what was only opened when asked for changes', async () => {

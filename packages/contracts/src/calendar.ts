@@ -37,6 +37,7 @@ export const calendarDay = z.enum([
   'committed',
   'investment_period_end',
   'term_end',
+  'loan_matures',
   'task_due',
   'question_due',
   'diligence_due',

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@fluentui/react-components';
@@ -9,6 +9,7 @@ import { Card, EmptyState, PageSkeleton, SectionHeader } from '../../components/
 import { plural } from '../../lib/format.js';
 import { today } from '../../lib/day.js';
 import { useActionLog } from '../../lib/workflow.js';
+import { useNextPlace } from '../book/next-place.js';
 import { workQuery } from '../work/api.js';
 import { hiddenWords, mayWriteTasks } from '../work/list.js';
 import { TaskForm } from '../work/TaskForm.js';
@@ -28,6 +29,8 @@ export function TasksTab(): ReactNode {
   const q = useQuery(workQuery({ who: 'everyone', investmentId: id, on: today() }));
   const log = useActionLog();
   const [adding, setAdding] = useState(false);
+  const add = useId();
+  useNextPlace(adding ? 1 : 0, [add]);
   if (q.isPending || detail === undefined) return <PageSkeleton rows={4} />;
   if (q.isLoadingError)
     return <UnavailableState card error={q.error} subject="The open work on this position" />;
@@ -53,7 +56,7 @@ export function TasksTab(): ReactNode {
           {...(mayWriteTasks(roles) && !adding
             ? {
                 actions: (
-                  <Button size="small" onClick={() => setAdding(true)}>
+                  <Button id={add} size="small" onClick={() => setAdding(true)}>
                     Add a task
                   </Button>
                 ),

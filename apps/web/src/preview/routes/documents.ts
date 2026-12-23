@@ -43,7 +43,6 @@ import {
   searchWords,
 } from '@pb/workflows';
 import type { DocumentCommand } from '@pb/workflows';
-import { dayOf } from '../../lib/day.js';
 import { documentSamplePath } from '../book.js';
 import type { BookDocument, BookInvestment, BookSponsorFund, PreviewBook } from '../book.js';
 import { sha256Hex } from '../hash.js';

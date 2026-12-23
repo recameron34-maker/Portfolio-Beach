@@ -93,7 +93,8 @@ const PARTS: readonly Part[] = [
           <>
             Open <Link to="/work">My work</Link> first: it lists what waits for you over the whole
             book, by day, and each line leads to the page where it is done. Add your own with{' '}
-            <b>Add a task</b>, for yourself or for a colleague, about any record or none.
+            <b>Add a task</b>, for yourself or for a colleague, about any record or none. What
+            nobody has yet, or somebody had who left, stands under <b>Nobody&apos;s</b>.
           </>
         ),
       },
