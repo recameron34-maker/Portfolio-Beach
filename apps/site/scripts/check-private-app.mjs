@@ -219,10 +219,12 @@ const NEVER_CAME = 'it was not there after a minute';
 /**
  * A browser hands a PDF that a page shows over to a viewer of its own: it loads the viewer and what
  * that is made of from addresses no page has, and breaks off the load of the paper in its frame.
- * None of it is a request of ours that failed.
+ * WebKit as this walk has it, on Linux, has no such viewer. It says that it has one and then loads
+ * no PDF in any frame, which Safari does. None of it is a request of ours that failed. A paper that
+ * the rules of the page keep out of its frame is one: a browser says that in the console.
  */
 const OF_THE_BROWSER = /^(?:chrome|chrome-extension|webkit-pdfjs-viewer):/;
-const BROKEN_OFF = ['net::ERR_ABORTED', 'Load request cancelled'];
+const BROKEN_OFF = ['net::ERR_ABORTED', 'Load request cancelled', 'Frame load interrupted'];
 const isOfViewer = (request) =>
   OF_THE_BROWSER.test(request.url()) ||
   (request.url().startsWith('blob:') &&
