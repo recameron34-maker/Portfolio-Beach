@@ -54,12 +54,15 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 **Features**
 - Document index over the document adapter (SharePoint in production) with metadata: sponsor, fund, company, period, doc type, confidentiality, hash, received date.
 - AI classifier assigns metadata with a confidence score; below the threshold (`classifierConfidenceThreshold`) it goes to a review queue.
-- Doc types (config): quarterly financials, quarterly letter, capital call, distribution notice, capital account statement, K-1, audited financials, CIM, management presentation, LPA, side letter, subscription docs, closing set, valuation support, AGM materials, other.
+- Doc types (config): quarterly financials, quarterly letter, capital call, distribution notice, capital account statement, K-1, audited financials, CIM, management presentation, LPA, side letter, subscription docs, closing set, valuation support, AGM materials, investment memo, other.
 - Expected Document tracker per investment and period with aging and "missing" alerts.
 - A capital account statement is one of two kinds, and the kind is its link (decision 0023): linked to a position it is our capital account for that one co-investment or continuation vehicle, or, when the position is a fund commitment's, our account in that fund (decision 0027); linked to no position it is our account in a fund we committed to. The tracker expects a statement per fund position, and one fund-level statement per committed fund that has a pooled commitment with no position; only a statement linked to no position fills a fund's row (`docs/18` section 6). A statement that names a position which does not link to exactly one, or whose reference and company name disagree, goes to the review queue whatever the classifier's confidence (`docs/18` section 6); the reviewer chooses the position or leaves it empty for a fund statement.
 - Full-text and semantic search, filtered by permissions. The full-text search finds every word by how it begins, in any order; one with no word in it finds nothing.
 - Adding a document by hand, with what it is and what it belongs to, and opening it again; one field that chooses a document by its title wherever a record needs one (decision 0041, D20).
 - A statement, a notice or a report added with the team's own files is kept as the document it is, filed for what its figures are about and behind the same wall, and every figure names that document and its page (decision 0041, D10).
+- A paper without figures added there (a memo, a letter, an agreement, a scan) is offered to be kept as a document, one by one or all at once, with what it says of itself filled in and confirmed by the person (decision 0041, D24).
+- The documents of a deal, behind the wall of the deal, found from each position it opened once it has closed (decision 0041, D24).
+- A paper stands beside the figures read from it, at the page of the figure in hand; a document's page shows what was read from it, and a record leads to its document at its page (decision 0041, D24).
 - Duplicate detection by content hash.
 **Prototype scope:** local folder adapter; synthetic PDFs from `tools/synthetic`.
 **Depends on:** M1.
@@ -68,6 +71,8 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 - No document is processed for extraction without an index row.
 - A user cannot find, via search, a document attached to a record they cannot see (test).
 - Adding a file that is already on record adds nothing, and says nothing about a document the person may not open (test).
+- A person outside the wall of a deal finds none of its documents: not in a list, a search, a count, by their address, as a file, by adding the same file, or by name in the audit trail (test).
+- A file is what it holds and not what its name says; one that may hold macros is refused, with what to save it as (test).
 
 ## M4. AI Extraction Engine
 **Purpose:** turn sponsor reports into reviewed data with citations.
@@ -116,11 +121,14 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 - Warm paths, cooling-contact alerts (interaction below the contact's normal pattern), Sponsor 360 page.
 - What each of a sponsor's funds holds, on the Sponsor 360 page (issue 86, decision 0041 D22): every company by fund, with the fund's cost, its value, its value over its cost and the fund's share of the company at the latest date on record. What the company has paid back to the fund is not given, so that ratio is not called a multiple. The figures are the whole fund's, as its reports state them. The sum of a fund is over the companies stated at its latest date and says of how many it is; an older figure stands with its own date beside it and is in no sum. A company nobody gave figures of is a name.
 - Opt-in per user; users can view and remove their captured items.
+- A call, a meeting or a note written down by hand, on a sponsor, a deal or a position: the day, who was there, what was said and what comes next, which waits for its owner on Home. Its writer puts it right or takes it back, and what it said before stays (decision 0041, D24). It needs no mailbox, so it is how activity is recorded in the private portal.
 **Prototype scope:** synthetic mailbox fixtures.
 **Depends on:** M1.
 **AC**
 - No raw email body is persisted anywhere (schema test + log scan test).
 - Same message processed twice creates one Interaction.
+- A captured message can hold no words of its own, and a note of a person can name no message (test in SQL).
+- A note about a deal or a position is read by nobody outside its wall, and neither is its next step (test).
 - Score components are shown and sum to the displayed score.
 
 ## M7. Diligence and IC Workflow

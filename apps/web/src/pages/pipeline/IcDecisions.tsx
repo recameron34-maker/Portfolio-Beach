@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
+import { Link } from '@tanstack/react-router';
 import {
   Button,
   Dropdown,
@@ -16,6 +17,8 @@ import { formatDate, formatMoneyM, plural } from '../../lib/format.js';
 import { humanizeState } from '../../lib/states.js';
 import { blockedTitle, resultSuffix } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
+import { DocumentField } from '../documents/DocumentField.js';
+import type { ChosenDocument } from '../documents/DocumentField.js';
 import { useRecordIcDecision } from './api.js';
 import {
   conditionsFromText,
@@ -36,6 +39,9 @@ function isOutcome(value: string): value is Outcome {
 
 const NOT_AT_IC = 'IC decisions are recorded while the deal is at IC';
 
+/** What the paper a committee decides on is filed as, when it is added here. */
+const COMMITTEE_PAPER = 'doc_type.investment_memo';
+
 function DecisionForm({
   opportunityId,
   stage,
@@ -52,6 +58,7 @@ function DecisionForm({
   const [decision, setDecision] = useState<Outcome | ''>('');
   const [amount, setAmount] = useState('');
   const [conditions, setConditions] = useState('');
+  const [memo, setMemo] = useState<ChosenDocument | null>(null);
   const [touched, setTouched] = useState(false);
   const reasonId = useId();
   const amountText = amount.trim();
@@ -73,6 +80,7 @@ function DecisionForm({
           decision,
           ...(amountText === '' ? {} : { amount: amountText }),
           conditions: conditionsFromText(conditions),
+          ...(memo === null ? {} : { memoDocumentId: memo.id }),
         },
       },
       {
@@ -82,6 +90,7 @@ function DecisionForm({
             `IC decision recorded: ${humanizeState(decision)} on ${formatDate(decisionDate)} ${resultSuffix()}`,
           );
           setConditions('');
+          setMemo(null);
           setAmount('');
           setDecision('');
           setDecisionDate('');
@@ -186,6 +195,16 @@ function DecisionForm({
           onChange={(_e, d) => setConditions(d.value)}
         />
       </FluentField>
+      <div className="pb-pipe-span-2">
+        <DocumentField
+          label="Committee paper"
+          hint="Optional: the paper the committee decided on."
+          value={memo}
+          onChange={setMemo}
+          opportunityId={opportunityId}
+          fileType={COMMITTEE_PAPER}
+        />
+      </div>
       <div className="pb-actions pb-pipe-form-end">
         {button}
         {reason}
@@ -245,6 +264,13 @@ export function IcDecisionsCard({
                   <td className="pb-nowrap">{formatDate(d.decisionDate)}</td>
                   <td>
                     <Badge tone={decisionTone(d.decision)}>{humanizeState(d.decision)}</Badge>
+                    {d.memoDocumentId === null ? null : (
+                      <span className="pb-cell-sub">
+                        <Link to="/documents/$id" params={{ id: d.memoDocumentId }}>
+                          Committee paper
+                        </Link>
+                      </span>
+                    )}
                   </td>
                   <NumCell>{formatMoneyM(d.amount)}</NumCell>
                   <td>

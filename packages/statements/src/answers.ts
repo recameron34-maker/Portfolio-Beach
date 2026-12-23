@@ -27,12 +27,31 @@ export interface Candidate {
 const SCALE_UNKNOWN =
   'The paper does not say whether its amounts are whole, in thousands or in millions.';
 const CURRENCY_UNKNOWN = 'The paper does not name its currency.';
-const IN_FULL = {
+
+/** A reason with an amount in the middle of it, to say and to find again. */
+interface Around {
+  from: string;
+  to: string;
+}
+const IN_FULL: Around = {
   from: 'The unit the paper names would make one of its amounts ',
   to: ': they may be printed in full.',
 };
+const IN_THOUSANDS: Around = {
+  from: 'The paper does not name the unit of its amounts, and in whole units the largest would be only ',
+  to: ': they may be in thousands.',
+};
 /** The unit named on the paper makes an amount too large to be one of its kind. */
 export const mayBeInFull = (amount: string): string => `${IN_FULL.from}${amount}${IN_FULL.to}`;
+/** No unit is named, and the amounts are small for what they are of. */
+export const mayBeInThousands = (amount: string): string =>
+  `${IN_THOUSANDS.from}${amount}${IN_THOUSANDS.to}`;
+
+function foundIn(why: string, { from, to }: Around): string | null {
+  const at = why.indexOf(from);
+  const end = at === -1 ? -1 : why.indexOf(to, at);
+  return end === -1 ? null : why.slice(at, end + to.length);
+}
 
 /** What is not certain of a figure: its unit and its currency are those of the whole paper. */
 export interface Doubts {
@@ -43,14 +62,14 @@ export interface Doubts {
 
 export function doubtsOf(why: string | null): Doubts {
   if (why === null) return { unit: null, currency: false, rest: null };
-  const from = why.indexOf(IN_FULL.from);
-  const to = from === -1 ? -1 : why.indexOf(IN_FULL.to, from);
-  const full = to === -1 ? null : why.slice(from, to + IN_FULL.to.length);
-  const unit = why.includes(SCALE_UNKNOWN) ? SCALE_UNKNOWN : full;
-  let rest = why;
-  for (const known of [CURRENCY_UNKNOWN, SCALE_UNKNOWN, full])
-    if (known !== null) rest = rest.replace(known, '');
-  rest = rest.replace(/ {2,}/g, ' ').trim();
+  const unit = why.includes(SCALE_UNKNOWN)
+    ? SCALE_UNKNOWN
+    : (foundIn(why, IN_FULL) ?? foundIn(why, IN_THOUSANDS));
+  const rest = why
+    .replace(CURRENCY_UNKNOWN, '')
+    .replace(unit ?? '', '')
+    .replace(/ {2,}/g, ' ')
+    .trim();
   return { unit, currency: why.includes(CURRENCY_UNKNOWN), rest: rest === '' ? null : rest };
 }
 export const DASH = 'The paper prints a dash here.';
@@ -151,6 +170,7 @@ export function figureOf(
     sure: doubts.length === 0,
     why: doubts.length === 0 ? null : doubts.join(' '),
     amount: whole?.toFixed() ?? null,
+    ...(money && fact.ownUnit ? { ownUnit: true } : {}),
   };
 }
 

@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Field as FluentField, Input, Option } from '@fluentui/react-components';
 import type { UnderwritingCaseBody, UnderwritingCaseVersion } from '@pb/contracts';
 import { previewMode } from '../../app/env.js';
-import { documentsOfInvestmentQuery } from '../../app/queries.js';
+import { documentsOfQuery } from '../../app/queries.js';
 import { KeyValueTable, NumCell, SimulatedBadge, TableWrap } from '../../components/ui.js';
 import { formatDate, MISSING } from '../../lib/format.js';
 import { AddFile } from '../documents/AddFile.js';
@@ -212,7 +212,7 @@ export function UnderwritingForm({
   const [draft, setDraft] = useState<CaseDraft>(initial);
   const [asked, setAsked] = useState(false);
   const [reviewing, setReviewing] = useState<UnderwritingCaseBody | null>(null);
-  const documents = useQuery(documentsOfInvestmentQuery(investmentId));
+  const documents = useQuery(documentsOfQuery({ investmentId }));
   /** A document added from this form, named here until the list holds it. */
   const [added, setAdded] = useState<{ id: string; title: string } | null>(null);
   const [fileSaid, setFileSaid] = useState<FileSaid | null>(null);

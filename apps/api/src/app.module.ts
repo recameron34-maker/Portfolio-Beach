@@ -91,6 +91,9 @@ import { ReportsController } from './reports/reports.controller.js';
 import { ReportsService } from './reports/reports.service.js';
 import { SponsorsController } from './sponsors/sponsors.controller.js';
 import { CaptureService } from './relationships/capture.service.js';
+import { NextStepsService } from './relationships/next-steps.service.js';
+import { NotesController } from './relationships/notes.controller.js';
+import { NotesService } from './relationships/notes.service.js';
 import { RelationshipsController } from './relationships/relationships.controller.js';
 import { RelationshipsService } from './relationships/relationships.service.js';
 import { SponsorsService } from './sponsors/sponsors.service.js';
@@ -122,6 +125,7 @@ export const CONTROLLERS = [
   VehiclesController,
   SponsorsController,
   RelationshipsController,
+  NotesController,
   ValuationsController,
   SuggestionsController,
   CapitalController,
@@ -186,6 +190,8 @@ export class AppModule implements NestModule {
         SponsorsService,
         CaptureService,
         RelationshipsService,
+        NotesService,
+        NextStepsService,
         ValuationsService,
         ValuationWorkflowService,
         SuggestionDerivationService,

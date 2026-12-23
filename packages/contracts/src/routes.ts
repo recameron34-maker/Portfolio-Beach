@@ -4,6 +4,7 @@ import { missingData } from './missing.js';
 import { CONTROL_ROUTES } from './routes-controls.js';
 import { DISCLOSURE_ROUTES } from './routes-disclosures.js';
 import { DISTRIBUTION_ROUTES } from './routes-distributions.js';
+import { NOTE_ROUTES } from './routes-notes.js';
 import { REPORTING_ROUTES } from './routes-reporting.js';
 import { SECURITIES_ROUTES } from './routes-securities.js';
 import { STATISTIC_ROUTES } from './routes-statistics.js';
@@ -191,7 +192,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     method: 'GET',
     path: `${API_PREFIX}/sponsors/{id}/interactions`,
     summary:
-      'The interactions captured with a sponsor, newest first, each with its draft summary and the people on it; never a subject or a body (404 when the sponsor is not visible)',
+      'The interactions with a sponsor, newest first: captured ones with their draft summary, and what people wrote down by hand; never a subject or a body of a message (404 when the sponsor is not visible)',
     tags: ['relationships'],
     roles: s.RELATIONSHIP_READ_ROLES,
     auth: true,
@@ -756,6 +757,7 @@ export const ROUTES: readonly RouteDefinition[] = [
   ...DISCLOSURE_ROUTES,
   ...STATISTIC_ROUTES,
   ...DISTRIBUTION_ROUTES,
+  ...NOTE_ROUTES,
   ...BOOK_ROUTES,
   ...SECURITIES_ROUTES,
 ];

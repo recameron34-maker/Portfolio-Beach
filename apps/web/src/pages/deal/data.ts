@@ -9,6 +9,7 @@ import type {
   QuarterRow,
   QuarterSource,
   RealizationOutlookCode,
+  SponsorInteraction,
 } from '@pb/contracts';
 import definitions from '../../../../../config/definitions.json';
 import { investmentQuery } from '../../app/queries.js';
@@ -84,8 +85,8 @@ export function isHorizon(text: string): boolean {
  * than typed routes so the deal tabs can link to a document or a run whichever build of the hub
  * they ship with; the router resolves them like any other in-app link.
  */
-export const documentHref = (documentId: string): string =>
-  `/documents/${encodeURIComponent(documentId)}`;
+export const documentHref = (documentId: string, page: number | null = null): string =>
+  `/documents/${encodeURIComponent(documentId)}${page === null ? '' : `?page=${page}`}`;
 export const runHref = (runId: string): string =>
   `/documents/extraction/${encodeURIComponent(runId)}`;
 
@@ -171,13 +172,15 @@ export function lockedSeries<T extends VersionPoint>(rows: readonly T[]): T[] {
 /** The date part of an ISO timestamp ("2025-07-15T09:30:00Z" to "2025-07-15"); formatDate rejects anything else. */
 export const datePart = (iso: string): string => iso.slice(0, 10);
 
-export type TimelineKind = 'Cash flow' | 'Valuation' | 'Notice';
+export type TimelineKind = 'Cash flow' | 'Valuation' | 'Notice' | 'Written down';
 
 export interface TimelineEntry {
   key: string;
   date: string;
   kind: TimelineKind;
   text: string;
+  /** What a person wrote about the position, or about the deal it came from: shown in full. */
+  interaction?: SponsorInteraction;
   /** Order among entries of the same date and kind: the version, or the position in the record. */
   rank: number;
 }
@@ -185,17 +188,33 @@ export interface TimelineEntry {
 /** The Activity tab shows at most this many entries, newest first. */
 export const TIMELINE_LIMIT = 40;
 
-const KIND_ORDER: Record<TimelineKind, number> = { Notice: 0, 'Cash flow': 1, Valuation: 2 };
+const KIND_ORDER: Record<TimelineKind, number> = {
+  'Written down': 0,
+  Notice: 1,
+  'Cash flow': 2,
+  Valuation: 3,
+};
 
 /**
  * The position's history assembled only from records the user can already open: its cash flows,
- * its valuation versions and, when the endpoint answers, its capital notices. Newest first.
+ * its valuation versions and, when their endpoints answer, its capital notices and what was
+ * written down about it. Newest first.
  */
 export function timelineEntries(
   detail: InvestmentDetail,
   notices: readonly CapitalNoticeRow[],
+  interactions: readonly SponsorInteraction[] = [],
 ): TimelineEntry[] {
   const entries: TimelineEntry[] = [
+    ...interactions.map((interaction, i): TimelineEntry => ({
+      key: `interaction-${interaction.id}`,
+      date: datePart(interaction.occurredAt),
+      kind: 'Written down',
+      text: '',
+      interaction,
+      // The list is newest first, also within a day.
+      rank: -i,
+    })),
     ...detail.cashFlows.map((f, i): TimelineEntry => ({
       key: `flow-${f.date}-${i}`,
       date: f.date,

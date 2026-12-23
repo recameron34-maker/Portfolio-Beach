@@ -59,6 +59,32 @@ async function contentOf(db: DbHandle): Promise<Map<string, string>> {
   return content;
 }
 
+/**
+ * What the tables of these schemas hold, by the columns they have in `db`: a later version may have
+ * given them more. The lists are not among them, since a version may add a term to one, and neither
+ * are the steps the book went through.
+ */
+async function byColumnsOf(
+  db: DbHandle,
+  schemas: readonly string[],
+): Promise<(book: DbHandle) => Promise<Map<string, unknown[]>>> {
+  const columns = await db.query<{ name: string; list: string }>(
+    `select format('%I.%I', table_schema, table_name) as name,
+            string_agg(format('%I::text', column_name), ', ' order by ordinal_position) as list
+       from information_schema.columns
+      where table_schema = any($1) and table_name not like '%\\_v'
+        and table_name not in ('taxonomy_term', 'schema_migration')
+      group by 1 order by 1`,
+    [schemas],
+  );
+  return async (book) => {
+    const held = new Map<string, unknown[]>();
+    for (const { name, list } of columns)
+      held.set(name, await book.query(`select ${list} from ${name} order by ${list}`));
+    return held;
+  };
+}
+
 const one = async <T extends object>(db: DbHandle, sql: string, params?: unknown[]): Promise<T> =>
   (await db.query<T>(sql, params))[0]!;
 
@@ -258,22 +284,8 @@ describe('a saved book', () => {
       update mon.underwriting_case
         set state = 'Confirmed', confirmed_by = '${of('02')}', confirmed_at = now();`);
 
-    // What stood in a table is compared by the columns it had: some have new ones since. The lists
-    // are not among them, since a version may add a term to one, as this one does the stages of a deal.
-    const columns = await db.query<{ name: string; list: string }>(
-      `select format('%I.%I', table_schema, table_name) as name,
-              string_agg(format('%I::text', column_name), ', ' order by ordinal_position) as list
-         from information_schema.columns
-        where table_schema in ('core', 'mon', 'audit') and table_name not like '%\\_v'
-          and table_name <> 'taxonomy_term'
-        group by 1 order by 1`,
-    );
-    const heldBy = async (book: DbHandle): Promise<Map<string, unknown[]>> => {
-      const held = new Map<string, unknown[]>();
-      for (const { name, list } of columns)
-        held.set(name, await book.query(`select ${list} from ${name} order by ${list}`));
-      return held;
-    };
+    // What stood in a table is compared by the columns it had: some have new ones since.
+    const heldBy = await byColumnsOf(db, ['core', 'mon', 'audit']);
     const before = await heldBy(db);
     expect(before.get('mon.underwriting_case_point')).toHaveLength(2);
 
@@ -352,6 +364,53 @@ describe('a saved book', () => {
     const types = `select count(*)::int as n from core.taxonomy_term where domain = 'security_type'`;
     expect(await one(opened, types)).toEqual({ n: 9 });
     // And it is saved again as this version saves it.
+    expect(envelopeOf(await writeBook(opened))).toMatchObject({ migration: latest });
+  });
+
+  it('opens one saved before the papers of a deal and the notes by hand (0064) with nothing of it changed', async () => {
+    const db = keep(await createDb({ kind: 'pglite' }));
+    await migrate(
+      db,
+      all.filter((m) => m.id !== '0064'),
+    );
+    // The loader writes the columns of today, so the two tables have them while it runs.
+    await db.exec(`alter table doc.document add column opportunity_id uuid;
+      alter table rel.interaction add column note text, add column opportunity_id uuid,
+        add column investment_id uuid;`);
+    await loadSyntheticDataset(db, generateDataset({ profile: 'small', seed: 42 }));
+    await db.exec(`alter table doc.document drop column opportunity_id;
+      alter table rel.interaction drop column note, drop column opportunity_id,
+        drop column investment_id;`);
+    // A paper of a position, one of a fund, and one about nothing on record.
+    await db.exec(`insert into doc.document (source_system, source_item_id, file_name, folder, title,
+        doc_type, investment_id, sponsor_fund_id, content_hash, size_bytes, received_at)
+      select 'trial', n::text, 'Trial paper ' || n || '.pdf', 'Trial', 'Trial paper ' || n,
+             'doc_type.other',
+             case when n = 1 then (select id from core.investment order by id limit 1) end,
+             case when n = 2 then (select id from core.sponsor_fund order by id limit 1) end,
+             md5(n::text) || md5(n::text), 1000, '2026-10-01T12:00:00Z'
+        from generate_series(1, 3) n;
+      insert into doc.extraction_run (document_id, investment_id, schema_id, prompt_id, prompt_version)
+      select id, investment_id, 'trial', 'trial', '1' from doc.document;`);
+    const schemas = ['audit', 'core', 'deal', 'doc', 'mon', 'ops', 'rel', 'rpt', 'stg'];
+    const heldBy = await byColumnsOf(db, schemas);
+    const before = await heldBy(db);
+    // The two tables that change have rows to lose: documents, and what a mailbox gave.
+    expect(before.get('doc.document')).toHaveLength(3);
+    expect(before.get('rel.interaction')!.length).toBeGreaterThan(10);
+
+    const opened = keep(await openBook(await writeBook(db), ready));
+    expect(await heldBy(opened)).toEqual(before);
+    // No document became a deal's, and no captured message has the words of a person.
+    expect(
+      await one(
+        opened,
+        `select (select count(*)::int from doc.document where opportunity_id is not null) as of_deals,
+                (select count(*)::int from rel.interaction
+                  where note is not null or opportunity_id is not null or investment_id is not null) as noted,
+                (select count(*)::int from rel.interaction_history) as kept`,
+      ),
+    ).toEqual({ of_deals: 0, noted: 0, kept: 0 });
     expect(envelopeOf(await writeBook(opened))).toMatchObject({ migration: latest });
   });
 

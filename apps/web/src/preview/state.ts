@@ -509,6 +509,8 @@ export interface SimDocument {
   sponsorId: string | null;
   sponsorFundId: string | null;
   investmentId: string | null;
+  /** The deal it belongs to; it then names no position and no fund (decision 0041, D24). */
+  opportunityId: string | null;
   periodEnd: string | null;
   contentHash: string;
   sizeBytes: number;

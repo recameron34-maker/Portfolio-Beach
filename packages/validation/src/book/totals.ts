@@ -16,7 +16,7 @@ import type { GridTable } from './table.js';
 type Decimal = ReturnType<typeof D>;
 
 /** How much of a difference rounding explains: half of the last place shown, once for every figure. */
-function roundingOf(figures: readonly string[], unit: string): Decimal {
+export function roundingOf(figures: readonly string[], unit: string): Decimal {
   const places = figures.map((figure) => {
     const shown = D(figure).div(unit).toFixed();
     const point = shown.indexOf('.');

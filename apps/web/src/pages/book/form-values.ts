@@ -121,7 +121,7 @@ function readQuantity(field: FieldType, typed: string): TypedValue {
 /** A year no record of ours carries is a slip of the keyboard: a date field takes the year 0026. */
 const plausibleYear = (iso: string): boolean => iso >= '1900-01-01' && iso < '2200-01-01';
 
-function readDate(typed: string, quarterEnd: boolean): TypedValue {
+export function readDate(typed: string, quarterEnd = false): TypedValue {
   const text = typed.trim();
   if (!isCalendarDate(text)) return { problem: 'Give the whole date.' };
   if (!plausibleYear(text)) return { problem: 'Check the year of this date.' };
@@ -162,7 +162,7 @@ export function readTyped(field: FieldType, typed: string): TypedValue {
         ? { value: typed.trim() }
         : { problem: 'Type a year, such as 2024.' };
     case 'date':
-      return readDate(typed, false);
+      return readDate(typed);
     case 'quarter_end':
       return readDate(typed, true);
     case 'currency':

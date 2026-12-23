@@ -1,14 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@fluentui/react-components';
 import { mayRecordKind } from '@pb/contracts';
 import type { BookCommandBody, BookFile, BookRow } from '@pb/contracts';
-import { BOOK_KIND_SPECS } from '@pb/validation';
 import { ApiError } from '../../api/client.js';
 import { previewMode } from '../../app/env.js';
-import { meQuery } from '../../app/queries.js';
+import { fetchDocumentPaper, meQuery } from '../../app/queries.js';
 import { EmptyLine, Notice, PageHeader, PageSkeleton } from '../../components/ui.js';
 import { ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
 import { plural } from '../../lib/format.js';
@@ -30,15 +29,14 @@ import {
   canUse,
   changesLocked,
   count,
+  fileSentence,
   isFromAnswer,
   isPaper,
   isWaiting,
   lowerFirst,
   noticeTone,
   rowsText,
-  takenWords,
   turnedDownBy,
-  whatAndHowMany,
 } from './book.js';
 import { CouldNotLoad, MayBeBehind, UntilKnown } from './CouldNotLoad.js';
 import { DownloadButton } from './DownloadButton.js';
@@ -50,6 +48,7 @@ import { useIsHere } from './is-here.js';
 import { LeftOutSection, TotalsNotice } from './LeftOut.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import { usePanelClose } from './panel-close.js';
+import { PaperBeside } from './Paper.js';
 import { FILE_VIEWS, FROM_ANSWER } from './row-views.js';
 import { RowsSection } from './Rows.js';
 import { PanelRefusal } from './SidePanel.js';
@@ -444,15 +443,6 @@ function WhatIsLeft({ file, roles }: { file: BookFile; roles: readonly string[] 
 
 /* ---- The page ---- */
 
-/** "Holdings schedule, 42 rows: 41 added, 1 to settle. Taken in Dec 21, 2026 by Operations One." */
-function fileSentence(file: BookFile): string {
-  const by = `${dayOf(file.receivedAt)}${file.receivedBy === null ? '' : ` by ${file.receivedBy}`}`;
-  const [first] = file.rows;
-  if (file.source === 'entry')
-    return `${first === undefined ? 'A record' : BOOK_KIND_SPECS[first.kind].label} entered in a form ${by}.`;
-  return `${whatAndHowMany(file)}: ${takenWords(file.rows)}. Taken in ${by}.`;
-}
-
 function TakenInFile({
   file,
   roles,
@@ -498,46 +488,11 @@ function TakenInFile({
     say('good', words);
   };
   const onFailed = (words: string): void => say('bad', words);
-  return (
+  const { documentId } = file;
+  // Asked for each time the paper is shown, so that each reading of it is on the audit trail.
+  const original = useCallback(() => fetchDocumentPaper(documentId ?? ''), [documentId]);
+  const rows = (
     <>
-      <PageHeader
-        crumbs={
-          file.source === 'entry'
-            ? [{ label: 'Records', to: '/data/records' }]
-            : [{ label: 'Add files', to: '/data/add' }]
-        }
-        title={<span className="pb-book-title">{file.fileName}</span>}
-        meta={
-          file.documentId === undefined ? (
-            fileSentence(file)
-          ) : (
-            <>
-              {fileSentence(file)}{' '}
-              <Link to="/documents/$id" params={{ id: file.documentId }}>
-                Kept among the documents
-              </Link>
-            </>
-          )
-        }
-        actions={
-          file.documentId === undefined ? undefined : (
-            <FileActions
-              id={file.documentId}
-              fileName={file.fileName}
-              pdf={isPaper(file)}
-              log={log}
-            />
-          )
-        }
-      />
-      <FileCommands file={file} roles={roles} apart={apart} onDone={onDone} onFailed={onFailed} />
-      <ActionStatus latest={log.latest} testId={STATUS_ID} id={STATUS_ID} />
-      {onAgain === null ? null : (
-        <MayBeBehind onAgain={onAgain}>
-          The portal did not answer when this file was looked at again, so its rows may stand
-          otherwise by now.
-        </MayBeBehind>
-      )}
       <AddedFromAnother file={file} roles={roles} />
       <WhatIsLeft file={file} roles={roles} />
       {file.rows.some(isWaiting) ? <TotalsNotice sheets={file.sheets} /> : null}
@@ -598,6 +553,55 @@ function TakenInFile({
       />
       {file.sheets.length === 0 ? null : (
         <LeftOutSection sheets={file.sheets} rows={file.rows} paper={isPaper(file)} choices={{}} />
+      )}
+    </>
+  );
+  return (
+    <>
+      <PageHeader
+        crumbs={
+          file.source === 'entry'
+            ? [{ label: 'Records', to: '/data/records' }]
+            : [{ label: 'Add files', to: '/data/add' }]
+        }
+        title={<span className="pb-book-title">{file.fileName}</span>}
+        meta={
+          file.documentId === undefined ? (
+            fileSentence(file)
+          ) : (
+            <>
+              {fileSentence(file)}{' '}
+              <Link to="/documents/$id" params={{ id: file.documentId }}>
+                Kept among the documents
+              </Link>
+            </>
+          )
+        }
+        actions={
+          file.documentId === undefined ? undefined : (
+            <FileActions
+              id={file.documentId}
+              fileName={file.fileName}
+              pdf={isPaper(file)}
+              log={log}
+            />
+          )
+        }
+      />
+      <FileCommands file={file} roles={roles} apart={apart} onDone={onDone} onFailed={onFailed} />
+      <ActionStatus latest={log.latest} testId={STATUS_ID} id={STATUS_ID} />
+      {onAgain === null ? null : (
+        <MayBeBehind onAgain={onAgain}>
+          The portal did not answer when this file was looked at again, so its rows may stand
+          otherwise by now.
+        </MayBeBehind>
+      )}
+      {isPaper(file) && documentId !== undefined ? (
+        <PaperBeside name={file.fileName} read={original} hasOwnButton>
+          {rows}
+        </PaperBeside>
+      ) : (
+        rows
       )}
     </>
   );

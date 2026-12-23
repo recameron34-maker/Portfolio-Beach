@@ -361,6 +361,7 @@ export async function loadIcDecisions(tx: Tx, opportunityId: string): Promise<Ic
       decision: d.decision,
       amount: d.amount,
       conditions: d.conditions,
+      memoDocumentId: d.memoDocumentId,
       recordedById: d.recordedBy,
       recordedByName: recorder.displayName,
     })
@@ -374,6 +375,7 @@ export async function loadIcDecisions(tx: Tx, opportunityId: string): Promise<Ic
     decision: icDecisionOutcome.parse(r.decision),
     amount: r.amount,
     conditions: Array.isArray(r.conditions) ? r.conditions.map(String) : [],
+    memoDocumentId: r.memoDocumentId,
     recordedBy: { id: r.recordedById, name: r.recordedByName ?? NOT_VISIBLE },
   }));
 }

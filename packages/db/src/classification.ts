@@ -294,8 +294,9 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
   },
   // Contacts, captured interactions and the capture opt-in (docs/04 M6): names and addresses, mail
   // metadata and summaries, and who opted in are personal (docs/05 section 2). Which prompt wrote
-  // a summary says nothing about a person. The retention of the captured rows is a default that
-  // Compliance confirms before a real mailbox is connected (SEC-6.5).
+  // a summary says nothing about a person. The words a person writes down about a call or a meeting
+  // (note, migration 0064) are of the class of a summary. The retention of the captured rows is a
+  // default that Compliance confirms before a real mailbox is connected (SEC-6.5).
   'rel.contact': { default: 'confidential_personal', retention: 'books_and_records' },
   'rel.capture_optin': { default: 'confidential_personal', retention: 'operational_2y' },
   'rel.interaction': {

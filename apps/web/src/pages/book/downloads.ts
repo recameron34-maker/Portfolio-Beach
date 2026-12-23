@@ -4,6 +4,7 @@ import type { BookFile, BookKind, BookRecord, MissingGap } from '@pb/contracts';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
 import { describeActionError } from '../../app/mutations.js';
 import { taxonomyQuery } from '../../app/queries.js';
+import { today } from '../../lib/day.js';
 import { downloadBytes, downloadStartedWords } from '../../lib/download.js';
 import { everyRecordQuery } from './api.js';
 import { count, lowerFirst, sentence } from './book.js';
@@ -33,9 +34,6 @@ export async function downloadInstructions(): Promise<string> {
   downloadBytes(INSTRUCTIONS_NAME, instructions(), 'text/markdown;charset=utf-8');
   return `${downloadStartedWords(INSTRUCTIONS_NAME)}.`;
 }
-
-/** Today by the clock of the person's own machine, as a file name has it: Swedish writes it so. */
-const today = (): string => new Date().toLocaleDateString('sv-SE');
 
 /**
  * Everything on record, asked for again when it is wanted. A workbook that is missing a kind would

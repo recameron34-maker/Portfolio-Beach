@@ -1,13 +1,14 @@
 import { dateWords } from '@pb/calc';
 import type { BookFinding, BookKind, BookSheet, BookSheetChoice } from '@pb/contracts';
-import { foldAccents, normalizeName } from '../linking.js';
+import { normalizeName } from '../linking.js';
 import { columnWords } from './columns.js';
 import type { Details } from './details.js';
 import type { Writing } from './columns.js';
-import { contentsOf, isFundLike, isOurs, isVehicleLike } from './contents.js';
+import { contentsOf, isFundLike, isNumbered, isOurs, isVehicleLike } from './contents.js';
 import { firstWord } from './headings.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField } from './kinds.js';
+import { wordsOfName } from './names.js';
 import type { FileNames } from './names.js';
 import { answerTo } from './questions.js';
 import type { Recognition } from './recognize.js';
@@ -83,18 +84,11 @@ const quoted = (text: string): string => `"${text}"`;
 export const dayOrQuarter = ({ type }: BookField): string =>
   type === 'quarter_end' ? 'quarter' : 'day';
 
-const wordsOf = (name: string): string[] =>
-  foldAccents(name)
-    .split(/[^\p{L}\p{Nd}]+/u)
-    .filter((word) => word !== '');
 /** Whether a name only repeats words of another: "Beach I" beside "Sample Beach Co-Invest I, L.P." */
 function isShortFor(name: string, whole: string): boolean {
-  const all = new Set(wordsOf(whole));
-  return wordsOf(name).every((word) => all.has(word));
+  const all = new Set(wordsOfName(whole));
+  return wordsOfName(name).every((word) => all.has(word));
 }
-/** "Beach I", "Trial 2": the name of one of a row of vehicles or funds, and of no company. */
-const isNumbered = (name: string): boolean => /\s(?:[ivx]{1,5}|\d{1,2})$/i.test(name);
-
 /** The one name among some facts, from the best place that has any; undefined when it has two. */
 function onlyName(facts: readonly Fact[]): Fact | undefined {
   const best = Math.min(...facts.map(trustOf));

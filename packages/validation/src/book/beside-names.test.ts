@@ -597,3 +597,100 @@ describe('plain names over blocks of figures', () => {
     expect(held(reading)).toEqual([]);
   });
 });
+
+describe('what the rows of a group are, beside the name over it', () => {
+  const over = (...lines: string[]): BookFileReading =>
+    readSheets(sheet('Schedule of investments, September 30, 2026', ...lines));
+
+  it('is no part of the name: what is realized and what is not is of one vehicle', () => {
+    const reading = over(
+      'Company | Cost | FMV',
+      'Sample Beach Co-Invest I - Unrealized Investments',
+      'Trial Cedar Holdings | 9000000 | 12000000',
+      'Sample Beach Co-Invest I - Realized Investments',
+      'Trial Oak Holdings | 8000000 | 0',
+    );
+    expect(values(reading, 'company', 'vehicle')).toEqual([
+      'Trial Cedar Holdings | Sample Beach Co-Invest I',
+      'Trial Oak Holdings | Sample Beach Co-Invest I',
+    ]);
+    expect(sheetOf(reading).needs).toEqual([]);
+  });
+
+  it.each([
+    'Sample Beach Co-Invest I Unrealized Investments',
+    'Sample Beach Co-Invest I: Realized',
+    'Sample Beach Co-Invest I (Exited)',
+    'Sample Beach Co-Invest I Active Investments',
+    'Active Investments - Sample Beach Co-Invest I',
+    'Unrealized investments of Sample Beach Co-Invest I',
+    'Sample Beach Co-Invest I, fair value by quarter',
+    'Sample Beach Co-Invest I - Portfolio Companies',
+  ])('is no part of the vehicle: %s', (line) => {
+    const reading = over(
+      'Company | Cost | FMV',
+      line,
+      'Trial Cedar Holdings | 9000000 | 12000000',
+      'Sample Beach Co-Invest II',
+      'Trial Oak Holdings | 8000000 | 8500000',
+    );
+    expect(values(reading, 'vehicle')).toEqual([
+      'Sample Beach Co-Invest I',
+      'Sample Beach Co-Invest II',
+    ]);
+  });
+
+  it.each(['%s KPIs', '%s - Key Metrics', 'Key Metrics: %s', '%s, revenue and EBITDA'])(
+    'is no part of the company: %s',
+    (line) => {
+      const [, ...figures] = IN_WHOLE;
+      const reading = readSheets(
+        sheet(
+          IN_WHOLE[0] ?? '',
+          line.replace('%s', 'Trial Cedar Holdings'),
+          ...figures,
+          line.replace('%s', 'Trial Oak Holdings'),
+          ...figures,
+        ),
+      );
+      expect(values(reading, 'company')).toEqual([
+        'Trial Cedar Holdings',
+        'Trial Cedar Holdings',
+        'Trial Oak Holdings',
+        'Trial Oak Holdings',
+      ]);
+    },
+  );
+
+  it('is no part of the fund over its flows', () => {
+    const reading = readSheets(
+      sheet(
+        'Date | Type | Amount',
+        'Example Growth Partners III Capital Activity',
+        '2026-03-31 | Contribution | 9000000',
+        'Example Growth Partners IV Capital Activity',
+        '2026-03-31 | Contribution | 8000000',
+      ),
+    );
+    expect(values(reading, 'fund')).toEqual([
+      'Example Growth Partners III',
+      'Example Growth Partners IV',
+    ]);
+  });
+
+  it('is left in a name that the file lists so', () => {
+    const reading = readSheets([
+      gridOf('Vehicles', [['Vehicle'], ['Sample Beach Co-Invest I - Realized'], ['Sample SPV II']]),
+      sheet(
+        'Schedule of investments, September 30, 2026',
+        'Company | Cost | FMV',
+        'Sample Beach Co-Invest I - Realized',
+        'Trial Cedar Holdings | 9000000 | 12000000',
+      ),
+    ]);
+    const held = reading.rows.filter((row) => row.sheet === 'Data');
+    expect(held.map(({ values: { vehicle } }) => vehicle)).toEqual([
+      'Sample Beach Co-Invest I - Realized',
+    ]);
+  });
+});

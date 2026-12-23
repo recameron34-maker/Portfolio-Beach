@@ -135,6 +135,21 @@ function saidBy(
   return said;
 }
 
+/** Every text of its own that a column has on the rows of its table. */
+function textsIn(
+  { grid, header, end, repeats }: GridTable,
+  { index }: TableColumn,
+  kind: BookKind | undefined,
+): Set<string> {
+  const texts = new Set<string>();
+  for (let row = header + 1; row < end; row += 1) {
+    const text = grid.rows[row]?.[index]?.text.trim() ?? '';
+    if (text === '' || texts.has(text) || repeats.has(row)) continue;
+    if (!isGap(text) || isPlanned(text, true, kind)) texts.add(text);
+  }
+  return texts;
+}
+
 /** The rows that a column calls planned, zero-based, with the reason of each. */
 export type PlannedRows = ReadonlyMap<number, string>;
 /** Why such a column is not read itself. */
@@ -148,10 +163,10 @@ export function plannedBy(
 ): Map<TableColumn, PlannedRows> {
   const found = new Map<TableColumn, PlannedRows>();
   for (const column of columns) {
-    const said = saidBy(table, column, kind);
-    const texts = new Set([...said.values()].map(({ text }) => text));
+    const texts = textsIn(table, column, kind);
     const says = texts.size === 0 ? null : sayingOf(column, kind, texts);
     if (says === null) continue;
+    const said = saidBy(table, column, kind);
     const planned = new Set([...texts].filter(says));
     const where = upper(columnWords(column));
     const rows = new Map(

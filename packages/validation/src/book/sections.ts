@@ -9,8 +9,9 @@ import type { LineOver } from './line-over.js';
 import { canBePlanned, planOf } from './plan-words.js';
 import type { BookQuestion } from './questions.js';
 import { listed, spans } from './say.js';
-import { termOf, wordsOfList } from './terms.js';
+import { termKey, termOf, wordsOfList } from './terms.js';
 import type { TermLists } from './terms.js';
+import { isHowFar } from './title-words.js';
 
 /*
  * What a name alone over a group of rows says of them (decision 0041, D7): their vehicle, their
@@ -68,11 +69,6 @@ export function askNames(names: readonly NamedRow[]): {
     reason: `${which} over a group of rows, and nothing says what a name there is of.`,
   };
 }
-
-/** How far the investments or the deals of a group are, which is said of them elsewhere. */
-const HOW_FAR =
-  /^(?:(?:(?:fully|partially|partly) )?(?:un)?reali[sz]ed|(?:in)?active|exited|sold|current|former|legacy|live|open|closed|closing|on hold|paused|passed|declined|dead|lost|won|signed|approved|rejected|withdrawn|new|early stage|screening|due diligence|diligence|ic|investment committee|pre-ic|pending|completed|in progress|in process|in diligence|under review|pipeline|prospective|monitoring|written off|write-offs?)(?: (?:investments?|holdings?|positions?|companies|deals|funds|opportunities|projects|portfolio|stage))?$/i;
-export const isHowFar = (name: string): boolean => HOW_FAR.test(name);
 
 /** What figures are added up by: "By sector", "Geographic mix", "Vintage summary". */
 const DIMENSION =
@@ -143,8 +139,8 @@ export type SectionGives =
   | { is: 'given'; field: string; text: string }
   /** What it names is known, and a column gives that on each row. */
   | { is: 'in column'; field: string }
-  /** What its label says has no place in a record of the kind. */
-  | { is: 'placeless' }
+  /** What its label says, or the list its name is on, has no place in a record of the kind. */
+  | { is: 'placeless'; what?: string }
   /** It gives a figure, by the words of its label. */
   | { is: 'figure' }
   | { is: 'nobody' }
@@ -175,6 +171,31 @@ function sisters(rows: readonly AloneRow[]): ReadonlySet<string> {
     currencies.set(key, (currencies.get(key) ?? new Set()).add(currency));
   }
   return new Set([...currencies].flatMap(([key, named]) => (named.size > 1 ? [key] : [])));
+}
+
+/** The lists whose values rows are grouped or added up by, as a person calls one of each. */
+export const GROUPED_BY: Readonly<Record<string, string>> = {
+  sector: 'sector',
+  geography: 'region',
+  strategy: 'strategy',
+  deal_type: 'type of deal',
+};
+/** What a name is by the list that has it: a sector, a region, a strategy. */
+export function groupedBy(name: string, context: TermLists): string | null {
+  const isOn = onLists(name, context);
+  return Object.entries(GROUPED_BY).find(([list]) => isOn(list))?.[1] ?? null;
+}
+/** Whether a name, or one of what it names, is on a list. */
+function onLists(name: string, context: TermLists): (domain: string) => boolean {
+  const one = singular(name);
+  const [key, keyOfOne] = [termKey(name), one === name ? null : termKey(one)];
+  return (domain) => {
+    const words = wordsOfList(context, domain);
+    return (
+      termOf(name, words, key) !== null ||
+      (keyOfOne !== null && termOf(one, words, keyOfOne) !== null)
+    );
+  };
 }
 
 /** What each heading over a group gives, by its label, by the rest of the file or by its form. */
@@ -209,10 +230,8 @@ export function whatSectionsGive(
     return give(field.key, own ?? textOf(line));
   };
   const byForm = (name: string, i: number): string | null => {
-    for (const { key, domain = '' } of terms) {
-      const words = wordsOfList(context, domain);
-      if ((termOf(name, words) ?? termOf(singular(name), words)) !== null) return key;
-    }
+    const isOn = onLists(name, context);
+    for (const { key, domain = '' } of terms) if (isOn(domain)) return key;
     if (isHowFar(name)) return null;
     if (open.has('vehicle')) {
       const kin = families[i];
@@ -250,6 +269,8 @@ export function whatSectionsGive(
     const other = names.find(({ party }) => party !== inColumn);
     if (other !== undefined) return give(other.party, other.own);
     if (isHowFar(name)) return { is: 'how far' };
-    return answer !== null && open.has(answer) ? give(answer, textOf(line)) : { is: 'unknown' };
+    if (answer !== null && open.has(answer)) return give(answer, textOf(line));
+    const what = groupedBy(name, context);
+    return what === null ? { is: 'unknown' } : { is: 'placeless', what };
   });
 }

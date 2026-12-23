@@ -40,6 +40,7 @@ export { typedAnswer } from './book/answer.js';
 export type { TypedAnswer } from './book/answer.js';
 export { BOOK_ANSWERS, answerTo, scaleOf } from './book/questions.js';
 export type { BookAnswer, BookQuestion } from './book/questions.js';
+export { pageOfPlace, pageOfRow } from './book/places.js';
 export { askedOfList } from './book/terms.js';
 export { placesOfQuantity, tooManyFor } from './book/values.js';
 export { readBookFile } from './book/read-file.js';

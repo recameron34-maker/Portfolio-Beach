@@ -1,6 +1,7 @@
 import { IF_MATCH_HEADER, problemDetails } from '@pb/contracts';
 import { ApiError } from '../api/client.js';
 import { describeActionError } from '../app/mutations.js';
+import { sentence } from '../pages/book/book.js';
 import type { EngineRequest, EngineResponse } from './engine.js';
 import { changesOf, formRow, subjectWithRecord } from './what.js';
 
@@ -212,10 +213,18 @@ function overwrites(first: unknown, second: unknown): string | null {
     : CHANGED_FIRST;
 }
 
-/** What a lost form had changed, for whoever entered it: nothing else shows those figures now. */
-function yours(answer: unknown): string {
+/**
+ * Why a change was lost, with what its writer had put in it: a form's figures, or the words of a
+ * note. Nothing else shows those now.
+ */
+function withYours(why: string, { request, answer }: Change): string {
   const row = formRow(answer);
-  return row === null || row.changes.length === 0 ? '' : ` You had changed ${changesOf(row)}.`;
+  if (row !== null && row.changes.length > 0)
+    return `${sentence(why)} You had changed ${changesOf(row)}.`;
+  const body = request.body === null ? undefined : parsed(request.body);
+  return isObject(body) && typeof body.note === 'string' && body.note !== ''
+    ? `${sentence(why)} You had written: ${body.note}`
+    : why;
 }
 
 type Ask = (request: EngineRequest) => Promise<EngineResponse>;
@@ -298,7 +307,7 @@ async function runAgain(
     };
     const why = await again();
     if (why === null) continue;
-    lost.push({ what: subjectWithRecord(subject, answer), why: why + yours(answer) });
+    lost.push({ what: subjectWithRecord(subject, answer), why: withYours(why, change) });
     for (const id of named) behind.add(id);
     for (const id of [of, openedBy(answer)]) if (isId(id) && !named.includes(id)) unmade.add(id);
   }

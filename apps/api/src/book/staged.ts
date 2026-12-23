@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, ne } from 'drizzle-orm';
+import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
 import {
   bookChange,
   bookEffect,
@@ -26,7 +26,7 @@ import type {
 } from '@pb/contracts';
 import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { BOOK_KIND_SPECS, normalizeName } from '@pb/validation';
+import { BOOK_KIND_SPECS, normalizeName, pageOfPlace } from '@pb/validation';
 import { z } from 'zod';
 import { plural } from '../common/format.js';
 import { loadHeader } from '../intake/stage.js';
@@ -83,6 +83,8 @@ const payloadShape = z.object({
   title: z.string(),
   values: bookValues,
   cells: z.record(z.string(), z.string()),
+  /** The words of a paper its values were read from (D24). A row staged before has none. */
+  words: z.record(z.string(), z.string()).optional(),
   links: z.array(bookLink),
   effect: bookEffect,
   needsApprover: z.boolean(),
@@ -140,6 +142,49 @@ export function cameFrom(
 }
 
 /**
+ * Where the values of a row stand in its file, each by its field (decision 0041, D24): the page of
+ * a paper with the words on it, or a cell. A value under its column in the row's own line is left
+ * out: the columns of the sheet say where it is, and a book has thousands of rows. The words are
+ * the row's own, so whoever may read the row may read them, whatever the rest of the file holds.
+ */
+export function cellsIn(
+  sheets: readonly BookSheet[],
+): (row: Pick<StagedPayload, 'sheet' | 'row' | 'cells' | 'words'>) => Pick<BookRow, 'cells'> {
+  const columns = new Map(
+    sheets.map((sheet) => {
+      const byField = new Map<string, BookSheet['columns']>();
+      for (const column of sheet.columns)
+        if (column.field !== null)
+          byField.set(column.field, [...(byField.get(column.field) ?? []), column]);
+      return [sheet.name, byField];
+    }),
+  );
+  return ({ sheet, row, cells, words = {} }) => {
+    const own: NonNullable<BookRow['cells']> = {};
+    for (const [field, place] of Object.entries(cells)) {
+      const over = columns.get(sheet)?.get(field) ?? [];
+      if (place === `${over[0]?.letter ?? ''}${row}`) continue;
+      const page = pageOfPlace(place);
+      // Two figures of a paper can be added up to one value; a cell stands under one heading.
+      const from =
+        page === null
+          ? over.filter(
+              ({ letter }) => place.startsWith(letter) && /^\d+$/.test(place.slice(letter.length)),
+            )
+          : over;
+      const quoted = page === null ? [] : over.flatMap(({ samples }) => samples.slice(0, 1));
+      own[field] = {
+        column: from.length === 0 ? null : from.map(({ heading }) => heading).join(' and '),
+        page,
+        cell: page === null ? place : null,
+        words: words[field] ?? (quoted.length === 0 ? null : quoted.join('; ')),
+      };
+    }
+    return Object.keys(own).length === 0 ? {} : { cells: own };
+  };
+}
+
+/**
  * The row of a file a figure came from, as the lineage column of its table keeps it
  * (source_locator): one row of a ledger may hold several flows.
  */
@@ -190,6 +235,7 @@ export function stagedRows(
       title: row.title,
       values: row.values,
       cells: { ...row.cells },
+      ...(Object.keys(row.words).length === 0 ? {} : { words: { ...row.words } }),
       links: row.links,
       effect: row.effect,
       needsApprover: row.needsApprover,
@@ -331,7 +377,9 @@ export async function loadBookFile(tx: Tx, fileId: string): Promise<LoadedBookFi
       : kept;
   const source: BookSource = header.file.source === 'entry' ? 'entry' : 'book';
   const fileHash = kept.fileHash ?? null;
-  const documentId = await documentKeeping(tx, fileHash);
+  const documentId =
+    fileHash === null ? undefined : (await documentsKeeping(tx, [fileHash])).get(fileHash);
+  const cellsOf = cellsIn(reading.sheets);
   const totals = kept.expected ?? [];
   const expected = hidden > 0 ? [] : await withNames(tx, totals);
   const figures = kept.figures ?? null;
@@ -358,6 +406,7 @@ export async function loadBookFile(tx: Tx, fileId: string): Promise<LoadedBookFi
         recordId: targetId,
         title: payload.title,
         values: payload.values,
+        ...cellsOf(payload),
         links: payload.links,
         effect: payload.effect,
         changes,
@@ -368,24 +417,35 @@ export async function loadBookFile(tx: Tx, fileId: string): Promise<LoadedBookFi
       counts: countEffects(rows.map((r) => r.payload.effect)),
       findings: [...reading.findings, ...rowsNotShown(hidden)],
       duplicate: false,
-      ...(documentId === null ? {} : { documentId }),
+      ...(documentId === undefined ? {} : { documentId }),
       ...(expected.length === 0 ? {} : { expected }),
       ...(figures === null ? {} : { figures: await figuresShown(tx, figures) }),
     },
   };
 }
 
-/** The document that keeps a file, for a reader who may open it: the same content is the same document. */
-async function documentKeeping(tx: Tx, fileHash: Text): Promise<Text> {
-  if (fileHash === null) return null;
+/**
+ * The document that keeps each file, by the hash of its content, for a reader who may open it: the
+ * same content is the same document. One a deal keeps for itself comes after the book's own
+ * (decision 0041, D24).
+ */
+export async function documentsKeeping(
+  tx: Tx,
+  fileHashes: readonly string[],
+): Promise<ReadonlyMap<string, string>> {
+  if (fileHashes.length === 0) return new Map();
   const d = schema.document;
-  const [found] = await tx
-    .select({ id: d.id })
+  const found = await tx
+    .selectDistinctOn([d.contentHash], { hash: d.contentHash, id: d.id })
     .from(d)
-    .where(and(eq(d.contentHash, fileHash), ne(d.reviewStatus, 'Duplicate')))
-    .orderBy(asc(d.indexedAt), asc(d.id))
-    .limit(1);
-  return found?.id ?? null;
+    .where(and(inArray(d.contentHash, [...fileHashes]), ne(d.reviewStatus, 'Duplicate')))
+    .orderBy(
+      asc(d.contentHash),
+      asc(sql`${d.opportunityId} is not null`),
+      asc(d.indexedAt),
+      asc(d.id),
+    );
+  return new Map(found.map(({ hash, id }) => [hash, id]));
 }
 
 /** A finding of the book as the list of every intake keeps one: a note has no place there. */

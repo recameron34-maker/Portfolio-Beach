@@ -51,6 +51,17 @@ export function bookTaxonomy(): Taxonomy {
     list('notice_type', ['Capital call', 'Distribution', 'Fee notice']),
     list('valuation_method', ['Sponsor mark', 'Market multiple', 'Cost']),
     list('deal_stage', dealStageMachine.states),
+    list('doc_type', [
+      'Quarterly letter',
+      'Quarterly financials',
+      'Capital call',
+      'Capital account statement',
+      'Investment memo',
+      'Management presentation',
+      'Side letter',
+      'Closing set',
+      'Other',
+    ]),
   ];
   const known = new Set(own.map(({ domain }) => domain));
   // The rest as the database is seeded with them: the terms of a class of shares and its rights.

@@ -4,6 +4,7 @@ import { isDocTypeCode } from '../taxonomy.js';
 import {
   CLASSIFIER_CONFIDENCE,
   DOC_TYPE_SIGNATURES,
+  classifyByWords,
   keywordClassifier,
   parseDocumentFileName,
 } from './classifier.js';
@@ -107,6 +108,38 @@ describe('keywordClassifier (docs/04 M3 prototype model)', () => {
         ]),
       ).docType,
     ).toBe('doc_type.quarterly_financials');
+  });
+
+  it('goes by rules that can be asked without a model, from a name and a first page', () => {
+    const fileName = '2025-06-30 Harbor Growth Fund III - Quarterly financials.pdf';
+    const pageOne = 'Side letter\nHarbor Growth Fund III\nAs of July 1, 2025';
+    expect(classifyByWords({ fileName, pageOne })).toEqual(
+      keywordClassifier(input(fileName, [pageOne, 'Quarterly report'])),
+    );
+    expect(classifyByWords({ fileName: 'Scan 3.pdf', pageOne: '' })).toEqual({
+      docType: 'doc_type.other',
+      confidence: CLASSIFIER_CONFIDENCE.none,
+      evidence: [],
+    });
+  });
+
+  it('looks for a phrase as words of its own, and for strokes in a name as the spaces they stand for', () => {
+    const named = (fileName: string): string => keywordClassifier(input(fileName, [''])).docType;
+    for (const name of [
+      'Decimal tables.pdf',
+      'Cimarron update.pdf',
+      'Public memo.pdf',
+      'Mark 1.pdf',
+    ])
+      expect(named(name), name).toBe('doc_type.other');
+    expect(named('Trial_Cedar_Side_Letter_v2.docx')).toBe('doc_type.side_letter');
+    expect(named('side-letters 2026.pdf')).toBe('doc_type.side_letter');
+    expect(named('Trial Cedar CIM.pdf')).toBe('doc_type.cim');
+    expect(named('2025_K-1_Example.pdf')).toBe('doc_type.k1');
+    expect(named('Project Cedar - IC Memo.docx')).toBe('doc_type.investment_memo');
+    expect(
+      keywordClassifier(input('final.docx', ['Investment Memorandum\nTrial Cedar Holdings'])),
+    ).toMatchObject({ docType: 'doc_type.investment_memo', confidence: '0.97' });
   });
 
   it('reads a period end from "as of Month D, YYYY" or any ISO date in page 1, else from the file name', () => {

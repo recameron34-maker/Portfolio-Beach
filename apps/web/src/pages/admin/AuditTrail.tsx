@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { Button, Switch } from '@fluentui/react-components';
 import type { AuditEventRow } from '@pb/contracts';
 import { Badge, TableWrap } from '../../components/ui.js';
-import { formatDate, formatDateTime } from '../../lib/format.js';
+import { formatDate, formatDateTime, MISSING } from '../../lib/format.js';
 import { changeLines, recordAddress, whatWasDone } from './audit-words.js';
 import type { Trail } from './use-audit-trail.js';
 
@@ -43,6 +43,10 @@ function RecordCell({ event }: { event: AuditEventRow }): ReactNode {
     </span>
   );
 }
+
+/** A record that is not named here keeps its reason to itself, so nobody is told there was none. */
+const noReason = ({ record, entityId }: AuditEventRow): string =>
+  record === null && entityId !== null ? MISSING : 'none given';
 
 /** The events, and the older ones a page at a time. `named`: each says which record it is about. */
 export function AuditEvents({
@@ -91,7 +95,7 @@ export function AuditEvents({
                     <RecordCell event={e} />
                   </td>
                 ) : null}
-                <td>{e.reason ?? <span className="pb-meta">none given</span>}</td>
+                <td>{e.reason ?? <span className="pb-meta">{noReason(e)}</span>}</td>
               </tr>
             ))}
           </tbody>

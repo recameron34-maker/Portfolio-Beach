@@ -17,6 +17,34 @@ export const EXPECTED_DOC_TYPES = {
   capitalAccountStatement: 'doc_type.capital_account_statement',
 } as const;
 
+/**
+ * The types that speak of a period, a quarter or a year, so that whoever keeps one is asked which
+ * (decision 0041, D24). A notice is for a payment on a day and a memo for a decision: they have
+ * none.
+ */
+const PERIOD_DOC_TYPES: ReadonlySet<string> = new Set([
+  EXPECTED_DOC_TYPES.quarterlyFinancials,
+  EXPECTED_DOC_TYPES.capitalAccountStatement,
+  'doc_type.quarterly_letter',
+  'doc_type.k1',
+  'doc_type.audited_financials',
+  'doc_type.valuation_support',
+]);
+
+export const hasPeriod = (docType: string | null): boolean =>
+  docType !== null && PERIOD_DOC_TYPES.has(docType);
+
+/** The types whose figures the book reads when the file is added to it (decision 0041, D10). */
+const FIGURE_DOC_TYPES: ReadonlySet<string> = new Set([
+  EXPECTED_DOC_TYPES.quarterlyFinancials,
+  EXPECTED_DOC_TYPES.capitalAccountStatement,
+  'doc_type.capital_call',
+  'doc_type.distribution_notice',
+]);
+
+export const givesFigures = (docType: string | null): boolean =>
+  docType !== null && FIGURE_DOC_TYPES.has(docType);
+
 /** What matching reads of a classified document: its type and its links. */
 export interface ExpectedAnswer {
   docType: string | null;

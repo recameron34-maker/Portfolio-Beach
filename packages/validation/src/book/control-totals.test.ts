@@ -157,7 +157,7 @@ describe('the control totals of a file', () => {
     };
     const totals = new ControlTotals({
       sheets,
-      rows: rows.map((row): BookRow => {
+      rows: rows.map(({ cells: _cells, words: _words, ...row }): BookRow => {
         return {
           ...row,
           id: null,
@@ -231,7 +231,7 @@ describe('the control totals of a file', () => {
     }));
     const totals = new ControlTotals({
       sheets: kept,
-      rows: rows.map((row): BookRow => {
+      rows: rows.map(({ cells: _cells, words: _words, ...row }): BookRow => {
         return {
           ...row,
           id: null,

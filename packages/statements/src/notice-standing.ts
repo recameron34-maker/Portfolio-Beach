@@ -48,6 +48,7 @@ interface Known {
 
 const MORE_THAN_COMMITTED = 'The call is more than the commitment, so one of the two is not ours.';
 
+/** Answers whether the balances before this notice and after it are apart by its amount. */
 export function readStanding(
   stated: readonly Stated[],
   amount: Fact | null,
@@ -55,7 +56,7 @@ export function readStanding(
   against: Half | null,
   draft: Draft,
   payment: boolean,
-): void {
+): boolean {
   const open = stagesOf(stated.filter(of('unfunded')), stated);
   const sumsOf = (...concepts: readonly Concept[]): Stages =>
     stagesOf(
@@ -92,9 +93,13 @@ export function readStanding(
   const given = payment ? sumsOf('contributions') : sums;
   const contributed = (given.after ?? given.bare ?? (payment ? given.before : null))?.fact;
   const unfunded = (open.after ?? open.bare)?.fact;
-  if (own === null || contributed === undefined || unfunded === undefined) return;
+  const now = ({ after, bare }: Stages): Answer | null => after ?? bare;
+  const isMoved =
+    isApartBy(amount, sums.before, now(sums)) ||
+    (!payment && isApartBy(amount, now(open), open.before));
+  if (own === null || contributed === undefined || unfunded === undefined) return isMoved;
   // Before this call and after it are not to be mixed: the two have to be of one moment.
-  if (!payment && (given.after === null) !== (open.after === null) && !proven) return;
+  if (!payment && (given.after === null) !== (open.after === null) && !proven) return isMoved;
   const beside = [
     {
       value: again.soFar === null ? again.value : sizeOf(again.soFar),
@@ -109,6 +114,14 @@ export function readStanding(
       ['remaining_commitment'],
       'The commitment less what was called is another figure.',
     );
+  return isMoved;
+}
+
+/** Whether the smaller balance with the amount is the larger one. */
+function isApartBy(amount: Fact | null, small: Answer | null, large: Answer | null): boolean {
+  const [step, from, to] = [amount, small?.fact, large?.fact].map(sizeOf);
+  if (!step || !from || !to || !amount || !small || !large) return false;
+  return meets(from.plus(step), to, [amount, small.fact, large.fact]);
 }
 
 /** Of several of one kind the best that are not the whole fund's. */

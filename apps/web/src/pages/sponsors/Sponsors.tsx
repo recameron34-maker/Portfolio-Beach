@@ -49,6 +49,7 @@ import {
   filterSponsors,
   fundSizeLabel,
   navByPosition,
+  RELATIONSHIP_WORDS,
   sponsorCountLabel,
   tierTone,
 } from './sponsor-ui.js';
@@ -125,7 +126,7 @@ export function SponsorsPage(): ReactNode {
               </span>
             ) : null}
             <span>Funds, positions and commitments by sponsor</span>
-            <span>Contacts and interactions on each sponsor&apos;s page</span>
+            <span>{RELATIONSHIP_WORDS.both} on each sponsor&apos;s page</span>
           </span>
         }
         actions={
@@ -538,8 +539,8 @@ function SponsorUnavailable({ error }: { error: Error }): ReactNode {
 
 /**
  * Sponsor 360 (docs/04 M6): the sponsor's figures, then its funds, our positions with the NAV of
- * each, our commitments, what its funds hold, and its contacts with the interactions captured with
- * them.
+ * each, our commitments, what its funds hold, and its contacts with what was said to them and by
+ * whom.
  */
 export function SponsorDetailPage(): ReactNode {
   const { id } = useParams({ from: '/app/sponsors/$id' });

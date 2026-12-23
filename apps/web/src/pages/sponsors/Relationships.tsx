@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import type { SponsorContact, SponsorInteraction } from '@pb/contracts';
+import type { SponsorContact, SponsorInteractionPage } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
 import { privateMode } from '../../app/env.js';
-import { sponsorContactsQuery, sponsorInteractionsQuery } from '../../app/queries.js';
+import { interactionsQuery, sponsorContactsQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { ActionStatus } from '../../components/WorkflowActions.js';
 import {
-  AiDraftBadge,
   Card,
   EmptyLine,
   EmptyState,
@@ -17,18 +17,24 @@ import {
   Subhead,
   TableWrap,
 } from '../../components/ui.js';
-import { formatDate, joinList, MISSING, plural } from '../../lib/format.js';
+import { formatDate, MISSING, plural } from '../../lib/format.js';
 import { useActionLog } from '../../lib/workflow.js';
+import type { ActionLog } from '../../lib/workflow.js';
 import { RecordButton, RecordResult } from '../book/RecordButton.js';
+import { AddNote } from '../notes/AddNote.js';
+import { useWriter } from '../notes/api.js';
+import type { NoteAbout } from '../notes/api.js';
+import { InteractionList } from '../notes/Interactions.js';
+import { dayOf } from '../notes/notes.js';
+import { RELATIONSHIP_WORDS as WORDS } from './sponsor-ui.js';
 import './sponsors.css';
 
 /*
- * Contacts and interactions of a sponsor (docs/04 M6): the people on record and the captured
- * history, newest first. A summary is a draft an assistant wrote and nobody approved, so each one
- * carries the draft mark (docs/06 section 2). No subject and no message text exists to show: the
- * record holds neither (rule 4). The Sponsors page shows both lists in full; the deal's Sponsor
- * tab shows them in brief. The private portal has no mailbox to capture from, so it shows the
- * people alone.
+ * Contacts and interactions of a sponsor (docs/04 M6): the people on record, and what was written
+ * down about a call or a meeting beside what was captured from a mailbox, newest first. The
+ * Sponsors page shows both lists in full; the deal's Sponsor tab shows them in brief. The private
+ * portal has no mailbox to capture from, so its lists hold what people write down, and it says
+ * nothing of messages.
  */
 
 /** What M6 still owes, said once wherever the lists show. */
@@ -38,26 +44,23 @@ export const RELATIONSHIPS_LATER =
 /** How many interactions the deal's Sponsor tab shows before it points to the sponsor page. */
 const BRIEF_INTERACTIONS = 3;
 
-const TYPE_LABELS: Record<SponsorInteraction['type'], string> = {
-  email: 'Email',
-  meeting: 'Meeting',
-  call: 'Call',
-  event: 'Event',
-};
-
-/** The calendar date (UTC) of a timestamp, the part formatDate reads. */
-const dateOf = (at: string): string => at.slice(0, 10);
-
 const forbidden = (error: unknown): boolean => error instanceof ApiError && error.status === 403;
+
+/** What both lists need: whose they are, what a note goes on, and where the page says what came of it. */
+interface OfSponsor {
+  about: NoteAbout;
+  page: SponsorInteractionPage | undefined;
+  onSaid: ActionLog['record'];
+}
 
 function ContactsTable({
   contacts,
   brief,
-}: {
-  contacts: SponsorContact[];
-  brief: boolean;
-}): ReactNode {
+  ...of
+}: OfSponsor & { contacts: SponsorContact[]; brief: boolean }): ReactNode {
+  const writes = useWriter(of.page?.people) !== null && !brief;
   const address = privateMode || !brief;
+  const counts = !privateMode && !brief;
   return (
     <TableWrap label="Contacts">
       <table className="pb-table" aria-label="Contacts">
@@ -66,8 +69,13 @@ function ContactsTable({
             <th>Name</th>
             <th>Title</th>
             {address ? <th>Email</th> : null}
-            {privateMode || brief ? null : <th className="num">Interactions</th>}
-            {privateMode ? null : <th className="num">Last interaction</th>}
+            {counts ? <th className="num">Interactions</th> : null}
+            <th className="num">Last contact</th>
+            {writes ? (
+              <th>
+                <span className="pb-visually-hidden">Add a note</span>
+              </th>
+            ) : null}
           </tr>
         </thead>
         <tbody>
@@ -76,12 +84,15 @@ function ContactsTable({
               <td className="pb-nowrap">{c.fullName}</td>
               <td>{c.title ?? MISSING}</td>
               {address ? <td>{c.email}</td> : null}
-              {privateMode || brief ? null : <NumCell>{String(c.interactions)}</NumCell>}
-              {privateMode ? null : (
-                <NumCell>
-                  {c.lastInteractionAt === null ? MISSING : formatDate(dateOf(c.lastInteractionAt))}
-                </NumCell>
-              )}
+              {counts ? <NumCell>{String(c.interactions)}</NumCell> : null}
+              <NumCell>
+                {c.lastInteractionAt === null ? MISSING : formatDate(dayOf(c.lastInteractionAt))}
+              </NumCell>
+              {writes ? (
+                <td className="pb-col-fit">
+                  <AddNote {...of} contact={c} />
+                </td>
+              ) : null}
             </tr>
           ))}
         </tbody>
@@ -90,57 +101,17 @@ function ContactsTable({
   );
 }
 
-/** Who was on it: the sponsor's people, then ours. */
-function peopleLine(i: SponsorInteraction): string {
-  const theirs = joinList(i.contacts.map((c) => c.fullName));
-  const ours = joinList(i.colleagues);
-  if (theirs === '') return ours === '' ? 'Nobody named' : ours;
-  return ours === '' ? theirs : `${theirs}, with ${ours}`;
-}
-
-function Timeline({ items, label }: { items: SponsorInteraction[]; label: string }): ReactNode {
-  return (
-    <ol className="pb-list pb-sponsors-timeline" aria-label={label}>
-      {items.map((i) => (
-        <li key={i.id}>
-          <time className="pb-sponsors-timeline-date" dateTime={dateOf(i.occurredAt)}>
-            {formatDate(dateOf(i.occurredAt))}
-          </time>
-          <span className="pb-sponsors-timeline-kind">{TYPE_LABELS[i.type]}</span>
-          <div className="pb-sponsors-timeline-text">
-            <p className="pb-sponsors-timeline-people">{peopleLine(i)}</p>
-            {i.aiSummary === null ? (
-              <p className="pb-meta">No summary on record</p>
-            ) : (
-              <p className="pb-sponsors-timeline-summary">
-                {i.aiSummary}
-                <AiDraftBadge />
-              </p>
-            )}
-            <p className="pb-sponsors-timeline-source">From {i.capturedBy}&apos;s mailbox</p>
-          </div>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
 function Later(): ReactNode {
-  return (
+  return privateMode ? null : (
     <p className="pb-note pb-sponsors-later" data-testid="sponsor-relationship-later">
       {RELATIONSHIPS_LATER}
     </p>
   );
 }
 
-interface SponsorName {
-  id: string;
-  name: string;
-}
-
 /** The people at the sponsor: the list, or what stands in its place. */
-function Contacts({ sponsor, brief }: { sponsor: SponsorName; brief: boolean }): ReactNode {
-  const contacts = useQuery(sponsorContactsQuery(sponsor.id));
+function Contacts({ brief, ...of }: OfSponsor & { brief: boolean }): ReactNode {
+  const contacts = useQuery(sponsorContactsQuery(of.about.id));
   if (contacts.isPending) return <RowsSkeleton rows={3} label="Loading contacts" />;
   if (contacts.isError)
     return (
@@ -157,135 +128,146 @@ function Contacts({ sponsor, brief }: { sponsor: SponsorName; brief: boolean }):
       <EmptyLine
         testId="sponsor-contacts-empty"
         title="No contacts on record"
-        detail={
-          privateMode
-            ? 'The people at a sponsor are added here, under Records or with a sheet of contacts.'
-            : 'Operations and the deal team record the people at a sponsor.'
-        }
+        detail={WORDS.noContacts}
       />
     );
-  return <ContactsTable contacts={contacts.data.items} brief={brief} />;
+  return <ContactsTable contacts={contacts.data.items} brief={brief} {...of} />;
 }
 
-/** The card of the people, with the way to add one for those who keep the records. */
-function ContactsCard({ sponsor, brief }: { sponsor: SponsorName; brief: boolean }): ReactNode {
-  const contacts = useQuery(sponsorContactsQuery(sponsor.id));
-  const log = useActionLog();
-  const count = contacts.data?.items.length ?? 0;
-  return (
-    <Card testId="sponsor-contacts">
-      <SectionHeader
-        aside={count > 0 ? plural(count, 'contact') : undefined}
-        actions={
-          <RecordButton
-            kind="contact"
-            fixed={{ sponsor: sponsor.name }}
-            about={sponsor.name}
-            onSaid={log.record}
-          />
-        }
-      >
-        Contacts
-      </SectionHeader>
-      <RecordResult log={log} />
-      <Contacts sponsor={sponsor} brief={brief} />
-    </Card>
-  );
-}
-
-/**
- * The contacts and the interaction timeline of one sponsor. A role that reads no personal data
- * (the API answers it 403) is told once who does; a list that fails on its own says so in its
- * place and leaves the other standing.
- */
-export function SponsorRelationships({
-  sponsor,
-  brief = false,
-}: {
-  sponsor: SponsorName;
-  brief?: boolean;
-}): ReactNode {
-  const contacts = useQuery(sponsorContactsQuery(sponsor.id));
-  const interactions = useQuery({ ...sponsorInteractionsQuery(sponsor.id), enabled: !privateMode });
-
-  if (forbidden(contacts.error) || forbidden(interactions.error)) {
-    const what = privateMode ? 'Contacts' : 'Contacts and interactions';
+/** The interactions: the list, or what stands in its place, and how much of it is shown. */
+function Interactions({ about, brief, onSaid }: OfSponsor & { brief: boolean }): ReactNode {
+  const interactions = useQuery(interactionsQuery('sponsor', about.id));
+  if (interactions.isPending)
+    return <RowsSkeleton rows={3} label={`Loading ${WORDS.list.toLowerCase()}`} />;
+  if (interactions.isError)
     return (
-      <Card testId="sponsor-relationship">
-        <SectionHeader>{what}</SectionHeader>
-        <EmptyState
-          title={`${what}: not visible to your role`}
-          detail={
-            privateMode
-              ? 'They hold personal data, so the owner, editors and reviewers read them.'
-              : 'They hold personal data, so the deal team, approvers, operations and the auditor read them.'
-          }
-        />
-        {privateMode ? null : <Later />}
-      </Card>
+      <UnavailableState
+        inline
+        error={interactions.error}
+        subject={`The ${WORDS.one}s`}
+        errorTitle={`The ${WORDS.one}s could not load`}
+        testId="sponsor-interactions-unavailable"
+      />
     );
-  }
-  if (privateMode) return <ContactsCard sponsor={sponsor} brief={brief} />;
-
-  const all = interactions.data?.items ?? [];
+  const all = interactions.data.items;
+  if (all.length === 0) return <EmptyLine testId="sponsor-interactions-empty" {...WORDS.none} />;
   const shown = brief ? all.slice(0, BRIEF_INTERACTIONS) : all;
-  const older = (interactions.data?.nextCursor ?? null) !== null;
-  const history = interactions.isPending ? (
-    <RowsSkeleton rows={3} label="Loading interactions" />
-  ) : interactions.isError ? (
-    <UnavailableState
-      inline
-      error={interactions.error}
-      subject="The interactions"
-      errorTitle="The interactions could not load"
-      testId="sponsor-interactions-unavailable"
-    />
-  ) : all.length === 0 ? (
-    <EmptyLine
-      testId="sponsor-interactions-empty"
-      title="No interactions captured"
-      detail="A message with one of the contacts above appears here once a colleague who opted in captures it."
-    />
-  ) : (
+  const older = interactions.data.nextCursor !== null;
+  return (
     <>
-      <Timeline items={shown} label={brief ? 'Latest interactions' : 'Interactions'} />
+      <InteractionList
+        items={shown}
+        label={brief ? WORDS.latest : WORDS.list}
+        about={about}
+        page={interactions.data}
+        onSaid={onSaid}
+      />
       {brief && all.length > shown.length ? (
         <p className="pb-meta pb-sponsors-more" data-testid="sponsor-interactions-more">
           The latest {shown.length} of {all.length}
-          {older ? ' or more' : ''} interactions.{' '}
-          <Link to="/sponsors/$id" params={{ id: sponsor.id }}>
+          {older ? ' or more' : ''} {WORDS.one}s.{' '}
+          <Link to="/sponsors/$id" params={{ id: about.id }}>
             All of them on the sponsor page
           </Link>
         </p>
       ) : !brief && older ? (
         <p className="pb-meta pb-sponsors-more" data-testid="sponsor-interactions-more">
-          The latest {plural(all.length, 'interaction')} are listed; older ones are not shown on
-          this page.
+          The latest {plural(all.length, WORDS.one)} are listed; older ones are not shown on this
+          page.
         </p>
       ) : null}
     </>
   );
+}
 
-  const drafts = 'Summaries are drafts an assistant wrote; no message text is kept';
-  if (brief) {
+/** The way to add one of the people, for those who keep the records. */
+function AddContact({ about, onSaid }: Pick<OfSponsor, 'about' | 'onSaid'>): ReactNode {
+  return (
+    <RecordButton
+      kind="contact"
+      fixed={{ sponsor: about.name }}
+      about={about.name}
+      onSaid={onSaid}
+    />
+  );
+}
+
+/**
+ * The contacts and the interactions of one sponsor. A role that reads no personal data (the API
+ * answers it 403) is told once who does; a list that fails on its own says so in its place and
+ * leaves the other standing.
+ */
+export function SponsorRelationships({
+  sponsor,
+  brief = false,
+}: {
+  sponsor: { id: string; name: string };
+  brief?: boolean;
+}): ReactNode {
+  const contacts = useQuery(sponsorContactsQuery(sponsor.id));
+  const interactions = useQuery(interactionsQuery('sponsor', sponsor.id));
+  const people = useActionLog();
+  const history = useActionLog();
+
+  if (forbidden(contacts.error) || forbidden(interactions.error))
     return (
       <Card testId="sponsor-relationship">
-        <SectionHeader aside={all.length > 0 ? drafts : undefined}>
-          Contacts and interactions
+        <SectionHeader>{WORDS.both}</SectionHeader>
+        <EmptyState title={`${WORDS.both}: not visible to your role`} detail={WORDS.readers} />
+        <Later />
+      </Card>
+    );
+
+  const about: NoteAbout = { kind: 'sponsor', id: sponsor.id, name: sponsor.name, sponsor };
+  const page = interactions.data;
+  const drafts =
+    page?.items.some(({ aiSummary }) => aiSummary !== null) === true
+      ? 'Summaries are drafts an assistant wrote; no message text is kept'
+      : undefined;
+  if (brief) {
+    const of: OfSponsor = { about, page, onSaid: history.record };
+    return (
+      <Card testId="sponsor-relationship">
+        <SectionHeader
+          aside={drafts}
+          actions={
+            <>
+              <AddContact {...of} />
+              <AddNote {...of} />
+            </>
+          }
+        >
+          {WORDS.both}
         </SectionHeader>
-        <Contacts sponsor={sponsor} brief />
-        <Subhead>Latest interactions</Subhead>
-        {history}
+        <ActionStatus latest={history.latest} testId="sponsor-relationship-status" />
+        <Contacts {...of} brief />
+        <Subhead>{WORDS.latest}</Subhead>
+        <Interactions {...of} brief />
         <Later />
       </Card>
     );
   }
+  const count = contacts.data?.items.length ?? 0;
+  const ofPeople: OfSponsor = { about, page, onSaid: people.record };
+  const ofHistory: OfSponsor = { about, page, onSaid: history.record };
   return (
     <>
-      <ContactsCard sponsor={sponsor} brief={false} />
+      <Card testId="sponsor-contacts">
+        <SectionHeader
+          aside={count > 0 ? plural(count, 'contact') : undefined}
+          actions={<AddContact {...ofPeople} />}
+        >
+          Contacts
+        </SectionHeader>
+        <RecordResult log={people} />
+        <Contacts {...ofPeople} brief={false} />
+      </Card>
       <Card testId="sponsor-interactions">
-        <SectionHeader aside={all.length > 0 ? drafts : undefined}>Interactions</SectionHeader>
-        {history}
+        <SectionHeader aside={drafts} actions={<AddNote {...ofHistory} />}>
+          {WORDS.list}
+        </SectionHeader>
+        <ActionStatus latest={history.latest} testId="sponsor-interactions-status" />
+        <Interactions {...ofHistory} brief={false} />
         <Later />
       </Card>
     </>

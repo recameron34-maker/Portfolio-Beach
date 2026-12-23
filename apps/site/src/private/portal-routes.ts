@@ -43,7 +43,9 @@ export function namesPrivateFolder(pathname: string): boolean {
 
 /**
  * The page's own rules: its scripts, its worker and its data come from this site only; the
- * database is WebAssembly; a PDF of the team's is shown from the page's own memory (blob:).
+ * database is WebAssembly; a PDF of the team's is shown from the page's own memory (blob:). What
+ * comes from there takes these rules over, and Safari holds the frame of the paper to them: it may
+ * stand in a page of this site, and it is an object. No other site can put the portal in a frame.
  */
 export const APP_POLICY = [
   "default-src 'none'",
@@ -54,9 +56,10 @@ export const APP_POLICY = [
   "img-src 'self' data: blob:",
   "connect-src 'self'",
   'frame-src blob:',
+  'object-src blob:',
   "base-uri 'none'",
   "form-action 'self'",
-  "frame-ancestors 'none'",
+  "frame-ancestors 'self'",
 ].join('; ');
 
 /**

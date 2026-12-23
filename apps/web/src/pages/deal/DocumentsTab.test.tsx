@@ -10,6 +10,7 @@ import {
   dealDocumentFixture,
   dealDocumentPageFixture,
 } from '../../test/fixtures-deal.js';
+import { PIPE_ID } from '../../test/fixtures-pipeline.js';
 import { MISSING } from '../../lib/format.js';
 import { rolePrincipal } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
@@ -109,6 +110,24 @@ describe('documents tab', () => {
     expect(screen.queryByText(/Showing the first/)).not.toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain(EM_DASH);
+  });
+
+  it('names the deal that keeps a paper of its own, on the position it became', async () => {
+    const deal = { opportunityId: PIPE_ID.sponsorFund, opportunityName: 'Project Dune' };
+    mockApi({
+      [DEAL_PATHS.documents]: ok(
+        dealDocumentPageFixture([
+          dealDocumentFixture({ ...deal, investmentId: null, companyName: null }),
+        ]),
+      ),
+    });
+    renderWithQuery(<DocumentsTab />);
+    const row = (await screen.findAllByRole('row'))[1]!;
+    expect(row).toHaveTextContent('Kept with the deal Project Dune');
+    expect(within(row).getByRole('link', { name: 'Project Dune' })).toHaveAttribute(
+      'href',
+      `/pipeline/${deal.opportunityId}`,
+    );
   });
 
   it('says when only the first page is shown', async () => {

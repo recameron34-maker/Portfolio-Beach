@@ -23,9 +23,10 @@ export const captureOptin = rel.table('capture_optin', {
 });
 
 /**
- * One captured message: metadata and the summary, never a body or a subject (rule 4, SEC-6.4).
- * It belongs to one sponsor and follows that sponsor's wall. A removed interaction keeps its
- * message id and nothing a reader could learn from.
+ * One captured message (metadata and the summary, never a body or a subject: rule 4, SEC-6.4), or
+ * a call, a meeting or a note a person wrote down by hand (migration 0064). It belongs to one
+ * sponsor and follows that sponsor's wall, and the wall of the deal or the position it is about.
+ * A removed interaction keeps its message id and nothing a reader could learn from.
  */
 export const interaction = rel.table('interaction', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -35,8 +36,15 @@ export const interaction = rel.table('interaction', {
   /** SHA-256 of the normalized subject. */
   subjectHash: text('subject_hash'),
   aiSummary: text('ai_summary'),
+  /** What a person wrote. A captured message never has one; the database refuses it. */
+  note: text('note'),
+  /** The deal or the position it is about, one at most; its sponsor alone when neither is named. */
+  opportunityId: uuid('opportunity_id'),
+  investmentId: uuid('investment_id'),
+  /** Who captured it, or who wrote it. */
   capturedBy: uuid('captured_by').notNull(),
-  sourceMessageId: text('source_message_id').notNull(),
+  /** The mailbox's id of a captured message. Null: written by hand. */
+  sourceMessageId: text('source_message_id'),
   promptId: text('prompt_id'),
   promptVersion: text('prompt_version'),
   modelId: text('model_id'),

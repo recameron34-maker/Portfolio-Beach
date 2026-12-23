@@ -45,7 +45,7 @@ const totalsOf = (file: typeof FILE): ControlTotals => {
   const { sheets, rows } = readSheets(file);
   return new ControlTotals({
     sheets,
-    rows: rows.map((row): BookRow => ({
+    rows: rows.map(({ cells: _cells, words: _words, ...row }): BookRow => ({
       ...row,
       id: null,
       title: '',

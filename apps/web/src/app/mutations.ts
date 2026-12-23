@@ -529,6 +529,10 @@ const DOCUMENT_KEYS: QueryKey[] = [
   ['audit'],
 ];
 
+/** Has every page that shows documents ask for them again, after one was added or changed. */
+export const refreshDocuments = (queryClient: QueryClient): void =>
+  invalidate(queryClient, DOCUMENT_KEYS);
+
 export function useIndexDocuments(): UseMutationResult<DocumentIndexResult, Error, void> {
   const queryClient = useQueryClient();
   return useMutation({

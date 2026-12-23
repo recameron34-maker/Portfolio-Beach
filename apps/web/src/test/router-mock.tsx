@@ -16,6 +16,7 @@ export function routerMock(): Record<string, unknown> {
   return {
     useNavigate: () => navigate,
     useParams: () => ({}),
+    useSearch: () => ({}),
     Outlet: () => null,
     Link: ({
       to,

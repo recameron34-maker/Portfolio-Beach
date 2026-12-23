@@ -19,3 +19,11 @@ export function base64Of(bytes: Uint8Array): string {
     binary += String.fromCharCode(...bytes.subarray(i, i + SLICE));
   return btoa(binary);
 }
+
+/** The bytes of a file that is held as base64. */
+export function bytesFrom(content: string): Uint8Array {
+  const binary = atob(content);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
