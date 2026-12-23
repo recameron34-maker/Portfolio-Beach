@@ -361,6 +361,9 @@ importers:
 
   packages/adapters:
     dependencies:
+      '@pb/calc':
+        specifier: workspace:*
+        version: link:../calc
       '@pb/db':
         specifier: workspace:*
         version: link:../db

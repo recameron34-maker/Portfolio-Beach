@@ -13,7 +13,6 @@ import {
   recentVerifiedChange,
   registerViewOf,
   releaseOf,
-  utcDateOf,
   weekdayOf,
 } from './controls-capital.js';
 import type { AlertInput, RegisterVersion, RegisterView } from './controls-capital.js';
@@ -150,11 +149,6 @@ describe('the SEC-12.4 alerts of a notice', () => {
 });
 
 describe('the register of one counterparty', () => {
-  it('reads a timestamp as its UTC calendar date', () => {
-    expect(utcDateOf('2025-06-30T09:00:00.000Z')).toBe('2025-06-30');
-    expect(utcDateOf('2025-06-30T23:30:00.000-05:00')).toBe('2025-07-01');
-  });
-
   it('holds the versions keyed by either key of the counterparty, in the order given', () => {
     const ofFund = version();
     const ofInvestment = version({
@@ -201,6 +195,16 @@ describe('the hold window (SEC-12.3)', () => {
     expect(insideHoldWindow('2025-06-30T09:00:00.000Z', '2025-06-30', HOLD)).toBe(true);
     expect(insideHoldWindow('2025-06-30T09:00:00.000Z', '2025-07-29', HOLD)).toBe(true);
     expect(insideHoldWindow('2025-06-30T09:00:00.000Z', '2025-07-30', HOLD)).toBe(false);
+  });
+
+  it('is counted in UTC on both sides, so that everybody gets the same answer at the same time', () => {
+    // Proposed in the evening of June 30 in Chicago, and judged on moments wherever they are read.
+    const proposed = '2025-06-30T20:00:00.000-05:00';
+    expect(holdUntil(proposed, HOLD)).toBe('2025-07-31');
+    expect(insideHoldWindow(proposed, '2025-07-30T18:59:59.999-05:00', HOLD)).toBe(true);
+    expect(insideHoldWindow(proposed, '2025-07-31T13:59:59.999+14:00', HOLD)).toBe(true);
+    expect(insideHoldWindow(proposed, '2025-07-30T19:00:00.000-05:00', HOLD)).toBe(false);
+    expect(insideHoldWindow(proposed, '2025-07-31T00:00:00.000Z', HOLD)).toBe(false);
   });
 
   it('a pending change is the latest version other than the active one, not Rejected, inside the window', () => {
