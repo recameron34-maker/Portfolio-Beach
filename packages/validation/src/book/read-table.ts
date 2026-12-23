@@ -58,6 +58,7 @@ import type { Fact, SheetFacts } from './sheet-facts.js';
 import { against, isSaidIn, trustOf } from './sheet-facts.js';
 import { IN_THE_HEADINGS, cellAt, cornerOf, rowAt } from './table.js';
 import type { GridTable, TableColumn } from './table.js';
+import { asOwed } from './taken-off.js';
 import { dayOrQuarter, labelOf, takeFacts } from './table-facts.js';
 import type { FileContext } from './table-facts.js';
 import { termOf, wordsOfList } from './terms.js';
@@ -68,6 +69,7 @@ import { Unlisted } from './unlisted.js';
 import { withUnsaidTotals } from './unsaid-totals.js';
 import { LONGEST_TEXT, PLAIN_STYLE, faceAmount, isGap, isUnplaced, readCell } from './values.js';
 import type { CellReading, ColumnStyle, Question, Said, Unit, UpTo } from './values.js';
+import { dayOfFinancialYear, yearEndAround } from './year-ends.js';
 import { YOUR_ANSWER, noYearAbove, sayYears, upToOf, whyNoYear } from './years.js';
 import type { YearsOpen, YearsTaken } from './years.js';
 
@@ -369,9 +371,12 @@ class TableReader {
       ),
     ];
     this.upTo = recognition.plain === true ? null : upToOf(table, facts, choice);
+    const yearEnd = recognition.plain === true ? null : yearEndAround(table, file.fileName);
     for (const column of this.read.columns) {
       if (column.field.key === DAY_OF[kind] && !isInHeadings(column) && this.upTo !== null)
         column.style.upTo = this.upTo;
+      if (column.field.key === DAY_OF[kind] && yearEnd !== null)
+        column.style.ofYear = (period) => dayOfFinancialYear(period, yearEnd.month);
       if (!isFilled(table, column.use.column)) {
         this.unfilled.add(column.field.key);
         continue;
@@ -398,6 +403,7 @@ class TableReader {
     if (recognition.plain !== true) this.yearless = this.cellsWithoutYear(sorted.records);
     this.askYears(sorted.open);
     const drafts = this.withClosing(sorted.records.flatMap((one, i) => this.draftsOf(one, i)));
+    this.turnWhatIsTakenOff(drafts);
     const currencies = this.settleCurrency(drafts, sorted.titles);
     this.askBlanks(this.isOfPositions ? takeFromParts(kind, drafts) : drafts);
     this.askTypes(drafts);
@@ -930,6 +936,15 @@ class TableReader {
       this.without.push({ row, reason: NOT_IN, text: rowText(table.grid.rows[index] ?? []) });
       return false;
     });
+  }
+
+  /** Net debt in brackets because it is taken off becomes what is owed. */
+  private turnWhatIsTakenOff(drafts: readonly Draft[]): void {
+    const { kind, recognition } = this.input;
+    if (recognition.plain === true) return;
+    const heading = this.fields.get('netDebt')?.[0]?.use.column.heading.text ?? null;
+    const said = asOwed(kind, drafts, heading);
+    if (said !== null) this.findings.push(said);
   }
 
   /** One record for every date a row has a figure at. */

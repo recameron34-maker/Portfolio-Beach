@@ -128,7 +128,7 @@ export function piecesOf(source: string): { word: string; inside: boolean }[] {
 const FLAG_WORDS: readonly (readonly [HeadingFlag, RegExp])[] = [
   ['earlier', /\b(?:prior|previous|prev|last) (?:quarter|qtr|period|year|month)(?: end)?\b/g],
   ['earlier', /\b(?:prior|previous|prev|py|pq)\b/g],
-  ['change', /\b(?:change|delta|variance|difference|qoq|yoy|movement)\b|[\u0394\u03b4\u2206]/g],
+  ['change', /\b(?:change|delta|variance|var|difference|qoq|yoy|movement)\b|[\u0394\u03b4\u2206]/g],
   ['entry', /\b(?:at (?:entry|acquisition|close|closing|investment)|entry)\b/g],
   [
     'forecast',
@@ -438,7 +438,11 @@ export function readHeading(source: string): Heading {
       ledUp.push(lower);
       return;
     }
-    if (WHOLE.has(lower) && (inside || nearUnit)) {
+    // "Revenue (actual)" is no budget, and "Revenue (actual $)" is in whole dollars.
+    const isOfMoney = pieces.some(
+      (piece, j) => piece.inside && (said[j] !== null || bare(piece.word) === 'in'),
+    );
+    if (WHOLE.has(lower) && (nearUnit || (inside && (lower !== 'actual' || isOfMoney)))) {
       beside.unit = '1';
       return;
     }

@@ -262,7 +262,9 @@ class Sheet {
     const look = lookOf(cells);
     const [first, ...others] = cells;
     // "Close date | March 15, 2021 | June 1, 2022" says when each was bought, and heads no figures.
-    const isOfOther = first !== undefined && look.dated > 0 && isOtherDay(first.heading);
+    // With nothing beside it "At entry" stands over the columns under it, as the day after it does.
+    const isSide = first?.heading.core === '' && !isFilled(row[first.column + 1]);
+    const isOfOther = first !== undefined && look.dated > 0 && !isSide && isOtherDay(first.heading);
     if (isOfOther && others.every(({ known }) => known === null)) return null;
     if (look.periods < 2) return look;
     const all = this.dates(index, cells);

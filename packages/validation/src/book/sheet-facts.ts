@@ -36,6 +36,7 @@ import type { Measure } from './measures.js';
 import type { BookCell } from './reading.js';
 import { filledIn, titlesOver } from './table.js';
 import type { GridTable, PlacedCell } from './table.js';
+import { namesApart } from './title-parts.js';
 import { WHAT_IT_IS } from './title-words.js';
 import { dayOfNoYear, lastTime } from './values.js';
 import type { Unit } from './values.js';
@@ -423,7 +424,8 @@ function namesIn(line: Line): string[] {
   if (year !== null) text = text.replace(year, ' - ');
   return text
     .split(/ [-\u2013\u2014] |[|;:\n]|\s-$|^-\s/)
-    .map(nameAmong)
+    .flatMap(namesApart)
+    .map((name) => nameAmong(name))
     .filter(
       (part) =>
         /\p{L}{2}/u.test(part) &&

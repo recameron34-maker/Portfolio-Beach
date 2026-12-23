@@ -200,10 +200,11 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     ],
     entryDate: [
       ENTRY_DATE,
-      'closing|entry|date|invested|acquired|initial investment|original investment|inception|initial date|first investment|purchased',
+      'closing|entry|date|invested|acquired|initial investment|original investment|inception|initial date|first investment|purchased|first invested|bought|date bought|first funded|completed|completion|completion date|date completed',
     ],
     exitDate: [
-      'exit date|date of exit|date exited|exited|exit|realization date|date realized|realized date|disposition date|sale date|date sold|date of sale|liquidation date|exit closing date|ausstieg|ausstiegsdatum|date de sortie',
+      'exit date|date of exit|date exited|exited|exit|realization date|date realized|realized date|disposition date|sale date|date sold|date of sale|liquidation date|exit closing date|exit closing|sale closing|sale closing date|closing date of sale|sale completed|sale completion date|exit completed|ausstieg|ausstiegsdatum|date de sortie',
+      'sold|realized|disposed|divested',
     ],
     committed: [COMMITTED, 'approved amount|amount approved|approved investment'],
     note: [
@@ -280,7 +281,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       'enterprise value|ev|tev|total enterprise value|firm value|implied ev|implied enterprise value|unternehmenswert|valeur d entreprise',
     ],
     netDebt: [
-      'net debt|total net debt|net financial debt|net indebtedness|debt net of cash|total debt net of cash|nettoverschuldung|nettofinanzverbindlichkeiten|dette nette|deuda neta',
+      'net debt|total net debt|net financial debt|net indebtedness|debt net of cash|total debt net of cash|less net debt|minus net debt|nettoverschuldung|nettofinanzverbindlichkeiten|dette nette|deuda neta',
     ],
     cash: [
       'cash|cash balance|cash and cash equivalent|cash and equivalent|cash on hand|end cash|cash position|balance sheet cash|cash on balance sheet|liquide mittel|tresorerie',
@@ -850,7 +851,9 @@ export const FLAG_REASONS: Readonly<Record<Exclude<HeadingFlag, 'local' | 'base'
 
 /** Words that only fill a heading out. A statement's "total" and "to date" say something, so they stay there. */
 export const IGNORABLE = new Set(
-  'total amount name cumulative todate current latest inperiod reported figure curr'.split(' '),
+  'total amount name cumulative todate current latest inperiod reported figure curr actual now today'.split(
+    ' ',
+  ),
 );
 export const IGNORABLE_ON_STATEMENTS = new Set('amount name reported figure curr'.split(' '));
 

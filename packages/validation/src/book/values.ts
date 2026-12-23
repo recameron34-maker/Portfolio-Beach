@@ -47,6 +47,8 @@ export interface ColumnStyle {
   keepMarks?: true;
   /** The day that "Q3" in a cell is counted back from, where the sheet gives one. */
   upTo?: UpTo | undefined;
+  /** The day a year, or a part of one, ends on where the sheet states the financial year. */
+  ofYear?: ((period: string) => string | null) | undefined;
 }
 
 export const PLAIN_STYLE: ColumnStyle = { mark: null, order: null, share: null, unit: '1' };
@@ -1092,10 +1094,11 @@ function readDate(field: BookField, cell: BookCell, style: ColumnStyle): CellRea
     return { ...read, notes: [{ code: 'year_taken', once: true, message }, ...(read.notes ?? [])] };
   }
   if (parts.period !== null) {
+    const day = style.ofYear?.(bare) ?? parts.period;
     if (!takesPeriod)
       return problem('no_day', `${quoted(text)} names no day, and this needs one. ${NOT_DATE}`);
-    if (quarter && !isQuarterEnd(parts.period)) return toQuarterEnd(parts.period, text);
-    return lastDayOf(parts.period, quoted(text));
+    if (quarter && !isQuarterEnd(day)) return toQuarterEnd(day, text);
+    return lastDayOf(day, quoted(text));
   }
   const { dayFirst, monthFirst } = parts;
   if (dayFirst === null || monthFirst === null || dayFirst === monthFirst)

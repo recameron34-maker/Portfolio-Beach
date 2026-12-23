@@ -3,14 +3,16 @@ import type { BookFinding, BookKind, BookSheetChoice } from '@pb/contracts';
 import { findOpening, nameMoves } from './account-ends.js';
 import { settleLines } from './account-lines.js';
 import type { CountedAs } from './account-lines.js';
+import { asApproved } from './as-approved.js';
 import { goByItsOwnDay } from './brought-forward.js';
-import { OF_A_PERIOD, givenAlready, isMoney, namedAt, placeOf } from './columns.js';
+import { OF_A_PERIOD, cellsUnder, givenAlready, isMoney, namedAt, placeOf } from './columns.js';
 import { bookCurrencyOf } from './currencies.js';
 import { contentsOf, fits, isFundLike, isVehicleLike, mostAre, readAsTerms } from './contents.js';
 import type { Contents } from './contents.js';
 import { oursAlone } from './deal-amounts.js';
 import { NOT_KEPT_YET } from './entry-workbook.js';
 import type { EntrySheet } from './entry-workbook.js';
+import { isOnlyEstimated, sayEstimates } from './estimates.js';
 import { DATED_KINDS } from './figures.js';
 import { COUNTS_ROWS } from './heading-words.js';
 import {
@@ -28,11 +30,13 @@ import { areOfFigures, comesBack, datedRows } from './history.js';
 import { amountIn, isLedger, standApart, standTogether } from './ledger-form.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { namesAre } from './names-alone.js';
+import { whyNoAmount } from './no-amounts.js';
 import type { BookQuestion } from './questions.js';
 import { inSentence, listed, say } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
 import type { GridTable, TableColumn } from './table.js';
 import type { TermLists } from './terms.js';
+import { findSale } from './sold-on.js';
 import { LEFT_FOR, sidesOf } from './two-currencies.js';
 import { dateParts } from './values.js';
 
@@ -447,10 +451,20 @@ class Trial {
       const tried = matches.flatMap((match, order) => {
         const field = match.field === null ? undefined : bookField(kind, match.field);
         if (match.field === null || field === undefined) return [];
+        const noAmount = whyNoAmount(field, cellsUnder(this.table, use.column));
+        if (noAmount !== null) {
+          use.reason ??= noAmount;
+          return [];
+        }
         const certain = match.strength === 'strong' && match.pieced !== true;
         const fitting = isId || fits(field, contents, certain, this.context);
+        // "Cost | Sold" over amounts, or over nothing, is not the day of a sale.
+        const isDay = field.type === 'date' && !certain && heading.groups !== undefined;
+        if (isDay && (contents.filled === 0 || !fitting)) return [];
         return [{ match: { ...match, field: match.field }, field, order, certain, fitting }];
       });
+      if (tried.length === 0 && use.reason === null)
+        Object.assign(use, { unknown: true, reason: `${withArticle(kind)} has no place for it` });
       // "Initial investment" over days is when it was made, and over amounts how much.
       const oneFits = tried.some(({ fitting }) => fitting);
       for (const { match, field, order, certain, fitting } of tried) {
@@ -480,7 +494,9 @@ class Trial {
       }
     });
     this.preferByContents(kind, uses, claims);
-    const own = kind === 'deal' ? oursAlone(this.table, uses, claims) : claims;
+    let own = claims;
+    if (kind === 'deal') own = oursAlone(this.table, uses, claims);
+    if (kind === 'base_case') own = asApproved(uses, claims);
     return this.onOneSide(kind, uses, own).sort(
       (a, b) => a.rank - b.rank || a.yields - b.yields || a.at - b.at,
     );
@@ -656,7 +672,9 @@ class Trial {
       this.goByTypes(uses);
     }
     if (kind === 'contact') this.joinNames(uses);
+    if (kind === 'holding') findSale(this.table, uses);
     this.keepLatest(uses);
+    sayEstimates(uses);
     goByItsOwnDay(this.table, kind, uses, this.context.fileName);
     return notes;
   }
@@ -834,7 +852,8 @@ class Trial {
           other.field === null &&
           other.strength !== 'given' &&
           (other.column.heading.period ?? '') > period &&
-          other.column.heading.core === use.column.heading.core,
+          other.column.heading.core === use.column.heading.core &&
+          !isOnlyEstimated(other, use),
       );
       if (later === undefined) continue;
       Object.assign(later, { field: use.field, strength: use.strength, reason: null });

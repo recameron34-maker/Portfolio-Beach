@@ -140,7 +140,7 @@ Sample Clinic Software | Mock Ridge Capital | Call with the CFO | Yes | No | 7.5
       'warning C1: Column C, "Ask", is not read: a deal has no place for it. It holds 2 cells.',
       'warning D1: Column D, "Hold", is not read: a deal has no place for it. It holds 2 cells.',
       'warning E1: Column E, "Available", is not read: a deal has no place for it. It holds 2 cells.',
-      'warning F1: Column F, "Our interest", is not read: a deal has no place for it. It holds 2 cells.',
+      'note F1: Column F, "Our interest", is not read: it gives percentages, and the record keeps amounts.',
     ]);
   });
 
