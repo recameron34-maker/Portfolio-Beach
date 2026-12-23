@@ -98,17 +98,18 @@ jobs:
       # commit. The checkout is thrown away; nothing here commits it.
       - run: node infra/scripts/check.mjs --binary-steps --show-snapshot
         if: failure()
-  # The journeys through the real app in a browser, in three parts side by side: whole files, each
-  # part with an API and a made-up book of its own. One after the other they took 45 minutes.
+  # The journeys through the real app in a browser, in four parts side by side, each with an API
+  # and a made-up book of its own: whole files, but for the scans of every page (a11y.spec.ts),
+  # which are dealt out one by one. One after the other they took 45 minutes.
   browser:
-    name: browser tests (${{ matrix.part }} of 3)
+    name: browser tests (${{ matrix.part }} of 4)
     needs: ci
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { part: [1, 2, 3] }
+      matrix: { part: [1, 2, 3, 4] }
     steps:
       - uses: actions/checkout@v4 # pin to SHA
       - uses: pnpm/action-setup@v4 # pin to SHA
@@ -124,8 +125,8 @@ jobs:
         if: matrix.part == 1
       # One run: it includes the tests tagged @a11y. `pnpm test:a11y` runs those alone, for a
       # laptop; running it here as well repeated 29 of the 64 tests and overran the limit.
-      - run: pnpm test:e2e --shard=${{ matrix.part }}/3
-  # The one check that stands for the three parts, and for the private portal further down.
+      - run: pnpm test:e2e --shard=${{ matrix.part }}/4
+  # The one check that stands for the four parts, and for the private portal further down.
   e2e:
     needs: [browser, portal]
     if: ${{ !cancelled() && github.event_name == 'pull_request' }}
