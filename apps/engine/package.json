@@ -24,9 +24,9 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@electric-sql/pglite": "0.6.1",
-    "@nestjs/common": "12.6.3",
-    "@nestjs/core": "12.6.3",
+    "@electric-sql/pglite": "0.6.3",
+    "@nestjs/common": "12.7.3",
+    "@nestjs/core": "12.7.3",
     "@noble/hashes": "1.8.0",
     "@pb/adapters": "workspace:*",
     "@pb/api": "workspace:*",
@@ -40,14 +40,14 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@nestjs/platform-express": "12.6.3",
+    "@nestjs/platform-express": "12.7.3",
     "@pb/contracts": "workspace:*",
     "@pb/docx": "workspace:*",
     "@pb/pdf": "workspace:*",
     "@pb/pptx": "workspace:*",
     "@pb/synthetic": "workspace:*",
     "@pb/xlsx": "workspace:*",
-    "@playwright/test": "1.65.2",
+    "@playwright/test": "1.66.1",
     "esbuild": "0.28.2"
   }
 }
