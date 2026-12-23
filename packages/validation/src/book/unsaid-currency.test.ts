@@ -68,6 +68,27 @@ describe('a sheet that names no currency', () => {
     ]);
   });
 
+  it('marks the one record of a page with a label on each row', () => {
+    const page = (...more: string[]): BookFileReading =>
+      readSheets(
+        drawnSheet(
+          'Summary',
+          [
+            '',
+            'Trial Cedar Holdings |',
+            'Vehicle | Sample Beach Co-Invest I',
+            'Invested capital | 25,000,000',
+            'Fair value | 41,500,000',
+            'As of | 2026-09-30',
+            ...more,
+            '',
+          ].join('\n'),
+        ),
+      );
+    expect(open(page())).toEqual([[2, 'USD', { by: 'book' }]]);
+    expect(open(page('Currency | EUR'))).toEqual([[2, 'EUR']]);
+  });
+
   it('marks nothing once a person has said what it is in', () => {
     const sheets = [{ sheet: 'Valuations', use: true, fixed: { currency: 'EUR' } }];
     const sheet = readSheets(

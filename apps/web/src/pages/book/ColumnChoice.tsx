@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Dropdown, Option } from '@fluentui/react-components';
 import type { BookChoices, BookKind, BookSheet } from '@pb/contracts';
 import { bookField, bookFieldsOf } from '@pb/validation';
-import { addsUp } from './book.js';
+import { addsUp, columnPlace } from './book.js';
 import { sayColumn } from './choices.js';
 
 /** What one column holds, or where one figure of a paper goes: its field, or that it is left out. */
@@ -28,7 +28,7 @@ export function ColumnChoice({
       aria-label={
         paper
           ? `Where ${heading} goes`
-          : `What column ${column.letter}${heading === '' ? '' : `, ${heading},`} holds`
+          : `What ${columnPlace(column.letter)}${heading === '' ? '' : `, ${heading},`} holds`
       }
       value={now?.label ?? 'Left out'}
       selectedOptions={[column.field ?? '']}
@@ -44,7 +44,7 @@ export function ColumnChoice({
       {bookFieldsOf(kind).map((field) => {
         const holder = sheet.columns.find((one) => one.field === field.key);
         const elsewhere = holder !== undefined && holder.letter !== column.letter;
-        const place = paper ? holder?.heading.trim() : `column ${holder?.letter ?? ''}`;
+        const place = paper ? holder?.heading.trim() : columnPlace(holder?.letter ?? '');
         return (
           <Option key={field.key} value={field.key} text={field.label}>
             {elsewhere

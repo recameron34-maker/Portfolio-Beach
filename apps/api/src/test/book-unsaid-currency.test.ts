@@ -132,6 +132,23 @@ describe('a file that names no currency at all', () => {
     });
   });
 
+  it('is, laid out as a page with a label on each row, too', async () => {
+    const reading = await look({
+      Summary: [
+        [ALDER],
+        ['Vehicle', EUROS],
+        ['As of', '2024-09-30'],
+        ['Fair value', '13000000'],
+        ['Prepared by', 'Operations'],
+      ],
+    });
+    // One line of a list of holdings: the investment is on record, and gets a value.
+    expect(reading.rows.map(told)).toEqual([['EUR changed', taken('EUR')]]);
+    expect(saidOf(reading.sheets[0]).says).toEqual([
+      'The file names no currency, so its amounts are read as EUR, the currency of what they are about.',
+    ]);
+  });
+
   it('reads payments the same way, and a new investment in the currency of its vehicle', async () => {
     const reading = await look({
       'Cash flows': [
