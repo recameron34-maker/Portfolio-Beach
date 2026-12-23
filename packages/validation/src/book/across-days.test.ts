@@ -282,4 +282,37 @@ Date | Trial Cedar Holdings | Trial Oak Group
     ]);
     expect(told.rows).toHaveLength(3);
   });
+
+  it('knows the value of today by a note under the table, which is no line of it', () => {
+    const sheet = `
+XIRR by company (USD) | | |
+Date | Sample Alder Software | Mock Larch Aerospace | Trial Fir Components
+2020-12-18 | | | -15700000
+2021-03-15 | -18000000 | |
+2021-07-30 | | -28000000 |
+2024-06-14 | | 9450000 |
+2026-09-30 | 37300000 | 61400000 | 29400000
+ | | |
+Last line is fair value at quarter end. | | |
+`;
+    const reading = readSheets(drawnSheet('Check of returns', sheet));
+    expect(rowLines(reading)).toEqual([
+      '4 cash_flow: date 2021-03-15 A4, company Sample Alder Software B2, amount -18000000.00 B4, currency USD',
+      '5 cash_flow: date 2021-07-30 A5, company Mock Larch Aerospace C2, amount -28000000.00 C5, currency USD',
+      '6 cash_flow: date 2024-06-14 A6, company Mock Larch Aerospace C2, amount 9450000.00 C6, currency USD',
+      '3 cash_flow: date 2020-12-18 A3, company Trial Fir Components D2, amount -15700000.00 D3, currency USD',
+    ]);
+    const { skipped, findings } = sheetOf(reading);
+    expect(skipped.map(({ row, reason }) => `${row}: ${reason}`)).toEqual([
+      '1: It stands over the table.',
+      '7: It gives a value at a date, which is no cash flow.',
+      '8: It is empty.',
+      '9: It is a note, not a row.',
+    ]);
+    expect(
+      findings.flatMap(({ code, message }) => (code === 'value_at_end' ? [message] : [])),
+    ).toEqual([
+      'Row 7, 2026-09-30, gives what each company is worth and is no money received, as the note in A9 says, so it is not read. Add those values on a sheet of their own, with the company, the date and the value.',
+    ]);
+  });
 });

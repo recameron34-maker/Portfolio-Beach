@@ -129,7 +129,7 @@ export function columnOf(table: GridTable, column: TableColumn, read?: ReadColum
 }
 
 /** What a workbook hides of a table. It is read like the rest, so a person must know it is there. */
-function hiddenIn({ grid, top, end, columns }: GridTable): BookFinding[] {
+export function hiddenIn({ grid, top, end, columns }: GridTable): BookFinding[] {
   const { hidden } = grid;
   if (hidden === undefined) return [];
   const findings: BookFinding[] = [];

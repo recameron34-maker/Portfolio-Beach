@@ -24,7 +24,7 @@ import { amountIn } from './ledger-form.js';
 import type { FileNames } from './names.js';
 import { cellsHeld, columnOf, whyLeftOut } from './read-table.js';
 import type { BookCell } from './reading.js';
-import { recognize } from './recognize.js';
+import { noRecordsReason, recognize } from './recognize.js';
 import type { ColumnUse, SheetContext } from './recognize.js';
 import { REASONS, isTotalName, rowText } from './rows.js';
 import { titlesOf } from './sheet-facts.js';
@@ -810,4 +810,8 @@ export const recognizeAcross = (
   table: GridTable,
   context: SheetContext,
   names: FileNames,
-): ReadByFigure | null => new Across(table, context, names).run();
+): ReadByFigure | null =>
+  // One that checks the others is known by its name.
+  context.kind === undefined && noRecordsReason(table.grid.name) !== null
+    ? null
+    : new Across(table, context, names).run();

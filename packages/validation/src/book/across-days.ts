@@ -112,10 +112,9 @@ class DaySorter {
   private withoutDay(row: number): Row {
     const { named, table, areFlows } = this.input;
     const label = this.text(row);
-    if (label === '') {
-      const isBlank = named.every(({ column }) => !isValue(cellOf(table, row, column)));
-      return isBlank ? { is: 'every' } : { is: 'left', reason: NO_DAY };
-    }
+    const isBlank = named.every(({ column }) => !isValue(cellOf(table, row, column)));
+    if (label === '') return isBlank ? { is: 'every' } : { is: 'left', reason: NO_DAY };
+    if (isBlank) return { is: 'left', reason: REASONS.note };
     if (A_TOTAL.test(label)) return areFlows ? { is: 'every' } : { is: 'left', reason: NO_DAY };
     if (isTotal(label) || namesReturn(label)) return { is: 'left', reason: REASONS.workedOut };
     const figure = figureAround([{ text: label, from: '', loose: false }])?.named;
@@ -138,6 +137,16 @@ class DaySorter {
         null,
         cellAt(table, row, days.index),
       ),
+    );
+  }
+
+  /** What is written on the lines that have nothing under a name. */
+  private notes(): Pick<Words, 'text' | 'from'>[] {
+    const { table, days } = this.input;
+    return [...this.rows].flatMap(([row, one]) =>
+      one.is === 'left' && one.reason === REASONS.note
+        ? [{ text: this.text(row), from: `the note in ${cellAt(table, row, days.index)}` }]
+        : [],
     );
   }
 
@@ -174,7 +183,7 @@ class DaySorter {
       this.sayWorth(last, day ?? `"${this.text(last)}"`, reason);
       this.rows.set(last, { is: 'left', reason: REASONS.valueAtDate });
     };
-    const said = words.find(({ text }) => LAST_IS_VALUE.test(text));
+    const said = [...words, ...this.notes()].find(({ text }) => LAST_IS_VALUE.test(text));
     if (said !== undefined) {
       isLeft(`is no money received, as ${said.from} says`);
       return;

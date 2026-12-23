@@ -1,5 +1,5 @@
 import type { BookFinding, BookKind, BookSheet, BookSheetChoice } from '@pb/contracts';
-import { namesAcross, onItsSide } from './across.js';
+import { namesAcross } from './across.js';
 import { recognizeByFigure } from './by-figure.js';
 import { recognizeByGroup, recognizeByParty, withDifferences } from './by-group.js';
 import type { ReadByFigure, Turned } from './by-figure.js';
@@ -18,6 +18,7 @@ import { learnIds, linkIds } from './ids.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { FileNames } from './names.js';
 import { isOfPlans } from './plan-words.js';
+import { readOnItsSide, withWholeSides } from './on-its-side.js';
 import { plannedSheet, withPlanned } from './planned.js';
 import { BOOK_ANSWERS } from './questions.js';
 import { recognizeAcross } from './read-across.js';
@@ -98,18 +99,24 @@ function likeATable(grid: BookGrid): GridTable | null {
   return null;
 }
 
+/** A sheet with a row for each thing known of some investments has their names for its headings. */
+function onItsSide(grid: BookGrid): GridTable | null {
+  const [first] = namesAcross(grid, { top: 0, end: grid.rows.length });
+  return first === undefined ? null : plainTable(grid, first.row);
+}
+
 /** The tables of a sheet: by their headings, else by its lines when each has one amount. */
 function tablesOrGuess(
   grid: BookGrid,
   kind: BookKind | undefined,
   fileName: string,
 ): readonly GridTable[] {
-  const found = tablesOn(grid);
+  const found = withWholeSides(tablesOn(grid));
   const isSure = found.length > 0 && found.every(({ isLonely }) => isLonely !== true);
   if (isSure) return found;
   const own = oneAmount(grid);
   if (own !== null) return kind !== undefined || isOfSomebody(own, fileName) ? [own] : [];
-  const guess = found.length > 0 ? null : likeATable(grid);
+  const guess = found.length > 0 ? null : (likeATable(grid) ?? onItsSide(grid));
   return guess === null ? found : [guess];
 }
 
@@ -374,12 +381,12 @@ function recognizeDraft(
     return;
   }
   const byFigure =
-    recognizeByFigure(table, context, names) ?? recognizeAcross(table, context, names);
+    recognizeByFigure(table, context, names) ??
+    recognizeAcross(table, context, names) ??
+    readOnItsSide(table, context);
   draft.turned = byFigure?.turned ?? null;
-  const across = byFigure === null ? namesAcross(table.grid, table, true) : [];
   draft.recognition =
     byFigure?.recognition ??
-    (across.length > 0 ? notRead(table, null, onItsSide(across)) : null) ??
     withSecurities(recognizeWide(table, context) ?? recognize(table, context), table);
 }
 
@@ -500,8 +507,6 @@ function withoutTable(draft: Draft): BookSheet {
     );
   const reason = noRecordsReason(name);
   if (reason !== null) return leftOut(draft, say('no_records', 'note', reason));
-  const across = namesAcross(grid, { top: 0, end: grid.rows.length });
-  if (across.length > 0) return leftOut(draft, onItsSide(across));
   if (filledRows(grid) === 1)
     return leftOut(draft, say('no_rows', 'note', 'It has one row and nothing under it.'));
   if (endsInHeadings(grid))
@@ -556,7 +561,7 @@ function readAsItIs(draft: Draft, file: FileContext): { sheet: BookSheet; rows: 
     return only(leftOut(draft, say('no_rows', 'note', none)));
   }
   const around = draft.entry === undefined ? factsAround : measuresAround;
-  const said = around(table, kind, file.fileName, titleRows);
+  const said = around(turned?.around ?? table, kind, file.fileName, titleRows);
   const facts = draft.isUnderRecord === true ? { ...said, figures: [] } : said;
   const years = isPage(draft) ? NO_YEARS : (draft.years ?? NO_YEARS);
   if (turned === null) return readTable({ table, kind, recognition, facts, years, choice, file });

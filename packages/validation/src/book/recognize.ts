@@ -28,6 +28,7 @@ import { namesAre } from './names-alone.js';
 import type { BookQuestion } from './questions.js';
 import { inSentence, listed, say } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
+import { isSecurity } from './securities.js';
 import type { GridTable, TableColumn } from './table.js';
 import type { TermLists } from './terms.js';
 import { LEFT_FOR, sidesOf } from './two-currencies.js';
@@ -573,6 +574,14 @@ class Trial {
       if (rival === undefined) continue;
       claim.rank = this.areOfFigures(claim.at, claims) ? 1.9 : 2.5;
     }
+    // "Security" over "Common" and "Series A Preferred" is the class, and the title says of whom.
+    if (kind === 'security')
+      for (const claim of claimsOf('company')) {
+        const isClass = claims.some(
+          ({ at, match }) => at === claim.at && match.field === 'securityClass',
+        );
+        if (isClass && mostAre(texts(claim.at), isSecurity)) claim.rank = RANK.near;
+      }
     // The investor of a fund is a client, or one of our vehicles when it is named like one.
     for (const claim of claimsOf('vehicle')) {
       const isClient = claims.some(({ at, match }) => at === claim.at && match.field === 'client');

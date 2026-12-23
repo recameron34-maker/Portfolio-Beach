@@ -589,7 +589,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       'issue date|date issued|date of issue|issuance date|original issue date|purchase date|date purchased|investment date|closing date|date',
     ],
     sharesHeld: [
-      'share|share held|number of share|share owned|our share|unit|unit held|number of unit|unit owned|our unit|quantity|quantity held|share count|share quantity|security held|number held|holding of share|face amount|face value|principal|principal amount|par amount|nominal amount|notional|notional amount',
+      'share|share held|number of share|share owned|our share|share held by us|share owned by us|held by us|unit|unit held|number of unit|unit owned|our unit|unit held by us|quantity|quantity held|share count|share quantity|security held|number held|holding of share|face amount|face value|principal|principal amount|par amount|nominal amount|notional|notional amount',
       'share purchased|share acquired|held|nominal',
     ],
     cost: [

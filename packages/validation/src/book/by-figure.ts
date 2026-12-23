@@ -1,7 +1,7 @@
 import { isQuarterEnd } from '@pb/calc';
 import type { BookFinding, BookKind, BookSheet } from '@pb/contracts';
 import { cellReference } from '@pb/xlsx';
-import { areTheirs, namesAcross, onItsSide } from './across.js';
+import { areTheirs, namesAcross } from './across.js';
 import { withDifferences } from './by-group.js';
 import { placeOf } from './columns.js';
 import { isFundLike, isOurs, isVehicleLike, mostAre } from './contents.js';
@@ -15,6 +15,7 @@ import { isOtherDay, readHeading, wordsBeside } from './headings.js';
 import { bookField } from './kinds.js';
 import { fieldOfLabel } from './labels.js';
 import type { FileNames } from './names.js';
+import { readOnItsSide } from './on-its-side.js';
 import {
   NO_FIGURE_AT_ALL,
   cellsHeld,
@@ -59,6 +60,8 @@ import {
 export interface Turned {
   /** A row for each investment and date, a column for each figure that is read. */
   table: GridTable;
+  /** The sheet as the words around it stand, where its headings are not the ones that were found. */
+  around?: GridTable;
   /** What the words around the sheet say, with what the corner of its table adds. */
   facts: (around: SheetFacts) => SheetFacts;
   /** The entry of the sheet as the file has it, from the one of the table that was read. */
@@ -801,7 +804,7 @@ export function recognizeByFigure(
       rows.values.flatMap(({ name }) => name ?? []),
     )
   )
-    return { recognition: notRead(table, kind ?? null, onItsSide(across)), turned: null };
+    return readOnItsSide(table, context);
   const { heading, cell } = rows.label;
   if (isOtherDay(heading) && rows.values.some(({ column }) => column.heading.period !== null)) {
     const message = `The dates over its figures are those of "${heading.text}", and not the day the figures are of. Nothing says that day, or whose they are, so nothing on it is read.`;

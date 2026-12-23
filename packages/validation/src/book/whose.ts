@@ -7,6 +7,7 @@ import {
   mostAre,
   readAsTerms,
 } from './contents.js';
+import { coversOf } from './covers.js';
 import { currencyNamed } from './currencies.js';
 import { fieldsOfHeading, knownHeading, namesFigure, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
@@ -129,10 +130,13 @@ export function partyOfNames(names: readonly string[], file: FileNames): Party |
 /** What parts a figure and names nobody: "Gross" beside "Net", "Base case", "Senior". */
 const OF_A_FIGURE =
   /^(?:gross|net|(?:un)?reali[sz]ed|opening|closing|high|low|mid|mean|median|average|min(?:imum)?|max(?:imum)?|ours?|theirs?|gp|lp|sponsor|manager|client|investor|level \d|debt|equity|common|preferred|senior|junior|mezzanine|principal|interest|public|private|direct|indirect|onshore|offshore|local|usd|current|prior|previous|new|old|before|after)$/i;
-const canBeName = (heading: Heading): boolean => {
+/** Whether a heading can be a name: it is none that is known, no figure and no case of a plan. */
+export const canBeName = (heading: Heading): boolean => {
   const { text } = heading;
   return (
     knownHeading(heading) === null &&
+    // "YTD", "Since inception": how long some amounts run.
+    coversOf(heading)?.isSure !== true &&
     !namesFigure(heading) &&
     currencyNamed(text) === null &&
     !OF_A_FIGURE.test(text.trim()) &&
