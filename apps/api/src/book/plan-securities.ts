@@ -1,6 +1,7 @@
 import type { BookKind } from '@pb/contracts';
-import { CLAIM_TYPES, hasExpired, normalizeName } from '@pb/validation';
+import { bookField, CLAIM_TYPES, hasExpired, normalizeName, NOTE_TYPES } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
+import { owedInCashSince } from '../securities/terms.js';
 import { isEquity } from './finish.js';
 import { linkFigure } from './holders.js';
 import { listNames } from './links.js';
@@ -13,6 +14,7 @@ import { classesOf, everyClassLookup, typeOfClass } from './security-classes.js'
 import type { ClassHere, PositionClasses } from './security-classes.js';
 import { readClass, saidOf } from './security-days.js';
 import type { ClassRead } from './security-days.js';
+import { columnsOfTerms, isSome } from './security-terms.js';
 
 /*
  * A class of shares or notes of a company, as a row of the book gives it (decision 0041, D21): what
@@ -229,7 +231,10 @@ function mayMove(
 function settleSecurities(plan: Plan): void {
   for (const classes of everyClassLookup(plan)) {
     const read = new Map(classes.all.map((here) => [here, settleClass(plan, classes, here)]));
-    for (const here of classes.all) sideBySide(classes, here, read);
+    for (const here of classes.all) {
+      sideBySide(classes, here, read);
+      owedInCash(plan, here, read);
+    }
   }
 }
 
@@ -279,6 +284,37 @@ const byDay = (rows: readonly DraftRow[]): DraftRow[] => {
     dayOfRow(a) === dayOfRow(b) ? a.no - b.no : dayOfRow(a) < dayOfRow(b) ? -1 : 1,
   );
 };
+
+/** What a row says of a dividend or an interest that is paid in cash. */
+const PAYS_BY = ['dividendRate', 'cumulative', 'dividendForm', 'formUnlessChosen', 'accruesFrom'];
+
+/**
+ * A dividend or an interest that is paid in cash and stays owed until it is. No row says that it was
+ * paid, so a sale would pay it a second time: whoever gives its terms is asked up to when it was.
+ */
+function owedInCash(plan: Plan, here: ClassHere, reads: ReadonlyMap<ClassHere, ClassRead>): void {
+  const { found = new Map<DraftRow, unknown>(), inEffect = [] } = reads.get(here) ?? {};
+  const row = byDay([...found.keys()])
+    .filter(({ values }) => PAYS_BY.some((field) => (values[field] ?? null) !== null))
+    .at(-1);
+  const type = typeOfClass(here.cls);
+  const days = inEffect.map(({ from, terms }) => ({
+    ...columnsOfTerms(terms),
+    effectiveFrom: from,
+  }));
+  const since = owedInCashSince(type, days, plan.input.today);
+  if (row === undefined || since === null) return;
+  // Where it was added to what is owed first, the day it accrues from holds the years of that too.
+  const starts = inEffect.find(({ terms }) => isSome(terms.dividendRate))?.terms.accruesFrom;
+  const field = 'accruesFrom';
+  finding(
+    row,
+    'warning',
+    'owed_in_cash',
+    `This ${NOTE_TYPES.includes(type) ? 'interest' : 'dividend'} is paid in cash, and a payment of it has no place in this sheet: a sale counts all of it since ${fmtDate(since)} as still owed.${starts === since ? ` If it was paid since, give the last day it was paid up to under "${bookField('security', field)?.label ?? field}".` : ''}`,
+    field,
+  );
+}
 
 /** Shares held before the investment began, or after it ended, are more often a slip in a date. */
 function withinTheHolding(row: DraftRow, position: Position): void {

@@ -22,6 +22,7 @@ import {
   inOrder,
   isHeld,
   leadOf,
+  unpaidWords,
 } from '../securities/words.js';
 import { useDealDetail } from './data.js';
 import { JumpLinks } from './parts.js';
@@ -181,7 +182,7 @@ function Securities({
               investmentId={detail.id}
               investmentNumber={investmentNumber}
               classes={classes}
-              doubts={[...costWords(answer), ...behindWords(answer)]}
+              doubts={[...costWords(answer), ...unpaidWords(answer), ...behindWords(answer)]}
               maySay={maySay}
             />
           ) : null}

@@ -644,7 +644,8 @@ export const LATER_SHEETS: readonly LaterSheet[] = [
       {
         label: 'Accrues from',
         type: 'date',
-        means: 'The date dividends start to build up.',
+        means:
+          'The date dividends start to build up. For one that is paid in cash, the last day it was paid up to.',
         example: '2021-05-14',
       },
       {

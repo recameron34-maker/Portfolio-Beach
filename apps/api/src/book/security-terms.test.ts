@@ -366,7 +366,7 @@ describe('figures in another unit', () => {
       'warning preference_scale preferenceMultiple',
     ]);
     // Three times is seen; more is as likely an amount a share in the column of the multiple.
-    const times = (preferenceMultiple: string, issuePrice?: string) =>
+    const times = (preferenceMultiple: string, issuePrice: string | null = null) =>
       read('preferred', { ...ONE_TO_ONE, preferenceMultiple, issuePrice }).told.map(
         ({ severity, code, message }) => [severity, code, message],
       );

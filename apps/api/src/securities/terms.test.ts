@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { securityPreference, waterfallOnDate } from '@pb/calc';
 import type { PositionSecurityRecords, SecurityClassVersionRow, SecurityRightRow } from '@pb/db';
-import { costOf, stackOn, wordOnClasses } from './records.js';
+import { costOf, stackOn, unpaidSince, wordOnClasses } from './records.js';
 import { noteLacks, settled, termsFromEachDay, termsOf } from './terms.js';
 import type { Beside } from './terms.js';
 
@@ -772,6 +772,100 @@ describe('an option or a warrant that has expired', () => {
     });
     const answer = waterfallOnDate({ ...stackOn(of, '2025-06-30').input, value: '1000000' });
     expect(answer.ourPayout?.toFixed()).toBe('1000000');
+  });
+});
+
+describe('a dividend or an interest that is paid in cash and stays owed until it is', () => {
+  /*
+   * The sheet has no line for a payment, so the rules count all of it since the day it accrues
+   * from: 10% a year on a note of $1.00 is 50 cents after five years, though it may all be paid.
+   */
+  const NOTES: Stated = {
+    originalIssuePrice: '1',
+    dividendRate: '0.1',
+    dividendCumulative: true,
+    dividendForm: 'dividend_form.cash',
+    compounding: 'compounding.none',
+    dayCount: 'day_count.actual_365',
+    accrualStartDate: DAY,
+  };
+  const IN_KIND: Stated = { dividendForm: 'dividend_form.pik_accrete' };
+  const since = (
+    asOf: string,
+    terms: Stated,
+    {
+      id = NOTE,
+      later = [],
+      events = [],
+    }: { id?: string; later?: object[]; events?: object[] } = {},
+  ) => {
+    const versions = [
+      version(id, DAY, terms),
+      ...(later as (Stated & { effectiveFrom: string })[]).map((v) =>
+        version(id, v.effectiveFrom, v),
+      ),
+    ];
+    const records = {
+      ...company({ versions }),
+      events: events as PositionSecurityRecords['events'],
+    };
+    return unpaidSince(records, stackOn(records, asOf).classes[0]!, asOf);
+  };
+
+  it('counts as owed since the day it accrues from, once a payment of it would be late', () => {
+    expect(since('2026-05-14', NOTES)).toBe(DAY);
+    // A quarter and a little: the payment of the quarter may still be on its way.
+    expect(since('2021-08-22', NOTES)).toBeNull();
+    expect(since('2021-08-23', NOTES)).toBe(DAY);
+    // The last day it was paid up to, given as the day it accrues from.
+    expect(since('2026-05-14', { ...NOTES, accrualStartDate: '2026-03-31' })).toBeNull();
+  });
+
+  it('is nothing for one that is added to what is owed, that is lost when it is not paid, or that is none', () => {
+    for (const terms of [IN_KIND, { dividendCumulative: false }, { dividendRate: '0' }])
+      expect(since('2026-05-14', { ...NOTES, ...terms })).toBeNull();
+    const chosen: Stated = { ...NOTES, dividendForm: 'dividend_form.election' };
+    const unlessChosen = (dividendElectionDefault: string): Stated => ({
+      ...chosen,
+      dividendElectionDefault,
+    });
+    expect(since('2026-05-14', unlessChosen('dividend_form.cash'))).toBe(DAY);
+    expect(since('2026-05-14', unlessChosen('dividend_form.pik_accrete'))).toBeNull();
+  });
+
+  it('is said of a preferred class only when a sale counts what has built up', () => {
+    const paidFirst = (preferenceBase: string, more: Stated = {}) =>
+      since('2026-05-14', { ...SERIES_B, ...NOTES, preferenceBase, ...more }, { id: PREFERRED });
+    expect(paidFirst('preference_base.issue_price_and_accrued')).toBe(DAY);
+    const alone = 'preference_base.issue_price';
+    expect(paidFirst(alone, { accruedInPreference: true })).toBe(DAY);
+    expect(paidFirst(alone, { accruedInPreference: false })).toBeNull();
+    // It is paid when the class converts, or converts with it.
+    const converted = { accruedInPreference: false, convertible: true };
+    for (const [accruedOnConversion, day] of [
+      ['accrued_on_conversion.paid', DAY],
+      ['accrued_on_conversion.converts', DAY],
+      ['accrued_on_conversion.forfeited', null],
+    ] as const)
+      expect(paidFirst(alone, { ...converted, accruedOnConversion })).toBe(day);
+  });
+
+  it('starts with the terms that say cash, after the years in which it was added', () => {
+    const later = [{ effectiveFrom: '2024-05-14', dividendForm: 'dividend_form.cash' }];
+    expect(since('2026-05-14', { ...NOTES, ...IN_KIND }, { later })).toBe('2024-05-14');
+    expect(since('2024-05-13', { ...NOTES, ...IN_KIND }, { later })).toBeNull();
+  });
+
+  it('is nothing once a payment of it is on record', () => {
+    const paid = (eventDate: string) => ({
+      recordKey: 'paid-1',
+      eventDate,
+      eventKind: 'capital_event_kind.dividend_paid',
+      securityClassId: NOTE,
+      dividendPerShare: '0.1',
+    });
+    expect(since('2026-05-14', NOTES, { events: [paid('2022-05-14')] })).toBeNull();
+    expect(since('2022-05-13', NOTES, { events: [paid('2022-05-14')] })).toBe(DAY);
   });
 });
 
