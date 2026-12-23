@@ -4,6 +4,8 @@ import { saysWhere } from './bank.js';
 import { isEnd, wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
 import { groupedBy } from './groups.js';
+import { NOTHING_CALLED } from './labels.js';
+import type { Called } from './labels.js';
 import type { LabelReader } from './lines.js';
 import { FORMS, endsName, wordsOf } from './names.js';
 import type { Paper } from './paper.js';
@@ -222,8 +224,9 @@ export function ownLines(
 
 /** A line named like an investor or a fund, that says nothing else. It counts when it is our own name. */
 const NAMED: Name = { concept: 'unclear', loss: false, bare: true };
-export function accountSheet(paper: Paper): Sheet {
+export function accountSheet(paper: Paper, called: Called = NOTHING_CALLED): Sheet {
   const sheet = sheetOf(paper, ACCOUNT_WORDS, {
+    called,
     unnamed: ({ text }) => (endsName(wordsOf(text).at(-1) ?? '') ? NAMED : null),
   });
   return { ...sheet, facts: withEstimates(sheet.facts).map(inYear) };

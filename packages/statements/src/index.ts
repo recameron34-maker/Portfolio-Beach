@@ -5,7 +5,7 @@
  * and no network, so the same code answers in the API, in a test and in the browser.
  */
 export { NAME_AT_HEAD, readBookPaper } from './book.js';
-export type { BookPaperInput } from './book.js';
+export type { BookPaperInput, PaperOf } from './book.js';
 export type { OwnName } from './by-account.js';
 export { labelExtractor } from './extractor.js';
 export { PAPER_KINDS } from './figures.js';
@@ -21,5 +21,9 @@ export type {
   PaperReading,
   ReadFigure,
 } from './reading.js';
+export { labelToRemember, tryLabel } from './remember.js';
+export type { ApprovedRow, NotByLabel, Tried } from './remember.js';
+export { labelWords } from './remembered.js';
+export type { RememberedLabel } from './remembered.js';
 export { drawnPages } from './pieces.js';
 export type { DrawnPage, PaperPiece, PaperPlace } from './pieces.js';

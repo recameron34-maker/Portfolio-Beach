@@ -6,6 +6,7 @@ import type { Place } from './headings.js';
 import type { ReadLine } from './lines.js';
 import { isBareTitle } from './kind.js';
 import type { Title } from './kind.js';
+import { labelKey } from './labels.js';
 import { paragraphsOf, printed } from './prose.js';
 import { quoteOf, shortened } from './quotes.js';
 import { gap } from './reading.js';
@@ -130,6 +131,9 @@ const ROLES: ReadonlyMap<string, Role> = new Map(
     labels.map((label): [string, Role] => [keyOf(label), role]),
   ),
 );
+/** The plain words of a label, or those of the label that this manager's stands for. */
+const meantBy = (text: string, { manner: { order, called } }: Sheet): string =>
+  keyOf((called.size === 0 ? undefined : called.get(labelKey(text, order))) ?? text);
 /** "Investment" is the company on a notice and on a company's report, and the fund on a statement. */
 const INVESTMENT = new Set(['investment', 'investment name', 'name of investment'].map(keyOf));
 
@@ -365,7 +369,7 @@ function wholeName(
     if (first === undefined || line === undefined || next === undefined || line.prose) break;
     if (line.line.page !== first.line.page || line.at !== first.at + more + 1) break;
     if (next.amount !== null || next.text.includes(':') || !isUnder(next, start)) break;
-    if (line.pieces.length > 1 && ROLES.has(keyOf(next.text))) break;
+    if (line.pieces.length > 1 && ROLES.has(meantBy(next.text, sheet))) break;
     const words = wordsOf(next.text);
     const asked = OPEN_END.test(whole) && /^[\p{Lu}\d]/u.test(next.text);
     // "Example Growth Partners III," over "L.P.", and "Example Growth" over "Partners III, L.P."
@@ -422,10 +426,10 @@ function labelled(lines: readonly ReadLine[], { sheet, kind }: NamesInput): Name
     return pieces.flatMap((piece, place): NameFound[] => {
       if (piece.amount !== null) return [];
       const colon = piece.text.indexOf(':');
-      const whole = colon !== -1 || ROLES.has(keyOf(piece.text));
+      const whole = colon !== -1 || ROLES.has(meantBy(piece.text, sheet));
       const run = whole ? null : (RUN_ON.exec(piece.text)?.[1] ?? null);
       const head = run ?? (colon === -1 ? piece.text : piece.text.slice(0, colon));
-      const key = keyOf(head);
+      const key = meantBy(head, sheet);
       const role = INVESTMENT.has(key)
         ? kind === 'capital_account'
           ? 'fund'

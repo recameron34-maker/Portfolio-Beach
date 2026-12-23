@@ -76,6 +76,8 @@ export interface BookReadRow {
   places?: Readonly<Record<string, BookPlace>>;
   /** The fields a person pointed at on the page. */
   pointed?: readonly string[];
+  /** The fields of a paper that a person gave: pointed at, typed, or put in another field than the reader had. */
+  byHand?: readonly string[];
   findings: BookFinding[];
 }
 

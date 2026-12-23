@@ -3,6 +3,7 @@ import type { DatedLabel } from './dated.js';
 import { factsOf, isOfNow } from './facts.js';
 import type { Fact, Unnamed } from './facts.js';
 import { titlesOf } from './kind.js';
+import type { Called } from './labels.js';
 import { labelReader, mannerOf, readLines } from './lines.js';
 import type { LabelReader, Manner, ReadLine } from './lines.js';
 import { lastMonthOf } from './own-year.js';
@@ -34,6 +35,8 @@ export interface SheetOptions {
   unnamed?: Unnamed;
   /** The paper is of one day and no period, as a notice is, so no figure on it is an old one. */
   timeless?: boolean;
+  /** What its manager calls lines the lists have under other names. */
+  called?: Called;
 }
 
 /** The line each page is titled on. "Partner's capital account balance" is a line of a table. */
@@ -45,8 +48,8 @@ function headsOf(paper: Paper, label: LabelReader): Set<number> {
 }
 
 export function sheetOf(paper: Paper, vocabulary: Vocabulary, options: SheetOptions = {}): Sheet {
-  const manner = mannerOf(paper);
-  const label = labelReader(vocabulary, manner.order);
+  const manner = mannerOf(paper, options.called);
+  const label = labelReader(vocabulary, manner.order, manner.called);
   const lines = readLines(paper, manner, label);
   const found = tablesOf(lines, label, headsOf(paper, label));
   const period = periodOf(paper, lines, found, manner);

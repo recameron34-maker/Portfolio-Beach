@@ -1,10 +1,18 @@
 import { D } from '@pb/calc';
 import type { BookKind, BookPointed } from '@pb/contracts';
-import { bookField, fieldsFromPage, inSentence, typedAnswer } from '@pb/validation';
+import {
+  bookField,
+  fieldsFromPage,
+  inSentence,
+  samePlace,
+  takesPiece,
+  typedAnswer,
+} from '@pb/validation';
 import type { BookField, BookLists } from '@pb/validation';
 import { amountOf } from './amounts.js';
 import type { Amount } from './amounts.js';
 import { CURRENCY_UNKNOWN, SCALE_UNKNOWN } from './answers.js';
+import { withoutTail } from './dated.js';
 import { datesIn, readBothWays } from './dates.js';
 import { unitsOf, wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
@@ -18,10 +26,12 @@ import { shortened } from './quotes.js';
 import { besidePage } from './read.js';
 import { foundAt, gap } from './reading.js';
 import type { Found, ReadFigure } from './reading.js';
+import { labelWords } from './remembered.js';
 import { tablesOf } from './tables.js';
 import type { Table } from './tables.js';
 import { ACCOUNT_WORDS, CALL_WORDS, COMPANY_WORDS, PAYMENT_WORDS } from './vocabulary.js';
 import type { Vocabulary } from './vocabulary.js';
+import { plainWords } from './words.js';
 
 /*
  * What a person points at on a page for a field of the record (decision 0041, D41). It is read where
@@ -111,7 +121,10 @@ const WORDS: Readonly<Record<PaperKind, Vocabulary>> = {
 };
 
 /** Each page once, and only the ones asked for. */
-function pagesRead({ file, paperKind }: PointedInput): (page: number) => PageRead {
+function pagesRead({
+  file,
+  paperKind,
+}: Pick<PointedInput, 'file' | 'paperKind'>): (page: number) => PageRead {
   const manner = mannerOf(file);
   const label = labelReader(WORDS[paperKind], manner.order);
   const lines = readLines(file, manner, label);
@@ -133,6 +146,84 @@ function pagesRead({ file, paperKind }: PointedInput): (page: number) => PageRea
     read.set(page, made);
     return made;
   };
+}
+
+/**
+ * Where on a page something stands that a person typed for a field without pointing at it: a figure
+ * with its digits, whatever its unit, a day however it is written, a name by its words. With no
+ * page named, every page is looked at.
+ */
+export function placesOfTyped(
+  input: Pick<PointedInput, 'file' | 'paperKind'>,
+  { field, value, page }: { field: BookField; value: string; page: number | null },
+): { page: number; place: PaperPlace }[] {
+  const read = pagesRead(input);
+  const pages =
+    page === null ? Array.from({ length: input.file.pages }, (_, at) => at + 1) : [page];
+  const isIt = isWorth(field, value);
+  return pages.flatMap((on) => {
+    const { pieces, manner } = read(on);
+    return pieces
+      .filter((piece) => takesPiece(field, piece) && isIt(piece.text, manner))
+      .map((piece) => ({ page: on, place: placeOf(piece) }));
+  });
+}
+
+/** Whether something on a page may be a value of a field, by its day, its digits or its words. */
+function isWorth(field: BookField, value: string): (text: string, manner: Manner) => boolean {
+  const type = typeOf(field);
+  if (type === 'date')
+    return (text, { order }) =>
+      datesIn(text, order).some(({ iso, other }) => iso === value || other === value);
+  if (type === 'name' || type === 'term') {
+    const words = plainWords(value).join(' ');
+    return (text) => plainWords(text).join(' ') === words;
+  }
+  const digits = digitsOf(value);
+  return (text) => digits !== '' && digitsOf(text) === digits;
+}
+/** The digits of a figure without the noughts around them, which its unit and its cents make. */
+const digitsOf = (text: string): string =>
+  /[1-9](?:\d*[1-9])?/.exec(text.replace(/\D/g, ''))?.[0] ?? '';
+
+/**
+ * The words that may say what something on a page is, the likeliest first: those of its row, those
+ * over its column, those in front of it on its line, those on the line above. What stands between
+ * them and it is not weighed here: whoever remembers one tries it on the paper itself (remember.ts).
+ */
+export function labelsBeside(
+  { file, paperKind }: Pick<PointedInput, 'file' | 'paperKind'>,
+  { page, place }: { page: number; place: PaperPlace },
+): string[] {
+  const read = pagesRead({ file, paperKind })(page);
+  const piece = read.pieces.find((one) => samePlace(one, place));
+  if (piece === undefined) return [];
+  const spot = spotIn(file, read.pieces, piece);
+  const inTables = read.tables.flatMap(({ rows }) =>
+    rows.flatMap(({ at, label, figures }) => {
+      const figure = figures.find(
+        ({ from, end }) => at === piece.at && spot !== null && from < spot.end && end > spot.from,
+      );
+      return figure === undefined ? [] : [label.text, figure.heading.named, figure.heading.text];
+    }),
+  );
+  const all = [...inTables, wordsBefore(file, piece), wordsAbove(file, piece)];
+  const labels = all.map((text) => withoutTail(text.trim()));
+  return [...new Set(labels)].filter((text) => labelWords(text) !== '');
+}
+
+/** What stands in front of a piece: in its own cell, or in the cell before it. */
+function wordsBefore(file: Paper, piece: PaperPiece): string {
+  const cells = file.lines[piece.at]?.cells ?? [];
+  const own = cells[piece.cell]?.text.slice(0, piece.end - piece.text.length).trim() ?? '';
+  return own === '' ? (cells[piece.cell - 1]?.text ?? '') : own;
+}
+
+/** The cell over a piece, on the line above it. */
+function wordsAbove(file: Paper, { at, page, left, right }: PaperPiece): string {
+  const above = file.lines[at - 1];
+  if (above?.page !== page) return '';
+  return above.cells.find((cell) => cell.left < right && cell.right > left)?.text ?? '';
 }
 
 /** What was typed with a page in sight, for a field. An amount is in full. */

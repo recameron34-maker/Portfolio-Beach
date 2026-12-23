@@ -22,7 +22,17 @@ import {
 } from '@pb/validation';
 import type { BookFileReading, BookLists, BookReadRow } from '@pb/validation';
 import { doubtsOf, undoubted } from './answers.js';
-import { byReason, cents, headings, joined, placed, plus, unitOf, unplaced } from './book-facts.js';
+import {
+  byReason,
+  cents,
+  headings,
+  joined,
+  placed,
+  plus,
+  typedValue,
+  unitOf,
+  unplaced,
+} from './book-facts.js';
 import type { Fact, Placed, Said } from './book-facts.js';
 import { byAccount } from './by-account.js';
 import type { OwnName } from './by-account.js';
@@ -41,6 +51,8 @@ import { NOTHING_TO_READ, blankNotes, openPaper, papersIn } from './read.js';
 import type { OpenPaper } from './read.js';
 import { NOT_STATED, gap } from './reading.js';
 import type { PaperCheck, PaperReading, ReadFigure } from './reading.js';
+import { standsOn } from './remembered.js';
+import type { RememberedLabel } from './remembered.js';
 import { ended, grouped, listed, pagesSaid } from './say.js';
 
 /*
@@ -62,27 +74,44 @@ export interface BookPaperInput {
   bookCurrency: string;
   /** The vehicle or client of ours a name means by the record, or is close to; left out, none is known. */
   whose?: ((name: string) => OwnName | null) | undefined;
+  /** What is remembered for the manager of a paper; left out, nothing is. */
+  remembered?: ((paper: PaperOf) => readonly RememberedLabel[]) | undefined;
+}
+
+/** Whose paper it is, as it says itself or as a person says of it. */
+export interface PaperOf {
+  kind: PaperKind;
+  fund: string | null;
+  company: string | null;
+  manager: string | null;
 }
 
 type Read = Pick<BookFileReading, 'rows'> & { sheet: BookSheet };
 
 export function readBookPaper(input: BookPaperInput): BookFileReading {
+  const papers = papersOf(input);
+  const read = papers.map(readEach);
+  const all = read.flatMap(({ papers: some }) => some);
+  const sheets = all.map(({ sheet }) => sheet);
+  return {
+    sheets: papers[0]?.unlisted.askUnder(sheets) ?? sheets,
+    rows: all.flatMap(({ rows }) => rows),
+    findings: read.flatMap(({ findings }) => findings),
+  };
+}
+
+/** The papers a file holds, each by the name of its sheet with what a person said of it. */
+export function papersOf(input: BookPaperInput): SheetInput[] {
   const papers = papersIn(input.paper);
   const lists = { lists: input.lists, terms: new Map() };
   const unlisted = new Unlisted(lists, input.choices?.sheets ?? []);
   // A sheet's name is what the person's choices go by, and may have 200 letters.
   const file = input.fileName.replace(/\.[a-z0-9]{1,5}$/i, '').slice(0, 160);
-  const read = papers.map((paper) => {
+  return papers.map((paper) => {
     const name = papers.length === 1 ? file : `${file}, ${pageWords(pagesOf(paper))}`;
     const choice = choiceOf(input, name);
-    return readEach({ ...input, name, paper, file: input.paper, choice, unlisted });
+    return { ...input, name, paper, file: input.paper, choice, unlisted };
   });
-  const all = read.flatMap(({ papers: some }) => some);
-  return {
-    sheets: unlisted.askUnder(all.map(({ sheet }) => sheet)),
-    rows: all.flatMap(({ rows }) => rows),
-    findings: read.flatMap(({ findings }) => findings),
-  };
 }
 
 const choiceOf = ({ choices }: BookPaperInput, name: string): BookSheetChoice | undefined =>
@@ -93,7 +122,7 @@ const choiceOf = ({ choices }: BookPaperInput, name: string): BookSheetChoice | 
  * paper as a whole, its kind and how its amounts are written, holds for each account until they
  * say otherwise of that one.
  */
-function readEach(input: SheetInput): { papers: Read[]; findings: BookFinding[] } {
+export function readEach(input: SheetInput): { papers: Read[]; findings: BookFinding[] } {
   const opened = openAs(input);
   const parted =
     opened === null
@@ -203,7 +232,7 @@ const NOTICE_TYPES = {
   distribution: 'notice_type.distribution',
 } as const;
 
-interface SheetInput extends BookPaperInput {
+export interface SheetInput extends BookPaperInput {
   name: string;
   /** The whole file the paper is in: what a person points at may stand on a page of none. */
   file: Paper;
@@ -261,33 +290,58 @@ function readOne(input: SheetInput, reading: PaperReading | null): Read {
   return new PaperSheet(input, reading, kind, titled).run();
 }
 
+/**
+ * The paper read as what it is, and once more by what is remembered for its manager where words of
+ * that stand on it (D41). Who its manager is only the paper says, or a person of it.
+ */
+export function openAs(input: SheetInput): OpenPaper | null {
+  const { paper, choice, remembered } = input;
+  const opened = openFor(input, []);
+  const kind = opened?.reading.kind ?? null;
+  if (opened === null || kind === null || remembered === undefined) return opened;
+  const { fund, company, manager } = opened.reading;
+  const labels = remembered({
+    kind,
+    fund: saidFor(choice, 'fund') ?? fund.value,
+    company: saidFor(choice, 'company') ?? company.value,
+    manager: saidFor(choice, 'sponsor') ?? manager.value,
+  });
+  const here = labels.filter((one) => one.paperKind === kind && standsOn(paper, one));
+  return here.length === 0 ? opened : openFor(input, here);
+}
+
 /** The paper read as what the person says it is, or as what it says itself; null for what no paper is. */
-function openAs({ paper, choice, ...from }: SheetInput): OpenPaper | null {
+function openFor(
+  { paper, choice, ...from }: SheetInput,
+  remembered: readonly RememberedLabel[],
+): OpenPaper | null {
   const wanted = choice?.kind;
   const as = wanted === undefined ? undefined : AS_PAPER[wanted];
-  if (as !== undefined) return openPaper(paper, { as });
+  if (as !== undefined) return openPaper(paper, { as, remembered });
   if (wanted !== undefined && wanted !== 'notice') return null;
   const type = typedAnswer('notice', 'noticeType', noticeTypeSaid(choice), from)?.value;
   for (const notice of ['capital_call', 'distribution'] as const)
-    if (type === NOTICE_TYPES[notice]) return openPaper(paper, { as: notice });
-  const own = openPaper(paper);
+    if (type === NOTICE_TYPES[notice]) return openPaper(paper, { as: notice, remembered });
+  const own = openPaper(paper, { remembered });
   const { kind } = own.reading;
   if (wanted !== 'notice' || kind === 'capital_call' || kind === 'distribution') return own;
   // A notice that does not say which: the one it has more figures for.
-  const call = openPaper(paper, { as: 'capital_call' });
-  const payment = openPaper(paper, { as: 'distribution' });
+  const call = openPaper(paper, { as: 'capital_call', remembered });
+  const payment = openPaper(paper, { as: 'distribution', remembered });
   const count = ({ reading: { figures } }: OpenPaper): number =>
     Object.values(figures).filter(({ value }) => value !== null).length;
   return count(payment) > count(call) ? payment : call;
 }
 
-/** What a person said the type of a notice is, or pointed at for it. */
-function noticeTypeSaid(choice: BookSheetChoice | undefined): string {
-  const typed = choice?.fixed?.noticeType;
+/** What a person said of a field, or pointed at for it, in the words they gave. */
+function saidFor(choice: BookSheetChoice | undefined, field: string): string | null {
+  const typed = choice?.fixed?.[field];
   if (typed !== undefined) return typed;
-  const at = choice?.pointed?.find(({ field }) => field === 'noticeType');
-  return at?.typed ?? at?.pieces?.map(({ words }) => words).join(' ') ?? '';
+  const at = choice?.pointed?.find((one) => one.field === field);
+  return at?.typed ?? at?.pieces?.map(({ words }) => words).join(' ') ?? null;
 }
+const noticeTypeSaid = (choice: BookSheetChoice | undefined): string =>
+  saidFor(choice, 'noticeType') ?? '';
 
 /* ---- What it says ---- */
 
@@ -705,7 +759,7 @@ class PaperSheet {
     }
     if (!values.has('currency')) values.set('currency', unplaced(currency));
     this.addNote(values, this.note(kept));
-    for (const [field, value] of this.given) values.set(field, unplaced(value));
+    for (const [field, value] of this.given) values.set(field, typedValue(value));
     this.sayChecks();
     for (const facts of added.values())
       if (facts.length > 1)
@@ -735,6 +789,7 @@ class PaperSheet {
       return said === undefined ? [] : [{ key, ...said }];
     });
     const pointed = fields.flatMap(({ key, pointed: is }) => (is === undefined ? [] : [key]));
+    const byHand = fields.flatMap(({ key, byHand: is }) => (is ? [key] : []));
     return {
       sheet: this.input.name,
       row,
@@ -753,6 +808,7 @@ class PaperSheet {
         ),
       ),
       ...(pointed.length === 0 ? {} : { pointed }),
+      ...(byHand.length === 0 ? {} : { byHand }),
       findings,
     };
   }
@@ -998,7 +1054,7 @@ class PaperSheet {
     }
     const hasAmount = own.some(({ type, figure }) => type === 'money' && figure.value !== null);
     if (hasAmount && !values.has('currency')) values.set('currency', unplaced(currency));
-    for (const [field, value] of this.given) values.set(field, unplaced(value));
+    for (const [field, value] of this.given) values.set(field, typedValue(value));
     const findings = this.heldBack(own);
     if (securities.length > 1 && hasAmount) {
       const message = ended(`Its securities are added up: ${listed(securities)}`);

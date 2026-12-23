@@ -40,16 +40,24 @@ export interface Placed {
   words: string[];
   place: PaperPlace | null;
   pointed?: true | undefined;
+  /** A person gave it: pointed at it, typed it, or put it where it is. */
+  byHand: boolean;
 }
-/** A value that is said of the paper as a whole, or by a person. */
-export const unplaced = (value: string): Placed => ({ value, page: null, words: [], place: null });
+/** A value that is said of the paper as a whole. */
+export const unplaced = (value: string): Placed => ({
+  ...{ value, page: null, words: [], place: null },
+  byHand: false,
+});
+/** A value a person typed for a paper. */
+export const typedValue = (value: string): Placed => ({ ...unplaced(value), byHand: true });
 /** A value where its figure stands. */
-export const placed = (value: string, { figure, place, pointed }: Fact): Placed => ({
+export const placed = (value: string, { figure, place, pointed, moved }: Fact): Placed => ({
   value,
   page: figure.page,
   words: figure.quote === null ? [] : [figure.quote],
   place,
   pointed,
+  byHand: moved,
 });
 
 /** Adds up what goes to one field, with the words of each part. */

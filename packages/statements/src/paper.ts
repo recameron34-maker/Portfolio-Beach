@@ -3,6 +3,7 @@ import { GAP_FRACTION, groupRuns } from '@pb/pdf';
 import type { PdfDocument, PdfPage, PdfRun } from '@pb/pdf';
 import type { BookCell, BookGrid } from '@pb/validation';
 import { isStrongAmount, opensAmount, seamsOf } from './amounts.js';
+import type { RememberedLabel } from './remembered.js';
 
 /*
  * A paper as the reader works on it (decision 0041, D10): lines of cells in reading order, each
@@ -47,6 +48,8 @@ export interface Paper {
   recognized?: number[];
   /** Pages with letters or digits that the file does not name. */
   lost?: number[];
+  /** What its manager calls lines the lists have under other names, as people pointed them out. */
+  remembered?: readonly RememberedLabel[];
 }
 
 /** A gap wider than this many font sizes parts two cells; a space inside a sentence is about a quarter. */

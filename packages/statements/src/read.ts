@@ -12,6 +12,7 @@ import type { Account } from './file.js';
 import { readHoldings } from './holdings.js';
 import { partsOf, titlesOf } from './kind.js';
 import type { PaperPart, Title, TitleKind } from './kind.js';
+import type { Called } from './labels.js';
 import { accountKey, accountsListed } from './listed.js';
 import type { Listed } from './listed.js';
 import { nameFigure, namesOf, severalNames } from './names.js';
@@ -21,6 +22,8 @@ import type { Paper } from './paper.js';
 import { asPrinted, pageOf } from './quotes.js';
 import { gap } from './reading.js';
 import type { PaperAccount, PaperReading, ReadFigure } from './reading.js';
+import { calledIn } from './remembered.js';
+import type { RememberedLabel } from './remembered.js';
 import { readCompany, readFund } from './report.js';
 import { grouped, listed, pagesSaid } from './say.js';
 import { listsOf } from './schedules.js';
@@ -35,6 +38,8 @@ import { accountSheet, withOwners } from './whose.js';
 export interface ReadOptions {
   /** The kind a person says it is, when they know better than its title. */
   as?: PaperKind;
+  /** What its manager calls lines the lists have under other names (D41). */
+  remembered?: readonly RememberedLabel[];
 }
 
 /** A paper that was read, and what it gives for each account it lists by name. */
@@ -52,7 +57,9 @@ export interface OpenPaper {
 export const readPaper = (paper: Paper, options: ReadOptions = {}): PaperReading =>
   openPaper(paper, options).reading;
 
-export function openPaper(paper: Paper, options: ReadOptions = {}): OpenPaper {
+export function openPaper(given: Paper, options: ReadOptions = {}): OpenPaper {
+  const { remembered = [] } = options;
+  const paper = remembered.length === 0 ? given : { ...given, remembered };
   // What a person says it is stands, and every figure of it is theirs to give from its page.
   if (paper.lines.length === 0)
     return {
@@ -120,7 +127,13 @@ function withPages(paper: Paper, reading: PaperReading, others: readonly string[
   if (kind === null) return { ...reading, notes: [...blankNotes(paper), ...notes] };
   return besideItsPage(paper, {
     ...reading,
-    notes: [...blankNotes(paper), ...scanNotes(paper), ...others, ...notes],
+    notes: [
+      ...blankNotes(paper),
+      ...scanNotes(paper),
+      ...others,
+      ...notes,
+      ...rememberedNotes(paper),
+    ],
   });
 }
 
@@ -299,6 +312,12 @@ const scanNotes = ({ recognized = [] }: Paper): string[] =>
     'is a picture, and a machine recognized its words. Compare every figure with the page before you accept it.',
     'are pictures, and a machine recognized their words. Compare every figure with the page before you accept it.',
   );
+/** What of a paper is read by words that are its manager's own. */
+const rememberedNotes = ({ remembered = [] }: Paper): string[] =>
+  remembered.map(
+    ({ label, readsAs }) =>
+      `"${label}" is read as "${readsAs}" here, as it was remembered for papers of this manager.`,
+  );
 const RECOGNIZED =
   'The page is a picture, and a machine recognized its words: a digit may be wrong. Compare it with the page.';
 const LETTERS_LOST =
@@ -422,13 +441,17 @@ function sheetsOf(paper: Paper): Sheets {
     let made: Sheet | null = null;
     return () => (made ??= make());
   };
-  const account = once(() => accountSheet(paper));
+  const { remembered } = paper;
+  const called = (kind: PaperKind): Called => calledIn(remembered, kind);
+  const account = once(() => accountSheet(paper, called('capital_account')));
   return {
     capital_account: account,
-    fund_report: account,
-    company_report: once(() => sheetOf(paper, COMPANY_WORDS)),
-    capital_call: once(() => noticeSheet(paper, false)),
-    distribution: once(() => noticeSheet(paper, true)),
+    // The two are one sheet unless something is remembered of either.
+    fund_report:
+      remembered === undefined ? account : once(() => accountSheet(paper, called('fund_report'))),
+    company_report: once(() => sheetOf(paper, COMPANY_WORDS, { called: called('company_report') })),
+    capital_call: once(() => noticeSheet(paper, false, called('capital_call'))),
+    distribution: once(() => noticeSheet(paper, true, called('distribution'))),
   };
 }
 

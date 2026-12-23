@@ -4,8 +4,8 @@ import { asksWhere } from './bank.js';
 import { datesIn, dayOrderOf } from './dates.js';
 import type { DayOrder } from './dates.js';
 import { overlap } from './headings.js';
-import { readLabel } from './labels.js';
-import type { Label } from './labels.js';
+import { NOTHING_CALLED, readLabel } from './labels.js';
+import type { Called, Label } from './labels.js';
 import type { Paper, PaperCell, PaperLine } from './paper.js';
 import { dollarOf } from './scale.js';
 import type { Vocabulary } from './vocabulary.js';
@@ -23,22 +23,28 @@ export interface Manner {
   order: DayOrder | null;
   /** The currency a bare "$" stands for. */
   dollar: string;
+  /** What this manager calls lines the lists have under other names. */
+  called: Called;
 }
 
-export function mannerOf(paper: Paper): Manner {
+export function mannerOf(paper: Paper, called = NOTHING_CALLED): Manner {
   const texts = paper.lines.map((line) => line.text);
-  return { mark: decimalMarkOf(texts), order: dayOrderOf(texts), dollar: dollarOf(texts) };
+  return { mark: decimalMarkOf(texts), order: dayOrderOf(texts), dollar: dollarOf(texts), called };
 }
 
 /** A label read against one vocabulary, each text once: the same words stand on many pages. */
 export type LabelReader = (text: string) => Label;
 
-export function labelReader(vocabulary: Vocabulary, order: DayOrder | null): LabelReader {
+export function labelReader(
+  vocabulary: Vocabulary,
+  order: DayOrder | null,
+  called = NOTHING_CALLED,
+): LabelReader {
   const known = new Map<string, Label>();
   return (text) => {
     const before = known.get(text);
     if (before !== undefined) return before;
-    const label = readLabel(text, vocabulary, order);
+    const label = readLabel(text, vocabulary, order, called);
     known.set(text, label);
     return label;
   };

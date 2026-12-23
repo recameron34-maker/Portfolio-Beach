@@ -4,7 +4,8 @@ import { bankLines } from './bank.js';
 import { isStock, wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
 import { groupedBy } from './groups.js';
-import type { Label } from './labels.js';
+import { NOTHING_CALLED } from './labels.js';
+import type { Called, Label } from './labels.js';
 import type { Paper } from './paper.js';
 import { paragraphsOf, proseFacts } from './prose.js';
 import { sheetOf } from './sheet.js';
@@ -26,8 +27,13 @@ const IMPACT: Name = { concept: 'impact', loss: false, bare: false };
 /** A line the list of names does not know: one more purpose, if the sum of the parts says so. */
 const UNKNOWN: Name = { concept: 'other', loss: false, bare: true };
 
-export function noticeSheet(paper: Paper, payment: boolean): Sheet {
+export function noticeSheet(
+  paper: Paper,
+  payment: boolean,
+  called: Called = NOTHING_CALLED,
+): Sheet {
   const sheet = sheetOf(paper, payment ? PAYMENT_WORDS : CALL_WORDS, {
+    called,
     timeless: true,
     unnamed: (label) => (label.total ? TOTAL : /[a-z]{3}/i.test(label.text) ? UNKNOWN : null),
   });

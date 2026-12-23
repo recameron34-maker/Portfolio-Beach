@@ -714,8 +714,15 @@ const withoutAmounts = (text: string): string =>
 /** What leads from a name to its day: "Amount due by July 15, 2026", "payable on or before 15 July 2026". */
 const TO_A_DAY = /\b(?:by|on or (?:before|about|around)|(?:no|not) later than)[ :]*$/i;
 
-/** A label taken apart: its name, and what its other words say about it. */
-export function readLabel(text: string, vocabulary: Vocabulary, order: DayOrder | null): Label {
+/**
+ * What one manager calls the lines a paper is read for (decision 0041, D41): the plain words of a
+ * label as that manager prints it, and the words the lists here have for the same line.
+ */
+export type Called = ReadonlyMap<string, string>;
+export const NOTHING_CALLED: Called = new Map();
+
+/** The words of a label on their own: without its unit, its days and the amounts set into it. */
+function bareWords(text: string, order: DayOrder | null) {
   const { rest: plain, note } = withoutNote(text);
   const dates = datesIn(plain, order);
   const period = dates.length === 0 ? null : periodIn(plain, order);
@@ -723,7 +730,38 @@ export function readLabel(text: string, vocabulary: Vocabulary, order: DayOrder 
     const lead = TO_A_DAY.exec(plain.slice(0, from))?.[0].length ?? 0;
     return { from: from - lead, end };
   });
-  const undated = withoutAmounts(withoutDates(plain, places));
+  return { note, dates, period, undated: withoutAmounts(withoutDates(plain, places)) };
+}
+
+/**
+ * What a label is remembered by: its plain words without what is another on the next paper, which
+ * is its days, its years, its numbers and its unit.
+ */
+export const labelKey = (text: string, order: DayOrder | null): string =>
+  keyOf(bareWords(text, order).undated);
+const keyOf = (undated: string): string =>
+  plainWords(undated.replace(YEARS, ' '))
+    .filter((word) => /\p{L}/u.test(word))
+    .join(' ');
+const YEARS = new RegExp(YEAR_IN, 'g');
+
+/** A label taken apart: its name, and what its other words say about it. */
+export function readLabel(
+  text: string,
+  vocabulary: Vocabulary,
+  order: DayOrder | null,
+  called: Called = NOTHING_CALLED,
+): Label {
+  const { note, dates, period, undated } = bareWords(text, order);
+  const own = called.size === 0 ? undefined : called.get(keyOf(undated));
+  const meant = own === undefined ? null : nameIn(plainWords(own), vocabulary);
+  if (meant !== null)
+    return {
+      ...SILENT,
+      ...meant.effect,
+      ...{ text, name: meant.name, note, about: null, aside: null, year: null },
+      ...{ asOf: period?.end ?? null, start: period?.start ?? null },
+    };
   const either = isOfNotice(vocabulary) ? eitherWay(undated) : null;
   const words = plainWords(either?.rest ?? undated);
   const known = (either && nameIn(words, EITHER_WAY)) ?? nameIn(words, vocabulary);

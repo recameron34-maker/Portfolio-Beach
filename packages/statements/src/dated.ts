@@ -2,6 +2,7 @@ import { compareIso } from '@pb/calc';
 import type { IsoDate } from '@pb/calc';
 import { datesIn, periodIn, withoutDates } from './dates.js';
 import type { DayOrder, FoundDate, FoundPeriod } from './dates.js';
+import { labelKey } from './labels.js';
 import type { Manner, Piece, ReadLine } from './lines.js';
 import { plainWords } from './words.js';
 
@@ -174,9 +175,11 @@ export interface DatedLabel {
 /** "As of date" has no plain word but "date", which by itself is the day of the paper. */
 const AS_OF = /^\W*as[\s-]+(?:of|at)(?:[\s-]+date)?\W*$/i;
 /** "As of" is a label though it has no plain words; "(" is none. */
-function nameOf(label: string): DateName | null {
-  if (AS_OF.test(label)) return 'period_end';
-  return /[a-z]/i.test(label) ? (KNOWN.get(plainWords(label).join(' ')) ?? null) : null;
+function nameOf(label: string, { order, called }: Manner): DateName | null {
+  const meant = called.size === 0 ? undefined : called.get(labelKey(label, order));
+  if (meant === undefined && AS_OF.test(label)) return 'period_end';
+  const words = meant ?? label;
+  return /[a-z]/i.test(words) ? (KNOWN.get(plainWords(words).join(' ')) ?? null) : null;
 }
 
 export function datedLabels(lines: readonly ReadLine[], manner: Manner): DatedLabel[] {
@@ -192,10 +195,11 @@ export function datedLabels(lines: readonly ReadLine[], manner: Manner): DatedLa
       const start = Math.min(first.from, period?.from ?? first.from);
       const opens = period?.first ?? null;
       const own = piece.text.slice(0, start).trim();
-      const answer = own === '' || own.endsWith(':') || nameOf(withoutDates(own, [])) !== null;
+      const isLabel = (): boolean => nameOf(withoutDates(own, []), manner) !== null;
+      const answer = own === '' || own.endsWith(':') || isLabel();
       if (!answer) return;
       const label = labelBefore(lines, index, place, own);
-      const name = label === null ? null : nameOf(label.text);
+      const name = label === null ? null : nameOf(label.text, manner);
       if (label === null || name === null) return;
       if (name.startsWith('period') && !isOwnTime(piece, label, manner.order)) return;
       found.push({
@@ -363,7 +367,7 @@ function isOwnTime(piece: Piece, { text, beside }: Label, order: DayOrder | null
 }
 
 /** A label without the colon or the dash that leads to its answer. */
-function withoutTail(text: string): string {
+export function withoutTail(text: string): string {
   let end = text.length;
   while (end > 0 && ' :-'.includes(text[end - 1] ?? '')) end -= 1;
   return text.slice(0, end);
