@@ -7,7 +7,6 @@ Decision 0041 says what this is and why. This folder is the plan of the parts th
 | Round | Part | File | Branch | Migration | Decision | Rests on |
 |---|---|---|---|---|---|---|
 | First of all | The parts that are live, read by someone who did not build them | `reading.md` | `pb/86-second-reading` | 0087 to 0090, where a fix needs one | | |
-| 5, first | The day of the firm: in the evening the portal is a day ahead | `day.md` | `pb/86-day` | 0091 | D47 | |
 | 5, first | Search, downloads of every list, the data workbook, kept views | `lists.md` | `pb/86-lists` | 0069 | D31 | |
 | 5, first | My work, tasks, comments, calendar, what changed | `work.md` | `pb/86-my-work` | 0070 | D32 | |
 | 5, first | Deals in full | `deals.md` | `pb/86-deals` | 0071 | D33 | |

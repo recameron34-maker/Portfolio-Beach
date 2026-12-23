@@ -22,7 +22,7 @@ pnpm openapi:generate                                     # writes apps/api/open
 Records the caller cannot see return 404, never 403 (docs/17 section 3).
 
 ## Startup guard
-`buildRuntime` wires the adapters and calls `assertProductionSafe` before the database opens. With `NODE_ENV=production` and any mock adapter or `PB_MOCK_IDENTITY=true`, the process refuses to start (SEC-17.6).
+`buildRuntime` wires the adapters and calls `assertProductionSafe` before the database opens. With `NODE_ENV=production` and any mock adapter or `PB_MOCK_IDENTITY=true`, the process refuses to start (SEC-17.6). It refuses too, once the database is open, when the database does not know the time zone the server counts its days in (`PB_TIME_ZONE`).
 
 ## Configuration
 | Variable | Default | Purpose |

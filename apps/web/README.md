@@ -52,7 +52,7 @@ Routes live in `src/app/router.tsx`; the secondary tabs of each area in `src/app
 
 ## Rules this app follows
 - No hard-coded colors or fonts: `src/app/theme.ts` builds the Fluent theme and the CSS variables from `config/brand.json` (docs/06 section 1). Styles are scoped in `src/styles.css`; tinted panels appear only on the one-pager's deal-details card.
-- Numbers and dates follow docs/06 section 3 through `src/lib/format.ts`: $M with one decimal, MOIC with two, IRR with one decimal percent, yields and spreads with two, dates as "Jan 15, 2026" without time zones. Missing values render the single placeholder from `brand.json`; short-period and multiple-root IRRs render "NM".
+- Numbers and dates follow docs/06 section 3 through `src/lib/format.ts`: $M with one decimal, MOIC with two, IRR with one decimal percent, yields and spreads with two, dates as "Jan 15, 2026" without time zones. The day of a moment is the day it was where the reader is: `dayOf` of `src/lib/day.ts`, never the first ten characters of its text; `formatDateTime` tells its time there with the name of the zone (decision 0041, D47). Missing values render the single placeholder from `brand.json`; short-period and multiple-root IRRs render "NM".
 - The mock credential lives in session storage for the tab only, never local storage (SEC-4.5). Entra ID with MSAL replaces the picker after merge; the role switcher and the banner disappear with it because the API stops reporting `mockIdentity`.
 - Every response is parsed with the shared zod contracts; every error is an RFC 9457 problem. A record the user cannot see is a 404 and renders "Investment not found".
 
