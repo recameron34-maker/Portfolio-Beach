@@ -53,6 +53,7 @@ import type {
   PackageFilesResult,
   PositionSource,
   QaFinding,
+  SnapshotSource,
 } from '@pb/report-engine';
 import {
   REVIEW_COPY_REFUSAL,
@@ -70,7 +71,6 @@ import {
 import type { PackagePositionCounts, PackagePriorRelease } from '@pb/workflows';
 import type { KeptFile } from '../common/attachment.js';
 import { configDecimal, configInteger } from '../common/definitions.js';
-import { joinList } from '../common/format.js';
 import { isSerializationFailure } from '../common/pg-errors.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
 import { requireFreshRow } from '../common/row-version.js';
@@ -90,7 +90,7 @@ import { distributionsOf } from '../distributions/log.js';
 import { outlookCodeOf } from '../monitoring/settings.js';
 import { confirmCitedStatistics, registerCiter } from '../statistics/register.js';
 import { loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
-import { IN_ITS_OWN, bookCurrencyOf } from '../portfolio/money.js';
+import { IN_ITS_OWN, inBookCurrency, loadExchanges } from '../portfolio/money.js';
 import type { CurrencyDefinitions } from '../portfolio/money.js';
 
 /*
@@ -131,9 +131,6 @@ const NOT_FOUND = 'Reporting package not found';
 const FILE_NOT_FOUND = 'Report file not found';
 const CLIENT_NOT_FOUND = 'Client not found';
 const EXPLANATION_NOT_HELD = 'An explanation names a position the package does not hold';
-/** Why a package is not made for a client with a position in another currency than the book's. */
-const packageCurrencyRefusal = (others: readonly string[]): string =>
-  `This client has positions kept in ${joinList([...others])}, and a package is in US dollars alone. Its pages show each of them in US dollars at the exchange rates on record.`;
 
 interface Definitions extends CurrencyDefinitions {
   rollForwardToleranceUsd?: unknown;
@@ -158,11 +155,11 @@ const packageChanged = (): ProblemError =>
 interface PackageBook {
   commitments: { vehicleRef: string; ownershipPct: string | null }[];
   positions: PositionSource[];
+  /** The currency the package is in, and what puts an amount into it (docs/08 rule 19.2). */
+  currency: NonNullable<SnapshotSource['currency']>;
   counts: PackagePositionCounts;
   released: { periodEnd: string; version: number; content: unknown }[];
   priorRelease: PackagePriorRelease;
-  /** The currencies the positions are kept in, each once. */
-  currencies: string[];
 }
 
 /**
@@ -1020,6 +1017,9 @@ export class PackagesService {
    * what the count on record is, namely the count of the read; a no, or no answer, leaves it
    * unknown, and the machine refuses the generation: every position or no package (decision
    * 0031 S11).
+   * The package is in the currency all of the client's vehicles are kept in, else in the book's,
+   * and where a position is kept in another one the rates on record are read with it, in the same
+   * transaction (docs/08 section 7 and rule 19.2).
    * And the packages released to the client on the basis, read twice in the same transaction
    * (decision 0031, "Amended: S11, the prior release"): as the preparer reads them, with their
    * content, which is what the tie-out reads; and as the system actor reads them, walled ones
@@ -1033,8 +1033,10 @@ export class PackagesService {
       .select({
         vehicleId: schema.lpCommitment.vehicleId,
         ownershipPct: schema.lpCommitment.ownershipPct,
+        currency: schema.vehicle.currency,
       })
       .from(schema.lpCommitment)
+      .innerJoin(schema.vehicle, eq(schema.vehicle.id, schema.lpCommitment.vehicleId))
       .where(eq(schema.lpCommitment.clientId, locked.clientId))
       .orderBy(asc(schema.lpCommitment.vehicleId));
     const vehicleIds = [...new Set(commitments.map((c) => c.vehicleId))];
@@ -1078,6 +1080,7 @@ export class PackagesService {
         companyName: p.row.companyName,
         vehicleName: p.row.vehicleName,
         sponsorName: p.row.sponsorName,
+        currency: p.row.currency,
         entryDate: p.row.entryDate,
         entryDateKnown: p.summary.entryDateKnown,
         exitDate: p.row.exitDate,
@@ -1108,16 +1111,27 @@ export class PackagesService {
     );
     const refOf = (release: { periodEnd: string; version: number } | null) =>
       release === null ? null : { periodEnd: release.periodEnd, version: release.version };
+    const asked = inBookCurrency(this.definitions);
+    const [shared, ...others] = new Set(commitments.map((c) => c.currency));
+    const currency = shared === undefined || others.length > 0 ? asked.currency : shared;
+    const exchanges = await loadExchanges(tx, asked, [
+      currency,
+      ...loaded.map((p) => p.row.currency),
+    ]);
     return {
       commitments: book.commitments,
       positions: book.positions,
+      currency: {
+        package: currency,
+        book: asked.currency,
+        exchangeFrom: (from) => exchanges(from, currency),
+      },
       counts: { onRecord: onRecord.rows[0]?.answer === true ? read : null, read },
       released,
       priorRelease: {
         onRecord: refOf(packagePriorRelease(releasedOnRecord, locked.periodEnd)),
         read: refOf(packagePriorRelease(released, locked.periodEnd)),
       },
-      currencies: [...new Set(loaded.map((p) => p.row.currency))].sort(),
     };
   }
 
@@ -1133,11 +1147,6 @@ export class PackagesService {
     book: PackageBook,
     explanations: Record<string, string>,
   ): Promise<{ state: ReportPackageState; runNo: number; findings: number; failed: number }> {
-    // The lines and the files of a package are in the book's currency, and none of them is
-    // converted: an amount in another one would be printed, and added up, as if it were in it.
-    const others = book.currencies.filter((one) => one !== bookCurrencyOf(this.definitions));
-    if (others.length > 0)
-      throw new ProblemError(422, 'package-currency', packageCurrencyRefusal(others));
     const tolerance = configDecimal(
       this.definitions.rollForwardToleranceUsd,
       'rollForwardToleranceUsd',
@@ -1200,6 +1209,7 @@ export class PackagesService {
         basis: locked.basis,
         commitments: book.commitments,
         positions: book.positions,
+        currency: book.currency,
         // The releases as the preparer reads them: snapshotRequestOf picks the last one before
         // this quarter, which the machine has held to be the last one on record (readBook).
         released: book.released.map((r) => {
@@ -1208,6 +1218,7 @@ export class PackagesService {
             periodEnd: r.periodEnd,
             version: r.version,
             lines: content.success ? content.data.lines : null,
+            currency: content.success ? content.data.currency : undefined,
           };
         }),
         explanations: kept,

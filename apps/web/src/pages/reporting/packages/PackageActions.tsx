@@ -58,12 +58,15 @@ const STEPS_BACK: readonly ReportingPackageCommand[] = ['sendBack'];
  */
 function ExplanationsDialog({
   gaps,
+  content,
   names,
   onCancel,
   onSubmit,
 }: {
   /** The failed tie-out findings, one per position. */
   gaps: readonly QaFindingRow[];
+  /** What was compared: it names the currency of this package, and of the last one released. */
+  content: ReportPackageDetail['content'];
   names: PositionNames;
   onCancel: () => void;
   onSubmit: (body: ReportPackageCommandBody) => void;
@@ -112,7 +115,7 @@ function ExplanationsDialog({
                   <FluentField
                     key={gap.entityRef}
                     label={positionWords(gap.entityRef, names)}
-                    hint={`${tieOutWords(gap)} Optional, 3 to 500 characters.`}
+                    hint={`${tieOutWords(gap, content)} Optional, 3 to 500 characters.`}
                     {...(problem === null
                       ? {}
                       : { validationState: 'error' as const, validationMessage: problem })}
@@ -308,6 +311,7 @@ export function PackageActions({
       {explaining ? (
         <ExplanationsDialog
           gaps={gaps}
+          content={detail.content}
           names={names}
           onCancel={() => {
             reopen.current = 'regenerate';

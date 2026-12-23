@@ -217,7 +217,7 @@ describe('the file of a package', () => {
     }
     expect(sha256(file(versionTwo(FIXED_CONTENT)).bytes)).toBe(snapshot('sha256').trim());
     // A version this engine never wrote is not read.
-    expect(refusal({ ...FIXED_CONTENT, contentVersion: 6 })).toBe('content_before_files');
+    expect(refusal({ ...FIXED_CONTENT, contentVersion: 7 })).toBe('content_before_files');
   });
 
   it('a content of version 5 is the same workbook and deck as version 4, and each vehicle has the document that cites the statistic', () => {

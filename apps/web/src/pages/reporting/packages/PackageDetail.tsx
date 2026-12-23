@@ -30,10 +30,11 @@ import {
   TableWrap,
 } from '../../../components/ui.js';
 import type { Tone } from '../../../components/ui.js';
+import { AmountsCurrency, useAmounts } from '../../../lib/amounts.js';
+import { BOOK_CURRENCY, currencyName } from '../../../lib/currency-words.js';
 import {
   formatDate,
   formatDateTime,
-  formatMoneyM,
   formatPct,
   formatQuarter,
   MISSING,
@@ -60,7 +61,7 @@ import {
   fileVehicleName,
   findingResult,
   findingValue,
-  footnoteSentence,
+  footnoteRows,
   gainLossCell,
   gateSteps,
   generatedBy,
@@ -110,16 +111,20 @@ function PositionTh({
   positionRef,
   names,
   header = true,
+  from,
 }: {
   positionRef: string;
   names: PositionNames;
   header?: boolean;
+  /** The currency the position is kept in, where the package is in another. */
+  from?: string | undefined;
 }): ReactNode {
   const name = names.get(positionRef);
   const words = (
     <>
       <span className="pb-key pb-nowrap">{positionRef}</span>
       {name === undefined ? null : ` ${name}`}
+      {from === undefined ? null : <span className="pb-cell-sub"> Kept in {from}</span>}
     </>
   );
   return header ? (
@@ -338,8 +343,10 @@ function ValueCell({
   value: string | null;
   names: PositionNames;
 }): ReactNode {
-  const text = findingValue(finding.rule, value, names);
   const kind = ruleWords(finding.rule).kind;
+  const { words } = useAmounts();
+  const read = findingValue(finding.rule, value, names);
+  const text = kind === 'money' ? words(read) : read;
   // A list of positions wraps; a figure, a date or a label stays on one line.
   const className = [
     kind === 'positions' ? '' : 'pb-pkg-value',
@@ -499,13 +506,14 @@ function PositionsCard({
   content: ReportPackageContent | null;
   names: PositionNames;
 }): ReactNode {
+  const { cell } = useAmounts();
   const lines = (content?.lines ?? []).map((line) => ({
     line,
-    begin: beginNavCell(line),
-    paidIn: cashCell(line.contributions),
-    received: cashCell(line.distributions),
-    gain: gainLossCell(line),
-    end: endNavCell(line),
+    begin: cell(beginNavCell(line)),
+    paidIn: cell(cashCell(line, 'contributions')),
+    received: cell(cashCell(line, 'distributions')),
+    gain: cell(gainLossCell(line)),
+    end: cell(endNavCell(line)),
     mark: markCell(line, content?.periodEnd ?? ''),
   }));
   // The reasons in the order a reader meets them, row by row and left to right.
@@ -556,7 +564,11 @@ function PositionsCard({
                   <tbody>
                     {lines.map(({ line, begin, paidIn, received, gain, end, mark }) => (
                       <tr key={line.ref}>
-                        <PositionTh positionRef={line.ref} names={names} />
+                        <PositionTh
+                          positionRef={line.ref}
+                          names={names}
+                          from={line.exchange?.from}
+                        />
                         <FigureTd cell={begin} letter={letterOf(begin)} />
                         <FigureTd cell={paidIn} letter={letterOf(paidIn)} />
                         <FigureTd cell={received} letter={letterOf(received)} />
@@ -604,12 +616,13 @@ function FootnotesCard({
   content: ReportPackageContent | null;
   names: PositionNames;
 }): ReactNode {
+  const rows = content === null ? [] : footnoteRows(content);
   return (
     <Card testId="package-footnotes">
       <SectionHeader>Footnotes</SectionHeader>
       {content === null ? (
         <NotGenerated />
-      ) : content.footnotes.length === 0 ? (
+      ) : rows.length === 0 ? (
         <EmptyLine title="No footnotes" />
       ) : (
         <TableWrap label="Footnotes">
@@ -621,10 +634,10 @@ function FootnotesCard({
               </tr>
             </thead>
             <tbody>
-              {content.footnotes.map((note) => (
-                <tr key={`${note.ref} ${note.code}`}>
+              {rows.map((note) => (
+                <tr key={`${note.ref} ${note.text}`}>
                   <PositionTh positionRef={note.ref} names={names} />
-                  <td>{footnoteSentence(content, note)}</td>
+                  <td>{note.text}</td>
                 </tr>
               ))}
             </tbody>
@@ -647,6 +660,7 @@ function ClientShareCard({
   content: ReportPackageContent | null;
   names: PositionNames;
 }): ReactNode {
+  const { money } = useAmounts();
   const rows = clientShareRows(content?.clientLines ?? []);
   const shared = new Set(rows.map((line) => line.ref));
   const without = content?.lines.filter((line) => !shared.has(line.ref)).length ?? 0;
@@ -677,7 +691,7 @@ function ClientShareCard({
                   <tr key={`${line.ref} ${i}`}>
                     <PositionTh positionRef={line.ref} names={names} />
                     <NumCell>{formatPct(line.ownershipPct)}</NumCell>
-                    <NumCell>{formatMoneyM(line.nav)}</NumCell>
+                    <NumCell>{money(line.nav)}</NumCell>
                   </tr>
                 ))}
               </tbody>
@@ -881,6 +895,10 @@ function Body({ detail }: { detail: ReportPackageDetail }): ReactNode {
             <span>{LABEL_WORDS[detail.label]}</span>
             <span>Version {detail.version}</span>
             <span>As of {formatDate(detail.asOf)}</span>
+            {/* Said only where an amount could be in another (content version 6). */}
+            {content?.currency === undefined ? null : (
+              <span>In {currencyName(content.currency)}</span>
+            )}
           </span>
         }
         actions={
@@ -966,5 +984,9 @@ export function PackageDetailPage(): ReactNode {
       </>
     );
   }
-  return <Body detail={q.data} />;
+  return (
+    <AmountsCurrency value={q.data.content?.currency ?? BOOK_CURRENCY}>
+      <Body detail={q.data} />
+    </AmountsCurrency>
+  );
 }

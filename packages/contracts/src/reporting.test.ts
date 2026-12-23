@@ -378,7 +378,7 @@ describe('the content of a package: read by version', () => {
     const content = reportPackageContent.parse(named);
     expect(content).toEqual(named);
     expect(contentVersionOf(content)).toBe(2);
-    expect(reportPackageContent.safeParse({ ...named, contentVersion: 6 }).success).toBe(false);
+    expect(reportPackageContent.safeParse({ ...named, contentVersion: 7 }).success).toBe(false);
     expect(reportPackageContent.safeParse({ ...named, contentVersion: 1 }).success).toBe(false);
     const { sponsor: _sponsor, ...unnamed } = named.names.lines['INV-0007'];
     expect(
@@ -483,6 +483,67 @@ describe('the content of a package: read by version', () => {
     // The files are part of the canonical text the content hash is taken over.
     const text = (value: unknown): string => canonicalJson(reportPackageContent.parse(value));
     expect(text(generated(files.slice(0, 1)))).not.toBe(text(generated(files)));
+  });
+
+  it('content of version 6 names its currency and the rates of a line kept in another, and no earlier version does', () => {
+    const before = {
+      ...named,
+      contentVersion: 5,
+      notes: [{ code: 'stale_valuation', version: 2, text: 'Carried at the mark of {markDate}.' }],
+      lines: named.lines.map((line) => ({ ...line, realization: null })),
+      files: [],
+      statistics: [],
+    };
+    const exchange = {
+      from: 'EUR',
+      rates: [{ currency: 'EUR', day: '2025-03-31', date: '2025-03-28', dollars: '1.08' }],
+      open: [
+        { figure: 'contributions', why: 'no_day' },
+        { figure: 'endNav', why: 'no_rate' },
+      ],
+      ratesMissing: [{ currency: 'EUR', days: ['2025-06-30'] }],
+      note: 'Kept in EUR and shown in USD at the exchange rates on record.',
+    };
+    const recorded = {
+      ...before,
+      contentVersion: 6,
+      currency: 'USD',
+      lines: before.lines.map((line) => ({ ...line, exchange })),
+      priorRelease: { endNav: { 'INV-0007': '100' }, explanations: {}, currency: 'EUR' },
+    };
+    const content = reportPackageContent.parse(recorded);
+    expect(content).toEqual(recorded);
+    expect(contentVersionOf(content)).toBe(6);
+    // A line in the package's own currency says nothing of any, and neither does its last release.
+    const inIts = { ...before, contentVersion: 6, currency: 'EUR' };
+    expect(reportPackageContent.parse(inIts)).toEqual(inIts);
+    const isRead = (value: unknown): boolean => reportPackageContent.safeParse(value).success;
+    // Version 6 names its currency, and version 5 names none.
+    expect(isRead({ ...before, contentVersion: 6 })).toBe(false);
+    expect(isRead({ ...before, currency: 'USD' })).toBe(false);
+    expect(isRead({ ...before, lines: recorded.lines })).toBe(false);
+    expect(isRead({ ...before, priorRelease: recorded.priorRelease })).toBe(false);
+    // Everything version 5 records beside it.
+    const { statistics: _statistics, ...unrecorded } = recorded;
+    expect(isRead(unrecorded)).toBe(false);
+    for (const wrong of [
+      { ...exchange, open: [{ figure: 'gainLoss', why: 'no_rate' }] },
+      { ...exchange, open: [{ figure: 'endNav', why: 'guess' }] },
+      { ...exchange, rates: [{ ...exchange.rates[0], dollars: 'about one' }] },
+      { ...exchange, reason: 'more' },
+    ])
+      expect(
+        isRead({ ...recorded, lines: before.lines.map((line) => ({ ...line, exchange: wrong })) }),
+      ).toBe(false);
+    // The rates are part of the canonical text the content hash is taken over.
+    const text = (value: unknown): string => canonicalJson(reportPackageContent.parse(value));
+    const other = {
+      ...exchange,
+      rates: [{ ...exchange.rates[0], dollars: '1.09' }],
+    };
+    expect(
+      text({ ...recorded, lines: before.lines.map((line) => ({ ...line, exchange: other })) }),
+    ).not.toBe(text(recorded));
   });
 
   it('content of version 5 records each statistic it cites, and an earlier version none', () => {

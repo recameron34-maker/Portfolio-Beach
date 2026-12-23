@@ -8,6 +8,7 @@ import { failing, mockApi, ok, okBytes } from '../../../test/api-mock.js';
 import { investmentPageFixture } from '../../../test/fixtures.js';
 import {
   CLIENT_ID,
+  currencyContentFixture,
   generatedDetailFixture,
   OVERRIDE_REASON,
   overriddenDetailFixture,
@@ -762,6 +763,85 @@ describe('the cards of a reporting package', () => {
         .getAllByRole('listitem')
         .map((li) => li.textContent),
     ).toEqual([`a. ${NO_PAYMENTS}`]);
+  });
+
+  it('writes a package in euros in euros, and says which position is kept in another currency and at which rates', async () => {
+    open(generatedDetailFixture({ label: 'preliminary' }, currencyContentFixture()));
+    await screen.findByTestId('package-positions');
+    expect(screen.getByTestId('package-banner')).toHaveTextContent('In EUR');
+    expect(cellsOf('Positions')).toEqual([
+      [
+        'INV-0001 Meridian Data Partners Kept in GBP',
+        'EUR 11.9M',
+        'EUR 0.3M',
+        'EUR 0.0M',
+        'EUR 0.3M',
+        'EUR 12.5M',
+        'Quarter end',
+      ],
+      [
+        'INV-0002 Harbor Point Logistics',
+        'EUR 4.2M',
+        'EUR 0.0M',
+        'EUR 0.1M',
+        'EUR 0.0M',
+        'EUR 4.1M',
+        'Rolled forward from Mar 31, 2025',
+      ],
+      [
+        'INV-0003 Tidewater Analytics',
+        'New this quarter',
+        'EUR 8.0M',
+        'EUR 0.0M',
+        'EUR 0.3M',
+        'EUR 8.3M',
+        'Quarter end',
+      ],
+    ]);
+    expect(cellsOf('Client share').map((cells) => cells[2])).toEqual([
+      'EUR 2.5M',
+      'EUR 0.8M',
+      'EUR 1.7M',
+    ]);
+    expect(cellsOf('Footnotes')).toEqual([
+      [
+        'INV-0001 Meridian Data Partners',
+        'Kept in GBP and shown in EUR at the exchange rates on record.',
+      ],
+      [
+        'INV-0002 Harbor Point Logistics',
+        'Carried at the mark of Mar 31, 2025, rolled forward for cash flows since.',
+      ],
+    ]);
+    await userEvent.click(
+      screen.getByRole('button', { name: /^Show the \d+ checks that passed$/ }),
+    );
+    expect(checkRow('NAV roll-forward', 'INV-0001 Meridian Data Partners').slice(3, 5)).toEqual([
+      'EUR 12,450,950.25',
+      'EUR 12,450,950.25',
+    ]);
+    // Nothing of the package is in dollars, so nothing on the page is.
+    expect(screen.getByTestId('package-detail')).not.toHaveTextContent('$');
+  });
+
+  it('names the exchange rate a figure waits for, and never calls it a missing mark or payment', async () => {
+    open(generatedDetailFixture({ label: 'preliminary' }, currencyContentFixture(true)));
+    await screen.findByTestId('package-positions');
+    const why = 'Not calculable: no exchange rate for GBP on May 14, 2025';
+    expect(cellsOf('Positions')[0]).toEqual([
+      'INV-0001 Meridian Data Partners Kept in GBP',
+      'EUR 11.9M',
+      `-a ${why}`,
+      'EUR 0.0M',
+      `-a ${why}`,
+      'EUR 12.5M',
+      'Quarter end',
+    ]);
+    expect(
+      within(screen.getByTestId('package-positions-notes'))
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual([`a. ${why}`]);
   });
 
   it('names a position by its company when the reader can list it, and by its number alone when not', async () => {

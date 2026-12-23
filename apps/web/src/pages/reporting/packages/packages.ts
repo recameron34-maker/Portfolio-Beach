@@ -13,6 +13,7 @@ import {
 import type {
   QaFindingRow,
   ReportFileRefusal,
+  ReportLineExchange,
   ReportPackageCommandBody,
   ReportPackageContent,
   ReportPackageCreateBody,
@@ -52,6 +53,8 @@ import type {
 } from '@pb/workflows';
 import definitions from '../../../../../../config/definitions.json';
 import type { Step, StepStatus } from '../../../components/StepStrip.js';
+import { amountsIn } from '../../../lib/amounts.js';
+import { BOOK_CURRENCY, ratesWords } from '../../../lib/currency-words.js';
 import {
   formatDate,
   formatDateTime,
@@ -327,6 +330,26 @@ const NO_MARK_QUARTER = 'The quarter of the mark is not recorded';
 const money = (value: string): FigureCell => ({ text: formatMoneyM(value) });
 const missing = (why: string): FigureCell => ({ text: MISSING, why });
 
+type LineFigure = ReportLineExchange['open'][number]['figure'];
+
+/** Why the package's currency does not know a figure that the position's own does, or undefined. */
+const waitsFor = (
+  { exchange }: Pick<ReportPackageLine, 'exchange'>,
+  figure: LineFigure,
+): string | undefined => {
+  const why = exchange?.open.find((open) => open.figure === figure)?.why;
+  if (exchange === undefined || why === undefined) return undefined;
+  return why === 'no_rate'
+    ? `Not calculable: no exchange rate for ${ratesWords(exchange.ratesMissing)}`
+    : `Not calculable: known in ${exchange.from} only, as a total without its days`;
+};
+
+/** A figure as its cell shows it; an open one says what it waits for, else what the record lacks. */
+const figureCell = (line: ReportPackageLine, figure: LineFigure, lacking: string): FigureCell => {
+  const stored = line[figure];
+  return stored === null ? missing(waitsFor(line, figure) ?? lacking) : money(stored);
+};
+
 /**
  * The begin NAV of a line as the package stores it. A position entered in the quarter reads as
  * new; a held one with no Locked mark at the start of the quarter has no begin NAV, and the cell
@@ -336,24 +359,32 @@ export function beginNavCell(line: ReportPackageLine): FigureCell {
   const stored = line.beginNav;
   if (line.enteredInPeriod && (stored === null || !/[1-9]/.test(stored)))
     return { text: NEW_THIS_QUARTER };
-  return stored === null ? missing(NO_START_MARK) : money(stored);
+  return figureCell(line, 'beginNav', NO_START_MARK);
 }
 
 /** The end NAV of a line; with no mark to report on or before the quarter end there is none. */
 export function endNavCell(line: ReportPackageLine): FigureCell {
-  return line.endNav === null ? missing(NO_END_MARK) : money(line.endNav);
+  return figureCell(line, 'endNav', NO_END_MARK);
 }
 
 /** What was paid in or received over the quarter; unknown is never zero. */
-export function cashCell(amount: string | null): FigureCell {
-  return amount === null ? missing(NO_PAYMENTS) : money(amount);
+export function cashCell(
+  line: ReportPackageLine,
+  figure: 'contributions' | 'distributions',
+): FigureCell {
+  return figureCell(line, figure, NO_PAYMENTS);
 }
 
 /** The gain or loss of a line, or what is missing when there is none: one of its ends, or its payments. */
 export function gainLossCell(line: ReportPackageLine): FigureCell {
   if (line.gainLoss !== null) return money(line.gainLoss);
-  if (line.endNav === null) return missing(NO_END_MARK);
-  return missing(line.beginNav === null && !line.enteredInPeriod ? NO_START_MARK : NO_PAYMENTS);
+  const first = [
+    endNavCell(line),
+    beginNavCell(line),
+    cashCell(line, 'contributions'),
+    cashCell(line, 'distributions'),
+  ].find((cell) => cell.why !== undefined);
+  return missing(first?.why ?? NO_PAYMENTS);
 }
 
 /**
@@ -365,7 +396,8 @@ export function gainLossCell(line: ReportPackageLine): FigureCell {
  * own date, the day the flows since are counted from.
  */
 export function markCell(line: ReportPackageLine, periodEnd: string): FigureCell {
-  if (line.endNav === null) return missing(NO_END_MARK);
+  // The mark behind an end NAV that waits for an exchange rate is on record all the same.
+  if (line.endNav === null && waitsFor(line, 'endNav') === undefined) return missing(NO_END_MARK);
   if (line.endNavPeriodEnd === null) return missing(NO_MARK_QUARTER);
   // No mark stands behind the zero of a sale that is settled: its date is the quarter's.
   const dated = line.endNavMarkDate ?? line.endNavPeriodEnd;
@@ -827,6 +859,23 @@ export function footnoteSentence(
   return sentence.replaceAll(MARK_DATE_PLACEHOLDER, dated === null ? MISSING : formatDate(dated));
 }
 
+/**
+ * The footnotes of a package in the order of its lines, and after a line's own the note of a
+ * position kept in another currency than the package's (content version 6): what a file prints
+ * under the same line.
+ */
+export function footnoteRows(
+  content: Pick<ReportPackageContent, 'lines' | 'footnotes' | 'notes'>,
+): { ref: string; text: string }[] {
+  const place = new Map(content.lines.map((line, i) => [line.ref, i]));
+  return [
+    ...content.footnotes.map((note) => ({ ref: note.ref, text: footnoteSentence(content, note) })),
+    ...content.lines.flatMap(({ ref, exchange }) =>
+      exchange === undefined ? [] : [{ ref, text: exchange.note }],
+    ),
+  ].sort((a, b) => (place.get(a.ref) ?? place.size) - (place.get(b.ref) ?? place.size));
+}
+
 /* ---- The release gate ---- */
 
 /** The six steps of the gate; a failed and a passed QA are one step with two outcomes. */
@@ -1038,18 +1087,31 @@ export function unexplainedTieOuts(
 
 /**
  * The two figures a failed tie-out compared, to the cent, in a sentence: the end NAV of the last
- * released package and the begin NAV of this one. A side that is not there is said in words,
- * never as a figure.
+ * released package and the begin NAV of this one, each in the currency of its own package. A side
+ * that is not there is said in words, never as a figure.
  */
-export function tieOutWords(finding: Pick<QaFindingRow, 'expected' | 'actual'>): string {
-  const last =
-    finding.expected === null
-      ? 'Not in the last released package'
-      : `Last released ${formatUsdExact(finding.expected)}`;
+export function tieOutWords(
+  finding: Pick<QaFindingRow, 'expected' | 'actual'> & Partial<Pick<QaFindingRow, 'entityRef'>>,
+  content: Pick<ReportPackageContent, 'currency' | 'priorRelease'> | null = null,
+): string {
+  const { words } = amountsIn(content?.currency ?? BOOK_CURRENCY);
+  const prior = content?.priorRelease;
+  // A release in another currency was not compared: its figure is the content's, not the check's.
+  const other =
+    prior?.currency === undefined || finding.entityRef === undefined
+      ? undefined
+      : prior.endNav[finding.entityRef];
+  const released =
+    other === undefined
+      ? finding.expected === null
+        ? null
+        : words(formatUsdExact(finding.expected))
+      : amountsIn(prior!.currency!).words(formatUsdExact(other));
+  const last = released === null ? 'Not in the last released package' : `Last released ${released}`;
   const begin =
     finding.actual === null
       ? 'no begin NAV in this package'
-      : `begin NAV ${formatUsdExact(finding.actual)}`;
+      : `begin NAV ${words(formatUsdExact(finding.actual))}`;
   return `${last}, ${begin}.`;
 }
 
