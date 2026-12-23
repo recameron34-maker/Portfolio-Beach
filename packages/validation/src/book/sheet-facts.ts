@@ -202,6 +202,7 @@ function readAround(
 ): { pairs: Pair[]; lines: Line[] } {
   const pairs: Pair[] = [];
   const lines: Line[] = [];
+  const { headings } = table;
   const { over, above, notes } = rowsAround(table, titleRows);
   for (const row of [...over, ...above, ...notes]) {
     const where = notes.includes(row) ? 'note' : 'title';
@@ -214,7 +215,12 @@ function readAround(
       const next = cells[i + 1];
       if (inside !== null)
         pairs.push({ label: inside.label, value: asText(inside.value), from, cell: at, isOver });
-      else if (next !== undefined && cell.kind === 'text' && isLabel(cell.text)) {
+      else if (
+        next !== undefined &&
+        !(headings?.has(at) === true && headings.has(next.at)) &&
+        cell.kind === 'text' &&
+        isLabel(cell.text)
+      ) {
         const label = cell.text.trim();
         pairs.push({
           label: unmarked(label, ': '),

@@ -3232,3 +3232,20 @@ The second reviews of the parts that were live ended while the sales part was be
 
 **Left open.** The other faults of the three reports, and the fourth report. Tables with the investments, the vehicles or the years across the top are still left out with words. In the version that is live until this one is published, all of the above is as it was: look at what each sheet "is read as" before adding it.
 
+
+
+### Session 75 (2026-12-23): issue 86, a name is not cut where a word of its day stands inside it
+
+**What was wrong.** A title or a label often gives a name and a day: "Trial Eastern Holdings as of September 30, 2026". The reader takes the day off and keeps the name. It looked for the words of the day letter by letter, so the "as" was found in "Eastern", and the company went on record as "Trial E", with nothing asked. "at" stands in "Platform" and "Water", "per" in "Harper", "to" in "Storage". It was so since the first release that reads the team's own files, and is so in the version that is live until this one is published. A vehicle cut like that was asked for, because "Trial E" has not the form of a vehicle; behind the label "Vehicle:" it was taken as it was.
+
+**What changed.** The words of a day are found as whole words, one right after the other, in titles, labels and the names of tabs and files.
+
+**A second one beside it.** A page about one company often has two blocks of labels, each with a heading: "Investment" on the left and "Valuation at 30-Sep-26" on the right. The right heading was taken for the value of the left one, so the company was called "Valuation at 30-Sep-26". What stands over the labels of two blocks is a heading of each now, and its day is still the one of the figures. The company comes from the title. And a name that a label gives over such a page ("Company | Northwind") is taken where the labels under it stand further to the right.
+
+**How it was found.** While tables on their side were built (the next part of this issue): the page of one company had "Valuation at 30-Sep-26" beside the word "Investment", and came in as a company called "Valu".
+
+**Verified.** Ten names with each of six ways to write the day, in a title, behind a comma, in brackets and behind a label, all failed first. The page with two blocks failed first too. All tests of the reader pass.
+
+**A speed test that measured the machine.** On GitHub a test of the reader of papers failed by one part in a hundred: a long board paper had to be read in 3,000 ms of work, and a slow machine took 3,035. It compares two papers on the same machine now, one with totals in its tables and one without: 1.4 times as long today, and more than six times with the code it was written against.
+
+**For whoever loaded files before this was live.** Look through the companies, vehicles and funds for a name that stops in the middle of a word. The name can be changed under Records.
