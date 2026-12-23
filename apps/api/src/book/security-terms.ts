@@ -154,6 +154,7 @@ export function readTerms(given: TermsGiven): { terms: Facts; told: Told[] } {
   conversion(reading);
   if (!reading.told.some(({ severity }) => severity === 'error')) {
     sinceTheFirst(reading);
+    lostOrAdded(reading);
     missing(reading);
     ofAnotherType(reading);
   }
@@ -349,6 +350,22 @@ function sinceTheFirst(r: Reading): void {
     first === null
       ? 'What has built up is counted from the day the first terms of this class give, and they give none. Give it there: the day here is not used.'
       : `What has built up is counted from ${fmtDate(first)}, which the first terms of this class give, at the rate of each day. The day here does not move it: if nothing was owed on ${fmtDate(from)} any more, correct the day in those terms.`,
+  );
+}
+
+const ADDED_TO_WHAT_IS_OWED = 'dividend_form.pik_accrete';
+
+/** A dividend that is lost when it is not paid, and is never paid but added: the rules read the second. */
+function lostOrAdded(r: Reading): void {
+  const gives = r.own('cumulative') !== null || r.own('dividendForm') !== null;
+  if (!gives || r.effective('cumulative') !== 'false' || !isSome(r.effective('dividendRate')))
+    return;
+  if (r.effective('dividendForm') !== ADDED_TO_WHAT_IS_OWED) return;
+  r.say(
+    'warning',
+    'lost_or_added',
+    'cumulative',
+    `"${labelOf('cumulative')}" says no, so a dividend that is not paid is lost, and "${labelOf('dividendForm')}" is ${r.choice(ADDED_TO_WHAT_IS_OWED)}, which adds each one to what is owed. A sale counts them as added. Correct one of the two.`,
   );
 }
 
