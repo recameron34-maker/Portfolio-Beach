@@ -298,8 +298,7 @@ test('a viewer reads the board and may export it; nothing on it writes', async (
   await page.goto('/portfolio/monitoring');
   await expect(page.getByTestId('monitoring-board')).toBeVisible();
   await expect(page.getByTestId('monitoring-tiles')).toBeVisible();
-  // The download is the only button: no command reaches a record from this page.
-  const buttons = page.getByRole('main').getByRole('button');
-  await expect(buttons).toHaveText(['Download']);
-  await expect(buttons).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Download: Monitoring board' })).toBeEnabled();
+  // The board itself has no button: no command reaches a record from it.
+  await expect(page.getByTestId('monitoring-board').getByRole('button')).toHaveCount(0);
 });

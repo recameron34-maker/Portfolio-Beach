@@ -980,7 +980,8 @@ test('the packages journey: a failing package is started, overridden with a reas
   await expect(banner(page)).toContainText('Released');
   await expect(currentStep(page)).toContainText('Released');
   await expect(actions(page)).toHaveCount(0);
-  await expect(page.getByTestId('package-gate').getByRole('button')).toHaveCount(0);
+  // Nothing moves it any more; what was sent back can be taken away as a file, as every table can.
+  await expect(page.getByTestId('package-gate').getByRole('button')).toHaveText(['Download']);
   await expect(page.getByTestId('package-next')).toContainText('Released packages are read only.');
   const released = await read(page, id);
   expect(released).toMatchObject({

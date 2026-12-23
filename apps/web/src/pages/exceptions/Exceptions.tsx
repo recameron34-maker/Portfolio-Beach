@@ -77,7 +77,7 @@ function ContextCell({ x }: { x: DataException }): ReactNode {
   );
 }
 
-const EXCEPTIONS: readonly FileColumn<DataException>[] = [
+const exceptionColumns = (now: Date): readonly FileColumn<DataException>[] => [
   ['Rule', 'text', (x) => x.ruleId],
   ['Source', 'text', (x) => sourceLabel(x.source)],
   ['Context', 'text', (x) => contextLink(x)?.label ?? x.context.intakeFileName ?? x.entity],
@@ -89,6 +89,7 @@ const EXCEPTIONS: readonly FileColumn<DataException>[] = [
   ['State', 'text', (x) => exceptionStateWord(x.state)],
   ['Owner', 'text', (x) => x.owner ?? 'Unassigned'],
   ['Ticket', 'text', (x) => x.externalTicket ?? 'None'],
+  ['Age', 'text', (x) => ageLabel(x.createdAt, now)],
   ['Opened', 'moment', (x) => x.createdAt],
 ];
 
@@ -189,7 +190,7 @@ function QueueCard({
             ? null
             : tableFile(
                 'exceptions',
-                EXCEPTIONS,
+                exceptionColumns(now),
                 () => everyRow([page], (cursor) => exceptionsPage(filtersAsked(address), cursor)),
                 underFilters('exceptions', address, {
                   state: exceptionStateWord,

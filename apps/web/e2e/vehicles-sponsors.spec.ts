@@ -94,7 +94,9 @@ test("a vehicle's stamp keeps rows 32px and its paper lined up on both pages", a
       if (cell === null || stamp === null) return [0, Number.NaN];
       const x = cell.getBoundingClientRect().left + parseFloat(getComputedStyle(cell).paddingLeft);
       const box = stamp.getBoundingClientRect();
-      return [tr.getBoundingClientRect().height, Math.round(box.left + box.width / 8 - x)];
+      // Where a row starts is a fraction of a pixel, which leaves its trace in the height.
+      const height = Math.round(tr.getBoundingClientRect().height * 1000) / 1000;
+      return [height, Math.round(box.left + box.width / 8 - x)];
     }),
   );
   expect(measured.length).toBeGreaterThan(1);

@@ -318,7 +318,7 @@ test('a report then a statement suggest a mark; operations opens the draft from 
       missing.getByRole('link', { name: `suggested mark for ${position.companyName}` }),
     ).toContainText(moneyM(statement.endingBalance));
     await expect(missing).toContainText('Capital account statement');
-    await expectFilesOf(page, ['Missing marks', 'Valuations']);
+    await expectFilesOf(page, ['Valuations', 'Missing marks']);
   }
 
   // The decision, with its confirmation: a draft of its own, or the Draft already open.

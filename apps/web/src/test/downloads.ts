@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { exportCommand } from '@pb/contracts';
 import type { ExportRecord } from '@pb/contracts';
 import type { MockResponse } from './api-mock.js';
-import { readTableFile, shownIn } from './same-table.js';
+import { differences, readTableFile, shownIn, tableBy } from './same-table.js';
 import type { ShownTable, TableFileRead } from './same-table.js';
 
 /** What the API answers when a list is taken away (decision 0041, D31). */
@@ -65,6 +65,22 @@ export async function downloadOf(title: string): Promise<CaughtFile> {
     name: names[0] ?? '',
     file: await readTableFile(new Uint8Array(await blob.arrayBuffer())),
   };
+}
+
+/** Every table of the page taken away: their titles in order, and where a file is not its table. */
+export async function everyFile(): Promise<{ titles: string[]; wrong: string[] }> {
+  const LABEL = 'Download: ';
+  const titles: string[] = [];
+  const wrong: string[] = [];
+  for (const button of screen.getAllByRole('button', { name: new RegExp(`^${LABEL}`) })) {
+    const title = (button.getAttribute('aria-label') ?? '').slice(LABEL.length);
+    const table = tableBy(button);
+    if (table === null) throw new Error(`${title}: a button with no table`);
+    const { file } = await downloadOf(title);
+    titles.push(title);
+    wrong.push(...differences(shownIn(table), file).map((what) => `${title}: ${what}`));
+  }
+  return { titles, wrong };
 }
 
 /** The buttons of a card but the ones that take a table away: what changes something, or opens it. */

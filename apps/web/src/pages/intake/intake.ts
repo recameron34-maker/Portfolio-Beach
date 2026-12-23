@@ -161,7 +161,7 @@ export const DIFF_TONES: Readonly<Record<IntakeRow['diff']['kind'], Tone>> = {
 export const DIFF_WORDS: Readonly<Record<IntakeRow['diff']['kind'], string>> = {
   new: 'New',
   changed: 'Changed',
-  unchanged: 'Unchanged',
+  unchanged: 'No change',
 };
 
 /** The figures a row can change, in the words the deal team uses. */

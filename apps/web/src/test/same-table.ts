@@ -95,6 +95,16 @@ export function shownIn(table: Element): ShownTable {
   };
 }
 
+/** The table a button takes away: the one it stands under, or the first one after it. Refers to nothing outside itself either. */
+export function tableBy(button: Element): Element | null {
+  const foot = button.closest('.pb-table-foot');
+  if (foot !== null) return foot.previousElementSibling?.querySelector('table') ?? null;
+  const after = [...document.querySelectorAll('.pb-table-wrap table')].filter(
+    (table) => (button.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+  );
+  return after[0] ?? null;
+}
+
 const DAYS_TO_1970 = 25_569;
 const DAY_MS = 86_400_000;
 const EPSILON_MS = 0.5;
@@ -196,25 +206,29 @@ function difference(shown: string, { text, format }: FileCell, holdsMore: boolea
     : `"${seen}" is not ${text}`;
 }
 
+/** What the row of a file that was given to the portal is about, and whether it was found. */
+const SUBJECT = ['Company', 'Inv #', 'Link', 'Candidates'];
 /**
  * The columns of the page that hold more than one fact, or a fact under fewer words than the file
- * gives it, which has no unit beside the figure: the columns of the file for each.
+ * gives it, which has no unit beside the figure: the columns of the file for each, in as many ways
+ * as there are pages that show it differently.
  */
-const HELD_IN: Readonly<Record<string, readonly string[]>> = {
-  Document: ['Title', 'File name'],
-  'Holding period': ['Holding period in years'],
-  Notice: ['Type', 'Company or fund'],
-  Position: ['Inv #', 'Company', 'Vehicle'],
-  Submitted: ['Submitted by', 'Submitted at'],
-  'Target range': ['Target from', 'Target to'],
+const HELD_IN: Readonly<Record<string, readonly (readonly string[])[]>> = {
+  Counts: [['Validated', 'Flagged', 'Promoted']],
+  Document: [['Title', 'File name']],
+  'Holding period': [['Holding period in years']],
+  Investment: [SUBJECT],
+  Notice: [['Type', 'Company or fund']],
+  Position: [['Inv #', 'Company', 'Vehicle'], SUBJECT],
+  Submitted: [['Submitted by', 'Submitted at']],
+  'Target range': [['Target from', 'Target to']],
   Terms: [
-    'Management fee',
-    'Carried interest',
-    'Preferred return',
-    'Investment period end',
-    'Term end',
+    ['Management fee', 'Carried interest', 'Preferred return', 'Investment period end', 'Term end'],
   ],
 };
+/** One cell of a staged row says every figure it changes; its file has two columns for each. */
+const CHANGES = 'Record to file';
+const OF_A_CHANGE = /^Change$| on record$| in the file$/;
 
 /**
  * The columns of a file that hold what a column of the page shows: the one of its name, with its
@@ -228,8 +242,10 @@ function columnsOf(heading: string, names: readonly string[]): number[] {
     );
   const whole = find(heading);
   if (whole >= 0) return [whole];
-  const parts = (HELD_IN[heading] ?? heading.split(' and ')).map(find);
-  return parts.includes(-1) ? [] : parts;
+  if (heading === CHANGES)
+    return names.flatMap((name, column) => (OF_A_CHANGE.test(name) ? [column] : []));
+  const ways = (HELD_IN[heading] ?? [heading.split(' and ')]).map((parts) => parts.map(find));
+  return ways.find((columns) => !columns.includes(-1)) ?? [];
 }
 
 /** The names a cell of several shows that the file has in none of its columns; null when it has all. */
@@ -241,7 +257,7 @@ function unsaid(shown: string, cells: readonly FileCell[]): string | null {
 }
 
 /** Headings a file has nothing for: over what can be done, and over the way to a page of its own. */
-const HOLDS_NOTHING: readonly string[] = ['', 'Actions', 'Review'];
+const HOLDS_NOTHING: readonly string[] = ['', 'Actions', 'Review', 'Workings'];
 
 /** Every difference between a table of a page and its file, in words; none when they are the same. */
 export function differences(

@@ -174,7 +174,7 @@ function DiffCell({ diff }: { diff: IntakeRow['diff'] }): ReactNode {
   if (diff.kind === 'unchanged' && diff.changes.length === 0) {
     return (
       <td>
-        <span className="pb-meta">No change</span>
+        <span className="pb-meta">{DIFF_WORDS[diff.kind]}</span>
       </td>
     );
   }

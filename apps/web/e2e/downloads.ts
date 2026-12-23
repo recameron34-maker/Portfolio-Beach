@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { EVERYTHING, LISTS } from '@pb/contracts';
-import { differences, readTableFile, shownIn } from '../src/test/same-table.js';
+import { differences, readTableFile, shownIn, tableBy } from '../src/test/same-table.js';
 import type { ShownTable, TableFileRead } from '../src/test/same-table.js';
 
 export { differences } from '../src/test/same-table.js';
@@ -81,17 +81,9 @@ async function cardsOf(page: Page, title: string): Promise<ShownTable | null> {
   return { headings: list.says, rows, isCards: true };
 }
 
-/** The table a button takes away: the one it stands under, or the first one after it. */
+/** The table a button takes away, as text. */
 async function tableOf(button: Locator): Promise<ShownTable | null> {
-  const table = await button.evaluateHandle((node) => {
-    const foot = node.closest('.pb-table-foot');
-    if (foot !== null) return foot.previousElementSibling?.querySelector('table') ?? null;
-    const after = [...document.querySelectorAll('.pb-table-wrap table')].filter(
-      (other) => (node.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
-    );
-    return after[0] ?? null;
-  });
-  const element = table.asElement();
+  const element = (await button.evaluateHandle(tableBy)).asElement();
   return element === null ? null : element.evaluate(shownIn);
 }
 
