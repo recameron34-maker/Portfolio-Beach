@@ -9,6 +9,7 @@ import type {
   UnderwritingCaseState,
 } from '@pb/contracts';
 import { bookField, normalizeName } from '@pb/validation';
+import type { UnsaidCurrency } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
 
 /*
@@ -494,6 +495,12 @@ export interface SecuritiesOnRecord {
 
 /* ---- A row on its way ---- */
 
+/**
+ * Nothing in the file says what the amounts of a row are in: what the reader did then
+ * (UnsaidCurrency), or that a total settles it (currency.ts).
+ */
+export type Unsaid = Omit<UnsaidCurrency, 'by'> & { by: UnsaidCurrency['by'] | 'total' };
+
 export interface DraftRow {
   /** Its number over the whole file, from 1 (stg.intake_row.row_no). */
   readonly no: number;
@@ -504,6 +511,8 @@ export interface DraftRow {
   readonly recordId: string | null;
   /** The fields the form or the file gives at all: what a form leaves out it does not touch. */
   readonly given: ReadonlySet<string>;
+  /** Null where the file says what its amounts are in, and for a form. */
+  unsaid: Unsaid | null;
   readonly values: BookValues;
   readonly cells: Readonly<Record<string, string>>;
   /** The words each value was read from on a paper; none for a row of a sheet. */

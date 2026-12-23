@@ -186,6 +186,14 @@ interface Fact {
   moved: boolean;
 }
 
+/** What the amounts of a paper are taken in. */
+interface Currency {
+  value: string;
+  from: string;
+  /** Nothing on the paper says it, so what the paper is about can (D26). */
+  isUnsaid: boolean;
+}
+
 /** What a notice says its money is for: the record keeps it as a note. */
 const PARTS = new Set(
   (
@@ -250,7 +258,7 @@ class PaperSheet {
   run(): Read {
     this.sayNotes();
     const currency = this.settleCurrency();
-    const rows = this.kind === 'fund_holding' ? this.holdings() : this.oneRow(currency.value);
+    const rows = this.kind === 'fund_holding' ? this.holdings() : this.oneRow(currency);
     return {
       sheet: {
         name: this.input.name,
@@ -264,7 +272,7 @@ class PaperSheet {
           ...[...this.given].map(([field, value]) => ({ field, value, from: YOU })),
           ...(this.given.has('currency') || this.kind === 'fund_holding'
             ? []
-            : [{ field: 'currency', ...currency }]),
+            : [{ field: 'currency', value: currency.value, from: currency.from }]),
         ],
         needs: this.needs,
         skipped: [],
@@ -311,20 +319,21 @@ class PaperSheet {
   }
 
   /** The currency of its amounts, with what says so. */
-  private settleCurrency(): { value: string; from: string } {
+  private settleCurrency(): Currency {
     const { currency } = this.reading;
     const { bookCurrency } = this.input;
-    if (currency !== null) return { value: currency, from: 'the paper' };
+    if (currency !== null) return { value: currency, from: 'the paper', isUnsaid: false };
     const from = 'the currency of the book, because the paper names none';
+    const taken = { value: bookCurrency, from, isUnsaid: true };
     const amounts = this.facts.filter(({ type, figure }) => type === 'money' && figure.value);
-    if (amounts.length === 0 || this.given.has('currency')) return { value: bookCurrency, from };
+    if (amounts.length === 0 || this.given.has('currency')) return taken;
     if (amounts.some(({ figure }) => !doubtsOf(figure.why).currency)) {
       const reason = 'The paper\u2019s figures are in more than one currency.';
       this.need('currency', 'Currency', reason);
       this.beside.push(
         say('currency_unsure', 'error', `${reason} Say which it is, and correct the others.`),
       );
-      return { value: bookCurrency, from };
+      return { ...taken, isUnsaid: false };
     }
     this.findings.push(
       say(
@@ -334,7 +343,7 @@ class PaperSheet {
         'currency',
       ),
     );
-    return { value: bookCurrency, from };
+    return taken;
   }
 
   /* ---- Its figures ---- */
@@ -457,7 +466,7 @@ class PaperSheet {
 
   /* ---- A statement, a notice, a company's quarter ---- */
 
-  private oneRow(currency: string): BookReadRow[] {
+  private oneRow({ value: currency, isUnsaid }: Currency): BookReadRow[] {
     const values = new Map<string, { value: string; page: number | null; words: string[] }>();
     const kept = this.lookAt(this.facts.filter(({ field }) => !this.given.has(field ?? '')));
     const added = new Map<string, Fact[]>();
@@ -511,6 +520,7 @@ class PaperSheet {
           fields.flatMap(({ key, words }) => (words.length === 0 ? [] : [[key, words.join('; ')]])),
         ),
         findings: this.beside,
+        ...(isUnsaid && !this.given.has('currency') ? { unsaid: { by: 'book' as const } } : {}),
       },
     ];
   }

@@ -62,6 +62,7 @@ import { dayOrQuarter, labelOf, takeFacts } from './table-facts.js';
 import type { FileContext } from './table-facts.js';
 import { termOf, wordsOfList } from './terms.js';
 import { totalsOf } from './totals.js';
+import type { AddedTogether } from './totals.js';
 import { reportCurrencyOf, twinOf } from './two-currencies.js';
 import type { ReportCurrency } from './two-currencies.js';
 import { Unlisted } from './unlisted.js';
@@ -291,6 +292,32 @@ const isOver = ({ sections }: RecordRow, key: string): boolean =>
 /** Whether a column of days is put together from the headings over the figures. */
 const isInHeadings = ({ use }: ReadColumn): boolean => use.column.place === IN_THE_HEADINGS;
 
+/**
+ * What the file leaves open of the currency of each line, once its totals have spoken. Nobody adds
+ * euros to dollars: an amount that a total adds to ones in a named currency is in that one too, and
+ * among others that nothing names a currency for it is in one with them.
+ */
+function openUnder(
+  totals: readonly AddedTogether[],
+  drafts: readonly Draft[],
+): (line: Draft) => Pick<BookReadRow, 'unsaid'> {
+  const open = new Set(
+    drafts.flatMap(({ record, unsaid }) => (unsaid === undefined ? [] : record)),
+  );
+  /** By record, the widest total over it; null where that adds it to an amount in a named currency. */
+  const under = new Map<number, string | null>();
+  for (const { cell, records } of [...totals].sort((a, b) => a.records.length - b.records.length)) {
+    const isNamed = records.some((record) => !open.has(record));
+    for (const record of records)
+      if (under.get(record) !== null) under.set(record, isNamed ? null : cell);
+  }
+  return ({ record, unsaid }) => {
+    const total = under.get(record);
+    if (unsaid === undefined || total === null) return {};
+    return { unsaid: total === undefined ? unsaid : { ...unsaid, total } };
+  };
+}
+
 /** Whether a row gives a field: a cell that cannot be read was filled in all the same. */
 const givenBy =
   ({ values, findings }: Draft) =>
@@ -411,7 +438,7 @@ class TableReader {
     this.askSections(sorted);
     const { lines, added, within } = this.addedUp(drafts);
     const said = this.saidLeftOut(sorted);
-    const { totals, findings } = totalsOf(
+    const { totals, findings, together } = totalsOf(
       table,
       sorted,
       this.read.columns,
@@ -419,6 +446,7 @@ class TableReader {
       (record) => currencies.get(record) ?? null,
       within,
     );
+    const openOf = openUnder(together, drafts);
     // A column that gives two fields is shown with the first.
     const byColumn = new Map([...this.read.columns].reverse().map((one) => [one.index, one]));
     return {
@@ -441,15 +469,16 @@ class TableReader {
       },
       rows: withUnsaidTotals(
         kind,
-        lines.map(({ row, values, findings: own }) => ({
+        lines.map((line) => ({
           sheet: table.name,
-          row,
+          row: line.row,
           kind,
-          values: Object.fromEntries([...values].map(([key, { value }]) => [key, value])),
+          values: Object.fromEntries([...line.values].map(([key, { value }]) => [key, value])),
           cells: Object.fromEntries(
-            [...values].flatMap(([key, { cell }]) => (cell === null ? [] : [[key, cell]])),
+            [...line.values].flatMap(([key, { cell }]) => (cell === null ? [] : [[key, cell]])),
           ),
-          findings: own,
+          findings: line.findings,
+          ...openOf(line),
         })),
       ),
     };
@@ -1474,7 +1503,7 @@ class TableReader {
     this.sayOwn(inMoney, rows, { local: beside, report });
     this.sayRates(inMoney, rows);
     inMoney.forEach((draft, i) => {
-      const { code = null, finding = null } = rows[i] ?? {};
+      const { code = null, finding = null, unsaid } = rows[i] ?? {};
       if (given !== undefined) {
         codes.set(draft.record, given.value);
         if (code !== null && code !== given.value && !this.fields.has('currency'))
@@ -1483,6 +1512,7 @@ class TableReader {
       }
       if (code !== null) codes.set(draft.record, code);
       if (finding !== null) draft.findings.push(finding);
+      if (unsaid !== undefined) draft.unsaid = unsaid;
       const { cell = null } = draft.values.get('currency') ?? {};
       const own = draft.said.column?.code ?? null;
       const isOwn = own === null || code === null || bookCurrencyOf(own, bookCurrency) === code;

@@ -47,6 +47,11 @@ interface Added {
   figure: string;
   currency: string | null;
 }
+/** A total and the records whose figures it is, by their places: two of them at the least. */
+export interface AddedTogether {
+  cell: string;
+  records: readonly number[];
+}
 /** The currencies that some figures are in, each once; nil is nothing in any. */
 const namedBy = (figures: readonly Added[]): string[] =>
   [
@@ -71,9 +76,10 @@ export function totalsOf(
   currencyOf: (record: number) => string | null,
   /** The record of the company over each of its securities, which has their amounts already. */
   within: ReadonlyMap<number, number> = new Map(),
-): { totals: BookSheet['totals']; findings: BookFinding[] } {
+): { totals: BookSheet['totals']; findings: BookFinding[]; together: AddedTogether[] } {
   const compared: BookSheet['totals'] = [];
   const findings: BookFinding[] = [];
+  const together: AddedTogether[] = [];
   for (const { index, label, covers, turned = false } of totals) {
     for (const column of columns) {
       const stated = isMoney(column.field) ? exactOf(index, column) : null;
@@ -86,7 +92,7 @@ export function totalsOf(
       });
       const figures = counted.flatMap((place) => {
         const figure = figureOf(place);
-        return figure === null ? [] : { figure, currency: currencyOf(place) };
+        return figure === null ? [] : { figure, currency: currencyOf(place), place };
       });
       const sum = figures.reduce((so, { figure }) => so.plus(figure), D('0'));
       const added = turned ? sum.neg() : sum;
@@ -97,14 +103,18 @@ export function totalsOf(
       const agrees = !isMixed && apart.lt(HALF_A_CENT);
       const total = { stated: D(stated).toFixed(2), added: added.toFixed(2) };
       compared.push({ row: rowAt(table, index), field: column.field.key, label, ...total, agrees });
-      if (agrees) continue;
       const cell = cellAt(table, index, column.index);
+      const isRounded =
+        !isMixed && !agrees && apart.lte(explainedOf(stated, figures, column.style.unit));
+      const summed = figures.flatMap(({ figure, place }) => (D(figure).isZero() ? [] : place));
+      if ((agrees || isRounded) && summed.length > 1) together.push({ cell, records: summed });
+      if (agrees) continue;
       const what = `Cell ${cell} states ${moneyWords(total.stated)} for the ${inSentence(column.field.label)}, and ${rowsSay(counted.length, moneyWords(total.added))}.`;
       const key = column.field.key;
       if (isMixed) {
         const message = `${what} They are in ${listed(currencies)}, and amounts in different currencies have no sum.`;
         findings.push(say('total_mixed', 'note', message, key, cell));
-      } else if (apart.lte(explainedOf(stated, figures, column.style.unit)))
+      } else if (isRounded)
         findings.push(
           say('total_rounded', 'note', `${what} Rounding can explain that much.`, key, cell),
         );
@@ -114,5 +124,5 @@ export function totalsOf(
         );
     }
   }
-  return { totals: compared, findings };
+  return { totals: compared, findings, together };
 }

@@ -69,6 +69,7 @@ export const inputOf = (row: StagedBookRow): RowInput => ({
   kind: row.payload.kind,
   recordId: row.payload.recordId,
   given: new Set(row.payload.given),
+  unsaid: row.payload.unsaid,
   values: row.payload.values,
   cells: row.payload.cells,
   words: row.payload.words,

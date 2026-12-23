@@ -44,6 +44,9 @@ const ODD_UNIT = /\b(?:tens?|hundreds?) of (?:thousands|millions)\b|\bhundreds\b
 /** What says that amounts are in several currencies, or in one that it does not name. A fund can be called so. */
 export const NO_ONE_CURRENCY =
   /\b(?:local|own|original|native|respective|various|different|several|multiple|mixed|foreign|transaction|investment|deal|fund|reporting|base|functional|home) (?:currency|currencies|ccy)\b(?! (?:bond|credit|debt|emerging|fund|income))|\bcurrency of (?:the|each|every)\b/i;
+/** Of those words, the ones that leave each amount in the currency of what it is about, and not in the report's. */
+export const EACH_IN_ITS_OWN =
+  /\b(?:local|own|original|native|respective|various|different|several|multiple|mixed|transaction|investment|deal)\b|\bcurrency of (?:each|every)\b/i;
 /** A rate between two currencies, which is what no amount is in. */
 export const OF_A_RATE =
   /\b(?:fx|exchange|conversion|translation|spot) rates?\b|\brates? of exchange\b/i;

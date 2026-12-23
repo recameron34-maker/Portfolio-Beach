@@ -648,7 +648,7 @@ A book whose records are all in one currency has the figures it had before this 
 
 The rules:
 
-**19.1 A record keeps the currency it was given in.** A position has one currency, and its commitment, payments, values and statements are in it. A row about a position in another currency than the position's is asked about and never converted on the way in. The currency of a new position is the one its row names, else its vehicle's, else the book's (`book.currency` in `config/definitions.json`).
+**19.1 A record keeps the currency it was given in.** A position has one currency, and its commitment, payments, values and statements are in it. A row about a position in another currency than the position's is asked about and never converted on the way in. The currency of a new position is the one its row names, else its vehicle's, else the book's (`book.currency` in `config/definitions.json`). An amount whose file names no currency is in that of what it is about, and says so; amounts that a total adds up are in one currency, so where they are about investments in two the file is read in that of the book.
 
 **19.2 One currency for each figure.** Everything that covers more than one vehicle is in the book's currency: the portfolio, a sponsor, a client over several vehicles, a list of positions. A vehicle's own page is in the vehicle's currency, its list of positions too, so the rows add up to the total above them. A position's own page has its own currency first and the book's beside it. In a list the amounts and the multiple beside them are in one currency, so that a reader who divides one by the other gets what the list says; a row whose position is in another currency says which.
 

@@ -30,7 +30,17 @@ import {
   pointedAt,
   rowWords,
 } from './model.js';
-import type { DraftRow, Entity, FactWrite, Holder, Party, PartyKind, Said, Text } from './model.js';
+import type {
+  DraftRow,
+  Entity,
+  FactWrite,
+  Holder,
+  Party,
+  PartyKind,
+  Said,
+  Text,
+  Unsaid,
+} from './model.js';
 import { nameIsKnown } from './paper.js';
 import { PositionLinks } from './positions.js';
 import { BASE_CASE_PLANNERS } from './plan-base-cases.js';
@@ -66,6 +76,8 @@ export interface RowInput {
   recordId?: string | null;
   /** The fields a form gives; every field with a value when left out. */
   given?: ReadonlySet<string>;
+  /** Set where nothing in its file says what its amounts are in: the currency on it is the reader's. */
+  unsaid?: Unsaid | undefined;
   values: BookValues;
   cells: Readonly<Record<string, string>>;
   /** The words each value was read from on a paper. */
@@ -463,6 +475,8 @@ function takeBack(row: DraftRow, entity: Entity, field: string): void {
 
 function draftOf(input: RowInput): DraftRow {
   const recordId = input.recordId ?? null;
+  const { unsaid = null, done = false } = input;
+  const isOpen = unsaid !== null && unsaid.by !== 'total';
   return {
     no: input.no,
     sheet: input.sheet,
@@ -472,10 +486,12 @@ function draftOf(input: RowInput): DraftRow {
     given:
       input.given ??
       new Set(Object.keys(input.values).filter((key) => (input.values[key] ?? null) !== null)),
-    values: { ...input.values },
+    unsaid,
+    // What nothing in the file says is no word on what the row is about (currency.ts).
+    values: { ...input.values, ...(isOpen && !done ? { currency: null } : {}) },
     cells: input.cells,
     words: input.words ?? {},
-    done: input.done === true,
+    done,
     findings: input.findings.map((f) => ({ ...f })),
     // A copy: what an answer says is added to it, and the same rows are read again.
     read: [...input.findings],

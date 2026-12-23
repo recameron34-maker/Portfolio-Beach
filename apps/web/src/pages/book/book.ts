@@ -673,9 +673,11 @@ export const sheetFindings = (sheet: BookSheet): BookFinding[] => {
   return sheet.findings.filter((finding) => !elsewhere.has(finding));
 };
 
-/** The currency every amount of a sheet is in, when the sheet has one for all of them. */
-export const sheetCurrency = (sheet: BookSheet): string | null =>
-  sheet.fixed.find((fact) => fact.field === 'currency')?.value ?? null;
+/** The currency every amount of a sheet is in, when the sheet has one for all of them; its place is empty where each row has its own. */
+export const sheetCurrency = (sheet: BookSheet): string | null => {
+  const value = sheet.fixed.find((fact) => fact.field === 'currency')?.value;
+  return value === undefined || value === '' ? null : value;
+};
 
 /** A total its rows do not add up to, when nothing the reader found explains it. */
 export const isApart = (sheet: BookSheet, total: StatedTotal): boolean =>

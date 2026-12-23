@@ -54,6 +54,7 @@ import { askFirst, requireAsShown, rowOfForm, toCorrect } from './form.js';
 import { keepWithFile } from './keep.js';
 import { lockBook } from './lock.js';
 import type { PlannedRow } from './model.js';
+import { withCurrenciesTaken } from './currency-words.js';
 import { filingOf, filingOnRecord, notKept, withKnownNames } from './paper.js';
 import type { RowInput } from './plan.js';
 import { BookFileRefusal, NOT_READ, fileProblem } from './reader.js';
@@ -175,6 +176,7 @@ export class BookService {
           values: checked.values,
           cells: row.cells,
           words: row.words,
+          unsaid: row.unsaid,
           findings: [...said, ...missingFrom(row.kind, checked.values, said)],
         };
       });
@@ -220,7 +222,10 @@ export class BookService {
         fileName,
         contentHash,
         fileId: await takenInBefore(tx, contentHash),
-        sheets: withQuestions(withKnownNames(read.sheets, shown), planned.asks),
+        sheets: withQuestions(
+          withCurrenciesTaken(withKnownNames(read.sheets, shown), shown),
+          planned.asks,
+        ),
         rows: shown.map((row) => ({
           id: null,
           sheet: row.sheet,
@@ -347,7 +352,7 @@ export class BookService {
     if (expected.length > 0 && book.rows.length === received.rowCount)
       book = await this.totals(principal, requestId, book.id, { totals: expected });
     if (duplicate && counts.flagged > 0)
-      book = await this.compareAgain(principal, requestId, book.id);
+      book = await this.compareAgain(principal, requestId, book.id, read.rows);
     return { ...book, duplicate };
   }
 
@@ -483,11 +488,15 @@ export class BookService {
    * The rows of a file that still wait, compared with the record as it has become. One that had a
    * problem and has none any more waits for approval like the others. A row the person may not read
    * stays as it is: what was asked about it is for whoever reads what it names.
+   *
+   * `read` are the rows of the same file added again. One kept before migration 0101 does not say
+   * that its currency was only taken for it, and they do.
    */
   private async compareAgain(
     principal: Principal,
     requestId: string,
     fileId: string,
+    read: readonly RowInput[] = [],
   ): Promise<BookFile> {
     return this.db.run(principal, requestId, async (tx, audit) => {
       await lockBook(tx);
@@ -495,8 +504,12 @@ export class BookService {
       const theirs = new Set(loaded.rows.map((row) => row.id));
       const every = (await loadEveryRow(tx, loaded)).filter(stillSpeaks);
       const names = choicesOf(every);
+      const unsaid = new Map(read.map((row) => [row.no, row.unsaid]));
       const planned = await compareRows(tx, {
-        rows: every.map(inputOf),
+        rows: every.map((row) => {
+          const input = inputOf(row);
+          return { ...input, unsaid: input.unsaid ?? unsaid.get(row.no) };
+        }),
         names,
         ...this.against(await whatReaderSees(tx)),
       });

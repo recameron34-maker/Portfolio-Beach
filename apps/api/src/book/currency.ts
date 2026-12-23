@@ -3,7 +3,7 @@ import { bookField, bookFieldsOf } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
 import { joinList, plural } from '../common/format.js';
 import { entityName, finding, hasError, holderName, isHolder } from './model.js';
-import type { DraftRow, Entity, Holder, Party, Position, Text } from './model.js';
+import type { DraftRow, Entity, Holder, Party, Position, Text, Unsaid } from './model.js';
 import { quarterAt } from './plan-quarters.js';
 import type { Plan } from './plan.js';
 
@@ -14,20 +14,50 @@ import type { Plan } from './plan.js';
  * the currency of what it is about, and says so when that is not the currency of the book. What a
  * new record is in is said by its own row; where that row is silent it follows what the file and
  * the record do say, in the order written below, and the book last.
+ *
+ * The reader of a file knows the file alone. What nothing in it names it takes for the currency of
+ * the book, or for that of the other rows where a cell is blank, or it asks. Such a row is marked
+ * (Unsaid) and is silent here, whatever stands on it: the record settles it.
  */
 
 /** Reads the currency of the rows, once all of them are linked and before any amount is compared. */
 export async function settleCurrencies(plan: Plan, rows: readonly DraftRow[]): Promise<void> {
   const waiting = rows.filter((row) => !row.done);
   await state(plan, waiting);
+  await state(plan, addedTogether(plan, rows));
   const file = new Told(plan, waiting);
   const followed = follow(plan, waiting, file);
   for (const row of rows) read(plan, row, file, followed);
 }
 
-/** What a row says its amounts are in. The form of a record starts from what that record is in. */
-const saidBy = (row: DraftRow): Text =>
-  row.recordId !== null || row.given.has('currency') ? (row.values.currency ?? null) : null;
+/** Whether the row itself names what its amounts are in, or a total has settled that it does. */
+const names = ({ unsaid, given }: DraftRow): boolean =>
+  unsaid === null ? given.has('currency') : unsaid.by === 'total' && unsaid.named !== undefined;
+
+/**
+ * What a row says its amounts are in. The form of a record starts from what that record is in, and
+ * a blank cell of a new one is taken for what every other row of its sheet says.
+ */
+function saidBy(row: DraftRow): Text {
+  const { recordId, unsaid, values, subject, opens } = row;
+  if (recordId !== null || names(row)) return values.currency ?? null;
+  const isNew = subject !== null && opens.has(keeperOf(subject));
+  return isNew && unsaid?.by === 'blank' ? (unsaid.named ?? null) : null;
+}
+
+/** The record whose currency an amount about this one is in: a class of shares is paid for in that of the investment. */
+const keeperOf = (subject: Entity): Entity =>
+  subject.kind === 'security_class'
+    ? subject.position
+    : subject.kind === 'client_commitment'
+      ? subject.vehicle
+      : subject;
+
+/** What the reader took for a row that nothing in the file says it of; null where it asks. */
+function takenFor(plan: Plan, { by, named }: Unsaid): Text {
+  if (by === 'asked') return null;
+  return by === 'book' ? plan.input.currency : (named ?? null);
+}
 
 /** What the amounts of a record are in as the rows leave it, one with a problem of its own among them. */
 export const currencyOf = (plan: Plan, entity: Entity): string =>
@@ -62,7 +92,10 @@ function only<T>(found: Iterable<T>): T | null {
 
 /* ---- What the rows say of the records themselves ---- */
 
-/** The rows that say what a record is, and with it its currency. A vehicle's and a fund's do so when they are linked. */
+/**
+ * The rows that say what a record is, and with it its currency. A vehicle's and a fund's do so when
+ * they are linked, all but what is left open on them.
+ */
 const SAYS_WHAT_IT_IS: ReadonlySet<BookKind> = new Set([
   'holding',
   'commitment',
@@ -76,7 +109,8 @@ const SAYS_WHAT_IT_IS: ReadonlySet<BookKind> = new Set([
  * file changes no record on file, but for a deal, whose one amount it gives again beside it.
  */
 function maySay(row: DraftRow, subject: Entity): boolean {
-  if (!SAYS_WHAT_IT_IS.has(row.kind) || saidBy(row) === null) return false;
+  const isLeft = row.kind === 'fund' && row.unsaid !== null;
+  if (!(SAYS_WHAT_IT_IS.has(row.kind) || isLeft) || saidBy(row) === null) return false;
   if (!subject.onRecord) return true;
   if (row.recordId !== null) return row.kind !== 'base_case_year' && row.given.has('currency');
   return (
@@ -102,11 +136,12 @@ async function state(plan: Plan, rows: readonly DraftRow[]): Promise<void> {
   for (const { row, subject } of says)
     if (kept.has(subject.id)) stays(plan, row, subject);
     else {
-      plan.fact(row, subject, 'currency', { firm: true });
+      const after = saidBy(row);
+      plan.fact(row, subject, 'currency', { after, firm: true });
       // The position that carries the value of a commitment is in its currency.
       const carrier = subject.kind === 'commitment' ? subject.position : null;
       if (carrier?.onRecord === true)
-        plan.fact(row, carrier, 'currency', { firm: true, silent: true });
+        plan.fact(row, carrier, 'currency', { after, firm: true, silent: true });
     }
 }
 
@@ -119,6 +154,49 @@ function stays(plan: Plan, row: DraftRow, subject: Entity): void {
     `${entityName(subject)} has amounts on record in ${currency}, so it stays in ${currency}: none of them is converted, or read in another currency than it was given in. If the currency is wrong, take those amounts out first.`,
     'currency',
   );
+}
+
+/**
+ * Nobody adds euros to dollars: the amounts that a total adds up are in one currency. Where what
+ * they are about is not, the file does not leave each in its own, and what the reader took is what
+ * the rows say, or its question stays. The rows taken in before count, and stay as they are.
+ */
+function addedTogether(plan: Plan, rows: readonly DraftRow[]): DraftRow[] {
+  const under = new Map<string, DraftRow[]>();
+  for (const row of rows) {
+    const { by, total } = row.unsaid ?? {};
+    // A total over the sizes of funds is of no money.
+    if (total === undefined || by === 'total' || row.kind === 'fund') continue;
+    const key = `${row.sheet}|${total}`;
+    under.set(key, [...(under.get(key) ?? []), row]);
+  }
+  if (under.size === 0) return [];
+  const file = new Told(
+    plan,
+    rows.filter((row) => !row.done),
+  );
+  const isApart = (group: readonly DraftRow[]): boolean =>
+    new Set(group.flatMap((row) => keptIn(plan, row, file) ?? [])).size > 1;
+  const inOne = [...under.values()]
+    .filter(isApart)
+    .flat()
+    .filter((row) => !row.done);
+  for (const row of inOne) {
+    const { unsaid } = row;
+    if (unsaid === null) continue;
+    const named = takenFor(plan, unsaid);
+    row.values.currency = named;
+    row.unsaid = { by: 'total', named: named ?? undefined, total: unsaid.total };
+  }
+  return inOne;
+}
+
+/** What a row that names no currency is in as the record has it, before any new record follows another. */
+function keptIn(plan: Plan, row: DraftRow, file: Told): Text {
+  const about = aboutOf(plan, row, file, new Map());
+  const keeper = row.subject === null ? null : keeperOf(row.subject);
+  const isOpen = keeper !== null && !keeper.onRecord && !keeper.said.has('currency');
+  return (isOpen ? followedBy(plan, keeper, file) : null)?.currency ?? about?.currency ?? null;
 }
 
 /** What clients committed to a vehicle is always in its currency, so it follows the vehicle to another one. */
@@ -285,19 +363,29 @@ function followedBy(plan: Plan, entity: Entity, file: Told): Taken | null {
 
 /** What a row is in when it says nothing, and why it cannot be in another currency when it says one. */
 interface About extends Taken {
+  /** The record or another row of the file says so, and not the book alone. */
+  isSaid: boolean;
   /** Null where the row decides. */
   refuse: ((given: string) => string) | null;
 }
 
+/** Whether the record, or another row than this one, says what a record is in. */
+const isKnown = (row: DraftRow, entity: Entity): boolean =>
+  !row.opens.has(entity) && (entity.onRecord || entity.said.has('currency'));
+
 function read(plan: Plan, row: DraftRow, file: Told, followed: ReadonlyMap<Entity, Taken>): void {
   // A rate is one of the currency it names, and a right has no amount.
   if (row.kind === 'exchange_rate' || bookField(row.kind, 'currency') === undefined) return;
+  if (row.unsaid !== null && !row.done) row.values.currency = takenFor(plan, row.unsaid);
   const given = saidBy(row);
   const about = aboutOf(plan, row, file, followed);
   row.currency = given ?? about?.currency ?? null;
   if (row.done || row.subject === null) return;
+  if (given === null && isLeftOpen(row, about)) return;
   if (about === null) {
-    if (given === null && hasAmount(row)) asksForIt(plan, row);
+    // What every other row of its sheet says is more than nothing.
+    if (row.unsaid?.by === 'blank') row.currency = row.values.currency ?? null;
+    else if (given === null && hasAmount(row)) asksForIt(plan, row);
   } else if (given === null) readAs(plan, row, about);
   // Its own form has been told why the record stays in the currency it is in (stays).
   else if (about.refuse !== null && given !== about.currency && !isAskedAbout(row))
@@ -307,18 +395,42 @@ function read(plan: Plan, row: DraftRow, file: Told, followed: ReadonlyMap<Entit
 const isAskedAbout = (row: DraftRow): boolean =>
   row.findings.some(({ severity, code }) => severity === 'error' && code === 'currency');
 
-/** A row that names no currency is read in one that is not the book's: the row carries it from here on and says so. */
+/**
+ * Whether the reader's question stays. The record answers it where the file only leaves the
+ * currency open, and never against what a name or another sheet says of the investment.
+ */
+function isLeftOpen(row: DraftRow, about: About | null): boolean {
+  const isAsked = row.findings.some(
+    ({ severity, code, field }) =>
+      severity === 'error' && (code === UNSURE || field === 'currency'),
+  );
+  if (!isAsked) return false;
+  if (row.unsaid?.by !== 'asked' || about?.isSaid !== true) return true;
+  return (row.unsaid.named ?? about.currency) !== about.currency;
+}
+
+/** What the reader said of a currency it could not tell. */
+const UNSURE = 'currency_unsure';
+const OF_THE_READER: ReadonlySet<string> = new Set([UNSURE, 'currency_blank']);
+
+/**
+ * A row that names no currency is read in one that is not the book's, or not what the reader took
+ * for it: the row carries it from here on and says so.
+ */
 function readAs(plan: Plan, row: DraftRow, { currency, of }: About): void {
-  const { subject } = row;
-  if (currency === plan.input.currency) {
+  const { subject, unsaid, findings } = row;
+  const taken = row.values.currency ?? null;
+  if (currency === (unsaid === null ? plan.input.currency : taken)) {
     // What an earlier reading put there: another row, or the record, has spoken since.
-    if ((row.values.currency ?? null) !== null) row.values.currency = null;
+    if (unsaid === null && taken !== null) row.values.currency = null;
   } else if (
+    unsaid !== null ||
     hasAmount(row) ||
     // The companies of a fund are names alone, in no currency, until a row has an amount of one.
     (subject !== null && subject.kind !== 'fund_holding' && row.opens.has(subject))
   ) {
     row.values.currency = currency;
+    findings.splice(0, findings.length, ...findings.filter(({ code }) => !OF_THE_READER.has(code)));
     finding(
       row,
       'note',
@@ -337,7 +449,8 @@ function fundIsInAnother(
   commitment: Holder & { fund: Party | null },
 ): void {
   const { fund } = commitment;
-  if (fund === null || commitment.said.get('currency')?.row.given.has('currency') === true) return;
+  const by = commitment.said.get('currency')?.row;
+  if (fund === null || (by !== undefined && names(by))) return;
   const [currency, its] = [currencyOf(plan, commitment), currencyOf(plan, fund)];
   if (currency === its) return;
   finding(
@@ -370,6 +483,7 @@ function aboutOf(
     const what = owner.kind === 'commitment' ? 'commitment' : 'investment';
     return {
       ...(SAYS_WHAT_IT_IS.has(row.kind) ? own(`the ${what}`) : { currency, of: `the ${what}` }),
+      isSaid: isKnown(row, owner),
       refuse: (given) =>
         `This is in ${given}, and ${holderName(owner)} is kept in ${currency}. ${AS_GIVEN}: give it in ${currency}, or ${
           owner.onRecord
@@ -384,6 +498,7 @@ function aboutOf(
       return {
         ...(followed.get(owner) ?? { of: 'the vehicle' }),
         currency: kept,
+        isSaid: isKnown(row, owner.vehicle),
         refuse: (given) =>
           `This is in ${given}, and ${owner.vehicle.name} is kept in ${kept}. What a client commits is kept in the currency of the vehicle: give it in ${kept}, or give ${given} as the currency of the vehicle.`,
       };
@@ -391,6 +506,7 @@ function aboutOf(
     case 'base_case':
       return {
         ...own('the base case'),
+        isSaid: isKnown(row, owner),
         refuse: (given) =>
           `This is in ${given}, and ${entityName(owner)} is in ${currency}. A base case has one currency: give its figures in ${currency}, or ${
             owner.onRecord
@@ -404,6 +520,8 @@ function aboutOf(
       return {
         currency: held?.currency ?? currencyOf(plan, owner.fund),
         of: held === undefined ? 'the fund' : 'the figures on record for that day',
+        // A company of a fund reports in a currency of its own.
+        isSaid: held !== undefined,
         refuse:
           held === undefined || row.recordId !== null
             ? null
@@ -414,12 +532,13 @@ function aboutOf(
     case 'deal':
       return {
         ...own('the deal'),
+        isSaid: isKnown(row, owner),
         refuse: (given) =>
           `This is in ${given}, and the deal is on record in ${currency}. ${AS_GIVEN}: give it in ${currency}, or change the currency in the deal\u2019s own form.`,
       };
     case 'vehicle':
     case 'fund':
-      return { ...own(`the ${owner.kind}`), refuse: null };
+      return { ...own(`the ${owner.kind}`), isSaid: isKnown(row, owner), refuse: null };
     // No row of theirs has an amount.
     case 'sponsor':
     case 'company':
@@ -438,6 +557,7 @@ function ofPlan(plan: Plan, row: DraftRow, vehicle: Entity): About {
   return {
     currency: held?.currency ?? currencyOf(plan, vehicle),
     of: held === undefined ? 'the vehicle' : 'the plan on record for that year',
+    isSaid: held !== undefined || isKnown(row, vehicle),
     refuse: null,
   };
 }
@@ -462,6 +582,7 @@ function ofQuarter(plan: Plan, row: DraftRow, file: Told): About | null {
     return {
       currency: kept,
       of: 'the quarter on record',
+      isSaid: true,
       refuse:
         row.recordId !== null
           ? null
@@ -476,6 +597,7 @@ function ofQuarter(plan: Plan, row: DraftRow, file: Told): About | null {
     : {
         currency,
         of: others === null ? 'the investment' : 'the company\u2019s other quarters',
+        isSaid: others !== null,
         refuse: null,
       };
 }
@@ -484,6 +606,7 @@ function ofQuarter(plan: Plan, row: DraftRow, file: Told): About | null {
 function asksForIt(plan: Plan, row: DraftRow): void {
   const held = [...new Set(investmentsOf(row).map((one) => currencyOf(plan, one)))].sort();
   if (held.length < 2) return;
+  row.values.currency = null;
   finding(
     row,
     'error',

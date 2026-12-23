@@ -60,6 +60,20 @@ describe('a total that a file states', () => {
     expect(screen.queryByTestId('totals-apart')).toBeNull();
   });
 
+  it('is in the currency of the sheet, and in none that is said where each row has its own', () => {
+    const agreed = (value: string): string[] => {
+      cleanup();
+      const from = 'what its rows are about, because the file names none';
+      return lines({ ...sheet([total(4)], []), fixed: [{ field: 'currency', value, from }] });
+    };
+    expect(agreed('EUR')).toEqual([
+      'Row 4Total, value: the file says EUR 20,000,000, the rows read from it add up to EUR 20,000,000.They agree',
+    ]);
+    expect(agreed('')).toEqual([
+      'Row 4Total, value: the file says 20,000,000, the rows read from it add up to 20,000,000.They agree',
+    ]);
+  });
+
   it('is said to be apart by what rounding can explain, not that it does', () => {
     const near = total(4, { added: '19995000.00', agrees: false });
     const far = total(5, { added: '19975000.00', agrees: false });

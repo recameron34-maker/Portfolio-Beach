@@ -33,6 +33,7 @@ import { inChunks } from '../common/batch.js';
 import { plural } from '../common/format.js';
 import { loadHeader } from '../intake/stage.js';
 import type { FileHeader } from '../intake/stage.js';
+import { withCurrenciesTaken } from './currency-words.js';
 import { FIGURE_KINDS } from './model.js';
 import type { PlannedRow, Text, Walled } from './model.js';
 import { pageOf } from './paper.js';
@@ -91,6 +92,14 @@ const payloadShape = z.object({
   links: z.array(bookLink),
   effect: bookEffect,
   needsApprover: z.boolean(),
+  /** Where nothing in the file says what its amounts are in, what is done then. A row staged before migration 0101 has none. */
+  unsaid: z
+    .object({
+      by: z.enum(['book', 'blank', 'asked', 'total']),
+      named: z.string().optional(),
+      total: z.string().optional(),
+    })
+    .optional(),
   /** What the person said about the names this row uses. */
   names: z.array(bookNameChoice),
   /** What was said of the row before it was linked; the rest is worked out again at approval. */
@@ -244,6 +253,7 @@ export function stagedRows(
       row: row.row,
       recordId: row.recordId,
       given: [...row.given],
+      ...(row.unsaid === null ? {} : { unsaid: row.unsaid }),
       title: row.title,
       values: row.values,
       cells: { ...row.cells },
@@ -487,7 +497,14 @@ export async function loadBookFile(
         findings,
         status,
       })),
-      sheets: reading.sheets,
+      sheets: withCurrenciesTaken(
+        reading.sheets,
+        rows.map(({ payload, findings }) => ({
+          ...payload,
+          unsaid: payload.unsaid ?? null,
+          findings,
+        })),
+      ),
       counts: countEffects(rows.map((r) => r.payload.effect)),
       findings: [...reading.findings, ...rowsNotShown(hidden)],
       duplicate: false,

@@ -513,6 +513,42 @@ describe('What was read', () => {
     expect(sentPosts().filter(([path]) => path.endsWith('/book/readings'))).toHaveLength(1);
   });
 
+  it('leaves the currency empty where each row has its own, and takes one for every row', async () => {
+    const readings = (): number =>
+      sentPosts().filter(([path]) => path.endsWith('/book/readings')).length;
+    readAs(STAND_IN_FILES.holdings, (reading) => ({
+      ...reading,
+      sheets: reading.sheets.map((sheet) => ({
+        ...sheet,
+        fixed: [
+          {
+            field: 'currency',
+            value: '',
+            from: 'what each row is about, because the file names none',
+          },
+        ],
+      })),
+    }));
+    await open(STAND_IN_FILES.holdings);
+    const how = within(card('how-read'));
+    await userEvent.click(how.getByText('Holdings', { selector: '.pb-book-sheet-name' }));
+    const currency = how.getByLabelText('Currency');
+    expect(currency).toHaveValue('');
+    expect(currency).toHaveAccessibleDescription(
+      'From what each row is about, because the file names none',
+    );
+    // Passing through the field answers nothing, so the file is not read again.
+    await userEvent.click(currency);
+    await userEvent.tab();
+    expect(readings()).toBe(1);
+    await userEvent.type(currency, 'EUR');
+    await userEvent.tab();
+    await waitFor(() => expect(readings()).toBe(2), { timeout: 3000 });
+    expect(lastReading().choices?.sheets).toEqual([
+      { sheet: 'Holdings', use: true, fixed: { currency: 'EUR' } },
+    ]);
+  });
+
   it('offers a column where its cells do not fit what it is read as', async () => {
     await open(STAND_IN_FILES.holdings);
     const how = within(card('how-read'));
