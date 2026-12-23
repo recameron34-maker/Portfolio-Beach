@@ -25,6 +25,7 @@ import {
 import { WorkbookError } from './errors.js';
 import { NS_RELATIONSHIPS_DOCUMENT, contentTypesXml, relationshipsXml } from './parts.js';
 import {
+  FORM_NUMBER_STYLE,
   FORM_STYLES,
   NS_MAIN,
   NUMBER_STYLES,
@@ -39,6 +40,7 @@ import {
   isStyleName,
   isTextStyle,
   styleIndex,
+  type FormNumberStyleName,
   type FormStyleName,
   type HeadingShades,
   type NumberStyleName,
@@ -55,7 +57,7 @@ export interface SheetInput {
 /** A cell of a styled workbook. An empty cell is not written; a text cell with no style is `text`. */
 export type StyledCell =
   | { t: 'text'; v: string; style?: TextStyleName | FormStyleName }
-  | { t: 'number'; v: string; style: NumberStyleName }
+  | { t: 'number'; v: string; style: NumberStyleName | FormNumberStyleName }
   | { t: 'empty' };
 
 /** Cells of one column, by zero-based place. */
@@ -192,9 +194,18 @@ function writeStyledCell(
   if (t !== 'text' && t !== 'number') return refuse('is not a typed cell (text, number or empty)');
   if (isForm && t === 'text' && isFormStyle(style))
     return textCellXml(v, reference, sheet, formStyleIndex(style));
+  // A canonical decimal string holds digits, a minus sign and a point only, so it needs no escaping.
+  const numberXml = (format: string): string => {
+    const problem = decimalProblem(v);
+    return problem === null
+      ? `<c r="${reference}"${format}><v>${v as string}</v></c>`
+      : refuse(problem);
+  };
+  // A plain number has the format of plain text, which is the first one: every digit is shown.
+  if (isForm && t === 'number' && style === FORM_NUMBER_STYLE) return numberXml('');
   if (style !== undefined && !isStyleName(style)) {
     const shown = typeof style === 'string' ? `"${style.slice(0, 40)}"` : 'given';
-    const names = isForm ? [...STYLE_NAMES, ...FORM_STYLES] : STYLE_NAMES;
+    const names = isForm ? [...STYLE_NAMES, ...FORM_STYLES, FORM_NUMBER_STYLE] : STYLE_NAMES;
     return refuse(`has the style ${shown}, which is not one of ${names.join(', ')}`);
   }
   if (t === 'text') {
@@ -209,10 +220,7 @@ function writeStyledCell(
       `is a number with ${style === undefined ? 'no style' : `the text style ${style}`}; a number takes ${NUMBER_STYLES.join(', ')}`,
     );
   }
-  const problem = decimalProblem(v);
-  if (problem !== null) return refuse(problem);
-  // A canonical decimal string holds digits, a minus sign and a point only, so it needs no escaping.
-  return `<c r="${reference}" s="${styleIndex(style)}"><v>${v as string}</v></c>`;
+  return numberXml(` s="${styleIndex(style)}"`);
 }
 const styledCell: CellWriter = (cell, position, sheet) => writeStyledCell(cell, position, sheet);
 const formCell: CellWriter = (cell, position, sheet) =>

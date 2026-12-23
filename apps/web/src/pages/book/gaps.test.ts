@@ -36,6 +36,18 @@ describe('the rows that close the gaps', () => {
     expect(linesOf('value')).toHaveLength(closed.length);
   });
 
+  it('are one for each exchange rate, with its currency and its day, and only the rate to fill in', () => {
+    const rows = gapRows(missingFixture(['exchange_rate']).gaps);
+    expect(
+      rows.map(({ kind, values, open }) => [kind, values.currency, values.date, open]),
+    ).toEqual([
+      ['exchange_rate', 'EUR', '2026-06-30', ['dollars']],
+      ['exchange_rate', 'EUR', '2023-04-28', ['dollars']],
+      // The day of the latest rate is whichever day it is of.
+      ['exchange_rate', 'EUR', null, ['date', 'dollars']],
+    ]);
+  });
+
   it('leave out what is useful and not needed: a row nobody fills in comes back as a problem', () => {
     expect(linesOf('securities', 'fund_terms', 'base_case')).toEqual([]);
   });

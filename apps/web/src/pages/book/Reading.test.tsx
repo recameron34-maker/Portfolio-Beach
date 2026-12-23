@@ -436,11 +436,11 @@ describe('What was read', () => {
     );
     cleanup();
     forgetHeldFiles();
-    const euro = await say(wrong('currency', 'This is in EUR. The book holds USD only for now.'));
-    expect(euro).toHaveTextContent(
+    const later = await say(wrong('kind', 'This kind of record is not taken in yet.'));
+    expect(later).toHaveTextContent(
       'Nothing in the file is wrong: leave the rows out for now, or let them wait.',
     );
-    expect(euro).not.toHaveTextContent('Correct');
+    expect(later).not.toHaveTextContent('Correct');
   });
 
   it('folds how a sheet was read when it is sure, and opens it when it is not', async () => {

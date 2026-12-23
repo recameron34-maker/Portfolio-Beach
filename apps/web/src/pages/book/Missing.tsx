@@ -148,7 +148,7 @@ function GapGroup({
   onSaid: OnSaid;
 }): ReactNode {
   const { need, items } = gap;
-  const held = heldBackWords(gap.holdsBack);
+  const held = heldBackWords(gap.holdsBack, need);
   return (
     <details className="pb-details pb-book-sheet" open={open} data-testid={`gap-${need}`}>
       <summary id={summaryId(id, need)}>
@@ -164,7 +164,7 @@ function GapGroup({
           <LongList
             label={NEED_WORDS[need]}
             lines={items.map((item) => {
-              const own = heldBackWords(item.holdsBack);
+              const own = heldBackWords(item.holdsBack, need);
               return (
                 <MissingLine
                   key={keyOf(item)}

@@ -537,6 +537,7 @@ export const TOLD_BY: Readonly<Record<BookKind, readonly string[]>> = {
   base_case: ['caseDate', 'plannedExit', 'exitMultiple', 'moic', 'irr'],
   base_case_year: ['periodEnd', 'revenueLtm', 'ebitdaLtm', 'netDebt', 'caseDate'],
   commitment_plan: ['year', 'planned'],
+  exchange_rate: ['date', 'dollars'],
   security: ['securityClass', 'securityType', 'sharesHeld', 'cost', 'costPerShare'],
   security_right: ['securityClass', 'rightType', 'summary'],
 };

@@ -181,6 +181,19 @@ describe('the workbook of everything on record', () => {
     expect(under('Day count')).toEqual({ t: 'text', v: 'Actual/365' });
   });
 
+  it('writes an exchange rate with every digit it has', () => {
+    const sheet = bookSheets({
+      exchange_rate: [
+        record({ date: '2026-06-30', currency: 'EUR', dollars: '1.08324100' }, 'exchange_rate'),
+      ],
+    })[BOOK_KIND_ORDER.indexOf('exchange_rate')];
+    const [, headings = [], row = []] = sheet?.rows ?? [];
+    const at = headings.findIndex(
+      (cell) => cell.t === 'text' && cell.v === 'US dollars for one unit',
+    );
+    expect(row[at]).toEqual({ t: 'number', v: '1.08324100', style: 'plain' });
+  });
+
   it('says that a figure or a name is missing, and leaves another gap empty', () => {
     const cells = cellsOf('holding', { company: 'Trial Cedar Holdings' });
     expect(cells.cost).toEqual({ t: 'text', v: MISSING });

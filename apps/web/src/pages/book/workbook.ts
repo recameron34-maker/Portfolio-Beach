@@ -21,7 +21,7 @@ import { fieldWords } from './missing-words.js';
 
 type OnRecord = Readonly<Partial<Record<BookKind, readonly BookRecord[]>>>;
 
-type NumberStyle = 'money' | 'percent' | 'integer';
+type NumberStyle = 'money' | 'percent' | 'integer' | 'plain';
 
 const NUMBER_STYLES: Partial<Record<BookField['type'], NumberStyle>> = {
   amount: 'money',
@@ -31,11 +31,22 @@ const NUMBER_STYLES: Partial<Record<BookField['type'], NumberStyle>> = {
   count: 'integer',
 };
 
-/** How a field's figures stand in a cell; none for words, and for a ratio, which reads "2:1". */
+/**
+ * How a field's figures stand in a cell; none for words, and for a ratio, which reads "2:1". An
+ * exchange rate shows every digit it has: to the cent, 1.0832 would read as 1.08.
+ */
 function styleOf({ type, counts }: BookField): NumberStyle | undefined {
   if (type !== 'quantity') return NUMBER_STYLES[type];
-  if (counts === 'ratio') return undefined;
-  return counts === 'price' ? 'money' : 'integer';
+  switch (counts) {
+    case 'ratio':
+      return undefined;
+    case 'price':
+      return 'money';
+    case 'rate':
+      return 'plain';
+    case undefined:
+      return 'integer';
+  }
 }
 
 /**

@@ -20,6 +20,7 @@ import {
   openPooledFixture,
   openPositions,
 } from '../test/fixtures.js';
+import { NO_RATE } from '../test/fixtures-currency.js';
 import { answerQuestion, matchQuestion, QUESTIONS, tokenize } from './assistant.js';
 import type { AssistantInputs, QuestionId } from './assistant.js';
 
@@ -198,6 +199,54 @@ describe('answers assembled from the recorded figures', () => {
     expect(a.paragraphs[1]).toBe(
       'The quarter-over-quarter NAV move is not calculable: a position held at Mar 31, 2025, or one with no investment date on record, has no Locked valuation for it.',
     );
+  });
+
+  it('says the move waits for an exchange rate where that is why, and of which currency and day', () => {
+    const a = answerQuestion('nav', {
+      ...inputs(),
+      analytics: analyticsFixture({
+        navSeries: [
+          { periodEnd: '2025-03-31', value: null, ratesMissing: NO_RATE },
+          { periodEnd: '2025-06-30', value: '40000000' },
+        ],
+      }),
+    });
+    expect(a.paragraphs[1]).toBe(
+      'The quarter-over-quarter NAV move is not calculable: no exchange rate for EUR on Jun 30, 2022.',
+    );
+  });
+
+  it('says once that its figures are in US dollars where a position is kept in another currency', () => {
+    const summary = analyticsFixture();
+    const mixed = analyticsFixture({
+      exposures: {
+        ...summary.exposures,
+        currency: summary.exposures.sector.map((b, at) => ({
+          ...b,
+          key: at === 0 ? 'USD' : 'EUR',
+          label: at === 0 ? 'USD' : 'EUR',
+        })),
+      },
+    });
+    const said =
+      'These figures are in US dollars: an amount in another currency counts at the exchange rate on record for its own day.';
+    for (const question of ['nav', 'sector', 'realized', 'largest'] as const) {
+      const told = (analytics: typeof summary): number =>
+        answerQuestion(question, { ...inputs(), analytics }).paragraphs.filter((p) => p === said)
+          .length;
+      expect([question, told(mixed), told(summary)]).toEqual([question, 1, 0]);
+    }
+  });
+
+  it('writes a notice in the currency it is in', () => {
+    const notices = capitalNoticesFixture();
+    const [first, ...others] = notices.attention;
+    if (first === undefined) throw new Error('the fixture has a notice');
+    const a = answerQuestion('capital', {
+      ...inputs(),
+      capitalNotices: { ...notices, attention: [{ ...first, currency: 'EUR' }, ...others] },
+    });
+    expect(a.paragraphs[1]).toBe('Capital call of EUR 2.5M for Harbor Analytics, due Jul 5, 2025.');
   });
 
   it('names the largest moves by size, a markdown as much as a gain', () => {

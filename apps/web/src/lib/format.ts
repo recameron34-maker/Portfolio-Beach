@@ -169,13 +169,19 @@ export function formatRatio(value: string | null | undefined): string {
 }
 
 /**
- * formatMoneyM for an amount in its own currency: dollars as they are, any other currency with
- * its code in place of the dollar sign ("EUR 2.5M"). The figure is never converted.
+ * What a formatter wrote with a dollar sign, in the currency the amounts are in: dollars as they
+ * are, any other currency with its code in place of the sign ("$21,633" is "EUR 21,633"). For one
+ * amount, or a whole sentence about the amounts of one record, with what it says of a dollar of
+ * them ("a dollar of face value" is "1 EUR of face value"). No figure is ever converted here.
  */
-export function formatMoneyMIn(value: string | null | undefined, currency: string): string {
-  const text = formatMoneyM(value);
-  return currency === 'USD' || text === MISSING ? text : text.replaceAll('$', `${currency} `);
-}
+export const inItsCurrency = (text: string, currency: string): string =>
+  currency === 'USD'
+    ? text
+    : text.replaceAll('$', `${currency} `).replaceAll('a dollar of', `1 ${currency} of`);
+
+/** formatMoneyM for an amount in its own currency: "$2.5M", "EUR 2.5M". */
+export const formatMoneyMIn = (value: string | null | undefined, currency: string): string =>
+  inItsCurrency(formatMoneyM(value), currency);
 
 /**
  * $M label for a number the chart kit hands back (axis tooltips and table twins). The number is

@@ -1,6 +1,7 @@
 import { D } from '@pb/calc';
 import type { BookFigures, BookPool, BookPools } from '@pb/contracts';
-import { formatDate, formatMoic, formatMoneyM } from '../../lib/format.js';
+import { BOOK_CURRENCY, currencyName } from '../../lib/currency-words.js';
+import { formatDate, formatMoic, formatMoneyM, inItsCurrency } from '../../lib/format.js';
 import { coverageNotes, openTotals } from '../../lib/value-words.js';
 import { amountText, count, wasWords } from './book.js';
 
@@ -59,17 +60,19 @@ function wasOf(
   before: string | null,
   after: string | null,
   { show, isMoney }: (typeof FIGURES)[number],
+  currency: string,
 ): string[] {
   if (before === after) return [];
   if (before === null) return ['was not calculable'];
-  if (show(before) !== show(after)) return [wasWords(show(before))];
+  if (show(before) !== show(after)) return [wasWords(inItsCurrency(show(before), currency))];
   if (after === null || !isMoney) return [];
   const moved = D(after).minus(before);
   const way = moved.isNegative() ? 'down' : 'up';
-  return [`${way} ${amountText(moved.abs().toFixed(2), 'USD')}`];
+  return [`${way} ${amountText(moved.abs().toFixed(2), currency)}`];
 }
 
-function cellsOf({ before, after }: BookPools): FigureCell[] {
+/** The figures of one line: a vehicle's in its own currency, everything together in the book's. */
+function cellsOf({ before, after }: BookPools, currency: string = BOOK_CURRENCY): FigureCell[] {
   // Where nothing was held there is nothing to hold a figure against.
   const isFirst = before.count === 0;
   const why = openTotals({ ...after, irrFlag: null });
@@ -85,9 +88,9 @@ function cellsOf({ before, after }: BookPools): FigureCell[] {
     },
     ...FIGURES.map((figure): FigureCell => ({
       label: figure.label,
-      text: figure.show(after[figure.key]),
+      text: inItsCurrency(figure.show(after[figure.key]), currency),
       why: why[figure.key],
-      under: isFirst ? [] : wasOf(before[figure.key], after[figure.key], figure),
+      under: isFirst ? [] : wasOf(before[figure.key], after[figure.key], figure, currency),
     })),
   ];
 }
@@ -110,6 +113,11 @@ function leadOf(
     ...(between
       ? [
           'Something else changed the book between its first rows and its last, and is in the difference too.',
+        ]
+      : []),
+    ...(vehicles.some(({ currency }) => currency !== undefined)
+      ? [
+          `Each vehicle is in its own currency, and all of them together in ${currencyName(BOOK_CURRENCY)}.`,
         ]
       : []),
     HOME,
@@ -142,12 +150,12 @@ export function figuresView(
   return {
     title: isFirst ? 'The book with this file in it' : 'The book before and after this file',
     lead: leadOf(figures, seen),
-    vehicles: vehicles.map(({ id, name, ...pools }) => ({
+    vehicles: vehicles.map(({ id, name, currency, ...pools }) => ({
       id,
       name,
       note: pools.before.count === 0 && !isFirst ? 'No position before' : null,
       isHome: false,
-      cells: cellsOf(pools),
+      cells: cellsOf(pools, currency),
     })),
     totals: hasEnded
       ? [line('All vehicles', all, false), line('Active positions', held, true)]

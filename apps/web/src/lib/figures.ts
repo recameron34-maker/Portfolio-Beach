@@ -122,6 +122,12 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
         is: 'Distributions plus NAV, less what was invested',
         open: 'One of the three is open',
       },
+      {
+        name: 'In US dollars',
+        also: ['Kept in'],
+        is: 'An amount that is kept in another currency, at the exchange rates on record: a payment at the rate of its day, a value at that of the day it was given for, and what is still to be paid at the latest one. Every total over more than one vehicle is in US dollars',
+        open: 'No exchange rate is on record for one of those days or the few days before it, or payments are known only as a total without their days. What is missing lists the rates to add. The amount in its own currency is shown all the same',
+      },
     ],
   },
   {
@@ -277,7 +283,7 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
       {
         name: 'EBITDA growth',
         also: [],
-        is: `The change in EBITDA since entry, at the multiple paid at entry, in dollars: ${WHOSE}. Under Since entry the same name is the change in percent`,
+        is: `The change in EBITDA since entry, at the multiple paid at entry, as an amount: ${WHOSE}. Under Since entry the same name is the change in percent`,
         open: NO_DRIVERS_OF_OURS,
       },
       {
@@ -303,6 +309,12 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
         also: [],
         is: "What is left of our gain after EBITDA growth, multiple expansion and debt paydown: our value against the company's, later payments and sales",
         open: 'Our gain, the entry stake, EBITDA growth, multiple expansion or debt paydown is open',
+      },
+      {
+        name: 'Exchange rate',
+        also: [],
+        is: 'What a change of the exchange rate did to our gain in US dollars on an investment that is kept in another currency: the other parts count at the rate of the day of its value, and this is what is left',
+        open: 'Our gain in US dollars is open. An investment kept in US dollars has none of it',
       },
     ],
   },
@@ -482,7 +494,7 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
       {
         name: 'NAV share',
         also: ['Invested share', 'Distributions share', 'Client NAV'],
-        is: "The client's part of that amount, in dollars: what it is for the vehicle or the investment, times the client's ownership",
+        is: "The client's part of that amount, in money: what it is for the vehicle or the investment, times the client's ownership",
         open: "The client's ownership of the vehicle is not on record, or the vehicle's own figure is open",
       },
       {

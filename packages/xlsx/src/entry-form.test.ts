@@ -75,6 +75,29 @@ describe('a workbook to be filled in', () => {
     expect(layout.sheets[0]?.cells).toHaveLength(4);
   });
 
+  it('shows a plain number with every digit it has, and refuses one in a report', async () => {
+    const rate: StyledCell = { t: 'number', v: '1.0832', style: 'plain' };
+    const [, lists] = form().sheets;
+    const bytes = writeStyledWorkbook({
+      headings: HEADINGS,
+      sheets: [{ name: 'Rates', rows: [[rate]] }, lists!],
+    });
+    // No style of its own: the first format of a workbook is the general one.
+    expect(await part(bytes, 'xl/worksheets/sheet1.xml')).toContain('<c r="A1"><v>1.0832</v></c>');
+    expect(await part(bytes, 'xl/styles.xml')).toContain('<cellXfs count="12">');
+    const { workbook } = await readWorkbookAndLayout(bytes, { inflateRaw: nodeInflateRaw });
+    expect(workbook.sheets[0]?.rows[0]).toEqual(['1.0832']);
+    expect(() => writeStyledWorkbook({ sheets: [{ name: 'Rates', rows: [[rate]] }] })).toThrow(
+      /Cell A1 on sheet Rates has the style "plain", which is not one of/,
+    );
+    expect(() =>
+      writeStyledWorkbook({
+        headings: HEADINGS,
+        sheets: [{ name: 'Rates', rows: [[{ ...rate, v: '1,0832' }]] }],
+      }),
+    ).toThrow(/Cell A1 on sheet Rates/);
+  });
+
   it('offers a column the values of a list, and lets any other be typed', async () => {
     const sheet = await part(writeStyledWorkbook(form()), 'xl/worksheets/sheet1.xml');
     expect(sheet).toContain(

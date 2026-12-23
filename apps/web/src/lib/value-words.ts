@@ -2,6 +2,7 @@ import { D, sumOfAll, toDecimalString } from '@pb/calc';
 import type { Decimal } from '@pb/calc';
 import type {
   AnalyticsSummary,
+  ConvertedFigure,
   ExposureBucket,
   InvestmentSummary,
   PoolCoverage,
@@ -18,6 +19,8 @@ import {
   lowerFirst,
   plural,
 } from './format.js';
+import { poolLacks, rowLacks, unconverted } from './currency-words.js';
+import type { Lack } from './currency-words.js';
 import { irrFlagHint } from './labels.js';
 
 /*
@@ -51,6 +54,7 @@ export const NO_INVESTMENT_DATE = 'No investment date on record';
 
 /** What leaves a NAV open though every position held has a value. */
 const SALE_WITHOUT_VALUE = 'a sale with no value on record yet';
+const SALE_WITHOUT_RATE = 'a sale whose value waits for an exchange rate';
 
 /**
  * The day a position was bought; null where the record has only the first day it knows of the
@@ -91,12 +95,20 @@ export function valueBasis(reported: ReportedValue | null): string {
   return moved === '' ? `Locked ${date}` : `${locked}, ${moved} since`;
 }
 
+/** What stands behind the figures of a record in the currency of its list, where it is kept in another. */
+type InList = Pick<Partial<InvestmentSummary>, 'converted'>;
+
 /** What the words of a sale read of a position. */
-type Sale = Pick<InvestmentSummary, 'exitDate' | 'nav' | 'reported' | 'payments' | 'invested'>;
+type Sale = Pick<InvestmentSummary, 'exitDate' | 'nav' | 'reported' | 'payments' | 'invested'> &
+  InList;
 
 /** Whether what a sale brought in is not on record; what was paid in is known all the same. */
-const saleMissing = ({ payments, invested }: Pick<Sale, 'payments' | 'invested'>): boolean =>
-  payments === 'missing' && invested !== null;
+const saleMissing = ({
+  payments,
+  invested,
+  converted,
+}: Pick<Sale, 'payments' | 'invested' | 'converted'>): boolean =>
+  payments === 'missing' && (invested !== null || unconverted(converted, 'paid_in') !== undefined);
 
 /**
  * The line under the value of a position sold by the as-of date (docs/08 section 2, "After a
@@ -109,6 +121,8 @@ export function saleBasis(position: Sale): string {
   const sold = `Sold on ${formatDate(exitDate)}.`;
   if (saleMissing(position))
     return `${sold} What was received is not on record: add the payment, or a value of zero if nothing was.`;
+  const waits = unconverted(position.converted, 'value');
+  if (waits !== undefined) return `${sold} ${waits}.`;
   if (nav === null)
     return `${sold} No value is on record: add the payment, or a value for what is still owed.`;
   if (reported === null || Number(nav) === 0) return `Realized ${formatDate(exitDate)}`;
@@ -126,8 +140,9 @@ export function saleBasis(position: Sale): string {
  * What is still owed for one sale, as a list of them shows it: what the position is worth, and not
  * known while nobody says what the sale brought, where a zero would say that nothing is owed.
  */
-export const owedOn = (position: Pick<Sale, 'nav' | 'payments' | 'invested'>): string | null =>
-  saleMissing(position) ? null : position.nav;
+export const owedOn = (
+  position: Pick<Sale, 'nav' | 'payments' | 'invested' | 'converted'>,
+): string | null => (saleMissing(position) ? null : position.nav);
 
 /** What the sales of a set of positions still owe, for the line under its value; null for nothing. */
 export function stillOwed(nav: string | null): string | null {
@@ -144,8 +159,9 @@ export function salesInNav({
   active,
   realized,
 }: Pick<AnalyticsSummary, 'totals' | 'active' | 'realized'>): string | null {
-  const open = totals.nav === null && active.nav !== null && realized.nav === null;
-  return open ? SALE_WITHOUT_VALUE : stillOwed(realized.nav);
+  if (totals.nav !== null || active.nav === null || realized.nav !== null)
+    return stillOwed(realized.nav);
+  return realized.coverage?.withoutValue === 0 ? SALE_WITHOUT_RATE : SALE_WITHOUT_VALUE;
 }
 
 /**
@@ -153,7 +169,7 @@ export function salesInNav({
  * the pool sums them, so one with no value leaves it open and never makes a partial sum.
  */
 export function salesAmong(
-  positions: readonly Pick<InvestmentSummary, 'isActive' | 'nav'>[],
+  positions: readonly (Pick<InvestmentSummary, 'isActive' | 'nav'> & InList)[],
 ): string | null {
   const navOf = (active: boolean): Decimal | null =>
     sumOfAll(
@@ -161,7 +177,11 @@ export function salesAmong(
     );
   const sales = navOf(false);
   if (sales !== null) return stillOwed(toDecimalString(sales));
-  return navOf(true) === null ? null : SALE_WITHOUT_VALUE;
+  if (navOf(true) === null) return null;
+  const unvalued = positions.filter((p) => !p.isActive && p.nav === null);
+  return unvalued.every((p) => unconverted(p.converted, 'value') !== undefined)
+    ? SALE_WITHOUT_RATE
+    : SALE_WITHOUT_VALUE;
 }
 
 /** Under a NAV of several positions: how it is made, or what its sales add with that behind it. */
@@ -176,7 +196,8 @@ export function navBasis(position: Sale & Pick<InvestmentSummary, 'isActive'>): 
   const { isActive, nav, reported } = position;
   if (!isActive)
     return reported === null && nav !== null && !saleMissing(position) ? null : saleBasis(position);
-  return reported !== null || nav === null ? valueBasis(reported) : null;
+  const waits = unconverted(position.converted, 'value');
+  return waits ?? (reported !== null || nav === null ? valueBasis(reported) : null);
 }
 
 /**
@@ -229,9 +250,12 @@ export function noMoicReason({
   invested,
   distributions,
   grossMoic,
-}: Pick<InvestmentSummary, 'payments' | 'invested' | 'distributions' | 'grossMoic'>):
+  converted,
+}: Pick<InvestmentSummary, 'payments' | 'invested' | 'distributions' | 'grossMoic'> & InList):
   string | null {
   if (grossMoic !== null) return null;
+  const waits = unconverted(converted, 'paid_in') ?? unconverted(converted, 'received');
+  if (waits !== undefined) return waits;
   if (invested !== null) return distributions === null ? RECEIVED_NOT_ON_RECORD : null;
   return payments === 'missing' ? PAYMENTS_MISSING : null;
 }
@@ -239,22 +263,33 @@ export function noMoicReason({
 /** Why there is no figure where nothing was paid in yet: a fee may be on record all the same. */
 export const NO_CONTRIBUTION = 'No contribution on record';
 
+/** Why an IRR is open or means nothing: the exchange rate it waits for by its day, else its flag. */
+export const noIrrReason = ({
+  irrFlag,
+  converted,
+}: Pick<InvestmentSummary, 'irrFlag'> & InList): string | undefined =>
+  (irrFlag === 'rate_missing' ? unconverted(converted, 'irr') : undefined) ?? irrFlagHint(irrFlag);
+
 /**
  * Why each figure of a position is open, for the cell that shows the placeholder in its place
  * (docs/06 section 3), a word on the value included: a row has no line under its NAV. Undefined
- * where the figure is there.
+ * where the figure is there. One that is known in the currency the position is kept in, and open in
+ * the one of the page, names the exchange rate it waits for.
  */
 export function openReasons(
   p: Pick<
     InvestmentSummary,
     'payments' | 'invested' | 'distributions' | 'nav' | 'grossMoic' | 'irrFlag'
-  >,
+  > &
+    InList,
 ): Record<'invested' | 'distributions' | 'nav' | 'grossMoic' | 'grossIrr', string | undefined> {
   const unpaid = p.payments === 'missing' ? PAYMENTS_MISSING : NO_CONTRIBUTION;
-  const invested = p.invested === null ? unpaid : undefined;
-  const received = invested ?? RECEIVED_NOT_ON_RECORD;
+  const invested =
+    p.invested === null ? (unconverted(p.converted, 'paid_in') ?? unpaid) : undefined;
+  const received = unconverted(p.converted, 'received') ?? invested ?? RECEIVED_NOT_ON_RECORD;
   const distributions = p.distributions === null ? received : undefined;
-  const nav = p.nav === null ? NO_LOCKED_VALUATION : undefined;
+  const nav =
+    p.nav === null ? (unconverted(p.converted, 'value') ?? NO_LOCKED_VALUATION) : undefined;
   return {
     invested,
     distributions,
@@ -264,7 +299,7 @@ export function openReasons(
       p.grossMoic === null
         ? (invested ?? distributions ?? nav ?? 'Nothing was paid in')
         : undefined,
-    grossIrr: irrFlagHint(p.irrFlag),
+    grossIrr: noIrrReason(p),
   };
 }
 
@@ -278,9 +313,14 @@ const SAID_OF_A_SALE: readonly string[] = [RECEIVED_NOT_ON_RECORD, NO_LOCKED_VAL
  */
 export function rowNotes(p: InvestmentSummary): string {
   const why = openReasons(p);
-  // Payments missing or no valuation is said of the other figures already.
-  const said = p.irrFlag === 'payments_missing' || p.irrFlag === 'no_valuation';
-  const irr = said || why.grossIrr === undefined ? [] : [`Gross IRR ${lowerFirst(why.grossIrr)}`];
+  // What the other figures lack is said of them already: payments, a valuation or a rate.
+  const said =
+    p.irrFlag === 'payments_missing' ||
+    p.irrFlag === 'no_valuation' ||
+    [why.invested, why.distributions, why.nav].includes(why.grossIrr);
+  // An exchange rate that no other figure waits for is one of a fee, which is part of the return.
+  const open = p.irrFlag === 'rate_missing' ? 'Gross IRR not calculable:' : 'Gross IRR';
+  const irr = said || why.grossIrr === undefined ? [] : [`${open} ${lowerFirst(why.grossIrr)}`];
   const owed = owedOn(p);
   const sale = p.isActive || (owed !== null && Number(owed) === 0) ? null : saleBasis(p);
   const notes = [
@@ -301,23 +341,20 @@ export function rowNotes(p: InvestmentSummary): string {
 const hasOrHave = (n: number): string => (n === 1 ? 'has' : 'have');
 
 /** "2 of 40 positions have", and for a set of one position "The one position has". */
-const have = (open: number, all: number): string =>
-  all === 1 ? 'The one position has' : `${open} of ${plural(all, 'position')} ${hasOrHave(open)}`;
+const have = (open: number, all: number, noun = 'position'): string =>
+  all === 1 ? `The one ${noun} has` : `${open} of ${plural(all, noun)} ${hasOrHave(open)}`;
 
 /**
  * Which positions of a set have nothing to go into a figure, by what each lacks: "1 of 4 positions
  * has no Locked valuation and 2 have payments missing from the record". Null when none lacks any.
  */
-export function openNote(
-  count: number,
-  lacks: readonly { n: number; what: string }[],
-): string | null {
+export function openNote(count: number, lacks: readonly Lack[], noun?: string): string | null {
   const open = lacks.filter((o) => o.n > 0);
   if (open.length === 0) return null;
   // Everything the one position of a set lacks goes in one breath.
   const next = (n: number): string => (count === 1 ? '' : `${n} ${hasOrHave(n)} `);
   return joinList(
-    open.map(({ n, what }, i) => `${i === 0 ? `${have(n, count)} ` : next(n)}${what}`),
+    open.map(({ n, what }, i) => `${i === 0 ? `${have(n, count, noun)} ` : next(n)}${what}`),
   );
 }
 
@@ -326,30 +363,54 @@ export const notCalculable = (note: string | null): string | undefined =>
   note === null ? undefined : `Not calculable: ${lowerFirst(note)}`;
 
 /**
+ * Why a total of the rows of a list is open where every row has the figure, one of them in its own
+ * currency alone (docs/08 rule 19.6): how many wait, and for which exchange rates. Undefined where
+ * none does.
+ */
+export const totalWaits = (
+  rows: readonly InList[],
+  figure: ConvertedFigure,
+  noun: string,
+): string | undefined => {
+  const { day, rate } = rowLacks(rows, figure);
+  return notCalculable(openNote(rows.length, [day, rate], noun));
+};
+
+/**
  * What sums by group leave out, for the line under them (docs/08 section 18): a position with no
- * value is in no NAV, and one with payments missing in no invested figure. Null when every
- * position is in every sum. The groups are those of one cut, which holds each position once;
- * `invested` is false where the page shows their values alone.
+ * value is in no NAV, and one with payments missing in no invested figure; nor is an amount in
+ * another currency that no exchange rate is on record for (section 19). Null when every position is
+ * in every sum. The groups are those of one cut, which holds each position once; `invested` is false
+ * where the page shows their values alone.
  */
 export function leftOutNote(
-  groups: readonly Pick<ExposureBucket, 'withoutValue' | 'withoutPayments'>[],
+  groups: readonly Pick<ExposureBucket, 'withoutValue' | 'withoutPayments' | 'withoutRate'>[],
   invested = true,
 ): string | null {
-  const total = (of: 'withoutValue' | 'withoutPayments'): number =>
-    groups.reduce((n, group) => n + group[of], 0);
+  const total = (of: 'withoutValue' | 'withoutPayments' | 'withoutRate'): number =>
+    groups.reduce((n, group) => n + (group[of] ?? 0), 0);
+  const notIn = (n: number, figure: string): string =>
+    `${n === 1 ? 'it is' : 'they are'} in no ${figure} here`;
+  const [unvalued, unpaid, unrated] = [
+    total('withoutValue'),
+    invested ? total('withoutPayments') : 0,
+    total('withoutRate'),
+  ];
   const notes = [
-    { n: total('withoutValue'), what: 'no Locked valuation', from: 'no NAV' },
+    { n: unvalued, what: 'no Locked valuation', so: notIn(unvalued, 'NAV') },
     {
-      n: invested ? total('withoutPayments') : 0,
+      n: unpaid,
       what: 'payments missing from the record',
-      from: 'no invested figure',
+      so: notIn(unpaid, 'invested figure'),
+    },
+    {
+      n: unrated,
+      what: 'an amount in another currency with no exchange rate',
+      so: 'that amount is not counted here',
     },
   ]
     .filter(({ n }) => n > 0)
-    .map(
-      ({ n, what, from }) =>
-        `${plural(n, 'active position')} ${hasOrHave(n)} ${what}, so ${n === 1 ? 'it is' : 'they are'} in ${from} here.`,
-    );
+    .map(({ n, what, so }) => `${plural(n, 'active position')} ${hasOrHave(n)} ${what}, so ${so}.`);
   return notes.length === 0 ? null : notes.join(' ');
 }
 
@@ -359,40 +420,46 @@ type OpenSet = Pick<PooledMetrics, 'count' | 'coverage'> & Partial<Pick<PooledMe
 /**
  * Why each total of a set of positions is open, for its cell: how many positions leave it so. The
  * line under the set's figures says what the others come to. Undefined where nothing is open.
+ *
+ * An exchange rate is named where nothing else is what leaves the total open: the set counts the
+ * positions that wait for one and not for which of their figures. The line under it names them all.
  */
 export function openTotals(
-  set: Pick<PooledMetrics, 'count' | 'coverage' | 'invested' | 'irrFlag'>,
+  set: Pick<PooledMetrics, 'count' | 'coverage' | 'invested' | 'nav' | 'irrFlag'>,
 ): ReturnType<typeof openReasons> {
-  const { value, payments, paid, received } = lacks(set);
-  const why = (...of: { n: number; what: string }[]): string | undefined =>
-    notCalculable(openNote(set.count, of));
+  const { value, payments, paid, received, day, rate } = lacks(set);
+  const why = (...of: Lack[]): string | undefined => notCalculable(openNote(set.count, of));
+  const noRate = (isOpen: boolean): string | undefined => (isOpen ? why(rate) : undefined);
+  const open = { paid: set.invested === null, value: set.nav === null };
   return {
-    invested: why(payments, paid),
-    distributions: why(payments, paid, received),
-    nav: why(value),
-    grossMoic: why(value, payments, paid, received),
-    grossIrr: irrFlagHint(set.irrFlag),
+    invested: why(payments, paid, day) ?? noRate(open.paid),
+    distributions: why(payments, paid, received, day) ?? noRate(open.paid),
+    nav: why(value) ?? noRate(open.value),
+    grossMoic: why(value, payments, paid, received, day) ?? noRate(open.paid || open.value),
+    grossIrr: (set.irrFlag === 'rate_missing' ? why(rate) : undefined) ?? irrFlagHint(set.irrFlag),
   };
 }
 
 /**
  * What positions of a set lack, by kind, with how many of them do. No figure for what was paid in,
- * and no payment missing, means that nothing was paid into any of them yet.
+ * no payment missing and none that waits for an exchange rate means that nothing was paid into any
+ * of them yet.
  */
 function lacks({
   count,
   coverage,
   invested,
-}: OpenSet): Record<'value' | 'payments' | 'paid' | 'received', { n: number; what: string }> {
+}: OpenSet): Record<'value' | 'payments' | 'paid' | 'received' | 'day' | 'rate', Lack> {
   const withoutPayments = coverage?.withoutPayments ?? 0;
+  const { day, rate } = poolLacks(coverage);
+  const isExplained = withoutPayments + day.n + rate.n > 0;
   return {
     value: { n: coverage?.withoutValue ?? 0, what: 'no Locked valuation' },
     payments: { n: withoutPayments, what: 'payments missing from the record' },
-    paid: {
-      n: invested === null && withoutPayments === 0 ? count : 0,
-      what: lowerFirst(NO_CONTRIBUTION),
-    },
+    paid: { n: invested === null && !isExplained ? count : 0, what: lowerFirst(NO_CONTRIBUTION) },
     received: { n: coverage?.withoutDistributions ?? 0, what: NOTHING_SAID_RECEIVED },
+    day,
+    rate,
   };
 }
 
@@ -427,8 +494,8 @@ function othersCome(over: NonNullable<PoolCoverage['multiplesOver']>, rate: stri
  */
 export function coverageNotes(set: OpenSet, irr = true): string[] {
   const { count, coverage } = set;
-  const { value, payments, paid, received } = lacks(set);
-  const missing = openNote(count, [value, payments, paid, received]);
+  const { value, payments, paid, received, day, rate: noRate } = lacks(set);
+  const missing = openNote(count, [value, payments, paid, received, day, noRate]);
   if (coverage === null) return missing === null ? [] : [`${missing}.`];
   const { multiplesOver, irrOver } = coverage;
   const rate = irr ? rateOf(irrOver) : null;

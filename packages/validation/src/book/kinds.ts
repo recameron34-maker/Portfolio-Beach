@@ -665,7 +665,7 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
     kind: 'exchange_rate',
     label: 'Exchange rate',
     plural: 'Exchange rates',
-    says: 'What one unit of a currency was worth in US dollars on a day.',
+    says: 'What one unit of a currency was worth in US dollars on a day. Only for holdings in other currencies.',
     figures: true,
     fields: [
       need({

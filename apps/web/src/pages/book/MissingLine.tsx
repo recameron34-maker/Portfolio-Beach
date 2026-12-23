@@ -39,7 +39,8 @@ function MissingAction({
   onSaid: OnSaid;
 }): ReactNode {
   const { investmentId, record } = item;
-  const who = `${item.name}, ${item.number ?? item.vehicleName}`;
+  const who =
+    need === 'exchange_rate' ? item.name : `${item.name}, ${item.number ?? item.vehicleName}`;
   const mayAdd = useMayEnter(record?.kind ?? 'base_case');
   // Someone who may not add a base case here still reads what the page of the position has of it.
   if (record === null || (need === 'base_case' && !mayAdd)) {
