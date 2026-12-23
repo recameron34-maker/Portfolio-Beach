@@ -97,7 +97,7 @@ export interface TableReading {
 
 const LONGEST_SAMPLE = 80;
 /** A cell for the page, close to how a person sees it. */
-function sampleOf({ text, kind, percent }: BookCell): string {
+export function sampleOf({ text, kind, percent }: BookCell): string {
   if (kind === 'number' && percent) return `${D(text).times('100').toFixed()}%`;
   const line = text.trim().replace(/\s+/g, ' ');
   return line.length > LONGEST_SAMPLE ? `${line.slice(0, LONGEST_SAMPLE - 3)}...` : line;

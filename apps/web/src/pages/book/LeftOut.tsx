@@ -8,6 +8,7 @@ import { Badge, Card, EmptyLine, Notice, SectionHeader, Subhead } from '../../co
 import {
   amountText,
   columnFindings,
+  columnPlace,
   count,
   isApart,
   isSheetLeftOut,
@@ -220,7 +221,7 @@ export function LeftOutSection({
         .filter((column) => column.field === null && column.samples.length > 0)
         .map((column) => ({
           key: `column|${sheet.name}|${column.letter}`,
-          where: at(sheet, `column ${column.letter}`),
+          where: at(sheet, columnPlace(column.letter)),
           why:
             columnFindings(sheet, column.letter)
               .map((finding) => finding.message)
