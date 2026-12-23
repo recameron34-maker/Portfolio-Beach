@@ -62,7 +62,7 @@ describe('what an audit event says was done', () => {
         ? [...text.matchAll(/^ {2}'([a-z]+\.[a-z_]+)': \{/gm)].map((found) => found[1] ?? '')
         : [],
     );
-    expect(tables).toHaveLength(38);
+    expect(tables).toHaveLength(39);
     const said = tables.map((table) => whatWasDone('record.take_out', table));
     for (const [i, words] of said.entries()) {
       expect(words, tables[i]).toMatch(/^[A-Z][A-Za-z ,-]+ taken out of the book$/);

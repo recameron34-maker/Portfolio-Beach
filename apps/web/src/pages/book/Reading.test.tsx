@@ -787,6 +787,82 @@ describe('What was read', () => {
     });
   });
 
+  it('asks whether a notice replaces the one on record, and shows what a yes changes', async () => {
+    const change = (
+      reading: BookReading,
+      found: Pick<BookFinding, 'code' | 'severity' | 'message'>,
+      row: Partial<BookReading['rows'][number]> = {},
+    ): BookReading => ({
+      ...reading,
+      rows: reading.rows.map((one) => ({
+        ...one,
+        ...row,
+        findings: [...one.findings, { field: null, cell: null, ...found }],
+      })),
+    });
+    readAs(STAND_IN_FILES.call, (reading) => ({
+      ...change(reading, {
+        code: 'same_money',
+        severity: 'warning',
+        message: 'On record is a capital call of 2,200,000.',
+      }),
+      sheets: reading.sheets.map((sheet) => ({
+        ...sheet,
+        needs: [
+          {
+            field: 'sameNotice',
+            label: 'Does it replace the notice on record?',
+            reason: 'It says nearly the same.',
+            rows: reading.rows.map(({ row }) => row),
+          },
+        ],
+      })),
+    }));
+    await open(STAND_IN_FILES.call);
+    const asked = card('to-settle');
+    expect(asked).toHaveTextContent('Does it replace the notice on record?');
+    expect(within(asked).getByRole('list', { name: 'What it is asked about' })).toHaveTextContent(
+      /\$2,250,000, due Jul 7, 2026$/,
+    );
+    // It holds nothing back: whoever knows better adds the notice as it is.
+    expect(within(bar()).getByRole('button', { name: /^Add/ })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    readAs(STAND_IN_FILES.call, (reading) =>
+      change(
+        reading,
+        {
+          code: 'corrects_notice',
+          severity: 'note',
+          message: 'It takes the place of the notice on record.',
+        },
+        {
+          effect: 'changed',
+          changes: [
+            {
+              field: 'amount',
+              label: 'Amount called',
+              before: '2200000.00',
+              after: '2250000.00',
+            },
+          ],
+        },
+      ),
+    );
+    await userEvent.click(
+      within(asked).getByRole('button', { name: 'Yes, correct what is on record' }),
+    );
+    await settled();
+    expect(asked).toHaveTextContent(
+      'The notice on record is corrected: the rows below say what changes.',
+    );
+    expect(asked).toHaveTextContent('All settled');
+    expect(lastReading().choices?.sheets?.[0]?.fixed).toEqual({ sameNotice: 'yes' });
+    // Its amount is read on the paper, and not taken from the answer.
+    expect(document.body).not.toHaveTextContent('Your answer');
+  });
+
   it('offers to start over when the answers cannot be read', async () => {
     await open(STAND_IN_FILES.holdings);
     api.once(/\/book\/readings$/, () => ({
@@ -808,7 +884,7 @@ describe('What was read', () => {
     );
     await userEvent.click(within(notice).getByRole('button', { name: /Start over/ }));
     await waitFor(() => expect(screen.queryByTestId('not-read')).toBeNull(), { timeout: 3000 });
-    expect(bar()).toHaveFocus();
+    await waitFor(() => expect(bar()).toHaveFocus());
     expect(within(bar()).getByRole('button', { name: 'Add 41 rows' })).not.toHaveAttribute(
       'aria-disabled',
       'true',

@@ -15,6 +15,7 @@ import { rolesLabel } from '../../lib/states.js';
 import { useActionLog, useFocusOnDone } from '../../lib/workflow.js';
 import { waitingCasesQuery } from '../deal/underwriting-api.js';
 import { FileActions } from '../documents/FileActions.js';
+import { OtherPapersLine } from '../documents/OtherPapers.js';
 import { dayOf } from '../intake/intake.js';
 import { bookFileQuery, reasonWanted, takenInQuery, useFileCommand, whyNotDone } from './api.js';
 import type { TakenInFile as FileInList } from './api.js';
@@ -678,6 +679,7 @@ function TakenInFile({
         </MayBeBehind>
       )}
       <WhatBecameOfIt file={file} roles={roles} />
+      <OtherPapersLine documentId={file.documentId} others={file.otherPapers} />
       {waits || isTaking ? (
         <TakeBackSection
           file={file}

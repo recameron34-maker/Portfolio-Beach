@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { documentPage } from '@pb/contracts';
-import type { BookFile } from '@pb/contracts';
+import type { BookFile, OtherPaper } from '@pb/contracts';
 import { STAND_IN_FILES as FILES, standInBook } from '../src/pages/book/test-api.js';
 import { apiCall, indexDocuments, loadDataset, seriousViolations, signInAs } from './fixtures.js';
 
@@ -17,6 +17,47 @@ const NOBODY = '00000000-0000-4000-8000-00000000dead';
 /** A fund of the stand-in's book, and the same under a name that is one long word. */
 const FUND = 'Example Growth Partners III';
 const LONG_NAME = 'Example Unternehmensbeteiligungsgesellschaft';
+
+/** What a report changed in one before it, of a company under that name. */
+const CHANGED = (
+  [
+    ['revenueLtm', '148300000.00', '151900000.00'],
+    ['netDebt', null, '-60250000.00'],
+  ] as const
+).map(([field, earlier, later]) => ({
+  kind: 'quarter' as const,
+  about: `${LONG_NAME}, Jun 30, 2026`,
+  field,
+  earlier,
+  later,
+  currencies: { earlier: 'USD', later: 'USD' },
+}));
+
+/** Two more papers about the same as one: the figures decide on the first, a person on the second. */
+const OTHER_PAPERS: readonly OtherPaper[] = [
+  {
+    id: NOBODY,
+    title: `${LONG_NAME} second quarter report, corrected`,
+    addedAt: '2026-08-20T09:00:00.000Z',
+    isLater: true,
+    stands: 'replaced',
+    saidBy: null,
+    saidAt: null,
+    figures: { given: 6, again: 6, changed: 2 },
+    changes: CHANGED,
+  },
+  {
+    id: '00000000-0000-4000-8000-00000000beef',
+    title: 'Letter to investors, second quarter',
+    addedAt: '2026-08-12T09:00:00.000Z',
+    isLater: false,
+    stands: 'open',
+    saidBy: null,
+    saidAt: null,
+    figures: { given: 2, again: 1, changed: 1 },
+    changes: CHANGED.slice(0, 1),
+  },
+];
 
 /** Puts the stand-in before the API, and says who signs in to it. */
 async function openBook(
@@ -505,6 +546,8 @@ for (const width of [1280, 360]) {
       const address = `/documents/${items[0]?.id ?? ''}`;
       await instead(page, `**/api/v1${address}`, {
         takenInAs: [{ fileId: taken.id, receivedAt: taken.receivedAt }],
+        replacedById: OTHER_PAPERS[0]?.id,
+        otherPapers: OTHER_PAPERS,
       });
       await page.goto(`${address}?page=2`);
       await page.getByRole('link', { name: 'Open the file as it was taken in' }).waitFor();
@@ -513,7 +556,11 @@ for (const width of [1280, 360]) {
       await expect(page.getByTestId('document-pages')).toContainText('Page 2 of', {
         timeout: 20_000,
       });
-      await look(page, 'a document with what was read from it');
+      const others = page.getByTestId('other-papers');
+      await expect(others.getByRole('table')).toHaveCount(2);
+      await expect(others.getByRole('button', { name: 'Both count' })).toHaveCount(1);
+      await expect(page.getByRole('link', { name: 'Replaced by a later one' })).toBeVisible();
+      await look(page, 'a document that was replaced, with what was read from it');
       await rows
         .getByRole('button', { name: /held by Example Growth/ })
         .first()

@@ -36,12 +36,21 @@ const FACTS: Readonly<Record<TotalsQuestion, (row: BookRow) => string[]>> = {
     const by = textOf(row, 'asOf');
     return [`${paidIn(row)} paid in${by === null ? '' : ` by ${by}`}`];
   },
+  sameNotice: (row) => {
+    const due = textOf(row, 'dueDate');
+    return [textOf(row, 'amount') ?? '', ...(due === null ? [] : [`due ${due}`])];
+  },
 };
 
 const WORDS: Readonly<
   Record<
     TotalsQuestion,
-    { hint: string; yes: (n: number) => string; without: (its: string) => string }
+    {
+      hint: string;
+      yes: (n: number) => string;
+      /** What is left of the rows a yes does not hold for, after "It stays" or "They stay". */
+      without: (its: 'its' | 'their') => string;
+    }
   >
 > = {
   paidOnce: {
@@ -59,6 +68,17 @@ const WORDS: Readonly<
         ? 'Nothing is read from it.'
         : `${count(n)} ${n === 1 ? 'is' : 'are'} read with nothing received.`,
     without: (its) => `without a multiple until ${its} distributions are on record`,
+  },
+  sameNotice: {
+    hint: 'Untick any that is another notice.',
+    yes: (n) =>
+      n === 0
+        ? 'No notice on record is corrected.'
+        : `${n === 1 ? 'The notice' : `${count(n)} notices`} on record ${n === 1 ? 'is' : 'are'} corrected: the rows below say what changes.`,
+    without: (its) =>
+      its === 'its'
+        ? 'a notice of its own, beside the one on record'
+        : 'notices of their own, beside the ones on record',
   },
 };
 

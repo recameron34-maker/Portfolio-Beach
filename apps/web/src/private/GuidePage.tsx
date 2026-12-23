@@ -164,6 +164,17 @@ const PARTS: readonly Part[] = [
         ),
       },
       {
+        name: 'A paper that comes again',
+        does: (
+          <>
+            Add a corrected statement, notice or report like the first one: you see what it changes
+            before anything is added. Both papers are kept. The page of each shows what changed,
+            figure by figure, and the earlier one says <b>Replaced by a later one</b>. A notice that
+            is close to one on record is asked about: it corrects that one, or both count.
+          </>
+        ),
+      },
+      {
         name: 'A look each week',
         does: (
           <>

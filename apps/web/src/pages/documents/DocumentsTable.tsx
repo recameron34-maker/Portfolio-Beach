@@ -13,6 +13,7 @@ import {
   statementHoldLine,
   subjectOf,
 } from './documents.js';
+import { REPLACED } from './other-papers.js';
 import './documents.css';
 
 /** The company, fund or deal a document is about, as a link where the reader may follow it, its number after it. */
@@ -110,6 +111,9 @@ export function DocumentsTable({
                   <Badge tone={reviewStatusTone(doc.reviewStatus)}>
                     {reviewWord(doc.reviewStatus)}
                   </Badge>
+                  {doc.replacedById === undefined ? null : (
+                    <span className="pb-cell-sub">{REPLACED}</span>
+                  )}
                 </td>
                 <td className="pb-nowrap">{dayOf(doc.receivedAt)}</td>
                 {privateMode ? null : (

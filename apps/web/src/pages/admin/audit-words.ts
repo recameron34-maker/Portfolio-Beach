@@ -153,7 +153,9 @@ const DONE: Record<string, string> = {
 const WHOLE: Record<string, string> = {
   'capital_notice.wire_change_flag': 'Capital notice marked for changed bank details',
   'closing.reuse': 'Closing opened again for the deal',
+  'document.keep_both': 'Two documents about the same said to count both',
   'document.link': 'Document linked to what it is about',
+  'document.replace': 'Document marked as replaced by a later one',
   'documents.index': 'Documents looked for in the store',
   // Its form was emptied of every figure: nothing newer stands in its place.
   'fund_holding_value.supersede': 'Figures of a fund holding taken out',
@@ -215,6 +217,7 @@ const RECORD: Record<string, string> = {
   interaction: 'Call, meeting or note',
   interaction_attendee: 'Somebody on a call',
   opportunity_stage_history: 'Stage of a deal',
+  paper_pair: 'Note on two papers',
   portfolio_company: 'Company',
   record_alias: 'Other name',
   security_class_version: 'Terms of a class',
@@ -311,6 +314,7 @@ const NOT_ASKED: Readonly<Record<string, Worded>> = {
   opportunityId: { label: 'Deal', type: 'name' },
   portfolioCompanyId: { label: 'Company', type: 'name' },
   regardingId: { label: 'About', type: 'name' },
+  replacedBy: { label: 'Replaced by', type: 'name' },
   sponsorFundId: { label: 'Fund', type: 'name' },
   sponsorId: { label: 'Sponsor', type: 'name' },
 };

@@ -141,6 +141,7 @@ describe('the guide of the private portal', () => {
     ['Take it back', 'pages/book/take-back.ts'],
     ['Entered twice', 'pages/book/Doubles.tsx'],
     ['They are two', 'pages/book/Doubles.tsx'],
+    ['Replaced by a later one', 'pages/documents/other-papers.ts'],
     ['Ask to join them', 'pages/book/DoublePair.tsx'],
     ['New opportunity', 'pages/pipeline/Pipeline.tsx'],
     ['Edit', 'pages/book/RecordButton.tsx'],

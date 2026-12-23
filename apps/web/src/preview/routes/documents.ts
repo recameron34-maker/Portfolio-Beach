@@ -1016,6 +1016,7 @@ function checkLinks(
  * POST /api/v1/documents/{id}/commands (deal team, operations): NeedsReview > Classified through
  * the table with the body's type and links; a link left out keeps what the classifier found. The
  * duplicates take the same links and the expected document is matched, as the system actor.
+ * Nobody adds a paper here, so no two of them are about the same and none is said to replace another.
  */
 export const documentCommandRoute = defineSimRoute({
   method: 'POST',
@@ -1029,6 +1030,13 @@ export const documentCommandRoute = defineSimRoute({
     const doc = visibleDocument(ctx, req.credential, req.params.id ?? '');
     if (doc === undefined) return notFound(instance);
     const body = req.body;
+    if (body.command === 'compare')
+      return problem(
+        422,
+        'workflow-precondition',
+        'These two are not compared: two papers are when both are of the same type, for the same investment or fund and the same period, and no other paper has replaced one of them.',
+        { instance, simulated: true },
+      );
     const links = checkLinks(ctx, req.credential, book, body, doc, instance);
     if (links instanceof Response) return links;
     const result = attempt(machine, doc.reviewStatus, body.command, {
