@@ -122,6 +122,13 @@ describe("the full portal's files", () => {
     expect(store[0]?.headers.get('x-pb-admin')).toBe('the-digest');
   });
 
+  it('include what a phone needs to keep the app on its home screen, from this site alone', async () => {
+    const { ask } = around();
+    expect(APP_POLICY.split('; ')).toContain("manifest-src 'self'");
+    for (const kept of ['/app/app.webmanifest', '/app/icon-192.png'])
+      expect((await ask('GET', kept))?.status, kept).toBe(200);
+  });
+
   it('let the page show a PDF from its own memory in every browser, and no other site show the page', () => {
     const rules = new Map(
       APP_POLICY.split('; ').map((rule) => [

@@ -1475,6 +1475,52 @@ export const weeklyIssueMachine: Machine<WeeklyIssueState, WeeklyIssueCommand> =
   ],
 };
 
+// ---- 26. Task (docs/18 section 26) -----------------------------------------------------------
+export type TaskState = 'open' | 'done';
+export type TaskCommand = 'change' | 'done' | 'reopen';
+
+/** Who gives, takes and finishes a task. A viewer, the auditor and a platform admin read. */
+export const TASK_ROLES = ['deal_team', 'operations', 'approver', 'investor_relations'] as const;
+/** The roles that only read. A task is given to a colleague, whatever they may do with the book. */
+const TASK_READERS = ['viewer', 'auditor', 'platform_admin'];
+const itsPerson = isAmong(
+  'people',
+  'only the person the task is given to, or somebody who works on the book, can do this',
+);
+
+/**
+ * ops.task (decision 0041 D32): something a person has to do, about a record or about none. Whoever
+ * works on the book and reads the record may change it, finish it and open it again, since a small
+ * team covers for each other; who did what is in the audit trail. Whoever it is given to says when
+ * it is done, whatever their role. What it is about never changes.
+ */
+export const taskMachine: Machine<TaskState, TaskCommand> = {
+  name: 'task',
+  states: ['open', 'done'],
+  commands: ['change', 'done', 'reopen'],
+  initial: 'open',
+  terminal: [],
+  transitions: [
+    { from: 'open', to: 'open', command: 'change', roles: TASK_ROLES },
+    {
+      from: 'open',
+      to: 'done',
+      command: 'done',
+      roles: TASK_ROLES,
+      note: 'A note says what came of it; for a question of a client, what was answered.',
+    },
+    { from: 'open', to: 'done', command: 'done', roles: TASK_READERS, precondition: itsPerson },
+    {
+      from: 'done',
+      to: 'open',
+      command: 'reopen',
+      roles: TASK_ROLES,
+      note: 'What was written when it was done stays until it is done again.',
+    },
+    { from: 'done', to: 'open', command: 'reopen', roles: TASK_READERS, precondition: itsPerson },
+  ],
+};
+
 // ---- 27. Next step of a note (docs/18 section 27, decision 0041 D24) -------------------------
 export type NextStepState = 'open' | 'done' | 'cancelled';
 export type NextStepCommand = 'complete' | 'cancel' | 'reopen';
@@ -1542,5 +1588,6 @@ export const MACHINES = {
   disclosure: disclosureMachine,
   approvedStatistic: approvedStatisticMachine,
   weeklyIssue: weeklyIssueMachine,
+  task: taskMachine,
   nextStep: nextStepMachine,
 } as const;

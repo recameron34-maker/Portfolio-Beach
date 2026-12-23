@@ -41,6 +41,7 @@ import {
 } from '../../../lib/format.js';
 import { useActionLog } from '../../../lib/workflow.js';
 import type { ActionLog } from '../../../lib/workflow.js';
+import { RecordComments } from '../../work/Comments.js';
 import { WayToCite } from '../WayToCite.js';
 import { reportPackageQuery } from './api.js';
 import { DistributionCard } from './Distributions.js';
@@ -966,5 +967,10 @@ export function PackageDetailPage(): ReactNode {
       </>
     );
   }
-  return <Body detail={q.data} />;
+  return (
+    <>
+      <Body detail={q.data} />
+      <RecordComments about={{ entity: 'rpt.package', id }} />
+    </>
+  );
 }

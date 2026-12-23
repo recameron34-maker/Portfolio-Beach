@@ -9,7 +9,7 @@ Decision 0041 says what this is and why. This folder is the plan of the parts th
 | First of all | The parts that are live, read by someone who did not build them. Its first fixes went out with session 67; the readers go on | `reading.md` | `pb/86-second-reading` | 0087 to 0090, where a fix needs one | D48 | |
 | 5, first | The day of the firm: in the evening the portal is a day ahead | `day.md` | `pb/86-day` | 0091 | D47 | |
 | 5, first | Search, downloads of every list, the data workbook, kept views | `lists.md` | `pb/86-lists` | 0069 | D31 | |
-| 5, first | My work, tasks, comments, calendar, what changed | `work.md` | `pb/86-my-work` | 0070 | D32 | |
+| 5, first | My work, tasks, comments, calendar, what changed | `work.md` | `pb/86-my-work` | 0096 | D32 | |
 | 5, first | Deals in full | `deals.md` | `pb/86-deals` | 0071 | D33 | |
 | 5, second | Papers read further | `read-more.md` | `pb/86-read-more` | 0079 | D41 | |
 | 5, second | More than one currency | `currencies.md` | `pb/86-currencies` | 0083 | D26 | sales |

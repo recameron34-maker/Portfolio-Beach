@@ -19,6 +19,7 @@ import {
   Briefcase16Regular,
   CalendarWorkWeek16Regular,
   ChartMultiple16Regular,
+  ClipboardTask16Regular,
   DataLine16Regular,
   Dismiss20Regular,
   DocumentAdd16Regular,
@@ -76,6 +77,7 @@ const PRIVATE = privateMode
 /** Icons keyed by route so nav.ts (the docs/06 list) stays data only. */
 const NAV_ICONS: Record<string, ReactNode> = {
   '/': <Home16Regular />,
+  '/work': <ClipboardTask16Regular />,
   '/pipeline': <Flowchart16Regular />,
   '/portfolio': <Briefcase16Regular />,
   '/sponsors': <Handshake16Regular />,

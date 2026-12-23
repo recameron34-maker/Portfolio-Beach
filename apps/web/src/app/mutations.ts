@@ -11,6 +11,7 @@ import {
   documentDetail,
   documentIndexResult,
   expectedDocumentGenerateResult,
+  expectedReminderResult,
   extractionBatch,
   extractionRunDetail,
   featureFlag,
@@ -31,6 +32,8 @@ import type {
   DocumentIndexResult,
   ExpectedDocumentGenerateBody,
   ExpectedDocumentGenerateResult,
+  ExpectedReminderBody,
+  ExpectedReminderResult,
   ExtractionBatch,
   ExtractionBatchBody,
   ExtractionRunCommandBody,
@@ -404,9 +407,17 @@ const INTAKE_KEYS: QueryKey[] = [
   ['audit'],
 ];
 
-/** Refresh every read under these keys; the per-domain api files call it after their own writes. */
+/** What any write can change: a line leaves My work, and a day of the calendar is done, by its step. */
+export const DUE_KEYS: QueryKey[] = [['work'], ['calendar']];
+
+/**
+ * Refresh every read under these keys, with what waits and what is due. The per-domain api files
+ * call it after their own writes.
+ */
 export function invalidate(queryClient: QueryClient, keys: QueryKey[]): void {
-  void Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+  void Promise.all(
+    [...keys, ...DUE_KEYS].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+  );
 }
 
 export function useValuationCommand(): UseMutationResult<
@@ -502,7 +513,12 @@ export function postDocumentCommand(
   return post(`/api/v1/documents/${encodeURIComponent(id)}/commands`, documentDetail, body);
 }
 
-/** POST /api/v1/expected-documents/generate: the expected rows of a quarter; operations only; existing rows kept. */
+/** POST /api/v1/expected-documents/reminders: that a manager was asked, on a day; nothing is sent. */
+export function postReminder(body: ExpectedReminderBody): Promise<ExpectedReminderResult> {
+  return post('/api/v1/expected-documents/reminders', expectedReminderResult, body);
+}
+
+/** POST /api/v1/expected-documents/generate: follow a quarter from before the book was kept; operations only. */
 export function postGenerateExpectedDocuments(
   body: ExpectedDocumentGenerateBody,
 ): Promise<ExpectedDocumentGenerateResult> {
@@ -647,7 +663,19 @@ export function useExtractionRunCommand(): UseMutationResult<
   });
 }
 
-/** Generated rows appear on the tracker and the monitoring board; the generation is audited. */
+export function useRecordReminder(): UseMutationResult<
+  ExpectedReminderResult,
+  Error,
+  ExpectedReminderBody
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ExpectedReminderBody) => postReminder(body),
+    onSuccess: () => invalidate(queryClient, EXPECTED_KEYS),
+  });
+}
+
+/** An opened quarter appears on the tracker and the monitoring board; opening it is audited. */
 const EXPECTED_KEYS: QueryKey[] = [['expected-documents'], ['monitoring-board'], ['audit']];
 
 export function useGenerateExpectedDocuments(): UseMutationResult<

@@ -26,8 +26,8 @@ export {
 export type {
   PreviewBook,
   PreviewBookDocument,
-  PreviewBookExpectedDocumentDefaults,
   PreviewBookInvestment,
+  PreviewBookLoanQuarter,
   PreviewBookLookthroughSample,
   PreviewBookMark,
   PreviewBookOpsDropSample,

@@ -135,7 +135,18 @@ export const READ_MATRIX: Record<string, Row> = {
   // A document of a deal carries the wall of the deal (migration 0064): a memo on the open deal and
   // one on the walled deal.
   'doc.document': row(4, 4, 4, 4, 4, 4, 4, 7, 7),
-  'doc.expected_document': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
+  // The statement of the commitment whose position is walled stays inside its wall (migration 0096).
+  'doc.expected_document': row(1, 1, 1, 1, 1, 1, 1, 3, 3),
+  // Migration 0096. A task is read where its record is: one about the open position, one about
+  // nothing, one about client Beta (whoever reads every client), and two inside the wall, of
+  // which one is about a company only the walled position and deal stand for. The next steps of the
+  // two notes (migration 0064) are read where their note is, by the roles that read notes.
+  'ops.task': row(2, 4, 4, 4, 2, 2, 4, 7, 6),
+  // A comment is read with its record; on a deal by the roles decision 0040 D8 names: the deal
+  // team, approvers, the auditor and the system actor.
+  'ops.comment': row(1, 3, 2, 3, 2, 1, 3, 4, 3),
+  'ops.comment_mention': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
+  'doc.expected_reminder': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   'doc.extraction_run': row(3, 3, 3, 3, 3, 3, 3, 5, 5),
   'stg.extracted_value': row(2, 2, 2, 2, 2, 2, 2, 4, 4),
   // The Phase 3 controls (migration 0013). The wire register is an operations control read by
@@ -294,12 +305,11 @@ export const READ_MATRIX: Record<string, Row> = {
   // Beside them two calls written down by hand (migration 0064), each about a deal of the open
   // sponsor, with one attendee: the one about the walled deal is read inside the wall of the deal,
   // though its sponsor is everyone's. Their history is no wider than they are, and holds nothing
-  // of a captured message. The next step of each is a task, read where its note is.
+  // of a captured message. The next step of each is a task, read where its note is (ops.task above).
   'rel.contact': row(0, 1, 1, 1, 0, 0, 1, 2, 2),
   'rel.interaction': row(0, 2, 2, 2, 0, 0, 2, 4, 4),
   'rel.interaction_attendee': row(0, 3, 3, 3, 0, 0, 3, 6, 6),
   'rel.interaction_history': row(0, 1, 1, 1, 0, 0, 1, 2, 2),
-  'ops.task': row(0, 1, 1, 1, 0, 0, 1, 2, 2),
   'rel.capture_optin': row(0, 1, 0, 0, 0, 0, 2, 1, 2),
   // The disclosure library (migration 0034, decision 0031 D25, SEC-5.6): every signed-in role
   // reads the Approved and Retired versions, the published wording (Public in docs/05); a
@@ -476,6 +486,81 @@ export const WRITE_MATRIX: WriteCase[] = [
     sql: "update ops.feature_flag set enabled = true where key = 'ai.extraction'",
     // Kill switches: an administrator, or the system actor on behalf of Beach Ops (docs/15).
     allowed: ['platform_admin', 'service'],
+  },
+  // My work (migration 0096): a task, a comment and a reminder follow the record they are about.
+  {
+    name: 'give a task about the open position',
+    sql: `insert into ops.task (regarding_entity, regarding_id, title) values ('core.investment', '${ids.investment1}', 'Ask for the budget')`,
+    allowed: [
+      'deal_team',
+      'operations',
+      'approver',
+      'investor_relations(A)',
+      'wall_member(deal_team)',
+      'service',
+    ],
+  },
+  {
+    name: 'give a task about the walled position',
+    sql: `insert into ops.task (regarding_entity, regarding_id, title) values ('core.investment', '${ids.investmentWalled}', 'Ask for the budget')`,
+    allowed: ['wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'record a question of client Beta',
+    sql: `insert into ops.task (regarding_entity, regarding_id, title, asked_by, asked_on) values ('core.client', '${ids.clientB}', 'What is left to call?', 'Their controller', '2024-10-07')`,
+    allowed: ['deal_team', 'operations', 'approver', 'wall_member(deal_team)'],
+  },
+  {
+    name: 'take a task about the walled value',
+    sql: `update ops.task set owner_id = pb.current_user_id() where id = '${ids.taskWalled}'`,
+    allowed: ['wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'comment on the open position',
+    sql: `insert into ops.comment (entity, entity_id, body, created_by) values ('core.investment', '${ids.investment1}', 'Seen.', pb.current_user_id())`,
+    allowed: [
+      'deal_team',
+      'operations',
+      'approver',
+      'investor_relations(A)',
+      'wall_member(deal_team)',
+    ],
+  },
+  {
+    name: 'comment on the open deal',
+    sql: `insert into ops.comment (entity, entity_id, body, created_by) values ('deal.opportunity', '${ids.opportunityOpen}', 'Seen.', pb.current_user_id())`,
+    allowed: ['deal_team', 'approver', 'wall_member(deal_team)'],
+  },
+  {
+    name: 'comment on the walled position',
+    sql: `insert into ops.comment (entity, entity_id, body, created_by) values ('core.investment', '${ids.investmentWalled}', 'Seen.', pb.current_user_id())`,
+    allowed: ['wall_member(deal_team)'],
+  },
+  {
+    name: 'comment in the name of somebody else',
+    sql: `insert into ops.comment (entity, entity_id, body, created_by) values ('core.investment', '${ids.investment1}', 'Seen.', '${ids.users.auditor}')`,
+    allowed: [],
+  },
+  {
+    name: 'say that operations have opened what names them',
+    sql: `update ops.comment_mention set opened_at = now() where comment_id = '${ids.commentOpen}' and user_id = '${ids.users.operations}'`,
+    allowed: ['operations'],
+  },
+  {
+    name: 'name somebody in a comment another person wrote',
+    sql: `insert into ops.comment_mention (comment_id, user_id) values ('${ids.commentOpen}', '${ids.users.approver}')`,
+    // The deal team wrote it; the wall member is deal team too, and another person.
+    allowed: ['deal_team'],
+  },
+  {
+    name: 'record a reminder for the walled commitment',
+    sql: `insert into doc.expected_reminder (sending_id, sponsor_id, commitment_id, period_end, doc_type, sent_on, created_by) values (gen_random_uuid(), '${ids.sponsor}', '${ids.commitmentFundWalled}', '2024-06-30', 'doc_type.capital_account_statement', '2024-09-20', pb.current_user_id())`,
+    allowed: ['wall_member(deal_team)'],
+  },
+  {
+    name: 'record a reminder for the open position',
+    sql: `insert into doc.expected_reminder (sending_id, sponsor_id, investment_id, period_end, doc_type, sent_on, created_by) values (gen_random_uuid(), '${ids.sponsor}', '${ids.investment1}', '2024-06-30', 'doc_type.quarterly_financials', '2024-09-20', pb.current_user_id())`,
+    allowed: ['deal_team', 'operations', 'wall_member(deal_team)'],
   },
   // The Idempotency-Key store (migration 0015): each case names one owner, so only that actor may.
   {

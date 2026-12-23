@@ -19,6 +19,7 @@ import type {
   ClassifierEvidence,
   ClosingItem,
   ClosingState,
+  CommentRow,
   DataExceptionState,
   DealPosition,
   DiligenceTask,
@@ -45,6 +46,7 @@ import type {
   Person,
   QuarterSource,
   RealizationOutlookCode,
+  RecordKey,
   ReportPackageDetail,
   ReportFile,
   ReportPackageFile,
@@ -53,6 +55,7 @@ import type {
   SuggestionBasis,
   SuggestionReason,
   SuggestionSupersededReason,
+  TaskRow,
   TradeTicketState,
   UnderwritingCaseVersion,
   ValuationApproval,
@@ -452,6 +455,7 @@ export interface SimAuditEvent {
     | 'data_exception'
     | 'document'
     | 'expected_document'
+    | 'expected_reminder'
     | 'extraction_batch'
     | 'extraction_run'
     | 'extracted_value'
@@ -472,7 +476,9 @@ export interface SimAuditEvent {
     | 'weekly_issue'
     | 'disclosure'
     | 'approved_statistic'
-    | 'distribution_log';
+    | 'distribution_log'
+    | 'task'
+    | 'comment';
   entityId: string;
   reason: string | null;
   from: string | null;
@@ -533,17 +539,23 @@ export interface SimDocument {
   rowVersion: number;
 }
 
-/** One expected document of a quarter (doc.expected_document); status and age are derived when read. */
-export interface SimExpectedDocument {
-  id: string;
-  investmentId: string | null;
-  sponsorFundId: string | null;
-  periodEnd: string;
-  docType: string;
-  dueDate: string;
-  receivedDocumentId: string | null;
+/** That a person asked a manager for one paper (doc.expected_reminder), by the id of its line. */
+export interface SimReminder {
+  sendingId: string;
+  lineId: string;
+  sentOn: string;
+  by: string;
   createdAt: string;
 }
+
+/** A task (ops.task) with what it is about by its key: the name is the reader's to be told or not. */
+export type SimTask = Omit<TaskRow, 'about'> & { about: RecordKey | null };
+
+/** A comment on a record (ops.comment), with the people it names who have had the record open since. */
+export type SimComment = Omit<CommentRow, 'waitsForYou'> & {
+  about: RecordKey;
+  openedBy: Set<string>;
+};
 
 /** An extraction batch (ops.job of type extraction_batch). */
 export interface SimBatch {
@@ -777,8 +789,17 @@ export interface PreviewState {
   exceptions: Map<string, SimException>;
   /** Documents the simulated index wrote this session, by id (insertion order is index order). */
   documents: Map<string, SimDocument>;
-  /** Expected documents generated this session, by id. */
-  expectedDocuments: Map<string, SimExpectedDocument>;
+  /**
+   * The quarters somebody opened this session, from before those that are followed by themselves:
+   * their lines are worked out like any other's, so the quarter is all there is to keep.
+   */
+  openedQuarters: Set<string>;
+  /** The reminders recorded this session, in the order they were. */
+  reminders: SimReminder[];
+  /** Tasks added this session, by id: nothing is recorded, so there is none before. */
+  tasks: Map<string, SimTask>;
+  /** What was said about records this session, in the order it was. */
+  comments: SimComment[];
   /** Extraction batches started this session, by id. */
   batches: Map<string, SimBatch>;
   /** Extraction runs queued this session, by id. */
@@ -884,7 +905,10 @@ export function createPreviewState(): PreviewState {
     lookthroughRuns: new Map(),
     exceptions: new Map(),
     documents: new Map(),
-    expectedDocuments: new Map(),
+    openedQuarters: new Set(),
+    reminders: [],
+    tasks: new Map(),
+    comments: [],
     batches: new Map(),
     runs: new Map(),
     values: new Map(),
@@ -919,7 +943,10 @@ export function resetPreviewState(state: PreviewState): void {
   state.lookthroughRuns.clear();
   state.exceptions.clear();
   state.documents.clear();
-  state.expectedDocuments.clear();
+  state.openedQuarters.clear();
+  state.reminders.length = 0;
+  state.tasks.clear();
+  state.comments.length = 0;
   state.batches.clear();
   state.runs.clear();
   state.values.clear();

@@ -8,6 +8,7 @@ import {
   documentListQuery,
   expectedDocumentGenerateBody,
   expectedDocumentListQuery,
+  expectedReminderBody,
   pageQuery,
 } from '@pb/contracts';
 import type {
@@ -18,6 +19,8 @@ import type {
   DocumentPages,
   ExpectedDocumentGenerateResult,
   ExpectedDocumentPage,
+  ExpectedReminderResult,
+  LateDocuments,
 } from '@pb/contracts';
 import { CurrentPrincipal, Roles } from '../auth/principal.js';
 import type { RequestWithPrincipal } from '../auth/principal.js';
@@ -133,6 +136,27 @@ export class DocumentsController {
   ): Promise<ExpectedDocumentPage> {
     const q = parseOrProblem(expectedDocumentListQuery, query, 'query');
     return this.expected.list(principal, req.id ?? 'unknown', q);
+  }
+
+  @Get('expected-documents/late')
+  @Roles('operations', 'deal_team')
+  late(
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+  ): Promise<LateDocuments> {
+    return this.expected.late(principal, req.id ?? 'unknown');
+  }
+
+  @Post('expected-documents/reminders')
+  @Roles('operations', 'deal_team')
+  @HttpCode(201)
+  remind(
+    @Body() body: unknown,
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+  ): Promise<ExpectedReminderResult> {
+    const parsed = parseOrProblem(expectedReminderBody, body, 'body');
+    return this.expected.remind(principal, req.id ?? 'unknown', parsed);
   }
 
   @Post('expected-documents/generate')

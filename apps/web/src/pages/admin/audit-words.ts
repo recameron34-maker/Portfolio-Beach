@@ -2,6 +2,7 @@ import type { AuditEventRow, BookKind } from '@pb/contracts';
 import { bookField } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { formatDate } from '../../lib/format.js';
+import { pageOfRecord } from '../../lib/record-path.js';
 import { valueText } from '../book/book.js';
 
 /*
@@ -21,6 +22,7 @@ const ABOUT: Record<string, string> = {
   client: 'Client',
   closing: 'Closing',
   closing_item: 'Closing item',
+  comment: 'Comment',
   commitment: 'Fund commitment',
   company: 'Company',
   contact: 'Contact',
@@ -69,6 +71,7 @@ const ABOUT: Record<string, string> = {
   security_terms: 'Terms of a class',
   sponsor: 'Sponsor',
   statistic: 'Approved statistic',
+  task: 'Task',
   trade_ticket: 'Trade ticket',
   underwriting_case: 'Base case',
   valuation: 'Valuation',
@@ -100,6 +103,7 @@ const DONE: Record<string, string> = {
   create_from_weekly: 'drafted from the weekly value',
   dealTeamApprove: 'approved by the deal team',
   dismiss: 'dismissed',
+  done: 'done',
   draftTicket: 'given a trade ticket',
   edit: 'changed',
   export: 'downloaded',
@@ -158,6 +162,8 @@ const WHOLE: Record<string, string> = {
   'closing.reuse': 'Closing opened again for the deal',
   'document.link': 'Document linked to what it is about',
   'documents.index': 'Documents looked for in the store',
+  'expected_documents.generate': 'Older quarter opened for its documents',
+  'expected_documents.remind': 'Manager asked for documents that are late',
   // Its form was emptied of every figure: nothing newer stands in its place.
   'fund_holding_value.supersede': 'Figures of a fund holding taken out',
   'intake.approve': 'File added to the book',
@@ -286,23 +292,10 @@ export function changeLines({
     });
 }
 
-const PAGES: Record<string, string> = {
-  'core.investment': '/portfolio/',
-  'core.vehicle': '/portfolio/vehicles/',
-  'core.sponsor': '/sponsors/',
-  'mon.valuation': '/valuations/',
-  'mon.capital_notice': '/capital-activity/',
-  'doc.document': '/documents/',
-  'deal.opportunity': '/pipeline/',
-  'rpt.package': '/reporting/packages/',
-  'rpt.weekly_issue': '/reporting/issues/',
-};
-
 /** The page of the record itself, when it has one. */
 export function recordAddress({
   entity,
   entityId,
 }: Pick<AuditEventRow, 'entity' | 'entityId'>): string | null {
-  const page = PAGES[entity];
-  return page === undefined || entityId === null ? null : `${page}${entityId}`;
+  return entityId === null ? null : pageOfRecord(entity, entityId);
 }

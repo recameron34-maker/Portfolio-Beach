@@ -56,8 +56,12 @@ import type { AppRole } from '../roles.js';
  * table; the holdings and shares of a vehicle (migration 0062): each position holds its preferred
  * class through a vehicle, the open one's purchase corrected once (a Superseded and a Current
  * version) and the walled one's purchase belonging to the issuance it bought into, and each
- * records its share of that vehicle; the open common class is held by nobody. Loaded as the
- * owner, outside RLS.
+ * records its share of that vehicle; the open common class is held by nobody;
+ * my work (migration 0096): a task about the open position, about a value of the walled one, about
+ * the company only the walled ones stand for, about nothing and about client Beta, a comment on the
+ * open position, on the walled one, on the open deal and on client Alpha, two of them naming
+ * somebody, the statement the walled commitment waits for, and one reminder inside and one outside
+ * the wall. Loaded as the owner, outside RLS.
  */
 export const ids = {
   users: {
@@ -119,6 +123,20 @@ export const ids = {
   exceptionWalledDocument: 'a0000000-0000-4000-8000-00000000000c',
   exceptionOpenRun: 'a0000000-0000-4000-8000-00000000000d',
   exceptionWalledRun: 'a0000000-0000-4000-8000-00000000000e',
+  // My work (migration 0096): tasks about an open and a walled record, about nothing and about a
+  // client, comments with who they name, and what a manager was reminded of.
+  taskOpen: 'd7000000-0000-4000-8000-000000000001',
+  taskWalled: 'd7000000-0000-4000-8000-000000000002',
+  taskAboutNothing: 'd7000000-0000-4000-8000-000000000003',
+  taskClientB: 'd7000000-0000-4000-8000-000000000004',
+  taskWalledCompany: 'd7000000-0000-4000-8000-000000000005',
+  commentOpen: 'd7000000-0000-4000-8000-000000000011',
+  commentDeal: 'd7000000-0000-4000-8000-000000000012',
+  commentWalled: 'd7000000-0000-4000-8000-000000000013',
+  commentClientA: 'd7000000-0000-4000-8000-000000000014',
+  expectedDocumentWalledCommitment: 'd7000000-0000-4000-8000-000000000021',
+  reminderOpen: 'd7000000-0000-4000-8000-000000000022',
+  reminderWalled: 'd7000000-0000-4000-8000-000000000023',
   // The Phase 3 controls (migration 0013). The walled opportunity is walled through the same wall as
   // the walled investment, so the wall member sees both.
   opportunityOpen: 'b0000000-0000-4000-8000-000000000001',
@@ -1142,5 +1160,27 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.classListOpen}', '${ids.investment1}', '${ids.company1}', false, '{${ids.classPreferred},${ids.classCommon}}', '${u.dealTeam}', '2024-04-26T11:00:00Z', 1),
       ('${ids.classListWalled}', '${ids.investmentSharedWalled}', '${ids.company1}', true, '{${ids.classWalledPreferred}}', '${u.wallMember}', '2024-08-02T11:00:00Z', 1);
     commit;
+  `);
+  // My work (migration 0096).
+  await handle.exec(`
+    insert into ops.task (id, regarding_entity, regarding_id, title, owner_id, due_date, asked_by, asked_on, created_by) values
+      ('${ids.taskOpen}', 'core.investment', '${ids.investment1}', 'Ask for the budget of next year', '${u.dealTeam}', '2024-10-15', null, null, '${u.operations}'),
+      ('${ids.taskWalled}', 'mon.valuation', '${ids.valuationWalledDraft}', 'Check the value again', null, '2024-10-15', null, null, '${u.wallMember}'),
+      ('${ids.taskAboutNothing}', 'none', null, 'Book the room for the quarterly review', null, null, null, null, '${u.operations}'),
+      ('${ids.taskClientB}', 'core.client', '${ids.clientB}', 'How much is left to call?', '${u.operations}', '2024-10-11', 'Their controller', '2024-10-04', '${u.dealTeam}'),
+      ('${ids.taskWalledCompany}', 'core.portfolio_company', '${ids.company2}', 'Read the market study', '${u.wallMember}', null, null, null, '${u.wallMember}');
+    insert into ops.comment (id, entity, entity_id, body, created_by) values
+      ('${ids.commentOpen}', 'core.investment', '${ids.investment1}', 'The new plan is on file.', '${u.dealTeam}'),
+      ('${ids.commentDeal}', 'deal.opportunity', '${ids.opportunityOpen}', 'The price is at the top of our range.', '${u.dealTeam}'),
+      ('${ids.commentWalled}', 'core.investment', '${ids.investmentWalled}', 'Nobody outside the wall reads this.', '${u.wallMember}'),
+      ('${ids.commentClientA}', 'core.client', '${ids.clientA}', 'They would like the report a week earlier.', '${u.investorRelationsA}');
+    insert into ops.comment_mention (comment_id, user_id) values
+      ('${ids.commentOpen}', '${u.operations}'),
+      ('${ids.commentWalled}', '${u.wallMember}');
+    insert into doc.expected_document (id, commitment_id, period_end, doc_type, due_date) values
+      ('${ids.expectedDocumentWalledCommitment}', '${ids.commitmentFundWalled}', '2024-06-30', 'doc_type.capital_account_statement', '2024-08-29');
+    insert into doc.expected_reminder (id, sending_id, sponsor_id, investment_id, commitment_id, period_end, doc_type, sent_on, created_by) values
+      ('${ids.reminderOpen}', gen_random_uuid(), '${ids.sponsor}', '${ids.investment1}', null, '2024-06-30', 'doc_type.quarterly_financials', '2024-09-02', '${u.operations}'),
+      ('${ids.reminderWalled}', gen_random_uuid(), '${ids.sponsor}', null, '${ids.commitmentFundWalled}', '2024-06-30', 'doc_type.capital_account_statement', '2024-09-16', '${u.wallMember}');
   `);
 }

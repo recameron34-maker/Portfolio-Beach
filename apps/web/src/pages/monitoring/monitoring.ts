@@ -69,8 +69,8 @@ export function approvalTone(approval: MonitoringApproval): Tone {
 /**
  * The age of a report against its due date, in words: "due in 45 days" and "due today" before and
  * on the due date, "16 days past due" after it, and for a received report how early or late it
- * came. Null when the board has no due date for the row (the quarter's expected rows were not
- * generated): the board never invents a deadline, so the cell shows the missing placeholder.
+ * came. Null when the board has no due date for the row: it never invents a deadline, so the cell
+ * shows the missing placeholder.
  */
 export function ageLabel(status: ExpectedDocumentStatus, ageDays: number | null): string | null {
   if (ageDays === null) return null;

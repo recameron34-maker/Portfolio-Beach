@@ -36,6 +36,8 @@ import {
   CommitmentHeads,
 } from '../capital/commitment-figures.js';
 import { NO_CASH_FLOW_NOTE } from '../portfolio/vehicle-ui.js';
+import { RecordComments } from '../work/Comments.js';
+import { RecordTasks } from '../work/Tasks.js';
 import {
   NAV_BASIS,
   openReasons,
@@ -581,6 +583,11 @@ export function SponsorDetailPage(): ReactNode {
       <CommitmentsCard sponsor={s} />
       <FundCompaniesCard sponsor={s} />
       <SponsorRelationships sponsor={s} />
+      <RecordTasks
+        about={{ entity: 'core.sponsor', id: s.id, name: s.name, under: null }}
+        empty="A task about this manager stands here until it is done."
+      />
+      <RecordComments about={{ entity: 'core.sponsor', id: s.id }} />
       <p className="pb-note" data-testid="sponsor-calc-version">
         Figures use calculation rules version {s.calcVersion}.
       </p>

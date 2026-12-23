@@ -159,6 +159,7 @@ describe('the records a request decides about', () => {
       'POST /api/v1/underwriting-cases/batch-commands',
       'POST /api/v1/disclosures/{id}/commands',
       'POST /api/v1/approved-statistics/{id}/commands',
+      'POST /api/v1/tasks/{id}/commands',
     ]);
     // In a header, or for several at once beside the id of each.
     const named = ({ ifMatch, body }: (typeof ROUTES)[number]): boolean =>

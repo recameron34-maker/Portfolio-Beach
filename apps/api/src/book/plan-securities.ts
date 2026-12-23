@@ -1,5 +1,12 @@
 import type { BookKind } from '@pb/contracts';
-import { bookField, CLAIM_TYPES, hasExpired, normalizeName, NOTE_TYPES } from '@pb/validation';
+import {
+  bookField,
+  CLAIM_TYPES,
+  hasExpired,
+  normalizeName,
+  NOTE_TYPES,
+  SECURITY_TYPE,
+} from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
 import { owedInCashSince } from '../securities/terms.js';
 import { isEquity } from './finish.js';
@@ -341,6 +348,43 @@ const isRanked = (here: ClassHere): boolean => CLAIM_TYPES.includes(typeOfClass(
 const inEffectOn = (read: ClassRead | undefined, date: string): Facts | null =>
   read?.inEffect.filter(({ from }) => from <= date).at(-1)?.terms ?? null;
 
+/** What is lent to the company. A SAFE is not: it becomes shares, and stands beside them. */
+const LOANS: readonly string[] = [SECURITY_TYPE.loanNote, SECURITY_TYPE.convertibleNote];
+const isLoan = (here: ClassHere): boolean => LOANS.includes(typeOfClass(here.cls));
+const givesRank = (row: DraftRow): boolean => (saidOf(row, 'seniorityRank') ?? null) !== null;
+
+/**
+ * Shares that are paid before a loan: ranks that were counted from the last one paid look like
+ * that, and each class would get what another is owed. Said once, on the last row to give a rank.
+ */
+function paidBeforeLoan(
+  row: DraftRow,
+  here: ClassHere,
+  others: readonly ClassHere[],
+  rankOf: (of: ClassHere) => string | null | undefined,
+): void {
+  const mine = rankOf(here) ?? null;
+  if (mine === null || !givesRank(row)) return;
+  const turned = others.filter((other) => {
+    const theirs = rankOf(other) ?? null;
+    if (theirs === null || isLoan(other) === isLoan(here)) return false;
+    if (other.rows.some((after) => after.no > row.no && !hasError(after) && givesRank(after)))
+      return false;
+    const [loan, share] = isLoan(here) ? [mine, theirs] : [theirs, mine];
+    return Number(share) < Number(loan);
+  });
+  if (turned.length === 0) return;
+  const [loans, shares] = isLoan(here) ? [[here], turned] : [turned, [here]];
+  const names = (of: readonly ClassHere[]): string => listNames(of.map(({ cls }) => cls.name));
+  finding(
+    row,
+    'warning',
+    'shares_before_loan',
+    `By these ranks ${names(shares)} ${shares.length === 1 ? 'is' : 'are'} paid in a sale before ${names(loans)}, and a loan is usually repaid before any share: 1 is paid first. If the ranks were counted from the last, turn them round.`,
+    'seniorityRank',
+  );
+}
+
 /** Classes of one rank are paid side by side, and of several without one nobody knows the order. */
 function sideBySide(
   classes: PositionClasses,
@@ -367,8 +411,9 @@ function sideBySide(
         `${listNames(others.map(({ cls }) => cls.name))} ${others.length === 1 ? 'is' : 'are'} paid before the common shares too, and no rank says where this class stands. Give it: 1 is paid first. Until then nobody can say what each class receives in a sale.`,
         'seniorityRank',
       );
+    paidBeforeLoan(row, here, others, rankOf);
     const beside = others.filter((other) => rank !== null && rankOf(other) === rank);
-    if (beside.length > 0 && (saidOf(row, 'seniorityRank') ?? null) !== null)
+    if (beside.length > 0 && givesRank(row))
       finding(
         row,
         'note',

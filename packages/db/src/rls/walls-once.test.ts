@@ -142,7 +142,8 @@ const RULES_OF = `
 
 /**
  * The rows of the access matrix, in a book as it stood before the migration (what later steps
- * added to a table, or as a table, is left aside), and the tables that have another rule since.
+ * added to a table, or as a table, is left aside, with the rows that are about something of it),
+ * and the tables that have another rule since.
  */
 async function bookBefore(): Promise<{ db: DbHandle; tables: Table[] }> {
   const now = await createTestDb();
@@ -156,7 +157,10 @@ async function bookBefore(): Promise<{ db: DbHandle; tables: Table[] }> {
   const all = await before.query<Table>(TABLES);
   for (const { name, columns } of all) {
     const [{ rows } = { rows: '[]' }] = await now.query<{ rows: string }>(
-      `select coalesce(jsonb_agg(to_jsonb(t)), '[]')::text as rows from ${name} t`,
+      `select coalesce(jsonb_agg(to_jsonb(t)), '[]')::text as rows from ${name} t where not exists (
+         select 1 from jsonb_each(to_jsonb(t)) said
+          where said.key like '%\\_id' and said.value <> 'null' and said.key <> all ($1::text[]))`,
+      [columns],
     );
     await before.query(
       `insert into ${name} (${columns.join(', ')}) overriding system value

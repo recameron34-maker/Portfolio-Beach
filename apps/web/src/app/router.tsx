@@ -79,6 +79,7 @@ import { PortfolioPage } from '../pages/Portfolio.js';
 import { VehicleDetailPage, VehiclesPage } from '../pages/portfolio/Vehicles.js';
 import { WatchlistPage } from '../pages/portfolio/Watchlist.js';
 import { ClientsPage, WeeklyIssuePage, WeeklyReportPage } from '../pages/reporting/Reporting.js';
+import { ClientPage } from '../pages/reporting/ClientPage.js';
 import { DisclosuresPage } from '../pages/reporting/Disclosures.js';
 // Reporting packages (decision 0024): the list, starting one, and a package with its release gate.
 import { PackageDetailPage } from '../pages/reporting/packages/PackageDetail.js';
@@ -97,7 +98,10 @@ import { parseSuggestionsSearch } from '../pages/valuations/suggestions.js';
 import { TradeTicketsPage } from '../pages/capital/TradeTickets.js';
 import { WireInstructionPage } from '../pages/capital/WireInstruction.js';
 import { WireRegisterPage } from '../pages/capital/WireRegister.js';
+import { WorkPage } from '../pages/work/WorkPage.js';
+import { parseWorkSearch } from '../pages/work/list.js';
 import { previewMode, privateMode } from './env.js';
+import { opensElsewhere } from './first-page.js';
 import { tabTitle } from './page-names.js';
 import { getCredential } from './session.js';
 
@@ -123,10 +127,12 @@ const appRoute = createRoute({
   id: 'app',
   component: AppShell,
   notFoundComponent: PageNotFound,
-  beforeLoad: () => {
+  beforeLoad: ({ location, preload }) => {
     // TanStack Router signals a redirect by throwing its redirect object.
     // eslint-disable-next-line @typescript-eslint/only-throw-error -- router idiom
     if (getCredential() === null) throw redirect({ to: '/sign-in' });
+    // eslint-disable-next-line @typescript-eslint/only-throw-error -- router idiom
+    if (!preload && opensElsewhere(location.pathname)) throw redirect({ to: '/work' });
   },
 });
 
@@ -134,6 +140,13 @@ const child = <P extends string>(path: P, component: () => ReactNode) =>
   createRoute({ getParentRoute: () => appRoute, path, component });
 
 const homeRoute = child('/', HomePage);
+/** What waits (decision 0041 D32): the search says whose, and of which kind. */
+const workRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/work',
+  component: WorkPage,
+  validateSearch: parseWorkSearch,
+});
 const portfolioRoute = child('/portfolio', PortfolioPage);
 const vehiclesRoute = child('/portfolio/vehicles', VehiclesPage);
 const vehicleRoute = child('/portfolio/vehicles/$id', VehicleDetailPage);
@@ -205,6 +218,7 @@ const reportingRoute = child('/reporting', WeeklyReportPage);
 // An issued weekly report (decision 0031 D29): the stored content at its own address.
 const weeklyIssueRoute = child('/reporting/issues/$id', WeeklyIssuePage);
 const clientsRoute = child('/reporting/clients', ClientsPage);
+const clientRoute = child('/reporting/clients/$id', ClientPage);
 const disclosuresRoute = child('/reporting/disclosures', DisclosuresPage);
 // Reporting packages (decision 0024). The other Reporting pages are static segments, which
 // outrank a package's $id under its own segment whatever the order.
@@ -330,6 +344,7 @@ const routeTree = rootRoute.addChildren([
   signInRoute,
   appRoute.addChildren([
     homeRoute,
+    workRoute,
     portfolioRoute,
     vehiclesRoute,
     vehicleRoute,
@@ -376,6 +391,7 @@ const routeTree = rootRoute.addChildren([
     reportingRoute,
     weeklyIssueRoute,
     clientsRoute,
+    clientRoute,
     disclosuresRoute,
     packagesRoute,
     packageRoute,

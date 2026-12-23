@@ -328,6 +328,10 @@ export function buildPlan(dataset, { dealTypes }) {
         name: 'closings',
         paths: idsOf(dataset.closings).map((id) => segment('/api/v1/closings', id)),
       },
+      // My work (decision 0041 D32) is worked out in the page from the lists above as the session
+      // stands (src/preview/routes/work.ts). The API's own answer is recorded beside it, so the
+      // probe can hold the demo's opening list against it, line by line.
+      { name: 'my work', paths: [withQuery('/api/v1/work', { who: 'everyone' })] },
     ],
   };
 }

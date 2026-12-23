@@ -345,6 +345,38 @@ describe('a conversion price and a ratio', () => {
   });
 });
 
+describe('a dividend that is lost when it is not paid, and is added to what is owed', () => {
+  const ADDED = {
+    ...ONE_TO_ONE,
+    dividendRate: '0.08',
+    cumulative: 'false',
+    dividendForm: 'dividend_form.pik_accrete',
+  };
+  const says = (...given: Parameters<typeof read>) =>
+    read(...given).told.map(({ severity, code, field, message }) => [
+      `${severity} ${code} ${field}`,
+      message,
+    ]);
+
+  it('cannot be both: a sale counts it as added, and the row is asked which it is', () => {
+    const asked = [
+      'warning lost_or_added cumulative',
+      '"Cumulative" says no, so a dividend that is not paid is lost, and "Dividend form" is "Accrues to the preference", which adds each one to what is owed. A sale counts them as added. Correct one of the two.',
+    ];
+    expect(says('preferred', ADDED)).toEqual([asked]);
+    // The two may come on rows of two days.
+    const { cumulative, ...before } = ADDED;
+    expect(says('preferred', { cumulative }, { before })).toEqual([asked]);
+    expect(says('preferred', { seniorityRank: '1' }, { before: ADDED })).toEqual([]);
+    for (const more of [
+      { cumulative: 'true' },
+      { dividendForm: 'dividend_form.cash' },
+      { dividendRate: '0' },
+    ])
+      expect(says('preferred', { ...ADDED, ...more })).toEqual([]);
+  });
+});
+
 describe('what a row of a later day cannot say on its own', () => {
   const says = (stated: TermsGiven['stated'], more: Partial<TermsGiven>) =>
     read('preferred', stated, more).told.map(({ code, message }) => [code, message]);

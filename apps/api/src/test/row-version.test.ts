@@ -10,6 +10,7 @@ import {
   problemDetails,
   rowVersionEtag,
   statisticRegister,
+  taskPage,
 } from '@pb/contracts';
 import type { RouteDefinition } from '@pb/contracts';
 import type { AppRole } from '@pb/db';
@@ -114,6 +115,7 @@ const VALID_BODY: Readonly<Record<string, object>> = {
     reason: 'The buyer walked away from the sale',
   },
   'POST /api/v1/approved-statistics/{id}/commands': { command: 'approve' },
+  'POST /api/v1/tasks/{id}/commands': { command: 'done' },
 };
 
 /**
@@ -186,6 +188,14 @@ describe('the routes the contract marks ifMatch', () => {
         `{${reviewer.id}}`,
       ],
     );
+    // And no task: a person adds one.
+    await h
+      .http()
+      .post('/api/v1/tasks')
+      .set('authorization', h.as('operations'))
+      .set('idempotency-key', 'row-version-test-task')
+      .send({ title: 'Ask for the budget' })
+      .expect(201);
   });
   afterAll(async () => {
     await h.close();
@@ -237,7 +247,8 @@ describe('the routes the contract marks ifMatch', () => {
    * Where each guarded record kind is read, and the table a seeded one comes from. A base case is
    * read with the other versions of its position, so its read is found by the position
    * (`parent`) and answers the versions in a list (`list`), each with its own row version; a
-   * version of the disclosure library is read in the library (`rows` finds every version in it).
+   * version of the disclosure library is read in the library, and a task in the list of tasks
+   * (`rows` finds every version in it).
    */
   const READS: Readonly<
     Record<
@@ -277,6 +288,11 @@ describe('the routes the contract marks ifMatch', () => {
       path: '/api/v1/approved-statistics',
       table: 'rpt.approved_statistic',
       rows: (body) => statisticRegister.parse(body).statistics,
+    },
+    task: {
+      path: '/api/v1/tasks',
+      table: 'ops.task',
+      rows: (body) => taskPage.parse(body).items,
     },
   };
 
@@ -335,7 +351,7 @@ describe('the routes the contract marks ifMatch', () => {
       const text = readFileSync(`${src}/${file}`, 'utf8');
       if (!text.includes('ifMatchVersions(')) continue;
       const answers = text.match(
-        /\): Promise<(ValuationRow|ValuationDetail|CapitalNoticeControlDetail|TradeTicketRow|WireInstructionDetail|ChangeRequestRow|ChangeRequestDetail|OpportunityDetail|ClosingDetail|ReportPackageDetail|UnderwritingCaseVersion|ValuationSuggestionRow|DisclosureVersion|ApprovedStatistic)> \{/g,
+        /\): Promise<(ValuationRow|ValuationDetail|CapitalNoticeControlDetail|TradeTicketRow|WireInstructionDetail|ChangeRequestRow|ChangeRequestDetail|OpportunityDetail|ClosingDetail|ReportPackageDetail|UnderwritingCaseVersion|ValuationSuggestionRow|DisclosureVersion|ApprovedStatistic|TaskRow)> \{/g,
       );
       expect(text.split('withEtag(').length - 1, file).toBe(answers?.length ?? 0);
     }
