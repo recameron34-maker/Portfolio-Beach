@@ -171,6 +171,7 @@ say({ when: 'quarter' }, [
   'three months ended',
   '3 months ended',
   'three months',
+  '3 months',
 ]);
 say({ when: 'month' }, [
   'month',
@@ -179,6 +180,10 @@ say({ when: 'month' }, [
   'mtd',
   'month to date',
   'month ended',
+  'one month ended',
+  '1 month ended',
+  'one month',
+  '1 month',
 ]);
 say({ when: 'year' }, [
   'year',
@@ -194,8 +199,12 @@ say({ when: 'year' }, [
   'year ended',
   'six months ended',
   '6 months ended',
+  'six months',
+  '6 months',
   'nine months ended',
   '9 months ended',
+  'nine months',
+  '9 months',
 ]);
 say({ when: 'to_date' }, [
   'to date',

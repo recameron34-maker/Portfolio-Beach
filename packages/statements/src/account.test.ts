@@ -1247,6 +1247,34 @@ describe('a statement whose parts stand over one another', () => {
     },
   );
 
+  it.each([
+    ['3 Months Ended', '9 Months Ended'],
+    ['3 months ended', '12 months ended'],
+  ])('answers "%s" before "%s"', async (short, long) => {
+    const read = await figuresOf((p) => {
+      p.text('Example Growth Partners III, L.P.');
+      p.text('Capital Account Statement');
+      p.text('As of September 30, 2026');
+      p.text('Limited Partner: Sample Beach Co-Invest I, L.P.');
+      p.text('Amounts in USD');
+      p.stops([left(72), right(430), right(540)]);
+      p.row('', short, long);
+      p.row('', '9/30/2026', '9/30/2026');
+      p.row('Beginning capital', '9,850,000', '8,400,000');
+      p.row('Contributions', '-', '1,500,000');
+      p.row('Distributions', '(40,000)', '(300,000)');
+      p.row('Net gain', '215,000', '425,000');
+      p.row('Ending capital', '10,025,000', '10,025,000');
+    });
+    expect(read).toEqual([
+      'beginning_capital_balance = 9850000 USD, p1 "Beginning capital 9,850,000"',
+      'contributions_in_period: none, p1 "Contributions -". The paper prints a dash here.',
+      'distributions_in_period = 40000 USD, p1 "Distributions (40,000)"',
+      'net_gain_loss = 215000 USD, p1 "Net gain 215,000"',
+      'ending_capital_balance = 10025000 USD, p1 "Ending capital 10,025,000"',
+    ]);
+  });
+
   it('does not lay the time under a title on the column it happens to end with', async () => {
     const across = [center(127), center(255), center(400)];
     const read = await figuresOf((p) => {
