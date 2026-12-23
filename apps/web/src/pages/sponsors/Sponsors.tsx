@@ -1,16 +1,17 @@
-import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useParams } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Input, Label } from '@fluentui/react-components';
-import { Search16Regular } from '@fluentui/react-icons';
 import type { FundTerms, SponsorDetail, SponsorSummary } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
-import { sponsorQuery, sponsorsQuery } from '../../app/queries.js';
+import { sponsorQuery, sponsorsFoundQuery, sponsorsQuery } from '../../app/queries.js';
 import { HorizontalBars } from '../../components/charts/index.js';
 import { CoverageNote } from '../../components/CoverageNote.js';
+import { TablesOf } from '../../components/DownloadTable.js';
 import { EntryCell, FigureCells } from '../../components/FigureCells.js';
+import { ListBar } from '../../components/ListBar.js';
+import { ListSearch } from '../../components/ListSearch.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Breadcrumbs,
@@ -20,13 +21,18 @@ import {
   NumCell,
   PageHeader,
   PageSkeleton,
+  RowsSkeleton,
   SectionHeader,
   StatTile,
-  TableWrap,
 } from '../../components/ui.js';
 import { formatMoic, formatMoneyM, irrDisplay, labelOf, MISSING } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
-import { chargesWords, fundDays } from '../../lib/terms.js';
+import { useListAddress } from '../../lib/list-address.js';
+import { isBehind } from '../../lib/pages.js';
+import { positionColumns, positionLines } from '../../lib/position-file.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
+import { chargesWords, fundDays, termsColumns } from '../../lib/terms.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { EditRecordButton, RecordButton, RecordResult } from '../book/RecordButton.js';
@@ -35,6 +41,7 @@ import {
   CommitmentFigures,
   CommitmentHeads,
 } from '../capital/commitment-figures.js';
+import { commitmentColumns, commitmentLines } from '../capital/commitment-file.js';
 import { NO_CASH_FLOW_NOTE } from '../portfolio/vehicle-ui.js';
 import { RecordComments } from '../work/Comments.js';
 import { RecordTasks } from '../work/Tasks.js';
@@ -48,7 +55,6 @@ import {
 } from '../../lib/value-words.js';
 import {
   chartedWords,
-  filterSponsors,
   fundSizeLabel,
   navByPosition,
   RELATIONSHIP_WORDS,
@@ -62,9 +68,17 @@ import { balanceTiles } from '../../lib/tiles.js';
 
 /* ---- Sponsors directory (/sponsors) ---- */
 
+const SPONSORS: readonly FileColumn<SponsorSummary>[] = [
+  ['Name', 'text', (s) => s.name],
+  ['Tier', 'text', (s) => labelOf(s.tier)],
+  ['HQ', 'text', (s) => labelOf(s.hqGeography)],
+  ['Funds', 'count', (s) => s.fundCount],
+  ['Active positions', 'count', (s) => s.activeInvestments],
+];
+
 function SponsorsTable({ items }: { items: SponsorSummary[] }): ReactNode {
   return (
-    <TableWrap label="Sponsors">
+    <TableWrap label="Sponsors" file="above">
       <table className="pb-table" aria-label="Sponsors">
         <thead>
           <tr>
@@ -103,13 +117,19 @@ function SponsorsTable({ items }: { items: SponsorSummary[] }): ReactNode {
 
 /** The sponsor directory (M6): firm-side data only until contacts and interactions arrive in Phase 5. */
 export function SponsorsPage(): ReactNode {
+  const [address, narrowBy] = useListAddress('sponsors');
+  const words = address.q ?? '';
   const q = useQuery({ ...sponsorsQuery, placeholderData: keepPreviousData });
-  const [search, setSearch] = useState('');
+  const found = useQuery({ ...sponsorsFoundQuery(words), placeholderData: keepPreviousData });
   const log = useActionLog();
   if (q.isPending) return <PageSkeleton rows={8} />;
   const items = q.isError ? [] : q.data.items;
-  const shown = filterSponsors(items, search);
   const listed = !q.isError && items.length > 0;
+  const page = found.data;
+  const file =
+    page === undefined || page.items.length === 0
+      ? null
+      : tableFile('sponsors', SPONSORS, page.items, underFilters('sponsors', address));
   return (
     <>
       <PageHeader
@@ -118,32 +138,14 @@ export function SponsorsPage(): ReactNode {
           <span className="pb-meta-list">
             {listed ? (
               <span data-testid="sponsors-count">
-                {sponsorCountLabel(shown.length, items.length)}
+                {sponsorCountLabel(page?.items.length ?? items.length, items.length)}
               </span>
             ) : null}
             <span>Funds, positions and commitments by sponsor</span>
             <span>{RELATIONSHIP_WORDS.both} on each sponsor&apos;s page</span>
           </span>
         }
-        actions={
-          <>
-            {listed ? (
-              <span className="pb-sponsors-search">
-                <Label htmlFor="sponsor-search" className="pb-visually-hidden">
-                  Search
-                </Label>
-                <Input
-                  id="sponsor-search"
-                  contentBefore={<Search16Regular />}
-                  placeholder="Search sponsors"
-                  value={search}
-                  onChange={(_e, d) => setSearch(d.value)}
-                />
-              </span>
-            ) : null}
-            <RecordButton kind="sponsor" primary onSaid={log.record} />
-          </>
-        }
+        actions={<RecordButton kind="sponsor" primary onSaid={log.record} />}
       />
       <RecordResult log={log} />
       {q.isError ? (
@@ -159,14 +161,21 @@ export function SponsorsPage(): ReactNode {
         </Card>
       ) : (
         <Card>
-          {shown.length === 0 ? (
+          <ListBar views="/sponsors" file={file} busy={isBehind(found)}>
+            <ListSearch words={address.q} narrowBy={narrowBy} placeholder="Search sponsors" />
+          </ListBar>
+          {found.isError ? (
+            <UnavailableState error={found.error} subject="Sponsors" />
+          ) : page === undefined ? (
+            <RowsSkeleton rows={8} />
+          ) : page.items.length === 0 ? (
             <EmptyState
-              title={`No sponsor matches "${search.trim()}"`}
+              title={`No sponsor matches "${words}"`}
               detail="Clear the search to see every sponsor."
               testId="sponsors-no-match"
             />
           ) : (
-            <SponsorsTable items={shown} />
+            <SponsorsTable items={page.items} />
           )}
         </Card>
       )}
@@ -289,6 +298,20 @@ function ExposureCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
   );
 }
 
+const FUNDS: readonly FileColumn<SponsorDetail['funds'][number]>[] = [
+  ['Name', 'text', (f) => f.name],
+  ['Vintage', 'year', (f) => f.vintage],
+  ['Strategy', 'text', (f) => labelOf(f.strategy)],
+  ['Fund currency', 'text', (f) => f.currency],
+  ['Target size', 'money', (f) => f.sizeTarget],
+  ['Final size', 'money', (f) => f.sizeFinal],
+  ...termsColumns<SponsorDetail['funds'][number]>((f) => f.terms),
+  ['Aliases', 'text', (f) => f.aliases.join(', ')],
+  ['Holdings', 'count', (f) => f.holdings],
+  ['Our positions', 'count', (f) => f.ourPositions],
+  ['Our commitment', 'money', (f) => f.ourCommitment],
+];
+
 /** What a fund charges, with its days to pay a call and when it ends under it. */
 function TermsCell({ terms, asOf }: { terms: FundTerms; asOf: string }): ReactNode {
   const charges = chargesWords(terms);
@@ -327,7 +350,7 @@ function FundsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
           <AddFilesLine />
         </>
       ) : (
-        <TableWrap label="Funds">
+        <TableWrap label="Funds" file={tableFile('sponsor.funds', FUNDS, funds)}>
           <table className="pb-table" aria-label="Funds">
             <thead>
               <tr>
@@ -392,7 +415,15 @@ function PositionsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
           a deal this sponsor leads.
         </EmptyLine>
       ) : (
-        <TableWrap label="Our positions">
+        <TableWrap
+          label="Our positions"
+          file={tableFile(
+            'sponsor.positions',
+            positionColumns(['Vehicle'], { distributed: false }),
+            positionLines(positions, m),
+            { asOf: sponsor.asOf },
+          )}
+        >
           <table className="pb-table" aria-label="Our positions">
             <thead>
               <tr>
@@ -462,7 +493,19 @@ function CommitmentsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
         </EmptyLine>
       ) : (
         <>
-          <TableWrap label="Commitments">
+          <TableWrap
+            label="Commitments"
+            file={tableFile(
+              'sponsor.commitments',
+              commitmentColumns([
+                'Vehicle',
+                'Sponsor fund',
+                ...(withClient ? ['Client' as const] : []),
+              ]),
+              commitmentLines(rows, { amount: sponsor.totalCommitted }),
+              { asOf: sponsor.asOf },
+            )}
+          >
             <table className="pb-table pb-cap-commitments" aria-label="Commitments">
               <thead>
                 <tr>
@@ -571,12 +614,14 @@ export function SponsorDetailPage(): ReactNode {
         </p>
       ) : null}
       <SponsorTiles sponsor={s} />
-      <FundsCard sponsor={s} />
-      <PositionsCard sponsor={s} />
-      {s.positions.length > 0 ? <ExposureCard sponsor={s} /> : null}
-      <CommitmentsCard sponsor={s} />
-      <FundCompaniesCard sponsor={s} />
-      <SponsorRelationships sponsor={s} />
+      <TablesOf id={s.id} name={s.name}>
+        <FundsCard sponsor={s} />
+        <PositionsCard sponsor={s} />
+        {s.positions.length > 0 ? <ExposureCard sponsor={s} /> : null}
+        <CommitmentsCard sponsor={s} />
+        <FundCompaniesCard sponsor={s} />
+        <SponsorRelationships sponsor={s} />
+      </TablesOf>
       <RecordTasks
         about={{ entity: 'core.sponsor', id: s.id, name: s.name, under: null }}
         empty="A task about this manager stands here until it is done."

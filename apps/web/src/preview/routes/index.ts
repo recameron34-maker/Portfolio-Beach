@@ -64,6 +64,7 @@ import {
   runRoute,
   runsRoute,
 } from './extraction.js';
+import { auditEvidenceRoute, everythingRoute, recordExportRoute } from './exports.js';
 import { flagRoute } from './flags.js';
 import {
   intakeCommandRoute,
@@ -73,8 +74,7 @@ import {
   intakeImportRoute,
 } from './intake.js';
 import { lookthroughReconcileRoute, lookthroughRunRoute } from './lookthrough.js';
-import { boardExportRoute, boardRoute, outlookRoute, setOutlookRoute } from './monitoring.js';
-import { valueCreationExportRoute } from './valueCreation.js';
+import { boardRoute, outlookRoute, setOutlookRoute } from './monitoring.js';
 import { opsDropDropsRoute, opsDropImportRoute } from './opsDrop.js';
 import {
   createDiligenceTaskRoute,
@@ -106,6 +106,7 @@ import {
   scheduleCommandRoute,
   scheduleEntryRoute,
 } from './schedule.js';
+import { searchRoute } from './search.js';
 import {
   commentsRoute,
   createCommentRoute,
@@ -136,6 +137,7 @@ import {
   valuationCommandRoute,
   valuationDetailRoute,
 } from './valuations.js';
+import { changeViewRoute, keepViewRoute, removeViewRoute, viewsRoute } from './views.js';
 import {
   issueWeeklyReportRoute,
   weeklyIssueFileRoute,
@@ -168,14 +170,22 @@ export type { SimContext, SimRoute } from './common.js';
  * position, whose comparison is worked out here on every read, a sale of a company at a value
  * somebody types, the valuation suggestions, the reporting packages and the weekly issues, which
  * are never recorded, the disclosure library, seeded from the recorded one, the tasks and the
- * comments of the session, and My work, which gathers what the others answer). A literal path is
- * listed before the parameterized path it would also match (the review queue before the document,
- * the batch commands before a version's commands, the quarter-end check before a request's
- * commands).
+ * comments of the session, and My work, which gathers what the others answer), the search over all
+ * of them and the views that are kept of a list. A literal path is listed before the parameterized
+ * path it would also match (the review queue before the document, the batch commands before a
+ * version's commands, the quarter-end check before a request's commands).
  * Anything else that is not a GET is a miss.
  */
 export const SIM_ROUTES: readonly SimRoute[] = [
   flagRoute,
+  searchRoute,
+  viewsRoute,
+  keepViewRoute,
+  changeViewRoute,
+  removeViewRoute,
+  recordExportRoute,
+  everythingRoute,
+  auditEvidenceRoute,
   createValuationRoute,
   valuationBatchCommandRoute,
   valuationCommandRoute,
@@ -244,10 +254,8 @@ export const SIM_ROUTES: readonly SimRoute[] = [
   runRoute,
   runCommandRoute,
   boardRoute,
-  boardExportRoute,
   outlookRoute,
   setOutlookRoute,
-  valueCreationExportRoute,
   capitalStructureRoute,
   underwritingReadRoute,
   underwritingWaitingRoute,

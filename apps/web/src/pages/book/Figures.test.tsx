@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import type { BookFile, BookPool, BookRow } from '@pb/contracts';
+import { mockApi } from '../../test/api-mock.js';
+import { downloadOf, exportRoute } from '../../test/downloads.js';
 import { renderWithQuery } from '../../test/render.js';
 import { FiguresSection } from './Figures.js';
 
@@ -102,6 +104,34 @@ describe('the book before and after a file', () => {
     expect(row(/^All vehicles, as on Home/)).toHaveTextContent('1.61x was 1.51x');
     expect(within(table).getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/');
     expect(screen.getByText('1 other vehicle stands as it did.')).toBeInTheDocument();
+  });
+
+  it('is taken away with both sides of each figure in full', async () => {
+    mockApi({ '/api/v1/exports': exportRoute });
+    show(file(pool(), WITHOUT_A_VALUE));
+    const { file: taken } = await downloadOf('The book before and after');
+    const rows = taken.rows.map((row) =>
+      row.map(({ text }, c) => `${taken.headings[c]}: ${text || 'open'}`),
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toEqual([
+      'Vehicle: Sample Beach Co-Invest I',
+      'Positions, before: 3',
+      'Positions, after: 4',
+      'Active positions, before: 3',
+      'Active positions, after: 4',
+      'Invested, before: 412000000',
+      'Invested, after: 420000000',
+      'Distributed, before: 61500000',
+      'Distributed, after: 61500000',
+      'NAV, before: 560250000',
+      'NAV, after: open',
+      'Gross MOIC, before: 1.509',
+      'Gross MOIC, after: open',
+      'As of, before: 2026-12-21',
+      'As of, after: 2026-12-21',
+    ]);
+    expect(rows[1]?.[0]).toBe('Vehicle: All vehicles');
   });
 
   it('says why a figure is open, and which positions leave it so', () => {

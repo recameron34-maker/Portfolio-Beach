@@ -18,7 +18,9 @@ import { describeActionError, useCapitalNoticeCommand } from '../../app/mutation
 import { capitalNoticeQuery, meQuery } from '../../app/queries.js';
 import { plainWords } from '../../components/plain-words.js';
 import { StepStrip } from '../../components/StepStrip.js';
+import { TablesOf } from '../../components/DownloadTable.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Breadcrumbs,
@@ -32,7 +34,6 @@ import {
   SectionHeader,
   SimulatedBadge,
   StatTile,
-  TableWrap,
 } from '../../components/ui.js';
 import { formatDate, formatDateTime, labelOf, MISSING } from '../../lib/format.js';
 import {
@@ -53,6 +54,7 @@ import {
   wireTone,
 } from '../../lib/states.js';
 import type { CommandOption } from '../../lib/states.js';
+import { tableFile } from '../../lib/table-file.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import {
   ActionLogCard,
@@ -227,7 +229,20 @@ function CashFlowsCard({ notice }: { notice: CapitalNoticeDetail }): ReactNode {
           detail="They are created when the ticket is approved and funding is confirmed."
         />
       ) : (
-        <TableWrap label={title}>
+        <TableWrap
+          label={title}
+          file={tableFile(
+            'notice.cash_flows',
+            [
+              ['Date', 'day', (f) => f.date],
+              ['Type', 'text', (f) => labelOf(f.flowType)],
+              ['Currency', 'text', () => notice.currency],
+              ['Amount', 'money', (f) => f.amount],
+              ['Status', 'text', (f) => labelOf(f.status)],
+            ],
+            notice.cashFlows,
+          )}
+        >
           <table className="pb-table" aria-label={title}>
             <thead>
               <tr>
@@ -652,7 +667,9 @@ function Workings({ notice }: { notice: CapitalNoticeDetail }): ReactNode {
             />
           )}
         </Card>
-        <CashFlowsCard notice={notice} />
+        <TablesOf id={notice.id} name={`${labelOf(notice.noticeType)}: ${noticeSubject(notice)}`}>
+          <CashFlowsCard notice={notice} />
+        </TablesOf>
       </div>
     </>
   );

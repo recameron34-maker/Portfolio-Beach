@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 import type { PositionSecurities } from '@pb/contracts';
-import { ReasonCell, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { ReasonCell } from '../../components/ui.js';
+import { classesFile } from './securities-files.js';
 import { classRow, inOrder, ownedCell } from './words.js';
 
 const TITLE = 'Classes of the company';
@@ -24,7 +26,7 @@ const COLUMNS = [
 export function ClassTable({ answer }: { answer: PositionSecurities }): ReactNode {
   const rows = inOrder(answer.classes).map((cls) => classRow(cls, answer));
   return (
-    <TableWrap label={TITLE}>
+    <TableWrap label={TITLE} file={classesFile(answer)}>
       <table className="pb-table pb-deal-totals pb-sec-table" aria-label={TITLE}>
         <thead>
           <tr>

@@ -1,6 +1,7 @@
 import { D, addMonths, daysBetween } from '@pb/calc';
 import type { FundTerms } from '@pb/contracts';
 import { formatDate, plural } from './format.js';
+import type { FileColumn } from './table-file.js';
 
 /*
  * What a fund charges and when it, or one of our vehicles, stops investing and ends, in words. How
@@ -45,6 +46,18 @@ export const fundDays = (terms: FundTerms, asOf: string): string[] => [
     ? []
     : [`${plural(terms.noticeDays, 'business day')} to pay a call`]),
   ...fundEnds(terms, asOf),
+];
+
+/** The same in a file of a table, a column for each, under the words of a fund's record. */
+export const termsColumns = <Row>(
+  of: (row: Row) => FundTerms | null | undefined,
+): FileColumn<Row>[] => [
+  ['Management fee', 'percent', (row) => of(row)?.managementFee],
+  ['Carried interest', 'percent', (row) => of(row)?.carriedInterest],
+  ['Preferred return', 'percent', (row) => of(row)?.preferredReturn],
+  ['Investment period end', 'day', (row) => of(row)?.investmentPeriodEnd],
+  ['Term end', 'day', (row) => of(row)?.termEnd],
+  ['Business days to pay a call', 'count', (row) => of(row)?.noticeDays],
 ];
 
 /** A share with every decimal it was given: a fee of 1.75% is not one of 1.8%. */

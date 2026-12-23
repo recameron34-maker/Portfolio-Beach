@@ -221,6 +221,16 @@ describe('contracts', () => {
     expect(pageQuery.safeParse({ cursor: 'SU5WLTAwMTI' }).success).toBe(true);
   });
 
+  it('refuses half of a character in a filter, which a view and the trail could not keep', () => {
+    const cedar = 'Cedar \u{1f332}';
+    expect(filterText.safeParse(cedar).success).toBe(true);
+    const halves = [cedar.slice(0, -1), `${cedar.slice(-1)} Cedar`];
+    for (const half of halves)
+      expect(filterText.safeParse(half).error?.issues.map(({ message }) => message)).toEqual([
+        'Half of a character is not allowed',
+      ]);
+  });
+
   it('reports a malformed date once, by its shape, and never runs the calendar on it', () => {
     for (const bad of ['2025-2-3', '20250630', '2025-06-30T00:00:00Z', '', 'today']) {
       const result = isoDate.safeParse(bad);

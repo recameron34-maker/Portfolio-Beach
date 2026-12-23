@@ -31,6 +31,7 @@ import { lockBook } from '../book/lock.js';
 import { decodeCursor, encodeCursor } from '../common/cursor.js';
 import { fmtDate } from '../common/dates.js';
 import { configInteger, configIntegerList, configStringList } from '../common/definitions.js';
+import { found } from '../common/names.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
 import { requireFreshRow } from '../common/row-version.js';
 import { systemStep } from '../common/system-step.js';
@@ -231,6 +232,7 @@ export class CapitalService {
         ),
       );
     }
+    if (opts.q !== undefined) conditions.push(found('notice', opts.q));
     if (opts.state !== undefined) conditions.push(eq(notice.state, opts.state));
     if (opts.vehicleId !== undefined) conditions.push(eq(notice.vehicleId, opts.vehicleId));
     if (opts.investmentId !== undefined) conditions.push(noticesOfPosition(opts.investmentId));

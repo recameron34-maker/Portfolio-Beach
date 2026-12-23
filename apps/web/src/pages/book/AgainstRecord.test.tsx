@@ -5,6 +5,8 @@ import type { Principal, StatementsAgainstRecord } from '@pb/contracts';
 import { setCredential } from '../../app/session.js';
 import { mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
+import { downloadOf } from '../../test/downloads.js';
+import type { CaughtFile } from '../../test/downloads.js';
 import {
   oneAccountFixture,
   STATED,
@@ -224,4 +226,52 @@ it('says what fills it while no statement is on record, with the one action that
     '/data/add',
   );
   expect(screen.queryByTestId('statements-lead')).toBeNull();
+});
+
+describe('every line as a file', () => {
+  const textOf = ({ file }: CaughtFile): string[] =>
+    file.rows.map((row) => row.map(({ text }) => text).join(' | '));
+
+  it('has a row for each line, in the order of the page and with each amount in full', async () => {
+    await show(statementsFixture());
+    const caught = await downloadOf('Statement against record');
+    expect(caught.file.headings).toEqual([
+      'Company or fund',
+      'Investment',
+      'Vehicle',
+      'Client',
+      'As of',
+      'Source',
+      'Currency',
+      'Line',
+      'Stated',
+      'Our record',
+      'Difference',
+      'Result',
+      'What ours is',
+    ]);
+    const growth =
+      'Example Growth Partners IV | SB-001 | Trial Primary Program 2021 |  | 2026-09-30 | capital account statement | USD';
+    const fern =
+      'Trial Fern Logistics | SB-003 | Sample Beach Co-Invest I |  | 2026-09-30 | schedule | USD';
+    const rows = textOf(caught);
+    expect(rows).toHaveLength(10);
+    expect(rows.slice(0, 4)).toEqual([
+      `${growth} | Opening balance | 7350000.5 | 7350000.5 | 0 | Agrees | `,
+      `${growth} | Contributions in the period | 750000 | 500000 | 250000 | Differs | Ours are the payments on record from Jul 1, 2026 to Sep 30, 2026. The notices due in that time come to 750,000.`,
+      `${growth} | Unfunded | 12750000 | 13000000 | -250000 | Differs | This is the same difference as in the lines above.`,
+      `${growth} | Closing balance | 8200000 |  |  | Not compared | No value is on record for Sep 30, 2026.`,
+    ]);
+    expect(rows[6]).toBe(
+      `${fern} | Contributions to date | 5000000 | 2000000 | 3000000 | Not compared | The first payments may not be on record: those that are come to less.`,
+    );
+    expect(caught.file.about.get('As of')).toBe(STATEMENTS_AS_OF);
+  });
+
+  it('is of the one account where the page is, with every statement of it', async () => {
+    await show(oneAccountFixture(), { account: STATED.growthPosition });
+    const caught = await downloadOf('Statement against record');
+    expect(textOf(caught)).toHaveLength(6);
+    expect(caught.file.about.get('Filter: Account')).toBe('Example Growth Partners IV');
+  });
 });

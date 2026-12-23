@@ -7,8 +7,18 @@ import { ChevronLeft16Regular, ChevronRight16Regular } from '@fluentui/react-ico
 import type { CapitalNoticePage, CapitalNoticeRow, CapitalNoticeState } from '@pb/contracts';
 import { privateMode } from '../../app/env.js';
 import { CAPITAL_TABS } from '../../app/nav.js';
-import { capitalNoticesQuery, LIST_LIMIT } from '../../app/queries.js';
+import {
+  capitalNoticesPage,
+  capitalNoticesQuery,
+  LIST_LIMIT,
+  taxonomyQuery,
+  vehiclesQuery,
+} from '../../app/queries.js';
+import type { CapitalNoticeFilters } from '../../app/queries.js';
+import { ListBar } from '../../components/ListBar.js';
+import { ListSearch } from '../../components/ListSearch.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -19,25 +29,29 @@ import {
   PageHeader,
   PageSkeleton,
   SectionHeader,
-  TableWrap,
   TabNav,
   Toolbar,
 } from '../../components/ui.js';
 import { formatDate, labelOf, plural } from '../../lib/format.js';
+import { useListAddress } from '../../lib/list-address.js';
 import { checkNote, isSettled, noticeState, openWords, paymentNote } from '../../lib/notices.js';
 import { dueLabel, dueTone } from '../../lib/states.js';
+import { everyRow, isBehind } from '../../lib/pages.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { RecordButton, RecordResult } from '../book/RecordButton.js';
+import { attentionFile } from './notice-files.js';
 import {
   byDueDate,
-  distinctNames,
   filterNotices,
-  isNoticeState,
+  NOTICE_STATES,
   noticeAmount,
   noticeCounts,
   noticeSubject,
   noticeTypes,
+  noticeVehicles,
   statesShown,
 } from './notices.js';
 import './capital.css';
@@ -150,7 +164,7 @@ function AttentionCard({ page }: { page: CapitalNoticePage }): ReactNode {
           detail={`Every notice is ${noticeState('Reconciled').word.toLowerCase()} as of ${formatDate(page.asOf)}.`}
         />
       ) : (
-        <TableWrap label="Notices in flight or due soon">
+        <TableWrap label="Notices in flight or due soon" file={attentionFile(rows, page)}>
           <table className="pb-table" aria-label="Notices in flight or due soon">
             <thead>
               <tr>
@@ -188,35 +202,94 @@ function AttentionCard({ page }: { page: CapitalNoticePage }): ReactNode {
 /** Rows per page of the notice register: the full history runs to hundreds of notices. */
 const PAGE_SIZE = 25;
 
-function NoticesCard({ page }: { page: CapitalNoticePage }): ReactNode {
-  const [state, setStateFilter] = useState<CapitalNoticeState | ''>('');
-  const [noticeType, setNoticeTypeFilter] = useState('');
-  const [vehicle, setVehicleFilter] = useState('');
-  const [includeReconciled, setIncludeReconciledFilter] = useState(true);
-  const [pageIndex, setPageIndex] = useState(0);
-  // Any filter change starts again from the first page.
-  const refilter =
-    <T,>(set: (value: T) => void) =>
-    (value: T): void => {
-      set(value);
-      setPageIndex(0);
-    };
-  const setState = refilter(setStateFilter);
-  const setNoticeType = refilter(setNoticeTypeFilter);
-  const setVehicle = refilter(setVehicleFilter);
-  const setIncludeReconciled = refilter(setIncludeReconciledFilter);
-  const rows = filterNotices(page.items, { state, noticeType, vehicle, includeReconciled });
+const oneStateOf = (state: CapitalNoticeState): boolean =>
+  NOTICE_STATES.filter((other) => noticeState(other).word === noticeState(state).word).length === 1;
+
+/**
+ * The types and the vehicles the register can be narrowed by: those of its notices, and every one
+ * there is where more notices exist than are read here.
+ */
+function useChoices({ items, nextCursor }: CapitalNoticePage): {
+  types: string[];
+  vehicles: { id: string; name: string }[];
+} {
+  const enabled = nextCursor !== null;
+  const every = useQuery({ ...vehiclesQuery, enabled }).data?.items ?? [];
+  const lists = useQuery({ ...taxonomyQuery, enabled }).data?.domains ?? [];
+  const terms = lists.find(({ domain }) => domain === 'notice_type')?.terms ?? [];
+  if (!enabled) return { types: noticeTypes(items), vehicles: noticeVehicles(items) };
+  return {
+    types: noticeTypes([...items, ...terms.map(({ code }) => ({ noticeType: code }))]),
+    vehicles: noticeVehicles([
+      ...items,
+      ...every.map(({ id, name }) => ({ vehicleId: id, vehicleName: name })),
+    ]),
+  };
+}
+
+function NoticesCard({ all }: { all: CapitalNoticePage }): ReactNode {
+  const [address, narrowBy] = useListAddress('notices');
+  const { q, type = '', vehicle = '', state = '' } = address;
+  const includeReconciled = address.settled === undefined;
+  // The API narrows the register, so a filter counts past the first page of it. A word that stands
+  // for several states of this build is one it does not know, and is narrowed here.
+  const asked: CapitalNoticeFilters = {
+    q,
+    vehicleId: vehicle === '' ? undefined : vehicle,
+    noticeType: type === '' ? undefined : type,
+    state: state !== '' && oneStateOf(state) ? state : undefined,
+  };
+  const found = useQuery({ ...capitalNoticesQuery(asked), placeholderData: keepPreviousData });
+  const page = found.data ?? all;
+  const narrowed = (items: readonly CapitalNoticeRow[]): CapitalNoticeRow[] =>
+    filterNotices(items, { state, noticeType: type, vehicle, includeReconciled });
+  const rows = narrowed(page.items);
+  // Any change of the filters starts again from the first page.
+  const filters = JSON.stringify(address);
+  const [turned, setTurned] = useState({ filters, to: 0 });
+  const setPageIndex = (to: number): void => setTurned({ filters, to });
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
-  const current = Math.min(pageIndex, pages - 1);
+  const current = Math.min(turned.filters === filters ? turned.to : 0, pages - 1);
   const from = current * PAGE_SIZE;
   const shown = rows.slice(from, from + PAGE_SIZE);
-  const types = noticeTypes(page.items);
-  const vehicles = distinctNames(page.items.map((n) => n.vehicleName));
+  const { types, vehicles } = useChoices(all);
+  const vehicleName = vehicles.find((v) => v.id === vehicle)?.name;
   const settled = noticeState('Reconciled').word.toLowerCase();
+  const columns: readonly FileColumn<CapitalNoticeRow>[] = [
+    ['Due', 'day', (n) => n.dueDate],
+    ['Payment', 'text', (n) => paymentNote(n, page)],
+    ['Type', 'text', (n) => labelOf(n.noticeType)],
+    ['Company or fund', 'text', noticeSubject],
+    ['Vehicle', 'text', (n) => n.vehicleName],
+    ['Issued', 'day', (n) => n.issueDate],
+    ['Currency', 'text', (n) => n.currency],
+    ['Amount', 'money', (n) => n.amount],
+    [privateMode ? 'Paid' : 'Settled', 'money', (n) => n.settledAmount],
+    ['State', 'text', (n) => noticeState(n.state).word],
+    ['Stands out', 'text', (n) => checkNote(n.id, page)],
+  ];
+  const file =
+    rows.length === 0
+      ? null
+      : tableFile(
+          'notices',
+          columns,
+          async () =>
+            narrowed(await everyRow([page], (cursor) => capitalNoticesPage(asked, cursor))),
+          {
+            ...underFilters('notices', address, {
+              state: () => (state === '' ? undefined : noticeState(state).word),
+              vehicle: () => vehicleName ?? 'One vehicle',
+              settled: () => 'Left out',
+            }),
+            asOf: page.asOf,
+          },
+        );
   return (
     <Card testId="notice-board">
       <SectionHeader aside="Latest due date first">All notices</SectionHeader>
-      <Toolbar>
+      <ListBar views="/capital-activity" file={file} busy={isBehind(found)}>
+        <ListSearch words={q} narrowBy={narrowBy} label="Search" placeholder="Company or fund" />
         <Field>
           <Label htmlFor="notice-state">State</Label>
           <Dropdown
@@ -224,10 +297,7 @@ function NoticesCard({ page }: { page: CapitalNoticePage }): ReactNode {
             className="pb-cap-filter"
             value={state === '' ? 'All states' : noticeState(state).word}
             selectedOptions={[state]}
-            onOptionSelect={(_e, d) => {
-              const v = d.optionValue ?? '';
-              setState(isNoticeState(v) ? v : '');
-            }}
+            onOptionSelect={(_e, d) => narrowBy({ state: d.optionValue ?? '' })}
           >
             <Option value="">All states</Option>
             {statesShown().map((s) => (
@@ -242,9 +312,9 @@ function NoticesCard({ page }: { page: CapitalNoticePage }): ReactNode {
           <Dropdown
             id="notice-type"
             className="pb-cap-filter"
-            value={noticeType === '' ? 'All types' : labelOf(noticeType)}
-            selectedOptions={[noticeType]}
-            onOptionSelect={(_e, d) => setNoticeType(d.optionValue ?? '')}
+            value={type === '' ? 'All types' : labelOf(type)}
+            selectedOptions={[type]}
+            onOptionSelect={(_e, d) => narrowBy({ type: d.optionValue ?? '' })}
           >
             <Option value="">All types</Option>
             {types.map((t) => (
@@ -259,14 +329,14 @@ function NoticesCard({ page }: { page: CapitalNoticePage }): ReactNode {
           <Dropdown
             id="notice-vehicle"
             className="pb-cap-filter is-wide"
-            value={vehicle === '' ? 'All vehicles' : vehicle}
+            value={vehicle === '' ? 'All vehicles' : (vehicleName ?? 'One vehicle')}
             selectedOptions={[vehicle]}
-            onOptionSelect={(_e, d) => setVehicle(d.optionValue ?? '')}
+            onOptionSelect={(_e, d) => narrowBy({ vehicle: d.optionValue ?? '' })}
           >
             <Option value="">All vehicles</Option>
             {vehicles.map((v) => (
-              <Option key={v} value={v}>
-                {v}
+              <Option key={v.id} value={v.id}>
+                {v.name}
               </Option>
             ))}
           </Dropdown>
@@ -274,16 +344,18 @@ function NoticesCard({ page }: { page: CapitalNoticePage }): ReactNode {
         <Switch
           label={`Include ${settled}`}
           checked={includeReconciled}
-          onChange={(_e, d) => setIncludeReconciled(d.checked)}
+          onChange={(_e, d) => narrowBy({ settled: d.checked ? '' : 'no' })}
         />
-      </Toolbar>
-      {rows.length === 0 ? (
+      </ListBar>
+      {found.isError ? (
+        <UnavailableState error={found.error} subject="Capital notices" />
+      ) : rows.length === 0 ? (
         <EmptyState
           title="No notices match these filters"
-          detail={`Pick another state, type or vehicle, or include ${settled} notices.`}
+          detail={`Pick another state, type or vehicle, clear the search, or include ${settled} notices.`}
         />
       ) : (
-        <TableWrap label="Capital notices" tall>
+        <TableWrap label="Capital notices" tall busy={found.isPlaceholderData} file="above">
           <table className="pb-table" aria-label="Capital notices">
             <thead>
               <tr>
@@ -316,42 +388,44 @@ function NoticesCard({ page }: { page: CapitalNoticePage }): ReactNode {
           </table>
         </TableWrap>
       )}
-      <Toolbar
-        end={
-          pages > 1 ? (
-            <>
-              <Button
-                size="small"
-                appearance="subtle"
-                icon={<ChevronLeft16Regular />}
-                disabled={current === 0}
-                onClick={() => setPageIndex(current - 1)}
-              >
-                Previous
-              </Button>
-              <Button
-                size="small"
-                appearance="subtle"
-                icon={<ChevronRight16Regular />}
-                iconPosition="after"
-                disabled={current >= pages - 1}
-                onClick={() => setPageIndex(current + 1)}
-              >
-                Next
-              </Button>
-            </>
-          ) : undefined
-        }
-      >
-        <p className="pb-meta" data-testid="notice-count">
-          {pages > 1
-            ? `Notices ${from + 1} to ${from + shown.length} of ${rows.length}`
-            : rows.length === 1
-              ? '1 notice shown'
-              : `${rows.length} notices shown`}
-          {page.nextCursor === null ? null : `. Showing the first ${LIST_LIMIT}; more exist.`}
-        </p>
-      </Toolbar>
+      {found.isError ? null : (
+        <Toolbar
+          end={
+            pages > 1 ? (
+              <>
+                <Button
+                  size="small"
+                  appearance="subtle"
+                  icon={<ChevronLeft16Regular />}
+                  disabled={current === 0}
+                  onClick={() => setPageIndex(current - 1)}
+                >
+                  Previous
+                </Button>
+                <Button
+                  size="small"
+                  appearance="subtle"
+                  icon={<ChevronRight16Regular />}
+                  iconPosition="after"
+                  disabled={current >= pages - 1}
+                  onClick={() => setPageIndex(current + 1)}
+                >
+                  Next
+                </Button>
+              </>
+            ) : undefined
+          }
+        >
+          <p className="pb-meta" data-testid="notice-count">
+            {pages > 1
+              ? `Notices ${from + 1} to ${from + shown.length} of ${rows.length}`
+              : rows.length === 1
+                ? '1 notice shown'
+                : `${rows.length} notices shown`}
+            {page.nextCursor === null ? null : `. Showing the first ${LIST_LIMIT}; more exist.`}
+          </p>
+        </Toolbar>
+      )}
     </Card>
   );
 }
@@ -401,7 +475,7 @@ export function CapitalActivityPage(): ReactNode {
         <>
           <Tiles page={page} />
           <AttentionCard page={page} />
-          <NoticesCard page={page} />
+          <NoticesCard all={page} />
         </>
       )}
     </>

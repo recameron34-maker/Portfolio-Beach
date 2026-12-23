@@ -4,8 +4,8 @@ import type { ClosingDetail, OpportunityDetail } from '@pb/contracts';
 import { closingMachine, forbiddenPairs } from '@pb/workflows';
 import { createPreviewFetch } from '../shim.js';
 import { createPreviewState } from '../state.js';
-import type { PreviewState, SimDocument } from '../state.js';
-import { IDS, USERS, buildWorld, problemOf, send } from '../test-fixtures.js';
+import type { PreviewState } from '../state.js';
+import { IDS, USERS, buildWorld, hubDocument, problemOf, send } from '../test-fixtures.js';
 import type { Answer } from '../test-fixtures.js';
 
 /**
@@ -27,39 +27,14 @@ const env = {
   now: (): string => '2025-07-01T09:00:00.000Z',
 };
 
-const hubDocument: SimDocument = {
-  id: IDS.document,
-  sourceItemId: 'inbox/wire-confirmation.pdf',
+const confirmation = hubDocument({
   fileName: 'wire-confirmation.pdf',
-  folder: 'inbox',
   title: 'Wire confirmation',
-  docType: 'doc_type.other',
-  reviewStatus: 'Classified',
-  sponsorId: null,
-  sponsorFundId: null,
-  investmentId: null,
-  opportunityId: null,
-  periodEnd: null,
-  contentHash: 'b'.repeat(64),
-  sizeBytes: 100,
-  pageCount: 1,
-  receivedAt: '2025-06-01T10:00:00.000Z',
-  indexedAt: '2025-06-01T10:00:00.000Z',
-  classificationConfidence: null,
-  classifierEvidence: { keywords: [], candidates: [] },
-  classifiedById: null,
-  classifiedBy: null,
-  classifiedAt: null,
-  duplicateOfId: null,
-  textExcerpt: null,
-  pages: null,
-  unreadableCode: null,
-  rowVersion: 1,
-};
+});
 
 function setup(): { f: typeof fetch; state: PreviewState } {
   const state = createPreviewState();
-  state.documents.set(hubDocument.id, hubDocument);
+  state.documents.set(confirmation.id, confirmation);
   return { f: createPreviewFetch(buildWorld().fixtures, never, { env, state }), state };
 }
 

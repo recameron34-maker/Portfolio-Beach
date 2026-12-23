@@ -1,4 +1,4 @@
-import { API_PREFIX, isoDate, ROUTES } from '@pb/contracts';
+import { isoDate, mayUse, routeRoles } from '@pb/contracts';
 import type {
   AllocationRow,
   AllocationsPutBody,
@@ -11,6 +11,8 @@ import type {
   FitMeasureKey,
   IcDecision,
   LegalTerm,
+  ListAddress,
+  OpportunityBoardRow,
   OpportunityGates,
   OpportunityRow,
   Person,
@@ -32,8 +34,9 @@ import definitions from '../../../../../config/definitions.json';
 import type { StepStatus } from '../../components/StepStrip.js';
 import type { Tone } from '../../components/ui.js';
 import { formatDate, formatMoneyM, labelOf, MISSING, plural } from '../../lib/format.js';
-import { humanizeState } from '../../lib/states.js';
 import { WHO_READS_EVERY_CLIENT } from '../../lib/roles.js';
+import { humanizeState } from '../../lib/states.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { isFairValue } from '../valuations/board.js';
 import { withoutReferences } from '../../lib/references.js';
 
@@ -125,59 +128,74 @@ export function fitFlagText(flags: readonly FitMeasureKey[] | null): string | nu
   return `Draft fit flag: ${flags.map((key) => FIT_FLAG_WORDS[key]).join('; ')}`;
 }
 
-export interface PipelineFilters {
-  /** The deal lead's user id; '' for every owner. */
-  ownerId: string;
-  /** A deal_type code; '' for every type. */
-  dealType: string;
-}
-
+/** The deals of a deal lead and of a deal type; one that is not set leaves every deal in. */
 export function filterOpportunities<R extends OpportunityRow>(
   rows: readonly R[],
-  f: PipelineFilters,
+  { lead, dealType }: ListAddress<'deals'>,
 ): R[] {
   return rows.filter(
     (r) =>
-      (f.ownerId === '' || r.owner?.id === f.ownerId) &&
-      (f.dealType === '' || r.dealType === f.dealType),
+      (lead === undefined || r.owner?.id === lead) &&
+      (dealType === undefined || r.dealType === dealType),
   );
 }
 
-/** What the pass log's search holds while it is typed: '' for a filter not set. */
-export interface PassLogFilters {
-  q: string;
-  sponsorId: string;
-  /** A pass_reason code. */
-  reason: string;
-  /** ISO days from the date inputs: the day of the pass, both ends included. */
-  from: string;
-  to: string;
-}
-
-export const PASS_LOG_EMPTY: PassLogFilters = {
-  q: '',
-  sponsorId: '',
+/** Every search of the pass log, each set to nothing: what "Clear search" writes. */
+export const PASS_LOG_EMPTY: Required<ListAddress<'passed'>> = {
+  passed: '',
+  sponsor: '',
   reason: '',
   from: '',
   to: '',
 };
 
-const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** The pass log's search as the route takes it; the address holds only what can be asked. */
+export const passLogSearch = (f: ListAddress<'passed'>): OpportunitySearch => ({
+  q: f.passed,
+  sponsorId: f.sponsor,
+  passReasonCode: f.reason,
+  enteredFrom: f.from,
+  enteredTo: f.to,
+});
 
-/**
- * The search as the route takes it: only what is set, the text without the spaces around it, and
- * a date only once it is a whole day (a date input may hold a part of one while it is typed).
- */
-export function passLogSearch(f: PassLogFilters): OpportunitySearch {
-  const q = f.q.trim();
-  return {
-    q: q === '' ? undefined : q,
-    sponsorId: f.sponsorId === '' ? undefined : f.sponsorId,
-    passReasonCode: f.reason === '' ? undefined : f.reason,
-    enteredFrom: ISO_DAY.test(f.from) ? f.from : undefined,
-    enteredTo: ISO_DAY.test(f.to) ? f.to : undefined,
-  };
-}
+/** The sponsor and the fund of a deal, in one line. */
+export const sponsorText = (row: OpportunityRow): string =>
+  row.sponsorFund === null ? row.sponsor.name : `${row.sponsor.name}, ${row.sponsorFund.name}`;
+
+type DealColumn = FileColumn<OpportunityBoardRow | OpportunityRow>;
+const WHICH_DEAL: readonly DealColumn[] = [
+  ['Deal', 'text', (r) => r.name],
+  ['Company', 'text', (r) => r.companyName],
+  ['Sponsor', 'text', (r) => r.sponsor.name],
+  ['Fund', 'text', (r) => r.sponsorFund?.name],
+  ['Deal type', 'text', (r) => labelOf(r.dealType)],
+];
+const DEAL_LEAD: DealColumn = ['Deal lead', 'text', (r) => r.owner?.name ?? 'No deal lead'];
+/** Of such a deal the days are at least those counted, and the day is the one it had passed by. */
+const BROUGHT_IN: DealColumn = [
+  'Already at this stage when recorded',
+  'text',
+  (r) => (r.broughtIn ? 'Yes' : null),
+];
+
+/** The board and the closed deals as one table, stage by stage as they are drawn. */
+export const BOARD_FILE: readonly FileColumn<OpportunityBoardRow>[] = [
+  ...WHICH_DEAL,
+  ['Stage', 'text', (r) => humanizeState(r.stage)],
+  ['Target', 'money', (r) => r.targetCommitment],
+  DEAL_LEAD,
+  ['Days in stage', 'count', (r) => r.daysInStage],
+  BROUGHT_IN,
+  ['Draft fit flag', 'text', (r) => fitFlagText(r.fitFlags)],
+];
+
+export const PASS_LOG_FILE: readonly FileColumn<OpportunityRow>[] = [
+  ...WHICH_DEAL,
+  ['Reason', 'text', (r) => (r.passReasonCode === null ? null : labelOf(r.passReasonCode))],
+  ['Passed on', 'day', (r) => r.stageEnteredOn],
+  BROUGHT_IN,
+  DEAL_LEAD,
+];
 
 /**
  * What the pass log offers to search by, from the passed deals it read: how many there are,
@@ -665,15 +683,7 @@ export function termsOf(
     .map(({ code, label, plainWords }) => ({ code, label, plainWords }));
 }
 
-/** Roles a route admits, read from the contract's route table so the list lives in one place. */
-export function routeRoles(method: string, path: string): readonly string[] {
-  return ROUTES.find((r) => r.method === method && r.path === `${API_PREFIX}${path}`)?.roles ?? [];
-}
-
-/** True when the signed-in roles may use a route; an empty role list means any signed-in user. */
-export function mayUse(actorRoles: readonly string[], allowed: readonly string[]): boolean {
-  return allowed.length === 0 || actorRoles.some((r) => allowed.includes(r));
-}
+export { mayUse, routeRoles };
 
 /** The write routes the pipeline pages gate their forms on. */
 export const PIPELINE_ROLES = {

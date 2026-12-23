@@ -239,6 +239,17 @@ export function seedEventOrder(
   return { count: history.length + 1, history, tasks, decisions };
 }
 
+/** A view somebody keeps of a page's list (ops.kept_view), with everybody whose page opens on it. */
+export interface SimView {
+  id: string;
+  owner: Pick<SimActor, 'userId' | 'displayName'>;
+  page: string;
+  name: string;
+  filters: Record<string, string>;
+  shared: boolean;
+  firstFor: Set<string>;
+}
+
 /** An opportunity (deal.opportunity) with the child rows its detail shows. */
 export interface SimOpportunity {
   row: OpportunityRow;
@@ -481,6 +492,8 @@ export interface SimAuditEvent {
     | 'disclosure'
     | 'approved_statistic'
     | 'distribution_log'
+    | 'list'
+    | 'kept_view'
     | 'task'
     | 'schedule_entry'
     | 'comment';
@@ -876,6 +889,8 @@ export interface PreviewState {
    * session; null until then and again after a reset.
    */
   statistics: Map<string, ApprovedStatistic> | null;
+  /** The views that are kept of a page's list in this session, by id (ops.kept_view, decision 0041 D31). */
+  views: Map<string, SimView>;
   audit: SimAuditEvent[];
   idempotency: Map<string, StoredResponse>;
 }
@@ -939,6 +954,7 @@ export function createPreviewState(): PreviewState {
     openingIssue: null,
     disclosures: null,
     statistics: null,
+    views: new Map(),
     audit: [],
     idempotency: new Map(),
   };
@@ -978,6 +994,7 @@ export function resetPreviewState(state: PreviewState): void {
   state.openingIssue = null;
   state.disclosures = null;
   state.statistics = null;
+  state.views.clear();
   state.audit.length = 0;
   state.idempotency.clear();
 }

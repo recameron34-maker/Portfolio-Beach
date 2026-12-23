@@ -1,10 +1,11 @@
 import { Controller, Get, Inject, Param, Query, Req } from '@nestjs/common';
 import type { AdapterSet, Principal } from '@pb/adapters';
+import { clientListQuery } from '@pb/contracts';
 import type { ClientList, CommitmentList, VehicleDetail } from '@pb/contracts';
 import { CurrentPrincipal } from '../auth/principal.js';
 import type { RequestWithPrincipal } from '../auth/principal.js';
 import { ADAPTERS } from '../common/tokens.js';
-import { asOfOrToday, requireUuid } from '../common/validate.js';
+import { asOfOrToday, parseOrProblem, requireUuid } from '../common/validate.js';
 import { VehiclesService } from './vehicles.service.js';
 
 @Controller('api/v1')
@@ -50,10 +51,11 @@ export class VehiclesController {
     @CurrentPrincipal() principal: Principal,
     @Req() req: RequestWithPrincipal,
   ): Promise<ClientList> {
-    return this.service.clients(
-      principal,
-      req.id ?? 'unknown',
-      asOfOrToday(query, this.adapters.clock),
+    const { q, asOf = this.adapters.clock.today() } = parseOrProblem(
+      clientListQuery,
+      query,
+      'query',
     );
+    return this.service.clients(principal, req.id ?? 'unknown', asOf, q);
   }
 }

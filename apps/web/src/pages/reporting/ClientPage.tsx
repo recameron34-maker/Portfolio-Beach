@@ -3,6 +3,7 @@ import { useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { clientsQuery } from '../../app/queries.js';
 import { ClientCard, ReportingWords } from '../../components/ClientLookThrough.js';
+import { TablesOf } from '../../components/DownloadTable.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { Breadcrumbs, ErrorState, PageHeader, PageSkeleton } from '../../components/ui.js';
 import { formatDate } from '../../lib/format.js';
@@ -64,7 +65,9 @@ export function ClientPage(): ReactNode {
           </span>
         }
       />
-      <ClientCard client={client} heading="Commitments and shares" />
+      <TablesOf id={id} name={client.name}>
+        <ClientCard client={client} asOf={q.data.asOf} heading="Commitments and shares" />
+      </TablesOf>
       <RecordTasks
         about={about}
         title="Questions and tasks"

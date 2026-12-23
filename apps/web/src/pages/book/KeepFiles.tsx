@@ -4,7 +4,8 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { Button } from '@fluentui/react-components';
 import type { DocumentDetail } from '@pb/contracts';
 import { hasPeriod } from '@pb/validation';
-import { Badge, Card, Notice, SectionHeader, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, Card, Notice, SectionHeader } from '../../components/ui.js';
 import { formatDate, MISSING, plural } from '../../lib/format.js';
 import { addedLine, docTypeLabel, subjectOf } from '../documents/documents.js';
 import { count, isPaper } from './book.js';
@@ -315,7 +316,7 @@ export function FilesToKeep({
         </p>
       )}
       {waiting.length > 1 ? <ForAll files={waiting} /> : null}
-      <TableWrap label="Files without figures">
+      <TableWrap label="Files without figures" file={{ none: 'a form' }}>
         <table className="pb-table pb-keep" aria-label="Files without figures">
           <thead>
             <tr>

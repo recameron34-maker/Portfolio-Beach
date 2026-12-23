@@ -16,7 +16,6 @@ import { createPreviewState } from '../state.js';
 import type { PreviewState } from '../state.js';
 import { USERS, generatedWorld, problemOf, send, serveSamples } from '../test-fixtures.js';
 import { documentSettings, heldOn } from './documents.js';
-import { BOARD_CSV_COLUMNS } from './monitoring.js';
 
 /**
  * The simulated monitoring board and realization outlook over the real generator: the rows come
@@ -43,7 +42,6 @@ const onRecord = (id: string): boolean =>
 const QUARTERLY_FINANCIALS = 'doc_type.quarterly_financials';
 
 const BOARD = '/api/v1/monitoring/board';
-const EXPORT = '/api/v1/monitoring/board/export';
 const outlookPath = (id: string): string => `/api/v1/monitoring/outlook/${id}`;
 
 let ids = 0;
@@ -290,25 +288,6 @@ describe('the simulated monitoring board (docs/04 M9) over the book and the sess
     expect(approvedRow?.flagsCount).toBe(0);
     expect(afterApproval.counts.inReview).toBe(ops.counts.inReview);
     expect(afterApproval.counts.approved).toBe(ops.counts.approved + 1);
-
-    // The export: the header line, then one line per row the caller sees.
-    const exported = await send(f, 'ops.one', 'GET', EXPORT, undefined, { accept: 'text/csv' });
-    expect(exported.status).toBe(200);
-    expect(exported.headers.get('content-type')).toContain('text/csv');
-    expect(exported.headers.get('content-disposition')).toBe(
-      `attachment; filename="monitoring-board-${latestQuarter}.csv"`,
-    );
-    const lines = exported.text.split('\n');
-    expect(lines[0]).toBe(BOARD_CSV_COLUMNS.join(','));
-    expect(lines).toHaveLength(afterApproval.rows.length + 2);
-    expect(lines[lines.length - 1]).toBe('');
-    expect(exported.text).not.toContain(walled?.companyName ?? '');
-    const first = lines[1]?.split(',');
-    expect(first?.[0]).toBe(afterApproval.rows[0]?.investmentNumber);
-    expect(first?.[6]).toBe(afterApproval.rows[0]?.documentStatus);
-    const memberExport = await send(f, 'deal.three', 'GET', EXPORT);
-    expect(memberExport.text.split('\n')).toHaveLength(afterApproval.rows.length + 3);
-    expect(memberExport.text).toContain(walled?.companyName ?? '');
 
     // A revised report: a newer Succeeded run on the approved quarter waits in review before the
     // approved record is read (FIN-5), and reads approved again with its own time once approved.

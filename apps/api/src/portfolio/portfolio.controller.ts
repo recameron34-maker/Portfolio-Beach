@@ -1,6 +1,6 @@
 import { Controller, Get, Inject, Param, Query, Req } from '@nestjs/common';
 import type { AdapterSet, Principal } from '@pb/adapters';
-import { asOfQuery, investmentListQuery, pageQuery } from '@pb/contracts';
+import { asOfQuery, investmentListQuery, sponsorListQuery, vehicleListQuery } from '@pb/contracts';
 import type { InvestmentDetail, InvestmentPage } from '@pb/contracts';
 import { CurrentPrincipal } from '../auth/principal.js';
 import type { RequestWithPrincipal } from '../auth/principal.js';
@@ -52,15 +52,17 @@ export class PortfolioController {
     @CurrentPrincipal() principal: Principal,
     @Req() req: RequestWithPrincipal,
   ): ReturnType<PortfolioService['sponsors']> {
-    const q = parseOrProblem(pageQuery, query, 'query');
-    return this.portfolio.sponsors(principal, req.id ?? 'unknown', q.limit, q.cursor);
+    const q = parseOrProblem(sponsorListQuery, query, 'query');
+    return this.portfolio.sponsors(principal, req.id ?? 'unknown', q);
   }
 
   @Get('vehicles')
   vehicles(
+    @Query() query: unknown,
     @CurrentPrincipal() principal: Principal,
     @Req() req: RequestWithPrincipal,
   ): ReturnType<PortfolioService['vehicles']> {
-    return this.portfolio.vehicles(principal, req.id ?? 'unknown');
+    const { q } = parseOrProblem(vehicleListQuery, query, 'query');
+    return this.portfolio.vehicles(principal, req.id ?? 'unknown', q);
   }
 }

@@ -12,7 +12,8 @@ import type {
 } from '@pb/contracts';
 import { BOOK_KIND_SPECS, bookField, pageOfPlace } from '@pb/validation';
 import type { BookField } from '@pb/validation';
-import { Badge, Card, EmptyLine, SectionHeader, TableWrap, Toolbar } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, Card, EmptyLine, SectionHeader, Toolbar } from '../../components/ui.js';
 import { joinList, MISSING } from '../../lib/format.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import {
@@ -505,7 +506,7 @@ function GroupRows({
           ))}
         </ul>
       ) : (
-        <TableWrap label={label} tall>
+        <TableWrap label={label} tall file={{ none: 'a file shown on the page' }}>
           <table className="pb-table" aria-label={label}>
             <thead>
               <tr>
@@ -680,7 +681,7 @@ function RowDetails({
         </ul>
       )}
       {given.length === 0 ? null : (
-        <TableWrap label="Every value of the row">
+        <TableWrap label="Every value of the row" file={{ none: 'the facts of one record' }}>
           <table
             className={paper ? 'pb-table pb-book-values is-paper' : 'pb-table pb-book-values'}
             aria-label="Every value of the row"

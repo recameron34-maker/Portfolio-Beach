@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { DataLine16Regular, Table16Regular } from '@fluentui/react-icons';
 import { MOTION, useReducedMotion } from '../motion.js';
-import { TableWrap } from '../ui.js';
+import { TableWrap } from '../TableWrap.js';
 
 export interface SeriesKey {
   name: string;
@@ -171,7 +171,7 @@ export function ChartFigure({
       <p className="pb-visually-hidden">{summary}</p>
       {showTable ? (
         <div className={swapped ? 'pb-swap-in' : undefined}>
-          <TableWrap label={`${title}, as a table`}>
+          <TableWrap label={`${title}, as a table`} file={{ none: 'the words of a chart' }}>
             <table className="pb-table pb-chart-table" aria-label={`${title}, as a table`}>
               <thead>
                 <tr>

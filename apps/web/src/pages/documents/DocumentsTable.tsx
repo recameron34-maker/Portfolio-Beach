@@ -2,9 +2,11 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { DocumentSummary } from '@pb/contracts';
 import { privateMode } from '../../app/env.js';
-import { Badge, NumCell, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, NumCell } from '../../components/ui.js';
 import { formatDate, MISSING } from '../../lib/format.js';
 import { reviewStatusTone, runStateTone, runStateWord } from '../../lib/states.js';
+import type { TableFile } from '../../lib/table-file.js';
 import {
   confidenceText,
   dayOf,
@@ -51,14 +53,16 @@ export function DocumentsTable({
   label,
   testId,
   busy = false,
+  file,
 }: {
   items: readonly DocumentSummary[];
   label: string;
   testId: string;
   busy?: boolean;
+  file: TableFile | 'above';
 }): ReactNode {
   return (
-    <TableWrap label={label} busy={busy}>
+    <TableWrap label={label} busy={busy} file={file}>
       <table className="pb-table pb-documents-table" aria-label={label} data-testid={testId}>
         <thead>
           <tr>

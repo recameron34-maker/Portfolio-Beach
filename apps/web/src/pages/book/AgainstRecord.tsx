@@ -14,8 +14,9 @@ import {
   PageSkeleton,
   SectionHeader,
   Subhead,
-  TableWrap,
 } from '../../components/ui.js';
+import { DownloadTable } from '../../components/DownloadTable.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate, MISSING } from '../../lib/format.js';
@@ -34,6 +35,7 @@ import {
   paymentMissing,
   resultOf,
   SAID_BY,
+  statementsFile,
 } from './against-record.js';
 import type { Group } from './against-record.js';
 import { amountText, count } from './book.js';
@@ -67,7 +69,7 @@ function Says({ line }: { line: CheckedLine }): ReactNode {
 function LinesTable({ said, name }: { said: CheckedStatement; name: string }): ReactNode {
   const amount = (value: string): string => amountText(value, said.currency);
   return (
-    <TableWrap label={name}>
+    <TableWrap label={name} file="above">
       <table className="pb-table pb-checked-lines" aria-label={name}>
         <thead>
           <tr>
@@ -316,7 +318,13 @@ function EveryAccount(): ReactNode {
   const { asOf, items } = statements.data;
   return (
     <>
-      <PageHeader title={TITLE} meta={`As of ${formatDate(asOf)}`} />
+      <PageHeader
+        title={TITLE}
+        meta={`As of ${formatDate(asOf)}`}
+        actions={
+          items.length === 0 ? undefined : <DownloadTable file={statementsFile(statements.data)} />
+        }
+      />
       <ActionStatus latest={log.latest} testId="statements-status" />
       {items.length === 0 ? (
         <>
@@ -354,8 +362,9 @@ function OneAccount({ account }: { account: string }): ReactNode {
   const log = useActionLog();
   if (me.isPending || statements.isPending) return <PageSkeleton rows={8} />;
   const crumbs = [{ label: TITLE, to: '/data/statements' }];
-  const [first] = statements.data?.items ?? [];
-  if (first === undefined)
+  const { data } = statements;
+  const [first] = data?.items ?? [];
+  if (data === undefined || first === undefined)
     return (
       <>
         <PageHeader title={TITLE} crumbs={crumbs} />
@@ -392,12 +401,15 @@ function OneAccount({ account }: { account: string }): ReactNode {
       />
       <ActionStatus latest={log.latest} testId="statements-status" />
       <Card testId="statements-of-one">
-        <SectionHeader aside={GROUP_WORDS.differs.about}>
+        <SectionHeader
+          aside={GROUP_WORDS.differs.about}
+          actions={<DownloadTable file={statementsFile(data, account)} />}
+        >
           Statements against our record
         </SectionHeader>
         <LongList
           label="Statements against our record"
-          lines={(statements.data?.items ?? []).map((said) => {
+          lines={data.items.map((said) => {
             const { tone, words } = resultOf(said);
             return (
               <li

@@ -2,6 +2,7 @@ import { D } from '@pb/calc';
 import type { BookFigures, BookPool, BookPools } from '@pb/contracts';
 import { formatDate, formatMoic, formatMoneyM } from '../../lib/format.js';
 import { coverageNotes, openTotals } from '../../lib/value-words.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { amountText, count, wasWords } from './book.js';
 
 /*
@@ -52,6 +53,41 @@ const FIGURES: readonly {
   { key: 'distributions', label: 'Distributed', show: formatMoneyM, isMoney: true },
   { key: 'nav', label: 'NAV', show: formatMoneyM, isMoney: true },
   { key: 'grossMoic', label: 'Gross MOIC', show: formatMoic, isMoney: false },
+];
+
+/** A vehicle, or a line under them, as the file of the table has it. */
+interface FiguresRow {
+  name: string;
+  pools: BookPools;
+}
+/** The day each side is as of, which is another where a file was added over two days. */
+type Days = Pick<BookFigures, 'before' | 'after'>;
+
+const sides = (
+  label: string,
+  kind: FileColumn<FiguresRow>[1],
+  of: (pool: BookPool) => string | number | null,
+): FileColumn<FiguresRow>[] => [
+  [`${label}, before`, kind, ({ pools }) => of(pools.before)],
+  [`${label}, after`, kind, ({ pools }) => of(pools.after)],
+];
+
+/** The columns of that file: each figure before the file and after it, and the day of each. */
+export const figuresColumns = ({ before, after }: Days): FileColumn<FiguresRow>[] => [
+  ['Vehicle', 'text', ({ name }) => name],
+  ...sides('Positions', 'count', (pool) => pool.count),
+  ...sides('Active positions', 'count', (pool) => pool.held),
+  ...FIGURES.flatMap(({ key, label, isMoney }) =>
+    sides(label, isMoney ? 'money' : 'multiple', (pool) => pool[key]),
+  ),
+  ['As of, before', 'day', () => before.asOf],
+  ['As of, after', 'day', () => after.asOf],
+];
+
+/** Its rows: the vehicles a figure of which moved, then the totals as the table has them. */
+export const figuresRows = (figures: BookFigures): FiguresRow[] => [
+  ...figures.vehicles.map(({ name, ...pools }) => ({ name, pools })),
+  ...totalsOf(figures).map(({ name, pools }) => ({ name, pools })),
 ];
 
 /** What a figure was, or how far it moved where the page writes both the same. */
@@ -123,21 +159,24 @@ export interface FiguresSeen {
   partial: boolean;
 }
 
+/** The lines under the vehicles, and which of them Home shows. */
+function totalsOf({ all, held }: BookFigures): (FiguresRow & { isHome: boolean })[] {
+  // Once a position has ended, what Home shows is not all of it.
+  const hasEnded = [all.before, all.after].some((pool) => pool.held !== pool.count);
+  return hasEnded
+    ? [
+        { name: 'All vehicles', pools: all, isHome: false },
+        { name: 'Active positions', pools: held, isHome: true },
+      ]
+    : [{ name: 'All vehicles', pools: all, isHome: true }];
+}
+
 export function figuresView(
   figures: BookFigures,
   seen: FiguresSeen = { waits: false, partial: false },
 ): FiguresView {
   const { vehicles, unchanged, all, held } = figures;
   const isFirst = all.before.count === 0;
-  // Once a position has ended, what Home shows is not all of it.
-  const hasEnded = [all.before, all.after].some((pool) => pool.held !== pool.count);
-  const line = (name: string, pools: BookPools, isHome: boolean): FiguresLine => ({
-    id: null,
-    name,
-    note: null,
-    isHome,
-    cells: cellsOf(pools),
-  });
   const n = unchanged;
   return {
     title: isFirst ? 'The book with this file in it' : 'The book before and after this file',
@@ -149,9 +188,13 @@ export function figuresView(
       isHome: false,
       cells: cellsOf(pools),
     })),
-    totals: hasEnded
-      ? [line('All vehicles', all, false), line('Active positions', held, true)]
-      : [line('All vehicles', all, true)],
+    totals: totalsOf(figures).map(({ name, pools, isHome }) => ({
+      id: null,
+      name,
+      note: null,
+      isHome,
+      cells: cellsOf(pools),
+    })),
     others:
       n === 0 || vehicles.length === 0
         ? null

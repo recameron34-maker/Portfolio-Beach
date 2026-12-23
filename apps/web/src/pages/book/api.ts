@@ -26,7 +26,7 @@ import type {
   BookTotalsBody,
   BookUploadBody,
 } from '@pb/contracts';
-import { api, ApiError } from '../../api/client.js';
+import { api, ApiError, withFilters } from '../../api/client.js';
 import { describeActionError, post } from '../../app/mutations.js';
 import { LIST_LIMIT } from '../../app/queries.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
@@ -132,10 +132,15 @@ const takenInPage = z.object({
 });
 export type TakenInFile = z.infer<typeof takenInPage>['items'][number];
 
+export const takenInFiles = (cursor?: string): Promise<z.infer<typeof takenInPage>> =>
+  api(
+    withFilters('/api/v1/intake/files', { limit: String(LIST_LIMIT), source: 'book', cursor }),
+    takenInPage,
+  );
 export const takenInQuery = queryOptions({
   ...ASKED_AT_ONCE,
   queryKey: ['intake-files', 'book'],
-  queryFn: () => api(`/api/v1/intake/files?limit=${LIST_LIMIT}&source=book`, takenInPage),
+  queryFn: () => takenInFiles(),
   retry: retryUnlessUnavailable,
 });
 
@@ -152,12 +157,15 @@ const recordsPath = (kind: BookKind, q: string, cursor: string | null, limit: nu
 /** How many records of a list are shown at first, and with each "Show more". */
 export const RECORDS_SHOWN = 100;
 
+/** A page of what is on record of a kind, by name. */
+export const recordsPage = (kind: BookKind, q: string, cursor: string | null) =>
+  api(recordsPath(kind, q, cursor, RECORDS_SHOWN), bookRecordList);
 /** What is on record of a kind, by name, page by page. */
 export function recordsQuery(kind: BookKind, q: string) {
   return infiniteQueryOptions({
     ...ASKED_AT_ONCE,
     queryKey: ['book-records', kind, 'list', q],
-    queryFn: ({ pageParam }) => api(recordsPath(kind, q, pageParam, RECORDS_SHOWN), bookRecordList),
+    queryFn: ({ pageParam }) => recordsPage(kind, q, pageParam),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.nextCursor,
     retry: retryUnlessUnavailable,

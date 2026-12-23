@@ -42,7 +42,8 @@ export interface SimContext {
   fetchAsset: (path: string) => Promise<Response>;
   /**
    * What another read of the API answers this credential as the session stands, simulated or
-   * recorded, for a page that gathers what others show (My work); null where they are refused it.
+   * recorded, for what is gathered from other pages (My work, the search); null where they are
+   * refused it. A route that reads several asks through recordsOf (routes/records.ts).
    */
   ask: (credential: string, path: string) => Promise<unknown>;
   /**

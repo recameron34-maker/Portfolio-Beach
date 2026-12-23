@@ -5,6 +5,8 @@ import { bookField } from '@pb/validation';
 import type { Tone } from '../../components/ui.js';
 import { formatDate, joinList } from '../../lib/format.js';
 import { SOURCE_NAMES } from '../../lib/stated-words.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { TableFile } from '../../lib/table-file.js';
 import { amountText, count, lowerFirst } from './book.js';
 
 /*
@@ -82,6 +84,51 @@ export function differenceOf(line: CheckedLine, currency: string): string {
   if (line.answer === 'agrees' || line.difference === null) return 'Agrees';
   const apart = D(line.difference);
   return `${amountText(apart.abs().toFixed(), currency)} ${apart.isNegative() ? 'less' : 'more'}`;
+}
+
+const ANSWERS: Readonly<Record<CheckedLine['answer'], string>> = {
+  differs: 'Differs',
+  agrees: 'Agrees',
+  not_compared: 'Not compared',
+};
+
+/**
+ * Every line the page shows as one file (decision 0041, D31), a row for each and in the page's
+ * order: of every account, or of the one it is opened for.
+ */
+export function statementsFile(
+  { asOf, items }: StatementsAgainstRecord,
+  account?: string,
+): TableFile {
+  const shown = GROUPS.flatMap((group) => items.filter((said) => groupOf(said) === group));
+  const [one] = items;
+  return tableFile(
+    'statements',
+    [
+      ['Company or fund', 'text', ({ said }) => said.name],
+      ['Investment', 'text', ({ said }) => said.number],
+      ['Vehicle', 'text', ({ said }) => said.vehicleName],
+      ['Client', 'text', ({ said }) => said.clientName],
+      ['As of', 'day', ({ said }) => said.asOf],
+      ['Source', 'text', ({ said }) => SOURCE_NAMES[said.source]],
+      ['Currency', 'text', ({ said }) => said.currency],
+      ['Line', 'text', ({ line }) => lineName(line)],
+      ['Stated', 'money', ({ line }) => line.stated],
+      ['Our record', 'money', ({ line }) => line.ours],
+      ['Difference', 'money', ({ line }) => line.difference],
+      ['Result', 'text', ({ line }) => ANSWERS[line.answer]],
+      ['What ours is', 'text', ({ line }) => line.says],
+    ],
+    (account === undefined ? shown : items).flatMap((said) =>
+      said.lines.map((line) => ({ said, line })),
+    ),
+    {
+      asOf,
+      ...(account === undefined
+        ? {}
+        : { filters: { account }, narrowed: [['Account', one?.name ?? 'One account']] }),
+    },
+  );
 }
 
 /** Whether a payment that is not on record would explain a line: more was stated than we have. */

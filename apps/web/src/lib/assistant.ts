@@ -528,7 +528,7 @@ function realized(analytics: AnalyticsSummary | null): Built {
     paragraphs: [
       `${plural(n, 'position')} ${n === 1 ? 'is' : 'are'} realized as of ${formatDate(analytics.asOf)}. Pooled across them, invested capital is ${formatMoneyM(m.invested)}, distributions are ${formatMoneyM(m.distributions)}${owed === null ? '' : `, with ${owed}`}, the gross MOIC is ${formatMoic(m.grossMoic)}, DPI is ${formatMoic(m.dpi)} and the gross IRR is ${irrDisplay(m)}.`,
       ...coverageNotes(m),
-      'Each realized position with its own multiple is on the Portfolio page with Active only switched off.',
+      'Each realized position with its own multiple is on the Portfolio page, with Status set to Realized.',
     ],
     sources,
     complete: true,

@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { generateDataset, weeklyValues } from '@pb/synthetic';
+import { expectFilesOf } from './downloads.js';
 import { loadDataset, signInAs, switchTo, walledDeal } from './fixtures.js';
 
 /**
@@ -83,6 +84,7 @@ test('operations stages the update file, reviews the moved values and promotes w
     'href',
     /\/portfolio\/[0-9a-f-]{36}$/,
   );
+  await expectFilesOf(page, ['Staged weekly values']);
 
   await page.getByRole('button', { name: 'Approve validated rows' }).click();
   await expect(page.getByTestId('weekly-action-status')).toContainText('rows promoted');
@@ -124,6 +126,7 @@ test('operations stages the update file, reviews the moved values and promotes w
   await expect(files.getByRole('row').filter({ hasText: update.fileName })).toContainText(
     'Promoted',
   );
+  await expectFilesOf(page, ['Weekly files']);
   await page.getByLabel('Weekly values (CSV)').setInputFiles({
     name: update.fileName,
     mimeType: 'text/csv',

@@ -1,16 +1,22 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { failing, mockApi, ok } from '../../test/api-mock.js';
+import { namesHold } from '@pb/workflows';
+import { failing, mockApi, narrowing, ok } from '../../test/api-mock.js';
+import { downloadOf, exportRoute, shownTable } from '../../test/downloads.js';
 import {
   commitmentListFixture,
   NOTICE_ID,
   noticePageFixture,
+  noticeRows,
 } from '../../test/fixtures-capital.js';
-import { sentRequests } from '../../test/fixtures-valuations.js';
+import { sentPosts, sentRequests } from '../../test/fixtures-valuations.js';
+import { vehicleListFixture } from '../../test/fixtures-vehicles-sponsors.js';
 import { renderWithQuery } from '../../test/render.js';
+import { searchNow, setSearch } from '../../test/router-mock.js';
+import { differences } from '../../test/same-table.js';
 import { CapitalActivityPage, CommitmentsPage } from './CapitalActivity.js';
-import { noticeCounts } from './notices.js';
+import { noticeCounts, noticeSubject } from './notices.js';
 
 vi.mock('@tanstack/react-router', async () =>
   (await import('../../test/router-mock.js')).routerMock(),
@@ -20,6 +26,14 @@ vi.mock('@tanstack/react-router', async () =>
 
 const NOTICES = '/api/v1/capital-notices?limit=200';
 const COMMITMENTS = '/api/v1/commitments';
+const byFilters = narrowing((items) => noticePageFixture(items), noticeRows(), {
+  state: (n, state) => n.state === state,
+  noticeType: (n, type) => n.noticeType === type,
+  vehicleId: (n, vehicle) => n.vehicleId === vehicle,
+  q: (n, words) => namesHold([noticeSubject(n), n.vehicleName], words),
+});
+const creditVehicle =
+  noticeRows().find((n) => n.vehicleName === 'Beach Credit Partners I')?.vehicleId ?? 'none';
 
 async function pick(combobox: string, option: string): Promise<void> {
   await userEvent.click(screen.getByRole('combobox', { name: combobox }));
@@ -119,34 +133,78 @@ describe('capital activity board', () => {
   it('says under where a notice stands that something stands out about it, in both lists', async () => {
     const page = noticePageFixture();
     const toCheck = [{ id: NOTICE_ID.extracted, count: 2 }];
-    mockApi({ [NOTICES]: ok({ ...page, toCheck }) });
+    mockApi({ [NOTICES]: ok({ ...page, toCheck }), '/api/v1/exports': exportRoute });
     renderWithQuery(<CapitalActivityPage />);
     for (const name of ['Capital notices', 'Notices in flight or due soon']) {
       const table = await screen.findByRole('table', { name });
       const words = within(table).getByText('2 things stand out');
       expect(words.closest('td')).toHaveTextContent('Extracted2 things stand out');
+      // The state is a word of its own in the file, which a filter of a workbook goes by.
+      const { file } = await downloadOf(name);
+      expect(differences(shownTable(name), file)).toEqual([]);
+      expect(file.headings.at(-1)).toBe('Stands out');
+      expect(file.rows.map((row) => row.at(-1)?.text).filter((said) => said !== '')).toEqual([
+        '2 things stand out',
+      ]);
     }
   });
 
-  it('filters the one unfiltered list in the browser', { timeout: 15_000 }, async () => {
-    mockApi({ [NOTICES]: ok(noticePageFixture()) });
+  it(
+    'keeps its filters in the address and asks the API for what they leave',
+    { timeout: 15_000 },
+    async () => {
+      mockApi({ '/api/v1/capital-notices': byFilters });
+      renderWithQuery(<CapitalActivityPage />);
+      await screen.findByRole('table', { name: 'Capital notices' });
+      const firstCells = (): string[] =>
+        firstColumn(screen.getByRole('table', { name: 'Capital notices' }));
+      await userEvent.click(screen.getByRole('switch', { name: 'Include reconciled' }));
+      expect(screen.getByTestId('notice-count')).toHaveTextContent('5 notices shown');
+      await pick('Type', 'Capital call');
+      expect(firstCells()).toHaveLength(2);
+      await pick('Vehicle', 'Beach Credit Partners I');
+      expect(firstCells()).toEqual(['Jul 2, 2025Due in 2 days']);
+      await pick('State', 'Reviewed');
+      expect(screen.getByText('No notices match these filters')).toBeInTheDocument();
+      expect(screen.getByTestId('notice-count')).toHaveTextContent('0 notices shown');
+      expect(searchNow()).toEqual({
+        settled: 'no',
+        type: 'notice_type.capital_call',
+        vehicle: creditVehicle,
+        state: 'Reviewed',
+      });
+      // Asked of the API, a filter counts past the first page of the register.
+      await waitFor(() =>
+        expect(sentRequests().map(([url]) => url)).toContain(
+          `${NOTICES}&state=Reviewed&vehicleId=${creditVehicle}&noticeType=notice_type.capital_call`,
+        ),
+      );
+    },
+  );
+
+  it('takes away the notices its filters leave, those behind the page on screen included', async () => {
+    setSearch({ vehicle: creditVehicle, settled: 'no' });
+    mockApi({ '/api/v1/capital-notices': byFilters, '/api/v1/exports': exportRoute });
     renderWithQuery(<CapitalActivityPage />);
     await screen.findByRole('table', { name: 'Capital notices' });
-    const firstCells = (): string[] =>
-      firstColumn(screen.getByRole('table', { name: 'Capital notices' }));
-    await userEvent.click(screen.getByRole('switch', { name: 'Include reconciled' }));
-    expect(screen.getByTestId('notice-count')).toHaveTextContent('5 notices shown');
-    await pick('Type', 'Capital call');
-    expect(firstCells()).toHaveLength(2);
-    await pick('Vehicle', 'Beach Credit Partners I');
-    expect(firstCells()).toEqual(['Jul 2, 2025Due in 2 days']);
-    await pick('State', 'Reviewed');
-    expect(screen.getByText('No notices match these filters')).toBeInTheDocument();
-    expect(screen.getByTestId('notice-count')).toHaveTextContent('0 notices shown');
-
-    // The whole list, and who is signed in, whose role says what the header offers: nothing else.
-    const urls = sentRequests().map(([url]) => url);
-    expect([...new Set(urls)].sort()).toEqual(['/api/v1/auth/me', NOTICES]);
+    const { file } = await downloadOf('Capital notices');
+    expect(differences(shownTable('Capital notices'), file)).toEqual([]);
+    expect(file.rows.length).toBeGreaterThan(0);
+    expect(file.about.get('Filter: Vehicle')).toBe('Beach Credit Partners I');
+    expect(file.about.get('Filter: Settled notices')).toBe('Left out');
+    expect(file.about.get('As of')).toBe('2025-06-30');
+    expect(sentPosts()).toEqual([
+      [
+        '/api/v1/exports',
+        {
+          list: 'notices',
+          filters: { vehicle: creditVehicle, settled: 'no' },
+          rows: file.rows.length,
+        },
+      ],
+    ]);
+    const attention = await downloadOf('Notices in flight or due soon');
+    expect(differences(shownTable('Notices in flight or due soon'), attention.file)).toEqual([]);
   });
 
   it('pages a long register 25 notices at a time and starts again when a filter changes', async () => {
@@ -198,6 +256,42 @@ describe('capital activity board', () => {
         'Not calculable: more rows than one page holds',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('offers a vehicle and a type whose notices are older than what is read, and asks for theirs', async () => {
+    const { items } = noticePageFixture();
+    const older = { ...vehicleListFixture().items[2]!, name: 'Sample Beach Direct I' };
+    mockApi({
+      [NOTICES]: ok(noticePageFixture(items, 'next-page')),
+      '/api/v1/capital-notices': ok(noticePageFixture([])),
+      '/api/v1/vehicles': ok(vehicleListFixture([older])),
+      '/api/v1/taxonomy': ok({
+        domains: [
+          {
+            domain: 'notice_type',
+            terms: [
+              {
+                code: 'notice_type.fee_notice',
+                label: 'Fee notice',
+                parentCode: null,
+                active: true,
+                sortOrder: 1,
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    renderWithQuery(<CapitalActivityPage />);
+    await screen.findByRole('table', { name: 'Capital notices' });
+    await waitFor(() => expect(sentRequests().map(([url]) => url)).toContain('/api/v1/taxonomy'));
+    await pick('Vehicle', older.name);
+    await pick('Type', 'Fee notice');
+    await waitFor(() =>
+      expect(sentRequests().at(-1)?.[0]).toBe(
+        `${NOTICES}&vehicleId=${older.id}&noticeType=notice_type.fee_notice`,
+      ),
+    );
   });
 
   it('says when nothing needs attention', async () => {

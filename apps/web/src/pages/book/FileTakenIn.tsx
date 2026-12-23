@@ -42,7 +42,7 @@ import { addCheckedWords, CHECK_FIRST, checkedNow, checksOf, leftUnchecked } fro
 import type { Checks } from './checked.js';
 import { CouldNotLoad, MayBeBehind, UntilKnown } from './CouldNotLoad.js';
 import { DownloadButton } from './DownloadButton.js';
-import { downloadTotals } from './downloads.js';
+import { controlTotals } from './downloads.js';
 import { FiguresSection } from './Figures.js';
 import { useFileDrop } from './file-drop.js';
 import { useHeldFiles } from './held-files.js';
@@ -543,7 +543,7 @@ function TakenInFile({
           actions={
             <DownloadButton
               label="Download them"
-              make={() => downloadTotals(file, fileSentence(file), totals)}
+              file={controlTotals(file, fileSentence(file), totals)}
               onSaid={log.record}
             />
           }
