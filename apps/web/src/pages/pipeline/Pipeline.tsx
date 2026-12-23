@@ -1,14 +1,18 @@
-import { useId, useState } from 'react';
+import { useId } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Label, Option } from '@fluentui/react-components';
 import { Add16Regular } from '@fluentui/react-icons';
 import type { DealStage, OpportunityBoardRow, OpportunityRow } from '@pb/contracts';
 import { dealStageMachine } from '@pb/workflows';
 import { PIPELINE_TABS } from '../../app/nav.js';
 import { meQuery } from '../../app/queries.js';
+import { FilterField } from '../../components/FilterFields.js';
+import { ListBar } from '../../components/ListBar.js';
+import { ListSearch } from '../../components/ListSearch.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -20,35 +24,38 @@ import {
   PageSkeleton,
   SectionHeader,
   Subhead,
-  TableWrap,
   TabNav,
-  Toolbar,
 } from '../../components/ui.js';
 import { WorkflowSpec } from '../../components/WorkflowSpec.js';
 import { formatMoneyM, labelOf, MISSING, plural } from '../../lib/format.js';
+import { useListAddress } from '../../lib/list-address.js';
 import { humanizeState } from '../../lib/states.js';
+import { isBehind } from '../../lib/pages.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
 import { blockedTitle } from '../../lib/workflow.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
-import { everyOpportunityQuery } from './api.js';
+import { everyOpportunityQuery, opportunitiesFoundQuery } from './api.js';
 import { DueLine } from './DealNext.js';
 import {
   agingHint,
   broughtInHint,
   daysWords,
   agingTone,
+  BOARD_FILE,
   dealTypeOptions,
   filterOpportunities,
   FIT_FLAG_NOTE,
   fitFlagText,
   groupByStage,
   isAging,
+  isUndated,
   mayUse,
   ownerOptions,
   PIPELINE_ROLES,
+  sponsorText,
   STAGES,
 } from './pipeline.js';
-import type { PipelineFilters } from './pipeline.js';
 import './pipeline.css';
 
 const META =
@@ -57,10 +64,16 @@ const META =
 /** The stages drawn as columns, Sourced through Closing; closed deals follow as a table, passed ones stand under Decisions. */
 const BOARD_STAGES: readonly DealStage[] = STAGES.filter((s) => s !== 'Closed' && s !== 'Passed');
 
-function sponsorText(row: OpportunityRow): string {
-  return row.sponsorFund === null
-    ? row.sponsor.name
-    : `${row.sponsor.name}, ${row.sponsorFund.name}`;
+/** The deals as the page draws them, and as its file lists them: stage by stage, then the closed ones. */
+function drawnOf(rows: readonly OpportunityBoardRow[]): {
+  columns: Map<DealStage, OpportunityBoardRow[]>;
+  closed: OpportunityBoardRow[];
+} {
+  const byStage = groupByStage(rows);
+  return {
+    columns: new Map(BOARD_STAGES.map((stage) => [stage, byStage.get(stage) ?? []])),
+    closed: rows.filter((r) => r.stage === 'Closed'),
+  };
 }
 
 /** The target commitment; a deal with none says so to a screen reader and shows the placeholder. */
@@ -195,7 +208,7 @@ function ClosedTable({ rows }: { rows: readonly OpportunityRow[] }): ReactNode {
   return (
     <>
       <Subhead>Closed</Subhead>
-      <TableWrap label="Closed">
+      <TableWrap label="Closed" file="above">
         <table className="pb-table" aria-label="Closed">
           <thead>
             <tr>
@@ -228,7 +241,7 @@ function ClosedTable({ rows }: { rows: readonly OpportunityRow[] }): ReactNode {
                   <NumCell>{formatMoneyM(r.targetCommitment)}</NumCell>
                 )}
                 <td className="pb-nowrap">{r.owner === null ? 'No deal lead' : r.owner.name}</td>
-                {r.outcome !== null && r.decidedOn === null ? (
+                {isUndated(r) ? (
                   <td className="num is-missing">
                     <span aria-hidden="true">{MISSING}</span>
                     <span className="pb-cell-sub">No decision date</span>
@@ -272,19 +285,25 @@ function Board({
   roles: readonly string[];
 }): ReactNode {
   const navigate = useNavigate();
-  const [filters, setFilters] = useState<PipelineFilters>({ ownerId: '', dealType: '' });
+  const [address, narrowBy] = useListAddress('deals');
+  // With no words these are the deals themselves, asked once: the tiles count every deal either way.
+  const found = useQuery({
+    ...opportunitiesFoundQuery(address.q),
+    placeholderData: keepPreviousData,
+  });
   const canCreate = mayUse(roles, PIPELINE_ROLES.createOpportunity);
   const newBlocked = blockedTitle({ allowed: canCreate, roles: PIPELINE_ROLES.createOpportunity });
   const newReasonId = useId();
   // The card draws the deals in flight and the closed ones; the passed ones stand under Decisions,
   // so neither the card's count nor its filters read them.
-  const drawn = deals.filter((r) => r.stage !== 'Passed');
-  const rows = filterOpportunities(drawn, filters);
-  const columns = groupByStage(rows);
-  const closed = rows.filter((r) => r.stage === 'Closed');
+  const onBoard = (every: readonly OpportunityBoardRow[]): OpportunityBoardRow[] =>
+    every.filter((r) => r.stage !== 'Passed');
+  const drawn = onBoard(deals);
+  const rows = filterOpportunities(onBoard(found.data?.items ?? deals), address);
+  const { columns, closed } = drawnOf(rows);
   const owners = ownerOptions(drawn);
   const dealTypes = dealTypeOptions(drawn);
-  const owner = owners.find((o) => o.id === filters.ownerId);
+  const owner = owners.find((o) => o.id === address.lead);
   const c = counts(deals);
   return (
     <>
@@ -327,39 +346,43 @@ function Board({
         <CountTile label="Passed" count={c.passed} hint="With their reason under Decisions" />
       </div>
       <Card testId="pipeline-card">
-        <SectionHeader aside={`${rows.length} of ${plural(drawn.length, 'deal')}`}>
+        <SectionHeader
+          aside={found.isError ? undefined : `${rows.length} of ${plural(drawn.length, 'deal')}`}
+        >
           Board
         </SectionHeader>
-        <Toolbar>
-          <Field>
-            <Label htmlFor="pipeline-owner">Deal lead</Label>
-            <Dropdown
-              id="pipeline-owner"
-              className="pb-pipe-filter"
-              value={owner === undefined ? 'All deal leads' : owner.name}
-              selectedOptions={[filters.ownerId]}
-              onOptionSelect={(_e, d) =>
-                setFilters((f) => ({ ...f, ownerId: d.optionValue ?? '' }))
-              }
-            >
-              <Option value="">All deal leads</Option>
-              {owners.map((o) => (
-                <Option key={o.id} value={o.id} text={o.name}>
-                  {o.name}
-                </Option>
-              ))}
-            </Dropdown>
-          </Field>
+        <ListBar
+          views="/pipeline"
+          file={
+            rows.length === 0
+              ? null
+              : tableFile(
+                  'deals',
+                  BOARD_FILE,
+                  [...columns.values(), closed].flat(),
+                  underFilters('deals', address, { lead: () => owner?.name }),
+                )
+          }
+          busy={isBehind(found)}
+        >
+          <ListSearch words={address.q} narrowBy={narrowBy} placeholder="Search deals" />
+          <FilterField
+            id="pipeline-owner"
+            className="pb-pipe-filter"
+            label="Deal lead"
+            all="All deal leads"
+            options={owners.map((o) => ({ value: o.id, label: o.name }))}
+            value={address.lead ?? ''}
+            onPick={(lead) => narrowBy({ lead })}
+          />
           <Field>
             <Label htmlFor="pipeline-deal-type">Deal type</Label>
             <Dropdown
               id="pipeline-deal-type"
               className="pb-pipe-filter"
-              value={filters.dealType === '' ? 'All deal types' : labelOf(filters.dealType)}
-              selectedOptions={[filters.dealType]}
-              onOptionSelect={(_e, d) =>
-                setFilters((f) => ({ ...f, dealType: d.optionValue ?? '' }))
-              }
+              value={address.dealType === undefined ? 'All deal types' : labelOf(address.dealType)}
+              selectedOptions={[address.dealType ?? '']}
+              onOptionSelect={(_e, d) => narrowBy({ dealType: d.optionValue ?? '' })}
             >
               <Option value="">All deal types</Option>
               {dealTypes.map((code) => (
@@ -369,8 +392,16 @@ function Board({
               ))}
             </Dropdown>
           </Field>
-        </Toolbar>
-        {deals.length === 0 ? (
+        </ListBar>
+        {found.isError ? (
+          <UnavailableState
+            inline
+            error={found.error}
+            subject="The deals of this search"
+            errorTitle="The search could not be done"
+            testId="pipeline-search-unavailable"
+          />
+        ) : deals.length === 0 ? (
           <>
             <EmptyState
               title="No opportunities yet"
@@ -388,14 +419,14 @@ function Board({
         ) : rows.length === 0 ? (
           <EmptyState
             title="No deals match these filters"
-            detail="Pick another deal lead or deal type."
+            detail="Try the start of another word, another deal lead or another deal type."
             testId="pipeline-empty"
           />
         ) : (
           <>
             <ol className="pb-pipe-board" data-testid="pipeline-board" aria-label="Pipeline board">
-              {BOARD_STAGES.map((stage, i) => (
-                <Column key={stage} stage={stage} rows={columns.get(stage) ?? []} index={i} />
+              {[...columns].map(([stage, deals], i) => (
+                <Column key={stage} stage={stage} rows={deals} index={i} />
               ))}
             </ol>
             {rows.some((r) => fitFlagText(r.fitFlags) !== null) ? (

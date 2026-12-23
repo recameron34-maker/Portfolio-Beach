@@ -2,15 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { onlineManager } from '@tanstack/react-query';
+import { EVERYTHING } from '@pb/contracts';
 import type { Principal } from '@pb/contracts';
 import { BOOK_KIND_SPECS } from '@pb/validation';
+import { ABOUT_SHEET } from '@pb/report-engine';
 import { readWorkbook } from '@pb/xlsx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
 import { setCredential } from '../../app/session.js';
 import type * as Download from '../../lib/download.js';
 import { mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
-import { sentRequests } from '../../test/fixtures-valuations.js';
+import { EXPORT_MADE } from '../../test/downloads.js';
+import { sentPosts, sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { kindsRead } from './book.js';
 import { RecordsPage } from './Records.js';
@@ -111,6 +114,7 @@ describe('Records', () => {
     expect(screen.getByRole('link', { name: 'Add files' })).toHaveAttribute('href', '/data/add');
     expect(await onRecord('Holdings')).toBe('0');
     expect(screen.queryByRole('button', { name: 'Download everything as Excel' })).toBeNull();
+    expect(screen.queryByRole('link', { name: EVERYTHING.title })).toBeNull();
   });
 
   it('adds one record from its line, says so and counts it', async () => {
@@ -132,6 +136,11 @@ describe('Records', () => {
     expect(
       screen.getByRole('button', { name: 'Download everything as Excel' }),
     ).toBeInTheDocument();
+    // The file whose names stay, for a model of one's own, is a page away.
+    expect(screen.getByRole('link', { name: EVERYTHING.title })).toHaveAttribute(
+      'href',
+      '/data/dictionary',
+    );
   });
 
   it('lists the restricted names for an approver and an auditor, and for nobody else', async () => {
@@ -166,14 +175,18 @@ describe('Download everything as Excel', () => {
     const [file] = downloads;
     expect(file?.name).toMatch(/^all-records-\d{4}-\d{2}-\d{2}\.xlsx$/);
     expect(file?.type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    const { sheets } = await readWorkbook(file?.bytes ?? new Uint8Array(), {
-      inflateRaw: nodeInflateRaw,
-    });
+    const {
+      sheets: [about, ...sheets],
+    } = await readWorkbook(file?.bytes ?? new Uint8Array(), { inflateRaw: nodeInflateRaw });
     // A line over the headings, the headings, then a row for each record.
     expect(sheets.map(({ name, rows }) => [name, rows.length - 2])).toEqual(
       KINDS.map((kind) => [plural(kind), api.records(kind).length]),
     );
     const all = KINDS.reduce((sum, kind) => sum + api.records(kind).length, 0);
+    // In front of them, what the file is, as the trail was told before it was made.
+    expect(about?.name).toBe(ABOUT_SHEET);
+    expect(about?.rows).toContainEqual(['Made by', EXPORT_MADE.by]);
+    expect(sentPosts()).toEqual([['/api/v1/exports', { list: 'book', rows: all }]]);
     await waitFor(() =>
       expect(status()).toHaveTextContent(
         `Download started: ${file?.name ?? ''}, ${String(all)} records.`,

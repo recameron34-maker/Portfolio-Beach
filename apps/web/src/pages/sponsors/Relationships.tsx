@@ -5,8 +5,10 @@ import type { SponsorContact, SponsorInteractionPage } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
 import { privateMode } from '../../app/env.js';
 import { interactionsQuery, sponsorContactsQuery } from '../../app/queries.js';
+import { TablesOf } from '../../components/DownloadTable.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Card,
   EmptyLine,
@@ -15,9 +17,10 @@ import {
   RowsSkeleton,
   SectionHeader,
   Subhead,
-  TableWrap,
 } from '../../components/ui.js';
 import { formatDate, MISSING, plural } from '../../lib/format.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { RecordButton, RecordResult } from '../book/RecordButton.js';
@@ -60,8 +63,15 @@ function ContactsTable({
   const writes = useWriter(of.page?.people) !== null && !brief;
   const address = privateMode || !brief;
   const counts = !privateMode && !brief;
+  const columns: readonly FileColumn<SponsorContact>[] = [
+    ['Name', 'text', (c) => c.fullName],
+    ['Title', 'text', (c) => c.title],
+    ...(address ? [['Email', 'text', (c: SponsorContact) => c.email] as const] : []),
+    ...(counts ? [['Interactions', 'count', (c: SponsorContact) => c.interactions] as const] : []),
+    ['Last contact', 'day', (c) => c.lastInteractionOn],
+  ];
   return (
-    <TableWrap label="Contacts">
+    <TableWrap label="Contacts" file={tableFile('sponsor.contacts', columns, contacts)}>
       <table className="pb-table" aria-label="Contacts">
         <thead>
           <tr>
@@ -128,7 +138,11 @@ function Contacts({ brief, ...of }: OfSponsor & { brief: boolean }): ReactNode {
         detail={WORDS.noContacts}
       />
     );
-  return <ContactsTable contacts={contacts.data.items} brief={brief} {...of} />;
+  return (
+    <TablesOf id={of.about.id} name={of.about.name}>
+      <ContactsTable contacts={contacts.data.items} brief={brief} {...of} />
+    </TablesOf>
+  );
 }
 
 /** The interactions: the list, or what stands in its place, and how much of it is shown. */

@@ -85,6 +85,21 @@ export function dealTypeCodes(taxonomy) {
   return codes;
 }
 
+/**
+ * The lists the demo takes a part out of itself where a page asks for more than is recorded: a
+ * search, a state, a vehicle (src/preview/narrow.ts). Each is whole in its first page; the recorder
+ * stops when one no longer is.
+ */
+export const WHOLE_LISTS = [
+  '/api/v1/vehicles',
+  '/api/v1/clients',
+  withQuery('/api/v1/sponsors', { limit: LIST_LIMIT }),
+  withQuery('/api/v1/investments', { limit: LIST_LIMIT }),
+  withQuery('/api/v1/valuations', { limit: LIST_LIMIT }),
+  withQuery('/api/v1/capital-notices', { limit: LIST_LIMIT }),
+  withQuery('/api/v1/audit/events', { limit: AUDIT_LIMIT }),
+];
+
 const segment = (prefix, id, suffix = '') => `${prefix}/${encodeURIComponent(id)}${suffix}`;
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -146,12 +161,9 @@ export function buildPlan(dataset, { dealTypes }) {
           withQuery('/api/v1/sponsors', { limit: LIST_LIMIT }),
           '/api/v1/analytics/summary',
           // Value creation and entry metrics (M13, M20): the two tabs read one answer and filter,
-          // roll up and sort it in the page, and the export replays the recorded CSV, narrowed in
-          // the shim to the rows the view's filters leave (src/preview/routes/valueCreation.ts),
-          // so each credential's own rows (the wall decides) are all the preview needs: no
-          // recording per filter.
+          // roll up and sort it in the page, so each credential's own rows (the wall decides) are
+          // all the preview needs: no recording per filter.
           '/api/v1/analytics/value-creation',
-          '/api/v1/analytics/value-creation/export',
           '/api/v1/monitoring/watchlist',
           '/api/v1/reports/weekly',
           '/api/v1/commitments',
@@ -166,6 +178,8 @@ export function buildPlan(dataset, { dealTypes }) {
         name: 'audit trail',
         recordFirst: true,
         paths: [
+          // Who and what the trail can be narrowed by (auditChoicesQuery).
+          '/api/v1/audit/choices',
           // As both pages open, and with what was only opened (auditQuery in src/app/queries.ts).
           ...[undefined, ...investmentIds].flatMap((entityId) =>
             ['changes', undefined].map((show) =>

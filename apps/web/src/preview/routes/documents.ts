@@ -13,6 +13,7 @@ import { D } from '@pb/calc';
 import type { Decimal } from '@pb/calc';
 import {
   DOCUMENT_FILES,
+  DOCUMENT_TEXT_SEARCHED,
   documentCommandBody,
   documentDefinitions,
   documentFileEnding,
@@ -29,11 +30,18 @@ import type {
   DocumentPage,
   DocumentPages,
   DocumentSummary,
+  SearchHit,
 } from '@pb/contracts';
 import { PdfError, WHY_UNREAD, readPdf } from '@pb/pdf';
 import type { PdfDocument } from '@pb/pdf';
 import { isNearMiss, linkInvestment, normalizeName, statementHold } from '@pb/validation';
-import { EXPECTED_DOC_TYPES, attempt, documentClassificationMachine } from '@pb/workflows';
+import {
+  EXPECTED_DOC_TYPES,
+  attempt,
+  documentClassificationMachine,
+  namesHold,
+  searchWords,
+} from '@pb/workflows';
 import type { DocumentCommand } from '@pb/workflows';
 import { documentSamplePath } from '../book.js';
 import type { BookDocument, BookInvestment, BookSponsorFund, PreviewBook } from '../book.js';
@@ -45,6 +53,7 @@ import type { PreviewState, SimDocument, SimDocumentPage } from '../state.js';
 import {
   EXCEPTION_SEVERITY,
   SYSTEM_ACTOR,
+  byText,
   canOpen,
   canOpenDeal,
   canOpenDocument,
@@ -86,8 +95,8 @@ export const NOT_FOUND = 'Document not found';
 export const CLASSIFIER_SWITCH = 'ai.classifier';
 /** The rule of the data exception an unreadable item opens. */
 export const UNREADABLE_RULE = 'DOC-READ-01';
-/** How much of the text the index keeps for search (doc.document.text_excerpt). */
-const TEXT_EXCERPT_CHARS = 2000;
+/** Stands before the words of each page in the text kept for search, as the hub keeps them (apps/api/src/documents/read.ts). */
+const PAGE_MARK = '\f';
 const machine = documentClassificationMachine;
 
 const notFound = (instance: string): Response =>
@@ -598,9 +607,9 @@ async function indexOne(
     title: title === '' ? base.title : title,
     pageCount: pdf.pageCount,
     textExcerpt: pages
-      .map((p) => p.text)
-      .join('\n')
-      .slice(0, TEXT_EXCERPT_CHARS),
+      .map((p) => PAGE_MARK + p.text.replaceAll(PAGE_MARK, ' '))
+      .join('')
+      .slice(0, DOCUMENT_TEXT_SEARCHED),
     pages,
   };
   state.documents.set(doc.id, doc);
@@ -689,19 +698,39 @@ export const indexDocumentsRoute = defineSimRoute({
 
 /* ---- The lists, the detail and the pages ---- */
 
-/** The words of a text as the database's `simple` search sees them: lower case, split on anything that is not a letter or a digit. */
-const wordsOf = (text: string): string[] =>
-  text
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((w) => w !== '');
+const namesOf = ({ title, fileName }: SimDocument): string[] => [title, fileName];
+/** Every word of the query begins a word of the title, the file name or the text that is kept (documents/rows.ts). */
+const matchesQuery = (doc: SimDocument, q: string): boolean =>
+  namesHold([...namesOf(doc), doc.textExcerpt], q);
 
-/** Every word of the query must begin a word of the title, the file name or the text excerpt (the API's search_text). */
-function matchesQuery(doc: SimDocument, q: string): boolean {
-  const wanted = wordsOf(q);
-  if (wanted.length === 0) return false;
-  const words = wordsOf(`${doc.title} ${doc.fileName} ${doc.textExcerpt ?? ''}`);
-  return wanted.every((w) => words.some((word) => word.startsWith(w)));
+/** Where the words stand: in the name, or on the page of the first of them that the name does not have. */
+function placeOf(doc: SimDocument, words: string): Pick<SearchHit<'document'>, 'foundIn' | 'page'> {
+  if (namesHold(namesOf(doc), words)) return { foundIn: 'name', page: null };
+  const beyond = searchWords(words).filter((word) => !namesHold(namesOf(doc), word));
+  const pages = (doc.textExcerpt ?? '').split(PAGE_MARK).slice(1);
+  const at = pages.findIndex((text) => beyond.some((word) => namesHold([text], word)));
+  return { foundIn: 'text', page: at < 0 ? null : at + 1 };
+}
+
+/**
+ * The documents a search finds for this reader: those called so first and then the newest, each
+ * with where the words stand and never what it says there.
+ */
+export function documentsFound(
+  ctx: SimContext,
+  credential: string,
+  words: string,
+): SearchHit<'document'>[] {
+  return [...ctx.state.documents.values()]
+    .filter((doc) => canOpenDocument(ctx, credential, doc) && matchesQuery(doc, words))
+    .map((doc) => ({ doc, place: placeOf(doc, words) }))
+    .sort(
+      (a, b) =>
+        byText(a.place.foundIn, b.place.foundIn) ||
+        byText(b.doc.indexedAt, a.doc.indexedAt) ||
+        byText(b.doc.id, a.doc.id),
+    )
+    .map(({ doc: { id, title, fileName }, place }) => ({ id, title, fileName, ...place }));
 }
 
 function documentPageOf(

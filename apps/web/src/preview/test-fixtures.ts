@@ -60,6 +60,7 @@ import {
   VALUATIONS_PATH,
   WIRES_PATH,
 } from './state.js';
+import type { SimDocument } from './state.js';
 import { DISCLOSURES_PATH } from './routes/disclosures.js';
 import { STATISTICS_PATH } from './routes/statistics.js';
 import {
@@ -518,6 +519,38 @@ export function serveSamples(files: ReadonlyMap<string, string | Uint8Array>): t
     return Promise.resolve(new Response(body, { status: 200 }));
   };
 }
+
+/** A document of the simulated hub that every role can see: classified, of no position or deal, and not read. */
+export const hubDocument = (overrides: Partial<SimDocument> = {}): SimDocument => ({
+  id: IDS.document,
+  sourceItemId: 'inbox/closing-set.pdf',
+  fileName: 'closing-set.pdf',
+  folder: 'inbox',
+  title: 'Closing set',
+  docType: 'doc_type.other',
+  reviewStatus: 'Classified',
+  sponsorId: null,
+  sponsorFundId: null,
+  investmentId: null,
+  opportunityId: null,
+  periodEnd: null,
+  contentHash: 'a'.repeat(64),
+  sizeBytes: 100,
+  pageCount: 1,
+  receivedAt: '2025-06-01T10:00:00.000Z',
+  indexedAt: '2025-06-01T10:00:00.000Z',
+  classificationConfidence: null,
+  classifierEvidence: { keywords: [], candidates: [] },
+  classifiedById: null,
+  classifiedBy: null,
+  classifiedAt: null,
+  duplicateOfId: null,
+  textExcerpt: null,
+  pages: null,
+  unreadableCode: null,
+  rowVersion: 1,
+  ...overrides,
+});
 
 export function investmentFixture(
   id: string,
@@ -1896,7 +1929,7 @@ export function buildWorld(
       else b.notFound(c, path);
     }
     const visibleInvestments = Object.values(investments).filter((inv) => canSee(inv.id));
-    for (const query of ['limit=100', 'active=true&limit=200'])
+    for (const query of ['limit=100', 'limit=200', 'active=true&limit=200'])
       b.add(c, `/api/v1/investments?${query}`, {
         items: visibleInvestments
           .filter((inv) => !query.startsWith('active=true') || inv.isActive)

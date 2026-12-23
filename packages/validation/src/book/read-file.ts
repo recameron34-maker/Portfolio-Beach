@@ -120,7 +120,9 @@ function draftsOf(
 ): Draft[] {
   const choice = choices.get(grid.name);
   const tables = tablesOrGuess(grid, choice?.kind, fileName);
-  const page = choice?.headerRow === undefined ? factsPage(grid) : null;
+  // A sheet that says itself that it holds no records is no page of one, until a person says so.
+  const isAsked = choice?.kind !== undefined || noRecordsReason(grid.name) === null;
+  const page = isAsked && choice?.headerRow === undefined ? factsPage(grid) : null;
   if (page === null) return ofTables(grid, tables, choices);
   const { end, header } = page.table;
   const [own, ...others] = tables;

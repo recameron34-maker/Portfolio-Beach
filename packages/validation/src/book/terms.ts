@@ -69,7 +69,7 @@ const WORDS: Readonly<Record<string, string>> = {
   'pass_reason.lost_to_competitor':
     'lost|competition|competitor|outbid|allocation full|full|no allocation|oversubscribed',
   'pass_reason.diligence_findings':
-    'diligence|dd|dd findings|diligence|business quality|commercial diligence|legal findings',
+    'diligence|dd|dd findings|business quality|commercial diligence|legal findings',
   'pass_reason.other': 'other reason|various|misc',
   'sector.software':
     'tech|technology|software and services|software and technology|technology and software|information technology|it|saas|enterprise software|application software|vertical software|technologie|logiciels',

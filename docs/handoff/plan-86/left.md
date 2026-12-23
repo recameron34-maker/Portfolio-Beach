@@ -25,3 +25,21 @@ Six readers who built none of it read the parts that went live on 2026-12-22 and
 - The list of versions says "Files and records (2)" and not which.
 - The end of the hold on changed wire instructions is told as a day in UTC. The moment is right in every zone; only the words could name the hour where the reader is.
 - Figures travel with ten decimals: one that lies less than 0.00000000005 under a half would round up.
+
+## Finding, keeping and taking away
+
+Read before it went live, by somebody who built none of it (decision 0041 D31, pull request 115).
+
+- A wall around a manager does not reach the notices, values, payments and documents of what it manages (`docs/05` SEC-5.3; the question is in `docs/handoff/README.md`, section 8). The search and the downloads show exactly what the pages of those show. A wall around a position or a deal reaches all of its own.
+- No page puts up a wall yet (`gaps.md`, row 57). The one that does has two things to settle. A view that was shared, and a reason that was typed for a download, before the wall went up keep their words. And the table of walls takes a document by itself, which no read rule asks for: a document is behind a wall with its deal or its position.
+- A shared view is kept from naming what stands behind a wall. It is not kept from naming a client, and a colleague who may not see that client reads the name.
+- A view that somebody shared stays when they leave the team, and nobody else can rename or remove it. Whoever keeps views could be let remove it then, as a small team covers for each other with tasks (D32).
+- An event on the audit trail tells what changed to whoever may open the record it is about. Where the change itself names another record (the position a notice stood on before, the manager a record had before), that name is told as well, also when the other one stands behind a wall by now.
+- The day an amount in another currency can get on record, these need its currency beside it: the sheets Positions, Sponsor figures, Client figures, Commitment figures, NAV by quarter and Flows with totals of "Everything", and the board of the pipeline.
+- An empty book takes back all of "Everything" but what is decided in a book: a deal at Approved or Closing, and a second base case until the first is confirmed. Each such row waits and says why. The words over the sheets Vehicle figures and Sponsor figures, when they are given to the file reader, speak of a column for each vehicle, which they do not have; nothing of them is read (part: the file reader).
+- My work and the schedule keep no views, and My work cannot be downloaded. Notes, next steps, tasks, what the team puts on the schedule itself, documents and the steps of a deal (diligence, shares, closing) have no sheet in "Everything", and the card that offers it says so.
+- A document is searched by its title, its file name and the first 2,000 characters of its text, and the page says so. One that was filed before this does not say on which page the word stands.
+- The words of a document's own text are compared with their accents: "cafe" finds "Café" in a name, a title and a file name, and not in the text of a document.
+- The page Decisions draws the 200 newest of what a search finds and says so. Its file has every one. The page of trade tickets names a notice only while it is among the first 200 of the list of notices, and its file names each.
+- In the private portal every download is a saved version, so that the trail of it is kept. A colleague who has the portal open reads the whole book again for it, some seconds with a large one, and sees nothing new. A version that holds only downloads could wait there until one comes that changes something. The store keeps the last fifty versions, and the last of each hour for a week.
+- A workbook is not compressed: "Everything" with 14,000 rows is 9 MB, and 3 MB as files of comma-separated values.

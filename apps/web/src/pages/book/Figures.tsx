@@ -2,10 +2,13 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { BookFile } from '@pb/contracts';
 import { CoverageNote } from '../../components/CoverageNote.js';
-import { Card, SectionHeader, TableWrap } from '../../components/ui.js';
+import { DownloadTable, TablesOf } from '../../components/DownloadTable.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Card, SectionHeader } from '../../components/ui.js';
 import { useNarrowScreen } from '../../lib/media.js';
+import { tableFile } from '../../lib/table-file.js';
 import { countOf, isWaiting } from './book.js';
-import { figuresView } from './figures.js';
+import { figuresColumns, figuresRows, figuresView } from './figures.js';
 import type { FigureCell, FiguresLine, FiguresView } from './figures.js';
 import { isPartial } from './totals.js';
 
@@ -68,7 +71,7 @@ function Line({ line }: { line: FiguresLine }): ReactNode {
 function FiguresTable({ view }: { view: FiguresView }): ReactNode {
   const [first] = view.totals;
   return (
-    <TableWrap label={view.title}>
+    <TableWrap label={view.title} file="above">
       <table className="pb-table pb-figures" aria-label={view.title}>
         <thead>
           <tr>
@@ -137,7 +140,21 @@ export function FiguresSection({ file }: { file: BookFile }): ReactNode {
   ).length;
   return (
     <Card testId="figures">
-      <SectionHeader>{view.title}</SectionHeader>
+      <SectionHeader
+        actions={
+          <TablesOf id={file.id} name={file.fileName}>
+            <DownloadTable
+              file={tableFile(
+                'file.figures',
+                figuresColumns(file.figures),
+                figuresRows(file.figures),
+              )}
+            />
+          </TablesOf>
+        }
+      >
+        {view.title}
+      </SectionHeader>
       <p className="pb-meta pb-totals-lead">{view.lead}</p>
       {narrow ? (
         <ul className="pb-item-list" aria-label={view.title}>

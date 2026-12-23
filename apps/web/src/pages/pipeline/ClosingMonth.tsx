@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
@@ -7,6 +6,7 @@ import type { ClosingMonth, ClosingMonthRow } from '@pb/contracts';
 import { PIPELINE_TABS } from '../../app/nav.js';
 import { describeActionError } from '../../app/mutations.js';
 import { meQuery } from '../../app/queries.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import {
@@ -18,18 +18,22 @@ import {
   PageHeader,
   RowsSkeleton,
   SectionHeader,
-  TableWrap,
   TabNav,
   Toolbar,
 } from '../../components/ui.js';
 import { dayOf } from '../../lib/day.js';
 import { formatDate, formatMoneyMIn, formatMonthYear, joinList, plural } from '../../lib/format.js';
+import { useListAddress } from '../../lib/list-address.js';
+import { isBehind } from '../../lib/pages.js';
 import { closingTone, humanizeState } from '../../lib/states.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { lowerFirst } from '../book/book.js';
 import { DownloadButton } from '../book/DownloadButton.js';
-import { closedTo, closingMonthQuery, saveClosingMemo, useConfirmClosing } from './deal-api.js';
+import { closedTo, closingMemo, closingMonthQuery, useConfirmClosing } from './deal-api.js';
+import { CLOSINGS } from './deal-files.js';
+import { lookedAtWords } from './deal-words.js';
 import './pipeline.css';
 
 const META =
@@ -44,26 +48,17 @@ const waitsFor = (row: ClosingMonthRow): string | null =>
 /** What the look at a closing says now: still right, changed since, or not looked at. */
 function LookedAt({ row }: { row: ClosingMonthRow }): ReactNode {
   const { confirmed } = row;
-  if (confirmed === null)
-    return (
-      <>
-        <Badge tone="watch">To confirm</Badge>
-        {waitsFor(row) === null ? null : <span className="pb-cell-sub">{waitsFor(row)}</span>}
-      </>
-    );
-  const by = `${confirmed.by.name}, ${formatDate(dayOf(confirmed.at))}`;
-  return confirmed.isCurrent ? (
+  const by = confirmed === null ? null : `${confirmed.by.name}, ${formatDate(dayOf(confirmed.at))}`;
+  const beside =
+    confirmed === null
+      ? waitsFor(row)
+      : confirmed.isCurrent
+        ? by
+        : `${by} confirmed ${formatDate(confirmed.closedOn)}, ${formatMoneyMIn(confirmed.commitmentAmount, row.currency)}`;
+  return (
     <>
-      <Badge tone="good">Confirmed</Badge>
-      <span className="pb-cell-sub">{by}</span>
-    </>
-  ) : (
-    <>
-      <Badge tone="watch">Changed since</Badge>
-      <span className="pb-cell-sub">
-        {by} confirmed {formatDate(confirmed.closedOn)},{' '}
-        {formatMoneyMIn(confirmed.commitmentAmount, row.currency)}
-      </span>
+      <Badge tone={confirmed?.isCurrent === true ? 'good' : 'watch'}>{lookedAtWords(row)}</Badge>
+      {beside === null ? null : <span className="pb-cell-sub">{beside}</span>}
     </>
   );
 }
@@ -107,17 +102,24 @@ function ConfirmButton({
 }
 
 function Rows({
-  items,
+  list: { month, items },
+  isOld,
   closed,
   log,
 }: {
-  items: readonly ClosingMonthRow[];
+  list: ClosingMonth;
+  /** Whether another month was chosen and is not here yet. */
+  isOld: boolean;
   /** Why the reader may confirm none of them; null when they may. */
   closed: string | null;
   log: ActionLog;
 }): ReactNode {
   return (
-    <TableWrap label="Closings of the month">
+    <TableWrap
+      label="Closings of the month"
+      file={tableFile('closings', CLOSINGS, items, underFilters('closings', { month }))}
+      busy={isOld}
+    >
       <table className="pb-table" aria-label="Closings of the month">
         <thead>
           <tr>
@@ -170,7 +172,7 @@ function Rows({
                     label="Memo"
                     about={r.dealName}
                     making="Making the memo"
-                    make={() => saveClosingMemo(r.closingId)}
+                    file={closingMemo(r.closingId)}
                     onSaid={log.record}
                   />
                 </span>
@@ -219,7 +221,7 @@ function MonthChoice({
 export function ClosingMonthPage(): ReactNode {
   const me = useQuery(meQuery);
   const log = useActionLog();
-  const [month, setMonth] = useState('');
+  const [{ month = '' }, narrowBy] = useListAddress('closings');
   const list = useQuery({ ...closingMonthQuery(month), placeholderData: keepPreviousData });
   const open = list.data?.items.filter((r) => r.confirmed?.isCurrent !== true).length ?? 0;
   const closed = closedTo(me.data?.roles ?? [], 'POST', '/closings/{id}/confirmations');
@@ -262,7 +264,7 @@ export function ClosingMonthPage(): ReactNode {
           </>
         ) : (
           <>
-            <MonthChoice list={list.data} onChange={setMonth} />
+            <MonthChoice list={list.data} onChange={(chosen) => narrowBy({ month: chosen })} />
             {list.data.items.length === 0 ? (
               <EmptyState
                 title={`No closing in ${monthWords(list.data.month)}`}
@@ -270,7 +272,7 @@ export function ClosingMonthPage(): ReactNode {
                 testId="closing-month-none"
               />
             ) : (
-              <Rows items={list.data.items} closed={closed} log={log} />
+              <Rows list={list.data} isOld={isBehind(list)} closed={closed} log={log} />
             )}
             <p className="pb-note">
               To confirm is to say that the date, the amount and the vehicles are right as they

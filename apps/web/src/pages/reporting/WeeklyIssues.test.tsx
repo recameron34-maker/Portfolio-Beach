@@ -13,6 +13,8 @@ import { writePdf } from '@pb/pdf';
 import { writeStyledWorkbook } from '@pb/xlsx';
 import type { MockResponse } from '../../test/api-mock.js';
 import { mockApi, ok, okBytes } from '../../test/api-mock.js';
+import { downloadOf, exportRoute, shownTable } from '../../test/downloads.js';
+import { differences } from '../../test/same-table.js';
 import { packageFileFixture } from '../../test/fixtures-packages.js';
 import { refusalFixture, rolePrincipal, sentPosts } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
@@ -249,6 +251,37 @@ describe('an issued weekly report', () => {
     // An issue never changes: nothing here issues, and no list of the others.
     expect(screen.queryByRole('button', { name: 'Issue this report' })).toBeNull();
     expect(screen.queryByTestId('weekly-issues')).toBeNull();
+  });
+
+  it('is taken away of no record as it stands, and of the issue once it is issued', async () => {
+    const tables = ['By vehicle', 'Movers', 'Capital activity'];
+    const take = async (): Promise<unknown[]> => {
+      for (const title of tables) {
+        const { file } = await downloadOf(title);
+        expect(differences(shownTable(title), file), title).toEqual([]);
+      }
+      return sentPosts().map(([, body]) => (body as { record?: string }).record);
+    };
+    mockApi({
+      [ME]: ok(rolePrincipal(['viewer'])),
+      [WEEKLY]: ok(weeklyReportFixture()),
+      [ISSUES]: ok({ items: [] }),
+      '/api/v1/exports': exportRoute,
+    });
+    renderWithQuery(<WeeklyReportPage />);
+    await screen.findByRole('table', { name: 'By vehicle' });
+    expect(await take()).toEqual([undefined, undefined, undefined]);
+    cleanup();
+    vi.restoreAllMocks();
+
+    mockApi({
+      [ME]: ok(rolePrincipal(['viewer'])),
+      [`${ISSUES}/${ISSUE_ID}`]: ok(detail()),
+      '/api/v1/exports': exportRoute,
+    });
+    renderWithQuery(<WeeklyIssuePage />);
+    await screen.findByRole('table', { name: 'By vehicle' });
+    expect(await take()).toEqual([ISSUE_ID, ISSUE_ID, ISSUE_ID]);
   });
 
   it('shows the workbook the issue keeps as a package shows its file: Download and Look inside', async () => {

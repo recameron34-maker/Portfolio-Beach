@@ -16,6 +16,7 @@ import type {
   ClosingMonthRow,
   ComingBackList,
   Committee,
+  DecisionList,
   DecisionRow,
   OfferRow,
   Person,
@@ -40,7 +41,7 @@ import { jsonResponse, problem } from '../problems.js';
 import { ensureClosings, ensureOpportunities, readFullest } from '../state.js';
 import type { SimActor, SimOpportunity } from '../state.js';
 import { closingVisibleTo, linesShownTo, totalsOfOpportunity } from './closings.js';
-import { defineSimRoute, personOf, recordActivity } from './common.js';
+import { decodeCursor, defineSimRoute, encodeCursor, personOf, recordActivity } from './common.js';
 import type { SimContext } from './common.js';
 import {
   COMING_BACK_PATH,
@@ -234,10 +235,26 @@ export const decisionsRoute = defineSimRoute({
   what: 'query',
   body: null,
   query: decisionQuery,
-  handle: ({ credential, query }, ctx) => {
-    const { limit, ...search } = query;
+  handle: ({ credential, query, url }, ctx) => {
+    const { limit, cursor, ...search } = query;
+    // One that cannot be read names no decision, and is refused as such.
+    const after = cursor === undefined ? undefined : (decodeCursor(cursor)?.id ?? '');
     const all = answersOf(ctx, credential).flatMap(decisionsOf);
-    return jsonResponse(200, findDecisions(all, search, limit), { simulated: true });
+    const found = findDecisions(all, search, { limit, after });
+    if (found === null)
+      return problem(400, 'validation', 'Invalid cursor', {
+        instance: url.pathname,
+        simulated: true,
+      });
+    const { last, ...list } = found;
+    const body: DecisionList = {
+      ...list,
+      nextCursor:
+        last === null
+          ? null
+          : encodeCursor({ at: `${last.decidedOn ?? '1900-01-01'}T00:00:00Z`, id: last.id }),
+    };
+    return jsonResponse(200, body, { simulated: true });
   },
 });
 

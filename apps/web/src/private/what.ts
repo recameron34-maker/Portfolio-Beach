@@ -11,6 +11,7 @@ import { NOTES_TITLE } from '../pages/notes/notes.js';
  */
 const SUBJECTS: readonly (readonly [string, string])[] = [
   ['/approved-statistics', 'Approved statistics'],
+  ['/audit', 'Audit trail'],
   ['/book', 'Files and records'],
   ['/capital-notices', 'Capital activity'],
   ['/change-requests', 'Change requests'],
@@ -21,6 +22,7 @@ const SUBJECTS: readonly (readonly [string, string])[] = [
   ['/disclosures', 'Disclosures'],
   ['/documents', 'Documents'],
   ['/expected-documents', 'Expected documents'],
+  ['/exports', 'Downloads'],
   ['/extraction', 'Figures read from documents'],
   ['/flags', 'Settings'],
   ['/intake', 'Data intake'],
@@ -36,6 +38,7 @@ const SUBJECTS: readonly (readonly [string, string])[] = [
   ['/underwriting-cases', 'Base cases'],
   ['/valuation-suggestions', 'Suggested values'],
   ['/valuations', 'Valuations'],
+  ['/views', 'Kept views'],
   ['/wire-instructions', 'Wire register'],
 ];
 

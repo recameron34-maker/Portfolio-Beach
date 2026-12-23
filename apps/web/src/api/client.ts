@@ -23,6 +23,17 @@ export class ApiError extends Error {
   }
 }
 
+/** A path with the filters that are set, in the order they are given: one shape for each set. */
+export function withFilters(
+  path: string,
+  filters: Readonly<Record<string, string | undefined>>,
+): string {
+  const query = new URLSearchParams(
+    Object.entries(filters).flatMap(([key, value]) => (value ? [[key, value]] : [])),
+  ).toString();
+  return query === '' ? path : `${path}?${query}`;
+}
+
 /**
  * Typed fetch over the shared contracts: every response is validated with its zod schema, every
  * error is an RFC 9457 problem (docs/17 section 3). The credential is added per call, never

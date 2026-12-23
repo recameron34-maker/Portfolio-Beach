@@ -1,14 +1,12 @@
 import { tradeTicketState } from '@pb/contracts';
 import type {
   CapitalNoticeAlert,
-  CapitalNoticeRow,
   ReleaseBlocker,
   TradeTicketRow,
   TradeTicketState,
 } from '@pb/contracts';
 import type { Tone } from '../../components/ui.js';
 import { labelOf } from '../../lib/format.js';
-import { noticeSubject } from './notices.js';
 
 /*
  * Trade tickets and the SEC-12.4 alerts in words (docs/04 M16, SEC-12.3): the states, the
@@ -18,10 +16,6 @@ import { noticeSubject } from './notices.js';
 
 /** The four states in the order of docs/18 section 3. */
 export const TICKET_STATES: readonly TradeTicketState[] = tradeTicketState.options;
-
-export function isTicketState(value: string): value is TradeTicketState {
-  return (TICKET_STATES as readonly string[]).includes(value);
-}
 
 /** Why a ticket cannot be released, one sentence each (SEC-12.2, SEC-12.3). */
 export const BLOCKER_WORDS: Readonly<Record<ReleaseBlocker, string>> = {
@@ -125,15 +119,6 @@ export function filterTickets(
   return items.filter((t) => f.state === '' || t.state === f.state);
 }
 
-/**
- * The notice a ticket pays, named as the notice board names it ("Capital call: Summit Services
- * Co") when the notice list is at hand; the short id otherwise, so the link still stands.
- */
-export function ticketNoticeLabel(
-  ticket: TradeTicketRow,
-  notices: ReadonlyMap<string, CapitalNoticeRow>,
-): string {
-  const notice = notices.get(ticket.capitalNoticeId);
-  if (notice === undefined) return `Notice ${ticket.capitalNoticeId.slice(0, 8)}`;
-  return `${labelOf(notice.noticeType)}: ${noticeSubject(notice)}`;
-}
+/** The notice of a ticket where the notice list is not at hand: its short id, so the link still stands. */
+export const noticeStandIn = (ticket: TradeTicketRow): string =>
+  `Notice ${ticket.capitalNoticeId.slice(0, 8)}`;

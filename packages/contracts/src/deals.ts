@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { calendarMonth } from './calendar.js';
 import * as c from './controls.js';
 import { offerTerm } from './deal-next.js';
 import * as s from './schemas.js';
@@ -682,22 +683,20 @@ export const decisionRow = z.object({
 });
 export type DecisionRow = z.infer<typeof decisionRow>;
 
-export const decisionQuery = z
-  .object({
-    q: s.filterText.optional(),
-    sponsorId: s.uuid.optional(),
-    decision: decisionWord.optional(),
-    passReasonCode: c.passReasonCode.optional(),
-    from: s.isoDate.optional(),
-    to: s.isoDate.optional(),
-    limit: z.coerce.number().int().min(1).max(500).default(200),
-  })
-  .strict();
+export const decisionQuery = s.pageQuery.extend({
+  q: s.filterText.optional(),
+  sponsorId: s.uuid.optional(),
+  decision: decisionWord.optional(),
+  passReasonCode: c.passReasonCode.optional(),
+  from: s.isoDate.optional(),
+  to: s.isoDate.optional(),
+});
 export type DecisionQuery = z.infer<typeof decisionQuery>;
 
 export const decisionList = z.object({
   items: z.array(decisionRow),
-  /** How many the search found; more than the items when it found more than the limit. */
+  nextCursor: z.string().nullable(),
+  /** How many the search found, on this page and on the ones after it. */
   found: z.number().int(),
   /** How many there are without a search, and what can be searched by. */
   total: z.number().int(),
@@ -709,14 +708,7 @@ export type DecisionList = z.infer<typeof decisionList>;
 /* ---- The deals closed in a month, to confirm ---- */
 
 /** With no month named, the answer is the newest one with a closing to confirm, else the newest. */
-export const closingMonthQuery = z
-  .object({
-    month: z
-      .string()
-      .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'A month such as 2026-03')
-      .optional(),
-  })
-  .strict();
+export const closingMonthQuery = z.object({ month: calendarMonth.optional() }).strict();
 export type ClosingMonthQuery = z.infer<typeof closingMonthQuery>;
 
 export const closingMonthRow = z.object({

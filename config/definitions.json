@@ -205,6 +205,11 @@
       "preferredReturn": "0.15"
     }
   },
+  "exports": {
+    "_note": "Taking a list away as a file (SEC-5.5, decision 0041 D31). A file of more rows than reasonAboveRows needs a reason, which the audit trail keeps with it. classification is the line every such file carries (SEC-2.2); it cannot be left out.",
+    "reasonAboveRows": 2000,
+    "classification": "Highly Confidential: internal data, for the investment team only."
+  },
   "documents": {
     "_note": "Document hub (docs/04 M3, decision 0012). expectedDueDaysAfterQuarterEnd is when the report of a company or a borrower is due; fundReportDueDays is when the papers of a fund are, after a quarter and after the last quarter of a year (the statement, the audited accounts and the tax form), later for a fund that holds funds, which its strategy says (decision 0041, D32); lateAfterDays and missingAfterDays count from the due date and give the expected-document status (expected, received, late, missing), derived when read and never stored; usualArrival is how many of a manager's last papers of a kind say when it usually sends, and how many it takes to say so; askAgainAfterDays is how many days a manager that was asked for its late papers has to answer before My work asks for them again; searchPageSize is the hub's page; maxFileBytes is the largest file a person may add; maxPdfBytes and maxPages are the limits the PDF reader works to.",
     "expectedDueDaysAfterQuarterEnd": 45,

@@ -10,11 +10,14 @@ import type {
   OpportunityDetail,
 } from '@pb/contracts';
 import { isLiveStage } from '@pb/workflows';
-import { Badge, Card, EmptyLine, SectionHeader, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, Card, EmptyLine, SectionHeader } from '../../components/ui.js';
 import { formatDate, MISSING } from '../../lib/format.js';
+import { tableFile } from '../../lib/table-file.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { closedTo, dealCommand, useSay } from './deal-api.js';
-import { BACKGROUND_OUTCOME, SUBJECT } from './deal-words.js';
+import { BACKGROUND_CHECKS } from './deal-files.js';
+import { BACKGROUND_OUTCOME, checkWords, SUBJECT } from './deal-words.js';
 import { ChoiceField, DealForm, TextField } from './DealForm.js';
 import { isIsoDate } from './pipeline.js';
 
@@ -205,7 +208,10 @@ export function BackgroundCard({
           testId="background-empty"
         />
       ) : (
-        <TableWrap label="Background checks">
+        <TableWrap
+          label="Background checks"
+          file={tableFile('opportunity.background_checks', BACKGROUND_CHECKS, checks)}
+        >
           <table className="pb-table" aria-label="Background checks">
             <thead>
               <tr>
@@ -225,15 +231,17 @@ export function BackgroundCard({
                   <td className="pb-col-text">{c.name}</td>
                   <td className="pb-col-fit">{SUBJECT[c.subject]}</td>
                   <td className="pb-col-fit">
-                    {c.outcome === null ? (
-                      <Badge tone={c.state === 'Open' && isRequired ? 'watch' : 'neutral'}>
-                        {c.state === 'Open' ? 'Not back yet' : 'Cancelled'}
-                      </Badge>
-                    ) : (
-                      <Badge tone={BACKGROUND_OUTCOME[c.outcome].tone}>
-                        {BACKGROUND_OUTCOME[c.outcome].text}
-                      </Badge>
-                    )}
+                    <Badge
+                      tone={
+                        c.outcome !== null
+                          ? BACKGROUND_OUTCOME[c.outcome].tone
+                          : c.state === 'Open' && isRequired
+                            ? 'watch'
+                            : 'neutral'
+                      }
+                    >
+                      {checkWords(c)}
+                    </Badge>
                   </td>
                   <td className="pb-col-text">{c.madeBy ?? MISSING}</td>
                   <td className="pb-col-fit">{formatDate(c.madeOn)}</td>

@@ -1,7 +1,9 @@
 import { D } from '@pb/calc';
 import type {
+  BackgroundCheck,
   BackgroundOutcome,
   BackgroundSubject,
+  ClosingMonthRow,
   ComingBackRow,
   ConflictEntity,
   ConflictMatch,
@@ -9,15 +11,18 @@ import type {
   DealDueAnswer,
   DealFollowUp,
   DealOffer,
+  DecisionRow,
   DecisionWord,
   EarlierDeal,
   FundLastDecision,
   IcTallyAnswer,
+  OfferRow,
   OfferSource,
   OfferSummary,
   OfferTerm,
   PaperKind,
   PaperPart,
+  PaperVersion,
   SharedBy,
   SplitAmountFrom,
   SplitState,
@@ -161,16 +166,27 @@ export function followUpWords({ what, source, knownOn }: DealFollowUp): string {
   return `${what} (${source}, ${formatDate(knownOn)})`;
 }
 
-/** Why a deal was passed, or on what conditions it was taken; null for an open one. */
+/** Why a deal was passed: its reason, and what was noted beside it. */
+export const passWords = ({
+  passReasonCode,
+  passNote,
+}: Pick<EarlierDeal, 'passReasonCode' | 'passNote'>): string =>
+  sentences([passReasonCode === null ? 'No reason on record' : labelOf(passReasonCode), passNote]);
+
+/** Why a deal was passed, or on what conditions it was taken; nothing where it was taken without. */
 export function whyWords(
   deal: Pick<EarlierDeal, 'answer' | 'passReasonCode' | 'passNote' | 'conditions'>,
-): string | null {
-  if (deal.answer === 'open') return null;
-  if (deal.answer === 'taken')
-    return deal.conditions.length === 0 ? null : `On conditions: ${deal.conditions.join('; ')}`;
-  const reason =
-    deal.passReasonCode === null ? 'No reason on record' : labelOf(deal.passReasonCode);
-  return deal.passNote === null ? reason : `${reason}: ${deal.passNote}`;
+): string {
+  if (deal.answer === 'open') return 'Still open';
+  if (deal.answer === 'passed') return passWords(deal);
+  return deal.conditions.length === 0 ? '' : `On conditions: ${deal.conditions.join('; ')}`;
+}
+
+/** Which clients took part, as far as the reader may read them. */
+export function clientWords({ clients, hasOtherClients, answer }: OfferRow): string {
+  if (clients.length === 0)
+    return hasOtherClients ? 'Clients you do not read' : answer === 'taken' ? 'None on record' : '';
+  return `${joinList(clients.map((c) => c.name))}${hasOtherClients ? ', and others you do not read' : ''}`;
 }
 
 export const answerTone: Readonly<Record<EarlierDeal['answer'], Tone>> = {
@@ -264,6 +280,21 @@ export const DECISION: Readonly<Record<DecisionWord, Said>> = {
   taken: { text: 'Taken', tone: 'good' },
 };
 
+/** The reason of a pass with its note, the conditions of an approval, or what was noted. */
+export function whyDecided({
+  decision,
+  passReasonCode,
+  note,
+  conditions,
+}: DecisionRow): string | null {
+  if (decision === 'passed') return passWords({ passReasonCode, passNote: note });
+  return conditions.length === 0 ? note : conditions.join('; ');
+}
+
+/** Of a decision whose day nobody gave: by when it had been made, or that nothing says it. */
+export const undatedWords = (recordedOn: string | null): string =>
+  recordedOn === null ? 'Date not given' : `By ${formatDate(recordedOn)}`;
+
 /* ---- Shares between our vehicles ---- */
 
 export const AMOUNT_FROM: Readonly<Record<SplitAmountFrom, string>> = {
@@ -291,6 +322,16 @@ export const BACKGROUND_OUTCOME: Readonly<Record<BackgroundOutcome, Said>> = {
   accepted_with_conditions: { text: 'Accepted with conditions', tone: 'watch' },
   not_accepted: { text: 'Not accepted', tone: 'bad' },
 };
+/** What came of a background check, or that nothing has. */
+export const checkWords = ({
+  outcome,
+  state,
+}: Pick<BackgroundCheck, 'outcome' | 'state'>): string =>
+  outcome !== null
+    ? BACKGROUND_OUTCOME[outcome].text
+    : state === 'Open'
+      ? 'Not back yet'
+      : 'Cancelled';
 
 /* ---- Papers ---- */
 
@@ -298,6 +339,14 @@ export const PAPER: Readonly<Record<PaperKind, { name: string; file: string }>> 
   committee: { name: 'Committee paper', file: 'Word' },
   first_look: { name: 'First look', file: 'PowerPoint' },
 };
+export const paperWords = ({ kind, version }: Pick<PaperVersion, 'kind' | 'version'>): string =>
+  `${PAPER[kind].name}, version ${version}`;
+
+/* ---- The closings of a month ---- */
+
+/** What the look at a closing says now: still right, changed since, or not looked at. */
+export const lookedAtWords = ({ confirmed }: Pick<ClosingMonthRow, 'confirmed'>): string =>
+  confirmed === null ? 'To confirm' : confirmed.isCurrent ? 'Confirmed' : 'Changed since';
 
 /* ---- A fund that comes back to the market ---- */
 

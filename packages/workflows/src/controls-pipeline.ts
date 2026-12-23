@@ -2,6 +2,7 @@ import { D } from '@pb/calc';
 import { FUND_COMMITMENT_DEAL_TYPE } from './controls-suggestion.js';
 import { DEAL_ENTRY_STAGES } from './machines.js';
 import type { DealEntryStage, DealStage } from './machines.js';
+import { namesHold } from './words.js';
 
 /*
  * Rules of the pipeline that the API and the web preview both follow (docs/04 M5 and M7,
@@ -120,7 +121,7 @@ export function fundFitFlags<K extends string>(
 
 /** What the pipeline list may be searched by: every one optional, all must hold. */
 export interface OpportunitySearch {
-  /** Text found anywhere in the deal name or the company name, whatever the case. */
+  /** Words that each begin a word of the deal name or the company name, whatever the case (words.ts). */
   q?: string | undefined;
   sponsorId?: string | undefined;
   passReasonCode?: string | undefined;
@@ -130,9 +131,9 @@ export interface OpportunitySearch {
 }
 
 /**
- * Whether a row of the pipeline list answers a search. The text is read as text (a wildcard
- * character is a character) against the deal's own two names only: never against a sponsor's
- * name, which a reader outside a wall is not given, so a search cannot be used to guess one. The
+ * Whether a row of the pipeline list answers a search. The words are looked for as in every list
+ * (namesHold), in the deal's own two names only: never in a sponsor's name, which a reader
+ * outside a wall is not given, so a search cannot be used to guess one. The
  * sponsor and the reason are matched exactly, and the dates are ISO days compared as text. The
  * API asks the database the same question (apps/api/src/pipeline/rows.ts) and its test holds the
  * two answers together.
@@ -147,11 +148,7 @@ export function opportunityMatches(
   },
   search: OpportunitySearch,
 ): boolean {
-  if (search.q !== undefined) {
-    const text = search.q.toLowerCase();
-    if (!row.name.toLowerCase().includes(text) && !row.companyName.toLowerCase().includes(text))
-      return false;
-  }
+  if (search.q !== undefined && !namesHold([row.name, row.companyName], search.q)) return false;
   if (search.sponsorId !== undefined && row.sponsor.id !== search.sponsorId) return false;
   if (search.passReasonCode !== undefined && row.passReasonCode !== search.passReasonCode)
     return false;

@@ -2,18 +2,14 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { DealDossier, DealDueAnswer, OpportunityDetail } from '@pb/contracts';
 import { closesByClosing } from '@pb/workflows';
-import {
-  Badge,
-  Card,
-  EmptyLine,
-  KeyValueTable,
-  SectionHeader,
-  TableWrap,
-} from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, Card, EmptyLine, KeyValueTable, SectionHeader } from '../../components/ui.js';
 import { formatDate, formatMoneyMIn, MISSING, plural } from '../../lib/format.js';
+import { tableFile } from '../../lib/table-file.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { useMay } from '../book/may.js';
 import { closedTo, dealCommand, useSay } from './deal-api.js';
+import { FOLLOW_UPS } from './deal-files.js';
 import { answerWords, dueWords, isOffered, offerLines } from './deal-words.js';
 import { DealForm, LongField, TextField } from './DealForm.js';
 import { isIsoDate, personName } from './pipeline.js';
@@ -85,7 +81,7 @@ export function OfferCard({
     <Card testId="deal-offer">
       <SectionHeader>What we are offered</SectionHeader>
       {isOffered(offer) ? (
-        <TableWrap label="What we are offered">
+        <TableWrap label="What we are offered" file={{ none: 'the facts of one record' }}>
           <table className="pb-table" aria-label="What we are offered">
             <thead>
               <tr>
@@ -240,7 +236,10 @@ export function EndedCard({
           testId="deal-follow-ups-empty"
         />
       ) : (
-        <TableWrap label="What became of it">
+        <TableWrap
+          label="What became of it"
+          file={tableFile('opportunity.follow_ups', FOLLOW_UPS, followUps)}
+        >
           <table className="pb-table" aria-label="What became of it">
             <thead>
               <tr>

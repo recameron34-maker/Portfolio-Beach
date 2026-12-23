@@ -4,6 +4,8 @@ import type { DecisionList, DecisionQuery, DecisionRow } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { DEAL_TAKEN, findDecisions } from '@pb/workflows';
+import { decodeCursor, encodeCursor } from '../common/cursor.js';
+import { ProblemError } from '../common/problem.js';
 import { outcomeOf, votesCounted } from '../pipeline/committee.js';
 import { NOT_VISIBLE, conditionsOf } from '../pipeline/rows.js';
 import type { LoadedOpportunity } from '../pipeline/rows.js';
@@ -117,6 +119,9 @@ async function allDecisions(
   return rows;
 }
 
+/** A page goes on after a decision, by its id. */
+const CURSOR = /^([0-9a-f-]{36})$/;
+
 /** The decisions a search finds, newest first and those without a day last. */
 export async function loadDecisions(
   tx: Tx,
@@ -124,6 +129,10 @@ export async function loadDecisions(
   query: DecisionQuery,
   zone: string,
 ): Promise<DecisionList> {
-  const { limit, ...search } = query;
-  return findDecisions(await allDecisions(tx, answers, zone), search, limit);
+  const { limit, cursor, ...search } = query;
+  const after = cursor === undefined ? undefined : decodeCursor(cursor, CURSOR)[0];
+  const found = findDecisions(await allDecisions(tx, answers, zone), search, { limit, after });
+  if (found === null) throw new ProblemError(400, 'validation', 'Invalid cursor');
+  const { last, ...list } = found;
+  return { ...list, nextCursor: last === null ? null : encodeCursor([last.id]) };
 }

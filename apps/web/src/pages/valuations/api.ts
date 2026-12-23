@@ -11,6 +11,7 @@ import {
 import type {
   ChangeRequestCommandBody,
   ChangeRequestCreateBody,
+  ChangeRequestPage,
   ChangeRequestRow,
   ChangeRequestState,
   QuarterEndCheckBody,
@@ -20,7 +21,7 @@ import type {
   ValuationEditBody,
   ValuationRow,
 } from '@pb/contracts';
-import { api, ApiError } from '../../api/client.js';
+import { api, ApiError, withFilters } from '../../api/client.js';
 import { describeActionError, invalidate, post, VALUATION_KEYS } from '../../app/mutations.js';
 import { LIST_LIMIT } from '../../app/queries.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
@@ -59,14 +60,23 @@ export interface ChangeRequestFilters {
  * for its own position's requests. Parameters go in a fixed order so each filter set has one
  * request shape.
  */
+export const changeRequestsPage = (
+  { investmentId, state }: ChangeRequestFilters,
+  cursor?: string,
+): Promise<ChangeRequestPage> =>
+  api(
+    withFilters('/api/v1/change-requests', {
+      limit: String(LIST_LIMIT),
+      investmentId,
+      state,
+      cursor,
+    }),
+    changeRequestPage,
+  );
 export function changeRequestsQuery(filters: ChangeRequestFilters = {}) {
-  const params = new URLSearchParams();
-  params.set('limit', String(LIST_LIMIT));
-  if (filters.investmentId) params.set('investmentId', filters.investmentId);
-  if (filters.state) params.set('state', filters.state);
   return queryOptions({
     queryKey: ['change-requests', filters],
-    queryFn: () => api(`/api/v1/change-requests?${params.toString()}`, changeRequestPage),
+    queryFn: () => changeRequestsPage(filters),
     retry: retryUnlessUnavailable,
   });
 }

@@ -950,7 +950,7 @@ function isPivot({ columns }: GridTable): boolean {
 /** Sheets that say themselves they hold no records. */
 const NO_RECORDS: readonly (readonly [RegExp, string])[] = [
   [
-    /^(?:instructions?|read ?me|cover|contents|table of contents|toc|index|glossary|definitions?|disclaimers?|legend|field guide|input map|guide|help|about|how to .*|(?:change|version|revision) (?:log|history))$/i,
+    /^(?:instructions?|read ?me|cover|contents|table of contents|toc|index|glossary|definitions?|disclaimers?|legend|field guide|input map|guide|help|about(?: this file)?|how to .*|(?:change|version|revision) (?:log|history))$/i,
     'It explains the workbook and holds no records.',
   ],
   [

@@ -157,10 +157,10 @@ describe('pipeline and closing controls (docs/18 sections 4 and 12): reopened de
     expect(ic.stage).toBe('IC');
     return ic;
   };
-  /** Sourced to Approved, the decision dated the day before the as-of date. */
+  /** Sourced to Approved, decided two days before the as-of date: a later round has days of its own. */
   const toApproved = async (id: string, cast: Cast = CAST): Promise<OpportunityDetail> => {
     await toIc(id, cast);
-    await decide(cast.approver, id, addDays(h.dataset.asOf, -1)).expect(201);
+    await decide(cast.approver, id, addDays(h.dataset.asOf, -2)).expect(201);
     const approved = await advance(cast.approver, id);
     expect(approved.stage).toBe('Approved');
     return approved;
@@ -272,14 +272,14 @@ describe('pipeline and closing controls (docs/18 sections 4 and 12): reopened de
       expect((await detail(CAST.team, id)).stage).toBe('IC');
 
       // A decision of this round opens the gate again; a declined one does not.
-      await decide(CAST.approver, id, h.dataset.asOf, 'declined').expect(201);
+      await decide(CAST.approver, id, addDays(h.dataset.asOf, -1), 'declined').expect(201);
       expectProblem(
         await command(CAST.approver, id, { command: 'advance' }),
         422,
         'workflow-precondition',
       );
       const decided = opportunityDetail.parse(
-        (await decide(CAST.approver, id, addDays(h.dataset.asOf, 1)).expect(201)).body,
+        (await decide(CAST.approver, id, h.dataset.asOf).expect(201)).body,
       );
       expect(decided.icDecisions).toHaveLength(3);
       expect(decided.gates.icDecision.ok).toBe(true);

@@ -103,14 +103,15 @@ function setup() {
     })),
   ];
   const f = createPreviewFetch(world, never, { env, state, book });
+  const ask = (who: PreviewUser, at: string): Promise<Answer> => send(f, who.externalId, 'GET', at);
   const get = async (who: PreviewUser, at: string): Promise<unknown> => {
-    const answer = await send(f, who.externalId, 'GET', at);
+    const answer = await ask(who, at);
     expect(answer.status, answer.text).toBe(200);
     return answer.json;
   };
   const post = (who: PreviewUser, at: string, body: object, method = 'POST'): Promise<Answer> =>
     send(f, who.externalId, method, at, body);
-  return { state, get, post };
+  return { state, ask, get, post };
 }
 
 const errorsOf = (answer: Answer): unknown => problemDetails.parse(answer.json).errors;
@@ -210,6 +211,29 @@ describe('every decision on one page', () => {
     ]);
     expect(found.found).toBe(1);
     expect(found.total).toBeGreaterThan(1);
+  });
+
+  it('is read a part at a time as the API reads it, and refuses a cursor of another search', async () => {
+    const w = setup();
+    const whole = decisionList.parse(await w.get(USERS.viewer, `${PAGE}?limit=200`));
+    expect(whole.nextCursor).toBeNull();
+    const read: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const next: string = cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`;
+      const part = decisionList.parse(await w.get(USERS.viewer, `${PAGE}?limit=3${next}`));
+      read.push(...part.items.map(({ id }) => id));
+      cursor = part.nextCursor;
+    } while (cursor !== null);
+    expect(read).toEqual(whole.items.map(({ id }) => id));
+
+    const approved = decisionList.parse(
+      await w.get(USERS.viewer, `${PAGE}?decision=approved&limit=1`),
+    );
+    for (const bad of [approved.nextCursor ?? '', 'no-cursor-at-all']) {
+      const asked = `${PAGE}?decision=passed&cursor=${encodeURIComponent(bad)}`;
+      expect((await w.ask(USERS.viewer, asked)).status, bad).toBe(400);
+    }
   });
 
   it('counts the votes behind a decision of the committee', async () => {

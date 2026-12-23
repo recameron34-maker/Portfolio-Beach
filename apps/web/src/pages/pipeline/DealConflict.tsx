@@ -10,10 +10,13 @@ import type {
   OpportunityDetail,
 } from '@pb/contracts';
 import { isLiveStage, newNames } from '@pb/workflows';
-import { Badge, Card, EmptyLine, SectionHeader, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, Card, EmptyLine, SectionHeader } from '../../components/ui.js';
 import { formatDateTime, plural } from '../../lib/format.js';
+import { tableFile } from '../../lib/table-file.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { closedTo, dealCommand, useSay } from './deal-api.js';
+import { CONFLICT_LOOKS } from './deal-files.js';
 import {
   CONFLICT_ENTITY,
   CONFLICT_RESULT,
@@ -53,7 +56,11 @@ function Matches({
   added: readonly ConflictMatch[];
 }): ReactNode {
   return (
-    <TableWrap label="Names on record that are the same">
+    // The trail keeps how many rows were taken, and would tell a reader of it that a name is restricted.
+    <TableWrap
+      label="Names on record that are the same"
+      file={{ none: 'how many there are is not for every reader' }}
+    >
       <table className="pb-table" aria-label="Names on record that are the same">
         <thead>
           <tr>
@@ -241,7 +248,10 @@ export function ConflictCard({
         </p>
       )}
       {checks.length === 0 ? null : (
-        <TableWrap label="What was said of it">
+        <TableWrap
+          label="What was said of it"
+          file={tableFile('opportunity.conflict_looks', CONFLICT_LOOKS, checks)}
+        >
           <table className="pb-table" aria-label="What was said of it">
             <thead>
               <tr>

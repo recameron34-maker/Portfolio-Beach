@@ -13,9 +13,12 @@ import {
 import { icDecisionOutcome } from '@pb/contracts';
 import type { DealDossier, DealStage, IcConditionInput, IcDecision } from '@pb/contracts';
 import { describeActionError } from '../../app/mutations.js';
-import { Badge, Card, EmptyState, NumCell, SectionHeader, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, Card, EmptyState, NumCell, SectionHeader } from '../../components/ui.js';
 import { formatDate, formatMoneyM, plural } from '../../lib/format.js';
 import { humanizeState } from '../../lib/states.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { blockedTitle, resultSuffix } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { DownloadButton } from '../book/DownloadButton.js';
@@ -23,7 +26,7 @@ import { DocumentField } from '../documents/DocumentField.js';
 import type { ChosenDocument } from '../documents/DocumentField.js';
 import { peopleQuery } from '../work/api.js';
 import { useRecordIcDecision } from './api.js';
-import { saveMinute } from './deal-api.js';
+import { minuteOf } from './deal-api.js';
 import {
   conditionsFromText,
   decisionTone,
@@ -312,6 +315,14 @@ function DecisionForm({
   );
 }
 
+const DECISIONS: readonly FileColumn<IcDecision>[] = [
+  ['Date', 'day', (d) => d.decisionDate],
+  ['Decision', 'text', (d) => humanizeState(d.decision)],
+  ['Amount', 'money', (d) => d.amount],
+  ['Conditions', 'text', (d) => (d.conditions.length === 0 ? 'None' : d.conditions.join('; '))],
+  ['Recorded by', 'text', (d) => d.recordedBy.name],
+];
+
 /**
  * IC decisions (docs/18 section 4): a new row supersedes; the latest approved one clears the gate
  * from IC to Approved. Approvers record them while the deal sits at IC: for a team with a committee
@@ -353,7 +364,10 @@ export function IcDecisionsCard({
           testId="ic-decisions-empty"
         />
       ) : (
-        <TableWrap label="IC decisions">
+        <TableWrap
+          label="IC decisions"
+          file={tableFile('opportunity.decisions', DECISIONS, decisions)}
+        >
           <table className="pb-table" aria-label="IC decisions">
             <thead>
               <tr>
@@ -399,7 +413,7 @@ export function IcDecisionsCard({
                         label="Download"
                         about={`minute of ${formatDate(d.decisionDate)}`}
                         making="Making the minute"
-                        make={() => saveMinute(opportunityId, d.id)}
+                        file={minuteOf(opportunityId, d.id)}
                         onSaid={log.record}
                       />
                     </td>

@@ -3,8 +3,11 @@ import { Link } from '@tanstack/react-router';
 import type { BookKind, DealPosition, OpportunityDetail } from '@pb/contracts';
 import { bookField } from '@pb/validation';
 import { FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
-import { Card, NumCell, SectionHeader, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Card, NumCell, SectionHeader } from '../../components/ui.js';
 import { formatMoneyM, plural } from '../../lib/format.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { asTyped } from '../book/form-values.js';
 import { useMay } from '../book/may.js';
 import { ofInvestment } from '../book/of-investment.js';
@@ -22,10 +25,25 @@ function firstOf(kind: 'cash_flow' | 'mark', amount: string, closeDate: string):
     : { asOf: closeDate, value: typed('value'), method: 'valuation_method.cost' };
 }
 
+const whether = (has: boolean): string => (has ? 'On record' : 'None yet');
+
 /** One of the two things a new position lacks: on record, or missing with the form that adds it. */
 function OnRecord({ has, children }: { has: boolean; children: ReactNode }): ReactNode {
-  return <td>{has ? 'On record' : <>None yet{children}</>}</td>;
+  return (
+    <td>
+      {whether(has)}
+      {has ? null : children}
+    </td>
+  );
 }
+
+const DEAL_POSITIONS: readonly FileColumn<DealPosition>[] = [
+  ['Vehicle', 'text', (p) => p.vehicle.name],
+  ['Position', 'text', (p) => p.investmentNumber],
+  ['Amount', 'money', (p) => p.amount],
+  ['Payment', 'text', (p) => whether(p.hasPayments)],
+  ['Value', 'text', (p) => whether(p.hasValue)],
+];
 
 /**
  * What a closed deal became (docs/18 section 4): a position for each vehicle that took part, with
@@ -65,7 +83,10 @@ export function DealPositionsCard({
   return (
     <Card testId="deal-positions">
       <SectionHeader aside={plural(positions.length, 'position')}>Positions</SectionHeader>
-      <TableWrap label="Positions">
+      <TableWrap
+        label="Positions"
+        file={tableFile('opportunity.positions', DEAL_POSITIONS, positions)}
+      >
         <table className="pb-table" aria-label="Positions">
           <thead>
             <tr>

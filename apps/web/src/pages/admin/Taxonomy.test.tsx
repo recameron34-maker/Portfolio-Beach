@@ -1,15 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { taxonomy } from '@pb/contracts';
 import { mockApi, taxonomyFixture, withQueries } from '../assistants/test-support.js';
+import { searchNow } from '../../test/router-mock.js';
 import { TaxonomyPage } from './Taxonomy.js';
 
-vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children, to }: { children: unknown; to: string }) => (
-    <a href={to}>{children as never}</a>
-  ),
-}));
+vi.mock('@tanstack/react-router', async () =>
+  (await import('../../test/router-mock.js')).routerMock(),
+);
 
 describe('taxonomy page', () => {
   afterEach(() => {
@@ -53,18 +52,21 @@ describe('taxonomy page', () => {
     await screen.findByTestId('taxonomy-deal_type');
     const filter = screen.getByLabelText('Filter by code or label');
     await userEvent.type(filter, 'health');
-    expect(screen.queryByTestId('taxonomy-deal_type')).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId('taxonomy-deal_type')).toBeNull());
+    expect(searchNow()).toEqual({ q: 'health' });
     expect(screen.getByTestId('taxonomy-sector')).toBeVisible();
     expect(screen.getByTestId('taxonomy-count')).toHaveTextContent(
       '1 of 3 terms match in 1 domain',
     );
     await userEvent.clear(filter);
     await userEvent.type(filter, 'cv_single');
-    expect(
-      within(screen.getByTestId('taxonomy-deal_type')).getAllByRole('row')[0],
-    ).toHaveTextContent('1 of 2 terms');
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId('taxonomy-deal_type')).getAllByRole('row')[0],
+      ).toHaveTextContent('1 of 2 terms'),
+    );
     await userEvent.clear(filter);
     await userEvent.type(filter, 'nothing here');
-    expect(screen.getByTestId('taxonomy-empty')).toHaveTextContent('No terms match');
+    expect(await screen.findByTestId('taxonomy-empty')).toHaveTextContent('No terms match');
   });
 });

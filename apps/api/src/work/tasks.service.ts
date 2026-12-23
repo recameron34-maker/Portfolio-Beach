@@ -50,7 +50,7 @@ const NOT_FOUND = 'Task not found';
 /** What regarding_entity says of a task about nothing on record. */
 const NOTHING = 'none';
 /** What a note asks for next is kept, given and finished with the note (docs/18 section 27). */
-const ofNoNote = ne(task.regardingEntity, NOTE_ENTITY);
+export const ofNoNote = ne(task.regardingEntity, NOTE_ENTITY);
 
 const columns = (zone: string) => ({
   id: task.id,

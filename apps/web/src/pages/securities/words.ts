@@ -659,7 +659,8 @@ export interface ClassRow {
   ownership: Cell;
 }
 
-const NONE: Cell = { text: 'None' };
+/** What a class of its kind has none of, which is another thing than a term nobody gave. */
+export const NONE: Cell = { text: 'None' };
 const gap = (why: string): Cell => ({ text: MISSING, why });
 /** A term nobody gave, named by its field: "The liquidation preference is not on record." */
 export const unsaidWords = (field: string): string =>
@@ -682,15 +683,20 @@ function costCells(cls: SecurityHolding): Pick<ClassRow, 'cost' | 'costPerShare'
 }
 
 function preferenceCell(cls: SecurityHolding): Cell {
-  const { terms } = cls;
-  const multiple = terms?.preferenceMultiple ?? null;
+  const multiple = cls.terms?.preferenceMultiple ?? null;
   if (multiple === null)
     return CLAIM_TYPES.includes(cls.securityType) ? unsaid('preferenceMultiple') : NONE;
+  const base = preferenceBase(cls);
+  return { text: formatPreference(multiple), ...(base === null ? {} : { sub: `of the ${base}` }) };
+}
+
+/** What a preference is a multiple of, in the words of its class: "issue price", "face amount". */
+function preferenceBase(cls: SecurityHolding): string | null {
+  const { terms } = cls;
   const base = terms?.preferenceBase ?? null;
-  const text = formatPreference(multiple);
   if (isNote(cls) && (base !== null || (terms?.saleRepaymentMultiple ?? null) !== null))
-    return { text, sub: `of the ${noteBaseWords(terms)}` };
-  return base === null ? { text } : { text, sub: `of the ${lowerFirst(labelOf(base))}` };
+    return noteBaseWords(terms);
+  return base === null ? null : lowerFirst(labelOf(base));
 }
 
 /** What a note is repaid a multiple of, in the words of a note. */

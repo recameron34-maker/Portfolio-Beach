@@ -61,39 +61,6 @@ test('home, portfolio and one-pager @a11y', async ({ page }) => {
   await page.goto('/portfolio');
   await page.getByTestId('portfolio-count').waitFor();
   await expectNoSeriousViolations(page);
-  // A column's filter floats over the grid: it stands on the card, as a menu of the app does, and
-  // its placeholder is the muted text (the grid's own menu grey and placeholder fail the brand).
-  const grid = page.getByTestId('portfolio-grid');
-  const company = grid.locator('.ag-header-cell[col-id="companyName"]');
-  await company.hover();
-  await company.locator('.ag-header-cell-filter-button').click();
-  const filter = page.locator('.ag-popup .ag-filter');
-  await filter.waitFor();
-  const painted = await page.evaluate(() => {
-    const token = (name: string): string => {
-      const probe = document.body.appendChild(document.createElement('span'));
-      probe.style.color = `var(${name})`;
-      const colour = getComputedStyle(probe).color;
-      probe.remove();
-      return colour;
-    };
-    const menu = document.querySelector('.ag-popup .ag-menu');
-    const input = document.querySelector('.ag-popup input.ag-input-field-input');
-    return {
-      card: token('--pb-card'),
-      muted: token('--pb-muted'),
-      menu: menu === null ? '' : getComputedStyle(menu).backgroundColor,
-      field: input === null ? '' : getComputedStyle(input).backgroundColor,
-      placeholder: input === null ? '' : getComputedStyle(input, '::placeholder').color,
-      shadow: menu === null ? '' : getComputedStyle(menu).boxShadow,
-    };
-  });
-  expect(painted.menu).toBe(painted.card);
-  expect(painted.field).toBe(painted.card);
-  expect(painted.placeholder).toBe(painted.muted);
-  expect(painted.shadow).not.toContain('rgba(0, 0, 0');
-  await expectNoSeriousViolations(page);
-  await page.keyboard.press('Escape');
   await page.goto(`/portfolio/${walledDeal(d).id}`);
   await page.getByTestId('detail-banner').waitFor();
   await expectNoSeriousViolations(page);
@@ -173,7 +140,7 @@ test('a phone does not zoom the page in on a field that is tapped', async ({ pag
   await page.setViewportSize({ width: 390, height: 844 });
   await signInAs(page, 'ops.one', d);
   await page.goto('/documents');
-  await page.getByRole('searchbox').or(page.getByLabel('Search')).first().waitFor();
+  await page.getByRole('main').getByRole('searchbox').waitFor();
   expect(await fieldsThatZoom(page), 'the filters of a list').toEqual([]);
   // A form beside the page: words, a date, a number, a list that is typed into and a long note.
   await page.goto('/portfolio');

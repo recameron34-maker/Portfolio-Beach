@@ -1,4 +1,4 @@
-import type { CapitalStructure, SecurityHolding } from '@pb/contracts';
+import type { CapitalStructure, SecurityHolding, WaterfallAllocationRead } from '@pb/contracts';
 import { SECURITY_TYPE } from '@pb/validation';
 import {
   formatDate,
@@ -41,6 +41,9 @@ export interface SaleRow {
   ours: string;
 }
 
+/** What a class does at a value where it is worth more as common. */
+export const CONVERTS = 'Converts into common';
+
 function eachCell(perUnit: string, cls: SecurityHolding | undefined): Cell {
   if (cls === undefined) return { text: formatPerShare(perUnit) };
   if (isByAmount(cls)) return { text: formatPct(perUnit, 2), sub: 'of face value' };
@@ -48,27 +51,41 @@ function eachCell(perUnit: string, cls: SecurityHolding | undefined): Cell {
   return { text: formatPerShare(perUnit), ...(one === 'a share' ? {} : { sub: one }) };
 }
 
-/** Each class at the value of the sale, as it is paid; none while the sale cannot be worked out. */
-export function saleRows({ sale }: CapitalStructure, classes: Classes): SaleRow[] {
+/** What a class is paid at the value of the sale, with the class as it is on record. */
+export interface ClassPaid {
+  name: string;
+  paid: WaterfallAllocationRead['classes'][number];
+  cls: SecurityHolding | undefined;
+}
+
+/** Each class of the sale in the order it is paid in; none while the sale cannot be worked out. */
+export function paidInOrder({ sale }: CapitalStructure, classes: Classes): ClassPaid[] {
   const known = inOrder(classes);
-  const paid = sale.waterfall?.classes ?? [];
   const place = (id: string): number => {
     const at = known.findIndex(({ classId }) => classId === id);
     return at === -1 ? known.length : at;
   };
-  return [...paid]
+  return [...(sale.waterfall?.classes ?? [])]
     .sort((a, b) => place(a.classId) - place(b.classId))
-    .map((row) => ({
-      classId: row.classId,
-      name: nameOf(classes, row.classId),
-      ...(row.converted ? { note: 'Converts into common' } : {}),
-      first: formatMoneyM(row.claimPaid),
-      rest: formatMoneyM(row.shared),
-      payout: formatMoneyM(row.payout),
-      each: eachCell(row.perUnit, known[place(row.classId)]),
-      ours: formatMoneyM(row.ourPayout),
+    .map((paid) => ({
+      name: nameOf(classes, paid.classId),
+      paid,
+      cls: known[place(paid.classId)],
     }));
 }
+
+/** Each class at the value of the sale, as it is paid; none while the sale cannot be worked out. */
+export const saleRows = (answer: CapitalStructure, classes: Classes): SaleRow[] =>
+  paidInOrder(answer, classes).map(({ name, paid, cls }) => ({
+    classId: paid.classId,
+    name,
+    ...(paid.converted ? { note: CONVERTS } : {}),
+    first: formatMoneyM(paid.claimPaid),
+    rest: formatMoneyM(paid.shared),
+    payout: formatMoneyM(paid.payout),
+    each: eachCell(paid.perUnit, cls),
+    ours: formatMoneyM(paid.ourPayout),
+  }));
 
 /** What we paid, where the record does not say. */
 export const NOT_PAID = 'What we paid is not on record';
@@ -145,25 +162,31 @@ export interface ChangeRow {
   ours: string;
 }
 
-/** The equity values at which the split changes, each with what changes and what we receive there. */
-export function changeRows(answer: CapitalStructure, classes: Classes): ChangeRow[] {
+/** An equity value at which the split changes, with what changes there. */
+export interface ChangeAt {
+  point: Point;
+  words: string;
+}
+
+/** The equity values at which the split changes, lowest first. */
+export function changesOf(answer: CapitalStructure, classes: Classes): ChangeAt[] {
   return answer.curve.points.flatMap((point) => {
     // A company worth nothing pays nobody: what starts there is so at every value.
     if (isNothing(point.value)) return [];
     const words = point.changes
       .map((change) => changeWords(change, point, answer, classes))
       .filter((said) => said !== null);
-    return words.length === 0
-      ? []
-      : [
-          {
-            value: formatMoneyM(point.value),
-            words: words.join(' '),
-            ours: formatMoneyM(point.ourPayout),
-          },
-        ];
+    return words.length === 0 ? [] : [{ point, words: words.join(' ') }];
   });
 }
+
+/** Those values as the page shows them, each with what changes and what we receive there. */
+export const changeRows = (answer: CapitalStructure, classes: Classes): ChangeRow[] =>
+  changesOf(answer, classes).map(({ point, words }) => ({
+    value: formatMoneyM(point.value),
+    words,
+    ours: formatMoneyM(point.ourPayout),
+  }));
 
 /* ---- The line ---- */
 

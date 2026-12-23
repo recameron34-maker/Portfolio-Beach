@@ -2,16 +2,11 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { OfferLog, OfferRow, OfferSummary } from '@pb/contracts';
 import { ANSWER_WORDS } from '@pb/report-engine';
-import { Badge, NumCell, TableWrap } from '../../components/ui.js';
-import {
-  formatDate,
-  formatMoneyMIn,
-  joinList,
-  labelOf,
-  MISSING,
-  plural,
-} from '../../lib/format.js';
-import { answerTone, followUpWords, sentences } from './deal-words.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, NumCell } from '../../components/ui.js';
+import { formatDate, formatMoneyMIn, labelOf, MISSING, plural } from '../../lib/format.js';
+import type { TableFile } from '../../lib/table-file.js';
+import { answerTone, clientWords, followUpWords, passWords } from './deal-words.js';
 
 /** The sums of each currency that has one, one under the other, and how many deals they are short of. */
 function Sums({
@@ -41,9 +36,15 @@ function Sums({
 }
 
 /** What each sponsor offered and what we answered, a row for each. */
-export function OffersBySponsor({ sponsors }: { sponsors: OfferLog['sponsors'] }): ReactNode {
+export function OffersBySponsor({
+  sponsors,
+  busy,
+}: {
+  sponsors: OfferLog['sponsors'];
+  busy: boolean;
+}): ReactNode {
   return (
-    <TableWrap label="Offers by sponsor">
+    <TableWrap label="Offers by sponsor" busy={busy} file="above">
       <table className="pb-table" aria-label="Offers by sponsor">
         <thead>
           <tr>
@@ -82,23 +83,21 @@ export function OffersBySponsor({ sponsors }: { sponsors: OfferLog['sponsors'] }
   );
 }
 
-/** Which clients took part, as far as the reader may read them. */
-function clientsOf({ clients, hasOtherClients, answer }: OfferRow): string {
-  if (clients.length === 0)
-    return hasOtherClients ? 'Clients you do not read' : answer === 'taken' ? 'None on record' : '';
-  return `${joinList(clients.map((c) => c.name))}${hasOtherClients ? ', and others you do not read' : ''}`;
-}
-
 /** What each deal was offered at and what became of it, newest first. */
 export function OfferRows({
   rows,
   withSponsor,
+  file,
+  busy = false,
 }: {
   rows: readonly OfferRow[];
   withSponsor: boolean;
+  file: TableFile;
+  /** Whether other filters were chosen and their offers are not here yet. */
+  busy?: boolean;
 }): ReactNode {
   return (
-    <TableWrap label="Offers and answers" tall={rows.length > 12}>
+    <TableWrap label="Offers and answers" tall={rows.length > 12} busy={busy} file={file}>
       <table className="pb-table" aria-label="Offers and answers">
         <thead>
           <tr>
@@ -142,19 +141,14 @@ export function OfferRows({
               </td>
               <NumCell>{r.days === null ? MISSING : String(r.days)}</NumCell>
               <td className="pb-col-text">
-                {r.answer !== 'passed'
-                  ? ''
-                  : sentences([
-                      r.passReasonCode === null ? 'No reason on record' : labelOf(r.passReasonCode),
-                      r.passNote,
-                    ])}
+                {r.answer === 'passed' ? passWords(r) : ''}
                 {r.followUp === null ? null : (
                   <span className="pb-cell-sub">Since then: {followUpWords(r.followUp)}</span>
                 )}
               </td>
               <NumCell>{formatMoneyMIn(r.asked, r.currency)}</NumCell>
               <NumCell>{formatMoneyMIn(r.received, r.currency)}</NumCell>
-              <td className="pb-col-text">{clientsOf(r)}</td>
+              <td className="pb-col-text">{clientWords(r)}</td>
             </tr>
           ))}
         </tbody>

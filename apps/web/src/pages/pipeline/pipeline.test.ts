@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FIT_MEASURES } from '@pb/calc';
+import { LISTS } from '@pb/contracts';
 import type { DealStage, OpportunityGates } from '@pb/contracts';
 import { MISSING } from '../../lib/format.js';
 import {
@@ -41,7 +42,7 @@ import {
   mayUse,
   missingReceivedLines,
   nextStage,
-  NO_DECISION_FILTERS,
+  NO_DECISION_SEARCH,
   orderedByVehicle,
   ownerOptions,
   PIPELINE_ROLES,
@@ -145,25 +146,30 @@ describe('the fund-fit flag in words', () => {
 });
 
 describe('the search of the decisions', () => {
-  it('sends only what is set: trimmed text, and a date once it is a whole day', () => {
-    expect(decisionSearch(NO_DECISION_FILTERS)).toEqual({});
+  it('asks for what the address says, under the names of the route', () => {
+    expect(decisionSearch({})).toEqual({});
     expect(
       decisionSearch({
-        ...NO_DECISION_FILTERS,
-        q: '  dusk ',
-        sponsorId: 's',
+        q: 'dusk',
+        sponsor: 's',
         decision: 'passed',
         reason: 'pass_reason.other',
+        to: '2025-04-30',
       }),
     ).toEqual({
       q: 'dusk',
       sponsorId: 's',
       decision: 'passed',
       passReasonCode: 'pass_reason.other',
+      to: '2025-04-30',
     });
-    expect(
-      decisionSearch({ ...NO_DECISION_FILTERS, q: '   ', from: '2025-0', to: '2025-04-30' }),
-    ).toEqual({ to: '2025-04-30' });
+  });
+
+  it('takes every filter the list has away when the search is cleared', () => {
+    expect(new Set(Object.keys(NO_DECISION_SEARCH))).toEqual(
+      new Set(Object.keys(LISTS.decisions.filters)),
+    );
+    expect(new Set(Object.values(NO_DECISION_SEARCH))).toEqual(new Set(['']));
   });
 });
 
@@ -182,14 +188,12 @@ describe('board grouping and filters', () => {
 
   it('filters by owner and by deal type, and offers each once', () => {
     const rows = opportunityRows();
-    expect(filterOpportunities(rows, { ownerId: '', dealType: '' })).toHaveLength(rows.length);
-    const owned = filterOpportunities(rows, { ownerId: rows[1]!.owner!.id, dealType: '' });
+    expect(filterOpportunities(rows, {})).toHaveLength(rows.length);
+    const owned = filterOpportunities(rows, { lead: rows[1]!.owner!.id });
     expect(owned.every((r) => r.owner !== null)).toBe(true);
     expect(owned).toHaveLength(rows.length - 1);
     expect(
-      filterOpportunities(rows, { ownerId: '', dealType: 'deal_type.private_credit' }).map(
-        (r) => r.id,
-      ),
+      filterOpportunities(rows, { dealType: 'deal_type.private_credit' }).map((r) => r.id),
     ).toEqual([OPP_ID.screening]);
     expect(ownerOptions(rows)).toEqual([rows[1]!.owner]);
     expect(dealTypeOptions(rows)).toEqual([

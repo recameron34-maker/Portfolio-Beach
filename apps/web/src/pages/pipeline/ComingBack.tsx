@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { ComingBackList, ComingBackRow } from '@pb/contracts';
 import { PIPELINE_TABS } from '../../app/nav.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import {
@@ -13,16 +14,17 @@ import {
   PageHeader,
   RowsSkeleton,
   SectionHeader,
-  TableWrap,
   TabNav,
 } from '../../components/ui.js';
 import { formatDate, formatMoneyMIn, MISSING, plural } from '../../lib/format.js';
+import { tableFile } from '../../lib/table-file.js';
 import { useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { useMay } from '../book/may.js';
 import { EditRecordButton } from '../book/RecordButton.js';
 import { comingBackQuery } from './deal-api.js';
+import { comingBackColumns } from './deal-files.js';
 import { lastDecisionWords, rateWords, wantedWords, whenWords } from './deal-words.js';
 import './pipeline.css';
 
@@ -39,20 +41,27 @@ function NextDeal({ row }: { row: ComingBackRow }): ReactNode {
   return <span className="pb-meta">Not here yet</span>;
 }
 
-/** The funds and when their managers come back; `withSponsor` is off on the page of one sponsor. */
+/** The funds and when their managers come back; the page of one sponsor does not name it in each row. */
 export function ComingBackTable({
   rows,
-  withSponsor = true,
+  asOf,
+  list = 'coming_back',
   onSaid,
 }: {
   rows: readonly ComingBackRow[];
-  withSponsor?: boolean;
+  /** The day the rows are of. */
+  asOf: string;
+  list?: 'coming_back' | 'sponsor.coming_back';
   /** Says what came of an edit of a fund, in the page's one status line. */
   onSaid: ActionLog['record'];
 }): ReactNode {
   const mayEnter = useMay('enter');
+  const withSponsor = list === 'coming_back';
   return (
-    <TableWrap label="Funds coming back">
+    <TableWrap
+      label="Funds coming back"
+      file={tableFile(list, comingBackColumns(withSponsor), rows, { asOf })}
+    >
       <table className="pb-table" aria-label="Funds coming back">
         <thead>
           <tr>
@@ -192,7 +201,7 @@ export function ComingBackPage(): ReactNode {
           </>
         ) : (
           <>
-            <ComingBackTable rows={list.data.items} onSaid={log.record} />
+            <ComingBackTable rows={list.data.items} asOf={list.data.asOf} onSaid={log.record} />
             <p className="pb-note">
               {mayEnter
                 ? 'A month, a share or a wish that is missing here is added in the Funds sheet, or by editing the fund. '

@@ -11,14 +11,17 @@ import type {
   PaperVersion,
 } from '@pb/contracts';
 import { isLiveStage } from '@pb/workflows';
-import { Badge, Card, EmptyLine, SectionHeader, Subhead, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, Card, EmptyLine, SectionHeader, Subhead } from '../../components/ui.js';
 import { dayOf } from '../../lib/day.js';
 import { formatDate, formatDateTime, joinList, lowerFirst, plural } from '../../lib/format.js';
+import { tableFile } from '../../lib/table-file.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { DownloadButton } from '../book/DownloadButton.js';
 import { hashShort } from '../documents/documents.js';
-import { closedTo, dealCommand, savePaper, savePaperDraft, useSay } from './deal-api.js';
-import { isWritten, PAPER } from './deal-words.js';
+import { closedTo, dealCommand, paperDraft, sentPaper, useSay } from './deal-api.js';
+import { PAPERS_SENT } from './deal-files.js';
+import { isWritten, PAPER, paperWords } from './deal-words.js';
 
 const PART_PATH = '/opportunities/{id}/paper-parts/{part}';
 const PAPER_PATH = '/opportunities/{id}/papers';
@@ -176,7 +179,7 @@ function Versions({
   log: ActionLog;
 }): ReactNode {
   return (
-    <TableWrap label="Papers sent">
+    <TableWrap label="Papers sent" file={tableFile('opportunity.papers', PAPERS_SENT, versions)}>
       <table className="pb-table" aria-label="Papers sent">
         <thead>
           <tr>
@@ -190,9 +193,7 @@ function Versions({
         <tbody>
           {versions.map((v) => (
             <tr key={v.id}>
-              <td className="pb-col-text">
-                {PAPER[v.kind].name}, version {v.version}
-              </td>
+              <td className="pb-col-text">{paperWords(v)}</td>
               <td className="pb-col-fit">{formatDateTime(v.sentAt)}</td>
               <td className="pb-col-fit">{v.sentBy.name}</td>
               <td className="pb-col-fit">
@@ -207,7 +208,7 @@ function Versions({
                     label="Download"
                     about={v.fileName}
                     making="Fetching it"
-                    make={() => savePaper(id, v)}
+                    file={sentPaper(id, v)}
                     onSaid={log.record}
                   />
                 ) : (
@@ -255,7 +256,7 @@ function PaperCommands({
           label="Download a draft"
           about={name}
           making="Making the paper"
-          make={() => savePaperDraft(id, kind)}
+          file={paperDraft(id, kind)}
           onSaid={log.record}
         />
         <Button

@@ -16,9 +16,9 @@ import type {
   OpportunityCreateBody,
   OpportunityDetail,
 } from '@pb/contracts';
-import { api } from '../../api/client.js';
+import { api, withFilters } from '../../api/client.js';
 import { FIGURE_READS } from '../../app/mutations.js';
-import { pageOf, wholeList } from '../../app/queries.js';
+import { LIST_LIMIT, wholeList } from '../../app/queries.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 
 /*
@@ -27,13 +27,23 @@ import { retryUnlessUnavailable } from '../../lib/unavailable.js';
  * app/mutations.ts are not edited by every Phase 3 agent at once; the shapes follow theirs.
  */
 
-/** Every deal the caller may see: the board groups and counts them, and a form offers them. */
-export const everyOpportunityQuery = queryOptions({
-  queryKey: ['opportunities', 'every-page'],
-  queryFn: () =>
-    wholeList((cursor) => api(pageOf('/api/v1/opportunities', cursor), opportunityPage)),
-  retry: retryUnlessUnavailable,
-});
+/**
+ * The deals a search finds, every one of them: the board groups and counts them, and a form offers
+ * them. The list without words is the one every page reads, so its key stays the same.
+ */
+export const opportunitiesFoundQuery = (q?: string) =>
+  queryOptions({
+    queryKey: ['opportunities', 'every-page', ...(q === undefined ? [] : [{ q }])],
+    queryFn: () =>
+      wholeList((cursor) =>
+        api(
+          withFilters('/api/v1/opportunities', { limit: String(LIST_LIMIT), q, cursor }),
+          opportunityPage,
+        ),
+      ),
+    retry: retryUnlessUnavailable,
+  });
+export const everyOpportunityQuery = opportunitiesFoundQuery();
 
 const opportunityPath = (id: string): string => `/api/v1/opportunities/${encodeURIComponent(id)}`;
 const closingPath = (id: string): string => `/api/v1/closings/${encodeURIComponent(id)}`;

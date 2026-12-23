@@ -1,7 +1,16 @@
 import type { ReactNode } from 'react';
 import type { InvestmentDetail } from '@pb/contracts';
-import { EmptyState, NumCell, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { EmptyState, NumCell } from '../../components/ui.js';
 import { formatDate, formatMoneyM, labelOf } from '../../lib/format.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
+
+const COLUMNS: readonly FileColumn<InvestmentDetail['cashFlows'][number]>[] = [
+  ['Date', 'day', (f) => f.date],
+  ['Type', 'text', (f) => labelOf(f.flowType)],
+  ['Amount', 'money', (f) => f.amount],
+];
 
 /**
  * A position's approved cash flows in the order given, or the words for none: a position known
@@ -16,7 +25,7 @@ export function CashFlowTable({ flows }: { flows: InvestmentDetail['cashFlows'] 
       />
     );
   return (
-    <TableWrap label="Cash flows">
+    <TableWrap label="Cash flows" file={tableFile('deal.cash_flows', COLUMNS, flows)}>
       <table className="pb-table" aria-label="Cash flows">
         <thead>
           <tr>

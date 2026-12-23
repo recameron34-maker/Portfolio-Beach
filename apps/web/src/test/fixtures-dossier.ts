@@ -397,6 +397,7 @@ export function decisionListFixture(
 ): DecisionList {
   return {
     items,
+    nextCursor: null,
     found: items.length,
     total: 2,
     sponsors: [SPONSOR],

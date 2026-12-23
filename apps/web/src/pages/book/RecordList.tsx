@@ -1,27 +1,26 @@
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useParams } from '@tanstack/react-router';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { Button, Input, Label } from '@fluentui/react-components';
+import { Button } from '@fluentui/react-components';
 import type { BookKind, BookRecord } from '@pb/contracts';
 import { BOOK_KIND_SPECS } from '@pb/validation';
 import { previewMode } from '../../app/env.js';
 import { meQuery } from '../../app/queries.js';
-import {
-  EmptyLine,
-  KeyValueTable,
-  PageHeader,
-  RowsSkeleton,
-  TableWrap,
-  Toolbar,
-} from '../../components/ui.js';
+import { ListBar } from '../../components/ListBar.js';
+import { ListSearch } from '../../components/ListSearch.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { EmptyLine, KeyValueTable, PageHeader, RowsSkeleton } from '../../components/ui.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { dayOf } from '../../lib/day.js';
 import { formatDate, MISSING } from '../../lib/format.js';
+import { useListAddress } from '../../lib/list-address.js';
+import { everyRow } from '../../lib/pages.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from './AddFilesLine.js';
-import { recordsQuery } from './api.js';
+import { recordsPage, recordsQuery } from './api.js';
 import {
   canUse,
   countOf,
@@ -31,12 +30,12 @@ import {
   lowerFirst,
   mayEnterKind,
   readsKind,
+  recordColumns,
   saysOf,
   toldColumns,
   valueText,
 } from './book.js';
 import { CouldNotLoad, UntilKnown } from './CouldNotLoad.js';
-import { PAUSE_MS, usePaused } from './held-files.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import { RecordButton } from './RecordButton.js';
 import { AboutRecord, RecordPanel } from './RecordPanel.js';
@@ -99,7 +98,7 @@ function RecordTable({
     records.some((record) => typeof record.values[key] === 'string'),
   );
   return (
-    <TableWrap label={plural} busy={busy}>
+    <TableWrap label={plural} busy={busy} file="above">
       <table className="pb-table" aria-label={plural}>
         <thead>
           <tr>
@@ -156,17 +155,14 @@ function RecordList({ kind, roles }: { kind: BookKind; roles: readonly string[] 
   const { label, plural } = BOOK_KIND_SPECS[kind];
   const says = saysOf(kind);
   const log = useActionLog();
-  const [typed, setTyped] = useState('');
-  const paused = usePaused(typed.trim(), PAUSE_MS);
-  // An emptied search needs no pause: all of them are shown at once.
-  const sought = typed.trim() === '' ? '' : paused;
+  const [address, narrowBy] = useListAddress('records');
+  const { q: sought = '' } = address;
   const list = useInfiniteQuery({
     ...recordsQuery(kind, sought),
     placeholderData: keepPreviousData,
   });
   const records = list.data?.pages.flatMap((page) => page.items) ?? [];
   const [open, setOpen] = useState<BookRecord | null>(null);
-  const searchId = useId();
   const {
     list: table,
     onFocus,
@@ -177,7 +173,7 @@ function RecordList({ kind, roles }: { kind: BookKind; roles: readonly string[] 
   const shown = records.length;
 
   const mayEnter = mayEnterKind(roles, kind);
-  const isSearching = typed.trim() !== sought || list.isPlaceholderData;
+  const isSearching = list.isPlaceholderData;
   const isEmpty = !list.isPending && !list.isError && shown === 0 && sought === '';
   const add = <RecordButton kind={kind} primary onSaid={log.record} />;
   return (
@@ -195,9 +191,24 @@ function RecordList({ kind, roles }: { kind: BookKind; roles: readonly string[] 
           <AddFilesLine />
         </>
       ) : (
-        <Toolbar
-          end={
-            <span className="pb-meta" aria-live="polite">
+        <ListBar
+          file={
+            shown === 0
+              ? null
+              : tableFile(
+                  'records',
+                  (all) => recordColumns(kind, all),
+                  () =>
+                    everyRow(list.data?.pages ?? [], (cursor) => recordsPage(kind, sought, cursor)),
+                  {
+                    ...underFilters('records', { kind, ...address }, { kind: () => plural }),
+                    title: plural,
+                  },
+                )
+          }
+          busy={isSearching}
+          count={
+            <span aria-live="polite">
               {list.isPending || list.isError
                 ? ''
                 : isSearching
@@ -208,18 +219,13 @@ function RecordList({ kind, roles }: { kind: BookKind; roles: readonly string[] 
             </span>
           }
         >
-          <div className="pb-field">
-            <Label htmlFor={searchId}>Search by name</Label>
-            <Input
-              id={searchId}
-              className="pb-w-l"
-              type="search"
-              value={typed}
-              autoComplete="off"
-              onChange={(_e, data) => setTyped(data.value)}
-            />
-          </div>
-        </Toolbar>
+          <ListSearch
+            label="Search by name"
+            className="pb-w-l"
+            words={sought}
+            narrowBy={narrowBy}
+          />
+        </ListBar>
       )}
       {list.isPending ? (
         <RowsSkeleton rows={8} label={`Loading the ${lowerFirst(plural)}`} />

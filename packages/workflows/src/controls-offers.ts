@@ -1,5 +1,6 @@
 import { addMonths, D, daysBetween, median, ZERO } from '@pb/calc';
 import type { Decimal } from '@pb/calc';
+import { namesHold } from './words.js';
 
 /*
  * What a set of deals teaches (docs/04 M5, decision 0041 D33): what each was answered and how
@@ -241,7 +242,7 @@ export function fundsComingBack<
 }
 
 export interface DecisionSearch {
-  /** Text found anywhere in the names of the deal, the company and the sponsor, the note or a condition. */
+  /** Words of the deal, the company, the sponsor, the note or a condition, as every list looks for them. */
   q?: string | undefined;
   sponsorId?: string | undefined;
   decision?: string | undefined;
@@ -265,12 +266,8 @@ export function decisionMatches(
   },
   search: DecisionSearch,
 ): boolean {
-  if (search.q !== undefined) {
-    const text = search.q.toLowerCase();
-    const words = [row.dealName, row.companyName, row.sponsor.name, row.note ?? ''];
-    if (![...words, ...row.conditions].some((said) => said.toLowerCase().includes(text)))
-      return false;
-  }
+  const said = [row.dealName, row.companyName, row.sponsor.name, row.note, ...row.conditions];
+  if (search.q !== undefined && !namesHold(said, search.q)) return false;
   if (search.sponsorId !== undefined && row.sponsor.id !== search.sponsorId) return false;
   if (search.decision !== undefined && row.decision !== search.decision) return false;
   if (search.passReasonCode !== undefined && row.passReasonCode !== search.passReasonCode)
@@ -294,18 +291,24 @@ interface Decided {
   conditions: readonly string[];
 }
 
-/** The decisions a search finds, newest first and those without a day last, with what there is to search by. */
+/**
+ * The decisions a search finds, newest first and those without a day last, with what there is to
+ * search by. Of a long list this is a part: at most `limit` of them, after the one that `after`
+ * names. Null when that one is not among them.
+ */
 export function findDecisions<T extends Decided>(
   all: readonly T[],
   search: DecisionSearch,
-  limit: number,
+  { limit, after }: { limit: number; after?: string | undefined },
 ): {
   items: T[];
+  /** The last of these while there are more: the next part comes after it. */
+  last: T | null;
   found: number;
   total: number;
   sponsors: { id: string; name: string }[];
   passReasons: string[];
-} {
+} | null {
   const found = all
     .filter((row) => decisionMatches(row, search))
     .sort(
@@ -314,9 +317,13 @@ export function findDecisions<T extends Decided>(
         byText(a.dealName, b.dealName) ||
         byText(a.id, b.id),
     );
+  const start = after === undefined ? 0 : found.findIndex(({ id }) => id === after) + 1;
+  if (after !== undefined && start === 0) return null;
+  const items = found.slice(start, start + limit);
   const sponsors = new Map(all.map((row) => [row.sponsor.id, row.sponsor]));
   return {
-    items: found.slice(0, limit),
+    items,
+    last: found.length > start + limit ? (items.at(-1) ?? null) : null,
     found: found.length,
     total: all.length,
     sponsors: [...sponsors.values()].sort((a, b) => byText(a.name, b.name)),

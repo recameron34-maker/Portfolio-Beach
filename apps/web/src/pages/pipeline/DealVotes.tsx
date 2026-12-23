@@ -4,11 +4,14 @@ import { Link } from '@tanstack/react-router';
 import { icVoteChoice } from '@pb/contracts';
 import type { DealDossier, IcVoteChoice, OpportunityDetail } from '@pb/contracts';
 import { VOTE_WORDS } from '@pb/report-engine';
-import { Badge, Card, EmptyLine, SectionHeader, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, Card, EmptyLine, SectionHeader } from '../../components/ui.js';
 import type { Tone } from '../../components/ui.js';
 import { formatDateTime, plural } from '../../lib/format.js';
+import { tableFile } from '../../lib/table-file.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { dealCommand, useSay } from './deal-api.js';
+import { VOTES } from './deal-files.js';
 import { voteCounts, waitingWords } from './deal-words.js';
 import { ChoiceField, DealForm, LongField } from './DealForm.js';
 
@@ -137,7 +140,10 @@ export function VotesCard({
           testId="votes-empty"
         />
       ) : (
-        <TableWrap label="Votes of the committee">
+        <TableWrap
+          label="Votes of the committee"
+          file={tableFile('opportunity.votes', VOTES, votes.votes)}
+        >
           <table className="pb-table" aria-label="Votes of the committee">
             <thead>
               <tr>

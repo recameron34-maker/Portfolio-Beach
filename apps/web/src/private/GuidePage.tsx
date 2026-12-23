@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
+import { EVERYTHING } from '@pb/contracts';
 import { Card, PageHeader, SectionHeader } from '../components/ui.js';
 import { MISSING } from '../lib/format.js';
 import '../pages/book/book.css';
@@ -297,6 +298,56 @@ const PARTS: readonly Part[] = [
     ],
   },
   {
+    title: 'Find it and take it with you',
+    aside: 'On every page',
+    inOrder: false,
+    steps: [
+      {
+        name: 'Anything by its name',
+        does: (
+          <>
+            Choose <b>Search</b> at the top of the page, or press / or Ctrl K, and type how the name
+            begins: of a vehicle, an investment, a manager, a client, a deal, a person, a task. A
+            document is found by the beginning of its text too, and a note by all it says.
+          </>
+        ),
+      },
+      {
+        name: 'The same rows again',
+        does: (
+          <>
+            The search, the filters and the order of a list stand in the address of its page, so a
+            link shows a colleague the same rows. <b>Keep this view</b> gives them a name, for you
+            or for the team, and the page can open on it. A viewer opens the views the team shares
+            and keeps none.
+          </>
+        ),
+      },
+      {
+        name: 'A list in Excel',
+        does: (
+          <>
+            <b>Download</b>, over a list or under a table, gives every row under its filters with
+            each figure in full. The first sheet says what the file is, of which day and who made
+            it. The book keeps who took which list, so a download makes a saved version. What a
+            viewer takes is not kept, because a viewer saves nothing.
+          </>
+        ),
+      },
+      {
+        name: 'Your own models',
+        does: (
+          <>
+            <b>{EVERYTHING.title}</b>, on the page{' '}
+            <Link to="/data/dictionary">Data dictionary</Link>, is one file of every record and what
+            the portal works out from it, as a workbook or for Power BI. {EVERYTHING.without} Its
+            sheets and columns keep their names, so a model linked to one file works with the next.
+          </>
+        ),
+      },
+    ],
+  },
+  {
     title: 'Where a figure comes from',
     aside: 'On every page',
     inOrder: false,
@@ -316,7 +367,8 @@ const PARTS: readonly Part[] = [
             <Link to="/data/records">Records</Link> names the file and row, the page of a document
             or the form that a record came from. What was made in the portal itself, such as a value
             from the valuation board or the position of a deal that closed, has no source there. The{' '}
-            <Link to="/admin/audit">Audit trail</Link> says who did what, and when.
+            <Link to="/admin/audit">Audit trail</Link> says who did what, and when: narrow it by
+            person, action, record and dates, and take it away as evidence.
           </>
         ),
       },

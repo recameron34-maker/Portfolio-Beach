@@ -11,8 +11,10 @@ import {
 } from '@tanstack/react-router';
 import { AppShell } from '../components/AppShell.js';
 import { PageFailed, PageNotFound, PageSkeleton } from '../components/ui.js';
+import { useFirstView } from '../lib/kept-views.js';
 import { AdminFlagsPage } from '../pages/AdminFlags.js';
-import { AccessPage, AuditPage, HealthPage } from '../pages/admin/Admin.js';
+import { AccessPage, HealthPage } from '../pages/admin/Admin.js';
+import { AuditPage } from '../pages/admin/AuditPage.js';
 import { TaxonomyPage } from '../pages/admin/Taxonomy.js';
 import {
   AnalyticsLayout,
@@ -131,7 +133,10 @@ const signInRoute = createRoute({
 const appRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: 'app',
-  component: AppShell,
+  component: function App() {
+    useFirstView();
+    return <AppShell />;
+  },
   notFoundComponent: PageNotFound,
   beforeLoad: ({ location, preload }) => {
     // TanStack Router signals a redirect by throwing its redirect object.

@@ -3,6 +3,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import type { MockRoutes } from '../../test/api-mock.js';
+import { downloadOf, exportRoute, shownTable } from '../../test/downloads.js';
 import {
   POSITION_ID,
   rolePrincipal,
@@ -10,7 +11,8 @@ import {
   sentRequests,
 } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
-import { navigate } from '../../test/router-mock.js';
+import { navigate, searchNow, setSearch } from '../../test/router-mock.js';
+import { differences } from '../../test/same-table.js';
 import { DocumentsPage } from './Documents.js';
 import {
   DOC_ID,
@@ -201,45 +203,112 @@ describe('documents hub', () => {
     ).toBeInTheDocument();
   });
 
-  it('searches on Enter and sends the filters to the API', TIMEOUT, async () => {
-    mockApi(routes());
-    renderWithQuery(<DocumentsPage />);
-    await screen.findByRole('table', { name: 'Documents' });
-    const search = screen.getByTestId('documents-search');
-    await userEvent.type(search, 'Meridian{Enter}');
-    await waitFor(() => expect(listQueries()).toContain('?limit=200&q=Meridian'));
-    await pick('Type', 'Quarterly financials');
-    await waitFor(() =>
-      expect(listQueries()).toContain(
-        '?limit=200&q=Meridian&docType=doc_type.quarterly_financials',
-      ),
-    );
-    await pick('Status', 'Needs review');
-    await waitFor(() =>
-      expect(listQueries()).toContain(
-        '?limit=200&q=Meridian&docType=doc_type.quarterly_financials&reviewStatus=NeedsReview',
-      ),
-    );
-    const period = screen.getByLabelText('Period end');
-    await userEvent.type(period, '2025-06-30');
-    await waitFor(() =>
-      expect(listQueries()).toContain(
-        '?limit=200&q=Meridian&docType=doc_type.quarterly_financials&reviewStatus=NeedsReview&periodEnd=2025-06-30',
-      ),
-    );
-    // The type filter lists the active terms of the taxonomy only.
-    await userEvent.click(screen.getByRole('combobox', { name: 'Type' }));
-    expect(screen.queryByRole('option', { name: 'CIM' })).not.toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Other' })).toBeInTheDocument();
-  });
+  it(
+    'searches as words are typed, sends the filters to the API and keeps both in the address',
+    TIMEOUT,
+    async () => {
+      mockApi(routes());
+      renderWithQuery(<DocumentsPage />);
+      await screen.findByRole('table', { name: 'Documents' });
+      await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'Meridian');
+      await waitFor(() => expect(listQueries()).toContain('?limit=200&q=Meridian'));
+      // The words are asked for once they are typed, not letter by letter.
+      expect(listQueries()).toHaveLength(2);
+      await pick('Type', 'Quarterly financials');
+      await waitFor(() =>
+        expect(listQueries()).toContain(
+          '?limit=200&q=Meridian&docType=doc_type.quarterly_financials',
+        ),
+      );
+      await pick('Status', 'Needs review');
+      await waitFor(() =>
+        expect(listQueries()).toContain(
+          '?limit=200&q=Meridian&docType=doc_type.quarterly_financials&reviewStatus=NeedsReview',
+        ),
+      );
+      const period = screen.getByLabelText('Period end');
+      await userEvent.type(period, '2025-06-30');
+      await waitFor(() =>
+        expect(listQueries()).toContain(
+          '?limit=200&q=Meridian&docType=doc_type.quarterly_financials&reviewStatus=NeedsReview&periodEnd=2025-06-30',
+        ),
+      );
+      expect(searchNow()).toEqual({
+        q: 'Meridian',
+        type: 'doc_type.quarterly_financials',
+        status: 'NeedsReview',
+        period: '2025-06-30',
+      });
+      // The type filter lists the active terms of the taxonomy only.
+      await userEvent.click(screen.getByRole('combobox', { name: 'Type' }));
+      expect(screen.queryByRole('option', { name: 'CIM' })).not.toBeInTheDocument();
+      expect(screen.getByRole('option', { name: 'Other' })).toBeInTheDocument();
+    },
+  );
 
   it('says when nothing matches the filters', async () => {
     mockApi(routes(['viewer'], { [DOCUMENTS]: ok(documentPageFixture([])) }));
     renderWithQuery(<DocumentsPage />);
     await screen.findByTestId('documents-empty');
-    const search = screen.getByTestId('documents-search');
-    await userEvent.type(search, 'nothing{Enter}');
+    const search = screen.getByRole('searchbox', { name: 'Search' });
+    // Only the beginning of a text is searched, which the page says before and after.
+    expect(search).toHaveAttribute('placeholder', 'Title, file name or start of the text');
+    await userEvent.type(search, 'nothing');
     expect(await screen.findByText('No documents match')).toBeInTheDocument();
+    expect(screen.getByTestId('documents-empty')).toHaveTextContent(
+      'A document is found by its title, its file name and the first 2,000 characters of its text. Clear the search, or pick another type, status or period.',
+    );
+  });
+
+  it('says nothing of the text of a document where nothing was searched for', async () => {
+    setSearch({ status: 'NeedsReview' });
+    mockApi(routes(['viewer'], { [DOCUMENTS]: ok(documentPageFixture([])) }));
+    renderWithQuery(<DocumentsPage />);
+    expect(await screen.findByTestId('documents-empty')).toHaveTextContent(
+      /^No documents match\s*Pick another type, status or period\.$/,
+    );
+  });
+
+  it('opens with the filters of the address', async () => {
+    setSearch({ q: 'Meridian', status: 'NeedsReview', period: '2025-06-31' });
+    mockApi(routes());
+    renderWithQuery(<DocumentsPage />);
+    await screen.findByRole('table', { name: 'Documents' });
+    // A day the calendar does not have is no filter.
+    expect(listQueries()).toEqual(['?limit=200&q=Meridian&reviewStatus=NeedsReview']);
+    expect(screen.getByRole('searchbox', { name: 'Search' })).toHaveValue('Meridian');
+  });
+
+  it('takes every document away that matches, those on the next page included', async () => {
+    setSearch({ q: 'Meridian', type: 'doc_type.quarterly_financials' });
+    const pages = [documentPageFixture([documentFixture()], 'c1'), documentPageFixture(undefined)];
+    mockApi(
+      routes(['viewer'], {
+        [DOCUMENTS]: (url) => ok(pages[url.searchParams.get('cursor') === 'c1' ? 1 : 0]),
+        '/api/v1/exports': exportRoute,
+      }),
+    );
+    renderWithQuery(<DocumentsPage />);
+    await screen.findByRole('table', { name: 'Documents' });
+    const { name, file } = await downloadOf('Documents');
+    expect(name).toBe('documents-2025-08-15.xlsx');
+    expect(file.rows).toHaveLength(5);
+    expect(file.about.get('Filter: Search')).toBe('Meridian');
+    expect(file.about.get('Filter: Type')).toBe('Quarterly financials');
+    expect(sentPosts()).toEqual([
+      [
+        '/api/v1/exports',
+        {
+          list: 'documents',
+          filters: { q: 'Meridian', type: 'doc_type.quarterly_financials' },
+          rows: 5,
+        },
+      ],
+    ]);
+    // The same rows on the page once the rest is loaded.
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(within(table()).getAllByRole('row')).toHaveLength(6));
+    expect(differences(shownTable('Documents'), file)).toEqual([]);
   });
 
   it('loads the next page on the cursor', async () => {

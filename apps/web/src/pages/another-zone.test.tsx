@@ -5,6 +5,7 @@ import { issuedWeeklyReport } from '@pb/contracts';
 import type { BookFile } from '@pb/contracts';
 import { ControlTotals } from '@pb/validation';
 import { formatDate } from '../lib/format.js';
+import { fileNameOf } from '../lib/take-away.js';
 import { mockApi, ok } from '../test/api-mock.js';
 import { mockBookApi } from '../test/book-api.js';
 import { VID, version } from '../test/fixtures-disclosures.js';
@@ -55,7 +56,7 @@ import { classHistory } from './securities/history.js';
 import { historyFixture, securitiesFixture, versionOf } from './securities/securities.fixtures.js';
 import { wholeWords } from './securities/words.js';
 import { SponsorRelationships } from './sponsors/Relationships.js';
-import { AuditPage } from './admin/Admin.js';
+import { AuditPage } from './admin/AuditPage.js';
 import { auditPageFixture, weeklyReportFixture } from './assistants/test-support.js';
 import { WeeklyIssuePage, WeeklyReportPage } from './reporting/Reporting.js';
 import { approvedOn } from './valuations/board.js';
@@ -332,11 +333,16 @@ describe('a page on a computer in Chicago', () => {
     expect(await screen.findByRole('option')).toHaveTextContent('Aug 19, 2025');
   });
 
+  it('a list that is taken away is named by the day it is for the person', () => {
+    expect(fileNameOf('Pipeline', { at: EVENING })).toBe('pipeline-2025-08-19.xlsx');
+  });
+
   it('the audit trail tells its times in UTC, for several people read it against each other', async () => {
     const [event] = auditPageFixture().items;
     if (event === undefined) throw new Error('there is an event');
     mockApi({
-      '/api/v1/audit/events': ok({ items: [{ ...event, at: EVENING }], nextCursor: null }),
+      '/api/v1/audit/events': ok(auditPageFixture({ items: [{ ...event, at: EVENING }] })),
+      '/api/v1/audit/choices': ok({ people: [], actions: [] }),
     });
     renderWithQuery(<AuditPage />);
     const table = await screen.findByRole('table', { name: 'Audit events' });

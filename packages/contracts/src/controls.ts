@@ -949,10 +949,10 @@ export const allocationsPutBody = z
 export type AllocationsPutBody = z.infer<typeof allocationsPutBody>;
 
 /**
- * The board's filters, and the search of the list (decision 0033): text found anywhere in the
- * deal name or the company name whatever the case, the sponsor, the pass reason code, and the day
- * the current stage was entered, both ends included (with stage Passed, the day of the pass).
- * Every filter given must hold.
+ * What the deals may be asked for (decisions 0033 and 0041, D31): words of the deal name and the
+ * company name, each by how it begins, the sponsor, the pass reason code, and the day the current
+ * stage was entered, both ends included (with stage Passed, the day of the pass). Every filter given
+ * must hold.
  */
 export const opportunityListQuery = s.pageQuery.extend({
   stage: dealStage.optional(),

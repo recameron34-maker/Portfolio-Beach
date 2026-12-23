@@ -944,7 +944,7 @@ describe('what we know from before', () => {
       .getAllByRole('row')
       .slice(1);
     expect(dusk).toHaveTextContent('Same sponsor and another name of the company');
-    expect(dusk).toHaveTextContent('Valuation: Asked for more than we would pay');
+    expect(dusk).toHaveTextContent('Valuation. Asked for more than we would pay');
     expect(dusk).toHaveTextContent('Since then: Sold at a loss (Trade press, Apr 1, 2025)');
     expect(reef).toHaveTextContent('Decision date not given');
     expect(reef).toHaveTextContent('On conditions: A seat on the board');

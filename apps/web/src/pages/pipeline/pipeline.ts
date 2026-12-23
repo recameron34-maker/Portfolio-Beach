@@ -1,4 +1,4 @@
-import { API_PREFIX, isoDate, ROUTES } from '@pb/contracts';
+import { isoDate, mayUse, routeRoles } from '@pb/contracts';
 import type {
   AllocationRow,
   AllocationsPutBody,
@@ -7,12 +7,12 @@ import type {
   ClosingItem,
   ClosingSummary,
   DealStage,
-  DecisionQuery,
-  DecisionWord,
   DiligenceTask,
   FitMeasureKey,
   IcDecision,
   LegalTerm,
+  ListAddress,
+  OpportunityBoardRow,
   OpportunityGates,
   OpportunityRow,
   Person,
@@ -31,14 +31,17 @@ import {
   tieOut,
   waitsForConflict,
 } from '@pb/workflows';
+import type { DecisionSearch } from '@pb/workflows';
 import definitions from '../../../../../config/definitions.json';
 import type { StepStatus } from '../../components/StepStrip.js';
 import type { Tone } from '../../components/ui.js';
 import { formatDate, formatMoneyM, labelOf, MISSING, plural } from '../../lib/format.js';
-import { humanizeState } from '../../lib/states.js';
 import { WHO_READS_EVERY_CLIENT } from '../../lib/roles.js';
+import { humanizeState } from '../../lib/states.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { isFairValue } from '../valuations/board.js';
 import { withoutReferences } from '../../lib/references.js';
+import { dueWords } from './deal-words.js';
 
 /*
  * Pure helpers for the pipeline pages (docs/04 M5, M8, M22; docs/18 sections 4 and 12). No
@@ -128,60 +131,65 @@ export function fitFlagText(flags: readonly FitMeasureKey[] | null): string | nu
   return `Draft fit flag: ${flags.map((key) => FIT_FLAG_WORDS[key]).join('; ')}`;
 }
 
-export interface PipelineFilters {
-  /** The deal lead's user id; '' for every owner. */
-  ownerId: string;
-  /** A deal_type code; '' for every type. */
-  dealType: string;
-}
-
+/** The deals of a deal lead and of a deal type; one that is not set leaves every deal in. */
 export function filterOpportunities<R extends OpportunityRow>(
   rows: readonly R[],
-  f: PipelineFilters,
+  { lead, dealType }: ListAddress<'deals'>,
 ): R[] {
   return rows.filter(
     (r) =>
-      (f.ownerId === '' || r.owner?.id === f.ownerId) &&
-      (f.dealType === '' || r.dealType === f.dealType),
+      (lead === undefined || r.owner?.id === lead) &&
+      (dealType === undefined || r.dealType === dealType),
   );
 }
 
-/** What the search of the decisions holds while it is typed: '' for a filter not set. */
-export interface DecisionFilters {
-  q: string;
-  sponsorId: string;
-  decision: DecisionWord | '';
-  /** A pass_reason code. */
-  reason: string;
-  /** ISO days from the date inputs: the day of the decision, both ends included. */
-  from: string;
-  to: string;
-}
-
-export const NO_DECISION_FILTERS: DecisionFilters = {
+/** Every search of the decisions, each set to nothing: what "Clear search" writes. */
+export const NO_DECISION_SEARCH: Record<keyof ListAddress<'decisions'>, string> = {
   q: '',
-  sponsorId: '',
+  sponsor: '',
   decision: '',
   reason: '',
   from: '',
   to: '',
 };
 
-/**
- * The search as the route takes it: only what is set, the text without the spaces around it, and
- * a date only once it is a whole day (a date input may hold a part of one while it is typed).
- */
-export function decisionSearch(f: DecisionFilters): Omit<Partial<DecisionQuery>, 'limit'> {
-  const q = f.q.trim();
-  return {
-    q: q === '' ? undefined : q,
-    sponsorId: f.sponsorId === '' ? undefined : f.sponsorId,
-    decision: f.decision === '' ? undefined : f.decision,
-    passReasonCode: f.reason === '' ? undefined : f.reason,
-    from: isIsoDate(f.from) ? f.from : undefined,
-    to: isIsoDate(f.to) ? f.to : undefined,
-  };
-}
+/** The search of the decisions as the route takes it; the address holds only what can be asked. */
+export const decisionSearch = ({
+  sponsor,
+  reason,
+  ...asked
+}: ListAddress<'decisions'>): DecisionSearch => ({
+  ...asked,
+  sponsorId: sponsor,
+  passReasonCode: reason,
+});
+
+/** The sponsor and the fund of a deal, in one line. */
+export const sponsorText = (row: OpportunityRow): string =>
+  row.sponsorFund === null ? row.sponsor.name : `${row.sponsor.name}, ${row.sponsorFund.name}`;
+
+/** A deal that was over before it came here, and whose day nobody gave: no days count from it. */
+export const isUndated = (row: Pick<OpportunityRow, 'outcome' | 'decidedOn'>): boolean =>
+  row.outcome !== null && row.decidedOn === null;
+
+/** The board and the closed deals as one table, stage by stage as they are drawn. */
+export const BOARD_FILE: readonly FileColumn<OpportunityBoardRow>[] = [
+  ['Deal', 'text', (r) => r.name],
+  ['Company', 'text', (r) => r.companyName],
+  ['Sponsor', 'text', (r) => r.sponsor.name],
+  ['Fund', 'text', (r) => r.sponsorFund?.name],
+  ['Deal type', 'text', (r) => labelOf(r.dealType)],
+  ['Stage', 'text', (r) => humanizeState(r.stage)],
+  ['Due first', 'text', (r) => (r.due === null ? null : dueWords(r.due).text)],
+  ['Due on', 'day', (r) => r.due?.on],
+  ['Next step', 'text', (r) => r.nextStep],
+  ['Target', 'money', (r) => r.targetCommitment],
+  ['Deal lead', 'text', (r) => r.owner?.name ?? 'No deal lead'],
+  ['Days in stage', 'count', (r) => (isUndated(r) ? null : r.daysInStage)],
+  // Of such a deal the days are at least those counted.
+  ['Already at this stage when recorded', 'text', (r) => (r.broughtIn ? 'Yes' : null)],
+  ['Draft fit flag', 'text', (r) => fitFlagText(r.fitFlags)],
+];
 
 /**
  * Rows per stage column, every stage present: what is due first stands first, then the longest in
@@ -716,15 +724,7 @@ export function termsOf(
     .map(({ code, label, plainWords }) => ({ code, label, plainWords }));
 }
 
-/** Roles a route admits, read from the contract's route table so the list lives in one place. */
-export function routeRoles(method: string, path: string): readonly string[] {
-  return ROUTES.find((r) => r.method === method && r.path === `${API_PREFIX}${path}`)?.roles ?? [];
-}
-
-/** True when the signed-in roles may use a route; an empty role list means any signed-in user. */
-export function mayUse(actorRoles: readonly string[], allowed: readonly string[]): boolean {
-  return allowed.length === 0 || actorRoles.some((r) => allowed.includes(r));
-}
+export { mayUse, routeRoles };
 
 /** The write routes the pipeline pages gate their forms on. */
 export const PIPELINE_ROLES = {

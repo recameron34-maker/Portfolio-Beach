@@ -170,7 +170,7 @@ export const TOUR = {
       short: 'Portfolio',
       kicker: 'Portfolio and one-pager',
       title: 'Every position in one grid, and one page per deal.',
-      body: 'The portfolio lists every position with filters, search and a CSV export. Opening a row shows the deal workspace: a one-pager with invested capital, NAV, gross MOIC and gross IRR, the deal details and financial performance, and tabs for performance, sponsor, valuations and capital activity.',
+      body: 'The portfolio lists every position with filters and search, and the rows can be taken away as a workbook. Opening a row shows the deal workspace: a one-pager with invested capital, NAV, gross MOIC and gross IRR, the deal details and financial performance, and tabs for performance, sponsor, valuations and capital activity.',
       points: [
         'Co-investments, continuation vehicles and direct loans, with credit terms shown for each loan.',
         'A watchlist that flags positions against configured thresholds.',
@@ -215,7 +215,7 @@ export const TOUR = {
       short: 'Monitoring',
       kicker: 'Monitoring board',
       title: 'The quarter at a glance, position by position.',
-      body: 'For each active position the board shows whether the quarterly report is expected, received, late or missing, the state of its extraction run, any flags, and whether the figures are approved. It exports to CSV.',
+      body: 'For each active position the board shows whether the quarterly report is expected, received, late or missing, the state of its extraction run, any flags, and whether the figures are approved. The board can be taken away as a workbook.',
       points: [
         'On each deal’s Performance tab: the quarterly series, prior-year comparisons, and growth and multiple change since entry.',
         'Prior year means the same fiscal quarter one year earlier, or a placeholder when it is not on record.',
@@ -347,7 +347,7 @@ export const TOUR = {
       body: 'The Value creation tab splits the gain on equity and continuation vehicle positions (NAV plus distributions less invested capital) into EBITDA growth, multiple expansion, debt paydown and a remainder it calls mark and timing. A bridge chart walks from invested capital to value now, and a switch opens EBITDA growth into revenue growth and margin change. A second chart plots each company’s valuation growth against its EBITDA growth, measured on the mark, the company equity value or the enterprise value. The Entry metrics tab shows gross MOIC, gross IRR and EBITDA growth by entry purchase multiple band and by entry net leverage band, and plots entry multiple against MOIC.',
       points: [
         'One row of filters serves both tabs: vehicle, sponsor, sector, deal type, entry year and status. Every figure is rolled up again over the positions that pass.',
-        'A sortable table of positions with entry and current multiples, the entry stake and each part of the gain, and a CSV export.',
+        'A sortable table of positions with entry and current multiples, the entry stake and each part of the gain, which can be taken away as a workbook.',
         'A position that cannot be split is counted and listed with the reason. Direct loans are outside these two tabs.',
         'On each equity or continuation vehicle deal’s Performance tab, a value creation card shows the bridge for that one company, from equity value at entry to equity value now.',
       ],

@@ -21,12 +21,15 @@ import {
 import type { SplitProposal } from '@pb/workflows';
 import { vehiclesQuery } from '../../app/queries.js';
 import { ReasonDialog } from '../../components/WorkflowActions.js';
-import { Badge, Card, EmptyLine, NumCell, SectionHeader, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, Card, EmptyLine, NumCell, SectionHeader } from '../../components/ui.js';
 import { dayOf } from '../../lib/day.js';
 import { formatDate, groupThousands, MISSING } from '../../lib/format.js';
+import { tableFile } from '../../lib/table-file.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { closedTo, dealCommand, useSay } from './deal-api.js';
+import { splitColumns, splitLines } from './deal-files.js';
 import { AMOUNT_FROM, SPLIT_STATE } from './deal-words.js';
 import { DealForm, LongField, TextField } from './DealForm.js';
 import { isAmount, isPositiveAmount } from './pipeline.js';
@@ -173,7 +176,7 @@ function SplitForm({
   return (
     <>
       {isEmpty ? null : (
-        <TableWrap label="Shares by vehicle">
+        <TableWrap label="Shares by vehicle" file={{ none: 'a form' }}>
           <table className="pb-table pb-pipe-allocations" aria-label="Shares by vehicle">
             <thead>
               <tr>
@@ -373,12 +376,17 @@ function VersionTable({
 }): ReactNode {
   const label = `Split ${version.version}`;
   return (
-    <TableWrap label={label}>
+    <TableWrap
+      label={label}
+      file={tableFile('opportunity.split', splitColumns(currency), splitLines(version), {
+        title: label,
+      })}
+    >
       <table className="pb-table" aria-label={label}>
         <thead>
           <tr>
             <th>Vehicle</th>
-            <th className="num">Asked for ({currency})</th>
+            <th className="num">{`Asked for (${currency})`}</th>
             <th className="num">The policy gave</th>
             <th className="num">Share</th>
           </tr>

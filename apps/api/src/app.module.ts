@@ -94,6 +94,12 @@ import { PackagesController } from './packages/packages.controller.js';
 import { PackagesService } from './packages/packages.service.js';
 import { ReportsController } from './reports/reports.controller.js';
 import { ReportsService } from './reports/reports.service.js';
+import { ExportsController } from './exports/exports.controller.js';
+import { ExportsService } from './exports/exports.service.js';
+import { ViewsController } from './views/views.controller.js';
+import { ViewsService } from './views/views.service.js';
+import { SearchController } from './search/search.controller.js';
+import { SearchService } from './search/search.service.js';
 import { SponsorsController } from './sponsors/sponsors.controller.js';
 import { CaptureService } from './relationships/capture.service.js';
 import { NextStepsService } from './relationships/next-steps.service.js';
@@ -159,6 +165,9 @@ export const CONTROLLERS = [
   PipelineController,
   DealsController,
   ClosingController,
+  SearchController,
+  ExportsController,
+  ViewsController,
   WorkController,
   ScheduleController,
 ] as const;
@@ -237,6 +246,9 @@ export class AppModule implements NestModule {
         DealsService,
         DealListsService,
         ClosingService,
+        SearchService,
+        ExportsService,
+        ViewsService,
         TasksService,
         CommentsService,
         WorkService,

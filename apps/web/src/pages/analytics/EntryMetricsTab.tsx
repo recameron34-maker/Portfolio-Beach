@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { EntryCohort } from '@pb/contracts';
 import { HorizontalBars, ScatterChart } from '../../components/charts/index.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Card,
   EmptyState,
@@ -12,7 +13,6 @@ import {
   PageSkeleton,
   ReasonCell,
   SectionHeader,
-  TableWrap,
 } from '../../components/ui.js';
 import {
   formatDate,
@@ -22,13 +22,16 @@ import {
   irrDisplay,
   plural,
 } from '../../lib/format.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { TableFile } from '../../lib/table-file.js';
 import { valueCreationQuery } from './value-creation-queries.js';
-import { hasFilters } from './value-creation-filters.js';
+import { bridgedUnder, hasFilters } from './value-creation-filters.js';
 import { shownView } from './value-creation-view.js';
 import type { ShownView } from './value-creation-view.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { useValueCreationFilters } from './useValueCreationFilters.js';
 import { ValueCreationFilterBar } from './ValueCreationFilterBar.js';
+import { bandColumns } from './analytics-files.js';
 import {
   entryMultiplePoints,
   leftOutText,
@@ -45,6 +48,7 @@ function CohortCard({
   cohorts,
   notes,
   testId,
+  file,
 }: {
   /** "entry purchase multiple": the words the section, its chart and its table are named with. */
   metric: string;
@@ -54,6 +58,7 @@ function CohortCard({
   /** Which positions leave a band without a figure. */
   notes: readonly string[];
   testId: string;
+  file: TableFile;
 }): ReactNode {
   const bars = moicBars(cohorts);
   const best = [...bars].sort((a, b) => b.value - a.value)[0];
@@ -78,7 +83,7 @@ function CohortCard({
           testId={`${testId}-bars`}
         />
       )}
-      <TableWrap label={`Performance by ${metric}`}>
+      <TableWrap label={`Performance by ${metric}`} file={file}>
         <table className="pb-table" aria-label={`Performance by ${metric}`}>
           <thead>
             <tr>
@@ -213,6 +218,7 @@ export function EntryMetricsTab(): ReactNode {
   );
   const bar = (
     <ValueCreationFilterBar
+      views="/analytics/entry-metrics"
       positions={view.positions}
       shown={shown.positions.length}
       filters={filters}
@@ -244,6 +250,12 @@ export function EntryMetricsTab(): ReactNode {
         cohorts={shown.cohorts.byEntryMultiple}
         notes={notes}
         testId="entry-multiple"
+        file={tableFile(
+          'entry_multiple',
+          bandColumns('Entry EV / EBITDA'),
+          listedCohorts(shown.cohorts.byEntryMultiple),
+          { asOf: view.asOf, ...bridgedUnder(filters, view.positions) },
+        )}
       />
       <CohortCard
         metric="entry net leverage"
@@ -251,6 +263,12 @@ export function EntryMetricsTab(): ReactNode {
         cohorts={shown.cohorts.byEntryLeverage}
         notes={notes}
         testId="entry-leverage"
+        file={tableFile(
+          'entry_leverage',
+          bandColumns('Entry net debt / EBITDA'),
+          listedCohorts(shown.cohorts.byEntryLeverage),
+          { asOf: view.asOf, ...bridgedUnder(filters, view.positions) },
+        )}
       />
       <EntryScatterCard view={shown} />
     </>

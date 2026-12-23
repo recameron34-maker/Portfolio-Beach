@@ -186,8 +186,12 @@ describe('the search of the decisions', () => {
     expect(decisionMatches(row, { q: 'north partners' })).toBe(true);
     const approved = { ...row, note: null, conditions: ['A cap on fees', 'A board seat'] };
     expect(decisionMatches(approved, { q: 'board seat' })).toBe(true);
-    // Each thing is read for itself: the end of one and the start of the next are no words of it.
-    expect(decisionMatches(approved, { q: 'fees a board' })).toBe(false);
+  });
+  it('looks for words as every list does: each by its beginning, in any order, with a sign as a space', () => {
+    const approved = { ...row, note: null, conditions: ['A cap on fees', 'A board seat'] };
+    expect(decisionMatches(approved, { q: 'board kite, fee' })).toBe(true);
+    expect(decisionMatches(approved, { q: 'oard' })).toBe(false);
+    expect(decisionMatches(approved, { q: '%' })).toBe(false);
   });
   it('takes both ends of a range, and leaves out a decision without a day', () => {
     expect(decisionMatches(row, { from: '2026-03-12', to: '2026-03-12' })).toBe(true);
@@ -294,16 +298,33 @@ describe('the list of decisions', () => {
     row('4', 'Project Example Fir', '2026-03-12', 'pass_reason.timing'),
   ];
   it('has the newest first and those without a day last', () => {
-    const list = findDecisions(all, {}, 10);
-    expect(list.items.map((r) => r.id)).toEqual(['3', '2', '4', '1']);
-    expect(list).toMatchObject({ found: 4, total: 4 });
+    const list = findDecisions(all, {}, { limit: 10 });
+    expect(list?.items.map((r) => r.id)).toEqual(['3', '2', '4', '1']);
+    expect(list).toMatchObject({ found: 4, total: 4, last: null });
   });
   it('says how many it found of how many, and what there is to search by whatever was found', () => {
-    const list = findDecisions(all, { passReasonCode: 'pass_reason.timing' }, 1);
-    expect(list.items.map((r) => r.id)).toEqual(['3']);
+    const list = findDecisions(all, { passReasonCode: 'pass_reason.timing' }, { limit: 1 });
+    expect(list?.items.map((r) => r.id)).toEqual(['3']);
     expect(list).toMatchObject({ found: 2, total: 4 });
-    expect(list.sponsors).toEqual([{ id: 's1', name: 'Example North Partners' }]);
-    expect(list.passReasons).toEqual(['pass_reason.timing', 'pass_reason.valuation']);
+    expect(list?.sponsors).toEqual([{ id: 's1', name: 'Example North Partners' }]);
+    expect(list?.passReasons).toEqual(['pass_reason.timing', 'pass_reason.valuation']);
+  });
+  it.each([1, 2, 3, 4])('is read to its end %i at a time, each once', (limit) => {
+    const read: string[] = [];
+    let after: string | undefined;
+    do {
+      const part = findDecisions(all, {}, { limit, after });
+      expect(part?.found).toBe(4);
+      read.push(...(part?.items ?? []).map((r) => r.id));
+      after = part?.last?.id;
+    } while (after !== undefined);
+    expect(read).toEqual(['3', '2', '4', '1']);
+  });
+  it('goes on from nowhere when the decision to go on from is not found', () => {
+    expect(findDecisions(all, {}, { limit: 2, after: 'gone' })).toBeNull();
+    // It is on record, and this search does not find it.
+    const search = { passReasonCode: 'pass_reason.timing' };
+    expect(findDecisions(all, search, { limit: 2, after: '2' })).toBeNull();
   });
 });
 

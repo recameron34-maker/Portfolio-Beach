@@ -1,38 +1,36 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import type { DocumentSummary } from '@pb/contracts';
+import type { DocumentPage } from '@pb/contracts';
 import { previewMode, privateMode } from '../../app/env.js';
-import { documentsOfQuery, LIST_LIMIT, meQuery } from '../../app/queries.js';
+import { documentsOfQuery, documentsPage, LIST_LIMIT, meQuery } from '../../app/queries.js';
 import type { DocumentHome } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
-import {
-  Badge,
-  Card,
-  EmptyState,
-  RowsSkeleton,
-  SectionHeader,
-  TableWrap,
-} from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, Card, EmptyState, RowsSkeleton, SectionHeader } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate } from '../../lib/format.js';
+import { everyRow } from '../../lib/pages.js';
 import { reviewStatusTone, runStateTone, runStateWord } from '../../lib/states.js';
+import { tableFile } from '../../lib/table-file.js';
 import { useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { AddDocument } from './AddDocument.js';
+import { DOCUMENTS } from './document-files.js';
 import { countLine, dayOf, docTypeLabel, mayAdd, reviewWord } from './documents.js';
 import './documents.css';
 
 /** The documents of one record. On a position, one that the deal it came from keeps says so. */
-function DocumentsOf({
-  items,
-  ofPosition,
-}: {
-  items: readonly DocumentSummary[];
-  ofPosition: boolean;
-}): ReactNode {
+function DocumentsOf({ page, home }: { page: DocumentPage; home: DocumentHome }): ReactNode {
+  const { items } = page;
+  const ofPosition = 'investmentId' in home;
   return (
-    <TableWrap label="Documents">
+    <TableWrap
+      label="Documents"
+      file={tableFile(ofPosition ? 'deal.documents' : 'opportunity.documents', DOCUMENTS, () =>
+        everyRow([page], (cursor) => documentsPage(home, cursor)),
+      )}
+    >
       <table className="pb-table" aria-label="Documents">
         <thead>
           <tr>
@@ -145,7 +143,7 @@ export function DocumentsCard({
         <EmptyState {...empty(adds)} testId={`${testId}-empty`} />
       ) : (
         <>
-          <DocumentsOf items={q.data.items} ofPosition={'investmentId' in home} />
+          <DocumentsOf page={q.data} home={home} />
           {more ? (
             <p className="pb-note">
               Showing the first {LIST_LIMIT} documents; the document hub lists every document.

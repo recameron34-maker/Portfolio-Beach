@@ -1258,6 +1258,7 @@ describe('weekly issues', () => {
         entityId: first.id,
         record: null,
         changes: [],
+        taken: null,
       });
       expect(Object.keys(event ?? {}).sort()).toEqual([
         'action',
@@ -1271,6 +1272,7 @@ describe('weekly issues', () => {
         'reason',
         'record',
         'requestId',
+        'taken',
       ]);
     });
   });

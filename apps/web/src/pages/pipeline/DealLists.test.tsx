@@ -21,8 +21,10 @@ import {
 } from '../../test/fixtures-dossier.js';
 import { OPP_ID, PIPE_ID, PIPE_PATHS, taxonomyFixture } from '../../test/fixtures-pipeline.js';
 import { rolePrincipal, sentPosts, sentRequests } from '../../test/fixtures-valuations.js';
+import { downloadOf, exportRoute } from '../../test/downloads.js';
 import { ID } from '../../test/fixtures.js';
 import { renderWithQuery } from '../../test/render.js';
+import { searchNow, setSearch } from '../../test/router-mock.js';
 import { OffersTab } from '../analytics/OffersTab.js';
 import { SponsorComingBackCard, SponsorOffersCard } from '../sponsors/SponsorOffers.js';
 import { ClosingMonthPage } from './ClosingMonth.js';
@@ -46,6 +48,9 @@ const routes = (roles: Roles, extra: MockRoutes = {}): MockRoutes => ({
   [DEAL_PATHS.people]: ok(peopleFixture()),
   ...extra,
 });
+/** What a route was asked for last, whatever order an address says it in. */
+const askedLast = (asked: readonly string[]): Record<string, string> =>
+  Object.fromEntries(new URLSearchParams(asked.at(-1)));
 async function choose(within_: HTMLElement, label: string, option: string | RegExp): Promise<void> {
   await userEvent.click(within(within_).getByRole('combobox', { name: label }));
   await userEvent.click(await screen.findByRole('option', { name: option }, TIMEOUT));
@@ -107,12 +112,15 @@ describe('every decision and every pass on one page', () => {
     renderWithQuery(<DecisionsPage />);
     const card = await screen.findByTestId('decisions');
     await within(card).findByTestId(`decision-row-${DOSSIER_ID.pass}`);
-    expect(asked).toEqual(['']);
+    expect(asked).toEqual(['?limit=200']);
+    expect(within(card).getByRole('button', { name: 'Clear search' })).toBeDisabled();
 
-    const words = within(card).getByRole('textbox', { name: 'Deal, company or words' });
+    const words = within(card).getByRole('searchbox', { name: 'Deal, company or words' });
     fireEvent.change(words, { target: { value: 'heron' } });
     expect(await within(card).findByTestId('decisions-none-found')).toBeInTheDocument();
-    expect(asked.at(-1)).toBe('?q=heron');
+    expect(askedLast(asked)).toEqual({ limit: '200', q: 'heron' });
+    // The address says it, so the page opens there again.
+    expect(searchNow()).toEqual({ q: 'heron' });
     // Nothing found is not nothing on record: the search stays.
     expect(within(card).getByText('0 of 2 decisions')).toBeInTheDocument();
     fireEvent.change(words, { target: { value: '' } });
@@ -129,12 +137,48 @@ describe('every decision and every pass on one page', () => {
       target: { value: '2024-11-18' },
     });
     await waitFor(() =>
-      expect(asked.at(-1)).toBe(
-        `?sponsorId=${ID.sponsor1}&decision=passed&passReasonCode=pass_reason.valuation&from=2024-11-18&to=2024-11-18`,
-      ),
+      expect(askedLast(asked)).toEqual({
+        limit: '200',
+        sponsorId: ID.sponsor1,
+        decision: 'passed',
+        passReasonCode: 'pass_reason.valuation',
+        from: '2024-11-18',
+        to: '2024-11-18',
+      }),
     );
     await userEvent.click(within(card).getByRole('button', { name: 'Clear search' }));
     await within(card).findByTestId(`decision-row-${DOSSIER_ID.decision}`);
+    expect(searchNow()).toEqual({});
+  });
+
+  it('gives every decision the search finds as a file, those past the first read as well', async () => {
+    const asked: Record<string, string>[] = [];
+    mockApi(
+      routes(['viewer'], {
+        '/api/v1/exports': exportRoute,
+        [DEAL_PATHS.decisions]: (url) => {
+          asked.push(Object.fromEntries(url.searchParams));
+          const isRest = url.searchParams.has('cursor');
+          return ok(
+            decisionListFixture([isRest ? passedDecisionFixture() : decisionRowFixture()], {
+              nextCursor: isRest ? null : 'after-the-first',
+              found: 2,
+            }),
+          );
+        },
+      }),
+    );
+    setSearch({ q: 'project' });
+    renderWithQuery(<DecisionsPage />);
+    expect(await screen.findByTestId('decisions-truncated')).toHaveTextContent(
+      'Showing the 1 newest of 2; narrow the search to see the rest, or download them all.',
+    );
+    const { file } = await downloadOf('Decisions');
+    expect(file.rows.map((row) => row[1]?.text)).toEqual(['Project Cove', 'Project Dusk']);
+    expect(asked).toEqual([
+      { limit: '200', q: 'project' },
+      { limit: '200', q: 'project', cursor: 'after-the-first' },
+    ]);
   });
 
   it('says how many more there are than it shows, and what will stand here while there is none', async () => {
@@ -147,7 +191,7 @@ describe('every decision and every pass on one page', () => {
     );
     renderWithQuery(<DecisionsPage />);
     expect(await screen.findByTestId('decisions-truncated')).toHaveTextContent(
-      'Showing the 1 newest of 240; narrow the search to see the rest.',
+      'Showing the 1 newest of 240; narrow the search to see the rest, or download them all.',
     );
     cleanup();
     vi.restoreAllMocks();
@@ -161,7 +205,7 @@ describe('every decision and every pass on one page', () => {
     expect(await screen.findByTestId('decisions-empty')).toHaveTextContent(
       'No decision is on record yet',
     );
-    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('searchbox')).toBeNull();
     cleanup();
     vi.restoreAllMocks();
 
@@ -512,7 +556,10 @@ describe('what each manager offered and what we answered', () => {
       target: { value: '2025-01-01' },
     });
     expect(await within(card).findByTestId('offers-none-found')).toBeInTheDocument();
-    await waitFor(() => expect(asked.at(-1)).toBe(`?sponsorId=${ID.sponsor1}&from=2025-01-01`));
+    await waitFor(() =>
+      expect(askedLast(asked)).toEqual({ sponsorId: ID.sponsor1, from: '2025-01-01' }),
+    );
+    expect(searchNow()).toEqual({ sponsor: ID.sponsor1, from: '2025-01-01' });
     // The figures above are those of the search now, and say so.
     expect(counted()).toHaveTextContent('Those that match the search');
     expect(screen.queryByTestId('offers')).toBeNull();

@@ -2,8 +2,8 @@ import { useId } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import type { ClientSummary } from '@pb/contracts';
-import { clientsQuery } from '../app/queries.js';
+import type { ClientSummary, ViewPage } from '@pb/contracts';
+import { clientsFoundQuery } from '../app/queries.js';
 import {
   formatDate,
   formatMoic,
@@ -13,7 +13,11 @@ import {
   labelOf,
   plural,
 } from '../lib/format.js';
+import { TablesOf } from './DownloadTable.js';
+import { ListBar } from './ListBar.js';
+import { ListSearch } from './ListSearch.js';
 import { UnavailableState } from './UnavailableState.js';
+import { TableWrap } from './TableWrap.js';
 import {
   Card,
   EmptyState,
@@ -24,15 +28,41 @@ import {
   SectionHeader,
   StatTile,
   Subhead,
-  TableWrap,
 } from './ui.js';
 import { CommitmentFigures, CommitmentHeads } from '../pages/capital/commitment-figures.js';
+import { commitmentColumns, commitmentLines } from '../pages/capital/commitment-file.js';
+import { useListAddress } from '../lib/list-address.js';
+import { isBehind } from '../lib/pages.js';
 import { WHO_READS_EVERY_CLIENT } from '../lib/roles.js';
+import { tableFile, underFilters } from '../lib/table-file.js';
+import type { FileColumn } from '../lib/table-file.js';
 import { balanceTiles } from '../lib/tiles.js';
 import { coverageNotes, notCalculable } from '../lib/value-words.js';
 
 /** Who sees a client at all: said where there is none to show. */
 const ENTITLED = `Client data is visible to ${WHO_READS_EVERY_CLIENT}, and to the investor relations users entitled to each client.`;
+
+const CLIENTS: readonly FileColumn<ClientSummary>[] = [
+  ['Client', 'text', (c) => c.name],
+  ['Reporting', 'text', (c) => labelOf(c.reportingCadence)],
+  ['Reporting basis', 'text', (c) => c.reportingBases.map((b) => labelOf(b)).join(', ')],
+  ['Commitment', 'money', (c) => c.totals.commitment],
+  ['Invested share', 'money', (c) => c.totals.invested],
+  ['Distributions share', 'money', (c) => c.totals.distributions],
+  ['NAV share', 'money', (c) => c.totals.nav],
+  ['Gross MOIC', 'multiple', (c) => c.totals.grossMoic],
+];
+const CLIENT_VEHICLES: readonly FileColumn<ClientSummary['vehicles'][number]>[] = [
+  ['Vehicle', 'text', (v) => v.vehicleName],
+  ['Vehicle type', 'text', (v) => labelOf(v.vehicleType)],
+  ['Commitment', 'money', (v) => v.commitment],
+  ['Closing no.', 'count', (v) => v.closingNumber],
+  ['Ownership', 'percent', (v) => v.ownershipPct],
+  ['Invested share', 'money', (v) => v.invested],
+  ['Distributions share', 'money', (v) => v.distributions],
+  ['NAV share', 'money', (v) => v.nav],
+  ['Gross MOIC', 'multiple', (v) => v.grossMoic],
+];
 
 /** Why some share of a vehicle's figures is open, in a sentence; null when none is. */
 function openShare(v: ClientSummary['vehicles'][number]): string | null {
@@ -64,10 +94,12 @@ export function ReportingWords({ client }: { client: ClientSummary }): ReactNode
 /** A client's commitments and its share of each vehicle, in one card under the heading given. */
 export function ClientCard({
   client,
+  asOf,
   heading,
   aside,
 }: {
   client: ClientSummary;
+  asOf: string;
   heading: ReactNode;
   aside?: ReactNode;
 }): ReactNode {
@@ -109,7 +141,14 @@ export function ClientCard({
           {why}
         </p>
       )}
-      <TableWrap label={`${client.name} vehicles`}>
+      <TableWrap
+        label={`${client.name} vehicles`}
+        file={
+          client.vehicles.length === 0
+            ? 'above'
+            : tableFile('client.vehicles', CLIENT_VEHICLES, client.vehicles, { asOf })
+        }
+      >
         <table className="pb-table" aria-label={`${client.name} vehicles`}>
           <thead>
             <tr>
@@ -154,7 +193,7 @@ export function ClientCard({
       {client.vehicles.length === 0 ? (
         <p className="pb-meta">This client has no commitment to a firm vehicle on record.</p>
       ) : null}
-      <OwnCommitments client={client} />
+      <OwnCommitments client={client} asOf={asOf} />
     </Card>
   );
 }
@@ -164,13 +203,21 @@ export function ClientCard({
  * ours carries one, so its value is what a statement states, and it is in none of the figures of
  * the client's vehicles (docs/08 rule 18.9).
  */
-function OwnCommitments({ client }: { client: ClientSummary }): ReactNode {
+function OwnCommitments({ client, asOf }: { client: ClientSummary; asOf: string }): ReactNode {
   if (client.ownCommitments.length === 0) return null;
   const name = `${client.name}'s own commitments`;
   return (
     <>
       <Subhead>Own commitments</Subhead>
-      <TableWrap label={name}>
+      <TableWrap
+        label={name}
+        file={tableFile(
+          'client.commitments',
+          commitmentColumns(['Sponsor fund', 'Vehicle']),
+          commitmentLines(client.ownCommitments),
+          { asOf },
+        )}
+      >
         <table className="pb-table" aria-label={name}>
           <thead>
             <tr>
@@ -204,15 +251,22 @@ function OwnCommitments({ client }: { client: ClientSummary }): ReactNode {
  * Analytics Clients tab; the API returns only the clients the caller is entitled to (SEC-5.2).
  */
 export function ClientLookThrough({
+  views,
   note,
   whenEmpty,
 }: {
+  /** The page, where it is the clients' own and keeps their views. */
+  views?: ViewPage | undefined;
   /** A sentence after the last client, such as how a share is worked out. */
   note?: string | undefined;
   /** What stands under the words that there is no client to show. */
   whenEmpty?: ReactNode;
 } = {}): ReactNode {
-  const q = useQuery({ ...clientsQuery, placeholderData: keepPreviousData });
+  const [address, narrowBy] = useListAddress('clients');
+  const q = useQuery({
+    ...clientsFoundQuery(address.q ?? ''),
+    placeholderData: keepPreviousData,
+  });
   if (q.isPending) return <PageSkeleton tiles={5} rows={3} />;
   if (q.isError) {
     return (
@@ -231,7 +285,7 @@ export function ClientLookThrough({
     );
   }
   const { items, asOf } = q.data;
-  if (items.length === 0) {
+  if (items.length === 0 && address.q === undefined) {
     return (
       <Card>
         <EmptyState title="No entitled clients" detail={ENTITLED} testId="clients-empty" />
@@ -246,17 +300,36 @@ export function ClientLookThrough({
         items={[`As of ${formatDate(asOf)}`, plural(items.length, 'entitled client')]}
         note="Shares use approved figures and cover the positions visible to you."
       />
-      {items.map((c) => (
-        <ClientCard
-          key={c.id}
-          client={c}
-          heading={
-            <Link to="/reporting/clients/$id" params={{ id: c.id }}>
-              {c.name}
-            </Link>
-          }
-          aside={<ReportingWords client={c} />}
+      <ListBar
+        views={views}
+        file={
+          items.length === 0
+            ? null
+            : tableFile('clients', CLIENTS, items, { ...underFilters('clients', address), asOf })
+        }
+        busy={isBehind(q)}
+      >
+        <ListSearch words={address.q} narrowBy={narrowBy} placeholder="Search clients" />
+      </ListBar>
+      {items.length === 0 ? (
+        <EmptyState
+          title={`No client matches "${address.q ?? ''}"`}
+          detail="Clear the search to see every client you may see."
         />
+      ) : null}
+      {items.map((c) => (
+        <TablesOf key={c.id} id={c.id} name={c.name}>
+          <ClientCard
+            client={c}
+            asOf={asOf}
+            heading={
+              <Link to="/reporting/clients/$id" params={{ id: c.id }}>
+                {c.name}
+              </Link>
+            }
+            aside={<ReportingWords client={c} />}
+          />
+        </TablesOf>
       ))}
       {note === undefined ? null : <p className="pb-meta pb-client-note">{note}</p>}
     </>

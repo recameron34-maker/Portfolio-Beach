@@ -81,6 +81,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.pb-vc-filters > .pb-folded-filters-fields {
+  margin-top: var(--pb-space-3);
+}
 @media (max-width: 1320px) {
   .pb-vc-filters > .pb-toolbar {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -90,27 +93,6 @@
     justify-content: flex-end;
   }
 }
-/* On a phone: one Filters button with the count beside it, the fields two across under it. */
-.pb-vc-filters-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--pb-space-2) var(--pb-space-3);
-}
-.pb-vc-filters-end {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--pb-space-2);
-  margin-left: auto;
-}
-.pb-vc-filters-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--pb-space-2) var(--pb-space-3);
-  margin-top: var(--pb-space-3);
-}
-
 /* The measure selector of a chart, in the toolbar over it. */
 .pb-toolbar .pb-analytics-filter {
   min-width: 0;

@@ -29,6 +29,7 @@ import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { BOOK_KIND_SPECS, normalizeName, pageOfPlace } from '@pb/validation';
 import { z } from 'zod';
+import type { NamedKind } from '../audit/records.js';
 import { inChunks } from '../common/batch.js';
 import { plural } from '../common/format.js';
 import { loadHeader } from '../intake/stage.js';
@@ -52,7 +53,7 @@ export const BOOK_SOURCES = ['book', 'entry'] as const;
 export type BookSource = (typeof BOOK_SOURCES)[number];
 
 /** The table a row of each kind writes first (stg.intake_row.target_entity). */
-export const TARGET_ENTITY: Readonly<Record<BookKind, string>> = {
+export const TARGET_ENTITY: Readonly<Record<BookKind, NamedKind>> = {
   vehicle: 'core.vehicle',
   client: 'core.client',
   sponsor: 'core.sponsor',

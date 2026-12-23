@@ -16,14 +16,14 @@ import {
 } from '../../test/fixtures-intake.js';
 import { POSITION_ID, rolePrincipal, sentPosts } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
+import { setSearch } from '../../test/router-mock.js';
 import { IntakeFilePage } from './IntakeFile.js';
 
-const route = vi.hoisted(() => ({ id: '', duplicate: undefined as boolean | undefined }));
+const route = vi.hoisted(() => ({ id: '' }));
 
 vi.mock('@tanstack/react-router', async () => ({
   ...(await import('../../test/router-mock.js')).routerMock(),
   useParams: () => ({ id: route.id }),
-  useSearch: () => ({ duplicate: route.duplicate }),
 }));
 
 const ME = '/api/v1/auth/me';
@@ -37,7 +37,6 @@ function routes(
   overrides: MockRoutes = {},
 ): MockRoutes {
   route.id = FILE_ID.update;
-  route.duplicate = undefined;
   return {
     [ME]: ok(rolePrincipal(roles)),
     [detailPath(FILE_ID.update)]: ok(intakeFileDetailFixture()),
@@ -224,13 +223,13 @@ describe('intake file', () => {
     await pick('State', 'All states');
     expect(rows()).toHaveLength(7);
 
-    await userEvent.click(screen.getByRole('textbox', { name: 'Search' }));
+    await userEvent.click(screen.getByRole('searchbox', { name: 'Search' }));
     await userEvent.paste('inv-0004');
-    expect(rows()).toHaveLength(1);
+    await waitFor(() => expect(rows()).toHaveLength(1));
     expect(rowOf('Silverline Staffing Holdings')).toBeInTheDocument();
-    await userEvent.clear(screen.getByRole('textbox', { name: 'Search' }));
+    await userEvent.clear(screen.getByRole('searchbox', { name: 'Search' }));
     await userEvent.paste('nothing here');
-    expect(screen.getByText('No rows match these filters')).toBeInTheDocument();
+    expect(await screen.findByText('No rows match these filters')).toBeInTheDocument();
   });
 
   it('approves every validated row, reports the promotion and shows the rows promoted', async () => {
@@ -365,7 +364,7 @@ describe('intake file', () => {
         [detailPath(FILE_ID.update)]: ok(intakeFileDetailFixture({ hiddenRows: 2 })),
       }),
     );
-    route.duplicate = true;
+    setSearch({ duplicate: true });
     renderWithQuery(<IntakeFilePage />);
     expect(await screen.findByTestId('intake-hidden-rows')).toHaveTextContent(
       '2 rows are linked to positions you cannot see',

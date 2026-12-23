@@ -1,40 +1,30 @@
-import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Button, Dropdown, Input, Label, Option } from '@fluentui/react-components';
-import type { OfferLog, OfferLogQuery } from '@pb/contracts';
+import { Button } from '@fluentui/react-components';
+import type { OfferLog } from '@pb/contracts';
+import { DayFilter } from '../../components/DayFilter.js';
+import { FilterField } from '../../components/FilterFields.js';
+import { ListBar } from '../../components/ListBar.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Card,
   EmptyState,
-  Field,
   PageContext,
   PageSkeleton,
   SectionHeader,
   StatTile,
-  Toolbar,
 } from '../../components/ui.js';
 import { MISSING, plural } from '../../lib/format.js';
+import { useListAddress } from '../../lib/list-address.js';
+import { isBehind } from '../../lib/pages.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { offerLogQuery } from '../pipeline/deal-api.js';
+import { offerColumns, OFFERS_BY_SPONSOR } from '../pipeline/deal-files.js';
 import { answerSentence, daysNote } from '../pipeline/deal-words.js';
 import { OfferRows, OffersBySponsor } from '../pipeline/OfferLog.js';
-import { isIsoDate } from '../pipeline/pipeline.js';
 import '../pipeline/pipeline.css';
-
-interface Filters {
-  sponsorId: string;
-  from: string;
-  to: string;
-}
-const NONE: Filters = { sponsorId: '', from: '', to: '' };
-
-const searchOf = (f: Filters): OfferLogQuery => ({
-  ...(f.sponsorId === '' ? {} : { sponsorId: f.sponsorId }),
-  ...(isIsoDate(f.from) ? { from: f.from } : {}),
-  ...(isIsoDate(f.to) ? { to: f.to } : {}),
-});
 
 function Tiles({
   total,
@@ -64,11 +54,14 @@ function Tiles({
 
 /** What each manager offered and what we answered (docs/04 M5), over every deal the reader may see. */
 export function OffersTab(): ReactNode {
-  const [filters, setFilters] = useState<Filters>(NONE);
-  const search = searchOf(filters);
+  const [address, narrowBy] = useListAddress('offers');
+  const { sponsor, ...days } = address;
   // Every offer, unsearched: with no search set the read below is this one, asked once.
   const all = useQuery(offerLogQuery());
-  const found = useQuery({ ...offerLogQuery(search), placeholderData: keepPreviousData });
+  const found = useQuery({
+    ...offerLogQuery(sponsor === undefined ? days : { ...days, sponsorId: sponsor }),
+    placeholderData: keepPreviousData,
+  });
   if (all.isPending || found.isPending) return <PageSkeleton tiles={5} rows={6} />;
   if (all.isError || found.isError)
     return (
@@ -91,9 +84,12 @@ export function OffersTab(): ReactNode {
       </Card>
     );
   const sponsors = all.data.sponsors.map((s) => s.sponsor);
-  const chosen = sponsors.find((s) => s.id === filters.sponsorId);
   const { total, sponsors: bySponsor, items } = found.data;
-  const isSearching = Object.keys(search).length > 0;
+  const isSearching = Object.keys(address).length > 0;
+  const isOld = isBehind(found);
+  const under = underFilters('offers', address, {
+    sponsor: (id) => sponsors.find((s) => s.id === id)?.name,
+  });
   return (
     <>
       <PageContext
@@ -104,51 +100,46 @@ export function OffersTab(): ReactNode {
       <Tiles total={total} isSearching={isSearching} />
       <Card testId="offers-by-sponsor">
         <SectionHeader aside={plural(bySponsor.length, 'sponsor')}>By sponsor</SectionHeader>
-        <Toolbar
-          end={
-            <Button size="small" disabled={!isSearching} onClick={() => setFilters(NONE)}>
+        <ListBar
+          views="/analytics/offers"
+          file={
+            items.length === 0
+              ? null
+              : tableFile('offers.by_sponsor', OFFERS_BY_SPONSOR, bySponsor, under)
+          }
+          busy={isOld}
+          action={
+            <Button
+              size="small"
+              disabled={!isSearching}
+              onClick={() => narrowBy({ sponsor: '', from: '', to: '' })}
+            >
               Clear search
             </Button>
           }
         >
-          <Field>
-            <Label htmlFor="offers-sponsor">Sponsor</Label>
-            <Dropdown
-              id="offers-sponsor"
-              className="pb-pipe-filter"
-              value={chosen?.name ?? 'All sponsors'}
-              selectedOptions={[filters.sponsorId]}
-              onOptionSelect={(_e, d) =>
-                setFilters((f) => ({ ...f, sponsorId: d.optionValue ?? '' }))
-              }
-            >
-              <Option value="">All sponsors</Option>
-              {sponsors.map((s) => (
-                <Option key={s.id} value={s.id} text={s.name}>
-                  {s.name}
-                </Option>
-              ))}
-            </Dropdown>
-          </Field>
-          <Field>
-            <Label htmlFor="offers-from">Offered from</Label>
-            <Input
-              id="offers-from"
-              type="date"
-              value={filters.from}
-              onChange={(_e, d) => setFilters((f) => ({ ...f, from: d.value }))}
-            />
-          </Field>
-          <Field>
-            <Label htmlFor="offers-to">Offered to</Label>
-            <Input
-              id="offers-to"
-              type="date"
-              value={filters.to}
-              onChange={(_e, d) => setFilters((f) => ({ ...f, to: d.value }))}
-            />
-          </Field>
-        </Toolbar>
+          <FilterField
+            id="offers-sponsor"
+            className="pb-pipe-filter"
+            label="Sponsor"
+            all="All sponsors"
+            options={sponsors.map((s) => ({ value: s.id, label: s.name }))}
+            value={sponsor ?? ''}
+            onPick={(id) => narrowBy({ sponsor: id })}
+          />
+          <DayFilter
+            id="offers-from"
+            label="Offered from"
+            day={address.from}
+            onDay={(from) => narrowBy({ from })}
+          />
+          <DayFilter
+            id="offers-to"
+            label="Offered to"
+            day={address.to}
+            onDay={(to) => narrowBy({ to })}
+          />
+        </ListBar>
         {items.length === 0 ? (
           <EmptyState
             title="No offer matches this search"
@@ -156,13 +147,18 @@ export function OffersTab(): ReactNode {
             testId="offers-none-found"
           />
         ) : (
-          <OffersBySponsor sponsors={bySponsor} />
+          <OffersBySponsor sponsors={bySponsor} busy={isOld} />
         )}
       </Card>
       {items.length === 0 ? null : (
         <Card testId="offers">
           <SectionHeader aside={plural(items.length, 'offer')}>Every offer</SectionHeader>
-          <OfferRows rows={items} withSponsor />
+          <OfferRows
+            rows={items}
+            withSponsor
+            file={tableFile('offers', offerColumns(true), items, under)}
+            busy={isOld}
+          />
         </Card>
       )}
     </>

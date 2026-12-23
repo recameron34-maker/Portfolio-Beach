@@ -3,9 +3,11 @@ import { useQuery } from '@tanstack/react-query';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { Card, EmptyLine, RowsSkeleton, SectionHeader } from '../../components/ui.js';
+import { tableFile } from '../../lib/table-file.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { ComingBackTable } from '../pipeline/ComingBack.js';
 import { comingBackQuery, offerLogQuery } from '../pipeline/deal-api.js';
+import { offerColumns } from '../pipeline/deal-files.js';
 import { answerSentence, daysNote } from '../pipeline/deal-words.js';
 import { OfferRows } from '../pipeline/OfferLog.js';
 import '../pipeline/pipeline.css';
@@ -37,7 +39,11 @@ export function SponsorOffersCard({ id, name }: { id: string; name: string }): R
         />
       ) : (
         <>
-          <OfferRows rows={offers.data.items} withSponsor={false} />
+          <OfferRows
+            rows={offers.data.items}
+            withSponsor={false}
+            file={tableFile('sponsor.offers', offerColumns(false), offers.data.items)}
+          />
           {note === null ? null : <p className="pb-note">{note}</p>}
         </>
       )}
@@ -49,13 +55,19 @@ export function SponsorOffersCard({ id, name }: { id: string; name: string }): R
 export function SponsorComingBackCard({ id }: { id: string }): ReactNode {
   const list = useQuery(comingBackQuery);
   const log = useActionLog();
-  const rows = (list.data?.items ?? []).filter((r) => r.sponsor.id === id);
+  if (list.data === undefined) return null;
+  const rows = list.data.items.filter((r) => r.sponsor.id === id);
   if (rows.length === 0) return null;
   return (
     <Card testId="sponsor-coming-back">
       <SectionHeader>Its next fund</SectionHeader>
       <ActionStatus latest={log.latest} testId="sponsor-coming-back-status" />
-      <ComingBackTable rows={rows} withSponsor={false} onSaid={log.record} />
+      <ComingBackTable
+        rows={rows}
+        asOf={list.data.asOf}
+        list="sponsor.coming_back"
+        onSaid={log.record}
+      />
     </Card>
   );
 }

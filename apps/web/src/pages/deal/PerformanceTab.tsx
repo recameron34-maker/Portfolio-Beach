@@ -13,6 +13,7 @@ import { describeActionError, useSetRealizationOutlook } from '../../app/mutatio
 import { investmentPerformanceQuery, meQuery, realizationOutlookQuery } from '../../app/queries.js';
 import { LineChart } from '../../components/charts/index.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -24,7 +25,6 @@ import {
   SectionHeader,
   SimulatedBadge,
   StatTile,
-  TableWrap,
 } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import {
@@ -41,6 +41,9 @@ import {
   plural,
 } from '../../lib/format.js';
 import { creditStatusTone, isFundPosition } from '../../lib/labels.js';
+import { AMORTIZATION } from '../../lib/position-file.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { isReason, resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
@@ -72,6 +75,45 @@ import './deal.css';
 import { balanceTiles } from '../../lib/tiles.js';
 
 type CreditBlock = NonNullable<InvestmentPerformance['credit']>;
+
+const QUARTERS: readonly FileColumn<QuarterRow>[] = [
+  ['Period', 'day', (q) => q.periodEnd],
+  ['Status', 'text', (q) => labelOf(q.status)],
+  ['Revenue LTM', 'money', (q) => q.revenueLtm],
+  ['EBITDA LTM', 'money', (q) => q.ebitdaLtm],
+  ['Margin', 'percent', (q) => q.ebitdaMargin],
+  ['EV', 'money', (q) => q.ev],
+  ['Net debt', 'money', (q) => q.netDebt],
+  ['Cash', 'money', (q) => q.cash],
+  ['Equity', 'money', (q) => q.totalEquity],
+  ['EV / EBITDA', 'multiple', (q) => q.evToEbitda],
+  ['Net debt / EBITDA', 'multiple', (q) => q.netDebtToEbitda],
+  ['Revenue YoY', 'percent', (q) => q.revenueYoy],
+  ['EBITDA YoY', 'percent', (q) => q.ebitdaYoy],
+  ['Source', 'text', (q) => sourceLabel(q.source)],
+];
+const CREDIT_QUARTERS: readonly FileColumn<CreditBlock['quarters'][number]>[] = [
+  ['Period', 'day', (q) => q.periodEnd],
+  ['Par', 'money', (q) => q.parValue],
+  ['Cost', 'money', (q) => q.costBasis],
+  ['Fair value', 'money', (q) => q.fairValue],
+  ['Accrued', 'money', (q) => q.accruedInterest],
+  ['Funded', 'money', (q) => q.fundedAmount],
+  ['Cash interest LTM', 'money', (q) => q.cashInterestLtm],
+  ['PIK LTM', 'money', (q) => q.pikCapitalizedLtm],
+  ['Principal repaid LTM', 'money', (q) => q.principalRepaidLtm],
+  ['Current yield', 'percent', (q) => q.currentYield],
+  ['Coverage', 'multiple', (q) => q.interestCoverage],
+  ['Leverage', 'multiple', (q) => q.leverageThroughTranche],
+  ['LTV', 'percent', (q) => q.loanToValue],
+  ['Covenant', 'text', (q) => labelOf(q.covenantStatus)],
+  ['Payment', 'text', (q) => labelOf(q.paymentStatus)],
+];
+const COVENANTS: readonly FileColumn<CreditBlock['terms']['covenants'][number]>[] = [
+  ['Covenant', 'text', (c) => c.name],
+  ['Level', 'multiple', (c) => c.level],
+  ['Test', 'text', (c) => labelOf(c.test)],
+];
 
 /* ---- Equity and CV positions ---- */
 
@@ -234,7 +276,10 @@ function QuarterlyCard({
       ) : (
         <>
           <LtmChart perf={perf} company={company} />
-          <TableWrap label="Quarterly financials">
+          <TableWrap
+            label="Quarterly financials"
+            file={tableFile('deal.quarters', QUARTERS, rows, { asOf: perf.asOf })}
+          >
             <table
               className="pb-table pb-deal-dense"
               aria-label="Quarterly financials"
@@ -263,8 +308,13 @@ function QuarterlyCard({
                   </th>
                 </tr>
                 <tr>
-                  <th className="num pb-deal-group-start">Revenue</th>
-                  <th className="num">EBITDA</th>
+                  {/* A group names its columns on screen; a column keeps its whole name. */}
+                  <th className="num pb-deal-group-start">
+                    Revenue <span className="pb-visually-hidden">LTM</span>
+                  </th>
+                  <th className="num">
+                    EBITDA <span className="pb-visually-hidden">LTM</span>
+                  </th>
                   <th className="num">Margin</th>
                   <th className="num pb-deal-group-start">EV</th>
                   <th className="num">Net debt</th>
@@ -273,7 +323,6 @@ function QuarterlyCard({
                   <th className="num pb-deal-group-start">EV / EBITDA</th>
                   <th className="num">Net debt / EBITDA</th>
                   <th className="num pb-deal-group-start">
-                    {/* The group names it on screen; the column keeps its whole name. */}
                     Revenue <span className="pb-visually-hidden">YoY</span>
                   </th>
                   <th className="num">
@@ -733,7 +782,10 @@ function CreditQuartersCard({
       ) : (
         <>
           <CreditChart credit={credit} company={company} />
-          <TableWrap label="Quarterly credit metrics">
+          <TableWrap
+            label="Quarterly credit metrics"
+            file={tableFile('deal.credit_quarters', CREDIT_QUARTERS, rows)}
+          >
             <table
               className="pb-table pb-deal-dense pb-deal-credit"
               aria-label="Quarterly credit metrics"
@@ -836,7 +888,10 @@ function AmortizationCard({ credit }: { credit: CreditBlock }): ReactNode {
           detail="No principal repayments are scheduled before maturity."
         />
       ) : (
-        <TableWrap label="Amortization schedule">
+        <TableWrap
+          label="Amortization schedule"
+          file={tableFile('deal.amortization', AMORTIZATION, schedule)}
+        >
           <table className="pb-table" aria-label="Amortization schedule">
             <thead>
               <tr>
@@ -861,6 +916,12 @@ function AmortizationCard({ credit }: { credit: CreditBlock }): ReactNode {
 
 function CallProtectionCard({ credit, asOf }: { credit: CreditBlock; asOf: string }): ReactNode {
   const steps = credit.terms.callProtection;
+  const isExpired = (step: { until: string }): boolean => step.until < asOf;
+  const columns: readonly FileColumn<(typeof steps)[number]>[] = [
+    ['Until', 'day', (c) => c.until],
+    ['Premium', 'percent', (c) => c.premium],
+    ['Status', 'text', (c) => (isExpired(c) ? 'Expired' : 'In force')],
+  ];
   return (
     <Card testId="deal-call-protection">
       <SectionHeader>Call protection</SectionHeader>
@@ -870,7 +931,10 @@ function CallProtectionCard({ credit, asOf }: { credit: CreditBlock; asOf: strin
           detail="The borrower may repay early without a premium."
         />
       ) : (
-        <TableWrap label="Call protection">
+        <TableWrap
+          label="Call protection"
+          file={tableFile('deal.call_protection', columns, steps, { asOf })}
+        >
           <table className="pb-table" aria-label="Call protection">
             <thead>
               <tr>
@@ -912,7 +976,7 @@ function CovenantsCard({ credit }: { credit: CreditBlock }): ReactNode {
           detail="Financial covenants and how often they are tested appear here."
         />
       ) : (
-        <TableWrap label="Covenants">
+        <TableWrap label="Covenants" file={tableFile('deal.covenants', COVENANTS, covenants)}>
           <table className="pb-table" aria-label="Covenants">
             <thead>
               <tr>

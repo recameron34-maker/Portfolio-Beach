@@ -19,7 +19,7 @@ import type {
   ConflictCheckBody,
   DealDossier,
   DealFollowUpBody,
-  DecisionQuery,
+  DecisionList,
   IcVoteBody,
   OfferLogQuery,
   PaperKind,
@@ -27,13 +27,16 @@ import type {
   SplitBody,
   SplitCommandBody,
 } from '@pb/contracts';
-import { api } from '../../api/client.js';
+import type { DecisionSearch } from '@pb/workflows';
+import { api, withFilters } from '../../api/client.js';
 import { describeActionError } from '../../app/mutations.js';
-import { fetchNamedFile } from '../../app/queries.js';
+import { fetchNamedFile, LIST_LIMIT } from '../../app/queries.js';
+import type { NamedFile } from '../../app/queries.js';
 import { downloadBytes, downloadStartedWords } from '../../lib/download.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 import { blockedTitle, resultSuffix } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
+import type { MadeFile } from '../book/DownloadButton.js';
 import { mayUse, routeRoles } from './pipeline.js';
 
 /*
@@ -43,15 +46,6 @@ import { mayUse, routeRoles } from './pipeline.js';
 
 const at = (id: string, ...parts: string[]): string =>
   ['/api/v1/opportunities', id, ...parts.map(encodeURIComponent)].join('/');
-
-/** `path` with what is set of a search, in the order it is given. */
-function withSearch(path: string, search: Record<string, string | number | undefined>): string {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(search))
-    if (value !== undefined && value !== '') params.set(key, String(value));
-  const text = params.toString();
-  return text === '' ? path : `${path}?${text}`;
-}
 
 function read<T>(queryKey: readonly unknown[], path: string, schema: z.ZodType<T>) {
   return queryOptions({
@@ -65,16 +59,20 @@ export const dossierQuery = (id: string) =>
   read(['opportunity-dossier', id], at(id, 'dossier'), dealDossier);
 
 export const offerLogQuery = (search: OfferLogQuery = {}) =>
-  read(['deal-lists', 'offers', search], withSearch('/api/v1/deals/offers', search), offerLog);
+  read(['deal-lists', 'offers', search], withFilters('/api/v1/deals/offers', search), offerLog);
 
-/** The decisions a search finds; the route's own limit where none is said. */
-export type DecisionSearchQuery = Partial<DecisionQuery>;
-export const decisionsQuery = (search: DecisionSearchQuery = {}) =>
-  read(
-    ['deal-lists', 'decisions', search],
-    withSearch('/api/v1/deals/decisions', search),
+/** The decisions a search finds, the newest first, as many as one page of the list holds. */
+export const decisionsPage = (search: DecisionSearch, cursor?: string): Promise<DecisionList> =>
+  api(
+    withFilters('/api/v1/deals/decisions', { limit: String(LIST_LIMIT), ...search, cursor }),
     decisionList,
   );
+export const decisionsQuery = (search: DecisionSearch = {}) =>
+  queryOptions({
+    queryKey: ['deal-lists', 'decisions', search],
+    queryFn: () => decisionsPage(search),
+    retry: retryUnlessUnavailable,
+  });
 
 export const comingBackQuery = read(
   ['deal-lists', 'coming-back'],
@@ -88,7 +86,7 @@ export const committeeQuery = read(['committee'], '/api/v1/committee', committee
 export const closingMonthQuery = (month: string) =>
   read(
     ['deal-lists', 'closing-month', month],
-    withSearch('/api/v1/closings', { month }),
+    withFilters('/api/v1/closings', { month }),
     closingMonth,
   );
 
@@ -188,23 +186,27 @@ export function useConfirmClosing(): UseMutationResult<
 
 /* Files the API makes or kept: each is handed to the browser and said to have been started. */
 
-async function save(path: string, fallbackName: string): Promise<string> {
-  const { bytes, mediaType, fileName } = await fetchNamedFile(path, fallbackName);
-  downloadBytes(fileName, bytes, mediaType);
-  return downloadStartedWords(fileName);
-}
+const fileAt = (path: string, fallbackName: string): MadeFile<NamedFile> => ({
+  read: () => fetchNamedFile(path, fallbackName),
+  make: ({ bytes, mediaType, fileName }) => {
+    downloadBytes(fileName, bytes, mediaType);
+    return Promise.resolve(downloadStartedWords(fileName));
+  },
+});
 
-export const savePaperDraft = (id: string, kind: PaperKind): Promise<string> =>
-  save(
-    withSearch(at(id, 'papers', 'draft'), { kind }),
+export const paperDraft = (id: string, kind: PaperKind): MadeFile<NamedFile> =>
+  fileAt(
+    withFilters(at(id, 'papers', 'draft'), { kind }),
     kind === 'committee' ? 'committee-paper-draft.docx' : 'first-look-draft.pptx',
   );
-export const savePaper = (id: string, paper: { id: string; fileName: string }): Promise<string> =>
-  save(at(id, 'papers', paper.id, 'file'), paper.fileName);
-export const saveMinute = (id: string, decisionId: string): Promise<string> =>
-  save(at(id, 'ic-decisions', decisionId, 'minute'), 'minute.docx');
-export const saveClosingMemo = (closingId: string): Promise<string> =>
-  save(`/api/v1/closings/${encodeURIComponent(closingId)}/memo`, 'closing-memo.docx');
+export const sentPaper = (
+  id: string,
+  paper: { id: string; fileName: string },
+): MadeFile<NamedFile> => fileAt(at(id, 'papers', paper.id, 'file'), paper.fileName);
+export const minuteOf = (id: string, decisionId: string): MadeFile<NamedFile> =>
+  fileAt(at(id, 'ic-decisions', decisionId, 'minute'), 'minute.docx');
+export const closingMemo = (closingId: string): MadeFile<NamedFile> =>
+  fileAt(`/api/v1/closings/${encodeURIComponent(closingId)}/memo`, 'closing-memo.docx');
 
 /** Sends a command on a deal and says what came of it in the page's one status line. */
 export function useSay(log: ActionLog): {

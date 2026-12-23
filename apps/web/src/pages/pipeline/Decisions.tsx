@@ -1,48 +1,48 @@
-import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Button, Dropdown, Input, Label, Option } from '@fluentui/react-components';
+import { Button } from '@fluentui/react-components';
 import { decisionWord } from '@pb/contracts';
-import type { DecisionList, DecisionRow } from '@pb/contracts';
+import type { DecisionList, DecisionRow, ListAddress } from '@pb/contracts';
 import { PIPELINE_TABS } from '../../app/nav.js';
+import { DayFilter } from '../../components/DayFilter.js';
+import { FilterField } from '../../components/FilterFields.js';
+import { ListBar } from '../../components/ListBar.js';
+import { ListSearch } from '../../components/ListSearch.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Badge,
   Card,
   EmptyState,
-  Field,
   NumCell,
   PageHeader,
   RowsSkeleton,
   SectionHeader,
-  TableWrap,
   TabNav,
-  Toolbar,
 } from '../../components/ui.js';
 import { formatDate, formatMoneyMIn, labelOf, MISSING, plural } from '../../lib/format.js';
+import { useListAddress } from '../../lib/list-address.js';
+import type { NarrowBy } from '../../lib/list-address.js';
+import { everyRow, isBehind } from '../../lib/pages.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { CommitteeCard } from './Committee.js';
-import { decisionsQuery } from './deal-api.js';
-import { DECISION, sentences, voteCounts } from './deal-words.js';
-import { decisionSearch, NO_DECISION_FILTERS } from './pipeline.js';
-import type { DecisionFilters } from './pipeline.js';
+import { decisionsPage, decisionsQuery } from './deal-api.js';
+import { DECISIONS } from './deal-files.js';
+import { DECISION, undatedWords, voteCounts, whyDecided } from './deal-words.js';
+import { decisionSearch, NO_DECISION_SEARCH } from './pipeline.js';
 import './pipeline.css';
 
 const META =
   'Every decision of the committee and every deal we passed on, with who decided, the reason and the conditions.';
 
-/** The reason of a pass with its note, the conditions of an approval, or that none was given. */
-function whyOf({ decision, passReasonCode, note, conditions }: DecisionRow): ReactNode {
-  if (decision === 'passed')
-    return sentences([
-      passReasonCode === null ? 'No reason on record' : labelOf(passReasonCode),
-      note,
-    ]);
-  if (conditions.length === 0) return note ?? '';
+/** The conditions of an approval one under the other; whatever else says why, in one line. */
+function Why({ row }: { row: DecisionRow }): ReactNode {
+  if (row.decision === 'passed' || row.conditions.length === 0) return whyDecided(row) ?? '';
   return (
     <ul className="pb-list">
-      {conditions.map((condition, i) => (
+      {row.conditions.map((condition, i) => (
         <li key={i}>{condition}</li>
       ))}
     </ul>
@@ -55,21 +55,21 @@ function whyOf({ decision, passReasonCode, note, conditions }: DecisionRow): Rea
  */
 function DayCell({ decidedOn, recordedOn }: DecisionRow): ReactNode {
   if (decidedOn !== null) return <td className="pb-col-fit">{formatDate(decidedOn)}</td>;
-  if (recordedOn === null) return <td className="pb-col-fit is-missing">Date not given</td>;
-  const by = formatDate(recordedOn);
+  if (recordedOn === null)
+    return <td className="pb-col-fit is-missing">{undatedWords(recordedOn)}</td>;
   return (
     <td
       className="pb-col-fit"
-      title={`Its day was not given: it was decided by ${by}, when it was recorded here`}
+      title={`Its day was not given: it was decided by ${formatDate(recordedOn)}, when it was recorded here`}
     >
-      By {by}
+      {undatedWords(recordedOn)}
     </td>
   );
 }
 
 function Rows({ rows }: { rows: readonly DecisionRow[] }): ReactNode {
   return (
-    <TableWrap label="Decisions" tall>
+    <TableWrap label="Decisions" tall file="above">
       <table className="pb-table" aria-label="Decisions">
         <thead>
           <tr>
@@ -104,7 +104,9 @@ function Rows({ rows }: { rows: readonly DecisionRow[] }): ReactNode {
                 <Badge tone={DECISION[r.decision].tone}>{DECISION[r.decision].text}</Badge>
               </td>
               <NumCell>{formatMoneyMIn(r.amount, r.currency)}</NumCell>
-              <td className="pb-col-text">{whyOf(r)}</td>
+              <td className="pb-col-text">
+                <Why row={r} />
+              </td>
               <td className="pb-col-fit">{r.votes === null ? '' : voteCounts(r.votes)}</td>
               <td className="pb-col-fit">{r.by?.name ?? MISSING}</td>
             </tr>
@@ -115,117 +117,95 @@ function Rows({ rows }: { rows: readonly DecisionRow[] }): ReactNode {
   );
 }
 
-function Choice({
-  id,
-  label,
-  all,
-  options,
-  value,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  /** What stands there while it leaves nothing out. */
-  all: string;
-  options: readonly { value: string; text: string }[];
-  value: string;
-  onChange: (value: string) => void;
-}): ReactNode {
-  return (
-    <Field>
-      <Label htmlFor={id}>{label}</Label>
-      <Dropdown
-        id={id}
-        className="pb-pipe-filter"
-        value={options.find((o) => o.value === value)?.text ?? all}
-        selectedOptions={[value]}
-        onOptionSelect={(_e, d) => onChange(d.optionValue ?? '')}
-      >
-        <Option value="">{all}</Option>
-        {options.map((o) => (
-          <Option key={o.value} value={o.value} text={o.text}>
-            {o.text}
-          </Option>
-        ))}
-      </Dropdown>
-    </Field>
-  );
-}
+const WORDS = decisionWord.options.map((value) => ({ value, label: DECISION[value].text }));
 
-const WORDS = decisionWord.options.map((value) => ({ value, text: DECISION[value].text }));
-
+/** The search over the decisions, and what there is to search by once it is read. */
 function Search({
   list,
-  filters,
-  onChange,
+  isOld,
+  address,
+  narrowBy,
 }: {
-  /** What there is to search by, once it is read. */
   list: DecisionList | undefined;
-  filters: DecisionFilters;
-  onChange: (filters: DecisionFilters) => void;
+  /** Whether the rows are still those of another search. */
+  isOld: boolean;
+  address: ListAddress<'decisions'>;
+  narrowBy: NarrowBy<'decisions'>;
 }): ReactNode {
-  const set = (patch: Partial<DecisionFilters>): void => onChange({ ...filters, ...patch });
-  const isSearching = Object.values(decisionSearch(filters)).some((v) => v !== undefined);
+  const sponsors = list?.sponsors ?? [];
+  const file =
+    list === undefined || list.items.length === 0
+      ? null
+      : tableFile(
+          'decisions',
+          DECISIONS,
+          () => everyRow([list], (cursor) => decisionsPage(decisionSearch(address), cursor)),
+          underFilters('decisions', address, {
+            sponsor: (id) => sponsors.find((s) => s.id === id)?.name,
+            decision: (value) => DECISION[value].text,
+          }),
+        );
   return (
-    <Toolbar
-      end={
-        <Button size="small" disabled={!isSearching} onClick={() => onChange(NO_DECISION_FILTERS)}>
+    <ListBar
+      views="/pipeline/decisions"
+      file={file}
+      busy={isOld}
+      action={
+        <Button
+          size="small"
+          disabled={Object.keys(address).length === 0}
+          onClick={() => narrowBy(NO_DECISION_SEARCH)}
+        >
           Clear search
         </Button>
       }
     >
-      <Field>
-        <Label htmlFor="decision-q">Deal, company or words</Label>
-        <Input
-          id="decision-q"
-          className="pb-pipe-filter"
-          value={filters.q}
-          onChange={(_e, d) => set({ q: d.value })}
-        />
-      </Field>
-      <Choice
+      <ListSearch
+        label="Deal, company or words"
+        className="pb-pipe-filter"
+        words={address.q}
+        narrowBy={narrowBy}
+      />
+      <FilterField
         id="decision-word"
+        className="pb-pipe-filter"
         label="Decision"
         all="All decisions"
         options={WORDS}
-        value={filters.decision}
-        onChange={(value) => set({ decision: decisionWord.safeParse(value).data ?? '' })}
+        value={address.decision ?? ''}
+        onPick={(decision) => narrowBy({ decision })}
       />
-      <Choice
+      <FilterField
         id="decision-sponsor"
+        className="pb-pipe-filter"
         label="Sponsor"
         all="All sponsors"
-        options={(list?.sponsors ?? []).map((s) => ({ value: s.id, text: s.name }))}
-        value={filters.sponsorId}
-        onChange={(sponsorId) => set({ sponsorId })}
+        options={sponsors.map((s) => ({ value: s.id, label: s.name }))}
+        value={address.sponsor ?? ''}
+        onPick={(sponsor) => narrowBy({ sponsor })}
       />
-      <Choice
+      <FilterField
         id="decision-reason"
+        className="pb-pipe-filter"
         label="Reason of a pass"
         all="All reasons"
-        options={(list?.passReasons ?? []).map((code) => ({ value: code, text: labelOf(code) }))}
-        value={filters.reason}
-        onChange={(reason) => set({ reason })}
+        options={(list?.passReasons ?? []).map((code) => ({ value: code, label: labelOf(code) }))}
+        value={address.reason ?? ''}
+        onPick={(reason) => narrowBy({ reason })}
       />
-      <Field>
-        <Label htmlFor="decision-from">Decided from</Label>
-        <Input
-          id="decision-from"
-          type="date"
-          value={filters.from}
-          onChange={(_e, d) => set({ from: d.value })}
-        />
-      </Field>
-      <Field>
-        <Label htmlFor="decision-to">Decided to</Label>
-        <Input
-          id="decision-to"
-          type="date"
-          value={filters.to}
-          onChange={(_e, d) => set({ to: d.value })}
-        />
-      </Field>
-    </Toolbar>
+      <DayFilter
+        id="decision-from"
+        label="Decided from"
+        day={address.from}
+        onDay={(from) => narrowBy({ from })}
+      />
+      <DayFilter
+        id="decision-to"
+        label="Decided to"
+        day={address.to}
+        onDay={(to) => narrowBy({ to })}
+      />
+    </ListBar>
   );
 }
 
@@ -243,7 +223,8 @@ function Found({ list }: { list: DecisionList }): ReactNode {
       <Rows rows={list.items} />
       {list.found > list.items.length ? (
         <p className="pb-meta pb-pipe-note" data-testid="decisions-truncated">
-          Showing the {list.items.length} newest of {list.found}; narrow the search to see the rest.
+          Showing the {list.items.length} newest of {list.found}; narrow the search to see the rest,
+          or download them all.
         </p>
       ) : null}
     </>
@@ -252,12 +233,12 @@ function Found({ list }: { list: DecisionList }): ReactNode {
 
 /**
  * Every decision (docs/04 M5): what the committee decided on each deal and every pass, searched by
- * name, sponsor, answer, reason and day; and, above it, who decides on a deal.
+ * name, sponsor, answer, reason and day; and, under them, who decides on a deal.
  */
 export function DecisionsPage(): ReactNode {
-  const [filters, setFilters] = useState<DecisionFilters>(NO_DECISION_FILTERS);
+  const [address, narrowBy] = useListAddress('decisions');
   const found = useQuery({
-    ...decisionsQuery(decisionSearch(filters)),
+    ...decisionsQuery(decisionSearch(address)),
     placeholderData: keepPreviousData,
   });
   const list = found.data;
@@ -286,7 +267,7 @@ export function DecisionsPage(): ReactNode {
           </>
         ) : (
           <>
-            <Search list={list} filters={filters} onChange={setFilters} />
+            <Search list={list} isOld={isBehind(found)} address={address} narrowBy={narrowBy} />
             {found.isError ? (
               <UnavailableState
                 inline

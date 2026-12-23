@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { addDays } from '@pb/calc';
 import {
+  ROUTES,
   closingDetail,
   closingMonth,
   comingBackList,
@@ -114,7 +115,7 @@ describe('a deal behind a wall', () => {
         who,
       ).toBe(log.items.length);
       silent(who, log);
-      silent(who, await get(who, '/api/v1/deals/decisions?limit=500'));
+      silent(who, await get(who, '/api/v1/deals/decisions?limit=200'));
       silent(who, await get(who, '/api/v1/deals/coming-back'));
       silent(who, await get(who, '/api/v1/closings'));
     }
@@ -274,6 +275,42 @@ describe('a restricted name', () => {
     expect(trail.length).toBeGreaterThan(0);
     expect(JSON.stringify(trail)).not.toContain('Mills');
   });
+
+  it('is told to nobody else at any address: no list, search, paper, file or trail has it', async () => {
+    const UNSPOKEN = 'Trial Unspoken Mills';
+    const [added] = await h.runtime.db.query<{ id: string }>(
+      'insert into core.restricted_name (name, reason) values ($1, $2) returning id',
+      [UNSPOKEN, REASON],
+    );
+    // A deal by a name of the register, already answered: whoever opens it reads its own name alone.
+    const { id } = await create({ companyName: NAME, dealType: 'deal_type.primary_fund' });
+    expect((await post('head.one', id, '/conflict-checks', { result: 'none' })).status).toBe(201);
+    const reads = ROUTES.filter(({ method }) => method === 'GET').map(({ path }) => path);
+    const addresses = [
+      ...reads.filter((path) => !path.includes('{')),
+      ...reads
+        .filter((path) => path.startsWith('/api/v1/opportunities/{id}'))
+        .map((path) => path.replace('{id}', id))
+        .filter((path) => !path.includes('{')),
+      ...['Unspoken', 'Restricted'].map((words) => `/api/v1/search?q=${words}`),
+      `/api/v1/opportunities/${id}/papers/draft?kind=committee`,
+      '/api/v1/book/records/restricted_name',
+    ];
+    const tells = async (who: string): Promise<string[]> => {
+      const told: string[] = [];
+      expect((await kit.send(who, 'get', '/api/v1/auth/me')).status, who).toBe(200);
+      for (const path of addresses) {
+        const { text = '' } = await kit.send(who, 'get', path);
+        if ([UNSPOKEN, REASON, added!.id].some((secret) => text.includes(secret))) told.push(path);
+      }
+      return told;
+    };
+    for (const who of ['deal.one', 'ops.one', 'viewer.one', 'ir.one', 'admin.one'])
+      expect(await tells(who), who).toEqual([]);
+    // Nor does it take anything away from the ones who do read it.
+    for (const who of ['head.one', 'audit.one'])
+      expect(await tells(who), who).toContain('/api/v1/book/records/restricted_name');
+  }, 300_000);
 });
 
 describe('a deal that is called by another name of a company or a fund on record', () => {
@@ -501,8 +538,9 @@ describe('what we know from before', () => {
   });
 
   it('stands on a page of its own: every decision and every pass, found by words, by what was decided and by the reason', async () => {
-    const all = decisionList.parse(await get('viewer.one', '/api/v1/deals/decisions?limit=500'));
+    const all = decisionList.parse(await get('viewer.one', '/api/v1/deals/decisions?limit=200'));
     expect(all.items).toHaveLength(all.total);
+    expect(all.nextCursor).toBeNull();
     const kinds = new Set(all.items.map((d) => d.decision));
     expect(kinds).toEqual(new Set(['approved', 'passed']));
     const dates = all.items.flatMap((d) => d.decidedOn ?? []);
@@ -518,6 +556,40 @@ describe('what we know from before', () => {
     const few = decisionList.parse(await get('viewer.one', '/api/v1/deals/decisions?limit=1'));
     expect(few.items).toHaveLength(1);
     expect(few.found).toBe(all.total);
+  });
+
+  it('is read a part at a time, each decision once and in its order, and a cursor of another search is refused', async () => {
+    const PASSED = '/api/v1/deals/decisions?decision=passed';
+    const whole = decisionList.parse(await get('viewer.one', `${PASSED}&limit=200`));
+    expect(whole.items.length).toBeGreaterThan(2);
+    const read: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const part = decisionList.parse(
+        await get(
+          'viewer.one',
+          `${PASSED}&limit=2${cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`}`,
+        ),
+      );
+      expect(part.found).toBe(whole.found);
+      expect(part.items.length).toBeLessThanOrEqual(2);
+      read.push(...part.items.map(({ id }) => id));
+      cursor = part.nextCursor;
+    } while (cursor !== null);
+    expect(read).toEqual(whole.items.map(({ id }) => id));
+
+    // An approval is none of these: after it there is nothing to go on with, and the rest is not left out unsaid.
+    const approved = decisionList.parse(
+      await get('viewer.one', '/api/v1/deals/decisions?decision=approved&limit=1'),
+    );
+    expect(approved.nextCursor).not.toBeNull();
+    const refused = [
+      `${PASSED}&cursor=${encodeURIComponent(approved.nextCursor ?? '')}`,
+      `${PASSED}&cursor=no-cursor-at-all`,
+      '/api/v1/deals/decisions?limit=201',
+    ];
+    for (const path of refused)
+      expect((await kit.send('viewer.one', 'get', path)).status, path).toBe(400);
   });
 
   it('is counted by sponsor: how many, how fast, what was taken and which clients took part', async () => {

@@ -10,15 +10,8 @@ import type {
 import { ANSWER_WORDS } from '@pb/report-engine';
 import { CoverageNote } from '../../components/CoverageNote.js';
 import { EntryCell, FigureCells } from '../../components/FigureCells.js';
-import {
-  Badge,
-  Card,
-  EmptyLine,
-  NumCell,
-  SectionHeader,
-  Subhead,
-  TableWrap,
-} from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, Card, EmptyLine, NumCell, SectionHeader, Subhead } from '../../components/ui.js';
 import {
   formatDate,
   formatMoneyMIn,
@@ -27,8 +20,11 @@ import {
   MISSING,
   plural,
 } from '../../lib/format.js';
+import { positionLines, statusWord } from '../../lib/position-file.js';
+import { tableFile } from '../../lib/table-file.js';
 import { openReasons, openTotals } from '../../lib/value-words.js';
 import { useMay } from '../book/may.js';
+import { EARLIER_DEALS, EARLIER_FUNDS, SPONSOR_POSITIONS } from './deal-files.js';
 import {
   answerTone,
   followUpWords,
@@ -41,7 +37,10 @@ import {
 
 function EarlierDeals({ deals }: { deals: readonly EarlierDeal[] }): ReactNode {
   return (
-    <TableWrap label="Earlier deals">
+    <TableWrap
+      label="Earlier deals"
+      file={tableFile('opportunity.earlier_deals', EARLIER_DEALS, deals)}
+    >
       <table className="pb-table" aria-label="Earlier deals">
         <thead>
           <tr>
@@ -74,7 +73,7 @@ function EarlierDeals({ deals }: { deals: readonly EarlierDeal[] }): ReactNode {
                 )}
               </td>
               <td className="pb-col-text">
-                {whyWords(d) ?? (d.answer === 'open' ? 'Still open' : '')}
+                {whyWords(d)}
                 {d.followUp === null ? null : (
                   <span className="pb-cell-sub">Since then: {followUpWords(d.followUp)}</span>
                 )}
@@ -117,7 +116,15 @@ export function MemoryCard({
         />
       ) : (
         <>
-          <TableWrap label="Our positions with the sponsor">
+          <TableWrap
+            label="Our positions with the sponsor"
+            file={tableFile(
+              'opportunity.sponsor_positions',
+              SPONSOR_POSITIONS,
+              positionLines(positions, metrics),
+              { asOf },
+            )}
+          >
             <table className="pb-table" aria-label="Our positions with the sponsor">
               <thead>
                 <tr>
@@ -141,7 +148,7 @@ export function MemoryCard({
                     </td>
                     <EntryCell of={p} />
                     <FigureCells of={p} why={openReasons(p)} distributions={false} />
-                    <td className="pb-nowrap">{p.isActive ? 'Active' : 'Realized'}</td>
+                    <td className="pb-nowrap">{statusWord(p.isActive)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -220,7 +227,7 @@ function beforeWords(by: EarlierFunds['previousBy'], mayEnter: boolean): string 
 /** The record of the sponsor's earlier funds, beside a deal that is its next one. */
 export function EarlierFundsCard({
   detail,
-  dossier: { earlierFunds },
+  dossier: { earlierFunds, asOf },
 }: {
   detail: OpportunityDetail;
   dossier: DealDossier;
@@ -246,7 +253,10 @@ export function EarlierFundsCard({
         />
       ) : (
         <>
-          <TableWrap label="Earlier funds">
+          <TableWrap
+            label="Earlier funds"
+            file={tableFile('opportunity.earlier_funds', EARLIER_FUNDS, funds, { asOf })}
+          >
             <table className="pb-table" aria-label="Earlier funds">
               <thead>
                 <tr>
