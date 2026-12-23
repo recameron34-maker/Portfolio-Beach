@@ -3135,3 +3135,60 @@ The second reviews of the parts that were live ended while the sales part was be
 - The browser tests run in four parts, and the scans of every page are dealt out over them one by one: the same 102 tests, the longest part in about 17 minutes where it took 30.
 
 **Verified.** Each fault was first seen in a failing test. The 388 tests of the pages touched, those of the server's list of what is missing and of documents, types, lint and format pass here; the rest runs on GitHub.
+
+
+### Session 70 (2026-12-23): issue 86, the team schedule, My work, tasks and comments (decision 0041 D32 and D50)
+
+**Asked by the owner this morning (07:09 UTC):** "I would also like the team schedule stuff to be functional as a part of what i can use in the morning". Read as in session 68: who does what and when.
+
+**What a person can do now.**
+
+- **Team schedule.** This week, with a row for each person, one for the whole team and one for what is due, as a month or as a list, for everybody, one person or some kinds. A meeting, a manager's annual meeting, a trip, time away or something else is added, once or again and again, for named people or everybody, about a record or nothing. The form says who is away on those days and stops nobody. One day of a repeated entry is left out and put back; an entry is taken off, never deleted. A schedule kept in Excel is pasted in: a table shows how each row is read, what is wrong with it and what is there already. What is shown and still open is saved as a calendar file, without amounts, clients or notes. Days with nothing on them say what comes next and what is still open before them.
+- **My work.** Everything in the book that waits for a person, by the day it is due, with one step on each line, for oneself or for everyone. A phone opens on it.
+- **Tasks and comments.** Something to do for one person or for nobody yet, with a day, about any record or none; done with a note, opened again. A comment on a record is never changed or deleted, and a colleague named with @ finds it in their work.
+- **Expected documents.** A quarter opens by itself, and what each manager owes is worked out from what is held and what is on file. Late papers stand by manager with a reminder to copy. The portal sends nothing.
+- **Names.** Everybody who was given access is a name in the book from the moment they are invited, so a colleague can be given a task before their first visit. The private area tells a signed-in person the names and nothing else.
+
+**Two migrations**, 0096 and 0097: five new tables, and new columns on the tables of tasks and of expected documents. Books saved by the live version open with them, and every list answers.
+
+**Two pages count from whole lists now** (`pb/86-small-faults-b`): Valuations reads the whole of the quarter it shows, and Capital activity takes its counts of overdue, due soon and in flight from the server.
+
+**Found on the way.** With a slow calendar the form opened before the portal had said which day it is, and the entry began on the browser's day: adding waits for it now. A week with nothing on it said "Nothing on record" on the first morning, while the next day of the book was six days off: it leads on now.
+
+**How it was made.** Two builders side by side, each on a branch of its own, then one other reader who joined both and tried to break them.
+
+**What the other reader found and mended**, each with a test that failed first.
+
+- What was given to somebody who left the team, or who was put outside a wall later, stood in nobody's own list and no page said so. It waits with nobody again, says who had it, and has a list of its own ("Nobody's") beside Mine and Everyone's.
+- The day a loan matures stood on no schedule.
+- On an empty week "Next" could name a notice that was paid already.
+- The audit trail named a task by its bare id. Whoever may read the task finds it by name now, and nobody else.
+- A name typed wrong after "@" told nobody, without a word.
+- With the keyboard alone the place on the page was lost after a form or an entry had gone.
+- The lists teams really keep could not be pasted: hours under Start and End, a list of days off with a reason, whole days from midnight to midnight, columns called Meeting, Participants or Employee.
+
+**Verified.** GitHub on 572d19a, the head the reader left: types, lint and every test (778 files, 18,669 tests), the walk through the private portal in three browsers. One of its four browser parts failed on a slip of a test, which looked at the week before it had been read again; the journeys of the schedule and of My work were then run with every answer two seconds late, two more places of that kind were mended, and that head (d891cec) is what was released. Here: the rules of the walls with an entry, a task and a comment about every walled position and deal, asked for by one person of every set of roles outside (no trace); two books saved by the version that is live, of 3 and of 19 investments, opened (all 53 lists answer) and saved again; the first morning of an owner walked in a real browser: signed in to an empty book, a filled made-up workbook loaded, Home, the schedule and My work.
+
+**Not done.** `docs/handoff/plan-86/work.md`, items 6 to 11: what changed between two dates, a day in one text, due days for one fund, what each client is owed and when, the days a security ends or a loan is repaid in part, a task its reader cannot open. A repeated entry cannot be pasted as one. In the private portal a viewer sees a task given to them without a button to finish it. The day is still counted in UTC until the next release (D47).
+
+
+### Session 71 (2026-12-23): issue 86, the day of the firm (decision 0041 D47)
+
+**What was wrong.** The whole product counted its days by UTC. In Chicago the portal said from six in the evening (seven in summer) that it was tomorrow already: on Home, on files taken in, on notices due, on the schedule, and on the last evening of a quarter.
+
+**What changed for a person.**
+
+- The portal says today until midnight where the person is. Nobody is asked for a zone: the private portal goes by the computer it runs on, as mail and calendar do.
+- Files, deals, notices, approvals and messages carry the day it was where the reader is. A time of day carries the name of its zone.
+- A note written by hand keeps the day its writer gave it, everywhere. A date of the business has no hour and is never moved.
+- A file sent on the evening its package was released can be written down. It was refused as sent before the release.
+- A client's file prints the day of its approval where it was approved.
+- The audit trail and the issue time of a weekly report stay in UTC and say so, because people in several places hold them against each other. The hold after changed wire instructions ends at the same moment as before, in every zone (SEC-12.3).
+
+**For whoever runs a server.** `PB_TIME_ZONE` takes the name of a zone (UTC when it is not given). The server does not start with one its database does not know, nor with letters alone such as IST, which a database reads as another place.
+
+**Migration 0098** replaces one function, the guard of the distribution log. No new table, no new column. The contract has three new fields: the day of an interaction, the day a contact was last spoken to, and the day a package was released.
+
+**Verified.** The other reader held the clock against the database at 5.3 million moments in 25 zones, the hold at 17,520 moments in five zones, and one saved book opened and written under five zones: the same bytes. One made-up book was opened in a real browser in UTC, Honolulu and Chicago, 69 pages each: the pages differ in the days and times of moments and in nothing else. On the tree with the schedule in it: the database's tests (4,960), the engine's (149), those of the packages (4,751), of the API (2,137) and of the pages (4,233), lint, format and classification; the private portal and the demo built and walked in Chromium (76 forms opened and left again; 324 checks of the demo); both saved books of the live version opened at migration 0098, every list answers.
+
+**Left open.** With a server, two people in different zones can read two days for one moment, each their own. The queue of exceptions counts full 24 hours. A page says the end of a hold as a day in UTC.
