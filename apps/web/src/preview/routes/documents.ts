@@ -48,6 +48,7 @@ import {
 } from '@pb/validation';
 import { attempt, documentClassificationMachine } from '@pb/workflows';
 import type { DocumentCommand } from '@pb/workflows';
+import { dayOf } from '../../lib/day.js';
 import { documentSamplePath } from '../book.js';
 import type { BookDocument, BookInvestment, BookSponsorFund, PreviewBook } from '../book.js';
 import { sha256Hex } from '../hash.js';
@@ -129,7 +130,7 @@ export const todayOf = (book: PreviewBook): string => book.asOf;
 export interface ExpectedTiming {
   dueDate: string;
   receivedDocumentId: string | null;
-  /** The calendar day (UTC) the matched document was received; null when none is matched. */
+  /** The day the matched document was received where the visitor is; null when none is matched. */
   receivedOn: string | null;
 }
 
@@ -1077,9 +1078,9 @@ export const documentCommandRoute = defineSimRoute({
 export const heldOn = (inv: Pick<BookInvestment, 'entryDate' | 'exitDate'>, day: string): boolean =>
   inv.entryDate <= day && (inv.exitDate === null || inv.exitDate > day);
 
-/** The calendar day (UTC) a document was received. */
-const receivedOnOf = (doc: SimDocument | undefined): string | null =>
-  doc === undefined ? null : doc.receivedAt.slice(0, 10);
+/** The day a document was received where the visitor is: one reading for the tracker and the board. */
+export const receivedOnOf = (doc: SimDocument | undefined): string | null =>
+  doc === undefined ? null : dayOf(doc.receivedAt);
 
 /** An expected row for the caller, judged on the as-of day. */
 export function toExpected(

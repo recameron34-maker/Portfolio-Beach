@@ -27,6 +27,7 @@ import {
   deriveExpected,
   documentSettings,
   heldOn,
+  receivedOnOf,
   todayOf,
 } from './documents.js';
 import { extractionSchemas } from './extraction.js';
@@ -147,7 +148,7 @@ function expectedOf(
       id: row.id,
       dueDate: row.dueDate,
       receivedDocumentId: row.receivedDocumentId,
-      receivedOn: received === undefined ? null : received.receivedAt.slice(0, 10),
+      receivedOn: receivedOnOf(received),
     };
   }
   return null;
