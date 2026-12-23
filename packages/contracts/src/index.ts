@@ -30,6 +30,7 @@ export * from './routes-notes.js';
 export * from './book.js';
 export * from './routes-book.js';
 export * from './take-back.js';
+export * from './doubles.js';
 export * from './missing.js';
 export {
   CSV_MEDIA_TYPE,

@@ -1628,6 +1628,14 @@ export const auditChange = z.object({
 });
 export type AuditChange = z.infer<typeof auditChange>;
 
+/** Two records that were joined, or may be one (doubles.ts), by their ids: the one that stays first. */
+export const recordPair = z.object({
+  kind: z.enum(['sponsor', 'fund', 'company', 'client', 'contact']),
+  stays: uuid,
+  leaves: uuid,
+});
+export type RecordPair = z.infer<typeof recordPair>;
+
 export const auditEventRow = z.object({
   id: z.string(),
   at: z.string(),
@@ -1648,8 +1656,13 @@ export const auditEventRow = z.object({
       takenOut: z.literal(true).optional(),
     })
     .nullable(),
-  /** Old value and new, where the event keeps them; none without the record. */
+  /**
+   * Old value and new, where the event keeps them; none without the record. Another record is given
+   * by its name to whoever may read it, and by its id to anybody else.
+   */
   changes: z.array(auditChange),
+  /** The two records an event about a join is of (doubles.ts), for the page where it can be undone. */
+  pair: recordPair.optional(),
   reason: z.string().nullable(),
   requestId: z.string().nullable(),
 });

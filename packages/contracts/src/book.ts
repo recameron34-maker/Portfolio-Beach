@@ -507,6 +507,11 @@ export const bookRecord = z.object({
    * caller may open it. A sheet has no page.
    */
   document: z.object({ id: uuid, page: z.number().int().min(1).nullable() }).optional(),
+  /**
+   * What else it goes by, when there is any: other names a file gave it, an old one, the name of a
+   * record it was joined with, the other addresses of a person. A company has them in its values.
+   */
+  otherNames: z.array(z.string()).optional(),
   updatedAt: z.string().nullable(),
 });
 export type BookRecord = z.infer<typeof bookRecord>;

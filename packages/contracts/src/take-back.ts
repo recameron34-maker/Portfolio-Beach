@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { bookKind } from './book.js';
+import { recordPair } from './schemas.js';
 
 /*
  * Taking back what a file or a form wrote (decision 0041 D39, docs/18 section 28). A person is
@@ -33,12 +34,13 @@ export const takeBackReturn = z.object({
 export type TakeBackReturn = z.infer<typeof takeBackReturn>;
 
 /**
- * What a record of the file stays for. file, form: another one says something of it, or changed it
- * since. report: a client package or a weekly report was made with it. work: something done in the
- * portal since. unseen: something the reader has no access to, of which nothing is said. later: the
- * file changed it and something gave it another value since, which stays and asks for nothing.
+ * What a record of the file stays for. join: it was joined with another record since, or belongs to
+ * one that was. file, form: another one says something of it, or changed it since. report: a client
+ * package or a weekly report was made with it. work: something done in the portal since. unseen:
+ * something the reader has no access to, of which nothing is said. later: the file changed it and
+ * something gave it another value since, which stays and asks for nothing.
  */
-export const takeBackCause = z.enum(['file', 'form', 'report', 'work', 'unseen', 'later']);
+export const takeBackCause = z.enum(['join', 'file', 'form', 'report', 'work', 'unseen', 'later']);
 export type TakeBackCause = z.infer<typeof takeBackCause>;
 
 export const takeBackStay = z.object({
@@ -47,6 +49,8 @@ export const takeBackStay = z.object({
   words: z.string(),
   /** The file or the form, to open it. */
   fileId: uuid.nullable(),
+  /** The two that were joined, to undo it. */
+  pair: recordPair.optional(),
   rows: z.array(takeBackGroup).min(1),
 });
 export type TakeBackStay = z.infer<typeof takeBackStay>;

@@ -1,6 +1,7 @@
 import * as b from './book.js';
 import type { RouteDefinition } from './route.js';
 import { API_PREFIX } from './route.js';
+import * as d from './doubles.js';
 import * as t from './take-back.js';
 
 /**
@@ -108,6 +109,37 @@ export const BOOK_ROUTES: readonly RouteDefinition[] = [
     roles: ['operations', 'deal_team', 'approver', 'auditor'],
     auth: true,
     response: t.takeBacksWaiting,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/book/doubles`,
+    summary:
+      'The records on file that are likely one, by their names; what was asked to be joined or parted and waits for a decision; and what was joined, the newest first (operations, deal team, approvers and the auditor)',
+    tags: ['book'],
+    roles: ['operations', 'deal_team', 'approver', 'auditor'],
+    auth: true,
+    response: d.doubles,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/book/doubles/{kind}/{stays}/{leaves}`,
+    summary:
+      'Two records side by side, with everything that joining them would move, or, once they are joined, what undoing it would do. Nothing is written (operations, deal team, approvers and the auditor)',
+    tags: ['book'],
+    roles: ['operations', 'deal_team', 'approver', 'auditor'],
+    auth: true,
+    response: d.doublePair,
+  },
+  {
+    method: 'POST',
+    path: `${API_PREFIX}/book/doubles/{kind}/{stays}/{leaves}/commands`,
+    summary:
+      'Ask to join two records, or to undo it, with a reason; approve or refuse it as an approver who did not ask; withdraw what one asked for; or say that they are two. An approval carries it out in one transaction, and only as it was shown (operations, deal team, approvers)',
+    tags: ['book'],
+    roles: ['operations', 'deal_team', 'approver'],
+    auth: true,
+    body: d.doubleCommandBody,
+    response: d.doublePair,
   },
   {
     method: 'POST',

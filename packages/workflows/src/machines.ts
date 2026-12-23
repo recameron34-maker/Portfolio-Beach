@@ -1544,7 +1544,7 @@ export type BookCorrectionCommand = 'approve' | 'refuse' | 'withdraw' | 'finish'
 
 const notWhoAsked = notSameAs(
   'askedBy',
-  'whoever asked to take it back cannot decide on it as well: a second person does (SEC-5.6)',
+  'whoever asked for it cannot decide on it as well: a second person does (SEC-5.6)',
 );
 
 /**
