@@ -1,4 +1,4 @@
-import { editDistance, normalizeName } from '@pb/validation';
+import { editDistance, inLaw, normalizeName } from '@pb/validation';
 
 /*
  * Whether two names are one record (docs/03 section 5, decision 0041 D7). A name links only when it
@@ -24,64 +24,6 @@ const ADDED = new Set(
     'ventures associates international global technologies technology tech solutions services systems industries'
   ).split(' '),
 );
-
-/**
- * The legal forms a name ends with, each under one word however it is written. Only these are
- * settled by rule: "Holdings", "Group" and "Fund" are words of a name, and a company and the one
- * that holds it may differ by nothing else.
- */
-const FORMS: ReadonlyMap<string, string> = new Map(
-  (
-    [
-      ['inc', 'inc incorporated'],
-      ['corp', 'corp corporation'],
-      ['llc', 'llc limitedliabilitycompany'],
-      ['ltd', 'ltd limited ptyltd'],
-      ['lp', 'lp limitedpartnership'],
-      ['llp', 'llp limitedliabilitypartnership'],
-      ['plc', 'plc publiclimitedcompany'],
-      ['gmbh', 'gmbh'],
-      ['scsp', 'scsp'],
-      ...[
-        'ab',
-        'ag',
-        'asa',
-        'bv',
-        'nv',
-        'oy',
-        'sa',
-        'sarl',
-        'sas',
-        'sca',
-        'scs',
-        'slp',
-        'spa',
-        'srl',
-      ].map((form) => [form, form] as const),
-    ] as const
-  ).flatMap(([form, written]) => written.split(' ').map((one) => [one, form] as const)),
-);
-/** Forms that are words or initials as well ("Spa"): read only in capitals, or with their points. */
-const IN_CAPITALS = new Set('ab ag asa bv nv oy sa sas sca scs slp spa srl'.split(' '));
-const LONGEST_FORM = 4;
-
-/** A name as names are compared without the legal form at its end, and that form; null when it has none. */
-export function inLaw(name: string): { base: string; form: string | null } {
-  const written = name.split(/[^\p{L}\p{M}\p{Nd}]+/u).filter((word) => normalizeName(word) !== '');
-  const shouted = name === name.toUpperCase();
-  for (let taken = Math.min(LONGEST_FORM, written.length - 1); taken > 0; taken--) {
-    const last = written.slice(-taken);
-    const form = FORMS.get(last.map(normalizeName).join(''));
-    if (form === undefined) continue;
-    // "L.P." comes as two letters. One word has to be written the way the form is.
-    const [only = ''] = last;
-    const isWord = taken === 1 && IN_CAPITALS.has(form);
-    if (isWord && only !== 'SpA' && (shouted || only !== only.toUpperCase())) continue;
-    if (taken > 1 && form === 'ab') continue;
-    return { base: written.slice(0, -taken).map(normalizeName).join(''), form };
-  }
-  return { base: normalizeName(name), form: null };
-}
 
 const ROMAN = /^x{0,3}(?:ix|iv|v?i{0,3})$/;
 const ROMAN_VALUE: Readonly<Record<string, number>> = { i: 1, v: 5, x: 10 };

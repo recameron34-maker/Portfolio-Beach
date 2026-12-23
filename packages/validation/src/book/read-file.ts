@@ -622,7 +622,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     ...context,
     fileName,
     names,
-    details: new Details(),
+    details: new Details(names),
     unlisted,
     isTemplate: template,
     writing: together(

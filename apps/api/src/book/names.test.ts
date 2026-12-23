@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NameBook, areNear, inLaw } from './names.js';
+import { NameBook, areNear } from './names.js';
 
 describe('names that a person must be asked about', () => {
   it.each([
@@ -56,43 +56,6 @@ describe('names that a person must be asked about', () => {
 
   it('never asks about one name written in two ways: that is a match', () => {
     expect(areNear('Trial Cedar, Inc.', 'TRIAL CEDAR INC')).toBe(false);
-  });
-});
-
-describe('the legal form at the end of a name', () => {
-  it.each([
-    ['Trial Cedar Holdings, Inc.', 'trialcedarholdings', 'inc'],
-    ['Trial Cedar Holdings Incorporated', 'trialcedarholdings', 'inc'],
-    ['Example Growth Partners III, L.P.', 'examplegrowthpartnersiii', 'lp'],
-    ['Example Growth Partners III LP', 'examplegrowthpartnersiii', 'lp'],
-    ['Example Growth Partners III Limited Partnership', 'examplegrowthpartnersiii', 'lp'],
-    ['Example Growth Partners V L.P.', 'examplegrowthpartnersv', 'lp'],
-    ['Sample Beach Co-Invest I, L.L.C.', 'samplebeachcoinvesti', 'llc'],
-    ['Trial Harbor Foods S.p.A.', 'trialharborfoods', 'spa'],
-    ['Trial Harbor Foods SpA', 'trialharborfoods', 'spa'],
-    ['Trial Harbor Foods S.\u00e0 r.l.', 'trialharborfoods', 'sarl'],
-    ['Trial Harbor Foods AG', 'trialharborfoods', 'ag'],
-  ])('of %s', (name, base, form) => {
-    expect(inLaw(name)).toEqual({ base, form });
-  });
-
-  it.each([
-    // Words of a name, however common: two companies may differ by them alone.
-    'Trial Cedar Holdings',
-    'Trial Cedar Group',
-    'Trial Cedar Company',
-    'Example Growth Fund',
-    // A business of its own, not a company in Italy.
-    'Trial Harbor Spa',
-    'TRIAL HARBOR SPA',
-    // The letters of a series.
-    'Trial Vehicle A',
-    'Trial Vehicle A B',
-    // A form and nothing else is a name.
-    'Limited',
-    'L.P.',
-  ])('is not read from %s', (name) => {
-    expect(inLaw(name).form).toBeNull();
   });
 });
 

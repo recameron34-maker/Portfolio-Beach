@@ -1,8 +1,10 @@
 import type { BookFinding, BookSheet } from '@pb/contracts';
+import { inLaw, isOneInLaw } from '../legal-form.js';
 import { normalizeName } from '../linking.js';
 import { bookField, opensAlone, statesFigure } from './kinds.js';
 import type { BookField } from './kinds.js';
 import { isSameVehicle } from './names.js';
+import type { FileNames } from './names.js';
 import type { BookReadRow } from './reading.js';
 import { inSentence, say } from './say.js';
 import { DAY_OF } from './sections.js';
@@ -49,6 +51,8 @@ interface FactsSheet {
   rows: BookReadRow[];
   byNumber: Map<string, BookReadRow>;
   byCompany: Map<string, BookReadRow[]>;
+  /** By the company without its legal form, which one sheet writes and the next leaves out. */
+  byBase: Map<string, BookReadRow[]>;
   /** It says of all its rows what currency they are in. */
   hasCurrency: boolean;
 }
@@ -60,9 +64,11 @@ interface Filling {
 }
 
 const NO_FIGURES =
-  'No sheet of this file gives figures for this investment. With its vehicle and its investment date it goes in without them.';
+  'No sheet of this file gives figures for an investment of this name: where one writes the name in another way, make the two the same. With its vehicle and its investment date it goes in without them.';
 const UNCLEAR =
   'More than one row here could be of the figures for it, so none is used. Give its vehicle or its ID beside the figures.';
+const FORMS =
+  'The figures could be of this company or of another one here that differs by its legal form alone, so nothing is taken from here. Write the name out beside the figures, or give its ID there.';
 const SPLIT =
   'The sheets of this file hold this company in different vehicles, so nothing is taken from here. Give its vehicle or its ID beside the figures.';
 
@@ -89,32 +95,42 @@ export function withoutFigures(rows: number, lack = 'no figure'): BookFinding[] 
   return [say(WITHOUT_FIGURES, 'note', message)];
 }
 
-/** The rows of a sheet that could be of an investment, by its names. */
+/** The rows of a sheet that could be of an investment by its names, and whether the legal form leaves open which. */
 function rowsNamed(
-  { byCompany }: FactsSheet,
+  { byCompany, byBase }: FactsSheet,
   { investmentNumber, company, vehicle }: Identity,
-): BookReadRow[] {
+  names: FileNames,
+): { named: BookReadRow[]; isEither: boolean } {
   const number = normalizeName(investmentNumber ?? '');
-  const named = (byCompany.get(normalizeName(company ?? '')) ?? []).filter(
+  let all = byCompany.get(normalizeName(company ?? '')) ?? [];
+  let isEither = false;
+  if (all.length === 0 && company !== null) {
+    all = (byBase.get(inLaw(company).base) ?? []).filter(({ values }) =>
+      isOneInLaw(company, values.company ?? ''),
+    );
+    isEither = names.hasTwoForms('company', company);
+  }
+  const named = all.filter(
     ({ values }) => number === '' || normalizeName(values.investmentNumber ?? '') === '',
   );
-  if (vehicle === null) return named;
+  if (vehicle === null) return { named, isEither };
   const at = (isIt: (other: string) => boolean): BookReadRow[] =>
     named.filter(({ values }) => (values.vehicle ?? null) === null || isIt(values.vehicle ?? ''));
   const exact = at((other) => normalizeName(other) === normalizeName(vehicle));
   // One sheet writes its name out, and the next does not.
-  return exact.some((row) => has(row, 'vehicle'))
-    ? exact
-    : at((other) => isSameVehicle(other, vehicle));
+  const isExact = exact.some((row) => has(row, 'vehicle'));
+  return { named: isExact ? exact : at((other) => isSameVehicle(other, vehicle)), isEither };
 }
 
 /** Whether two values of a field are one: a name is, however it is written. */
 const isSame = ({ key, type }: BookField, one: string, other: string): boolean =>
   key === 'vehicle'
     ? isSameVehicle(one, other)
-    : type === 'name' || type === 'text'
-      ? normalizeName(one) === normalizeName(other)
-      : one === other;
+    : type === 'name'
+      ? isOneInLaw(one, other)
+      : type === 'text'
+        ? normalizeName(one) === normalizeName(other)
+        : one === other;
 
 /**
  * Fills the gaps of a row with what another sheet says of its investment. What the row says stands,
@@ -134,7 +150,12 @@ export function fillFrom(
       fill(field, { value, cell: at === undefined ? null : `${sheet}!${at}` });
       return [];
     }
-    if (isSame(field, held, value)) return [];
+    if (isSame(field, held, value))
+      return normalizeName(held) === normalizeName(value) ||
+        field.type !== 'name' ||
+        key === 'vehicle'
+        ? []
+        : [isOtherForm(field, value, { sheet, at })];
     const both = `${held}; ${value}`;
     if (key === 'note' && both.length <= LONGEST_TEXT) {
       fill(field, { value: both, cell });
@@ -142,6 +163,19 @@ export function fillFrom(
     }
     return [differs(field, { sheet, at }, cell)];
   });
+}
+function isOtherForm(
+  { key, label }: BookField,
+  name: string,
+  { sheet, at }: { sheet: string; at: string | undefined },
+): BookFinding {
+  return say(
+    'legal_form',
+    'note',
+    `The sheet "${sheet}" names this ${inSentence(label)} "${name}". Only the legal form at the end is different, so it is read as the same one.`,
+    key,
+    at === undefined ? null : `${sheet}!${at}`,
+  );
 }
 function differs(
   { key, label }: BookField,
@@ -167,17 +201,27 @@ export class Details {
   private readonly unclear = new Map<BookReadRow, string>();
   private readonly opened = new Map<string, readonly Opened[]>();
 
+  constructor(private readonly names: FileNames) {}
+
   add({ name, fixed }: BookSheet, rows: readonly BookReadRow[]): void {
     const byNumber = new Map<string, BookReadRow>();
     const byCompany = new Map<string, BookReadRow[]>();
+    const byBase = new Map<string, BookReadRow[]>();
+    const put = (to: Map<string, BookReadRow[]>, key: string, row: BookReadRow): void => {
+      const rows = to.get(key);
+      if (rows === undefined) to.set(key, [row]);
+      else rows.push(row);
+    };
     for (const row of rows) {
       const number = normalizeName(row.values.investmentNumber ?? '');
       if (number !== '' && !byNumber.has(number)) byNumber.set(number, row);
-      const company = normalizeName(row.values.company ?? '');
-      if (company !== '') byCompany.set(company, [...(byCompany.get(company) ?? []), row]);
+      const { company = null } = row.values;
+      if (company === null || normalizeName(company) === '') continue;
+      put(byCompany, normalizeName(company), row);
+      put(byBase, inLaw(company).base, row);
     }
     const hasCurrency = fixed.some(({ field }) => field === 'currency');
-    this.sheets.set(name, { rows: [...rows], byNumber, byCompany, hasCurrency });
+    this.sheets.set(name, { rows: [...rows], byNumber, byCompany, byBase, hasCurrency });
   }
 
   get isEmpty(): boolean {
@@ -242,16 +286,21 @@ export class Details {
       return row === undefined ? [] : [{ sheet, row }];
     });
     if (numbered.length > 0) return { found: numbered, open };
-    const could = left.map(([sheet, facts]) => ({ sheet, named: rowsNamed(facts, known) }));
+    const could = left.map(([sheet, facts]) => ({
+      sheet,
+      ...rowsNamed(facts, known, this.names),
+    }));
     const held = could.flatMap(({ named }) => named.flatMap(({ values }) => values.vehicle ?? []));
     const [first = ''] = held;
     const isSplit =
       known.vehicle === null && held.some((vehicle) => !isSameVehicle(first, vehicle));
-    const found = could.flatMap(({ sheet, named }) => {
+    const found = could.flatMap(({ sheet, named, isEither }) => {
       const [row] = named;
       if (row === undefined) return [];
-      if (named.length === 1 && !(isSplit && has(row, 'vehicle'))) return [{ sheet, row }];
-      for (const one of named) open.set(one, named.length > 1 ? UNCLEAR : SPLIT);
+      if (named.length === 1 && !isEither && !(isSplit && has(row, 'vehicle')))
+        return [{ sheet, row }];
+      const why = isEither ? FORMS : named.length > 1 ? UNCLEAR : SPLIT;
+      for (const one of named) open.set(one, why);
       return [];
     });
     return { found, open };
@@ -259,7 +308,7 @@ export class Details {
 
   /** The same facts, for rows that are left out: what those take is not remembered here. */
   apart(): Details {
-    const apart = new Details();
+    const apart = new Details(this.names);
     for (const [name, facts] of this.sheets) apart.sheets.set(name, facts);
     return apart;
   }
