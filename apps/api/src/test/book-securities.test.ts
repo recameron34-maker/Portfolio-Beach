@@ -1464,6 +1464,23 @@ describe('interest that is paid in cash, which the sheet has no line for a payme
     ]);
   });
 
+  it('is put right in the first terms: a later row with the day it was paid up to is told so', async () => {
+    const { rows } = await ops.read([
+      notes(),
+      security(CEDAR, 'Loan Notes', {
+        securityType: 'security_type.shareholder_loan_note',
+        termsFrom: '2026-06-30',
+        accruesFrom: '2026-06-30',
+      }),
+    ]);
+    expect(saysOf(rows[1], 'accrues_from_first_terms')).toBe(
+      'What has built up is counted from Jun 30, 2021, which the first terms of this class give, at the rate of each day. The day here does not move it: if nothing was owed on Jun 30, 2026 any more, correct the day in those terms.',
+    );
+    expect(saysOf(rows[1], 'owed_in_cash')).toBe(
+      'This interest is paid in cash, and a payment of it has no place in this sheet: a sale counts all of it since Jun 30, 2021 as still owed. If it was paid since, give the last day it was paid up to under "Accrues from" in the terms from Jun 30, 2021.',
+    );
+  });
+
   it('is named in the answer until the day it was paid up to is given', async () => {
     await takeAndApprove(ops, [
       notes(),

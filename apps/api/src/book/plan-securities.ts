@@ -304,14 +304,23 @@ function owedInCash(plan: Plan, here: ClassHere, reads: ReadonlyMap<ClassHere, C
   }));
   const since = owedInCashSince(type, days, plan.input.today);
   if (row === undefined || since === null) return;
-  // Where it was added to what is owed first, the day it accrues from holds the years of that too.
-  const starts = inEffect.find(({ terms }) => isSome(terms.dividendRate))?.terms.accruesFrom;
+  const first = inEffect.find(({ terms }) => isSome(terms.dividendRate));
   const field = 'accruesFrom';
+  const label = bookField('security', field)?.label ?? field;
+  const there =
+    first === undefined || first.from === row.values.termsFrom
+      ? ''
+      : ` in the terms from ${fmtDate(first.from)}`;
+  // Where it was added to what is owed first, the day it accrues from holds the years of that too.
+  const asks =
+    first?.terms.accruesFrom === since
+      ? ` If it was paid since, give the last day it was paid up to under "${label}"${there}.`
+      : '';
   finding(
     row,
     'warning',
     'owed_in_cash',
-    `This ${NOTE_TYPES.includes(type) ? 'interest' : 'dividend'} is paid in cash, and a payment of it has no place in this sheet: a sale counts all of it since ${fmtDate(since)} as still owed.${starts === since ? ` If it was paid since, give the last day it was paid up to under "${bookField('security', field)?.label ?? field}".` : ''}`,
+    `This ${NOTE_TYPES.includes(type) ? 'interest' : 'dividend'} is paid in cash, and a payment of it has no place in this sheet: a sale counts all of it since ${fmtDate(since)} as still owed.${asks}`,
     field,
   );
 }
