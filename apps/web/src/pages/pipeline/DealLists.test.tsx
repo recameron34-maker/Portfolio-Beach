@@ -247,6 +247,22 @@ describe('who decides on a deal', () => {
     ]);
   });
 
+  it('says what one member alone means', async () => {
+    page(['approver'], {
+      [DEAL_PATHS.committee]: ok(committeeFixture({ members: [PEOPLE.HEAD], quorum: 1 })),
+    });
+    expect(await screen.findByTestId('committee-words')).toHaveTextContent(
+      'Harper Lindqvist votes on a deal at IC, and 1 of 1 must be there.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Change who votes' }));
+    const form = screen.getByTestId('committee-form');
+    await within(form).findByRole('checkbox', { name: PEOPLE.HEAD.name });
+    await userEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('committee-status')).toHaveTextContent('1 member votes'),
+    );
+  });
+
   it('names the members, how many must be there and who set it', async () => {
     page(['viewer'], { [DEAL_PATHS.committee]: ok(committeeFixture()) });
     expect(await screen.findByTestId('committee-words')).toHaveTextContent(
@@ -487,12 +503,17 @@ describe('what each manager offered and what we answered', () => {
     );
     renderWithQuery(<OffersTab />);
     const card = await screen.findByTestId('offers-by-sponsor');
+    const counted = (): HTMLElement =>
+      within(screen.getByTestId('offer-tiles')).getByRole('group', { name: 'Offers' });
+    expect(counted()).toHaveTextContent('Every deal on record');
     await choose(card, 'Sponsor', 'Kelpwood Capital Partners');
     fireEvent.change(within(card).getByLabelText('Offered from'), {
       target: { value: '2025-01-01' },
     });
     expect(await within(card).findByTestId('offers-none-found')).toBeInTheDocument();
     await waitFor(() => expect(asked.at(-1)).toBe(`?sponsorId=${ID.sponsor1}&from=2025-01-01`));
+    // The figures above are those of the search now, and say so.
+    expect(counted()).toHaveTextContent('Those that match the search');
     expect(screen.queryByTestId('offers')).toBeNull();
     cleanup();
     vi.restoreAllMocks();

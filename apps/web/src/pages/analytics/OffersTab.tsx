@@ -36,10 +36,20 @@ const searchOf = (f: Filters): OfferLogQuery => ({
   ...(isIsoDate(f.to) ? { to: f.to } : {}),
 });
 
-function Tiles({ total }: { total: OfferLog['total'] }): ReactNode {
+function Tiles({
+  total,
+  isSearching,
+}: {
+  total: OfferLog['total'];
+  isSearching: boolean;
+}): ReactNode {
   return (
     <div ref={balanceTiles} className="pb-tiles" data-testid="offer-tiles">
-      <StatTile label="Offers" value={String(total.offers)} hint="Every deal on record" />
+      <StatTile
+        label="Offers"
+        value={String(total.offers)}
+        hint={isSearching ? 'Those that match the search' : 'Every deal on record'}
+      />
       <StatTile label="Taken" value={String(total.taken)} />
       <StatTile label="Passed" value={String(total.passed)} />
       <StatTile label="Open" value={String(total.open)} />
@@ -91,7 +101,7 @@ export function OffersTab(): ReactNode {
         items={[answerSentence(total), 'Deals visible to you']}
         note="The days run from the day a deal came in to the day we took it or passed. A deal brought in without its decision date counts as answered and gives no days."
       />
-      <Tiles total={total} />
+      <Tiles total={total} isSearching={isSearching} />
       <Card testId="offers-by-sponsor">
         <SectionHeader aside={plural(bySponsor.length, 'sponsor')}>By sponsor</SectionHeader>
         <Toolbar

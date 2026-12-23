@@ -16,13 +16,15 @@ import type { ActionLog } from '../../lib/workflow.js';
 import { closedTo, committeeQuery, teamQuery, useSetCommittee } from './deal-api.js';
 import { DealForm, TextField } from './DealForm.js';
 
+const votes = (members: number): string => (members === 1 ? 'votes' : 'vote');
+
 /** What the team decided about deciding, in one or two sentences. */
 function committeeWords({ members, quorum, setBy, setAt }: Committee): string {
   if (members.length === 0)
     return 'No committee is set. An approver records the decision on a deal, and that one record is enough.';
   const by =
     setBy === null || setAt === null ? '' : ` Set by ${setBy.name} on ${formatDate(dayOf(setAt))}.`;
-  return `${joinList(members.map((m) => m.name))} ${members.length === 1 ? 'votes' : 'vote'} on a deal at IC, and ${quorum} of ${members.length} must be there. A decision is recorded once more are for it than against, or more against than for.${by}`;
+  return `${joinList(members.map((m) => m.name))} ${votes(members.length)} on a deal at IC, and ${quorum} of ${members.length} must be there. A decision is recorded once more are for it than against, or more against than for.${by}`;
 }
 
 function CommitteeForm({
@@ -71,7 +73,7 @@ function CommitteeForm({
             onSuccess: (set) => {
               log.record(
                 'good',
-                `${set.members.length === 0 ? 'No committee is set' : `${plural(set.members.length, 'member')} vote`} ${resultSuffix()}`,
+                `${set.members.length === 0 ? 'No committee is set' : `${plural(set.members.length, 'member')} ${votes(set.members.length)}`} ${resultSuffix()}`,
               );
               onDone();
             },
