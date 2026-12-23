@@ -38,6 +38,5 @@ Each branch was cut from the fifth release or before it. None has been read by a
 | My work, tasks, calendar | `pb/86-my-work`, 114 | Tasks and comments on any record, what is awaited from each manager, the list of what waits, in the API and on most pages | The pages of my work and the calendar, documents, all checks |
 | Search, downloads, kept views | `pb/86-lists`, 115 | One search, a download of every list, kept views, the data workbook, its documents | `ci` failed at 2451558: the last commit begins the repair |
 | Speed | `pb/86-speed` | Four measures with their timings on a book of 8,000 rows | All checks after a merge of `main` |
-| Reading files, the last of the review | `pb/86-import` | Outlines and pivot tables, facts from several sheets, a faster reader; `main` is merged in | Tests after that merge |
 
 `gaps.md` is the comparison with other products that these parts came from, each row with the part that covers it.

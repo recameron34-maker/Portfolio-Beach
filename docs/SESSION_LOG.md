@@ -3020,3 +3020,17 @@ The second reviews of the parts that were live ended while the sales part was be
 **What joining it settled.** 31 files had changed on both sides. A file's page keeps the totals, the figures before and after, and the payments made from an answer, and shows all of it beside the paper when there is one. The names the audit trail gives its records are one list by table, with the classes, rights, holdings, tables of shares, plans and fund holdings in it. The panel of a record shows a source that is not in force yet, and the document it leads to.
 
 **Not done.** Papers had no reader other than its builder, like the three parts before it. The other five parts of the build stand where `docs/handoff/plan-86/README.md` says.
+
+### Session 64 (2026-12-23): issue 86, the ninth release (pull request 123; decision 0041 D7)
+
+**What changed.** The last of the file reader's review, built on `pb/86-import` and joined with the eighth release. No migration, no new page: the team's own Excel and CSV files are read further.
+
+- **A group over its rows gives them its name.** A vehicle, a sector or a sponsor on a row of its own, as outlines and pivot tables write it, belongs to the rows under it, one group inside another. With its sum beside it such a row was recorded as a company, and the book had the amounts twice. The sum is compared like any total now.
+- **What several sheets say of one investment is joined**: a list of terms, one of dates, a schedule for each vehicle. Two such lists cancelled each other out. A schedule titled with one vehicle was recorded under another when a list of deals named that one for the same company; its own title counts now.
+- **Words beside a name are no part of it**: "Sample Beach Co-Invest I - Realized Investments" was a second vehicle, "Trial Cedar Holdings KPIs" a second company.
+- **The size of a whole fund** is left out of a statement and of a client's commitment, where it was read as ours with a warning.
+- **A schedule of 10,000 rows** is read in about the time it took before all this.
+
+**What joining it settled.** Three places had changed on both sides. A test written for the join found a fault that was live: where a vehicle is given once and its first row is its cash, the companies under that row went to the vehicle above. "Cash" is no company, but the vehicle beside it is a name.
+
+**Not done.** This part had no reader other than its builder and the one who joined it. The other four parts of the build stand where `docs/handoff/plan-86/README.md` says.
