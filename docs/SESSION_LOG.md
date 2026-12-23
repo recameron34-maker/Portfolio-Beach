@@ -3064,6 +3064,8 @@ The second reviews of the parts that were live ended while the sales part was be
 
 **Checked.** Tests came first, all with a made-up picture and the made-up firm. The store's own runtime keeps a logo of the largest size and gives it back unchanged. Every address answers a reader, a reviewer, an editor and the owner as it should, and nobody else. The walk through the whole portal in a browser gives a logo and finds it on a screen, on a phone and as a colleague. Found on the way and fixed: an answer of the store that was under way when the owner gave a new logo could have brought the one before back for up to 45 seconds.
 
+**A test that failed by chance.** GitHub's first full run of this part stopped at journey 6, a deal of the ordinary app, which this part does not touch. The journey took the first document of the hub and expected a form to offer that very one. A scan gives all its documents one time, so chance decides which stands first, and one of the 78 is a copy, for which a form offers the document it repeats. The journey takes the first that is no copy now; made to take the copy on purpose, it failed in the same way.
+
 **Before it.** The ninth and tenth releases (pull requests 123 and 124) went to `main` at 02:29 and 02:56 and the live site was looked at after each, without signing in. With them everything that was finished is on `main`; the parts that are not finished stand on their branches (`docs/handoff/plan-86/README.md`).
 
 **Not done.** The logo on the covers of reports and client packages. No reader other than its builder has gone through this part.
