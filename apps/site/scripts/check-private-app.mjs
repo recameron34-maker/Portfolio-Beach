@@ -667,10 +667,20 @@ async function logoIn(place) {
   await logo.evaluate((picture) => picture.decode());
 }
 
+/**
+ * Opens the portal on a phone, where it begins with what waits for the person and not with Home.
+ * Which page it begins with is settled when the book is open: another address before that is lost.
+ */
+async function openOnPhone(phone) {
+  await phone.page.goto(`${AREA}/app/`);
+  await settled(phone);
+  await phone.main.getByRole('heading', { level: 1, name: 'My work' }).waitFor();
+}
+
 /** The owner on a phone, where the menu is behind a button. */
 async function onPhone(phone) {
   const { page, main } = phone;
-  await page.goto(`${AREA}/app/`);
+  await openOnPhone(phone);
   await holdHome(phone, 'the owner on a phone');
   await page.getByRole('button', { name: 'Open navigation' }).click();
   const menu = page.getByRole('navigation', { name: 'Main' });
@@ -823,7 +833,7 @@ async function fullPortal() {
   const addresses = [...(await menuOf(page)), '/pipeline/new', position];
   // Safari is what a phone most likely has.
   const at = engine === 'webkit' ? await sit(office, PHONE, session) : owner;
-  if (at !== owner) await at.page.goto(`${AREA}/app/`);
+  if (at !== owner) await openOnPhone(at);
   await everyPage(at, addresses, async (address) => {
     await look(at, `${address}, once more`);
     await everyForm(at, address, opened);

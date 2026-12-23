@@ -326,8 +326,8 @@ check('viewer: data dictionary renders', true);
   const away = by('ops.two').displayName;
   await main.getByRole('button', { name: 'Add to the schedule' }).click();
   const form = page.getByRole('form', { name: 'Add to the schedule' });
-  await form.waitFor();
-  await page.waitForTimeout(300);
+  // The keyboard comes to the first field a moment after the form is there.
+  await form.locator(':focus').waitFor();
   await form.getByLabel(/^What/).fill('Call with the lender');
   await form.getByLabel(/^From/).fill('2025-07-03');
   await form.getByLabel(/^Starts at/).fill('11:00');
@@ -363,7 +363,7 @@ check('viewer: data dictionary renders', true);
   await status.filter({ hasText: 'is back on Jun 30, 2025' }).waitFor();
   await panel.waitFor({ state: 'detached' });
   await main.getByRole('button', { name: 'Today' }).click();
-  await main.getByText('Jun 30 to Jul 6, 2025').waitFor();
+  await main.getByRole('heading', { name: 'Jun 30 to Jul 6, 2025' }).waitFor();
   await weekly.first().waitFor();
   check(
     'team schedule: one day of a weekly meeting is left out and put back, and its other days stay',
