@@ -10,7 +10,6 @@ Decision 0041 says what this is and why. This folder is the plan of the parts th
 | 5, first | Deals in full | `deals.md` | `pb/86-deals` | 0102 | D33 | |
 | 5, second | Papers read further | `read-more.md` | `pb/86-read-more` | 0104 | D41 | |
 | 5, second | More than one currency | `currencies.md` | `pb/86-currencies` | 0101 | D26 | sales |
-| 5, second | One ledger, sales, companies across vehicles, capital left, limits | `ledger.md` | `pb/86-ledger` | 0103 | D27 | sales |
 | 5, second | Closing a quarter, tracing a figure, the cash forecast | `close.md` | `pb/86-quarter-close` | 0085 | D28 | sales |
 | 5, second | Report files a client could be sent | `reports.md` | `pb/86-report-files` | 0086 | D29 | sales |
 | 6 | Returns in depth | `returns.md` | `pb/86-returns-in-depth` | 0072 | D34 | |
@@ -35,7 +34,6 @@ The decisions are texts of decision 0041. Next free after these: migration 0105,
 | Deals in full | `pb/86-deals`, 111 | Built, all checks green; a second person reads it |
 | More than one currency | `pb/86-currencies`, 132 | Built; a second person reads it |
 | A clean record | `pb/86-clean-record`, 131 | Being built |
-| One ledger, sales, companies across vehicles, capital left, limits | `pb/86-ledger`, 135 | Being built |
 | Papers read further | `pb/86-read-more`, 138 | Being built |
 | The reader of the team's own files (decision 0041, D51) | `pb/86-reader-join`, `pb/86-read-across` | Five parts joined, tables with names across the top on top of them; the last points and one more reading are left |
 
