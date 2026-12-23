@@ -5,7 +5,8 @@ import { labelOf } from './format.js';
 
 /**
  * The deal types a list of positions is filtered by, in the order the filter shows them: the
- * three equity types, then a fund commitment's position, then a direct loan (decision 0027).
+ * three equity types, then a fund commitment's position, then a direct loan (decision 0027). The
+ * earlier portal's filter (ChatGPT/hosting/portal); the app offers what its positions have.
  */
 export const POSITION_DEAL_TYPES: readonly { value: string; label: string }[] = [
   { value: 'deal_type.co_invest_equity', label: 'Co-investment (equity)' },

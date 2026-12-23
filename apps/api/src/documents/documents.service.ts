@@ -46,7 +46,6 @@ import { ProblemError, workflowProblem } from '../common/problem.js';
 import { systemStep } from '../common/system-step.js';
 import { ADAPTERS, DEFINITIONS, LOGGER } from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
-import { holdsWords } from '../common/text-search.js';
 import { DbService } from '../db/db.service.js';
 import type { AuditEntry, AuditWriter } from '../db/db.service.js';
 import { FlagsService } from '../flags/flags.service.js';
@@ -73,6 +72,7 @@ import {
   NOT_FOUND,
   SOURCE_SYSTEM,
   d,
+  documentHolds,
   latestRunsFor,
   loadDetail,
   loadDocuments,
@@ -1067,7 +1067,7 @@ export class DocumentsService {
     opts: DocumentListOptions,
   ): Promise<DocumentPage> {
     const conditions: (SQL | undefined)[] = [];
-    if (opts.q !== undefined) conditions.push(holdsWords(d.searchText, opts.q));
+    if (opts.q !== undefined) conditions.push(documentHolds(opts.q));
     if (opts.docType !== undefined) conditions.push(eq(d.docType, opts.docType));
     if (opts.reviewStatus !== undefined) conditions.push(eq(d.reviewStatus, opts.reviewStatus));
     if (opts.sponsorFundId !== undefined) conditions.push(eq(d.sponsorFundId, opts.sponsorFundId));

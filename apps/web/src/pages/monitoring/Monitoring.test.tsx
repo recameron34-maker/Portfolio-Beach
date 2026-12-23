@@ -2,12 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { clearCredential, setCredential } from '../../app/session.js';
-import { failing, mockApi, ok, problemFixture } from '../../test/api-mock.js';
+import { failing, mockApi, ok } from '../../test/api-mock.js';
 import type { MockRoutes } from '../../test/api-mock.js';
+import { downloadOf, exportRoute, shownTable } from '../../test/downloads.js';
 import { ID, investmentFixture, investmentPageFixture } from '../../test/fixtures.js';
-import { rolePrincipal, sentRequests } from '../../test/fixtures-valuations.js';
+import { rolePrincipal, sentPosts, sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
-import { BOARD_CSV, BOARD_ID, boardFixture, boardRowFixture, boardRows } from './fixtures.js';
+import { setSearch } from '../../test/router-mock.js';
+import { differences } from '../../test/same-table.js';
+import { BOARD_ID, boardFixture, boardRowFixture, boardRows } from './fixtures.js';
 import { MonitoringPage } from './Monitoring.js';
 
 vi.mock('@tanstack/react-router', async () =>
@@ -16,7 +19,7 @@ vi.mock('@tanstack/react-router', async () =>
 
 const ME = '/api/v1/auth/me';
 const BOARD = '/api/v1/monitoring/board';
-const EXPORT = '/api/v1/monitoring/board/export';
+const EXPORTS = '/api/v1/exports';
 const POSITIONS = '/api/v1/investments?limit=200';
 const WAITING = '/api/v1/underwriting-cases/waiting';
 
@@ -48,31 +51,14 @@ function routes(
   };
 }
 
+const urlOf = (input: RequestInfo | URL): string =>
+  typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+
 /** The paths the page asked the board for, in order. */
 function boardRequests(): string[] {
   return sentRequests()
     .map(([url]) => url)
-    .filter((url) => url.startsWith(BOARD) && !url.startsWith(EXPORT));
-}
-
-const urlOf = (input: RequestInfo | URL): string =>
-  typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-
-/** Answers the export path with a CSV text (or a problem), everything else from the routes. */
-function mockExport(text: string, status: 200 | 403 = 200): void {
-  const base = vi.mocked(globalThis.fetch).getMockImplementation();
-  if (base === undefined) throw new Error('mockApi must run first');
-  vi.mocked(globalThis.fetch).mockImplementation((input, init) => {
-    if (!urlOf(input).startsWith(EXPORT)) return base(input, init);
-    return Promise.resolve(
-      status === 200
-        ? new Response(text, { status, headers: { 'content-type': 'text/csv; charset=utf-8' } })
-        : new Response(JSON.stringify(problemFixture(status, EXPORT)), {
-            status,
-            headers: { 'content-type': 'application/problem+json' },
-          }),
-    );
-  });
+    .filter((url) => url.startsWith(BOARD));
 }
 
 const table = (): HTMLElement => screen.getByRole('table', { name: 'Monitoring board' });
@@ -82,20 +68,6 @@ const rowOf = (investmentNumber: string): HTMLElement => {
   return row;
 };
 const dateInput = (): HTMLInputElement => screen.getByLabelText<HTMLInputElement>('As of');
-
-/** The text of a Blob through FileReader, which jsdom's Blob supports (it has no text()). */
-function blobText(blob: Blob | undefined): Promise<string> {
-  return new Promise((resolve, reject) => {
-    if (blob === undefined) {
-      reject(new Error('no blob was created'));
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-    reader.onerror = () => reject(new Error('the blob could not be read'));
-    reader.readAsText(blob);
-  });
-}
 
 describe('monitoring board', () => {
   beforeEach(() => {
@@ -216,7 +188,6 @@ describe('monitoring board', () => {
     expect(within(credit).getByText('received 3 days late')).toHaveClass('pb-cell-sub');
     expect(within(credit).getByText('Jul 20, 2025')).toBeInTheDocument();
     expect(screen.getByText(/A report counts as late 15 days after its due date/)).toBeVisible();
-    expect(screen.getByTestId('monitoring-action-status')).toBeEmptyDOMElement();
     expect(boardRequests()).toEqual([BOARD]);
   });
 
@@ -348,6 +319,7 @@ describe('monitoring board', () => {
       exact: true,
     });
     first.unmount();
+    setSearch({});
     renderWithQuery(<MonitoringPage />);
     expect(await postmark('Jun 30, 2025', 'Jun 30, 2025', 'Nov 14, 2025')).toHaveClass(drawn, {
       exact: true,
@@ -360,68 +332,45 @@ describe('monitoring board', () => {
     });
   });
 
-  it('exports the board as a CSV file fetched with the credential and says how many rows it holds', async () => {
-    mockApi(routes());
-    mockExport(BOARD_CSV);
-    const created: Blob[] = [];
-    Object.defineProperty(URL, 'createObjectURL', {
-      value: vi.fn((blob: Blob) => {
-        created.push(blob);
-        return 'blob:monitoring';
-      }),
-      configurable: true,
-    });
-    Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true });
-    const clicked: { href: string; download: string }[] = [];
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
-      this: HTMLAnchorElement,
-    ) {
-      clicked.push({ href: this.href, download: this.download });
-    });
+  it('takes the board away as it stands, with the quarter and the day it was judged on', async () => {
+    mockApi(routes(['viewer'], { [EXPORTS]: exportRoute }));
     renderWithQuery(<MonitoringPage />);
     await screen.findByTestId('monitoring-tiles');
     fireEvent.change(dateInput(), { target: { value: '2025-08-30' } });
     await screen.findByText(/, as of Aug 30, 2025/);
-    const button = screen.getByTestId('monitoring-export');
-    expect(button).toHaveTextContent('Export CSV');
-    await userEvent.click(button);
-    expect(await screen.findByTestId('monitoring-action-status')).toHaveTextContent(
-      'Exported 2 rows to monitoring-board-2025-06-30.csv',
-    );
-    const exportCall = vi
-      .mocked(globalThis.fetch)
-      .mock.calls.find(([input]) => urlOf(input).startsWith(EXPORT));
-    expect(exportCall).toBeDefined();
-    expect(exportCall === undefined ? '' : urlOf(exportCall[0])).toBe(`${EXPORT}?asOf=2025-08-30`);
-    const headers = new Headers(exportCall?.[1]?.headers);
-    expect(headers.get('accept')).toBe('text/csv');
-    expect(headers.get('authorization')).toBe('Bearer deal.three');
-    expect(created).toHaveLength(1);
-    expect(created[0]?.type).toBe('text/csv');
-    expect(await blobText(created[0])).toBe(BOARD_CSV);
-    expect(clicked).toEqual([
-      { href: 'blob:monitoring', download: 'monitoring-board-2025-06-30.csv' },
+    const { name, file } = await downloadOf('Monitoring board');
+    expect(name).toBe('monitoring-board-2025-08-15.xlsx');
+    expect(differences(shownTable('Monitoring board'), file)).toEqual([]);
+    expect(file.about.get('As of')).toBe('2025-08-30');
+    expect(file.about.get('Filter: Quarter')).toBe('Jun 30, 2025');
+    expect(sentPosts()).toEqual([
+      [
+        EXPORTS,
+        {
+          list: 'monitoring',
+          filters: { quarter: '2025-06-30', asOf: '2025-08-30' },
+          rows: boardRows().length,
+        },
+      ],
     ]);
   });
 
-  it('words a refused export in the status region and keeps the board', async () => {
-    mockApi(routes(['viewer']));
-    mockExport('', 403);
+  it('says that nothing was downloaded when it is refused, and keeps the board', async () => {
+    mockApi(routes(['viewer'], { [EXPORTS]: failing(403, EXPORTS) }));
     renderWithQuery(<MonitoringPage />);
     await screen.findByTestId('monitoring-tiles');
-    await userEvent.click(screen.getByTestId('monitoring-export'));
-    expect(await screen.findByTestId('monitoring-action-status')).toHaveTextContent(
-      'Export CSV: Your role cannot do this.',
-    );
+    await userEvent.click(screen.getByRole('button', { name: 'Download: Monitoring board' }));
+    expect(
+      await screen.findByText(/^Nothing was downloaded: your role cannot do this/),
+    ).toBeInTheDocument();
     expect(table()).toBeInTheDocument();
   });
 
-  it('reads the same for every signed-in role: no write button, the export for all', async () => {
+  it('reads the same for every signed-in role: no write button, the download for all', async () => {
     mockApi(routes(['viewer']));
     renderWithQuery(<MonitoringPage />);
     await screen.findByTestId('monitoring-tiles');
-    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Export CSV']);
-    expect(screen.getByTestId('monitoring-export')).toBeEnabled();
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Download']);
   });
 
   it('says when no position is on the board, and that walled positions are absent for non-members', async () => {
@@ -488,13 +437,13 @@ describe('monitoring board', () => {
     expect(screen.queryByTestId('error-state')).not.toBeInTheDocument();
   });
 
-  it('degrades a refused or failed board read without an export to offer', async () => {
+  it('degrades a refused or failed board read without a file to offer', async () => {
     mockApi(routes(['viewer'], { [BOARD]: failing(403, BOARD) }));
     renderWithQuery(<MonitoringPage />);
     expect(await screen.findByTestId('monitoring-unavailable')).toHaveTextContent(
       'The monitoring board: not visible to your role',
     );
-    expect(screen.getByTestId('monitoring-export')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /^Download/ })).not.toBeInTheDocument();
     expect(screen.queryByTestId('monitoring-tiles')).not.toBeInTheDocument();
 
     cleanup();

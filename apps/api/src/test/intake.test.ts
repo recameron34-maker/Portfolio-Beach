@@ -4,6 +4,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { D, addMonths, containingQuarterEnd, latestQuarterEndOnOrBefore } from '@pb/calc';
 import {
+  auditPage,
   intakeExportList,
   intakeFileDetail,
   intakeFilePage,
@@ -462,6 +463,21 @@ describe('accounting intake (M2, SEC-9.1): staging, validation, approval, then p
     );
     expect(event!.details.after.revenueLtm).toBe(restated.figures.revenueLtm);
     expect(event!.reason).toBe(`accounting import ${update.fileName}`);
+    // And the trail says them to whoever may open the position, as its page and its evidence do.
+    const trail = auditPage.parse(
+      (
+        await h
+          .http()
+          .get(`/api/v1/audit/events?action=quarterly_performance.promote&entityId=${record.id}`)
+          .set('authorization', h.as('auditor'))
+          .expect(200)
+      ).body,
+    );
+    expect(trail.items[0]!.changes).toContainEqual({
+      field: 'revenueLtm',
+      before: event!.details.before.revenueLtm,
+      after: event!.details.after.revenueLtm,
+    });
 
     // A repeated approve finds nothing left to do and answers the unchanged file.
     const again = intakeFileDetail.parse(

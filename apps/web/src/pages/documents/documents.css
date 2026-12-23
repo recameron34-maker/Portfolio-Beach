@@ -10,10 +10,6 @@
   min-width: 0;
   width: 260px;
 }
-/* The search is a form inside the toolbar, so Enter applies it; it lays out like the other fields. */
-.pb-documents-search-form {
-  display: contents;
-}
 
 /* The hub's table: the title may take two lines, so the part that tells two documents apart (the
    fund or company after the type) shows; the file name keeps one line; either cut short keeps its

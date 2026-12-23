@@ -78,10 +78,6 @@ import type { CommandOption } from '../../../lib/states.js';
 /** The seven states in the order of docs/18 section 5. */
 export const PACKAGE_STATES: readonly ReportPackageState[] = REPORT_PACKAGE_STATES;
 
-export function isPackageState(value: string): value is ReportPackageState {
-  return (PACKAGE_STATES as readonly string[]).includes(value);
-}
-
 /* ---- The quarters a package may be started for ---- */
 
 /** How many of the latest quarter ends the start form offers (config/definitions.json reporting). */
@@ -735,6 +731,8 @@ export function overrideResultWords(
 /** One override set or withdrawn, as the change log lists it. */
 export interface OverrideLogRow {
   at: string;
+  /** The same moment as the record has it. */
+  iso: string;
   by: string;
   /** The position the override is on, by number. */
   ref: string;
@@ -770,6 +768,7 @@ export function overrideLogRows(
       const words = overrideValueWords(entry.elementId, entry.value);
       return {
         at: formatDateTime(entry.at),
+        iso: entry.at,
         by: entry.by.name,
         ref: overrideElementOf(entry.elementId)?.ref ?? '',
         change: entry.override === 'set' ? `Set to ${words}` : `Withdrew ${words}`,

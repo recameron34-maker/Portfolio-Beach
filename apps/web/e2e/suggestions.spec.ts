@@ -18,6 +18,7 @@ import type {
   ValuationSuggestionRow,
 } from '@pb/contracts';
 import { generateDataset, generateDocuments } from '@pb/synthetic';
+import { expectFilesOf } from './downloads.js';
 import {
   apiCall,
   ensureExtractionOn,
@@ -305,6 +306,7 @@ test('a report then a statement suggest a mark; operations opens the draft from 
   await page.getByRole('combobox', { name: 'State' }).click();
   await page.getByRole('option', { name: 'All states' }).click();
   await expect(page.getByTestId('suggestions-table')).toContainText('Replaced');
+  await expectFilesOf(page, ['Valuation suggestions', 'Inputs']);
 
   // With no version for the quarter the board lists the position among the missing marks, with
   // the suggested mark and its source beside it.
@@ -316,6 +318,7 @@ test('a report then a statement suggest a mark; operations opens the draft from 
       missing.getByRole('link', { name: `suggested mark for ${position.companyName}` }),
     ).toContainText(moneyM(statement.endingBalance));
     await expect(missing).toContainText('Capital account statement');
+    await expectFilesOf(page, ['Valuations', 'Missing marks']);
   }
 
   // The decision, with its confirmation: a draft of its own, or the Draft already open.

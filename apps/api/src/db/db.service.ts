@@ -3,15 +3,18 @@ import { sql } from 'drizzle-orm';
 import type { DbHandle, Tx, UserTransactionOptions } from '@pb/db';
 import { SYSTEM_USER_ID, withUserContext } from '@pb/db';
 import type { Principal } from '@pb/adapters';
+import type { NamedKind } from '../audit/records.js';
 import { DB_HANDLE } from '../common/tokens.js';
 
-export interface AuditEntry {
+/**
+ * One event of the audit trail. What is about a record by its id is about a kind of record the
+ * trail has a name for: without the name nobody is told the reason or what was written over.
+ */
+export type AuditEntry = {
   action: string;
-  entity: string;
-  entityId?: string | null;
   reason?: string;
   details?: Record<string, unknown>;
-}
+} & ({ entity: NamedKind; entityId?: string | null } | { entity: string; entityId?: null });
 
 /** Writes one event, or many in the order given: a file of thousands of rows writes them together. */
 export type AuditWriter = (entry: AuditEntry | readonly AuditEntry[]) => Promise<void>;

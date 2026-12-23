@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
+import type { NamedKind } from '../audit/records.js';
 import { inChunks, updateEach } from '../common/batch.js';
 import type { Facts, Write } from './model.js';
 import { notWritten } from './work.js';
@@ -24,7 +25,7 @@ interface Restating {
 export interface StatedTable<W extends Restating> {
   table: PgTable;
   /** As the audit trail names it: its table, and what its actions are about. */
-  entity: string;
+  entity: NamedKind;
   action: string;
   /** For the sentence that says somebody else was faster: "A statement". */
   called: string;

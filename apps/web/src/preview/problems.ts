@@ -106,18 +106,6 @@ export function jsonResponse(
   });
 }
 
-/** A text answer of the media type given (the board's CSV export), with a download file name when one is given. */
-export function textResponse(
-  status: number,
-  text: string,
-  options: { mediaType: string; fileName?: string; simulated?: boolean },
-): Response {
-  const h = headers(`${options.mediaType}; charset=utf-8`, options.simulated === true);
-  if (options.fileName !== undefined)
-    h.set('content-disposition', `attachment; filename="${options.fileName}"`);
-  return new Response(text, { status, headers: h });
-}
-
 /**
  * A file's answer as the API gives it (decision 0031, D11): the bytes as they were kept, as an
  * attachment under the file's name, with their length and never left in a cache.

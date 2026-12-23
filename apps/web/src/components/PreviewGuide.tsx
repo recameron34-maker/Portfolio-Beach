@@ -231,7 +231,7 @@ function walkthroughs(p: GuidePeople): Walkthrough[] {
           per position held at the quarter end, with its expected report, its latest run and its
           approval; move As of past the due date to see the absent report turn late.
         </>,
-        <>Choose Export CSV: the download holds the same rows the board shows you.</>,
+        <>Choose Download: the workbook holds the same rows the board shows you, and says so.</>,
         <>
           Switch to {p.dealTeam} and set the realization outlook on a position's Performance tab
           with a reason; every other role reads it.

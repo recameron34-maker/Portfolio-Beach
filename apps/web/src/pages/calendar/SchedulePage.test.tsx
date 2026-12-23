@@ -271,7 +271,7 @@ describe('the team schedule as a week', () => {
       ...others,
       '/api/v1/calendar': (url, method) => {
         const answer = url.searchParams.get('month') === '2025-08' ? unread : answers!;
-        return typeof answer === 'function' ? answer(url, method) : answer;
+        return typeof answer === 'function' ? answer(url, method, null) : answer;
       },
     });
     renderWithQuery(<SchedulePage />);
@@ -623,7 +623,7 @@ describe('days with nothing on them', () => {
         '/api/v1/calendar': (url, method) =>
           url.searchParams.get('months') === '12'
             ? { status: 403, body: refusalFixture(403, 'Not yours') }
-            : days(url, method),
+            : days(url, method, null),
       }),
     );
     renderWithQuery(<SchedulePage />);

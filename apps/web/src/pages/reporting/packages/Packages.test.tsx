@@ -21,16 +21,12 @@ import {
   sentRequests,
 } from '../../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../../test/render.js';
-import { navigate } from '../../../test/router-mock.js';
+import { navigate, searchNow, setSearch } from '../../../test/router-mock.js';
 import { PackagesPage } from './Packages.js';
 
-/** The search of the address the list is opened at; empty unless a test names a package to correct. */
-const route = vi.hoisted((): { search: { correct?: string } } => ({ search: {} }));
-
-vi.mock('@tanstack/react-router', async () => ({
-  ...(await import('../../../test/router-mock.js')).routerMock(),
-  useSearch: () => route.search,
-}));
+vi.mock('@tanstack/react-router', async () =>
+  (await import('../../../test/router-mock.js')).routerMock(),
+);
 
 const PACKAGES = '/api/v1/report-packages';
 const ME = '/api/v1/auth/me';
@@ -87,7 +83,6 @@ describe('the client packages list', () => {
     cleanup();
     vi.restoreAllMocks();
     navigate.mockReset();
-    route.search = {};
   });
 
   it('lists every package newest quarter first, with its state, its checks and who prepared it', async () => {
@@ -201,6 +196,7 @@ describe('the client packages list', () => {
       'Approved',
       'Released',
     ]);
+    expect(searchNow()).toEqual({ state: 'QAFailed' });
     const gets = sentRequests()
       .filter(([, method]) => method === 'GET')
       .map(([url]) => url);
@@ -298,7 +294,6 @@ describe('starting a package', () => {
     cleanup();
     vi.restoreAllMocks();
     navigate.mockReset();
-    route.search = {};
   });
 
   it('offers the quarters that have ended, the latest one chosen, and no as-of date', async () => {
@@ -528,7 +523,7 @@ describe('starting a package', () => {
       state: 'Released',
       releasedAt: '2025-08-20T16:00:00.000Z',
     });
-    route.search = { correct: PKG_ID.released };
+    setSearch({ correct: PKG_ID.released });
     open(['investor_relations'], { [PACKAGES]: ok(packageListFixture([released])) });
     const form = await screen.findByTestId('package-start-form', undefined, TIMEOUT);
     await waitFor(() =>
@@ -552,14 +547,14 @@ describe('starting a package', () => {
 
   it('opens no form from the address for a reader who may not start, or for a package that is not released', async () => {
     const released = packageRowFixture({ id: PKG_ID.released, state: 'Released' });
-    route.search = { correct: PKG_ID.released };
+    setSearch({ correct: PKG_ID.released });
     open(['approver'], { [PACKAGES]: ok(packageListFixture([released])) });
     await screen.findByRole('table', { name: 'Client packages' });
     expect(screen.queryByTestId('package-start-form')).not.toBeInTheDocument();
     cleanup();
     vi.restoreAllMocks();
     // Named, and still in progress: there is nothing to correct yet.
-    route.search = { correct: PKG_ID.draft };
+    setSearch({ correct: PKG_ID.draft });
     open(['investor_relations']);
     await screen.findByRole('table', { name: 'Client packages' });
     expect(screen.queryByTestId('package-start-form')).not.toBeInTheDocument();

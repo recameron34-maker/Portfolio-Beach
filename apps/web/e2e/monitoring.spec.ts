@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { addDays, latestQuarterEndOnOrBefore } from '@pb/calc';
@@ -8,6 +7,7 @@ import { generateDataset, generateDocuments } from '@pb/synthetic';
 import type { DocumentSet } from '@pb/synthetic';
 import brand from '../../../config/brand.json' with { type: 'json' };
 import definitions from '../../../config/definitions.json' with { type: 'json' };
+import { differences, downloadOf, shownTable } from './downloads.js';
 import { loadDataset, signInAs, switchTo, walledDeal } from './fixtures.js';
 
 /**
@@ -16,7 +16,7 @@ import { loadDataset, signInAs, switchTo, walledDeal } from './fixtures.js';
  * as-of day past the grace period and past the missing threshold and sees the late_financials
  * investment turn late, then missing; the rows with a run show its state, its flags and a link
  * to its review; a quarter the record approved shows as approved (with the placeholder where the
- * seed recorded no time); the CSV export holds the header plus one line per row the reader sees;
+ * seed recorded no time); the download holds the board row by row as the reader sees it;
  * the walled position is absent for a non-member and present for a wall member (SEC-5.3).
  * Everything is built from the dataset the API is seeded with (small profile, seed 42), so the
  * expectations name the rows; the positions on the board are read from the API at run time,
@@ -284,26 +284,14 @@ test('operations reads the board, sees the late report turn late then missing, t
   for (const r of board.rows.filter((row) => row.approval === 'pending'))
     await expect(rowFor(page, r.investmentNumber)).toContainText('Pending');
 
-  // The export is the same rows as CSV: the header line plus one line per row, nothing else.
-  const [download] = await Promise.all([
-    page.waitForEvent('download'),
-    page.getByRole('button', { name: 'Export CSV' }).click(),
-  ]);
-  expect(download.suggestedFilename()).toBe(`monitoring-board-${quarterEnd}.csv`);
-  const saved = await download.path();
-  const lines = readFileSync(saved, 'utf8').split('\n');
-  expect(lines[0]).toBe(
-    'investmentNumber,companyName,vehicleName,sponsorFundName,dealType,periodEnd,documentStatus,dueDate,ageDays,runState,flagsCount,approval,approvedAt,investmentId,expectedDocumentId,documentId,runId',
-  );
-  expect(lines[lines.length - 1]).toBe('');
-  expect(lines).toHaveLength(board.rows.length + 2);
-  expect(lines.some((line) => line.includes(walled.companyName))).toBe(false);
-  const lateLine = lines.find((line) => line.startsWith(`${late.investmentNumber},`));
-  expect(lateLine).toBeDefined();
-  expect(lateLine).toContain(`,${quarterEnd},missing,${dueDate},`);
-  await expect(page.getByTestId('monitoring-action-status')).toContainText(
-    `Exported ${board.rows.length} rows to monitoring-board-${quarterEnd}.csv`,
-  );
+  // The file is the board as it stands, row by row, for the quarter and the day it was judged on.
+  const { name, file } = await downloadOf(page, 'Monitoring board');
+  expect(name).toMatch(/^monitoring-board-\d{4}-\d{2}-\d{2}\.xlsx$/);
+  expect(differences(await shownTable(page, 'Monitoring board'), file)).toEqual([]);
+  expect(file.rows).toHaveLength(board.rows.length);
+  expect(file.about.get('Filter: Quarter')).toBe(shownDate(quarterEnd));
+  expect(file.about.get('As of')).toBe(missingDay);
+  expect(JSON.stringify(file)).not.toContain(walled.companyName);
 
   // A wall member sees the walled position's row as well.
   await switchTo(page, 'deal.three', d);
@@ -318,7 +306,7 @@ test('a viewer reads the board and may export it; nothing on it writes', async (
   await page.goto('/portfolio/monitoring');
   await expect(page.getByTestId('monitoring-board')).toBeVisible();
   await expect(page.getByTestId('monitoring-tiles')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Export CSV' })).toBeEnabled();
-  // The export in the page header is the only button: no command reaches a record from this page.
+  await expect(page.getByRole('button', { name: 'Download: Monitoring board' })).toBeEnabled();
+  // The board itself has no button: no command reaches a record from it.
   await expect(page.getByTestId('monitoring-board').getByRole('button')).toHaveCount(0);
 });

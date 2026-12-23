@@ -1,7 +1,10 @@
 import type { ReactNode } from 'react';
 import type { UnderwritingCaseVersion } from '@pb/contracts';
-import { NumCell, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { NumCell } from '../../components/ui.js';
 import { formatDate, formatMoneyM, MISSING } from '../../lib/format.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { documentHref } from './data.js';
 import { HubLink } from './parts.js';
 import { sourcePlace } from './underwriting.js';
@@ -24,6 +27,13 @@ export function SourceValue({ source }: { source: UnderwritingCaseVersion['sourc
   return source.note ?? MISSING;
 }
 
+const PLAN: readonly FileColumn<UnderwritingCaseVersion['points'][number]>[] = [
+  ['Twelve months ending', 'day', (p) => p.periodEnd],
+  ['Revenue', 'money', (p) => p.revenueLtm],
+  ['EBITDA', 'money', (p) => p.ebitdaLtm],
+  ['Net debt', 'money', (p) => p.netDebt],
+];
+
 /** The plan of an equity case as it was recorded, date by date; nothing for a case without one. */
 export function PlanTable({
   version,
@@ -34,7 +44,7 @@ export function PlanTable({
 }): ReactNode {
   if (version.points.length === 0) return null;
   return (
-    <TableWrap label={label}>
+    <TableWrap label={label} file={tableFile('deal.plan', PLAN, version.points)}>
       <table className="pb-table" aria-label={label}>
         <thead>
           <tr>

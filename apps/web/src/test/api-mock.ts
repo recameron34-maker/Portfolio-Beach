@@ -11,11 +11,11 @@ export interface MockResponse {
 /**
  * Fixtures keyed by path, or by path plus query string when a route needs to tell them apart. A
  * route given as a function also gets the method, for a path that is read and written at one
- * address (a list and the POST that adds to it).
+ * address (a list and the POST that adds to it), and what was sent.
  */
 export type MockRoutes = Record<
   string,
-  MockResponse | ((url: URL, method: string) => MockResponse)
+  MockResponse | ((url: URL, method: string, body: unknown) => MockResponse)
 >;
 
 /** Something that keeps what is sent to it: asked for what the routes do not name, null when it is not its own. */
@@ -29,6 +29,28 @@ export const okBytes = (bytes: Uint8Array, mediaType: string): MockResponse => (
   body: null,
   file: { bytes, mediaType },
 });
+
+/**
+ * A list that answers what is asked of it, as the API does: its rows under each parameter it knows,
+ * `page` around them.
+ */
+export const narrowing =
+  <Row>(
+    page: (items: Row[]) => unknown,
+    rows: readonly Row[],
+    by: Readonly<Record<string, (row: Row, value: string) => boolean>>,
+  ) =>
+  (url: URL): MockResponse =>
+    ok(
+      page(
+        rows.filter((row) =>
+          Object.entries(by).every(([key, holds]) => {
+            const value = url.searchParams.get(key);
+            return value === null || holds(row, value);
+          }),
+        ),
+      ),
+    );
 
 const CODES: Record<number, string> = {
   403: 'forbidden',
@@ -79,7 +101,7 @@ export function mockApi(routes: MockRoutes, standIn?: StandIn): void {
         route === undefined
           ? (standIn?.(url, method, sent) ?? failing(404, url.pathname))
           : typeof route === 'function'
-            ? route(url, method)
+            ? route(url, method, sent)
             : route;
       if (file !== undefined)
         return Promise.resolve(

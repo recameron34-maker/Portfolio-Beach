@@ -4,7 +4,8 @@ import { Button, Field, Input, Textarea } from '@fluentui/react-components';
 import type { BookSheet } from '@pb/contracts';
 import { placeOfTotal, readTotal, readTotalsList, ROW_COUNT, totalKey } from '@pb/validation';
 import type { TotalLine, TotalPart, TotalsList } from '@pb/validation';
-import { Badge, Card, Notice, NumCell, SectionHeader, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, Card, Notice, NumCell, SectionHeader } from '../../components/ui.js';
 import { labelOf } from '../../lib/format.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { count, paymentsText } from './book.js';
@@ -290,7 +291,7 @@ function TotalsTable({
   look: Look;
 }): ReactNode {
   return (
-    <TableWrap label="Control totals" tall>
+    <TableWrap label="Control totals" file="above" tall>
       <table
         className={`pb-table is-dense pb-totals${look.parts.length === 0 ? ' is-short' : ''}`}
         aria-label="Control totals"

@@ -3,6 +3,7 @@ import { cleanup, screen, within } from '@testing-library/react';
 import type { InvestmentDetail } from '@pb/contracts';
 import { capitalNoticePageFixture, ID, noticeFixture } from '../../test/fixtures.js';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
+import { otherButtons } from '../../test/downloads.js';
 import {
   creditDetailFixture,
   DEAL_IDS,
@@ -71,7 +72,7 @@ describe('capital activity tab', () => {
       'href',
       '/capital-activity',
     );
-    expect(screen.queryByRole('button')).toBeNull();
+    expect(otherButtons(document.body)).toEqual([]);
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain(EM_DASH);
   });

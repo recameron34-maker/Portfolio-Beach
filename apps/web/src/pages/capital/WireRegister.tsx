@@ -10,10 +10,10 @@ import {
   Option,
 } from '@fluentui/react-components';
 import { Add16Regular } from '@fluentui/react-icons';
-import type { WireInstructionState } from '@pb/contracts';
 import { describeActionError } from '../../app/mutations.js';
 import { CAPITAL_TABS } from '../../app/nav.js';
 import { commitmentsQuery, everyInvestmentQuery, LIST_LIMIT, meQuery } from '../../app/queries.js';
+import { ListBar } from '../../components/ListBar.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionLogCard, ActionStatus } from '../../components/WorkflowActions.js';
 import {
@@ -25,25 +25,27 @@ import {
   SectionHeader,
   SimulatedBadge,
   TabNav,
-  Toolbar,
 } from '../../components/ui.js';
 import { plural } from '../../lib/format.js';
+import { useListAddress } from '../../lib/list-address.js';
 import { humanizeState, rolesLabel } from '../../lib/states.js';
+import { everyRow } from '../../lib/pages.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { ACTIVE_POSITIONS } from '../valuations/board.js';
-import { useProposeWireInstruction, wireInstructionsQuery } from './api.js';
+import { useProposeWireInstruction, wireInstructionsPage, wireInstructionsQuery } from './api.js';
 import { WireTable } from './WireTable.js';
 import {
   counterpartyNames,
   EMPTY_PROPOSE_FORM,
   filterWires,
-  isWireState,
   kindLabel,
   parsedProposeBody,
   PROPOSE_ROLES,
   proposeProblems,
   WIRE_STATES,
+  WIRES,
 } from './wires.js';
 import type { ProposeField, ProposeForm } from './wires.js';
 import { useJustChanged } from '../../components/motion.js';
@@ -255,8 +257,8 @@ export function WireRegisterPage(): ReactNode {
   const q = useQuery({ ...wireInstructionsQuery({}), placeholderData: keepPreviousData });
   const log = useActionLog();
   const [proposing, setProposing] = useState(false);
-  const [state, setState] = useState<WireInstructionState | ''>('');
-  const [counterparty, setCounterparty] = useState('');
+  const [address, narrowBy] = useListAddress('wires');
+  const { counterparty = '', state = '' } = address;
   const roles = me.data?.roles ?? [];
   const canPropose = roles.some((r) => PROPOSE_ROLES.includes(r));
   const wash = useJustChanged();
@@ -303,8 +305,24 @@ export function WireRegisterPage(): ReactNode {
       ) : null}
       <Card testId="wire-register">
         <SectionHeader aside="Newest proposal first">Register</SectionHeader>
-        <Toolbar
-          end={
+        <ListBar
+          views="/capital-activity/wires"
+          file={
+            rows.length === 0
+              ? null
+              : tableFile(
+                  'wires',
+                  WIRES,
+                  async () =>
+                    filterWires(
+                      await everyRow([page], (cursor) => wireInstructionsPage({}, cursor)),
+                      { state, counterparty },
+                    ),
+                  underFilters('wires', address, { state: humanizeState }),
+                )
+          }
+          busy={false}
+          action={
             <Button
               size="small"
               appearance="primary"
@@ -324,10 +342,7 @@ export function WireRegisterPage(): ReactNode {
               className="pb-cap-filter"
               value={state === '' ? 'All states' : humanizeState(state)}
               selectedOptions={[state]}
-              onOptionSelect={(_e, d) => {
-                const v = d.optionValue ?? '';
-                setState(isWireState(v) ? v : '');
-              }}
+              onOptionSelect={(_e, d) => narrowBy({ state: d.optionValue ?? '' })}
             >
               <Option value="">All states</Option>
               {WIRE_STATES.map((s) => (
@@ -344,7 +359,7 @@ export function WireRegisterPage(): ReactNode {
               className="pb-cap-filter is-wide"
               value={counterparty === '' ? 'All counterparties' : counterparty}
               selectedOptions={[counterparty]}
-              onOptionSelect={(_e, d) => setCounterparty(d.optionValue ?? '')}
+              onOptionSelect={(_e, d) => narrowBy({ counterparty: d.optionValue ?? '' })}
             >
               <Option value="">All counterparties</Option>
               {names.map((n) => (
@@ -354,7 +369,7 @@ export function WireRegisterPage(): ReactNode {
               ))}
             </Dropdown>
           </Field>
-        </Toolbar>
+        </ListBar>
         {rows.length === 0 ? (
           <EmptyState
             title={page.items.length === 0 ? 'No wire instructions yet' : 'No versions match'}
@@ -365,7 +380,13 @@ export function WireRegisterPage(): ReactNode {
             }
           />
         ) : (
-          <WireTable rows={rows} label="Wire instructions" tall rowProps={wash.rowProps} />
+          <WireTable
+            rows={rows}
+            label="Wire instructions"
+            tall
+            file="above"
+            rowProps={wash.rowProps}
+          />
         )}
         <p className="pb-meta" data-testid="wire-count">
           {plural(rows.length, 'version')} shown; {plural(pending, 'version')} waiting for a

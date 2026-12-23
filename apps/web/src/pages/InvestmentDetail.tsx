@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { InvestmentDetail } from '@pb/contracts';
+import { TableWrap } from '../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -9,7 +10,6 @@ import {
   NumCell,
   PageSkeleton,
   SectionHeader,
-  TableWrap,
 } from '../components/ui.js';
 import {
   formatDate,
@@ -22,57 +22,72 @@ import {
 import { headOfficeText } from '../lib/head-office.js';
 import { creditStatusTone, isFundPosition } from '../lib/labels.js';
 import { humanizeState, valuationTone } from '../lib/states.js';
+import { as, tableFile } from '../lib/table-file.js';
 import { PositionGaps } from './book/PositionGaps.js';
 import { AsStatedCard } from './deal/AsStatedCard.js';
 import { CashFlowTable } from './deal/CashFlowTable.js';
-import { useDealDetail } from './deal/data.js';
+import { useDealDetail, versionsNewestFirst } from './deal/data.js';
+import { recordedVersionsFile } from './deal/versions-file.js';
 import { heldAs } from './securities/words.js';
 import { RecordComments } from './work/Comments.js';
+
+const SHOWN = { money: formatMoneyM, percent: formatPct, multiple: formatMultiple };
+type Figure = string | null | undefined;
+type OperatingLine = readonly [
+  metric: string,
+  kind: keyof typeof SHOWN,
+  current: Figure,
+  prior: Figure,
+  yoy: Figure,
+];
 
 function OperatingTable({ detail }: { detail: InvestmentDetail }): ReactNode {
   const o = detail.operating;
   if (o === null) return <p>No approved quarterly financials for this position.</p>;
   // The prior year is the same fiscal quarter a year earlier, exactly, or nothing (docs/08 section 5).
   const p = o.priorYear;
-  const rows: [string, string, string, string][] = [
-    [
-      'Revenue (LTM)',
-      formatMoneyM(o.revenueLtm),
-      formatMoneyM(p?.revenueLtm),
-      formatPct(o.revenueYoy),
-    ],
-    ['EBITDA (LTM)', formatMoneyM(o.ebitdaLtm), formatMoneyM(p?.ebitdaLtm), formatPct(o.ebitdaYoy)],
-    ['EBITDA margin', formatPct(o.ebitdaMargin), formatPct(p?.ebitdaMargin), MISSING],
-    ['Enterprise value', formatMoneyM(o.ev), formatMoneyM(p?.ev), MISSING],
-    ['EV / EBITDA', formatMultiple(o.evToEbitda), formatMultiple(p?.evToEbitda), MISSING],
-    [
-      'Net debt / EBITDA',
-      formatMultiple(o.netDebtToEbitda),
-      formatMultiple(p?.netDebtToEbitda),
-      MISSING,
-    ],
+  const rows: OperatingLine[] = [
+    ['Revenue (LTM)', 'money', o.revenueLtm, p?.revenueLtm, o.revenueYoy],
+    ['EBITDA (LTM)', 'money', o.ebitdaLtm, p?.ebitdaLtm, o.ebitdaYoy],
+    ['EBITDA margin', 'percent', o.ebitdaMargin, p?.ebitdaMargin, null],
+    ['Enterprise value', 'money', o.ev, p?.ev, null],
+    ['EV / EBITDA', 'multiple', o.evToEbitda, p?.evToEbitda, null],
+    ['Net debt / EBITDA', 'multiple', o.netDebtToEbitda, p?.netDebtToEbitda, null],
   ];
+  const nowHead = `LTM / Current (${formatDate(o.periodEnd)})`;
+  const priorHead = `Prior year (${p === null ? 'not on record' : formatDate(p.periodEnd)})`;
   return (
     <>
-      <TableWrap label="Financial performance">
+      <TableWrap
+        label="Financial performance"
+        file={tableFile<OperatingLine>(
+          'deal.performance',
+          [
+            ['Metric', 'text', ([metric]) => metric],
+            [nowHead, 'money', ([, kind, current]) => as(kind, current)],
+            [priorHead, 'money', ([, kind, , prior]) => as(kind, prior)],
+            ['YoY', 'percent', ([, , , , yoy]) => yoy],
+          ],
+          rows,
+          { asOf: o.periodEnd },
+        )}
+      >
         <table className="pb-table pb-table-short" aria-label="Financial performance">
           <thead>
             <tr>
               <th>Metric</th>
-              <th className="num">LTM / Current ({formatDate(o.periodEnd)})</th>
-              <th className="num">
-                Prior year ({p === null ? 'not on record' : formatDate(p.periodEnd)})
-              </th>
+              <th className="num">{nowHead}</th>
+              <th className="num">{priorHead}</th>
               <th className="num">YoY</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map(([metric, current, prior, yoy]) => (
+            {rows.map(([metric, kind, current, prior, yoy]) => (
               <tr key={metric}>
                 <td className="pb-nowrap">{metric}</td>
-                <NumCell>{current}</NumCell>
-                <NumCell>{prior}</NumCell>
-                <NumCell>{yoy}</NumCell>
+                <NumCell>{SHOWN[kind](current)}</NumCell>
+                <NumCell>{SHOWN[kind](prior)}</NumCell>
+                <NumCell>{formatPct(yoy)}</NumCell>
               </tr>
             ))}
           </tbody>
@@ -147,6 +162,7 @@ export function InvestmentDetailPage(): ReactNode {
   const d = q.data;
   const isCredit = d.credit !== null;
   const isFund = isFundPosition(d);
+  const versions = versionsNewestFirst(d.valuations);
   return (
     <>
       <Card>
@@ -201,20 +217,20 @@ export function InvestmentDetailPage(): ReactNode {
       )}
       <AsStatedCard statements={d.statements} />
       <Card>
-        <SectionHeader aside={d.valuations.length > 8 ? 'latest 8' : undefined}>
+        <SectionHeader aside={versions.length > 8 ? 'latest 8' : undefined}>
           Valuations
         </SectionHeader>
-        {d.valuations.length === 0 ? (
+        {versions.length === 0 ? (
           <EmptyState
             title="No valuation on record"
             detail="Versions appear here once operations prepare a valuation for this position."
           />
         ) : (
-          <TableWrap label="Valuations">
+          <TableWrap label="Valuations" file={recordedVersionsFile(versions)}>
             <table className="pb-table" aria-label="Valuations">
               <thead>
                 <tr>
-                  <th>Period end</th>
+                  <th>Period</th>
                   <th>Version</th>
                   <th>State</th>
                   <th>Method</th>
@@ -222,20 +238,17 @@ export function InvestmentDetailPage(): ReactNode {
                 </tr>
               </thead>
               <tbody>
-                {[...d.valuations]
-                  .reverse()
-                  .slice(0, 8)
-                  .map((v) => (
-                    <tr key={`${v.periodEnd}-${v.version}`}>
-                      <td className="pb-nowrap">{formatDate(v.periodEnd)}</td>
-                      <td>{v.version}</td>
-                      <td>
-                        <Badge tone={valuationTone(v.state)}>{humanizeState(v.state)}</Badge>
-                      </td>
-                      <td>{labelOf(v.method)}</td>
-                      <NumCell>{formatMoneyM(v.fairValue)}</NumCell>
-                    </tr>
-                  ))}
+                {versions.slice(0, 8).map((v) => (
+                  <tr key={`${v.periodEnd}-${v.version}`}>
+                    <td className="pb-nowrap">{formatDate(v.periodEnd)}</td>
+                    <td>{v.version}</td>
+                    <td>
+                      <Badge tone={valuationTone(v.state)}>{humanizeState(v.state)}</Badge>
+                    </td>
+                    <td>{labelOf(v.method)}</td>
+                    <NumCell>{formatMoneyM(v.fairValue)}</NumCell>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </TableWrap>

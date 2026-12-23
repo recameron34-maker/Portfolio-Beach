@@ -7,6 +7,7 @@ import { investmentPage } from '@pb/contracts';
 import type { InvestmentSummary } from '@pb/contracts';
 import { generateDataset, lookthroughExtract } from '@pb/synthetic';
 import definitions from '../../../config/definitions.json' with { type: 'json' };
+import { expectFilesOf } from './downloads.js';
 import { apiCall, loadDataset, signInAs, switchTo, walledDeal } from './fixtures.js';
 
 /**
@@ -180,6 +181,7 @@ test('operations reconciles the defects extract, reads its differences and works
   );
   // Each NAV that differs is named in its row's differences, titled with both sides.
   await expect(rows.locator('span[title^="NAV "]')).toHaveCount(navBadges);
+  await expectFilesOf(page, ['Reconciled positions']);
 
   // The run links to its exceptions on the queue.
   await page.getByTestId('lookthrough-exceptions-link').click();
@@ -225,6 +227,7 @@ test('operations reconciles the defects extract, reads its differences and works
   const whole = page.getByRole('table', { name: 'Data exceptions' });
   await expect(whole.getByRole('row').filter({ hasText: 'HD-1042' })).toHaveCount(1);
   await expect(whole.getByRole('row').filter({ hasText: 'Resolved' })).toHaveCount(1);
+  await expectFilesOf(page, ['Data exceptions']);
 
   // A wall member sees the walled rows of the run, the stale one with its finding.
   await switchTo(page, 'deal.three', d);
@@ -243,6 +246,8 @@ test('operations reconciles the defects extract, reads its differences and works
   // Back as operations: the same extract again is a duplicate and stages nothing new.
   await switchTo(page, 'ops.one', d);
   await page.goto('/data/lookthrough');
+  await page.getByRole('table', { name: 'Reconcile runs' }).waitFor();
+  await expectFilesOf(page, ['Reconcile runs']);
   await page.getByTestId('lookthrough-run').getByRole('button', { name: 'Reconcile' }).click();
   await expect(page.getByTestId('lookthrough-duplicate')).toBeVisible({ timeout: 30_000 });
 });
