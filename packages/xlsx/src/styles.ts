@@ -13,10 +13,24 @@ export const STYLE_NAMES = [...TEXT_STYLES, ...NUMBER_STYLES] as const;
 
 /**
  * What the figures of a table that is taken away need beside them (decision 0041, D31): a year
- * without a comma, a multiple, a day and a moment in UTC. A report's template takes none of these,
- * so they are no part of the closed list and its part of the file stays as it is.
+ * without a comma, a multiple, a day and a moment in UTC; a heading on the side its figures stand
+ * on; and the facts of the sheet in front, each a name and what is said of it, one below the other
+ * whether it is words, a day, a moment or a count. A report's template takes none of these, so they
+ * are no part of the closed list and its part of the file stays as it is.
  */
-export const TABLE_STYLES = ['year', 'multiple', 'day', 'moment'] as const;
+export const TABLE_STYLES = [
+  'year',
+  'multiple',
+  'day',
+  'moment',
+  'over_figures',
+  'among_figures',
+  'fact_name',
+  'fact',
+  'fact_day',
+  'fact_moment',
+  'fact_count',
+] as const;
 
 export type TextStyleName = (typeof TEXT_STYLES)[number];
 export type NumberStyleName = (typeof NUMBER_STYLES)[number];
@@ -37,6 +51,10 @@ export interface CellFormat {
   /** The font size in points, as the part stores it. */
   size: string;
   wrap: boolean;
+  /** The side of the cell, where it is not the one a spreadsheet takes: words left, figures right. */
+  side?: 'left' | 'right';
+  /** In a row of several lines it stands on the first, where a spreadsheet puts it on the last. */
+  top?: boolean;
   shade?: Shade;
 }
 
@@ -65,6 +83,13 @@ const TABLE_FORMATS: Readonly<Record<TableStyleName, CellFormat>> = {
   multiple: { ...PLAIN, numberFormatId: 164 },
   day: { ...PLAIN, numberFormatId: 165 },
   moment: { ...PLAIN, numberFormatId: 166 },
+  over_figures: { ...STYLE_FORMATS.header, side: 'right' },
+  among_figures: { ...PLAIN, side: 'right' },
+  fact_name: { ...STYLE_FORMATS.label, top: true },
+  fact: { ...PLAIN, wrap: true, top: true },
+  fact_day: { ...PLAIN, numberFormatId: 165, side: 'left', top: true },
+  fact_moment: { ...PLAIN, numberFormatId: 166, side: 'left', top: true },
+  fact_count: { ...PLAIN, numberFormatId: 3, side: 'left', top: true },
 };
 const OWN_NUMBER_FORMATS: readonly [id: number, code: string][] = [
   [164, '0.00"x"'],
@@ -149,6 +174,13 @@ function placeIn<T>(list: T[], value: T, keyOf: (value: T) => string): number {
   return at < 0 ? list.push(value) - 1 : at;
 }
 
+/** How a format ends: with where its text stands, where that is anywhere but as a spreadsheet puts it. */
+function alignmentXml({ side, top = false, wrap }: CellFormat): string {
+  if (side === undefined && !top && !wrap) return '/>';
+  const across = side === undefined ? '' : ` horizontal="${side}"`;
+  return ` applyAlignment="1"><alignment${across}${top ? ' vertical="top"' : ''}${wrap ? ' wrapText="1"' : ''}/></xf>`;
+}
+
 /** The two fills a styles part must list: none, and the gray125 pattern. */
 const REQUIRED_FILLS = 2;
 
@@ -171,7 +203,7 @@ function stylesXml(cellFormats: readonly CellFormat[], numberFormats = ''): stri
       (format.numberFormatId === 0 ? '' : ' applyNumberFormat="1"') +
       (fontId === 0 ? '' : ' applyFont="1"') +
       (fillId === 0 ? '' : ' applyFill="1"') +
-      (format.wrap ? ' applyAlignment="1"><alignment wrapText="1"/></xf>' : '/>')
+      alignmentXml(format)
     );
   });
   const fontXml = fonts.map(

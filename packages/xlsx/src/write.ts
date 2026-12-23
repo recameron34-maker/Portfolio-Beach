@@ -74,21 +74,33 @@ export interface ColumnChoices extends ColumnRange {
   list: ColumnRange & { sheet: string };
 }
 
-/** The styles of a table that a number takes; a day and a moment are cells of their own. */
-type TableNumberStyle = Exclude<TableStyleName, 'day' | 'moment'>;
+/** The styles of a table that words take and that a number takes; a day and a moment are cells of their own. */
+const TABLE_TEXT_STYLES = [
+  'over_figures',
+  'among_figures',
+  'fact_name',
+  'fact',
+] as const satisfies TableStyleName[];
+const TABLE_NUMBER_STYLES = ['year', 'multiple', 'fact_count'] as const satisfies TableStyleName[];
 
 /**
- * A cell of a table that is taken away (decision 0041, D31): a styled cell, a year or a multiple,
- * a day as an ISO date ("2025-06-30") or a moment as an ISO time in UTC. The last two are written
- * as the day number a spreadsheet counts and sorts by.
+ * A cell of a table that is taken away (decision 0041, D31): a styled cell, a heading over
+ * figures, a year or a multiple, a day as an ISO date ("2025-06-30") or a moment as an ISO time in
+ * UTC. The last two are written as the day number a spreadsheet counts and sorts by.
  */
 export type TableCell =
   | StyledCell
-  | { t: 'number'; v: string; style: TableNumberStyle }
-  | { t: 'day' | 'moment'; v: string };
+  | { t: 'text'; v: string; style: (typeof TABLE_TEXT_STYLES)[number] }
+  | { t: 'number'; v: string; style: (typeof TABLE_NUMBER_STYLES)[number] }
+  | { t: 'day' | 'moment'; v: string; style?: 'fact' };
 
 export interface TableSheetInput extends Omit<StyledSheetInput, 'rows' | 'choices'> {
   rows: readonly (readonly TableCell[])[];
+  /**
+   * Which way the paper lies when the sheet is printed: with every column on the page, the frozen
+   * rows at the top of each one, and the name of the sheet and the number of the page at the foot.
+   */
+  paper?: 'portrait' | 'landscape';
 }
 
 export interface StyledSheetInput {
@@ -294,13 +306,18 @@ const tableCell =
     if (t === 'day' || t === 'moment') {
       const counted = countedAs(t, v);
       if ('problem' in counted) return refuse(counted.problem);
-      return `<c r="${reference}" s="${styleIndex(t)}"><v>${counted.v}</v></c>`;
+      const at = styleIndex(style === 'fact' ? `fact_${t}` : t);
+      return `<c r="${reference}" s="${at}"><v>${counted.v}</v></c>`;
     }
-    if (t !== 'number' || (style !== 'year' && style !== 'multiple'))
+    const own = (t === 'text' ? TABLE_TEXT_STYLES : TABLE_NUMBER_STYLES).find(
+      (name) => name === style,
+    );
+    if ((t !== 'text' && t !== 'number') || own === undefined)
       return writeStyledCell(cell, position, sheet, formStyles);
+    if (t === 'text') return textCellXml(v, reference, sheet, styleIndex(own));
     const problem = decimalProblem(v);
     if (problem !== null) return refuse(problem);
-    return `<c r="${reference}" s="${styleIndex(style)}"><v>${v as string}</v></c>`;
+    return `<c r="${reference}" s="${styleIndex(own)}"><v>${v as string}</v></c>`;
   };
 
 /** What stands between the worksheet's opening tag and its cells: the frozen pane, then the column widths. */
@@ -338,6 +355,9 @@ function sheetHead(sheet: Omit<StyledSheetInput, 'rows'>): string {
 const rangeOf = ({ column, fromRow, toRow }: ColumnRange, fix = ''): string =>
   `${fix}${columnLetters(column)}${fix}${fromRow + 1}:${fix}${columnLetters(column)}${fix}${toRow + 1}`;
 
+/** A sheet as a formula names it. */
+const quoted = (sheet: string): string => `'${sheet.replaceAll("'", "''")}'`;
+
 /** What stands after the cells: the lists the columns offer, each by the place of its values. */
 function sheetFoot(sheet: StyledSheetInput, names: readonly string[]): string {
   const choices = sheet.choices ?? [];
@@ -348,10 +368,31 @@ function sheetFoot(sheet: StyledSheetInput, names: readonly string[]): string {
         `A list of sheet ${sheet.name} names the sheet ${list.sheet}, which is not in the workbook`,
         'invalid_input',
       );
-    const values = `'${list.sheet.replaceAll("'", "''")}'!${rangeOf(list, '$')}`;
+    const values = `${quoted(list.sheet)}!${rangeOf(list, '$')}`;
     return `<dataValidation type="list" allowBlank="1" sqref="${rangeOf(cells)}"><formula1>${escapeText(values)}</formula1></dataValidation>`;
   });
   return `<dataValidations count="${offered.length}">${offered.join('')}</dataValidations>`;
+}
+
+/** Every column on the page, however many pages the rows take. It stands before all else of a sheet. */
+const ONE_PAGE_WIDE = '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>';
+
+/** What a sheet says of its paper, after its cells: the margins in inches, the way it lies, and the foot of a page. */
+const paperXml = (paper: NonNullable<TableSheetInput['paper']>): string =>
+  '<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/>' +
+  `<pageSetup orientation="${paper}" fitToHeight="0"/>` +
+  '<headerFooter><oddFooter>&amp;L&amp;A&amp;RPage &amp;P of &amp;N</oddFooter></headerFooter>';
+
+/** The rows a printed sheet repeats at the top of each page, as a workbook names them. */
+function printTitlesXml(sheets: readonly TableSheetInput[]): string {
+  const named = sheets.flatMap(({ name, frozenRows = 0, paper }, i) =>
+    paper === undefined || frozenRows === 0
+      ? []
+      : [
+          `<definedName name="_xlnm.Print_Titles" localSheetId="${i}">${escapeText(`${quoted(name)}!$1:$${frozenRows}`)}</definedName>`,
+        ],
+  );
+  return named.length === 0 ? '' : `<definedNames>${named.join('')}</definedNames>`;
 }
 
 function sheetXml(
@@ -399,13 +440,13 @@ function workbookContentTypesXml(sheetCount: number): string {
 }
 
 /** A sheet view names a workbook view by its place, so a styled workbook lists one. */
-function workbookXml(names: readonly string[], bookViews: boolean): string {
+function workbookXml(names: readonly string[], bookViews: boolean, definedNames: string): string {
   const sheets = names.map(
     (name, i) => `<sheet name="${escapeAttribute(name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`,
   );
   return (
     `${XML_DECLARATION}<workbook xmlns="${NS_MAIN}" xmlns:r="${NS_RELATIONSHIPS_DOCUMENT}">` +
-    `${bookViews ? '<bookViews><workbookView/></bookViews>' : ''}<sheets>${sheets.join('')}</sheets></workbook>`
+    `${bookViews ? '<bookViews><workbookView/></bookViews>' : ''}<sheets>${sheets.join('')}</sheets>${definedNames}</workbook>`
   );
 }
 
@@ -421,13 +462,14 @@ function packageOf(
   stylesXml: string,
   bookViews: boolean,
   sheetXmlOf: (index: number) => string,
+  definedNames = '',
 ): Uint8Array {
   validateSheetNames(names);
   const entry = (name: string, xml: string): ZipWriteEntry => ({ name, data: encodeUtf8(xml) });
   const entries: ZipWriteEntry[] = [
     entry('[Content_Types].xml', workbookContentTypesXml(names.length)),
     entry('_rels/.rels', relationshipsXml([['officeDocument', 'xl/workbook.xml']])),
-    entry('xl/workbook.xml', workbookXml(names, bookViews)),
+    entry('xl/workbook.xml', workbookXml(names, bookViews, definedNames)),
     entry('xl/_rels/workbook.xml.rels', workbookRelationshipsXml(names.length)),
     entry('xl/styles.xml', stylesXml),
   ];
@@ -491,8 +533,12 @@ export function writeTableWorkbook({ sheets, headings }: TableWorkbookInput): Ui
     stylesPartOf(headings, true),
     true,
     (i) => {
-      const sheet = sheets[i] ?? { name: '', rows: [] };
-      return sheetXml(sheet, cellOf, sheetHead(sheet));
+      const sheet: TableSheetInput = sheets[i] ?? { name: '', rows: [] };
+      const { paper } = sheet;
+      return paper === undefined
+        ? sheetXml(sheet, cellOf, sheetHead(sheet))
+        : sheetXml(sheet, cellOf, ONE_PAGE_WIDE + sheetHead(sheet), paperXml(paper));
     },
+    printTitlesXml(sheets),
   );
 }

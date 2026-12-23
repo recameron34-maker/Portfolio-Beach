@@ -75,6 +75,60 @@ describe('writeTableWorkbook (decision 0041, D31)', () => {
     );
   });
 
+  it('sets a heading on the side of its figures, and the facts of the sheet in front below each other', async () => {
+    const bytes = tableOf(
+      { t: 'text', v: 'NAV', style: 'over_figures' },
+      { t: 'text', v: 'NM', style: 'among_figures' },
+      { t: 'text', v: 'As of', style: 'fact_name' },
+      { t: 'text', v: 'Every row of the list', style: 'fact' },
+      { t: 'day', v: '2025-06-30', style: 'fact' },
+      { t: 'moment', v: '2025-06-30T18:00:00.000Z', style: 'fact' },
+      { t: 'number', v: '1250', style: 'fact_count' },
+    );
+    const formats = (/<cellXfs count="\d+">(.*)<\/cellXfs>/.exec(TABLE_STYLES_XML)?.[1] ?? '')
+      .split('<xf ')
+      .slice(1);
+    const cells = await part(bytes, 'xl/worksheets/sheet1.xml');
+    const saidOf = (cell: string): string | undefined =>
+      /<alignment ([^/]*)\/>/.exec(
+        formats[Number(new RegExp(`<c r="${cell}" s="(\\d+)"`).exec(cells)?.[1])] ?? '',
+      )?.[1];
+    expect(['A1', 'B1', 'C1', 'D1', 'E1', 'F1', 'G1'].map(saidOf)).toEqual([
+      'horizontal="right" wrapText="1"',
+      'horizontal="right"',
+      'vertical="top"',
+      'vertical="top" wrapText="1"',
+      'horizontal="left" vertical="top"',
+      'horizontal="left" vertical="top"',
+      'horizontal="left" vertical="top"',
+    ]);
+    const { sheets } = await readWorkbook(bytes, { inflateRaw: nodeInflateRaw });
+    expect(sheets[0]?.rows[0]?.slice(4)).toEqual(['45838', '45838.7500000000', '1250']);
+  });
+
+  it('is printed with every column on the page and its headings on each, where it says how the paper lies', async () => {
+    const rows: TableCell[][] = [[{ t: 'text', v: 'Company', style: 'header' }]];
+    const bytes = writeTableWorkbook({
+      sheets: [
+        { name: 'In front', paper: 'portrait', rows },
+        { name: "Client's rows & more", paper: 'landscape', frozenRows: 1, rows },
+        { name: 'On the screen', frozenRows: 1, rows },
+      ],
+    });
+    // The parts of a sheet stand in the order ECMA-376 gives them, or Excel says the file is damaged.
+    expect(await part(bytes, 'xl/worksheets/sheet2.xml')).toMatch(
+      /<worksheet [^>]*><sheetPr><pageSetUpPr fitToPage="1"\/><\/sheetPr><sheetViews>.*<\/sheetViews><sheetData>.*<\/sheetData><pageMargins [^>]*\/><pageSetup orientation="landscape" fitToHeight="0"\/><headerFooter><oddFooter>&amp;L&amp;A&amp;RPage &amp;P of &amp;N<\/oddFooter><\/headerFooter><\/worksheet>$/,
+    );
+    expect(await part(bytes, 'xl/worksheets/sheet1.xml')).toContain('orientation="portrait"');
+    expect(await part(bytes, 'xl/worksheets/sheet3.xml')).not.toMatch(/pageSetUpPr|pageSetup/);
+    expect(await part(bytes, 'xl/workbook.xml')).toContain(
+      `</sheets><definedNames><definedName name="_xlnm.Print_Titles" localSheetId="1">'Client''s rows &amp; more'!$1:$1</definedName></definedNames></workbook>`,
+    );
+    expect(
+      (await readWorkbook(bytes, { inflateRaw: nodeInflateRaw })).sheets.map(({ name }) => name),
+    ).toEqual(['In front', "Client's rows & more", 'On the screen']);
+  });
+
   it('refuses a day that is none, one before the calendar of a spreadsheet, and a figure it cannot keep', () => {
     for (const v of ['2025-06-31', '06/30/2025', '2025-06-30T00:00:00Z', '', undefined])
       expect(refusal({ t: 'day', v }), String(v)).toContain('Cell A1 on sheet Rows is not a day');

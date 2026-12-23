@@ -1,7 +1,8 @@
 import { readWorkbookAndLayout } from '@pb/xlsx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
+import { readZipDirectory, readZipEntry } from '@pb/xlsx/package';
 import { describe, expect, it } from 'vitest';
-import { ABOUT_SHEET, tableWorkbook } from './table-file.js';
+import { ABOUT_SHEET, rowsSheet, tableWorkbook } from './table-file.js';
 import type { FileFacts, FileLine, TableRows } from './table-file.js';
 
 const FACTS: FileFacts = {
@@ -109,5 +110,43 @@ describe('the workbook a table is taken away in', () => {
       'number',
     ]);
     expect(kinds.has('G2')).toBe(false);
+  });
+
+  it('sets a heading, and what is no figure, on the side of the figures it stands with', () => {
+    const { rows } = rowsSheet('Positions', {
+      columns: [
+        ['Company', 'text'],
+        ['Gross IRR', 'percent'],
+      ],
+      lines: [
+        [
+          { kind: 'text', value: 'Trial Cedar Holdings' },
+          { kind: 'percent', value: 'NM' },
+        ],
+      ],
+    });
+    expect(rows).toEqual([
+      [
+        { t: 'text', v: 'Company', style: 'header' },
+        { t: 'text', v: 'Gross IRR', style: 'over_figures' },
+      ],
+      [
+        { t: 'text', v: 'Trial Cedar Holdings' },
+        { t: 'text', v: 'NM', style: 'among_figures' },
+      ],
+    ]);
+  });
+
+  it('is ready to print: the sheet in front upright, the rows on their side with the headings on each page', async () => {
+    const bytes = tableWorkbook(FACTS, { columns: [['Company', 'text']], lines: [] });
+    const parts = readZipDirectory(bytes);
+    const part = async (name: string): Promise<string> => {
+      const entry = parts.get(name);
+      if (entry === undefined) throw new Error(`no part ${name}`);
+      return new TextDecoder().decode(await readZipEntry(bytes, entry, nodeInflateRaw, 1 << 20));
+    };
+    expect(await part('xl/worksheets/sheet1.xml')).toContain('orientation="portrait"');
+    expect(await part('xl/worksheets/sheet2.xml')).toContain('orientation="landscape"');
+    expect(await part('xl/workbook.xml')).toContain("'Positions'!$1:$1</definedName>");
   });
 });

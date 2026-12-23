@@ -47,42 +47,45 @@ const CURRENCY = 'Currency';
 const EMPTY_CELL = 'Not on record, or not calculable. It never means zero.';
 
 const text = (v: string): TableCell => ({ t: 'text', v });
-const label = (v: string): TableCell => ({ t: 'text', v, style: 'label' });
+const said = (v: string): TableCell => ({ t: 'text', v, style: 'fact' });
 
 /** The first sheet of every file the portal hands over (SEC-2.2, SEC-5.5). */
 export function aboutSheet(facts: FileFacts): TableSheetInput {
   const { title, what, record, narrowed = [], asOf, ownCurrencies = false } = facts;
   const { rows, reason, more = [], made } = facts;
   const lines: (readonly [string, TableCell] | null)[] = [
-    ['What it is', text(what)],
-    record === undefined ? null : ['Record', text(record)],
+    ['What it is', said(what)],
+    record === undefined ? null : ['Record', said(record)],
     ...(narrowed?.length === 0
-      ? [['Filters', text('None: every row of the list')] as const]
-      : (narrowed ?? []).map(([name, words]) => [`Filter: ${name}`, text(words)] as const)),
-    asOf === undefined || asOf === null ? null : ['As of', { t: 'day', v: asOf }],
+      ? [['Filters', said('None: every row of the list')] as const]
+      : (narrowed ?? []).map(([name, words]) => [`Filter: ${name}`, said(words)] as const)),
+    asOf === undefined || asOf === null ? null : ['As of', { t: 'day', v: asOf, style: 'fact' }],
     [
       CURRENCY,
-      text(
+      said(
         ownCurrencies
           ? 'The one beside each amount, amounts in full'
           : `${made.currency}, amounts in full`,
       ),
     ],
-    ['Rows', { t: 'number', v: String(rows), style: 'integer' }],
-    ['Made by', text(made.by)],
-    ['Made at (UTC)', { t: 'moment', v: made.at }],
-    reason === undefined ? null : ['Reason', text(reason)],
-    ...more.map(([name, words]) => [name, text(words)] as const),
-    ['An empty cell', text(EMPTY_CELL)],
+    ['Rows', { t: 'number', v: String(rows), style: 'fact_count' }],
+    ['Made by', said(made.by)],
+    ['Made at (UTC)', { t: 'moment', v: made.at, style: 'fact' }],
+    reason === undefined ? null : ['Reason', said(reason)],
+    ...more.map(([name, words]) => [name, said(words)] as const),
+    ['An empty cell', said(EMPTY_CELL)],
   ];
   return {
     name: ABOUT_SHEET,
     columnWidths: [26, 80],
+    paper: 'portrait',
     rows: [
       [{ t: 'text', v: title, style: 'title' }],
       [text(made.classification)],
       [],
-      ...lines.flatMap((line) => (line === null ? [] : [[label(line[0]), line[1]]])),
+      ...lines.flatMap((line): TableCell[][] =>
+        line === null ? [] : [[{ t: 'text', v: line[0], style: 'fact_name' }, line[1]]],
+      ),
     ],
   };
 }
@@ -150,18 +153,31 @@ function widthsOf({ columns, lines }: TableRows): number[] {
   return longest.map((width) => Math.min(WIDEST, width + 2));
 }
 
-/** The rows under their headings, which stay in view. */
-export const rowsSheet = (name: string, rows: TableRows): TableSheetInput => ({
-  name,
-  frozenRows: 1,
-  columnWidths: widthsOf(rows),
-  rows: [
-    rows.columns.map(([v]): TableCell => ({ t: 'text', v, style: 'header' })),
-    ...rows.lines.map((line) => line.map(cellOf)),
-  ],
-});
+/** What stands in a column of figures without being one, such as NM, stands on their side. */
+const amongFigures = (cell: TableCell): TableCell =>
+  cell.t === 'text' ? { t: 'text', v: cell.v, style: 'among_figures' } : cell;
 
-/** A file of one table: what it is, then its rows on a sheet of its name. */
+/** The rows under their headings, which stay in view. */
+export function rowsSheet(name: string, rows: TableRows): TableSheetInput {
+  const isWords = rows.columns.map(([, kind]) => kind === 'text');
+  return {
+    name,
+    frozenRows: 1,
+    columnWidths: widthsOf(rows),
+    rows: [
+      rows.columns.map(([v], c): TableCell => ({
+        t: 'text',
+        v,
+        style: isWords[c] === true ? 'header' : 'over_figures',
+      })),
+      ...rows.lines.map((line) =>
+        line.map((value, c) => (isWords[c] === true ? cellOf(value) : amongFigures(cellOf(value)))),
+      ),
+    ],
+  };
+}
+
+/** A file of one table, ready to print: what it is, then its rows on a sheet of its name. */
 export const tableWorkbook = (facts: FileFacts, rows: TableRows): Uint8Array =>
   writeTableWorkbook({
     sheets: [
@@ -169,6 +185,6 @@ export const tableWorkbook = (facts: FileFacts, rows: TableRows): Uint8Array =>
         ownCurrencies: rows.columns.some(([heading]) => heading === CURRENCY),
         ...facts,
       }),
-      rowsSheet(facts.title, rows),
+      { ...rowsSheet(facts.title, rows), paper: 'landscape' },
     ],
   });
