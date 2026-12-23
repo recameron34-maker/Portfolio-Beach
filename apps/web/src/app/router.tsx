@@ -422,6 +422,10 @@ const routeTree = rootRoute.addChildren([
 export const router = createRouter({
   routeTree,
   defaultPreload: 'intent',
+  // The next record gets a page of its own. In the same page, what was typed about one record would
+  // stand in the form of the next, and a card that shows its last answer until the next one is
+  // there would show the figures of one under the name of the other.
+  defaultRemountDeps: ({ params }) => params,
   // The router's own answer to a page that fails takes the frame away with the page.
   defaultErrorComponent: PageFailed,
   ...(previewMode || privateMode ? { history: createHashHistory() } : {}),
