@@ -45,6 +45,7 @@ import type { LineOver } from './line-over.js';
 import { unmarked } from './measures.js';
 import type { Measure } from './measures.js';
 import type { FileNames } from './names.js';
+import { whoseAccount } from './one-partner.js';
 import { totalOfParts } from './parts-across.js';
 import { isActual, isPlanned } from './plan-words.js';
 import { plannedBy, plannedPeriods, saysWhich } from './planned.js';
@@ -200,16 +201,6 @@ const isComparison = (beside: string, figure: ReturnType<typeof figureOf>): bool
   const which = whichFigures(beside);
   return which === 'difference' || (which !== null && figure?.is === 'left out');
 };
-/** Our own account, as a statement calls it: "LP #5's Allocation of Total Fund", "Your share". */
-const OURS =
-  /\b(?:(?:lp|limited partner|investor)(?: ?#?\d{1,4})?(?:['\u2019]s)?|your|our) (?:share|allocation|portion|interest|account)\b/i;
-/** The account of a whole fund, or of others in it: "Total Fund (incl. GP Allocation)". */
-const NOT_OURS =
-  /^(?:the )?(?:(?:total|whole|entire|all|combined) (?:fund|partnership|partners|limited partners|investors|lps)\b|(?:gp|general partner|limited partners|other partners)\b|fund level\b)/i;
-export const isOfWholeFund = (text: string): boolean => NOT_OURS.test(text);
-/** One partner beside the whole of the fund, who is the one the account was drawn up for: "Investor | Total fund". */
-const ONE_PARTNER =
-  /^(?:the |this )?(?:investor|limited partner|lp|partner|you|yours|us|ours)(?:['\u2019]s)?$/i;
 /** What stands before the name of a figure in an account, with the bracket it can stand in. */
 const LEADS_A_LINE =
   /^[([]?\s*(?:(?:less|plus|add|minus|deduct)\b\s*:?|\+\s?\/\s?-|[-+=\u2013])\s*/i;
@@ -558,7 +549,7 @@ class Finder {
       if (!isShort(column)) unread.set(column, { reason, lost: false });
     const could: { column: TableColumn; beside: string }[] = [];
     let isCompared = false;
-    const hasWhole = others.some(({ heading }) => NOT_OURS.test(wordsBeside(heading)));
+    const whose = whoseAccount(others.map(({ heading }) => wordsBeside(heading)));
     for (const column of others) {
       const { heading, index } = column;
       const isHeaded = kept.includes(column) || isShort(column);
@@ -571,22 +562,22 @@ class Finder {
       const beside = covers.get(column)?.name ?? words;
       const own = this.read(beside);
       const figure = figureOf(own);
-      const isOurs = OURS.test(beside) || (hasWhole && ONE_PARTNER.test(beside.trim()));
-      if (OVER_AMOUNTS.has(own.core) || isOurs) could.push({ column, beside: '' });
+      if (OVER_AMOUNTS.has(own.core) || whose(beside) === 'ours')
+        could.push({ column, beside: '' });
       // "Variance" and "Prior year" are the same figures again, of another day or against others.
       else if (isComparison(beside, figure) || whichFigures(heading.text) === 'difference') {
         const reason = figure?.is === 'left out' ? figure.reason : A_TOTAL;
         unread.set(column, { reason, lost: false });
         isCompared = true;
-      } else if (!NOT_OURS.test(beside) && figure !== null) return null;
+      } else if (whose(beside) !== 'not ours' && figure !== null) return null;
       else could.push({ column, beside });
     }
     // "Pack | Ledger | Difference" sets two sources of the same figures against each other.
     if (isCompared && could.some(({ beside }) => beside !== '' && whichFigures(beside) === null))
       return null;
-    const isAllOthers = could.every(({ beside }) => NOT_OURS.test(beside));
+    const isAllOthers = could.every(({ beside }) => whose(beside) === 'not ours');
     const ours = could.filter(({ column, beside }) => {
-      const isOurs = isAllOthers || !NOT_OURS.test(beside);
+      const isOurs = isAllOthers || whose(beside) !== 'not ours';
       if (!isOurs) unread.set(column, { reason: OF_ALL, lost: false });
       return isOurs;
     });
@@ -595,8 +586,9 @@ class Finder {
     const areOfOne = areWhich(words.filter((beside) => beside !== '' && !isTotalName(beside)));
     const names = areOfOne ? new Set<string>() : this.namesInHeadings(words);
     const isAnswered = ours.some(({ column }) => given[column.letter] !== undefined);
+    // "LP | GP | Total fund" adds up too, and none of it is ours, whatever the sheet is said to hold.
     const whole =
-      this.isDated || isAnswered
+      this.isDated || isAnswered || isAllOthers
         ? null
         : totalOfParts(this.input.table, ours, names, isSomebody, this.input.names);
     if (whole !== null) {

@@ -15,7 +15,7 @@ const OVER = `
 const OF_NOTICE = (from: string): string =>
   `warning: It is one notice with a row for each line of it, as ${from} says, and is not read yet: this portal takes one row for each notice. Add it on a list under "Fund", "Vehicle", "Type", "Notice date", "Due date" and "Amount".`;
 const OF_WHOLE = (which: string): string =>
-  `warning: It gives the account of the whole fund (${which}), and the record keeps our own account with it, so nothing on it is read. If these figures are ours, write "Our share" over them and load the file again.`;
+  `warning: It gives the account of all partners together (${which}), and the record keeps our own account with a fund, so nothing on it is read. If the figures of a column are ours, write "Our share" over it and load the file again.`;
 const ACCOUNT =
   'statement: opening 16950000.00 {}6, contributionsInPeriod 800000.00 {}7, value 17800000.00 {}8, asOf 2026-09-30, vehicle Sample Beach Fund of Funds V, fund Example Ridgeline Fund VII, L.P., currency USD';
 
@@ -212,6 +212,27 @@ describe('the account of the whole fund', () => {
       '| 17,800,000 | 1,466,000,000 | 1,483,800,000',
       'B "GP", C "Limited partners" and D "Total fund"',
     ],
+    [
+      '| LP | GP | Total fund',
+      '| 1,400,000,000 | 16,950,000 | 1,416,950,000',
+      '| 66,000,000 | 800,000 | 66,800,000',
+      '| 1,466,000,000 | 17,800,000 | 1,483,800,000',
+      'B "LP", C "GP" and D "Total fund"',
+    ],
+    [
+      '| Limited partner | General partner | All partners',
+      '| 1,400,000,000 | 16,950,000 | 1,416,950,000',
+      '| 66,000,000 | 800,000 | 66,800,000',
+      '| 1,466,000,000 | 17,800,000 | 1,483,800,000',
+      'B "Limited partner", C "General partner" and D "All partners"',
+    ],
+    [
+      '| Limited partners | General partner | Total',
+      '| 1,400,000,000 | 16,950,000 | 1,416,950,000',
+      '| 66,000,000 | 800,000 | 66,800,000',
+      '| 1,466,000,000 | 17,800,000 | 1,483,800,000',
+      'B "Limited partners", C "General partner" and D "Total"',
+    ],
   ])('is not ours: %s', (over, opening, paid, closing, which) => {
     const reading = readSheets(
       drawnSheet(
@@ -228,6 +249,20 @@ describe('the account of the whole fund', () => {
     );
     expect(rowLines(reading)).toEqual([]);
     expect(saidLines(sheetOf(reading))).toEqual([OF_WHOLE(which)]);
+  });
+
+  it('is not recorded as ours where a person says that it is a statement', () => {
+    const lines = `
+      ${OVER}
+
+                      | LP            | GP         | Total fund
+      Opening balance | 1,400,000,000 | 16,950,000 | 1,416,950,000
+      Contributions   | 66,000,000    | 800,000    | 66,800,000
+      Closing balance | 1,466,000,000 | 17,800,000 | 1,483,800,000
+    `;
+    const said = [{ sheet: 'PCAP', use: true, kind: 'statement' as const }];
+    const reading = readSheets(drawnSheet('PCAP', lines), said);
+    expect(rowLines(reading).join(' ')).not.toContain('000000.00');
   });
 
   it.each([
@@ -254,6 +289,26 @@ describe('the account of the whole fund', () => {
       ),
     );
     expect(rowLines(reading)).toEqual([`6 ${ACCOUNT.replaceAll('{}', letter)}`]);
+  });
+
+  it.each([
+    'Investor | Other partners | GP | Total fund',
+    'LP | Limited partners | GP | Total fund',
+  ])('is left out beside ours where the other partners have a column too: %s', (over) => {
+    const reading = readSheets(
+      drawnSheet(
+        'PCAP',
+        `
+          ${OVER}
+
+          | ${over}
+          Opening balance | 16,950,000 | 1,400,000,000 | 16,000,000 | 1,432,950,000
+          Contributions   | 800,000    | 66,000,000    | 700,000    | 67,500,000
+          Closing balance | 17,800,000 | 1,466,000,000 | 16,900,000 | 1,500,700,000
+          `,
+      ),
+    );
+    expect(rowLines(reading)).toEqual([`6 ${ACCOUNT.replaceAll('{}', 'B')}`]);
   });
 
   it('is not looked for where one heading says whose the figures are', () => {

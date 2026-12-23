@@ -1,6 +1,7 @@
 import type { BookFinding } from '@pb/contracts';
 import { contentsOf } from './contents.js';
 import { isOverParties, knownHeading, readHeading } from './headings.js';
+import { accountOfWhole } from './no-account.js';
 import type { Recognition } from './recognize.js';
 import { isTotalName } from './rows.js';
 import { listed, say } from './say.js';
@@ -13,7 +14,8 @@ import { notRead } from './wide.js';
  * Cases, classes and periods across the top of a table (decision 0041, D51), where none of them is
  * on record: "Downside | Base | Upside", "Common | Series A Preferred", "QTD | YTD | Since
  * inception". They were taken for investments, and a person was told to turn the table, which made
- * a company of each. The words say what stands there, and where such figures go.
+ * a company of each. The words say what stands there, and where such figures go. The partners of a
+ * fund stand side by side the same way: "Limited partners | General partner | Total".
  */
 
 /** So many of the words are said; the rest are counted. */
@@ -57,7 +59,8 @@ function sideBySide(over: readonly { letter: string; words: string }[]): BookFin
 /**
  * What is said of a table with such words over its columns, that nothing could read, or null when
  * it is another one. Its rows are figures, and one of them at least is known by its name: where
- * the rows are companies, "Actual" and "Budget" stand over the figures of each.
+ * the rows are companies, "Actual" and "Budget" stand over the figures of each. It is said to a
+ * person who chose what the rows are as well: as rows, "Cost" and "Fair value" would be names.
  */
 export function whichAcross(table: GridTable): Recognition | null {
   const contents = contentsOf(table);
@@ -70,6 +73,8 @@ export function whichAcross(table: GridTable): Recognition | null {
   const isOfALine = ({ index, heading }: TableColumn): boolean =>
     (contents.get(index)?.dates ?? 0) > 0 || isOverParties(heading);
   if (others.some((column) => !amounts.includes(column) && isOfALine(column))) return null;
+  const whole = accountOfWhole(table);
+  if (whole !== null) return notRead(table, null, whole);
   const { texts } = contents.get(label.index) ?? { texts: new Set<string>() };
   if (![...texts].some((text) => knownHeading(readHeading(text)) !== null)) return null;
   // The words of the first row of headings: "Common | Preferred" can have the types of each under it.

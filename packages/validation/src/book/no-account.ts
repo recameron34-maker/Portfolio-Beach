@@ -1,8 +1,8 @@
 import type { BookFinding, BookKind } from '@pb/contracts';
 import { columnLetters } from '@pb/xlsx';
 import { isFundLike, isNumber, isOurs } from './contents.js';
-import { isOfWholeFund } from './figure-rows.js';
 import { wordsAround } from './figures.js';
+import { whoseAccount } from './one-partner.js';
 import type { SheetContext } from './recognize.js';
 import { isTotalName } from './rows.js';
 import { listed, say } from './say.js';
@@ -72,7 +72,7 @@ function linesOfNotice(
 }
 
 /** Why an account is left out whose columns are all of the whole fund, or of others in it. */
-function accountOfWhole({ grid }: GridTable): BookFinding | null {
+export function accountOfWhole({ grid }: GridTable): BookFinding | null {
   const first = grid.rows.findIndex((row) => row.slice(1).some(isNumber));
   for (const row of grid.rows.slice(0, Math.max(first, 0))) {
     const over = row.flatMap(({ kind, text }, index) =>
@@ -80,13 +80,15 @@ function accountOfWhole({ grid }: GridTable): BookFinding | null {
     );
     // The names of the lines stand before the amounts, so nothing is over them.
     if (over.length === 0 || over.some(({ index }) => index === 0)) continue;
-    const isWhole = over.some(({ text }) => isOfWholeFund(text));
-    if (!isWhole || !over.every(({ text }) => isOfWholeFund(text) || isTotalName(text))) continue;
+    const whose = whoseAccount(over.map(({ text }) => text));
+    const isWhole = over.some(({ text }) => whose(text) === 'not ours');
+    if (!isWhole || over.some(({ text }) => whose(text) !== 'not ours' && !isTotalName(text)))
+      continue;
     const which = listed(over.map(({ index, text }) => `${columnLetters(index)} "${text}"`));
     return say(
       'of_whole_fund',
       'warning',
-      `It gives the account of the whole fund (${which}), and the record keeps our own account with it, so nothing on it is read. If these figures are ours, write "Our share" over them and load the file again.`,
+      `It gives the account of all partners together (${which}), and the record keeps our own account with a fund, so nothing on it is read. If the figures of a column are ours, write "Our share" over it and load the file again.`,
     );
   }
   return null;

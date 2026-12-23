@@ -405,6 +405,23 @@ describe('names that hold such words, and tables that stay as they were', () => 
     expect(rowLines(reading)).toHaveLength(4);
   });
 
+  it.each(['holding', 'statement', 'security'] as const)(
+    'are no names of rows where a person says that the sheet holds a %s',
+    (kind) => {
+      const lines = `
+        Trial Cedar Holdings, 30 September 2026
+
+                   | Common    | Preferred
+        Cost       | 5,000,000 | 20,000,000
+        Fair value | 8,000,000 | 33,300,000
+      `;
+      const said = [{ sheet: 'Position', use: true, kind }];
+      const reading = readSheets(drawnSheet('Position', lines), said);
+      expect(rowLines(reading)).toEqual([]);
+      expect(codesOf(reading)).toContain('on_its_side');
+    },
+  );
+
   it('are read as names when a person says that they are', () => {
     const reading = readSheets(
       [
