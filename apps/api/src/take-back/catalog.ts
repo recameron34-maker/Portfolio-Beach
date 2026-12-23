@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { Tx } from '@pb/db';
+import { inChunks } from '../common/batch.js';
 import { OUT_TABLE_NAMES, keyOf, mayBeTakenOut, tableOf } from './tables.js';
 import type { OutTableName, RowKey } from './tables.js';
 
@@ -69,6 +70,23 @@ export const named = (identifier: string): SQL => sql.raw(identifier);
 /** The same as a text in a statement. */
 const text = (identifier: string): SQL => sql.raw(`'${identifier}'`);
 
+/** The time the database takes to plan a statement grows much faster than the tables in it. */
+const TABLES_AT_ONCE = 12;
+
+/** One question to each of many tables, a few of them in each statement; `before` is what every question reads. */
+export async function askEach<T extends Record<string, unknown>>(
+  tx: Tx,
+  questions: readonly SQL[],
+  before: SQL = sql``,
+): Promise<T[]> {
+  const answers: T[][] = [];
+  for (const some of inChunks(questions, TABLES_AT_ONCE)) {
+    const found = await tx.execute<T>(sql`${before} ${sql.join(some, sql` union all `)}`);
+    answers.push(found.rows as T[]);
+  }
+  return answers.flat();
+}
+
 const NAMES_NO_RECORD = (column: string): boolean =>
   column === 'id' || column === 'taken_out_by' || column.endsWith('_by');
 const A_UUID = sql.raw("'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'");
@@ -119,11 +137,12 @@ export async function namingOf(
       from ${named(table)} t cross join lateral (${sql.join(each, sql` union all `)}) as v (col, ref)
       where (v.ref in (select id from asked)) is true ${inBook}`;
   });
-  const found = await tx.execute<{ table: string; id: string; column: string; names: string }>(
-    sql`with asked as materialized (select unnest(${asArray(ids)}::uuid[]) as id)
-      ${sql.join(asked, sql` union all `)}`,
+  const found = await askEach<{ table: string; id: string; column: string; names: string }>(
+    tx,
+    asked,
+    sql`with asked as materialized (select unnest(${asArray(ids)}::uuid[]) as id)`,
   );
-  return found.rows.map(({ table, id, column, names }) => ({
+  return found.map(({ table, id, column, names }) => ({
     key: keyOf(table, id),
     table,
     column,
@@ -169,11 +188,12 @@ export async function writtenElsewhere(tx: Tx, times: readonly number[]): Promis
       sql`select ${text(base)} as "table" where exists (select 1 from ${named(table)} t where ${micros(`t.${column}`)} in (select at from times))`,
     ];
   });
-  const found = await tx.execute<{ table: string }>(
-    sql`with times as materialized (select unnest(${asArray(times.map(String))}::bigint[]) as at)
-      ${sql.join(asked, sql` union all `)}`,
+  const found = await askEach<{ table: string }>(
+    tx,
+    asked,
+    sql`with times as materialized (select unnest(${asArray(times.map(String))}::bigint[]) as at)`,
   );
-  return [...new Set(found.rows.map(({ table }) => table))].sort();
+  return [...new Set(found.map(({ table }) => table))].sort();
 }
 
 /** The tables of tables.ts that keep what each of their rows was before. */

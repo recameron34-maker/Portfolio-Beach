@@ -5,7 +5,7 @@ import type { Tx } from '@pb/db';
 import { NOT_STATED } from '../book/model.js';
 import { companiesPastWalls } from '../book/record.js';
 import { FUND_STAND_IN_DESCRIPTION } from '../portfolio/commitment-position.js';
-import { asArray, goingById, named } from '../take-back/catalog.js';
+import { asArray, askEach, goingById, named } from '../take-back/catalog.js';
 import type { Image } from '../take-back/gather.js';
 import type { Naming } from '../take-back/catalog.js';
 import { keyOf, mayBeTakenOut } from '../take-back/tables.js';
@@ -124,11 +124,13 @@ export async function leftOutOf(tx: Tx, kind: DoubleKind, id: string): Promise<N
         select ${table}::text as "table", ${column}::text as "column", t.id::text as id from ${named(table)} t
          where ${named(`t.${column}`)} = ${id}::uuid and t.taken_out_by in (select id from joins)`,
     );
-  const found = await tx.execute<{ table: string; column: string; id: string }>(sql`
-    with joins as materialized (
-      select c.id from core.book_correction c where c.kind = 'join' and c.state = 'Done')
-    ${sql.join(asked, sql` union all `)}`);
-  return found.rows.map(({ table, column, id: of }) => ({
+  const found = await askEach<{ table: string; column: string; id: string }>(
+    tx,
+    asked,
+    sql`with joins as materialized (
+      select c.id from core.book_correction c where c.kind = 'join' and c.state = 'Done')`,
+  );
+  return found.map(({ table, column, id: of }) => ({
     key: keyOf(table, of),
     table,
     column,

@@ -8,8 +8,10 @@ import { NOT_ASKED, namingOf } from '../take-back/catalog.js';
 import { OUT_TABLE_NAMES } from '../take-back/tables.js';
 import { bookAs, confirmCases, rowsReader } from './book-kit.js';
 import type { BookAs, GivenRow } from './book-kit.js';
+import { doublesAs } from './doubles-kit.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
+import { askedBy } from './statements.js';
 import { differences, takeBackAs, takeItBack, wholeBook } from './take-back-kit.js';
 import { everythingOf, startEmpty } from './whole-kit.js';
 
@@ -214,14 +216,14 @@ describe('a file of every kind of record', () => {
     const companies = await h.runtime.db.query<{ id: string }>(
       'select id::text as id from core.portfolio_company where taken_out_by is null',
     );
-    const plan = await withUserContext(h.runtime.db.db, who, (tx) =>
+    const plans = await withUserContext(h.runtime.db.db, who, (tx) =>
       correctionStep(tx, async () => {
-        let question = sql``;
+        const questions: SQL[] = [];
         const heard = new Proxy(tx, {
           get: (target, key): unknown =>
             key === 'execute'
               ? (query: SQL) => {
-                  question = query;
+                  questions.push(query);
                   return target.execute(query);
                 }
               : Reflect.get(target, key),
@@ -231,14 +233,35 @@ describe('a file of every kind of record', () => {
           companies.map(({ id }) => id),
         );
         expect(naming.length).toBeGreaterThan(companies.length);
-        const lines = await tx.execute<{ 'QUERY PLAN': string }>(sql`explain ${question}`);
-        return lines.rows.map((line) => line['QUERY PLAN']);
+        const lines: string[] = [];
+        for (const question of questions) {
+          const plan = await tx.execute<{ 'QUERY PLAN': string }>(sql`explain ${question}`);
+          lines.push(...plan.rows.map((line) => line['QUERY PLAN']));
+        }
+        return lines;
       }),
     );
     // As a table to join, the list was gone through again for each row: the database does not know how
     // long either is, and to look at a file of 4,000 rows took a minute.
-    expect(plan.filter((line) => /Cond: .*\basked/.test(line))).toEqual([]);
-    expect(plan.some((line) => line.includes('hashed SubPlan'))).toBe(true);
+    expect(plans.filter((line) => /Cond: .*\basked/.test(line))).toEqual([]);
+    expect(plans.some((line) => line.includes('hashed SubPlan'))).toBe(true);
+  });
+
+  it('asks a few tables in one statement: the time to plan one grows much faster than its tables', async () => {
+    const [file] = await h.runtime.db.query<{ id: string }>(
+      "select id::text as id from stg.intake_file where source = 'book' order by created_at desc limit 1",
+    );
+    const sponsors = await h.runtime.db.query<{ id: string }>(
+      'select id::text as id from core.sponsor where taken_out_by is null order by name limit 2',
+    );
+    const [stays = '', leaves = ''] = sponsors.map(({ id }) => id);
+    const asked = [
+      ...(await askedBy(h, () => takeBackAs(h, 'owner.one').show(file?.id ?? ''))),
+      ...(await askedBy(h, () => doublesAs(h, 'owner.one').show(['sponsor', stays, leaves]))),
+    ];
+    const tables = asked.map((text) => text.match(/ as "table"/g)?.length ?? 0);
+    expect(tables.reduce((all, n) => all + n, 0)).toBeGreaterThan(2 * OUT_TABLE_NAMES.length);
+    expect(Math.max(...tables)).toBeLessThanOrEqual(12);
   });
 
   it('goes back to every value it had, when a later file changed records of every kind', async () => {

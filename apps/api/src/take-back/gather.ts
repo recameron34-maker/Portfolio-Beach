@@ -5,6 +5,7 @@ import { everyJoin } from '../join/closed.js';
 import type { Joined } from '../join/closed.js';
 import {
   asArray,
+  askEach,
   defaultsOf,
   goingById,
   inTheBook,
@@ -128,10 +129,8 @@ async function addedAt(tx: Tx, times: readonly number[], joins: readonly Joined[
       from ${named(table)} t
      where ${inTheBook('t', idsOf(joins))} and ${micros(`t.${writtenAt(table)}`)} in ${timesList(times)}`,
   );
-  const found = await tx.execute<{ table: OutTableName; id: string; image: Image }>(
-    sql.join(each, sql` union all `),
-  );
-  return found.rows.map(({ table, id, image }) => ({ key: keyOf(table, id), table, id, image }));
+  const found = await askEach<{ table: OutTableName; id: string; image: Image }>(tx, each);
+  return found.map(({ table, id, image }) => ({ key: keyOf(table, id), table, id, image }));
 }
 
 const list = (columns: readonly string[]): SQL =>
