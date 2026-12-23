@@ -457,6 +457,17 @@ describe('what each manager offered and what we answered', () => {
     expect(taken).toHaveTextContent('Example Pension Reserve, and others you do not read');
   });
 
+  it('says of the sum of what we received how many of the deals we took are not in it', async () => {
+    const log = offerLogFixture();
+    const summary = { ...log.total, taken: 2, takenWithoutAmount: 1 };
+    const sponsors = log.sponsors.map((s) => ({ ...s, summary }));
+    mockApi(routes(['viewer'], { [DEAL_PATHS.offers]: ok({ ...log, total: summary, sponsors }) }));
+    renderWithQuery(<OffersTab />);
+    expect(
+      await screen.findByRole('cell', { name: '$18.0MWithout 1 deal we took' }),
+    ).toBeInTheDocument();
+  });
+
   it('searches by sponsor and by the day it came in, and says when nothing is on record', async () => {
     const asked: string[] = [];
     mockApi(

@@ -42,7 +42,7 @@ function Tiles({ total }: { total: OfferLog['total'] }): ReactNode {
       <StatTile label="Offers" value={String(total.offers)} hint="Every deal on record" />
       <StatTile label="Taken" value={String(total.taken)} />
       <StatTile label="Passed" value={String(total.passed)} />
-      <StatTile label="Still open" value={String(total.open)} />
+      <StatTile label="Open" value={String(total.open)} />
       <StatTile
         label="Median days to answer"
         value={total.medianDays === null ? MISSING : String(total.medianDays)}

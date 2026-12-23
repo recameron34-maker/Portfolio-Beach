@@ -109,6 +109,9 @@ describe('the log of offers', () => {
       { currency: 'EUR', asked: '1000000.10', received: null },
       { currency: 'USD', asked: '20000000.00', received: '12000000.00' },
     ]);
+    // A deal we took that does not say what we received leaves that sum short, and is counted.
+    expect(log.total.takenWithoutAmount).toBe(1);
+    expect(log.sponsors.map((s) => s.summary.takenWithoutAmount)).toEqual([1, 0]);
   });
   it('says nothing of an empty book', () => {
     expect(logOffers([])).toEqual({
@@ -120,6 +123,7 @@ describe('the log of offers', () => {
         medianDays: null,
         daysKnown: 0,
         amounts: [],
+        takenWithoutAmount: 0,
       },
       sponsors: [],
       items: [],

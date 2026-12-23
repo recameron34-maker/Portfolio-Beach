@@ -77,6 +77,8 @@ export interface OfferAnswer {
 export interface OfferTotals extends AnswerSummary {
   /** What was asked for and received in each currency; null where no deal says. */
   amounts: { currency: string; asked: string | null; received: string | null }[];
+  /** Deals we took that do not say what we received: the sum of it is short by them. */
+  takenWithoutAmount: number;
 }
 
 /** What a set of offers comes to: the answers, and the amounts of each currency by themselves. */
@@ -101,6 +103,7 @@ export function sumOffers(rows: readonly OfferAnswer[]): OfferTotals {
         asked: asked?.toFixed(2) ?? null,
         received: received?.toFixed(2) ?? null,
       })),
+    takenWithoutAmount: rows.filter((o) => o.answer === 'taken' && o.received === null).length,
   };
 }
 

@@ -605,6 +605,8 @@ export const offerSummary = z.object({
   daysKnown: z.number().int(),
   /** Sums by currency over the offers that say what was asked for or received. */
   amounts: z.array(offerAmounts),
+  /** Deals we took that do not say what we received: the sum of it is short by them. */
+  takenWithoutAmount: z.number().int(),
 });
 export type OfferSummary = z.infer<typeof offerSummary>;
 

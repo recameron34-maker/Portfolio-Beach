@@ -128,6 +128,7 @@ function SplitForm({
     proposal?.ok === true ? proposal.lines.map((l) => [l.vehicleId, l.amount]) : [],
   );
   const shareOf = (l: TypedLine): string => l.share ?? given.get(l.vehicleId) ?? '';
+  const hasCapitalLeft = lines.some((l) => l.capitalLeft !== null);
   const typed = lines.map((l) => ({ vehicleId: l.vehicleId, amount: shareOf(l).trim() }));
   const isComplete = isPositiveAmount(amount) && typed.every((l) => isAmount(l.amount));
   const difference = isComplete ? splitDifference(amount.trim(), typed) : null;
@@ -178,7 +179,7 @@ function SplitForm({
             <tr>
               <th>Vehicle</th>
               <th className="num">Asked for ({currency})</th>
-              <th className="num">Left to invest</th>
+              {hasCapitalLeft ? <th className="num">Left to invest</th> : null}
               <th className="num">The policy gives</th>
               <th className="num">Share</th>
             </tr>
@@ -200,7 +201,7 @@ function SplitForm({
                     />
                   </td>
                 )}
-                <NumCell>{exact(l.capitalLeft)}</NumCell>
+                {hasCapitalLeft ? <NumCell>{exact(l.capitalLeft)}</NumCell> : null}
                 <NumCell>{exact(given.get(l.vehicleId) ?? null)}</NumCell>
                 <td className="num">
                   <Input

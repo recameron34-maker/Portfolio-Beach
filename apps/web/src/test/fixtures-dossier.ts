@@ -311,6 +311,7 @@ export function offerLogFixture(): OfferLog {
     medianDays: 48,
     daysKnown: 1,
     amounts: [{ currency: 'USD', asked: '20000000.00', received: '18000000.00' }],
+    takenWithoutAmount: 0,
   };
   return {
     total: summary,

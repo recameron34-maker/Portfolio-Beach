@@ -157,10 +157,14 @@ describe('the form for a new record', () => {
       const summary = within(dialog).getByText(title, { selector: 'summary' });
       return summary.parentElement as HTMLDetailsElement;
     };
-    const titles = [...dialog.querySelectorAll('summary')].map((one) => one.textContent);
-    expect(titles).toEqual(['What comes next', 'What is offered', 'How it ended']);
-    for (const title of titles) expect(part(title)).not.toHaveAttribute('open');
-    // A deal that is over has more to say than one that is not: nobody is asked for it unasked.
+    // What every deal has stands open. The rest, which most have only later, waits for a press.
+    const parts = [...dialog.querySelectorAll<HTMLDetailsElement>('.pb-book-part')];
+    expect(parts.map((one) => [one.querySelector('summary')?.textContent, one.open])).toEqual([
+      ['The deal', true],
+      ['What comes next', false],
+      ['What is offered', false],
+      ['How it ended', false],
+    ]);
     await userEvent.click(within(dialog).getByText('What is offered'));
     await waitFor(() => expect(part('What is offered')).toHaveAttribute('open'));
     fireEvent.change(input('Fee offered'), { target: { value: 'low' } });
@@ -182,7 +186,7 @@ describe('the form for a new record', () => {
     const deal = api.records('deal').find((one) => one.values.name === 'Project Example');
     const dialog = await open({ kind: 'deal', record: deal });
     const opened = [...dialog.querySelectorAll('details[open] > summary')];
-    expect(opened.map((one) => one.textContent)).toEqual(['What comes next']);
+    expect(opened.map((one) => one.textContent)).toEqual(['The deal', 'What comes next']);
     expect(input('Next step')).toHaveValue('Call the lender');
   });
 

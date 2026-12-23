@@ -3,16 +3,25 @@ import { Link } from '@tanstack/react-router';
 import type { OfferLog, OfferRow, OfferSummary } from '@pb/contracts';
 import { ANSWER_WORDS } from '@pb/report-engine';
 import { Badge, NumCell, TableWrap } from '../../components/ui.js';
-import { formatDate, formatMoneyMIn, joinList, labelOf, MISSING } from '../../lib/format.js';
+import {
+  formatDate,
+  formatMoneyMIn,
+  joinList,
+  labelOf,
+  MISSING,
+  plural,
+} from '../../lib/format.js';
 import { answerTone, followUpWords, sentences } from './deal-words.js';
 
-/** The sums of each currency that has one, one under the other. */
+/** The sums of each currency that has one, one under the other, and how many deals they are short of. */
 function Sums({
   amounts,
   of,
+  short = 0,
 }: {
   amounts: OfferSummary['amounts'];
   of: 'asked' | 'received';
+  short?: number;
 }): ReactNode {
   const said = amounts.flatMap((a) => (a[of] === null ? [] : [formatMoneyMIn(a[of], a.currency)]));
   return said.length === 0 ? (
@@ -24,6 +33,9 @@ function Sums({
           {text}
         </span>
       ))}
+      {short === 0 ? null : (
+        <span className="pb-cell-sub">Without {plural(short, 'deal')} we took</span>
+      )}
     </td>
   );
 }
@@ -61,7 +73,7 @@ export function OffersBySponsor({ sponsors }: { sponsors: OfferLog['sponsors'] }
                 {summary.medianDays === null ? MISSING : String(summary.medianDays)}
               </NumCell>
               <Sums amounts={summary.amounts} of="asked" />
-              <Sums amounts={summary.amounts} of="received" />
+              <Sums amounts={summary.amounts} of="received" short={summary.takenWithoutAmount} />
             </tr>
           ))}
         </tbody>
@@ -94,7 +106,7 @@ export function OfferRows({
             <th>Deal</th>
             {withSponsor ? <th>Sponsor</th> : null}
             <th className="pb-col-fit">Answer</th>
-            <th className="num">Days</th>
+            <th className="num">Days to answer</th>
             <th>Why we passed, and what became of it</th>
             <th className="num">We asked for</th>
             <th className="num">We received</th>

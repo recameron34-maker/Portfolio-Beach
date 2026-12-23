@@ -9,6 +9,7 @@ import {
   DEAL_TABS,
   DOCUMENTS_TABS,
   NAV_GROUPS,
+  PIPELINE_TABS,
   PORTFOLIO_TABS,
   REPORTING_TABS,
   VALUATION_TABS,
@@ -39,6 +40,7 @@ const tabs = (
 const NAMES: ReadonlyMap<string, string> = new Map<string, string>([
   ...links(NAV_GROUPS),
   ...tabs('Portfolio', PORTFOLIO_TABS),
+  ...tabs('Pipeline', PIPELINE_TABS),
   ...tabs('Documents', DOCUMENTS_TABS),
   ...tabs('Valuations', VALUATION_TABS),
   ...tabs('Capital activity', CAPITAL_TABS),

@@ -539,6 +539,26 @@ describe('the shares between our vehicles', () => {
     ]);
   });
 
+  it('shares by what each vehicle has left once that is on record, and shows it only then', () => {
+    const left = (): HTMLElement | null =>
+      screen.queryByRole('columnheader', { name: 'Left to invest' });
+    show(card(split(), ['deal_team'], USER_ID.deal));
+    expect(left()).toBeNull();
+    cleanup();
+    const vehicles = [
+      { ...A, asked: '15000000.00', capitalLeft: '10000000.00' },
+      { ...B, asked: '5000000.00', capitalLeft: '30000000.00' },
+    ];
+    show(card(split({ vehicles }), ['deal_team'], USER_ID.deal));
+    expect(left()).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: '30,000,000.00' })).toBeInTheDocument();
+    expect(share(A.name)).toHaveValue('2500000.00');
+    expect(share(B.name)).toHaveValue('7500000.00');
+    expect(screen.getByTestId('split-policy')).toHaveTextContent(
+      'The policy shares by what each vehicle has left to invest.',
+    );
+  });
+
   it('says who shares it out to whoever may not', () => {
     show(card(split(), ['approver'], USER_ID.approver));
     expect(screen.getByTestId('split-empty')).toHaveTextContent(

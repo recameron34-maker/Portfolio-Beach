@@ -60,7 +60,7 @@ export function ComingBackTable({
             <th>Fund</th>
             {withSponsor ? <th>Sponsor</th> : null}
             <th className="num">Share invested</th>
-            <th className="num">We committed</th>
+            <th className="num">Our commitment</th>
             <th>Decided last time</th>
             <th>What they wanted to see</th>
             <th>The next deal</th>
