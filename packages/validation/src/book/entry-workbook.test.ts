@@ -30,7 +30,7 @@ const sentSheet = (name: string): SentSheet => {
 /** The sheets this portal takes records from. */
 const TAKEN = SENT_SHEETS.filter(({ name }) => kindOf(name) !== undefined);
 /** What it has no place for yet. This list only ever gets shorter. */
-const LATER_SHEETS = ['Exchange rates'];
+const LATER_SHEETS: readonly string[] = [];
 
 /** A row's lines without the blanks: "company Example Cedar Holdings A3". */
 const saysOf = (reading: BookFileReading, sheet: string): string[] =>

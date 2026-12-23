@@ -25,6 +25,7 @@ import { areOfFigures, comesBack, datedRows } from './history.js';
 import { amountIn, isLedger, standApart, standTogether } from './ledger-form.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookQuestion } from './questions.js';
+import { PER_DOLLAR_REASON } from './rate-words.js';
 import { inSentence, listed, say } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
 import type { GridTable, TableColumn } from './table.js';
@@ -177,6 +178,7 @@ const SHOWS: Readonly<Record<BookKind, readonly (readonly string[])[]>> = {
   base_case: [['company', 'investmentNumber'], ['plannedExit'], ['moic', 'irr', 'exitMultiple']],
   base_case_year: [['caseDate'], ['periodEnd'], ['revenueLtm', 'ebitdaLtm', 'netDebt']],
   commitment_plan: [['year'], ['planned']],
+  exchange_rate: [['currency'], ['dollars']],
   // A class with one of its terms: with no more than its shares and their cost it can be a schedule.
   security: [
     ['securityClass'],
@@ -205,6 +207,7 @@ const SHOWS: Readonly<Record<BookKind, readonly (readonly string[])[]>> = {
 const SAID_OUTRIGHT: Partial<Record<BookKind, string>> = {
   base_case: 'plannedExit',
   commitment_plan: 'planned',
+  exchange_rate: 'dollars',
 };
 
 /** Another way to show it: remarks and dates are of a company only beside its name. */
@@ -224,6 +227,7 @@ const SHOWS_WHEN_NAMED: Partial<Record<BookKind, readonly (readonly string[])[]>
   base_case: SHOWS.base_case,
   base_case_year: [['company', 'investmentNumber', 'caseDate'], ...SHOWS.base_case_year.slice(1)],
   commitment_plan: SHOWS.commitment_plan,
+  exchange_rate: SHOWS.exchange_rate,
   security: [['securityClass'], ['securityType', 'sharesHeld', 'cost', 'costPerShare']],
   security_right: [['securityClass', 'company'], ['rightType'], ['summary']],
 };
@@ -892,9 +896,21 @@ class Trial {
       outright === undefined ||
       columns.some(({ field, strength }) => field === outright && strength !== 'weak');
     const possible =
-      (isSaid && SHOWS[kind].every(gives)) || (SHOWS_TOO[kind]?.every(gives) ?? false);
+      (isSaid &&
+        SHOWS[kind].every(gives) &&
+        !(kind === 'exchange_rate' && this.isConverted(columns))) ||
+      (SHOWS_TOO[kind]?.every(gives) ?? false);
     const whenNamed = possible || (SHOWS_WHEN_NAMED[kind]?.every(gives) ?? false);
     return { kind, columns, missing, loose, score, possible, whenNamed, notes: [] };
+  }
+
+  /** Whether figures stand beside the rates: then those are what the figures were converted at. */
+  private isConverted(columns: readonly ColumnUse[]): boolean {
+    return columns.some(({ column, field, unknown }) => {
+      if (field !== null || unknown !== true) return false;
+      const { numbers, filled } = this.contentsOf(column);
+      return filled > 0 && numbers * 2 >= filled;
+    });
   }
 
   /** What the names say of a list of commitments whose heading is only "Investment": funds, or companies. */
@@ -931,7 +947,7 @@ const NO_RECORDS: readonly (readonly [RegExp, string])[] = [
     'It explains the workbook and holds no records.',
   ],
   [
-    /^(?:lists?|look ?ups?|drop ?downs?|validations?|(?:data )?validation lists?|reference(?: data)?|parameters?|settings?|config(?:uration)?|taxonomy|mappings?|fx(?: rates?)?|(?:exchange|currency|fx) rates?)$/i,
+    /^(?:lists?|look ?ups?|drop ?downs?|validations?|(?:data )?validation lists?|reference(?: data)?|parameters?|settings?|config(?:uration)?|taxonomy|mappings?)$/i,
     'It is a list the other sheets look things up in, and holds no records.',
   ],
   [/\bpivot\b/i, IS_PIVOT],
@@ -1217,6 +1233,14 @@ function datedBy(columns: readonly ColumnUse[]): Recognition['dated'] {
   return latest;
 }
 
+const PER_DOLLAR =
+  'It gives how much of each currency one US dollar bought, and the record keeps what one unit was worth in US dollars. ' +
+  'Add a column headed "US dollars for one unit" with 1 divided by each rate to have this sheet read.';
+/** Whether a list of exchange rates is the other way round to the ones on record, and gives no other. */
+const isPerDollar = ({ columns }: Try): boolean =>
+  columns.some(({ field }) => field === 'currency') &&
+  columns.some(({ reason }) => reason === PER_DOLLAR_REASON);
+
 const confidenceOf = ({ missing, loose }: Try): 'sure' | 'likely' =>
   missing.length === 0 && loose.length === 0 ? 'sure' : 'likely';
 
@@ -1276,6 +1300,9 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
       );
     }
     if (isAboutTheFile(table)) return nothing('sure', say('no_records', 'note', ABOUT_REASON));
+    const rates = tries.find(({ kind }) => kind === 'exchange_rate');
+    if (rates !== undefined && isPerDollar(rates))
+      return nothing('sure', say('per_dollar', 'warning', PER_DOLLAR));
     return nothing(
       'unsure',
       say(

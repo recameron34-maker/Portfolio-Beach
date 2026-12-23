@@ -1,0 +1,266 @@
+import { describe, expect, it } from 'vitest';
+import {
+  columnLines,
+  drawnSheet,
+  readSheets,
+  rowLines,
+  saidLines,
+  sheetOf,
+  skippedLines,
+} from './fixtures.js';
+import type { BookFileReading } from './reading.js';
+import { isWrongWayRound } from './currencies.js';
+import { readCell, PLAIN_STYLE } from './values.js';
+import { bookField } from './kinds.js';
+import { rateHeading } from './rate-words.js';
+
+/*
+ * What a currency was worth in US dollars (decision 0041, D26): a sheet of them is read for what
+ * it is, in the entry workbook and in a team's own words, and a rate that is not in dollars, or is
+ * the other way round, is never taken for one that is.
+ */
+
+const read = (name: string, ...lines: string[]): BookFileReading =>
+  readSheets(drawnSheet(name, ['', ...lines, ''].join('\n')));
+/** Each row as "2026-09-30 EUR 1.0832". */
+const ratesOf = ({ rows }: BookFileReading): string[] =>
+  rows.map(({ values: { date, currency, dollars } }) =>
+    [date, currency, dollars].map((value) => value ?? 'none').join(' '),
+  );
+
+describe('a sheet of exchange rates', () => {
+  it('gives what one unit was worth in dollars, day by day', () => {
+    const reading = read(
+      'FX rates',
+      'Date       | Currency | Rate to USD | Source',
+      '2026-06-30 | EUR      | 1.0832      | Custodian',
+      '2026-06-30 | GBP      | 1.2701      | Custodian',
+      '2026-09-30 | JPY      | 0.00669012  | Custodian',
+    );
+    expect(sheetOf(reading)).toMatchObject({ use: true, kind: 'exchange_rate', needs: [] });
+    expect(columnLines(sheetOf(reading))).toEqual([
+      'A Date: date',
+      'B Currency: currency',
+      'C Rate to USD: dollars',
+      'D Source: note',
+    ]);
+    expect(ratesOf(reading)).toEqual([
+      '2026-06-30 EUR 1.0832',
+      '2026-06-30 GBP 1.2701',
+      '2026-09-30 JPY 0.00669012',
+    ]);
+    expect(reading.rows.flatMap(({ findings }) => findings)).toEqual([]);
+    // The currency is what each rate is of. No amount stands on the sheet to be in one.
+    expect(saidLines(sheetOf(reading))).toEqual([]);
+  });
+
+  it.each([
+    'USD per unit',
+    'US dollars for one unit',
+    'US$ per 1 unit',
+    'USD equivalent',
+    'Exchange rate',
+    'FX rate',
+    'Spot rate',
+    'Closing rate (USD)',
+    'Rate',
+  ])('knows the rate under "%s"', (heading) => {
+    const reading = read(
+      'Exchange rates',
+      `Quarter end | CCY | ${heading}`,
+      '2026-06-30  | EUR | 1.0832',
+      '2026-09-30  | EUR | 1.1102',
+    );
+    expect(sheetOf(reading), heading).toMatchObject({ kind: 'exchange_rate', needs: [] });
+    expect(ratesOf(reading), heading).toEqual(['2026-06-30 EUR 1.0832', '2026-09-30 EUR 1.1102']);
+  });
+
+  it('takes a dollar sign beside a rate for what it is, and no other sign', () => {
+    const dollars = bookField('exchange_rate', 'dollars');
+    if (dollars === undefined) throw new Error('no such field');
+    const rate = (text: string): string | null | undefined => {
+      const cell = { text, kind: 'text', percent: false } as const;
+      const { value, problem } = readCell(dollars, cell, PLAIN_STYLE, {
+        bookCurrency: 'USD',
+        lists: new Map(),
+        terms: new Map(),
+      });
+      return problem?.message ?? value;
+    };
+    expect(rate('$1.0832')).toBe('1.0832');
+    expect(rate('USD 1.0832')).toBe('1.0832');
+    for (const text of ['0.92 EUR', '\u20ac0.92', '1.08x', '108%', '1.2m'])
+      expect(rate(text), text).toMatch(
+        /is not what one unit was worth in US dollars this can read/,
+      );
+    expect(rate('0')).toMatch(/cannot be zero/);
+    expect(rate('-1.08')).toMatch(/is negative/);
+    expect(rate('n/a')).toBeNull();
+  });
+
+  it('takes the day from the title over the rates', () => {
+    const reading = read(
+      'FX',
+      'Exchange rates as of 30 September 2026',
+      '',
+      'Currency | USD per unit',
+      'EUR      | 1.0832',
+      'GBP      | 1.2701',
+    );
+    expect(sheetOf(reading)).toMatchObject({ kind: 'exchange_rate', needs: [] });
+    expect(ratesOf(reading)).toEqual(['2026-09-30 EUR 1.0832', '2026-09-30 GBP 1.2701']);
+  });
+
+  it('reads rates in dollars out of a list that says so in a column', () => {
+    const reading = read(
+      'FX rates',
+      'Date       | From currency | To currency | Rate',
+      '2026-06-30 | EUR           | USD         | 1.0832',
+      '2026-06-30 | EUR           | GBP         | 0.8528',
+      '2026-06-30 | GBP           | USD         | 1.2701',
+    );
+    expect(sheetOf(reading)).toMatchObject({ use: true, kind: 'exchange_rate' });
+    const [first, second, third] = reading.rows;
+    expect(first?.findings).toEqual([]);
+    expect(third?.findings).toEqual([]);
+    expect(second?.findings).toEqual([
+      expect.objectContaining({
+        severity: 'error',
+        code: 'other_currency',
+        message:
+          'Cell C3 says this rate is in GBP. The book keeps what one unit was worth in US dollars, so this row cannot be taken in.',
+      }),
+    ]);
+  });
+
+  it('leaves out how much of the currency one dollar bought', () => {
+    const reading = read(
+      'FX rates',
+      'Date       | Currency | Units per USD | USD per unit',
+      '2026-06-30 | EUR      | 0.92319       | 1.0832',
+    );
+    expect(columnLines(sheetOf(reading))).toContain('C Units per USD: none');
+    expect(ratesOf(reading)).toEqual(['2026-06-30 EUR 1.0832']);
+    const alone = read(
+      'FX rates',
+      'Date       | Currency | Units per USD',
+      '2026-06-30 | EUR      | 0.92319',
+    );
+    expect(ratesOf(alone)).not.toContain('2026-06-30 EUR 0.92319');
+    expect(sheetOf(alone)).toMatchObject({ use: false, kind: null });
+    expect(saidLines(sheetOf(alone))).toEqual([
+      'warning: It gives how much of each currency one US dollar bought, and the record keeps what one unit was worth in US dollars. Add a column headed "US dollars for one unit" with 1 divided by each rate to have this sheet read.',
+    ]);
+  });
+
+  it('sets a day aside until somebody gives its rate, on a sheet of the entry workbook', () => {
+    const reading = readSheets(
+      drawnSheet(
+        'Exchange rates',
+        `
+
+        Date       | Currency | US dollars for one unit | Note
+        2026-06-30 | EUR      | 1.0832                  | Custodian
+        2026-09-30 | EUR      |                         |
+        `,
+      ),
+    );
+    expect(sheetOf(reading)).toMatchObject({ kind: 'exchange_rate', rowCount: 1, needs: [] });
+    expect(skippedLines(sheetOf(reading)).at(-1)).toMatch(
+      /^\d+: It is not filled in yet: it gives no rate\.$/,
+    );
+  });
+});
+
+describe('a sheet with a rate beside other figures', () => {
+  it('stays the ledger or the schedule it is', () => {
+    const ledger = read(
+      'Cash flows',
+      'Date       | Company         | Vehicle                  | Type         | Amount    | Currency | FX rate',
+      '2026-06-30 | Trial Oak Group | Sample Beach Co-Invest I | Contribution | 1,000,000 | EUR      | 1.0832',
+    );
+    expect(sheetOf(ledger).kind).toBe('cash_flow');
+    expect(columnLines(sheetOf(ledger))).toContain('G FX rate: none');
+    const schedule = read(
+      'Portfolio',
+      'Company         | Fund                     | As of      | Currency | Exchange rate | Cost      | Value',
+      'Trial Oak Group | Sample Beach Co-Invest I | 2026-06-30 | EUR      | 1.0832        | 1,000,000 | 1,500,000',
+    );
+    expect(sheetOf(schedule).kind).toBe('holding');
+    expect(rowLines(schedule)[0]).toContain('currency EUR');
+  });
+
+  it('is no sheet of rates for a list of money by day and currency', () => {
+    const cash = read(
+      'Balances',
+      'Date       | Currency | FX rate | Balance   | Balance (USD)',
+      '2026-06-30 | EUR      | 1.0832  | 1,000,000 | 1,083,200',
+    );
+    expect(sheetOf(cash).kind).not.toBe('exchange_rate');
+  });
+});
+
+describe('a rate the other way round', () => {
+  it('is told by what the currency has been worth, for those that never came near a dollar', () => {
+    for (const [currency, given] of [
+      ['EUR', '0.8'],
+      ['EUR', '0.86'],
+      ['GBP', '0.79'],
+      ['JPY', '149.5'],
+      ['SEK', '10.4'],
+      ['CAD', '1.36'],
+    ] as const)
+      expect(isWrongWayRound(currency, given, '2026-09-30'), `${currency} ${given}`).toBe(true);
+    for (const [currency, given] of [
+      ['EUR', '1.0832'],
+      ['EUR', '1.6'],
+      ['EUR', '0.97'],
+      ['GBP', '1.27'],
+      ['JPY', '0.0067'],
+      ['SEK', '0.096'],
+      ['CAD', '0.73'],
+      ['CAD', '1.01'],
+      ['CHF', '0.99'],
+      ['CHF', '1.12'],
+      ['XXX', '7'],
+    ] as const)
+      expect(isWrongWayRound(currency, given, '2026-09-30'), `${currency} ${given}`).toBe(false);
+    // A euro was worth less than a dollar in its first years.
+    expect(isWrongWayRound('EUR', '0.86', '2001-06-30')).toBe(false);
+  });
+});
+
+describe('the heading over a rate', () => {
+  it.each([
+    ['USD per unit', 'sure'],
+    ['US dollars for one unit', 'sure'],
+    ['US$ per 1 unit of currency', 'sure'],
+    ['$ per EUR 1', null],
+    ['USD/unit', 'sure'],
+    ['USD equivalent', 'sure'],
+    ['USD', 'not sure'],
+    ['In US dollars', 'not sure'],
+    ['Exchange rate', null],
+    ['Units per USD', 'left out'],
+    ['Units per US dollar', 'left out'],
+    ['EUR per 1 USD', 'left out'],
+    ['Currency for one dollar', 'left out'],
+    ['1 USD =', 'left out'],
+    ['Indirect rate', 'left out'],
+    ['Average rate', 'left out'],
+    ['To currency', 'left out'],
+    ['Quote ccy', 'left out'],
+    ['Quarter end', null],
+  ])('"%s" says %s', (text, said) => {
+    const heading = rateHeading(text);
+    expect(
+      heading === null
+        ? null
+        : heading.is === 'left out'
+          ? heading.is
+          : heading.isSure
+            ? 'sure'
+            : 'not sure',
+    ).toBe(said);
+  });
+});

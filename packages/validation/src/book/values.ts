@@ -12,7 +12,7 @@ import {
 import { foldAccents } from '../linking.js';
 import { WORKBOOK_SIGNIFICANT_DIGITS, dateOfDayNumber, plainDecimalOf } from '../holdings/cells.js';
 import { countryNameOf, countryOf } from './countries.js';
-import { bookCurrencyOf, currencyNamed, currencyOfCell } from './currencies.js';
+import { bookCurrencyOf, currencyNamed, currencyOfCell, isSameCurrency } from './currencies.js';
 import { UNSAVED_FORMULA } from './grids.js';
 import type { BookField } from './kinds.js';
 import type { BookCell } from './reading.js';
@@ -593,18 +593,21 @@ const COUNTED: Readonly<Record<Counted, readonly [what: string, how: string]>> =
   shares: ['a number of shares', 'Write it in digits, such as 1250000'],
   price: ['what one share costs', 'Write it in digits, such as 10.00'],
   ratio: ['a ratio', 'Write 2 for 2:1'],
+  rate: ['what one unit was worth in US dollars', 'Write it in digits, such as 1.0832'],
 };
 /** The places the record keeps after the point, and the digits before it. */
 const SHARE_PLACES = 8;
 const PRICE_PLACES = 10;
+const RATE_OF_A_DAY_PLACES = 8;
 const QUANTITY_DIGITS = 24;
+const RATE_DIGITS = 20;
 type Quantity = Pick<BookField, 'counts'>;
 /** The places a quantity is kept to. */
 export const placesOfQuantity = ({ counts }: Quantity): number =>
-  counts === undefined ? SHARE_PLACES : PRICE_PLACES;
+  counts === undefined ? SHARE_PLACES : counts === 'rate' ? RATE_OF_A_DAY_PLACES : PRICE_PLACES;
 /** The least number of its sort that is too large for the record. */
-export const tooManyFor = ({ counts }: Quantity): string =>
-  `1e${QUANTITY_DIGITS - (counts === undefined ? SHARE_PLACES : PRICE_PLACES)}`;
+export const tooManyFor = (field: Quantity): string =>
+  `1e${(field.counts === 'rate' ? RATE_DIGITS : QUANTITY_DIGITS) - placesOfQuantity(field)}`;
 
 /** Words that only say again what is counted: "1,250,000 shares", "$10.00 per share". */
 const OF_SHARES = / ?(?:(?:per|\/|a) ?)?(?:shares?|units?)$/i;
@@ -672,13 +675,15 @@ function readQuantity(field: BookField, cell: BookCell, style: ColumnStyle): Cel
       notes: [{ code: 'time_of_day', message }],
     };
   }
-  if (/^(?:nil|zero)$/i.test(text)) return { value: '0' };
+  if (/^(?:nil|zero)$/i.test(text)) return counts === 'rate' ? refused : { value: '0' };
   const currency = shown?.currency === undefined ? null : currencyNamed(shown.currency);
   if (counts === 'ratio')
     return (currency === null ? readRatio(field, text, style) : null) ?? refused;
   const parts = numberParts(text.replace(OF_SHARES, ''));
   const money = parts?.currency ?? currency;
-  if (parts?.suffix !== null || (counts === 'price' && parts.unit !== null)) return refused;
+  if (parts?.suffix !== null || (counts !== 'shares' && parts.unit !== null)) return refused;
+  // "EUR 0.92" beside the euro is how many of them a dollar bought, and no rate of this record.
+  if (counts === 'rate' && money !== null && !isSameCurrency(money, 'USD')) return refused;
   const settled = settledNumber(parts, style);
   if (settled === null) return { value: null, question: 'decimalMark' };
   // The unit of the amounts is none of the shares: only their own heading and the cell state one.
@@ -691,8 +696,14 @@ function readQuantity(field: BookField, cell: BookCell, style: ColumnStyle): Cel
   if (number.gte(tooManyFor(field)))
     return problem('too_large', `${quoted(cell.text)} is larger than ${what} this can hold.`);
   const reading: CellReading = { value: decimalText(number, placesOfQuantity(field)) };
+  if (counts === 'rate' && D(reading.value ?? '0').isZero())
+    return problem(
+      'zero_rate',
+      `${quoted(cell.text)} comes to zero, and ${what} cannot be zero. Leave it empty until there is a rate.`,
+    );
   const notes = saidBeside(parts, cell.text);
-  if (money !== null) {
+  // The dollars of a rate are what it is of: they are the currency of no amount.
+  if (money !== null && counts !== 'rate') {
     reading.currency = money;
     if (counts === 'shares') notes.push(faceAmount(cell.text));
   }

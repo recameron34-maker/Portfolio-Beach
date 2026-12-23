@@ -460,13 +460,15 @@ describe('sheets that hold no records of their own', () => {
   });
 
   it('takes no table of dates, rates and remarks for figures of a company', () => {
+    // One of exchange rates is what it is (exchange-rates.test.ts).
+    const rates = table(
+      'Sheet1',
+      'As of|Currency|Rate to USD|Comment',
+      '2026-09-30|EUR|1.17|',
+      '2026-09-30|GBP|1.34|',
+    );
+    expect(seen(rates)).toMatchObject({ kind: 'exchange_rate', use: true });
     const tables = [
-      table(
-        'Sheet1',
-        'As of|Currency|Rate to USD|Comment',
-        '2026-09-30|EUR|1.17|',
-        '2026-09-30|GBP|1.34|',
-      ),
       table(
         'Sheet1',
         'Date|Comment',

@@ -21,6 +21,7 @@ import {
 import type { NamedParty } from './heading-words.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookFieldType } from './kinds.js';
+import { rateHeading } from './rate-words.js';
 import { lastTime } from './values.js';
 
 /*
@@ -244,7 +245,18 @@ function sinceStart(
 /** Figures given as an estimate until they are final. An estimate of any other is a forecast. */
 const ESTIMATED = new Set(['value', 'unfunded', 'targetCommitment']);
 
+/** Over rates, what the words say only in the order they are written in; null when they say it anyway. */
+function matchesOfRates({ text }: Heading): readonly HeadingMatch[] | null {
+  const said = rateHeading(text);
+  if (said === null) return null;
+  return said.is === 'left out'
+    ? [leftOut(said.reason)]
+    : [{ field: 'dollars', strength: said.isSure ? 'strong' : 'weak' }];
+}
+
 function matchesOf(kind: BookKind, heading: Heading): readonly HeadingMatch[] {
+  const rates = kind === 'exchange_rate' ? matchesOfRates(heading) : null;
+  if (rates !== null) return rates;
   const words = dictionaryOf(kind);
   const whole = heading.key === '' ? undefined : words.get(heading.key);
   if (whole !== undefined) return whole;

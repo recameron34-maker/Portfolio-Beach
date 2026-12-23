@@ -118,6 +118,7 @@ export const REASONS = {
   workedOut: 'It is worked out from other rows.',
   note: 'It is a note, not a row.',
   open: 'It is not filled in yet: it gives no date and no figure.',
+  noRate: 'It is not filled in yet: it gives no rate.',
   hints: 'It says how to fill in the columns.',
   title: 'It stands over the table.',
   valueAtDate: 'It gives a value at a date, which is no cash flow.',
@@ -533,6 +534,7 @@ class Sorter {
       return { is: 'skip', reason: REASONS.hints };
     if (this.flowType !== null && VALUE_AT_DATE.test(this.textOf(row, this.flowType)))
       return { is: 'skip', reason: REASONS.valueAtDate, isRecord: true };
+    if (this.lacksRate(row)) return { is: 'skip', reason: REASONS.noRate };
     if (this.input.plain) {
       const label = filled.find((column) => this.cell(row, column)?.kind === 'text');
       const text = label === undefined ? '' : this.textOf(row, label);
@@ -671,6 +673,21 @@ class Sorter {
     return range(table.header + 1, table.end).some(
       (row) =>
         !table.repeats.has(row) && this.textOf(row, column) === text && this.filled(row).length > 2,
+    );
+  }
+
+  /** Whether a row names a currency, and a day, and waits for what that was worth. */
+  private lacksRate(row: number): boolean {
+    const { kind, columns } = this.input;
+    if (kind !== 'exchange_rate') return false;
+    const [rate, currency] = ['dollars', 'currency'].map((key) =>
+      columns.find(({ field }) => field.key === key),
+    );
+    return (
+      rate !== undefined &&
+      currency !== undefined &&
+      this.says(row, currency) &&
+      !this.says(row, rate)
     );
   }
 

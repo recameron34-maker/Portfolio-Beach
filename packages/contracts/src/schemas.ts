@@ -307,7 +307,8 @@ export const investmentSummary = z.object({
   /**
    * Why grossIrr is missing or not meaningful; no_valuation: something still held or owed has no
    * Locked mark; payments_missing and undated_flows: a payment is not on record, or is known only
-   * within a stated total (docs/08 section 18).
+   * within a stated total (docs/08 section 18); rate_missing: an amount in another currency has no
+   * exchange rate for its day (section 19).
    */
   irrFlag: z
     .enum([
@@ -320,6 +321,7 @@ export const investmentSummary = z.object({
       'no_valuation',
       'payments_missing',
       'undated_flows',
+      'rate_missing',
     ])
     .nullable(),
   /**
@@ -609,6 +611,16 @@ const pooledMultiples = z.object({
   grossMoic: decimalString.nullable(),
 });
 
+/** The exchange rates that figures wait for: a currency, and the days, each once and in order. */
+export const ratesMissing = z.object({ currency: z.string(), days: z.array(isoDate) }).strict();
+export type RatesMissing = z.infer<typeof ratesMissing>;
+
+/** An exchange rate a figure was converted at: `date` is its own day, on or before the one asked for. */
+export const rateUsed = z
+  .object({ currency: z.string(), day: isoDate, date: isoDate, dollars: decimalString })
+  .strict();
+export type RateUsed = z.infer<typeof rateUsed>;
+
 /**
  * What a set of positions leaves open and what the rest of it comes to (docs/08 section 18), so a
  * page can put "38 of 40 positions" beside a figure the whole set does not have. The multiples
@@ -629,6 +641,14 @@ export const poolCoverage = z
     withoutDistributions: z.number().int(),
     /** Positions whose payments are stated as totals, so no IRR runs over them. */
     withoutDates: z.number().int(),
+    /**
+     * In a pool of more than one currency (docs/08 section 19), left out in every other: positions
+     * a figure of which waits for an exchange rate, those whose stated totals no day says how to
+     * convert, and the rates themselves.
+     */
+    withoutRate: z.number().int().optional(),
+    withoutDay: z.number().int().optional(),
+    ratesMissing: z.array(ratesMissing).optional(),
     multiplesOver: pooledMultiples.strict().nullable(),
     irrOver: z
       .object({ count: z.number().int(), grossIrr: decimalString.nullable(), irrFlag })

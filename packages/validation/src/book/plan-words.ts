@@ -11,13 +11,15 @@ import type { LineOver } from './line-over.js';
 
 /** What is a plan itself: the case an investment was made on, and what a vehicle means to commit. */
 const PLANS: ReadonlySet<BookKind> = new Set(['base_case', 'base_case_year', 'commitment_plan']);
+/** What nobody plans, however the sheet calls it: a rate is what a bank or a custodian published. */
+const NEVER_PLANNED: ReadonlySet<BookKind> = new Set(['notice', 'exchange_rate']);
 
 /**
  * Whether the rows of a kind are figures that can be planned instead. A deal and a notice are on
  * record as such, and so is a plan.
  */
 export const canBePlanned = (kind: BookKind): boolean =>
-  BOOK_KIND_SPECS[kind].figures && kind !== 'notice' && !PLANS.has(kind);
+  BOOK_KIND_SPECS[kind].figures && !NEVER_PLANNED.has(kind) && !PLANS.has(kind);
 
 /** What is said of a row that some words call planned, behind the words. */
 export const NOT_ON_RECORD = 'and what is planned or expected is not on record.';

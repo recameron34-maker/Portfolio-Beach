@@ -578,6 +578,22 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       'plan|planned|budget',
     ],
   },
+  exchange_rate: {
+    date: [
+      `${AS_OF}|date|day|rate date|date of rate|fx date|fx rate date|exchange rate date|value date|pricing date|month end|year end`,
+      'period|month|quarter|end',
+    ],
+    currency: [
+      `${CURRENCY}|from currency|foreign currency|other currency|source currency|currency from`,
+      'from|code|name',
+    ],
+    // Which way round "USD per unit" and "Units per USD" are is not in their words (rate-words.ts).
+    dollars: [
+      'exchange rate|exch rate|fx rate|fx|foreign exchange rate|currency rate|conversion rate|fx conversion rate|spot rate|fx spot rate|spot fx|closing rate|fx closing rate|rate of exchange|rate to usd|fx to usd|fx rate to usd|mid rate|end rate|quarter end rate|month end rate|period end rate',
+      'rate|mid|spot|close|closing',
+    ],
+    note: [`${NOTE}|source|rate source|source of rate|provider`, 'description|detail'],
+  },
   security: {
     securityClass: [SHARE_CLASS, 'name'],
     securityType: [
@@ -928,6 +944,8 @@ export const SHEET_NAMES: Readonly<Record<BookKind, string>> = {
     'base case year|base case by year|plan by year|base case plan|yearly plan|operating plan|sponsor plan|underwriting plan|base case projection|base case financials',
   commitment_plan:
     'commitment plan|pacing plan|pacing|commitment pacing|commitment budget|planned commitment|annual commitment plan',
+  exchange_rate:
+    'exchange rate|fx rate|fx|currency rate|foreign exchange|foreign exchange rate|conversion rate|fx table|currency table|rate of exchange|exch rate',
   security:
     'security|security held|share class|class of share|security class|class of security|security term|share class term|capital structure|capital stack|cap table|capitalization|capitalization table|share|shareholding|stock ledger',
   security_right:

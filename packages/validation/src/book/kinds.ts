@@ -62,8 +62,11 @@ export interface BookField {
   domain?: string;
   /** The record a 'name' field names. */
   party?: BookParty;
-  /** What a 'quantity' counts when it is not shares: what one share costs, or shares for one share ("2:1"). */
-  counts?: 'price' | 'ratio';
+  /**
+   * What a 'quantity' counts when it is not shares: what one share costs, shares for one share
+   * ("2:1"), or what one unit of a currency was worth in US dollars.
+   */
+  counts?: 'price' | 'ratio' | 'rate';
   /** The workbook given out on 2026-12-22 has no column for it: in a workbook it stands behind the ones that has. */
   added?: true;
   /** The types of its record it says something of (BookKindSpec.typeField); left out, it does of all of them. */
@@ -657,6 +660,31 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
     ],
     oneOf: [['revenueLtm', 'ebitdaLtm', 'netDebt']],
   },
+  // The rate is a quantity and no amount: the currency beside it is what it is of, and not what it is in.
+  exchange_rate: {
+    kind: 'exchange_rate',
+    label: 'Exchange rate',
+    plural: 'Exchange rates',
+    says: 'What one unit of a currency was worth in US dollars on a day.',
+    figures: true,
+    fields: [
+      need({
+        key: 'date',
+        label: 'Date',
+        type: 'date',
+        help: 'The day of the rate: a quarter end, or the day of a payment.',
+      }),
+      need(as(currency, { help: 'The other currency, such as EUR. US dollars need no rate.' })),
+      need({
+        key: 'dollars',
+        label: 'US dollars for one unit',
+        type: 'quantity',
+        counts: 'rate',
+        help: '1.0832 for a euro worth 1.0832 US dollars that day.',
+      }),
+      note,
+    ],
+  },
   commitment_plan: {
     kind: 'commitment_plan',
     label: 'Commitment plan',
@@ -1001,6 +1029,7 @@ export const BOOK_KIND_ORDER: readonly BookKind[] = [
   'base_case',
   'base_case_year',
   'commitment_plan',
+  'exchange_rate',
   'security',
   'security_right',
 ];

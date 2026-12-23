@@ -26,7 +26,7 @@ import { nameApart } from './beside-name.js';
 import { isFundLike, isOneVehicle } from './contents.js';
 import { countryNameOf } from './countries.js';
 import { isInTotals } from './counted-by.js';
-import { bookCurrencyOf } from './currencies.js';
+import { bookCurrencyOf, currencyOfCell, isSameCurrency } from './currencies.js';
 import { OF_THE_FIGURES, fillFrom, withoutFigures } from './details.js';
 import type { Detail } from './details.js';
 import { UNSAVED_FORMULA } from './grids.js';
@@ -40,6 +40,7 @@ import type { Measure } from './measures.js';
 import { BOOK_ANSWERS, answerTo, scaleOf } from './questions.js';
 import type { BookQuestion } from './questions.js';
 import { cityAndCountry } from './cities.js';
+import { GIVEN_IN_REASON } from './rate-words.js';
 import type { BookCell, BookReadRow } from './reading.js';
 import type { ColumnUse, Recognition } from './recognize.js';
 import { settleCurrencies } from './row-currency.js';
@@ -972,7 +973,7 @@ class TableReader {
     this.route(values);
     this.nameDeal(values);
     this.placeHeadOffice(values);
-    findings.push(...this.waiting(values, record.index));
+    findings.push(...this.waiting(values, record.index), ...this.givenInAnother(record.index));
     if (unsettledUnit)
       findings.push(
         say(
@@ -998,6 +999,25 @@ class TableReader {
         beside: this.currencyBeside(record),
       },
     };
+  }
+
+  /** A rate the sheet says is in another currency than the dollar is none the record keeps. */
+  private givenInAnother(row: number): BookFinding[] {
+    const { recognition, table } = this.input;
+    const use = recognition.columns.find(({ reason }) => reason === GIVEN_IN_REASON);
+    const text = use === undefined ? '' : (table.grid.rows[row]?.[use.column.index]?.text ?? '');
+    const named = currencyOfCell(text);
+    if (use === undefined || named === null || isSameCurrency(named, 'USD')) return [];
+    const cell = cellAt(table, row, use.column.index);
+    return [
+      say(
+        'other_currency',
+        'error',
+        `Cell ${cell} says this rate is in ${named}. The book keeps what one unit was worth in US dollars, so this row cannot be taken in.`,
+        'dollars',
+        cell,
+      ),
+    ];
   }
 
   /** A currency behind a name in the cells of a row: "Sample Beach Co-Invest II (EUR)". */
