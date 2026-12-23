@@ -157,6 +157,20 @@ describe('the wall around a deal', () => {
     expect(inside.conflicts.matches.map((m) => m.entityId)).toEqual([walled.id]);
   });
 
+  it('is not named by what an insider said of another deal', async () => {
+    const w = setup();
+    const { companyName } = await w.detail(USERS.head, IDS.opportunity.walled);
+    const twin = await w.create(USERS.deal, { companyName });
+    const said = await w.post(USERS.head, path(twin.id, '/conflict-checks'), { result: 'none' });
+    expect(said.status, said.text).toBe(201);
+    const seenBy = async (who: PreviewUser): Promise<unknown> =>
+      (await w.dossier(who, twin.id)).conflicts.checks.map((c) => c.matches);
+    expect(await seenBy(USERS.head)).toEqual([
+      [{ entity: 'opportunity', entityId: IDS.opportunity.walled }],
+    ]);
+    expect(await seenBy(USERS.deal)).toEqual([[]]);
+  });
+
   it('answers every address of a walled deal as one that does not exist', async () => {
     const w = setup();
     const id = IDS.opportunity.walled;
@@ -342,6 +356,20 @@ describe('the look for a conflict', () => {
     expect(matches.map((m) => [m.entity, m.entityId, m.by])).toEqual([
       ['investment', IDS.open, 'record'],
     ]);
+  });
+
+  it('takes no answer given on a page that did not show a name on record by now', async () => {
+    const w = setup();
+    const companyName = 'Trial Late Holdings';
+    const { id } = await w.create(USERS.deal, { companyName });
+    const answer = (seen: object[]): Promise<Answer> =>
+      w.post(USERS.head, path(id, '/conflict-checks'), { result: 'none', seen });
+    const later = await w.create(USERS.deal, { companyName, name: 'Project Late' });
+    const stale = await answer([]);
+    expect(stale.status).toBe(409);
+    expect(problemOf(stale).detail).toMatch(/since you opened the page/);
+    expect((await w.dossier(USERS.head, id)).conflicts.checks).toEqual([]);
+    expect((await answer([{ entity: 'opportunity', entityId: later.id }])).status).toBe(201);
   });
 
   it('tells only who reads the restricted names that they are compared by them', async () => {

@@ -9,9 +9,9 @@ import type {
   DealDossier,
   OpportunityDetail,
 } from '@pb/contracts';
-import { isLiveStage } from '@pb/workflows';
+import { isLiveStage, newNames } from '@pb/workflows';
 import { Badge, Card, EmptyLine, SectionHeader, TableWrap } from '../../components/ui.js';
-import { formatDateTime } from '../../lib/format.js';
+import { formatDateTime, plural } from '../../lib/format.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { closedTo, dealCommand, useSay } from './deal-api.js';
 import {
@@ -44,7 +44,14 @@ function NameOf({ match }: { match: ConflictMatch }): ReactNode {
   );
 }
 
-function Matches({ matches }: { matches: readonly ConflictMatch[] }): ReactNode {
+function Matches({
+  matches,
+  added,
+}: {
+  matches: readonly ConflictMatch[];
+  /** Those that were not before whoever answered last. */
+  added: readonly ConflictMatch[];
+}): ReactNode {
   return (
     <TableWrap label="Names on record that are the same">
       <table className="pb-table" aria-label="Names on record that are the same">
@@ -62,6 +69,9 @@ function Matches({ matches }: { matches: readonly ConflictMatch[] }): ReactNode 
             <tr key={`${m.entity}-${m.entityId}-${m.matched}`}>
               <td>
                 <NameOf match={m} />
+                {added.includes(m) ? (
+                  <span className="pb-cell-sub">New since the last answer</span>
+                ) : null}
               </td>
               <td>{CONFLICT_ENTITY[m.entity]}</td>
               <td className="pb-col-text">{m.where}</td>
@@ -77,11 +87,14 @@ function Matches({ matches }: { matches: readonly ConflictMatch[] }): ReactNode 
 
 function CheckForm({
   detail,
+  matches,
   roles,
   userId,
   log,
 }: {
   detail: OpportunityDetail;
+  /** The names above the form: the answer is of these, and of none that came since. */
+  matches: readonly ConflictMatch[];
   roles: readonly string[];
   userId: string | null;
   log: ActionLog;
@@ -108,6 +121,7 @@ function CheckForm({
       result,
       ...(isConditional ? { conditions: conditions.trim() } : {}),
       ...(note.trim() === '' ? {} : { note: note.trim() }),
+      seen: matches.map(({ entity, entityId }) => ({ entity, entityId })),
     };
     say(
       dealCommand.conflictCheck(detail.id, body),
@@ -186,7 +200,8 @@ export function ConflictCard({
   const { matches, checks, readsRestrictedNames } = conflicts;
   const isLive = isLiveStage(detail.stage);
   const inForce = detail.gates.conflict.result === null ? null : (checks[0] ?? null);
-  const compared = `Compared with our positions, the other deals and what the funds we follow hold${readsRestrictedNames ? ', and with the restricted names' : ''}, by the record, the name and every other name on record.`;
+  const added = inForce === null ? [] : newNames(matches, inForce.matches);
+  const compared = `Compared with our positions, the other deals and what the funds we follow hold${readsRestrictedNames ? ', and with the restricted names' : ''}, by the record, the name and every other name on record. A name that is written otherwise, as a short name or with another legal form, is found only once the company or the fund on record is also known by it.`;
   return (
     <Card testId="deal-conflict" id="deal-conflict">
       <SectionHeader
@@ -208,7 +223,14 @@ export function ConflictCard({
         />
       ) : (
         <>
-          <Matches matches={matches} />
+          <Matches matches={matches} added={added} />
+          {inForce === null || added.length === 0 ? null : (
+            <p className="pb-note pb-pipe-lead" data-testid="conflict-new-names">
+              {plural(added.length, 'name')} {added.length === 1 ? 'was' : 'were'} not before{' '}
+              {inForce.checkedBy.name}, who answered last. Somebody other than the deal lead looks
+              at {added.length === 1 ? 'it' : 'them'} and answers again.
+            </p>
+          )}
           <p className="pb-note pb-pipe-lead">{compared}</p>
         </>
       )}
@@ -252,7 +274,9 @@ export function ConflictCard({
           changed, so it is asked again.
         </p>
       ) : null}
-      {isLive ? <CheckForm detail={detail} roles={roles} userId={userId} log={log} /> : null}
+      {isLive ? (
+        <CheckForm detail={detail} matches={matches} roles={roles} userId={userId} log={log} />
+      ) : null}
     </Card>
   );
 }

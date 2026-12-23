@@ -58,9 +58,9 @@ const deal = (overrides: Partial<OpportunityDetail> = {}): OpportunityDetail =>
 const said = vi.fn<ActionLog['record']>();
 const log: ActionLog = { latest: null, entries: [], record: said, list: vi.fn() };
 
-const show = (card: ReactElement, routes: MockRoutes = {}): void => {
+const show = (card: ReactElement, routes: MockRoutes = {}): ReturnType<typeof renderWithQuery> => {
   mockApi({ [PIPE_PATHS.vehicles]: ok(vehicleListFixture()), ...routes });
-  renderWithQuery(card);
+  return renderWithQuery(card);
 };
 /** The route answers with the dossier as it stands after the command. */
 const answers = (path: string, after: Partial<DealDossier> = {}): MockRoutes => ({
@@ -314,9 +314,53 @@ describe('is there a conflict', () => {
     expect(sentPosts()).toEqual([
       [
         DEAL_PATHS.conflictChecks(ID_OF_DEAL),
-        { result: 'cleared_with_conditions', conditions: 'Our board member takes no part' },
+        {
+          result: 'cleared_with_conditions',
+          conditions: 'Our board member takes no part',
+          // The answer says which names were on the page, so none that came since counts as seen.
+          seen: [
+            { entity: 'investment', entityId: ID.inv1 },
+            { entity: 'restricted_name', entityId: DOSSIER_ID.restricted },
+          ],
+        },
       ],
     ]);
+  });
+
+  it('marks a name that was not before whoever answered last, and says how to find one written otherwise', () => {
+    const seen = matchFixture();
+    const late = matchFixture({
+      entity: 'restricted_name',
+      entityId: DOSSIER_ID.restricted,
+      name: 'Dune Logistics',
+      where: 'We sit on its board',
+      by: 'other_name',
+      recordId: null,
+    });
+    const checks = [checkFixture({ matches: [{ entity: seen.entity, entityId: seen.entityId }] })];
+    const gates = {
+      ...deal().gates,
+      conflict: { required: true, ok: true, result: 'none' as const },
+    };
+    const dossier = conflicts({ readsRestrictedNames: true, matches: [seen, late], checks });
+    const view = show(card(dossier, ['approver'], USER_ID.approver, { gates }));
+    const table = screen.getByRole('table', { name: 'Names on record that are the same' });
+    const [old, added] = within(table).getAllByRole('row').slice(1);
+    expect(old).not.toHaveTextContent('New since');
+    expect(added).toHaveTextContent('New since the last answer');
+    expect(screen.getByTestId('conflict-new-names')).toHaveTextContent(
+      '1 name was not before Harper Lindqvist, who answered last. Somebody other than the deal lead looks at it and answers again.',
+    );
+    expect(screen.getByTestId('deal-conflict')).toHaveTextContent(
+      'A name that is written otherwise, as a short name or with another legal form, is found only once the company or the fund on record is also known by it.',
+    );
+    view.unmount();
+
+    // While the look is asked anew every name is to be looked at, so none is marked.
+    const asked = { ...deal().gates, conflict: { required: true, ok: false, result: null } };
+    show(card(dossier, ['approver'], USER_ID.approver, { gates: asked }));
+    expect(screen.queryByTestId('conflict-new-names')).toBeNull();
+    expect(screen.getByTestId('deal-conflict')).not.toHaveTextContent('New since');
   });
 
   it('tells a reader who does not read the restricted names the same, whether one matches or not', () => {

@@ -35,6 +35,7 @@ import type {
 } from '@pb/contracts';
 import { normalizeName } from '@pb/validation';
 import {
+  NEW_NAMES_REFUSAL,
   NOT_AT_IC_REFUSAL,
   NOT_PASSED_REFUSAL,
   NO_COMMITTEE_REFUSAL,
@@ -54,6 +55,7 @@ import {
   linesOfSplit,
   mayVoteAs,
   missingVehicleRefusal,
+  newNames,
   proposeSplit,
   splitMachine,
   splitRefusal,
@@ -242,16 +244,23 @@ function matchesOf(
   return [...positions, ...deals];
 }
 
-const conflictsOf = (
+function conflictsOf(
   actor: SimActor,
   matches: ConflictMatch[],
   { said }: SimOpportunity,
-): DealConflicts => ({
-  isRequired: pipeline.conflictCheck.requiredForIc,
-  matches,
-  readsRestrictedNames: has(actor, READS_RESTRICTED),
-  checks: said.checks,
-});
+): DealConflicts {
+  // What somebody else had before them is named only as far as this reader may read it.
+  const readable = new Set(matches.map((m) => m.entityId));
+  return {
+    isRequired: pipeline.conflictCheck.requiredForIc,
+    matches,
+    readsRestrictedNames: has(actor, READS_RESTRICTED),
+    checks: said.checks.map((check) => ({
+      ...check,
+      matches: check.matches.filter((m) => readable.has(m.entityId)),
+    })),
+  };
+}
 
 function votesOf(
   ctx: SimContext,
@@ -484,6 +493,11 @@ export const conflictCheckRoute = defineSimRoute({
       if (!result.ok) return workflowProblem(result, { instance: url.pathname, simulated: true });
       const id = ctx.env.newId();
       const matches = matchesOf(ctx, credential, sim, answersOf(ctx, credential));
+      if (newNames(matches, body.seen ?? matches).length > 0)
+        return problem(409, 'conflict', NEW_NAMES_REFUSAL, {
+          instance: url.pathname,
+          simulated: true,
+        });
       sim.said.checks = [
         {
           id,

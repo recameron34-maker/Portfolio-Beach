@@ -5,7 +5,14 @@ import { conflictEntity, conflictResult } from '@pb/contracts';
 import type { ConflictCheckBody, ConflictMatch, DealConflicts } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { attempt, conflictCheckMachine, conflictCommandOf, conflictStateOf } from '@pb/workflows';
+import {
+  attempt,
+  conflictCheckMachine,
+  conflictCommandOf,
+  conflictStateOf,
+  NEW_NAMES_REFUSAL,
+  newNames,
+} from '@pb/workflows';
 import { ProblemError, workflowProblem } from '../common/problem.js';
 import type { AuditWriter } from '../db/db.service.js';
 import { FUND_COMMITMENT_DEAL_TYPE } from '../portfolio/commitment-position.js';
@@ -256,6 +263,8 @@ export async function recordConflictCheck(
   );
   if (!result.ok) throw workflowProblem(result);
   const matches = await loadMatches();
+  if (newNames(matches, body.seen ?? matches).length > 0)
+    throw new ProblemError(409, 'conflict', NEW_NAMES_REFUSAL);
   const id = (
     await tx
       .insert(check)

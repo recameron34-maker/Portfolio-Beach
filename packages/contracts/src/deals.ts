@@ -188,6 +188,9 @@ export const conflictMatch = z.object({
 });
 export type ConflictMatch = z.infer<typeof conflictMatch>;
 
+/** One of those records and nothing else of it. */
+const namedRecord = z.object({ entity: conflictEntity, entityId: s.uuid });
+
 export const conflictCheck = z.object({
   id: s.uuid,
   result: c.conflictResult,
@@ -196,7 +199,7 @@ export const conflictCheck = z.object({
   checkedBy: c.person,
   checkedAt: timestamp,
   /** How many of the records the approver had before them the reader may read. */
-  matches: z.array(z.object({ entity: conflictEntity, entityId: s.uuid })),
+  matches: z.array(namedRecord),
 });
 export type ConflictCheck = z.infer<typeof conflictCheck>;
 
@@ -220,6 +223,8 @@ export const conflictCheckBody = z
     result: c.conflictResult,
     conditions: words(1000).optional(),
     note: words(1000).optional(),
+    /** What the page showed: an answer is refused when a record it did not show matches by now. */
+    seen: z.array(namedRecord).max(2000).optional(),
   })
   .strict()
   .superRefine((body, ctx) => {

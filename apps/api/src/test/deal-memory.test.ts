@@ -219,6 +219,29 @@ describe('a restricted name', () => {
     }
   });
 
+  it('that came on record while an approver had the page open is looked at before the answer counts', async () => {
+    const LATE = 'Trial Late Mills';
+    const { id } = await create({ companyName: LATE });
+    const answer = async (seen: object[]): Promise<Response> =>
+      post('head.one', id, '/conflict-checks', { result: 'none', seen });
+    await h.runtime.db.query('insert into core.restricted_name (name, reason) values ($1, $2)', [
+      LATE,
+      REASON,
+    ]);
+    const stale = await answer([]);
+    expect(stale.status).toBe(409);
+    expect(problem(stale).detail).toMatch(/since you opened the page/);
+    const { matches, checks } = (await dossier('head.one', id)).conflicts;
+    expect(matches).toMatchObject([{ entity: 'restricted_name', name: LATE }]);
+    expect(checks).toEqual([]);
+    const shown = matches.map(({ entity, entityId }) => ({ entity, entityId }));
+    expect((await answer(shown)).status).toBe(201);
+    // One that is gone again by then stands in no one's way.
+    expect(
+      (await answer([...shown, { entity: 'investment', entityId: randomUUID() }])).status,
+    ).toBe(201);
+  });
+
   it('is compared with a deal for them alone, and the desk is not even told that one matched', async () => {
     const plain = await create({ companyName: 'Trial Open Mills' });
     const held = await create({ companyName: NAME.toUpperCase() });

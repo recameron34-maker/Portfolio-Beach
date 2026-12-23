@@ -168,6 +168,25 @@ export function conflictGate(
   return { required: isRequired, ok: !isRequired || isOpen, result };
 }
 
+/** A record with the name of a deal: a position, another deal, what a fund holds, a restricted name. */
+export interface NamedRecord {
+  entity: string;
+  entityId: string;
+}
+
+/** The records whose name is the deal's now and that were not among those before: a new conflict. */
+export function newNames<T extends NamedRecord>(
+  matches: readonly T[],
+  before: readonly NamedRecord[],
+): T[] {
+  const keyOf = ({ entity, entityId }: NamedRecord): string => `${entity} ${entityId}`;
+  const known = new Set(before.map(keyOf));
+  return matches.filter((match) => !known.has(keyOf(match)));
+}
+
+export const NEW_NAMES_REFUSAL =
+  'another name on record is the same as one of this deal since you opened the page: look at it and answer again';
+
 const CONFLICT_STATES: Record<ConflictAnswer, ConflictState> = {
   none: 'Clear',
   cleared_with_conditions: 'ClearedWithConditions',
