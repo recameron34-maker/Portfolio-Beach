@@ -21,9 +21,7 @@ function committeeWords({ members, quorum, setBy, setAt }: Committee): string {
   if (members.length === 0)
     return 'No committee is set. An approver records the decision on a deal, and that one record is enough.';
   const by =
-    setBy === null || setAt === null
-      ? ''
-      : ` Set by ${setBy.name} on ${formatDate(dayOf(setAt))}.`;
+    setBy === null || setAt === null ? '' : ` Set by ${setBy.name} on ${formatDate(dayOf(setAt))}.`;
   return `${joinList(members.map((m) => m.name))} ${members.length === 1 ? 'votes' : 'vote'} on a deal at IC, and ${quorum} of ${members.length} must be there. A decision is recorded once more are for it than against, or more against than for.${by}`;
 }
 

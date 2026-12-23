@@ -166,8 +166,7 @@ export class Asked {
     return (['noneReceived', 'paidOnce'] as const).flatMap((field) => {
       const sheets = new Map<string, DraftRow[]>();
       for (const row of this.open[field])
-        if (readsRow(row, sees))
-          sheets.set(row.sheet, [...(sheets.get(row.sheet) ?? []), row]);
+        if (readsRow(row, sees)) sheets.set(row.sheet, [...(sheets.get(row.sheet) ?? []), row]);
       return [...sheets].map(([sheet, rows]) => ({
         sheet,
         field,

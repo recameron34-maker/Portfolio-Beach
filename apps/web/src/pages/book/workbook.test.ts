@@ -222,8 +222,9 @@ describe('the workbook of everything on record', () => {
     const deal = { name: 'Trial Larch', stage: 'deal_stage.passed', note: 'Priced too high' };
     const [, headings = [], row = []] =
       (await rowsOf({ deal: [record(deal, 'deal')] })).get('deal') ?? [];
-    expect(headings.slice(-2)).toEqual(['Stage', 'Note']);
-    expect(row.slice(-2)).toEqual(['Passed', 'Priced too high']);
+    const at = headings.indexOf('Stage');
+    expect(headings.slice(at, at + 2)).toEqual(['Stage', 'Note']);
+    expect(row.slice(at, at + 2)).toEqual(['Passed', 'Priced too high']);
   });
 
   it('holds every record of the book, each under the headings of the blank workbook', async () => {

@@ -54,8 +54,7 @@ export function dealStanding(
   outcome: string | null,
 ): { stage: DealStage; outcome: string | null } | null {
   if (outcome === DEAL_PASSED) return { stage: 'Passed', outcome };
-  if (stage === 'Passed')
-    return outcome === DEAL_TAKEN ? null : { stage, outcome: DEAL_PASSED };
+  if (stage === 'Passed') return outcome === DEAL_TAKEN ? null : { stage, outcome: DEAL_PASSED };
   if (stage === 'Closed' || (stage === null && outcome === DEAL_TAKEN))
     return { stage: 'Closed', outcome: DEAL_TAKEN };
   return { stage: stage ?? 'Sourced', outcome: null };

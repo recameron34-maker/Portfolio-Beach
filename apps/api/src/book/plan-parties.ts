@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { D } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
 import { normalizeName, placeOf } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';

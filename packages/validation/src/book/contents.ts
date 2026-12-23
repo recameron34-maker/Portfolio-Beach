@@ -6,7 +6,14 @@ import type { GridTable } from './table.js';
 import { countryOf } from './countries.js';
 import { termOf, wordsOfList } from './terms.js';
 import type { TermLists } from './terms.js';
-import { dateParts, dayOfNoYear, isExpected, isGap, letteredPeriod, numberParts } from './values.js';
+import {
+  dateParts,
+  dayOfNoYear,
+  isExpected,
+  isGap,
+  letteredPeriod,
+  numberParts,
+} from './values.js';
 
 /*
  * What the cells under a heading are, from the first rows of a table: names, amounts, dates or

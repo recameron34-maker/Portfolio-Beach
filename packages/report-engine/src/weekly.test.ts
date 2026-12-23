@@ -644,7 +644,11 @@ describe('buildWeeklyPipeline: the pipeline section of the weekly report', () =>
     expect(pipelineOf([dated]).moves.map((m) => [m.name, m.movedOn])).toEqual([
       ['Project 03', '2025-08-06'],
     ]);
-    const before = { ...dated, moves: [move('2025-07-31', null, 'Passed')], decidedOn: '2025-07-31' };
+    const before = {
+      ...dated,
+      moves: [move('2025-07-31', null, 'Passed')],
+      decidedOn: '2025-07-31',
+    };
     expect(pipelineOf([{ ...before, receivedDate: '2025-07-20' }]).moves).toEqual([]);
   });
 

@@ -387,10 +387,11 @@ describe('opportunity page', () => {
     async (part) => {
       const scrolled = vi.fn();
       Element.prototype.scrollIntoView = scrolled;
+      const deal = opportunityDetailFixture();
       // As the private portal has it: the whole address stands after the first "#".
-      window.location.hash = `/pipeline/${OPP_ID}#${part}`;
+      window.location.hash = `/pipeline/${deal.id}#${part}`;
       try {
-        open(['approver'], opportunityDetailFixture());
+        open(['approver'], deal);
         await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(1));
         expect(scrolled.mock.contexts[0]).toBe(document.getElementById(part));
       } finally {

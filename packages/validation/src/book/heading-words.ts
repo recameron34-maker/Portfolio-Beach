@@ -839,10 +839,7 @@ export const LEFT_OUT: Partial<Record<BookKind, readonly (readonly [string, stri
   commitment: [OF_THE_WHOLE_FUND],
   client_commitment: [OF_THE_WHOLE_FUND],
   deal: [
-    [
-      'probability|likelihood',
-      'the pipeline keeps the stage a deal is at, not how likely it is',
-    ],
+    ['probability|likelihood', 'the pipeline keeps the stage a deal is at, not how likely it is'],
     [
       'deal size|transaction size|enterprise value|ev|total equity|ebitda|revenue',
       'it is the size of the whole deal, not our part of it',

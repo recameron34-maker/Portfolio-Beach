@@ -166,15 +166,21 @@ describe('a new record in a form', () => {
   it('asks a new deal at which stage it is, and one on record no more: the pipeline moves it', () => {
     const keysOf = (record: BookRecord | null): string[] =>
       fieldsShown('deal', NONE, record).map((field) => field.key);
-    expect(keysOf(null).slice(-2)).toEqual(['stage', 'note']);
+    const asked = keysOf(null);
+    expect(asked).toEqual(expect.arrayContaining(['stage', 'note', 'outcome', 'decidedOn']));
     const deal: BookRecord = {
       id: '00000000-0000-4000-8000-0000000000d1',
       title: 'Trial Larch',
-      values: { name: 'Trial Larch', stage: 'deal_stage.passed', note: 'Priced too high' },
+      values: { name: 'Trial Larch', stage: 'deal_stage.ic', note: 'Priced too high' },
       source: null,
       updatedAt: null,
     };
-    expect(keysOf(deal)).toEqual(keysOf(null).slice(0, -2));
+    // How it ended is asked once it is over: until then it is passed and closed on its page.
+    const ended = ['outcome', 'decidedOn', 'passReason', 'askedAmount', 'receivedAmount'];
+    const once = ['stage', 'note'];
+    expect(keysOf(deal)).toEqual(asked.filter((key) => ![...once, ...ended].includes(key)));
+    const values = { ...deal.values, stage: 'deal_stage.passed', outcome: 'deal_outcome.passed' };
+    expect(keysOf({ ...deal, values })).toEqual(asked.filter((key) => !once.includes(key)));
   });
 
   it('asks for a cash flow in one way, a type and an amount, and needs the amount', () => {

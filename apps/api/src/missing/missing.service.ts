@@ -148,7 +148,7 @@ async function loadWanted(
     ids.set(kind, (ids.get(kind) ?? new Set()).add(id));
   }
   const values = new Map<BookKind, ReadonlyMap<string, BookValues>>();
-  for (const [kind, wanted] of ids) 
+  for (const [kind, wanted] of ids)
     values.set(kind, await loadValuesOf(tx, kind, [...wanted], zone));
 
   const known = (wanted: RecordWanted, number: string | null): BookValues | null => {
