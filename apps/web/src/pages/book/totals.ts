@@ -336,10 +336,12 @@ function reasonWords(
     case 'digits':
       return each(
         (row) =>
-          `is ${amountOf(row)}. With two digits the other way round it is ${text(to ?? '0')}, which is the difference.`,
+          `is ${amountOf(row)}. With two digits the other way round it is ${text(to ?? '0')}, which would explain the difference.`,
       );
     case 'sign':
-      return each((row) => `is ${amountOf(row)}. With the other sign it is the difference.`);
+      return each(
+        (row) => `is ${amountOf(row)}. With the other sign it would explain the difference.`,
+      );
     case 'double':
       return each(
         (row) =>
@@ -348,12 +350,12 @@ function reasonWords(
     case 'too small':
       return each(
         (row) =>
-          `is ${amountOf(row)}. ${upperFirst(TIMES_WORDS[unit])} that, ${text(to ?? '0')}, is the difference: its cell may be in ${UNIT_WORDS[unit]}.`,
+          `is ${amountOf(row)}. ${upperFirst(TIMES_WORDS[unit])} that is ${text(to ?? '0')}, which would explain the difference: its cell may be in ${UNIT_WORDS[unit]}.`,
       );
     case 'too large':
       return each(
         (row) =>
-          `is ${amountOf(row)}, ${TIMES_WORDS[unit]} ${text(to ?? '0')}, and that is the difference.`,
+          `is ${amountOf(row)}, ${TIMES_WORDS[unit]} ${text(to ?? '0')}, which would explain the difference.`,
       );
     case 'given in': {
       const full = D(value ?? '0')

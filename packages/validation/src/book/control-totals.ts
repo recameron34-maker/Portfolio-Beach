@@ -576,8 +576,10 @@ export class ControlTotals {
     const found: TotalReason[] = [];
     const twice = this.twice(rows, D(value), D(inBook), slack);
     if (isCount) {
+      // As many as are missing, or they are not what is.
       const numbers = apart.isPositive() ? this.noRecords(place.sheet) : [];
-      if (numbers.length > 0) found.push({ because: 'no record', numbers });
+      if (numbers.length > 0 && apart.lte(String(numbers.length)))
+        found.push({ because: 'no record', numbers });
       return [...(found.length === 0 ? twice : found), ...out.reasons];
     }
     const inIt = rows.filter(({ part }) => IN_BOOK.has(part));
@@ -763,9 +765,19 @@ export class ControlTotals {
     const places = placesChanged(apart.abs(), slack);
     // The amounts each slip would have to be of, so that a row costs no more than to compare it.
     const slips = SLIPS.map((slip) => {
-      const [a, b] = [least.div(slip.leaves), most.div(slip.leaves)];
-      return a.lte(b) ? { ...slip, from: a, to: b } : { ...slip, from: b, to: a };
+      const { because, leaves, times = '1' } = slip;
+      // An amount in thousands was rounded there, to the whole at the most: a thousand times that in full.
+      const wide = because === 'too small' ? D(times).div('2') : ZERO;
+      const [a, b] = [least.minus(wide).div(leaves), most.plus(wide).div(leaves)];
+      return { ...slip, wide, from: a.lte(b) ? a : b, to: a.lte(b) ? b : a };
     });
+    const isLeft = (amount: DecimalValue, { leaves, wide }: (typeof slips)[number]): boolean =>
+      wide.isZero() ||
+      amount
+        .times(leaves)
+        .minus(apart)
+        .abs()
+        .lte(wide.div(D('10').pow(amount.decimalPlaces())).plus(slack));
     return rows.flatMap((row): TotalReason[] => {
       const amount = this.amountIn(row, measure);
       if (amount === null || amount.isZero()) return [];
@@ -774,7 +786,9 @@ export class ControlTotals {
         .find((to) => to.minus(amount).gte(least) && to.minus(amount).lte(most));
       if (changed !== undefined)
         return [{ because: 'digits', rows: [row], to: changed.toFixed(2) }];
-      const slip = slips.find(({ from, to }) => amount.gte(from) && amount.lte(to));
+      const slip = slips.find(
+        (one) => amount.gte(one.from) && amount.lte(one.to) && isLeft(amount, one),
+      );
       if (slip === undefined) return [];
       const { because, leaves, times } = slip;
       if (because === 'sign') return [{ because, rows: [row] }];

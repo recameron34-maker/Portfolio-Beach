@@ -419,14 +419,28 @@ describe('a total held against its line', () => {
     expect(words(paidIn('35,450,000'))).toEqual([
       '$9,000,000 less here',
       'Row 4, Trial Maple Software, holds exactly this amount. The source may count it twice, or the file may lack one like it.',
-      'Row 2, Example Cedar Holdings, is $12,000,000. With two digits the other way round it is $21,000,000, which is the difference.',
+      'Row 2, Example Cedar Holdings, is $12,000,000. With two digits the other way round it is $21,000,000, which would explain the difference.',
     ]);
     expect(words(paidIn('25,550,000'))).toEqual([
       '$900,000 more here',
-      'Row 3, Sample Dune Foods, is $5,450,000. With two digits the other way round it is $4,550,000, which is the difference.',
+      'Row 3, Sample Dune Foods, is $5,450,000. With two digits the other way round it is $4,550,000, which would explain the difference.',
     ]);
     expect(words(paidIn('21,950,000'))[1]).toBe(
       'Row 4, Trial Maple Software, is $9,000,000, which is twice $4,500,000. Half of it is the difference.',
+    );
+    // The amount it would be is not the difference: that is what lies between the two.
+    expect(words(paidIn('15,550,000'))).toEqual([
+      '$10,900,000 more here',
+      'Row 3, Sample Dune Foods, is $5,450,000. With the other sign it would explain the difference.',
+    ]);
+    const small = file([...HOLDINGS, holding('Example Quartz Health', '1686.26')]);
+    expect(words(paidIn('28,136,256.25'), small)).toEqual([
+      '$1,684,569.99 less here',
+      'Row 5, Example Quartz Health, is $1,686.26. A thousand times that is $1,686,260, which would explain the difference: its cell may be in thousands.',
+    ]);
+    const large = file([...HOLDINGS, holding('Example Quartz Health', '1686256250.00')]);
+    expect(words(paidIn('28,136,256.25'), large)[1]).toBe(
+      'Row 5, Example Quartz Health, is $1,686,256,250, a thousand times $1,686,256.25, which would explain the difference.',
     );
   });
 
