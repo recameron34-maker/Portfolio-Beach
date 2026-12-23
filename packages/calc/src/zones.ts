@@ -29,10 +29,11 @@ function formatOf(zone: string): Intl.DateTimeFormat {
 
 /**
  * Whether a zone can be used, by its name in the zone database ("America/Chicago"). An offset such
- * as "+05:30" cannot: a Postgres database reads its sign the other way round.
+ * as "+05:30" cannot: a Postgres database reads its sign the other way round. Nor can letters alone:
+ * it takes "IST" for the hours of Israel, and a browser for those of India.
  */
 export function knowsZone(name: string): boolean {
-  if (!/^[A-Za-z]/.test(name)) return false;
+  if (name !== UTC && !/^[A-Za-z]+[/\d]/.test(name)) return false;
   try {
     formatOf(name);
     return true;

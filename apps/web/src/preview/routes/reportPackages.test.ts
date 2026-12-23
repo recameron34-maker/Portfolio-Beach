@@ -2682,6 +2682,7 @@ describe('reporting packages in the preview: the distribution log (decision 0031
       const evening = { now: () => '2025-07-01T01:00:00.000Z' };
       const { f } = session(generated, book, false, evening, there);
       const done = await released(f, TEAM, (await started(f, 'ir.one', clientA, prior)).id);
+      expect(done.releasedOn).toBe('2025-06-30');
       const kept = await fileOf(f, 'ir.one', filePath(done.id));
       const { sheets } = await readWorkbook(kept.bytes, { inflateRaw: browserInflateRaw });
       expect(sheets[0]!.rows).toContainEqual(['Approved on', 'Jun 30, 2025']);

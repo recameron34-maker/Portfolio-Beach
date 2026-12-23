@@ -55,10 +55,16 @@ describe('a time zone', () => {
       expect(knowsZone(none), none).toBe(false);
   });
 
+  it('is not known by letters alone, which mean one place here and another to a database', () => {
+    for (const letters of ['IST', 'CST', 'CET', 'ACT', 'EST'])
+      expect(knowsZone(letters), letters).toBe(false);
+    expect(() => dayIn('2026-12-24T01:00:00Z', 'IST')).toThrow(CalcError);
+  });
+
   it('is that of this computer, or UTC when the computer names none that can be used', () => {
     expect(knowsZone(zoneHere())).toBe(true);
     expect(zoneHere(() => 'Asia/Tokyo')).toBe('Asia/Tokyo');
-    for (const named of [undefined, '', 'Etc/Unknown', '+05:30'])
+    for (const named of [undefined, '', 'Etc/Unknown', '+05:30', 'CET'])
       expect(zoneHere(() => named)).toBe(UTC);
   });
 });

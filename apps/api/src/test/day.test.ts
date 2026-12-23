@@ -103,6 +103,8 @@ describe('the day is the day of the zone the portal is set to', () => {
       released = await command('ops.one', id, { command: 'release' });
     });
 
+    afterEach(evening);
+
     const sent = (sentOn: string) =>
       post('ir.one', `${PACKAGES}/${released.id}/distributions`, {
         code: WORKBOOK,
@@ -123,6 +125,25 @@ describe('the day is the day of the zone the portal is set to', () => {
       expect(released.approvedAt).toBe('2025-07-01T01:00:00.000Z');
       expect(sheets[0]!.rows).toContainEqual(['Approved on', 'Jun 30, 2025']);
     });
+
+    it.each([
+      ['UTC', '2025-07-01T01:00:00Z', '2025-07-01'],
+      [CHICAGO, '2025-07-01T01:00:00Z', '2025-06-30'],
+      ['Pacific/Honolulu', '2025-07-01T09:59:00Z', '2025-06-30'],
+      ['Asia/Tokyo', '2025-07-01T01:00:00Z', '2025-07-01'],
+    ])(
+      'says the day it was released in %s, on which a file can be sent',
+      async (zone, now, day) => {
+        setTo(now, zone);
+        const detail = detailOf(await read('ir.one', `${PACKAGES}/${released.id}`));
+        expect(detail.releasedOn).toBe(day);
+        await sent(day).expect(201);
+        const { detail: refusal } = problemDetails.parse(
+          (await sent(addDays(day, -1)).expect(422)).body,
+        );
+        expect(refusal).toContain('a file is not sent before its package is released');
+      },
+    );
 
     it('was sent that same evening', async () => {
       const { sentOn } = reportPackageDistribution.parse((await sent(today).expect(201)).body);

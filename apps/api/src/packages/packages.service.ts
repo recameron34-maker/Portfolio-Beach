@@ -1425,6 +1425,7 @@ export class PackagesService {
       correctionReason: record.correctionReason,
       contentHash: record.contentHash,
       releasedBy,
+      releasedOn: record.releasedAt === null ? null : this.adapters.clock.dayOf(record.releasedAt),
       content,
       findings,
       tieOutExplanations: record.tieOutExplanations as Record<string, string>,

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { dayIn, knowsZone } from '@pb/calc';
 import type { DbHandle } from '@pb/db';
 import { createTestDb } from '@pb/db/testing';
 import { buildRuntime } from '../composition.js';
@@ -48,12 +49,40 @@ describe('the time zone the server counts its days in (decision 0041, D47)', () 
     expect(clock.dayOf('2025-07-01T01:00:00Z')).toBe('2025-06-30');
   });
 
-  // An offset is no name: a database reads its sign the other way round.
-  it.each(['Mars/Base', '+05:30', ''])('cannot be "%s", and the setting is named', (zone) => {
-    expect(() => loadConfig({ PB_TIME_ZONE: zone })).toThrow(
-      /PB_TIME_ZONE[^]*time zone by its name/,
+  it('has one name for one place: what the database says of a day is what the clock says', async () => {
+    // Every half hour of a day in winter and of a day in summer, so every midnight shows.
+    const moments = ['2025-01-15', '2025-07-15'].flatMap((day) =>
+      Array.from({ length: 48 }, (_, n) =>
+        new Date(Date.parse(`${day}T00:00:00Z`) + n * 1_800_000).toISOString(),
+      ),
     );
+    // Both lists of the database: the names of its zones, and the letters it reads as hours.
+    const known = await db.query<{ name: string }>(
+      'select name from pg_timezone_names union select abbrev from pg_timezone_abbrevs order by 1',
+    );
+    const taken = known.map(({ name }) => name).filter(knowsZone);
+    expect(taken).toEqual(expect.arrayContaining(['UTC', 'America/Chicago', 'EST5EDT']));
+    const read = await db.query<{ name: string; days: string }>(
+      `select name, string_agg((at at time zone name)::date::text, ' ' order by at) as days
+       from unnest($1::text[]) as name, unnest($2::timestamptz[]) as at group by name order by name`,
+      [taken, moments],
+    );
+    expect(read).toHaveLength(taken.length);
+    const apart = read.filter(
+      ({ name, days }) => days !== moments.map((at) => dayIn(at, name)).join(' '),
+    );
+    expect(apart.map(({ name }) => name)).toEqual([]);
   });
+
+  // An offset is no name, and nor are letters alone: a database reads both in a way of its own.
+  it.each(['Mars/Base', '+05:30', 'IST', ''])(
+    'cannot be "%s", and the setting is named',
+    (zone) => {
+      expect(() => loadConfig({ PB_TIME_ZONE: zone })).toThrow(
+        /PB_TIME_ZONE[^]*time zone by its name/,
+      );
+    },
+  );
 
   it('stops the server where the database does not know it: the two would count other days', async () => {
     const older: DbHandle = {
