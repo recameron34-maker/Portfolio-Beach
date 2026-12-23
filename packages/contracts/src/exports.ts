@@ -71,5 +71,5 @@ export const exportRecord = z.object({
 });
 export type ExportRecord = z.infer<typeof exportRecord>;
 
-/** The problem that asks for a reason: the page asks the person and sends the same again with it. */
+/** The problem that asks for a reason, or for another one: the page asks the person and sends the same again with it. */
 export const REASON_NEEDED = 'reason-needed';

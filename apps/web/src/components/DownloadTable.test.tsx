@@ -214,6 +214,39 @@ describe('a table that is taken away', () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
+  it('asks again, in the words of the portal, for a reason it cannot keep', async () => {
+    const asks = (detail: string) => ({
+      status: 422,
+      body: {
+        type: `https://portfolio-beach.example/problems/${REASON_NEEDED}`,
+        title: 'Unprocessable',
+        status: 422,
+        detail,
+        request_id: 'test',
+      },
+    });
+    const NAMED = 'This reason names Trial Cedar Holdings, which is behind a wall.';
+    mockApi({
+      [EXPORTS]: (...asked) => {
+        const reason = sent().at(-1)?.reason;
+        if (reason === undefined) return asks('This file has 2,001 rows.');
+        return String(reason).includes('Cedar') ? asks(NAMED) : exportRoute(...asked);
+      },
+    });
+    const read = vi.fn(() => Promise.resolve(ROWS));
+    show(tableFile('positions', COLUMNS, read));
+    await userEvent.click(screen.getByRole('button', { name: 'Download: Positions' }));
+    const answer = async (words: string): Promise<void> => {
+      await userEvent.type(await screen.findByRole('textbox', { name: /Reason/ }), words);
+      await userEvent.click(screen.getByRole('button', { name: 'Download' }));
+    };
+    await answer('For the sale of Cedar');
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent(NAMED));
+    await answer('For the sale');
+    await waitFor(() => expect(said()).toHaveTextContent('3 rows'));
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
   it('says that nothing was downloaded when the list cannot be read, or may not be taken away', async () => {
     mockApi({});
     show(tableFile('positions', COLUMNS, () => Promise.reject(new TypeError('Failed to fetch'))));

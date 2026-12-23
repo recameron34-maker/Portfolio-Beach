@@ -60,6 +60,12 @@ describe('what a text gives away of a name behind a wall', () => {
     expect(says('Own papers', 'Project Owl')).toBe(false);
   });
 
+  it('is not told by the little words that every sentence has', () => {
+    for (const behind of ['House of Cedar', 'The Quillon Group', 'Cedar and Sons', 'At One Trial'])
+      expect(says('What is due at the end of June, and to whom', behind), behind).toBe(false);
+    expect(says('For the house', 'House of Cedar')).toBe(true);
+  });
+
   it('is told by nothing when the text has no word of it', () => {
     expect(says('Waiting for approval')).toBe(false);
     expect(says(' & ')).toBe(false);

@@ -12,11 +12,11 @@ import type {
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { givenAway } from '@pb/workflows';
 import type { z } from 'zod';
 import { recordsOf } from '../audit/records.js';
 import { isUniqueViolationOn } from '../common/pg-errors.js';
 import { ProblemError } from '../common/problem.js';
+import { walledNameIn } from '../common/walled-names.js';
 import { DbService } from '../db/db.service.js';
 
 const { appUser, firstView, keptView } = schema;
@@ -43,42 +43,6 @@ const valuesOf = (kind: ListFilter['kind'], page: string, filters: Filters): str
   );
 
 /**
- * Every name on record that the person who asks may read, and whether a wall keeps it from others.
- * A wall around a sponsor hides its funds, its people and what is held with it; a company has no
- * wall of its own and is hidden while nothing in the open is about it.
- */
-const NAMES_ON_RECORD = sql`
-  with walled as (select entity_id as id from core.walled_record),
-  sponsor as (select id, name, id in (select id from walled) as hidden from core.sponsor),
-  fund as (select f.id, f.name, s.hidden from core.sponsor_fund f join sponsor s on s.id = f.sponsor_id),
-  position as (
-    select i.investment_number as name, i.portfolio_company_id as company, s.hidden or i.id in (select id from walled) as hidden
-      from core.investment i join sponsor s on s.id = i.sponsor_id),
-  deal as (
-    select name, company_name, portfolio_company_id as company, id in (select id from walled) as hidden
-      from deal.opportunity),
-  company as (
-    select c.id, c.name, coalesce(bool_and(about.hidden), false) as hidden
-      from core.portfolio_company c
-      left join (select company, hidden from position union all select company, hidden from deal) about
-        on about.company = c.id
-     group by c.id)
-  select name, hidden from sponsor
-  union all select a.alias, s.hidden from core.record_alias a join sponsor s on s.id = a.sponsor_id
-  union all select name, hidden from fund
-  union all select a.alias, f.hidden from core.fund_alias a join fund f on f.id = a.sponsor_fund_id
-  union all select p.full_name, s.hidden from rel.contact p join sponsor s on s.id = p.sponsor_id
-  union all select name, hidden from position
-  union all select unnest(array[name, company_name]), hidden from deal
-  union all select name, hidden from company
-  union all select a.alias, c.hidden from core.company_alias a join company c on c.id = a.portfolio_company_id
-  union all select unnest(array[title, file_name]),
-    exists (select 1 from walled w where w.id in (d.id, d.investment_id, d.opportunity_id)) from doc.document d
-  union all select name, false from core.vehicle
-  union all select name, false from core.client
-  union all select label, false from core.taxonomy_term`;
-
-/**
  * The views that are kept of a page's list (decision 0041, D31). A view holds what an address says
  * and is read by its owner or, shared, by the team; row-level security keeps the rest away. What
  * it must never do is tell someone of a record behind a wall: a filter that names one its reader
@@ -102,7 +66,7 @@ export class ViewsService {
       throw new ProblemError(403, 'forbidden', 'This page needs a role you do not hold.');
     refuseUnknown(page, filters);
     return this.db.run(principal, requestId, async (tx, audit) => {
-      if (shared) await this.refuseWalledNames(tx, page, name, filters);
+      if (shared) await refuseWalledNames(tx, page, name, filters);
       const [own] = await tx
         .select({ views: count() })
         .from(keptView)
@@ -147,7 +111,7 @@ export class ViewsService {
         const { name = was.name, filters = was.filters, shared = was.isShared } = change;
         // Only what is new is held to the page: a filter it had once keeps nobody from the rest.
         if (change.filters !== undefined) refuseUnknown(page, change.filters);
-        if (shared) await this.refuseWalledNames(tx, page, name, filters);
+        if (shared) await refuseWalledNames(tx, page, name, filters);
         await underItsName(
           tx.update(keptView).set({ name, filters, isShared: shared }).where(eq(keptView.id, id)),
         );
@@ -240,31 +204,25 @@ export class ViewsService {
       }),
     };
   }
+}
 
-  /**
-   * What a person types into a view reaches the whole team as they typed it, so a shared one may
-   * not name a record behind a wall: not in its name and not in the words of its search.
-   */
-  private async refuseWalledNames(
-    tx: Tx,
-    page: string,
-    name: string,
-    filters: Filters,
-  ): Promise<void> {
-    const { rows } = await tx.execute<{ name: string; hidden: boolean }>(NAMES_ON_RECORD);
-    const namesThat = (isHidden: boolean): string[] =>
-      rows.filter(({ hidden }) => hidden === isHidden).map((row) => row.name);
-    const [behindWalls, inTheOpen] = [namesThat(true), namesThat(false)];
-    for (const text of [name, ...valuesOf('words', page, filters)]) {
-      const named = givenAway(text, behindWalls, inTheOpen);
-      if (named !== undefined)
-        throw new ProblemError(
-          422,
-          'names-a-walled-record',
-          `This view names ${named}, which is behind a wall, and the whole team would read it. Keep the view for yourself, or put it in other words.`,
-        );
-    }
-  }
+/**
+ * What a person types into a view reaches the whole team as they typed it, so a shared one may
+ * not name a record behind a wall: not in its name and not in the words of its search.
+ */
+async function refuseWalledNames(
+  tx: Tx,
+  page: string,
+  name: string,
+  filters: Filters,
+): Promise<void> {
+  const named = await walledNameIn(tx, [name, ...valuesOf('words', page, filters)]);
+  if (named !== undefined)
+    throw new ProblemError(
+      422,
+      'names-a-walled-record',
+      `This view names ${named}, which is behind a wall, and the whole team would read it. Keep the view for yourself, or put it in other words.`,
+    );
 }
 
 /** Writes a view. A person tells their own of a page apart by name, so the database keeps no two of one. */

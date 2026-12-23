@@ -41,6 +41,10 @@ export function namesHold(names: readonly (string | null | undefined)[], search:
 
 /** A beginning shorter than this says nobody: "all" is no word about a company called Alliance. */
 const TELLING_LETTERS = 4;
+/** Every sentence has these words, so none of them says that a House of Cedar is meant. */
+const LITTLE_WORDS: ReadonlySet<string> = new Set(
+  'a an and as at by for from in is it of on or our the to with'.split(' '),
+);
 
 /**
  * The name behind a wall that a text gives away to whoever reads it, if there is one: the words the
@@ -52,7 +56,7 @@ export function givenAway(
   behindWalls: readonly string[],
   inTheOpen: readonly string[],
 ): string | undefined {
-  const typed = searchWords(text.toLowerCase());
+  const typed = searchWords(text.toLowerCase()).filter((word) => !LITTLE_WORDS.has(word));
   const saidOf = (name: string): string[] => {
     const own = wordsOf(name.toLowerCase());
     return typed.filter((word) =>

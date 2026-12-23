@@ -114,14 +114,42 @@ describe('POST /exports', () => {
     await take('deal.one', { list: 'positions', rows: 2000 }).expect(201);
   });
 
-  it('puts the table of a record on the record, and is not found for who may not see it', async () => {
-    const walled = h.dataset.scenarios.walled_deal?.[0] ?? '';
+  /** A position behind the first wall, by its company, and someone of the deal team inside. */
+  const walledPosition = (): { id: string; company: string; insider: string } => {
+    const id = h.dataset.scenarios.walled_deal?.[0] ?? '';
     const members = h.dataset.walls[0]?.memberUserIds ?? [];
-    const insider = h.dataset.users.find(
-      ({ id, roles }) => members.includes(id) && roles.includes('deal_team'),
-    );
+    const companyId = h.dataset.investments.find((i) => i.id === id)?.portfolioCompanyId;
+    return {
+      id,
+      company: h.dataset.portfolioCompanies.find((c) => c.id === companyId)?.name ?? '',
+      insider:
+        h.dataset.users.find((u) => members.includes(u.id) && u.roles.includes('deal_team'))
+          ?.externalId ?? '',
+    };
+  };
+
+  it('takes no reason that names what is behind a wall, which everyone who reads the trail would read', async () => {
+    const { id, company, insider } = walledPosition();
+    const before = await events();
+    const large = { list: 'positions', rows: 2001, reason: `For the sale of ${company}` };
+    const refused = await take(insider, large);
+    expect(refused.status).toBe(422);
+    expect(refused.body).toMatchObject({
+      type: `https://portfolio-beach.example/problems/${REASON_NEEDED}`,
+      detail: `This reason names ${company}, which is behind a wall, and everyone who reads the audit trail would read it. Say what the file is for in other words.`,
+    });
+    expect(await events()).toBe(before);
+    await take(insider, { ...large, reason: 'For the sale we signed' }).expect(201);
+    // About the record itself it is told to nobody who may not open the record.
+    await take(insider, { ...large, list: 'deal.valuations', record: id }).expect(201);
+    // To someone outside the wall nothing is said: the same words are only words.
+    await take('deal.one', large).expect(201);
+  });
+
+  it('puts the table of a record on the record, and is not found for who may not see it', async () => {
+    const { id: walled, insider } = walledPosition();
     const command = { list: 'deal.valuations', record: walled, rows: 4 };
-    const inside = await take(insider?.externalId ?? '', command);
+    const inside = await take(insider, command);
     const outside = await take('viewer.one', command);
     // The same answer as for a record there is not: it says nothing about a wall (SEC-5.3).
     expect(outside.status).toBe(404);

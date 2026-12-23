@@ -21,6 +21,7 @@ import { configInteger, configString } from '../common/definitions.js';
 import { ProblemError } from '../common/problem.js';
 import { ADAPTERS, DEFINITIONS, LOGGER } from '../common/tokens.js';
 import type { Logger } from '../common/logging.js';
+import { walledNameIn } from '../common/walled-names.js';
 import { DbService } from '../db/db.service.js';
 import type { AuditWriter } from '../db/db.service.js';
 import { loadCommitments } from '../portfolio/commitments.js';
@@ -162,6 +163,16 @@ export class ExportsService {
     const known: Partial<ListDefinition> = list === EVERYTHING.list ? {} : LISTS[list];
     const { of = 'list' } = known;
     const bulk = this.isBulk(rows, reason);
+    // Of a file about one record the trail tells the reason only with the record's name; of any
+    // other it is told as it was typed, to everyone who reads the trail (SEC-5.3).
+    const named =
+      reason === undefined || record !== undefined ? undefined : await walledNameIn(tx, [reason]);
+    if (named !== undefined)
+      throw new ProblemError(
+        422,
+        REASON_NEEDED,
+        `This reason names ${named}, which is behind a wall, and everyone who reads the audit trail would read it. Say what the file is for in other words.`,
+      );
     await audit({
       action: 'list.export',
       ...(record !== undefined && isNamed(of)
