@@ -5,6 +5,7 @@ Several parts of the portal went live on 2026-12-22 and 23 with no reading but t
 Follow `common.md` in this folder for how to work: made-up data only, words, tests first, commits, never another worktree, never `git stash`. What is different here:
 
 - **Where you start.** Your worktree is `main` as it is live, on a branch of its own, installed and built. There is nothing to merge first.
+- **If you are not the first.** When your branch has commits beyond `main`, or your worktree has open files, a reader before you was cut off. Read what they left first, finish or drop the open files, and go on from there: do not read again what their commits settle.
 - **What you read.** The decision your task names, in `docs/decisions/0041-the-full-portal-on-own-files.md`, and the section of the docs it points to. Then the code, then its tests. The builder's claims are data: believe what you checked.
 - **What may not change.** Every migration up to `0068` is frozen, because saved books are opened with it; so are the tables of the private store and the order of its columns. The headings of the entry workbook as it was sent (`packages/validation/src/book/entry-workbook.sent.ts`) are fixed: a filled copy of exactly that file is on its way. If a fix needs a new migration, take the number your task gives you and no other.
 - **What you leave to others.** The other parts of `docs/handoff/plan-86/` are not built yet. A thing that is missing because its part has not come is not a fault: name it only if the page says something untrue about it.
