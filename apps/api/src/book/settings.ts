@@ -1,7 +1,7 @@
-import type { TieTolerances } from '@pb/calc';
 import type { UnderwritingRevenueBounds } from '@pb/contracts';
 import type { AccountingRuleConfig } from '@pb/validation';
 import type { SettlementRule } from '@pb/workflows';
+import type { CheckTolerances } from '../against-record/lines.js';
 import { settlementRuleOf } from '../capital/settlement.js';
 import { configDecimal, configError, configInteger, configString } from '../common/definitions.js';
 import { intakeSettingsOf } from '../intake/stage.js';
@@ -28,7 +28,7 @@ export interface BookSettings {
   /** How many days apart two flows, or two notices, of one amount may be and still read like one with a slip in it. */
   sameFlowDays: number;
   /** How far apart the balances of a statement may be and still add up: the tolerances of the valuation suggestions. */
-  tie: TieTolerances;
+  tie: CheckTolerances;
   sanity: SanityLimits;
   unusualTerms: UnusualTerms;
   /** The revenue the plan of a base case may hold. */

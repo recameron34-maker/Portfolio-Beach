@@ -26,7 +26,7 @@ const compareClientName = (a: string | null, b: string | null): number => {
  * read (loadPositionFlows), since they show whether a later statement's totals are all on record
  * (docs/08 rule 18.4). Row-level security on mon.cash_flow follows the commitment's visibility.
  */
-async function loadCommitmentFlows(
+export async function loadCommitmentFlows(
   tx: Tx,
   ids: readonly string[],
 ): Promise<Map<string, FlowRow[]>> {
@@ -58,7 +58,7 @@ async function loadCommitmentFlows(
 }
 
 /** The approved statements of a set of commitments that name no position, by commitment. */
-async function loadCommitmentStatements(
+export async function loadCommitmentStatements(
   tx: Tx,
   ids: readonly string[],
 ): Promise<Map<string, StatementRow[]>> {

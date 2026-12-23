@@ -1,5 +1,6 @@
 import { capitalNoticeControlDetail } from './controls.js';
 import { BOOK_ROUTES } from './routes-book.js';
+import { statementsAgainstRecord, statementsQuery } from './against-record.js';
 import { missingData } from './missing.js';
 import { CONTROL_ROUTES } from './routes-controls.js';
 import { DISCLOSURE_ROUTES } from './routes-disclosures.js';
@@ -140,6 +141,17 @@ export const ROUTES: readonly RouteDefinition[] = [
     auth: true,
     query: s.asOfQuery,
     response: missingData,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/data/statements`,
+    summary:
+      'Statement against record: the latest statement of each account the caller can see, or every one of an account, line by line beside what our own record gives on its date, with what sets the two apart (M1)',
+    tags: ['data'],
+    roles: [],
+    auth: true,
+    query: statementsQuery,
+    response: statementsAgainstRecord,
   },
   {
     method: 'GET',

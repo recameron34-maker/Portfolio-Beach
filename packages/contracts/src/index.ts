@@ -30,6 +30,7 @@ export * from './routes-notes.js';
 export * from './book.js';
 export * from './routes-book.js';
 export * from './missing.js';
+export * from './against-record.js';
 export * from './tasks.js';
 export * from './work.js';
 export * from './calendar.js';

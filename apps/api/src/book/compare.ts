@@ -1,4 +1,3 @@
-import type { TieTolerances } from '@pb/calc';
 import type {
   BookKind,
   BookNameChoice,
@@ -7,6 +6,7 @@ import type {
 } from '@pb/contracts';
 import type { Tx } from '@pb/db';
 import { answerTo } from '@pb/validation';
+import type { CheckTolerances } from '../against-record/lines.js';
 import type { Asking } from './asked.js';
 import { declinedBefore } from './declined.js';
 import { loadFigureHolders, loadFigures } from './figures.js';
@@ -28,7 +28,7 @@ export interface Against {
   today: string;
   quarterTolerance: number;
   sameFlowDays: number;
-  tie: TieTolerances;
+  tie: CheckTolerances;
   sanity: SanityLimits;
   unusualTerms: UnusualTerms;
   revenueBounds: UnderwritingRevenueBounds;

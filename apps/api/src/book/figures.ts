@@ -57,12 +57,13 @@ const TAKEN_OUT = 'record_status.superseded';
 /** The kinds that are compared with each sort of figure. */
 const COMPARED: Readonly<Record<Exclude<keyof FiguresOnRecord, 'takenOut'>, readonly BookKind[]>> =
   {
-    flows: ['cash_flow'],
+    // A statement is set against the payments and the notices of its account (D41).
+    flows: ['cash_flow', 'statement'],
     // A flow that is corrected may have been the first date known, and then the next one is.
     statements: ['holding', 'commitment', 'statement', 'cash_flow'],
     values: ['holding', 'commitment', 'mark', 'statement', 'cash_flow'],
     quarters: ['quarter'],
-    notices: ['notice'],
+    notices: ['notice', 'statement'],
     // An investment that is moved to another company would leave its classes behind.
     securities: ['security', 'security_right', 'holding'],
   };

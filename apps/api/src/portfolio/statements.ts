@@ -21,6 +21,8 @@ export interface StatementRow extends StatedTotals {
   unfunded: string | null;
   /** What moved in its own period: with these it also says what the period opened with (rule 18.5). */
   periodStart: string | null;
+  /** The balance the period began with, which the statement before it closed on. */
+  opening: string | null;
   contributionsInPeriod: string | null;
   distributionsInPeriod: string | null;
   /** The value it closes on. A position's is Locked as a mark of its own; a client's own account has none. */
@@ -70,6 +72,7 @@ export async function loadStatements(
       recallable: s.recallable,
       unfunded: s.unfunded,
       periodStart: s.periodStart,
+      opening: s.opening,
       contributionsInPeriod: s.contributionsInPeriod,
       distributionsInPeriod: s.distributionsInPeriod,
       value: s.value,
