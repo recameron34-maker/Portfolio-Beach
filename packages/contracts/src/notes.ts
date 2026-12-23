@@ -21,7 +21,7 @@ export const NOTE_WRITE_ROLES = ['deal_team', 'approver', 'operations'] as const
 export const LONGEST_NOTE = 4000;
 export const LONGEST_NEXT_STEP = 200;
 
-const words = (max: number): z.ZodString => z.string().trim().min(1).max(max);
+const words = (max: number): z.ZodString => s.trimmedText(max).min(1);
 
 /** What has to happen next, by when and by whom. It becomes a task of that person. */
 export const nextStepBody = z

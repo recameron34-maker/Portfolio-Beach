@@ -594,6 +594,9 @@ describe('what a person writes down about a call or a meeting (decision 0041, D2
       ['nextStep.title', { nextStep: { ...step, title: '   ' } }],
       ['note', { note: '   ' }],
       ['note', { note: 'x'.repeat(4001) }],
+      // What pasted words can carry and nobody sees; the database takes no NUL at all.
+      ['note', { note: 'Fine.\u0000' }],
+      ['nextStep.title', { nextStep: { ...step, title: 'Call\u0007 back' } }],
       // Mail and calendar are captured, never typed: a body of a message has no way in here.
       ['type', { type: 'email' }],
       ['type', { type: 'event' }],
