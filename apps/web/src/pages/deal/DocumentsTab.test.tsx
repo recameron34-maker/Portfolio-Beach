@@ -49,6 +49,7 @@ function FormAndTab({ first }: { first: 'form' | 'tab' }): ReactNode {
           label="Evidence"
           value={null}
           onChange={() => undefined}
+          onAdding={() => undefined}
           investmentId={DEAL_ID}
         />
       ) : null}
