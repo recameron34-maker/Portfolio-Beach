@@ -42,6 +42,6 @@ export const SCHEDULE_ROUTES: readonly RouteDefinition[] = [
     body: scheduleCommandBody,
     response: scheduleEntryRow,
     idempotent: true,
-    ifMatch: 'schedule entry',
+    ifMatch: 'schedule_entry',
   },
 ];

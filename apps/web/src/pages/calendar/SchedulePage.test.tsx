@@ -665,8 +665,9 @@ describe('what is done from the schedule', () => {
     expect(file?.text.match(/BEGIN:VEVENT/g)).toHaveLength(5);
     // What somebody typed for the portal and what is to be paid stay in it.
     expect(file?.text).not.toMatch(/budget|customers|2\.5M/);
-    // What the team wrote for its schedule is there, by the hours of the portal's own zone.
-    expect(file?.text).toMatch(/DTSTART:20250701T093000Z\r\nDTEND:20250701T100000Z/);
+    // What the team wrote for its schedule is there, by the hours of the portal's own zone: half
+    // past nine in the summer of Chicago.
+    expect(file?.text).toMatch(/DTSTART:20250701T143000Z\r\nDTEND:20250701T150000Z/);
     expect(file?.text).toContain('SUMMARY:Weekly call\r\nLOCATION:Room 2');
     expect(file?.text).toContain(`SUMMARY:Away (${PERSON.ops.name})`);
     expect(screen.getByTestId('schedule-status')).toHaveTextContent(

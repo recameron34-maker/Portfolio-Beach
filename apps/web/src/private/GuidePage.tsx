@@ -100,9 +100,21 @@ const PARTS: readonly Part[] = [
         name: 'What is due',
         does: (
           <>
-            <Link to="/schedule">Team schedule</Link> shows the days the book names, by month or as
-            a list, for one person or for everyone. <b>Calendar file</b> takes them along to your
-            own calendar as they stand that day: a date that moves later does not move there.
+            <Link to="/schedule">Team schedule</Link> shows the days the book names, by week, by
+            month or as a list, for one person or for everyone. <b>Calendar file</b> takes them
+            along to your own calendar as they stand that day: a date that moves later does not move
+            there.
+          </>
+        ),
+      },
+      {
+        name: 'Who is where',
+        does: (
+          <>
+            Meetings, trips and time away are yours to add there, with <b>Add to the schedule</b>:
+            for one person, for several or for the whole team, once or every week. Everybody you
+            invited can be named from the start. Time away needs no reason, and whoever plans a
+            meeting is told who is away that day.
           </>
         ),
       },

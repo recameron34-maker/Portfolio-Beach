@@ -31,12 +31,16 @@ const routes = (more: MockRoutes = {}, roles: Principal['roles'] = ['deal_team']
   ...more,
 });
 
+const scrolled = vi.fn();
 beforeEach(() => {
   comments = [];
+  scrolled.mockClear();
+  Element.prototype.scrollIntoView = scrolled;
 });
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
   window.location.hash = '';
 });
 
@@ -85,6 +89,9 @@ describe('comments on a record', () => {
         .getAllByRole('option')
         .map((o) => o.textContent),
     ).toEqual(['Avery Mbeki']);
+    // Comments stand last on a page: the names would open below the edge of the screen.
+    expect(scrolled.mock.contexts.at(-1)).toBe(offered);
+    expect(scrolled).toHaveBeenLastCalledWith({ block: 'nearest' });
     expect(field).toHaveAttribute('aria-activedescendant', within(offered).getByRole('option').id);
     await user.keyboard('{Enter}');
     expect(field).toHaveValue('Please look, @Avery Mbeki ');
@@ -161,15 +168,6 @@ describe('comments on a record', () => {
 });
 
 describe('the comments an address asks for', () => {
-  const scrolled = vi.fn();
-  beforeEach(() => {
-    scrolled.mockClear();
-    Element.prototype.scrollIntoView = scrolled;
-  });
-  afterEach(() => {
-    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
-  });
-
   it.each(['#comments', '#/portfolio/some-position#comments'])(
     'are brought into view once they are read: %s',
     async (hash) => {

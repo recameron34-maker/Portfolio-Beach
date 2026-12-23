@@ -55,6 +55,12 @@ function Write({ about, log }: { about: RecordKey; log: ActionLog }): ReactNode 
   const said = text.trim();
   const optionId = (index: number): string => `${id}-option-${String(index)}`;
 
+  // Comments stand last on a page, so the names would open below the edge of the screen.
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    list.current?.scrollIntoView({ block: 'nearest' });
+  }, [offered.length]);
+
   // With the text and not a moment later, or the next letters typed would go in the wrong place.
   const goesTo = useRef<number | null>(null);
   useLayoutEffect(() => {
@@ -135,7 +141,13 @@ function Write({ about, log }: { about: RecordKey; log: ActionLog }): ReactNode 
         onKeyDown={keys}
       />
       {offered.length === 0 ? null : (
-        <ul className="pb-comment-people" id={`${id}-people`} role="listbox" aria-label="People">
+        <ul
+          ref={list}
+          className="pb-comment-people"
+          id={`${id}-people`}
+          role="listbox"
+          aria-label="People"
+        >
           {offered.map((person, index) => (
             // The keys are the text field's (above); the pointer must not take the focus from it.
             <li

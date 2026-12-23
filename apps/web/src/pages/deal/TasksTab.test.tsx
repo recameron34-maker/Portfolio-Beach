@@ -170,7 +170,7 @@ describe('tasks tab', () => {
     await user.click(await screen.findByRole('button', { name: 'Add a task' }));
     expect(screen.queryByLabelText(/^About/)).not.toBeInTheDocument();
     await user.type(screen.getByLabelText(/^What/), 'Ask for the budget');
-    await user.click(screen.getByRole('combobox', { name: 'For' }));
+    await user.click(screen.getByRole('combobox', { name: 'For whom' }));
     await user.click(await screen.findByRole('option', { name: 'Avery Mbeki' }));
     await user.click(screen.getByRole('button', { name: 'Add the task' }));
     await waitFor(() =>

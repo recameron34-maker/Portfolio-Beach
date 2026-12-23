@@ -37,7 +37,7 @@ function PersonField({
   const chosen = people.data?.items.find(({ id }) => id === value);
   return (
     <FluentField
-      label="For"
+      label="For whom"
       {...(people.isLoadingError
         ? {
             validationState: 'warning' as const,

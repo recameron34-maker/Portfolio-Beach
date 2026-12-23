@@ -144,7 +144,7 @@ export function openComments(queryClient: QueryClient, about: RecordKey): Promis
 const TASK_FIELDS: Readonly<Record<string, string>> = {
   title: 'What',
   about: 'About',
-  ownerId: 'For',
+  ownerId: 'For whom',
   dueDate: 'Due',
   question: 'Asked by',
   note: 'Note',

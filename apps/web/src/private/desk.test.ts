@@ -1258,6 +1258,7 @@ describe('the words for a change', () => {
       expect(subjectOf(`/api/v1/${record}/interactions`), record).toBe('Calls, meetings and notes');
     expect(subjectOf('/api/v1/interactions/1')).toBe('Calls, meetings and notes');
     expect(subjectOf('/api/v1/next-steps/1/commands')).toBe('Next steps');
+    expect(subjectOf('/api/v1/schedule-entries/1/commands')).toBe('Team schedule');
     expect(noteOf(['Pipeline', 'Valuations', 'Pipeline'])).toBe('Pipeline (2), Valuations');
   });
 

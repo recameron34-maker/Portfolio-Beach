@@ -61,10 +61,15 @@ export interface FileOf {
   team: readonly Person[];
 }
 
+/** The zone of a portal that nobody told where it is: it counts its days in UTC. */
+const NOWHERE = 'UTC';
+
 /**
  * When it is: whole days, the last one named by the day after it; or from an hour, as the moment
- * it is anywhere, so that a calendar in another place shows the hour it is there. One that says no
- * end has none.
+ * it is anywhere, so that a calendar in another place shows the hour it is there. A portal that
+ * counts in UTC does not know which moment half past nine is: there the hour stands as it was typed,
+ * without a zone, and is half past nine in the calendar it is added to (RFC 5545, section 3.3.5).
+ * One that says no end has none.
  */
 function whenOf({ on, until, startsAt, endsAt }: CalendarEntry, zone: string): string[] {
   if (startsAt === null)
@@ -72,8 +77,11 @@ function whenOf({ on, until, startsAt, endsAt }: CalendarEntry, zone: string): s
       `DTSTART;VALUE=DATE:${asDate(on)}`,
       `DTEND;VALUE=DATE:${asDate(addDays(until ?? on, 1))}`,
     ];
-  const moment = (hour: string): string => asMoment(momentIn(on, hour, zone));
-  return [`DTSTART:${moment(startsAt)}`, ...(endsAt === null ? [] : [`DTEND:${moment(endsAt)}`])];
+  const time = (hour: string): string =>
+    zone === NOWHERE
+      ? `${asDate(on)}T${hour.replace(':', '')}00`
+      : asMoment(momentIn(on, hour, zone));
+  return [`DTSTART:${time(startsAt)}`, ...(endsAt === null ? [] : [`DTEND:${time(endsAt)}`])];
 }
 
 const eventOf = (entry: CalendarEntry, { at, zone, team }: FileOf): string[] => [

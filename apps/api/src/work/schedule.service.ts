@@ -234,7 +234,7 @@ export class ScheduleService {
       if (seen === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
       const kept = (await tx.select().from(entry).where(eq(entry.id, id)).for('update'))[0];
       if (kept === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
-      requireFreshRow(ifMatch, kept.rowVersion, 'schedule entry');
+      requireFreshRow(ifMatch, kept.rowVersion, 'schedule_entry');
       const from = stateOf(kept);
       const days = daysOf(kept);
       const result = attempt(scheduleEntryMachine, from, body.command, {
