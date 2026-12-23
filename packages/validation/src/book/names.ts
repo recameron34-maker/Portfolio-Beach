@@ -26,6 +26,36 @@ export function isSameVehicle(one: string, other: string): boolean {
   return short.length > 1 && short.join(' ') === long.slice(-short.length).join(' ');
 }
 
+/** What stands behind the house in the name of a vehicle, a fund or a sponsor. */
+const BEHIND_THE_HOUSE = new Set(
+  (
+    'fund funds feeder co coinvest invest investment investments investor investors partner partners ' +
+    'capital equity private pe buyout buyouts venture ventures opportunity opportunities credit lending ' +
+    'secondary secondaries vehicle spv cv continuation sma programme program primaries management ' +
+    'advisor advisors adviser advisers group holdings llc llp ltd limited lp l scsp slp sarl'
+  ).split(' '),
+);
+/** Words before a sort of vehicle that are no house: "our co-investments". */
+const NO_HOUSE = new Set(['our', 'all', 'the', 'new', 'total']);
+/**
+ * The house a vehicle, a fund or a sponsor is of: "sample beach" of "Sample Beach Co-Invest I, L.P.";
+ * "" where the name gives none.
+ */
+export function houseOf(name: string): string {
+  const words = wordsOfName(name);
+  const [first = ''] = words;
+  if (NO_HOUSE.has(first) || BEHIND_THE_HOUSE.has(first)) return '';
+  const end = words.findIndex(
+    (word, at) => at > 0 && (BEHIND_THE_HOUSE.has(word) || /^(?:[ivx]+|\d+)$/.test(word)),
+  );
+  return words.slice(0, end < 0 ? words.length : end).join(' ');
+}
+/** Whether two houses are one: a fund can have more of a name, "Sample Beach Europe IV". */
+export const isOneHouse = (one: string, other: string): boolean =>
+  one !== '' &&
+  other !== '' &&
+  (one === other || one.startsWith(`${other} `) || other.startsWith(`${one} `));
+
 const keyOf = (id: string): string => id.trim().toLowerCase();
 
 /**
@@ -39,11 +69,16 @@ export class FileNames {
   private readonly ids = new Map<IdOf, Map<string, string>>();
   /** The legal forms the names of a party end with, by the rest of the name. */
   private readonly forms = new Map<string, Set<string>>();
+  private readonly houses = new Map<BookParty, Set<string>>();
 
   /** A name of a party, from the sheet that lists that party or from any other. */
   add(party: BookParty, name: string, isFromList = false): void {
     const key = normalizeName(name);
     if (key === '') return;
+    if (this.names.get(party)?.has(key) !== true) {
+      const houses = this.houses.get(party) ?? new Set<string>();
+      this.houses.set(party, houses.add(houseOf(name)));
+    }
     for (const all of isFromList ? [this.names, this.lists] : [this.names]) {
       const names = all.get(party);
       if (names === undefined) all.set(party, new Set([key]));
@@ -63,6 +98,12 @@ export class FileNames {
 
   has(party: BookParty, name: string): boolean {
     return this.names.get(party)?.has(normalizeName(name)) === true;
+  }
+
+  /** Whether the file has a party of the house a name is of: "Beach Co-Invest I" for "Beach Fund II". */
+  hasHouse(party: BookParty, name: string): boolean {
+    const own = houseOf(name);
+    return [...(this.houses.get(party) ?? [])].some((house) => isOneHouse(house, own));
   }
 
   /** Whether the sheet that lists a party has the name, and not only one with figures. */

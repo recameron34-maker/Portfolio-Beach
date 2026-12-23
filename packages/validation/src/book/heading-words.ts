@@ -523,7 +523,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       'basis|investment cost basis',
     ],
     value: [
-      `${VALUE}|${each('fund', 'value|fair value|nav|fmv|market value|stake value')}|unrealized equity value|remaining equity value`,
+      `${VALUE}|${each('fund', 'value|fair value|fv|nav|fmv|market value|mv|stake value')}|unrealized equity value|remaining equity value`,
       'balance|unrealized|book value|net book value',
     ],
     ownership: [
@@ -957,7 +957,7 @@ export const LEFT_OUT: Partial<Record<BookKind, readonly (readonly [string, stri
   ],
   fund_holding: [
     [
-      `${each('our|our share of|look through|attributable|pro rata|pro rata share of|net to us', 'cost|value|fair value|nav|fmv|market value|exposure|interest|ownership|equity value|invested capital|ebitda|revenue|net debt')}|exposure|exposure at cost|exposure at nav|exposure at fair value|net exposure|our share|our percent|our share percent|our stake|pro rata|pro rata share|pro rata percent`,
+      `${each('our|our share of|look through|attributable|pro rata|pro rata share of|net to us', 'cost|cost basis|value|fair value|fv|nav|fmv|market value|mv|exposure|interest|ownership|equity value|invested|invested capital|ebitda|revenue|net debt')}|exposure|exposure at cost|exposure at nav|exposure at fair value|net exposure|our share|our percent|our share percent|our stake|pro rata|pro rata share|pro rata percent`,
       'it is our part of what the fund holds, and the record keeps the whole of it',
     ],
   ],

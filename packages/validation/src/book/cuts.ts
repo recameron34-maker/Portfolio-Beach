@@ -44,6 +44,13 @@ export function isHowMany({ text }: Heading, contents: Contents | undefined): bo
   return texts.size < filled || [...texts].every((said) => Number(said) <= MOST_COUNTED);
 }
 
+/** "1 fund", "3 of our vehicles", "two companies". */
+const COUNT_OF_THEM =
+  /^(?:\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|several|various) (?:of (?:our|the) )?(?:funds?|vehicles?|spvs?|compan(?:y|ies)|investments?|deals?|sponsors?|managers?|clients?|investors?)$/i;
+/** Whether the cells of a column say how many hold something, where a name would say who: "2 funds". */
+export const areCounted = ({ texts }: Contents): boolean =>
+  texts.size > 0 && [...texts].every((text) => COUNT_OF_THEM.test(text));
+
 /** What a table would be read as if it is no cut. */
 export interface Guess {
   /** The columns that name what a row is of. */

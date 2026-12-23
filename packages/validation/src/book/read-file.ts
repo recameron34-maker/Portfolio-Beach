@@ -747,6 +747,9 @@ export function readBookFile(input: BookReadInput): BookFileReading {
       const own = ofGrids.find((one) => one.drafts.includes(draft))?.drafts;
       recognizeDraft(draft, contextOf(draft), names, own);
     }
+    // Whose fund a list is of can be known from another sheet that names it.
+    else if (draft.recognition?.finding?.code === 'which_kind')
+      recognizeDraft(draft, { ...contextOf(draft), known: names }, names);
     // Companies with a date they were bought say more about the investments of the schedule.
     else if (schedule && kind === 'company' && !template)
       recognizeDraft(draft, { ...contextOf(draft), schedule }, names);
