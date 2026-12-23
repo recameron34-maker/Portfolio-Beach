@@ -25,12 +25,28 @@ import { areOfFigures, comesBack, datedRows } from './history.js';
 import { amountIn, isLedger, standApart, standTogether } from './ledger-form.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { namesAre } from './names-alone.js';
+import { isValueNow } from './ledger-lines.js';
+import { NUMBERS_THEM, TICKS, areTicks, numbersThem, readEachOnce } from './one-payment.js';
+import { paidByClients } from './client-payments.js';
+import { afterPayday, overDays } from './paydays.js';
+import {
+  holdsBalance,
+  isLooselyCalled,
+  kindNamed,
+  linesArePayments,
+  listsHoldings,
+  movesBalance,
+  onOrdinaryDays,
+  paidOnNoDay,
+} from './payments.js';
 import type { BookQuestion } from './questions.js';
 import { inSentence, listed, say } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
 import type { GridTable, TableColumn } from './table.js';
+import { wordsOfList } from './terms.js';
 import type { TermLists } from './terms.js';
 import { LEFT_FOR, sidesOf } from './two-currencies.js';
+import { typeByCells } from './types-by-cells.js';
 import { dateParts } from './values.js';
 
 /*
@@ -54,6 +70,8 @@ export interface ColumnUse {
   unknown?: true;
   /** A further column of a field another one gives already: a row of its own, or added to it. */
   also?: 'row' | 'add';
+  /** The amounts beside it show that it says the same payment again. */
+  settled?: true;
   /** The cells are values of the field, as far as they can be looked at. */
   bears?: boolean;
   /** The names are taken for companies or funds one by one: no heading says which. */
@@ -251,7 +269,7 @@ const NOT_THERE = 0.6;
 const NAMED_SO = 1;
 /** "Name" over a list says nothing of what is listed, so there the sheet's own name does. */
 const NAMED_SO_ALONE = 2.5;
-const [NAME, DATE] = [headingKey('Name'), headingKey('Date')];
+const NAME = headingKey('Name');
 /** Even a misspelled heading on the side that is read goes before a sure one on the other. */
 const AFTER_THE_OTHER_SIDE = 5;
 /** Two kinds closer than this are not told apart by their headings. */
@@ -289,15 +307,10 @@ const TO_DATE: ReadonlyMap<string, string> = new Map([
   ['contributionsInPeriod', 'paidIn'],
   ['distributionsInPeriod', 'distributions'],
 ]);
-/** Of two days of a payment, how much one gives way: to when it was paid, before when it was entered. */
-const afterPayday = (key: string): number =>
-  /\b(?:posting|booking|book|accounting|gl|trade|process|entry)\b/.test(key)
-    ? 2
-    : key === DATE
-      ? 1
-      : 0;
 /** "of which recallable", "(included in distributions)", "Fees included". */
 const PART_OF = /\b(?:of which|thereof|included in|incl\.? in|part of)\b|^[^(]*\bincluded\b/i;
+/** "Value" beside what was paid and what came back, in the working of a return. */
+const WORTH = 'it gives what the investment is worth, and no money that moved';
 
 /** What the days in the first column of a table are, where they have no heading. */
 const A_DATE = readHeading('Date');
@@ -423,8 +436,22 @@ class Trial {
       }
       const isBlank = use.column.heading.text === '';
       const heading = at === 0 && isBlank && this.areDays(use.column) ? A_DATE : use.column.heading;
-      const matches = heading.text === '' ? [] : fieldsOfHeading(kind, heading);
+      const matches =
+        heading.text === ''
+          ? []
+          : overDays(
+              kind,
+              heading.key,
+              fieldsOfHeading(kind, heading),
+              this.contentsOf(use.column),
+            );
       const [first] = matches;
+      // The closing a client came in at is on record, and the number of a call is not.
+      const isCount = matches.some(({ field }) => bookField(kind, field ?? '')?.type === 'count');
+      if (!isCount && numbersThem(this.table, use.column.index, heading.key, this.contents)) {
+        use.reason = NUMBERS_THEM;
+        return;
+      }
       if (first === undefined) {
         if (this.contentsOf(use.column).counting) {
           use.reason = COUNTS_ROWS;
@@ -440,6 +467,10 @@ class Trial {
         return;
       }
       const contents = this.contentsOf(use.column);
+      if (kind === 'cash_flow' && FLOWS.has(first.field) && areTicks(contents)) {
+        use.reason = TICKS;
+        return;
+      }
       const isId = idsUnder(heading) !== null;
       const tried = matches.flatMap((match, order) => {
         const field = match.field === null ? undefined : bookField(kind, match.field);
@@ -646,6 +677,8 @@ class Trial {
       }
     }
     if (kind === 'cash_flow') {
+      this.takeTypes(uses);
+      readEachOnce(kind, this.table, uses, ({ column }) => this.contentsOf(column));
       this.leaveParts(uses);
       this.goByTypes(uses);
     }
@@ -755,14 +788,33 @@ class Trial {
     return isApart && !isTogether ? 'apart' : over;
   }
 
+  /** The column whose cells say what each line is, whatever stands over it. */
+  private takeTypes(uses: ColumnUse[]): void {
+    const words = wordsOfList(this.context, bookField('cash_flow', 'flowType')?.domain ?? '');
+    const says = typeByCells(this.table, uses, ({ column }) => this.contentsOf(column), words);
+    if (says === null) return;
+    for (const use of uses)
+      if (use.field === 'flowType')
+        Object.assign(use, { field: null, reason: `${placeOf(says.column)} gives the type` });
+    Object.assign(says, { field: 'flowType', strength: 'weak', reason: null });
+    delete says.unknown;
+  }
+
   /** An amount another column of the ledger has already is not read a second time. */
   private leaveParts(uses: ColumnUse[]): void {
     const has = (field: string): boolean => uses.some((use) => use.field === field);
     const net = has('contribution') && has('distribution');
     for (const use of uses) {
       if (use.strength === 'given') continue;
-      if (use.field === 'amount' && net)
-        Object.assign(use, { field: null, reason: 'it is the net of the columns beside it' });
+      const isAmount =
+        use.field === 'amount' || (use.field === null && use.second?.field === 'amount');
+      if (isAmount && net && use.settled !== true)
+        Object.assign(use, {
+          field: null,
+          reason: isValueNow(use.column.heading.text)
+            ? WORTH
+            : 'it is the net of the columns beside it',
+        });
       else if (use.field !== null && PART_OF.test(use.column.heading.text))
         Object.assign(use, {
           field: null,
@@ -885,7 +937,7 @@ class Trial {
           (field.type !== 'term' || fits(field, contents, false, this.context)) &&
           contents.filled > 0;
         score += WEIGHT[use.strength] * (fitting ? 1 : 0.4);
-      } else if (use.unknown === true && use.column.heading.text !== '') {
+      } else if ((use.unknown === true || use.settled === true) && use.column.heading.text !== '') {
         if (knownHeading(use.column.heading) === 'certain') score -= NOT_KNOWN_HERE;
       } else if (use.reason !== null) score += 0.25;
     }
@@ -977,11 +1029,12 @@ export function namedKinds(
   table: GridTable,
   { titles, fileName, only }: SheetContext,
 ): BookKind | null {
-  const own = kindOfSheetName(table.grid.name);
+  const kindOf = (name: string): BookKind | null => kindNamed(name, kindOfSheetName(name));
+  const own = kindOf(table.grid.name);
   // A second table on a sheet is what its own title says, whatever the sheet is called.
   const isSecond = table.top > 0 || table.name !== table.grid.name;
   const names = [...titles, ...(only ? [fileName.replace(/\.[a-z]{2,5}$/i, '')] : [])];
-  const fromTitles = names.map(kindOfSheetName).find((kind) => kind !== null) ?? null;
+  const fromTitles = names.map(kindOf).find((kind) => kind !== null) ?? null;
   return isSecond ? (fromTitles ?? own) : (own ?? fromTitles);
 }
 
@@ -1090,14 +1143,44 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
     (other): readonly [BookKind, BookKind, Rule] => [
       'cash_flow',
       other,
-      (flow, account, { table }) => {
+      (flow, account, { table, named }) => {
         if (isLedger(table, flow.columns)) return 'cash_flow';
+        if (other === 'holding' && listsHoldings(table, flow.columns, account.columns))
+          return other;
+        if (movesBalance(table, flow.columns)) return 'cash_flow';
         // Ends of quarters can be paydays too, as long as nothing on the lines is a balance.
-        const isBalance = has(account, 'value', 'unfunded', 'opening', 'committed', 'cost');
-        return !isBalance && standApart(table, flow.columns) ? 'cash_flow' : null;
+        if (holdsBalance(flow.columns, account.columns)) return null;
+        const isPaid =
+          standApart(table, flow.columns) ||
+          linesArePayments(table, flow.columns) ||
+          (other === 'statement' && onOrdinaryDays(table, flow.columns));
+        if (isPaid) return 'cash_flow';
+        // A commitment has the day it was made on, and its sheet says that they are commitments.
+        return other === 'commitment' && named === other ? other : null;
       },
     ],
   ),
+  [
+    'cash_flow',
+    'client_commitment',
+    (flow, promise, { table }) => {
+      const isPaid =
+        isLedger(table, flow.columns) ||
+        (!holdsBalance(flow.columns, promise.columns) && linesArePayments(table, flow.columns));
+      if (isPaid) return 'cash_flow';
+      // The book has commitments of clients, and no cash flows of theirs.
+      return has(flow, 'company', 'fund', 'investmentNumber') ? null : 'client_commitment';
+    },
+  ],
+  [
+    'cash_flow',
+    'deal',
+    (flow, deal, { table }) => {
+      if (isLedger(table, flow.columns)) return 'cash_flow';
+      if (has(deal, 'sponsor', 'stage', 'source', 'strategy')) return 'deal';
+      return linesArePayments(table, flow.columns) ? 'cash_flow' : null;
+    },
+  ],
   // What a line is worth, or has called, is of the investment: its classes hold what they cost.
   ...(['holding', 'mark'] as const).map((other): readonly [BookKind, BookKind, Rule] => [
     other,
@@ -1234,6 +1317,22 @@ function datedBy(columns: readonly ColumnUse[]): Recognition['dated'] {
 const confidenceOf = ({ missing, loose }: Try): 'sure' | 'likely' =>
   missing.length === 0 && loose.length === 0 ? 'sure' : 'likely';
 
+/** Why a list of payments holds none of the book: they are the clients', or no column gives their day. */
+function noFlowOfOurs(
+  choice: Try,
+  tries: readonly Try[],
+  { table, context, words }: { table: GridTable; context: SheetContext; words: readonly string[] },
+): { kind: BookKind; finding: BookFinding } | null {
+  const { kind, columns } = choice;
+  const ofClients = paidByClients(choice, words);
+  if (ofClients !== null) return { kind, finding: ofClients };
+  const flow = tries.find((found) => found.kind === 'cash_flow');
+  if (flow === undefined || !isLooselyCalled(kind, columns)) return null;
+  const types = wordsOfList(context, bookField('cash_flow', 'flowType')?.domain ?? '');
+  const finding = paidOnNoDay(table, kind, flow.columns, { names: words, types });
+  return finding === null ? null : { kind: 'cash_flow', finding };
+}
+
 /** Says what a table holds and which of its columns is what. */
 export function recognize(table: GridTable, context: SheetContext): Recognition {
   const trial = new Trial(table, context);
@@ -1322,6 +1421,15 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
     // A rule outweighs the headings, so what it chose stands against the rest with the better score.
     if (told === other.kind) choice = { ...other, score: Math.max(choice.score, other.score) };
   }
+  const words = [...context.titles, table.grid.name, ...(context.only ? [context.fileName] : [])];
+  const none = noFlowOfOurs(choice, tries, { table, context, words });
+  if (none !== null)
+    return taken(choice, {
+      kind: none.kind,
+      confidence: 'sure',
+      use: false,
+      finding: none.finding,
+    });
   if (choice.kind === 'contact' && !has(choice, 'email'))
     return taken(choice, {
       confidence: 'sure',

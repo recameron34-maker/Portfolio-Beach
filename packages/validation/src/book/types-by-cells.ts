@@ -1,0 +1,84 @@
+import type { Contents } from './contents.js';
+import { headingKey } from './heading-key.js';
+import { isValueNow, ledgerLineOf } from './ledger-lines.js';
+import { amountIn } from './ledger-form.js';
+import { isBroughtForward } from './no-payment.js';
+import type { ColumnUse } from './recognize.js';
+import type { GridTable } from './table.js';
+import { termOf } from './terms.js';
+import type { TermWords } from './terms.js';
+import { dateParts, isGap } from './values.js';
+
+/*
+ * The column that says what each line of a list of payments is (decision 0041, D7 and D51). Most
+ * are called "Type". Many are called "What", "Comment" or "Detail", or have no heading, and then
+ * their cells tell: every line says Contribution, Distribution, Fair value. Read as a remark such
+ * a column is lost, and the value of today, put in to work out a return, becomes money received.
+ */
+
+/** How far a payment has got, which is no type of it: "Status: Funded". */
+const HOW_FAR: ReadonlySet<string> = new Set(
+  'status|state|payment status|wire status|stage|approval|approved|checked|done|booked|settled|reconciled'
+    .split('|')
+    .map(headingKey),
+);
+
+/** What one cell says of its line: a type of payment, something else a ledger has, or neither. */
+function saidOf(text: string, types: TermWords): 'type' | 'line' | null {
+  if (termOf(text, types) !== null) return 'type';
+  if (isValueNow(text) || isBroughtForward(text)) return 'line';
+  const line = ledgerLineOf(text, types);
+  return line === null || (line.is === 'total' && line.rest !== '') ? null : 'line';
+}
+
+/** Whether each line with an amount says in this column what it is, and one of them at least by its type. */
+function saysWhat(table: GridTable, at: number, amount: number, types: TermWords): boolean {
+  const { grid, header, end, repeats } = table;
+  let named = 0;
+  for (let row = header + 1; row < end; row += 1) {
+    const cells = grid.rows[row] ?? [];
+    const text = cells[at]?.text ?? '';
+    if (repeats.has(row) || amountIn(cells[amount]) === null) continue;
+    const isLine = cells.some(
+      ({ kind, text: day }) => kind === 'date' || (kind === 'text' && dateParts(day) !== null),
+    );
+    // A total under the list has no day, and says nothing here.
+    if (isGap(text) && !isLine) continue;
+    const said = saidOf(text, types);
+    if (said === null) return false;
+    if (said === 'type') named += 1;
+  }
+  return named > 0;
+}
+
+/**
+ * The column that says what each line is where no heading names one, or null. The remarks are as
+ * good a place as any other, and a column a person has settled is none.
+ */
+export function typeByCells(
+  table: GridTable,
+  uses: readonly ColumnUse[],
+  contentsOf: (use: ColumnUse) => Contents,
+  types: TermWords,
+): ColumnUse | null {
+  const amount = uses.find(({ field }) => field === 'amount');
+  if (amount === undefined) return null;
+  const named = uses.find(({ field }) => field === 'flowType');
+  if (named?.strength === 'given') return null;
+  const isOne = (use: ColumnUse): boolean => {
+    const { numbers, dates, filled } = contentsOf(use);
+    if (filled === 0 || numbers > 0 || dates > 0) return false;
+    return saysWhat(table, use.column.index, amount.column.index, types);
+  };
+  // "Type" over instruments, beside a remark that says what moved.
+  if (named !== undefined && isOne(named)) return null;
+  return (
+    uses.find(
+      (use) =>
+        (use.field === null || use.field === 'note') &&
+        use.strength !== 'given' &&
+        !HOW_FAR.has(use.column.heading.key) &&
+        isOne(use),
+    ) ?? null
+  );
+}
