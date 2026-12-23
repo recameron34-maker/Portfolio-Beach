@@ -18,9 +18,9 @@ export function EverythingCard(): ReactNode {
       <p className="pb-meta">
         One file with every record you may see and what the portal works out from it: positions,
         vehicles, sponsors, clients and commitments on the day, NAV by quarter, and each payment
-        with its running totals. Notes, tasks, documents and the steps of a deal are not in it. Its
-        sheets and columns keep their names, and so does the file: put the next one in the place of
-        the last and a model linked to it keeps working.
+        with its running totals. {EVERYTHING.without} Its sheets and columns keep their names, and
+        so does the file: put the next one in the place of the last and a model linked to it keeps
+        working.
         {previewMode
           ? ' In this demo it holds the book as the demo opens on it, without what you change here.'
           : ''}

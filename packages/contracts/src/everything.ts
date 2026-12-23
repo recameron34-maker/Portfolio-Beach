@@ -11,7 +11,12 @@ import { dataSheet, isoDate } from './schemas.js';
  */
 
 /** What the trail calls it, and what a person does. */
-export const EVERYTHING = { list: 'everything', title: 'Everything, for your own models' } as const;
+export const EVERYTHING = {
+  list: 'everything',
+  title: 'Everything, for your own models',
+  /** What somebody could look for in it and not find: said where it is offered and on its first sheet. */
+  without: 'Notes, tasks, documents and the steps of a deal are not in it.',
+} as const;
 
 export const everythingCommand = z.strictObject({
   /** The day the figures are worked out at; today when it is left out. */

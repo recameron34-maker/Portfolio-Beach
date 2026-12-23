@@ -35,6 +35,9 @@ describe('as a workbook', () => {
     expect(positions?.rows[2]?.[1]).toBe('=1+1');
     expect(cells.has('D3')).toBe(false);
     const said = new Map(about?.rows.map(([name, words]) => [name, words]));
+    expect(JSON.stringify(about?.rows)).toContain(
+      'Notes, tasks, documents and the steps of a deal are not in it.',
+    );
     expect(said.get('Rows')).toBe('3');
     expect(said.get('Reason')).toBe('The model of the quarter');
     expect(said.get('Version of the names')).toBe('1');

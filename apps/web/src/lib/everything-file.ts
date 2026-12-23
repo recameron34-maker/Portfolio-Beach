@@ -12,8 +12,7 @@ import { plural } from './format.js';
  * down, sheet by sheet, and nothing worked out here. Loaded when somebody asks for the file.
  */
 
-const WHAT =
-  'Everything on record that the person who made this file may see, and what the portal works out from it. Its sheets and columns keep their names and places from one file to the next, so a model that finds its figures by them keeps working when the next file takes the place of this one. Find a row by its key: rows move as records come and go.';
+const WHAT = `Every record that the person who made this file may see, and what the portal works out from it. ${EVERYTHING.without} Its sheets and columns keep their names and places from one file to the next, so a model that finds its figures by them keeps working when the next file takes the place of this one. Find a row by its key: rows move as records come and go.`;
 const NOT_READ = 'Not for the role of the person who made this file: the headings, and no rows.';
 const AS_VALUES =
   'UTF-8, with the names of the columns in the first line of each file. Days are written 2026-09-30, percentages as a share of one (0.125 is 12.5%) and amounts in full. A text that begins with =, +, - or @ has an apostrophe before it, so that no spreadsheet takes it for a formula.';
