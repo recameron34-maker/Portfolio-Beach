@@ -62,6 +62,14 @@ const LINES: readonly WorkLine[] = [
     with: { person: null, roles: [] },
     mine: null,
   }),
+  workLine({
+    kind: 'next_step',
+    step: 'finish_step',
+    id: '0197a000-0000-7000-8000-000000000c03',
+    facts: { text: 'Send them our questions', code: 'call', on: '2025-06-12' },
+    with: { person: PERSON.ops, roles: [] },
+    mine: null,
+  }),
 ];
 
 let list: WorkPage;
@@ -86,7 +94,7 @@ describe('tasks tab', () => {
     mockApi(routes());
     renderWithQuery(<TasksTab />);
     expect(await screen.findByTestId('deal-tasks')).toHaveTextContent(
-      'Open work on this position5 open items, 2 with you',
+      'Open work on this position6 open items, 2 with you',
     );
     // It is My work over one position: the same list, asked for this one and for everybody.
     const asked = sentRequests()
@@ -104,6 +112,7 @@ describe('tasks tab', () => {
         `/valuations/suggestions?id=${SUGGESTION_ID.statement}`,
         '/valuations/changes',
         `/pipeline/${OPP_ID.closed}`,
+        `/portfolio/${DEAL_ID}/activity`,
       ],
     );
     expect(lines.map((line) => line.querySelector('.pb-work-with')?.textContent)).toEqual([
@@ -112,6 +121,7 @@ describe('tasks tab', () => {
       'Operations',
       'Deal team (your role)',
       'Nobody yet',
+      PERSON.ops.name,
     ]);
     // The workspace header is the page's heading, and nothing here is said not to be built.
     expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();

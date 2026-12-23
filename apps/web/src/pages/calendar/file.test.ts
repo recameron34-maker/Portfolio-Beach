@@ -30,7 +30,10 @@ describe('the calendar file', () => {
 
   it('leaves out what is done: there is nothing left to be reminded of', () => {
     const text = calendarFile(
-      [calendarEntry({ done: true }), calendarEntry({ id: '0197a000-0000-7000-8000-0000000000a2' })],
+      [
+        calendarEntry({ done: true }),
+        calendarEntry({ id: '0197a000-0000-7000-8000-0000000000a2' }),
+      ],
       AT,
     );
     expect(text.match(/BEGIN:VEVENT/g)).toHaveLength(1);

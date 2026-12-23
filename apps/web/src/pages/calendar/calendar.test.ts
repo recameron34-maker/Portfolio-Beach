@@ -122,13 +122,7 @@ describe('what is shown', () => {
       'Not shown, because your role does not open them: reports to clients.',
     );
     expect(
-      hiddenWords([
-        'answer_by',
-        'expected_close',
-        'close',
-        'client_reports_due',
-        'diligence_due',
-      ]),
+      hiddenWords(['answer_by', 'expected_close', 'close', 'client_reports_due', 'diligence_due']),
     ).toBe(
       'Not shown, because your role does not open them: deals and their tasks and reports to clients.',
     );

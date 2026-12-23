@@ -113,9 +113,9 @@ describe('capital notice detail (preview)', () => {
     });
     await userEvent.click(await screen.findByRole('button', { name: 'Review' }));
     const message = `Capital call for Silverline Staffing Holdings is now Reviewed ${SUFFIX}`;
-    expect(await within(screen.getByTestId('notice-action-status')).findByText(message)).toHaveClass(
-      'pb-notice-good',
-    );
+    expect(
+      await within(screen.getByTestId('notice-action-status')).findByText(message),
+    ).toHaveClass('pb-notice-good');
     expect(sentPosts()).toEqual([[commandsPath(NOTICE_ID.extracted), { command: 'review' }]]);
     expect(
       within(screen.getByRole('list', { name: 'Actions this session' })).getByText(message),

@@ -37,12 +37,14 @@ function folded(line: string): string {
 
 /** Text as a value: its own marks are written so that they are read as text, on one line. */
 const asText = (text: string): string =>
-  text.replaceAll(/\s+/g, ' ').trim().replaceAll(/[\\;,]/g, '\\$&');
+  text
+    .replaceAll(/\s+/g, ' ')
+    .trim()
+    .replaceAll(/[\\;,]/g, '\\$&');
 
 const asDate = (iso: string): string => iso.replaceAll('-', '');
 /** 20250630T123456Z: the moment the file was made. */
-const asMoment = (at: Date): string =>
-  `${at.toISOString().slice(0, 19).replaceAll(/[-:]/g, '')}Z`;
+const asMoment = (at: Date): string => `${at.toISOString().slice(0, 19).replaceAll(/[-:]/g, '')}Z`;
 
 /** What an entry is known by in a calendar; the ids in it say nothing outside the portal. */
 const identity = (key: string): string => `${key.replaceAll(/[^\w.-]/g, '-')}@portfolio-beach`;

@@ -102,7 +102,7 @@ describe('the calendar', () => {
       );
     });
 
-    it('has every dated task of a live deal, and every commitment whose day somebody gave', async () => {
+    it('has every dated task of a live deal, and every commitment whose day somebody gave', () => {
       const passed = h.dataset
         .opportunities!.filter(({ stage }) => stage === 'Passed')
         .map(({ id }) => id);
@@ -174,7 +174,7 @@ describe('the calendar', () => {
       ).toEqual(Object.fromEntries(days));
     });
 
-    it('counts the values a quarter still waits for, and says when they are due', async () => {
+    it('counts the values a quarter still waits for, and says when they are due', () => {
       const { asOf, investments, valuations } = h.dataset;
       const held = investments.filter(({ exitDate }) => exitDate === null || exitDate > asOf);
       const lockedFrom = (quarterEnd: string) =>

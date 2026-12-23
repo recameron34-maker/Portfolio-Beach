@@ -32,17 +32,21 @@ const linkTo = ({ to, search, hash }: Place) => ({
 /** The control of a line, by which the keyboard goes on from one line to the next. */
 const controlId = (key: string): string => `work-do-${key}`;
 
+/** Since when a line waits, where that adds something: before the day it is due, and not still to come. */
+const sinceOf = ({ due, since }: WorkLine, today: string): string | null =>
+  since === null || since > today || (due !== null && since >= due) ? null : formatDate(since);
+
 function DueWords({ line, today }: { line: WorkLine; today: string }): ReactNode {
-  const { due, since } = line;
-  if (due === null)
-    return since === null ? null : <span className="pb-meta">Since {formatDate(since)}</span>;
+  const { due } = line;
+  const since = sinceOf(line, today);
+  if (due === null) return since === null ? null : <span className="pb-meta">Since {since}</span>;
   const days = daysBetween(today, due);
   return (
     <>
       <Badge tone={dueTone(days, ALERT_DAYS_BEFORE_DUE)}>{dueLabel(days)}</Badge>
       <span className="pb-meta">
         {formatDate(due)}
-        {since === null ? null : `, since ${formatDate(since)}`}
+        {since === null ? null : `, since ${since}`}
       </span>
     </>
   );

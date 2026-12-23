@@ -74,8 +74,10 @@ describe('the guide of the private portal', () => {
       'Close the gaps',
       'Compare the totals',
     ]);
+    expect(steps('As things happen').slice(0, 2)).toEqual(['What waits for you', 'What is due']);
     expect(steps('Each quarter')).toEqual([
       'Statements and reports',
+      'What is late',
       'Values',
       'What changed',
       'Client packages',
@@ -93,7 +95,10 @@ describe('the guide of the private portal', () => {
   it.each([
     ['Compare the totals', 'Performance'],
     ['Its payment', 'whole amount'],
-    ['Statements and reports', 'does not bring the report in'],
+    ['What is due', 'a date that moves later does not move there'],
+    ['Statements and reports', 'you do not open it'],
+    ['Statements and reports', 'then there is no document to open'],
+    ['What is late', 'the portal sends nothing'],
     ['Values', 'Locked as soon as it is added'],
     ['Client packages', 'an approver accepts it with a reason'],
     ['No guesses', 'the page of the investment says of which day'],
@@ -139,7 +144,10 @@ describe('the guide of the private portal', () => {
     ['Edit', 'pages/book/RecordButton.tsx'],
     ['Add quarter', 'pages/book/InvestmentActions.tsx'],
     ['Add a document', 'pages/documents/AddDocument.tsx'],
-    ['Generate expected documents', 'pages/documents/ExpectedDocuments.tsx'],
+    ['Write a reminder', 'pages/documents/LateByManager.tsx'],
+    ['Record that you sent it', 'pages/documents/LateByManager.tsx'],
+    ['Add a task', 'pages/work/Tasks.tsx'],
+    ['Calendar file', 'pages/calendar/SchedulePage.tsx'],
     ['Start package', 'pages/reporting/packages/Packages.tsx'],
     ['Invite', 'private/TeamPage.tsx'],
     ['Take a second look', 'private/PrivateBar.tsx'],

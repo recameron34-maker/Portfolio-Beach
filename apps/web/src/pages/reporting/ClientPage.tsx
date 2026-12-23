@@ -4,12 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { clientsQuery } from '../../app/queries.js';
 import { ClientCard, ReportingWords } from '../../components/ClientLookThrough.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
-import {
-  Breadcrumbs,
-  ErrorState,
-  PageHeader,
-  PageSkeleton,
-} from '../../components/ui.js';
+import { Breadcrumbs, ErrorState, PageHeader, PageSkeleton } from '../../components/ui.js';
 import { formatDate } from '../../lib/format.js';
 import { WHO_READS_EVERY_CLIENT } from '../../lib/roles.js';
 import { RecordComments } from '../work/Comments.js';

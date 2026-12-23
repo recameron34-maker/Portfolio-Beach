@@ -160,6 +160,30 @@ describe('My work', () => {
     expect(document.body.textContent).not.toContain(EM_DASH);
   });
 
+  it('says since when only where that adds something to the day it is due', async () => {
+    const of = (id: string, line: Partial<WorkLine>): WorkLine =>
+      workLine({ ...line, id: `0197a000-0000-7000-8000-0000000000${id}` });
+    withLines([
+      // A paper is late from the day it was due, so that day is said once.
+      of('a1', { due: '2025-06-28', since: '2025-06-28', when: 'overdue' }),
+      of('a2', { due: '2025-06-28', since: '2025-06-29', when: 'overdue' }),
+      // A record written on a later day than the list is read on waits since no day of it.
+      of('a3', { due: null, since: '2025-07-01', when: 'no_date' }),
+      of('a4', { due: null, since: '2025-06-30', when: 'no_date' }),
+    ]);
+    mockApi(routes());
+    renderWithQuery(<WorkPage />);
+    await screen.findByRole('list', { name: 'Overdue' });
+    expect(
+      [...document.querySelectorAll('.pb-work-due')].map(({ textContent }) => textContent),
+    ).toEqual([
+      'Overdue by 2 daysJun 28, 2025',
+      'Overdue by 2 daysJun 28, 2025',
+      '',
+      'Since Jun 30, 2025',
+    ]);
+  });
+
   it('is asked for by the reader’s own day', async () => {
     mockApi(routes());
     renderWithQuery(<WorkPage />);

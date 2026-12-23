@@ -144,8 +144,21 @@ describe('simulated tasks', () => {
       owner: null,
       dueDate: null,
     });
-    expect((await command(f, 'viewer.one', again, { command: 'done' })).status).toBe(403);
     expect((await add(f, 'viewer.one', { title: 'Read' })).status).toBe(403);
+  });
+
+  it('is finished and opened again by whom it was given to, whatever their role', async () => {
+    const { f } = setup();
+    const own = { title: 'Read the letter', ownerId: USERS.viewer.userId };
+    const given = taskRow.parse((await add(f, 'ops.one', own)).json);
+    const done = taskRow.parse((await command(f, 'viewer.one', given, { command: 'done' })).json);
+    expect(done).toMatchObject({ state: 'done', closed: { by: { id: USERS.viewer.userId } } });
+    const again = taskRow.parse((await command(f, 'viewer.one', done, { command: 'reopen' })).json);
+    // To give it to somebody else is for whoever works on the book, and then it is not theirs.
+    const away = { command: 'change', ownerId: null };
+    expect((await command(f, 'viewer.one', again, away)).status).toBe(403);
+    const free = taskRow.parse((await command(f, 'ops.two', again, away)).json);
+    expect((await command(f, 'viewer.one', free, { command: 'done' })).status).toBe(422);
   });
 
   it('is nowhere for whoever is outside the wall of its record, and is not given to them', async () => {
