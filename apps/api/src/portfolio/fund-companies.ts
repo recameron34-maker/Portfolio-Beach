@@ -12,7 +12,7 @@ import { str } from './metrics.js';
  * may not know is held (docs/05 SEC-5.3) is not in the list, and not in its total.
  */
 
-type Stated = Omit<FundCompany, 'id' | 'companyName' | 'sector'>;
+type Stated = Omit<FundCompany, 'id' | 'companyName' | 'sector' | 'country' | 'firstInvested'>;
 const NOTHING_STATED: Stated = {
   asOf: null,
   currency: null,
@@ -45,7 +45,15 @@ export async function loadFundCompanies(
   const x = schema.fundHoldingValue;
   const hidden = [...(await companiesPastWalls(tx))];
   const holdings = await tx
-    .select({ id: h.id, fundId: h.sponsorFundId, companyId: c.id, name: c.name, sector: c.sector })
+    .select({
+      id: h.id,
+      fundId: h.sponsorFundId,
+      companyId: c.id,
+      name: c.name,
+      sector: c.sector,
+      country: c.hqCountry,
+      firstInvested: h.firstInvestedOn,
+    })
     .from(h)
     .innerJoin(c, eq(c.id, h.portfolioCompanyId))
     .where(
@@ -85,10 +93,12 @@ export async function loadFundCompanies(
     fundIds.map((fundId): [string, FundHoldings] => {
       const companies = holdings
         .filter((held) => held.fundId === fundId)
-        .map(({ id, companyId, name, sector }) => ({
+        .map(({ id, companyId, name, sector, country, firstInvested }) => ({
           id,
           companyName: name,
           sector,
+          country,
+          firstInvested,
           ...(stated.get(`${fundId}|${companyId}`) ?? NOTHING_STATED),
         }))
         .toSorted(byValue);

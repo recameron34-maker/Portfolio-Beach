@@ -962,6 +962,10 @@ export const fundCompany = z.object({
   id: uuid,
   companyName: z.string(),
   sector: z.string().nullable(),
+  /** The country of its head office. This and the next are null in an answer recorded before them. */
+  country: z.string().nullable().default(null),
+  /** Since when the fund holds it; the last day of the month where its report gives the month alone. */
+  firstInvested: isoDate.nullable().default(null),
   /** The date of the figures; null while no figure of it is on record. */
   asOf: isoDate.nullable(),
   currency: z.string().nullable(),

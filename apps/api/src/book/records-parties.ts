@@ -205,6 +205,8 @@ export const PARTY_RECORDS = {
         sponsor: s.name,
         sector: c.sector,
         geography: c.geography,
+        headOfficeCountry: c.hqCountry,
+        firstInvested: h.firstInvestedOn,
         asOf: sql<Text>`held.as_of::text`,
         cost: sql<Text>`held.cost::text`,
         value: sql<Text>`held.value::text`,

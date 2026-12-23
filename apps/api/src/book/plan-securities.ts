@@ -245,13 +245,6 @@ function settleSecurities(plan: Plan): void {
   }
 }
 
-/** The label of a code of any list. */
-const labelIn =
-  (plan: Plan) =>
-  (code: string): string =>
-    plan.input.record.lists.get(code.split('.')[0] ?? '')?.find((t) => t.code === code)?.label ??
-    code;
-
 /**
  * Reads the rows of a class as they stand together. The first by its day that cannot be read is
  * told why and left out, and the others are read again as if it were not there.
@@ -260,7 +253,7 @@ function settleClass(plan: Plan, classes: PositionClasses, here: ClassHere): Cla
   const { taking } = plan.input;
   let rows = here.rows.filter((row) => !hasError(row) && (taking?.has(row.no) ?? true));
   for (;;) {
-    const read = readClass(classes, here, rows, labelIn(plan));
+    const read = readClass(classes, here, rows, (code) => plan.called(code));
     const tell = (row: DraftRow): void => {
       for (const { severity, code, message, field } of read.found.get(row)?.told ?? [])
         finding(row, severity, code, message, field);

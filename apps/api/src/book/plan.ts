@@ -372,6 +372,12 @@ export class Plan {
     return (term?.label ?? code).toLowerCase();
   }
 
+  /** The label of a code of any list. A text that is no code of one is itself. */
+  called(code: string): string {
+    const list = this.input.record.lists.get(code.split('.')[0] ?? '');
+    return list?.find((t) => t.code === code)?.label ?? code;
+  }
+
   /** The sponsor of a fund as the rows of the file leave it. */
   sponsorOf(fund: Party): Party | null {
     const said = fund.said.get('sponsor');

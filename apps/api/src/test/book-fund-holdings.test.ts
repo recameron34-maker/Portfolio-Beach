@@ -351,6 +351,130 @@ describe('the form of what a fund holds', () => {
   });
 });
 
+describe('what a report says of a company beside its figures', () => {
+  const ROWAN = 'Trial Rowan Clinics';
+  const valuesOf = async (company: string): Promise<BookRecord['values'] | undefined> =>
+    (await recordOf(company))?.values;
+  const holdingEvents = async (company: string) =>
+    eventsOf(h, (await recordOf(company))?.id).then((events) =>
+      events.map(({ action, details }) => [action, details.firstInvested]),
+    );
+
+  it('is kept with the company and with since when the fund holds it', async () => {
+    const staged = await ops.take([
+      held({
+        company: ROWAN,
+        sector: 'sector.healthcare',
+        geography: 'geography.north_america',
+        headOfficeCountry: 'US',
+        firstInvested: '2022-03-14',
+        asOf: FIRST,
+        cost: '84500000.00',
+      }),
+    ]);
+    expect(staged.rows[0]?.findings.filter((f) => f.severity !== 'note')).toEqual([]);
+    await ops.command(staged.id, { command: 'approve' });
+    expect(await valuesOf(ROWAN)).toMatchObject({
+      sector: 'sector.healthcare',
+      headOfficeCountry: 'US',
+      firstInvested: '2022-03-14',
+    });
+    expect((await ops.records('company', '?q=rowan')).items[0]?.values).toMatchObject({
+      sector: 'sector.healthcare',
+      geography: 'geography.north_america',
+      headOfficeCountry: 'US',
+    });
+    expect(await holdingEvents(ROWAN)).toEqual([
+      ['fund_holding.create', { before: null, after: '2022-03-14' }],
+    ]);
+  });
+
+  it('fills what our record lacks and changes nothing that it has', async () => {
+    const before = await ops.records('company', '?q=trial%20oak');
+    expect(before.items[0]?.values).toMatchObject({
+      sector: 'sector.software',
+      geography: null,
+      headOfficeCountry: null,
+    });
+    const staged = await ops.take([
+      held({
+        sector: 'sector.business_services',
+        geography: 'geography.europe',
+        headOfficeCountry: 'DE',
+      }),
+    ]);
+    expect(changesOf(staged.rows[0])).toEqual([
+      'Geography: none to geography.europe',
+      'Country: none to DE',
+    ]);
+    expect(said(staged.rows[0], 'note')).toEqual([
+      `Sector is Business services here and Software on record for ${OAK}: ours is kept. Change it in the company's own form if this one is right.`,
+    ]);
+    await ops.command(staged.id, { command: 'approve' });
+    expect((await ops.records('company', '?q=trial%20oak')).items[0]?.values).toMatchObject({
+      sector: 'sector.software',
+      geography: 'geography.europe',
+      headOfficeCountry: 'DE',
+    });
+    // What is typed over a fact in the record's own form is meant.
+    const record = await recordOf(OAK);
+    const sent = await ops.enter({
+      kind: 'fund_holding',
+      recordId: record?.id ?? '',
+      values: { sector: 'sector.business_services' },
+    });
+    expect(changesOf(sent.rows[0])).toEqual([
+      'Sector: sector.software to sector.business_services',
+    ]);
+  });
+
+  it('gives a day where only the month was known, and not a month where the day is', async () => {
+    // The month alone is read as the last day of it (values.ts of @pb/validation).
+    const again = await ops.read([held({ company: ROWAN, firstInvested: '2022-03-31' })]);
+    expect(effectsOf(again.rows)).toEqual(['unchanged']);
+    await takeAndApprove(ops, [held({ company: ELM, firstInvested: '2021-06-30' })]);
+    const staged = await ops.take([held({ company: ELM, firstInvested: '2021-06-08' })]);
+    expect(changesOf(staged.rows[0])).toEqual(['First invested: 2021-06-30 to 2021-06-08']);
+    await ops.command(staged.id, { command: 'approve' });
+    expect(await holdingEvents(ELM)).toEqual([
+      ['fund_holding.create', undefined],
+      ['fund_holding.update', { before: null, after: '2021-06-30' }],
+      ['fund_holding.update', { before: '2021-06-30', after: '2021-06-08' }],
+    ]);
+  });
+
+  it('is asked about when it cannot be, and when two rows disagree', async () => {
+    const { rows } = await ops.read([
+      held({ company: ELM, firstInvested: '2025-05-02', asOf: FIRST, cost: '80000000.00' }),
+      held({ company: 'Trial Ash Tools', firstInvested: '2026-02-01' }),
+      held({ company: 'Trial Fir Yards', firstInvested: '2020-01-15' }),
+      held({ company: 'Trial Fir Yards', firstInvested: '2020-02-15' }),
+    ]);
+    expect(rows.map((row) => said(row, 'warning'))).toEqual([
+      [
+        'The first investment is on May 2, 2025, after Mar 31, 2025, the day these figures are for. Check the two dates.',
+      ],
+      ['Feb 1, 2026 has not come yet.'],
+      [],
+      [
+        `Row 4 gives another first invested for Trial Fir Yards held by ${FUND}: that one is kept, this one is not.`,
+      ],
+    ]);
+  });
+
+  it('is taken out again in the form of the record', async () => {
+    const record = await recordOf(ELM);
+    const sent = await ops.enter({
+      kind: 'fund_holding',
+      recordId: record?.id ?? '',
+      values: { firstInvested: null },
+    });
+    expect(changesOf(sent.rows[0])).toEqual(['First invested: 2021-06-08 to none']);
+    await ops.command(sent.id, { command: 'approve' });
+    expect(await valuesOf(ELM)).toMatchObject({ firstInvested: null, cost: '80000000.00' });
+  });
+});
+
 describe('a wall', () => {
   const wall = async (name: string, entity: string, id: string): Promise<void> => {
     const { db } = h.runtime;
@@ -390,8 +514,9 @@ describe('a wall', () => {
       const { companies = [], total } = fund?.held ?? {};
       return { companies: companies.map((c) => c.companyName), total: total?.companies };
     };
-    expect(await of('ops.inside')).toEqual({ companies: [OAK, ELM], total: 1 });
-    expect(await of('ops.one')).toEqual({ companies: [OAK], total: 1 });
+    const ROWAN = 'Trial Rowan Clinics';
+    expect(await of('ops.inside')).toEqual({ companies: [OAK, ELM, ROWAN], total: 1 });
+    expect(await of('ops.one')).toEqual({ companies: [OAK, ROWAN], total: 1 });
     expect(await recordOf(ELM)).toBeUndefined();
     expect(await recordOf(ELM, inside)).toBeDefined();
   });

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { D } from '@pb/calc';
+import { D, addDays } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
 import { normalizeName, placeOf } from '@pb/validation';
 import { dealEntryRefusal, dealStageCode, dealStageMachine, isDealEntryStage } from '@pb/workflows';
@@ -432,7 +432,7 @@ function linkFundHolding(plan: Plan, row: DraftRow): void {
   const fund = plan.party(row, 'fund');
   const company = plan.party(row, 'company');
   const sponsor = plan.party(row, 'sponsor');
-  if (company !== null) facts(plan, row, company, ['sector', 'geography']);
+  if (company !== null) ofTheReport(plan, row, company);
   if (fund !== null && sponsor !== null) fundSponsor(plan, row, fund, sponsor, false);
   if (fund === null || company === null) return;
   const all = plan.input.record.fundHoldings;
@@ -452,11 +452,66 @@ function linkFundHolding(plan: Plan, row: DraftRow): void {
   if (found?.kind === 'fund_holding') {
     if (!found.onRecord) row.opens.add(found);
     row.subject = found;
-    return;
+  } else {
+    const holding = opened<FundHolding>(row, { kind: 'fund_holding', fund, company, dated: [] });
+    plan.newPairs.set(key, holding);
+    row.subject = holding;
   }
-  const holding = opened<FundHolding>(row, { kind: 'fund_holding', fund, company, dated: [] });
-  plan.newPairs.set(key, holding);
-  row.subject = holding;
+  sinceWhen(plan, row, row.subject);
+}
+
+/** What a sponsor's report says of a company beside what the fund has in it. */
+const OF_THE_REPORT = ['sector', 'geography', 'headOfficeCountry'] as const;
+
+/**
+ * What a sponsor's report says of a company fills what our record lacks. Where the two differ ours
+ * stays and the row says so: a sponsor sorts its companies by a list of its own, and a schedule of
+ * thirty rows would change thirty of ours at one approval. The form of a record shows these facts as
+ * they stand, so what is typed over them there is meant (decision 0041, D41).
+ */
+function ofTheReport(plan: Plan, row: DraftRow, company: Party): void {
+  if (row.recordId !== null || !company.onRecord) return facts(plan, row, company, OF_THE_REPORT);
+  for (const field of OF_THE_REPORT) {
+    const theirs = row.values[field] ?? null;
+    const ours = company.facts[field] ?? null;
+    if (theirs === null || theirs === ours) continue;
+    if (ours === null) plan.fact(row, company, field);
+    else
+      finding(
+        row,
+        'note',
+        'ours_kept',
+        `${labelOf(row, field)} is ${plan.called(theirs)} here and ${plan.called(ours)} on record for ${company.name}: ours is kept. Change it in the company's own form if this one is right.`,
+        field,
+      );
+  }
+}
+
+/** Whether a date is the last day of the month another one is in. */
+const isMonthOf = (last: string, day: string): boolean =>
+  last.slice(0, 7) === day.slice(0, 7) && addDays(last, 1).slice(0, 7) !== last.slice(0, 7);
+
+/**
+ * When the fund first put money into the company. A report that gives the month alone is read as the
+ * last day of it, and that says nothing new where the record has a day of the same month.
+ */
+function sinceWhen(plan: Plan, row: DraftRow, holding: FundHolding): void {
+  const field = 'firstInvested';
+  if (!plan.speaks(row, field)) return;
+  const since = row.values[field] ?? null;
+  const held = holding.facts[field] ?? null;
+  if (row.recordId === null && since !== null && held !== null && isMonthOf(since, held)) return;
+  plan.notYet(row, field);
+  const asOf = row.values.asOf ?? null;
+  if (since !== null && asOf !== null && since > asOf)
+    finding(
+      row,
+      'warning',
+      'starts_after',
+      `The first investment is on ${fmtDate(since)}, after ${fmtDate(asOf)}, the day these figures are for. Check the two dates.`,
+      field,
+    );
+  plan.fact(row, holding, field);
 }
 
 /** A person is known by their email address, whatever their name is written as. */

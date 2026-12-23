@@ -508,16 +508,21 @@ async function loadFundHoldings(tx: Tx, find: Find): Promise<FundHolding[]> {
   }
   return (
     await tx
-      .select({ id: h.id, fundId: h.sponsorFundId, companyId: h.portfolioCompanyId })
+      .select({
+        id: h.id,
+        fundId: h.sponsorFundId,
+        companyId: h.portfolioCompanyId,
+        firstInvested: h.firstInvestedOn,
+      })
       .from(h)
       .orderBy(asc(h.id))
-  ).map(({ id, fundId, companyId }) => ({
+  ).map(({ id, fundId, companyId, firstInvested }) => ({
     kind: 'fund_holding' as const,
     id,
     fund: known(find.fund, fundId, 'fund'),
     company: known(find.company, companyId, 'company'),
     dated: dated.get(pair(fundId, companyId)) ?? [],
-    ...kept({}),
+    ...kept({ firstInvested }),
   }));
 }
 

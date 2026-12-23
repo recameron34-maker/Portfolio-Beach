@@ -90,6 +90,10 @@ const CLIENT_COMMITMENT: To<typeof schema.lpCommitment> = {
   ownership: (v) => ({ ownershipPct: v }),
 };
 
+const FUND_HOLDING: To<typeof schema.fundHolding> = {
+  firstInvested: (v) => ({ firstInvestedOn: v }),
+};
+
 /** The columns the facts of a new record fill; a gap is left to the column. */
 export function columnsOf<T extends PgTable>(to: To<T>, facts: Facts): Partial<T['$inferInsert']> {
   const out: Partial<T['$inferInsert']> = {};
@@ -243,6 +247,7 @@ export async function writeRelations(work: Work): Promise<void> {
   for (const batch of inChunks(holdings))
     await tx.insert(schema.fundHolding).values(
       batch.map(({ entity }) => ({
+        ...columnsOf(FUND_HOLDING, entity.facts),
         id: entity.id,
         sponsorFundId: entity.fund.id,
         portfolioCompanyId: entity.company.id,
@@ -250,9 +255,20 @@ export async function writeRelations(work: Work): Promise<void> {
     );
   for (const { entity, row } of holdings)
     work.event('fund_holding.create', 'core.fund_holding', entity.id, row, {
+      ...asNew(entity.facts),
       sponsorFundId: entity.fund.id,
       portfolioCompanyId: entity.company.id,
     });
+  for (const { entity, facts } of work.changesOf('fund_holding')) {
+    const h = schema.fundHolding;
+    const written = await tx
+      .update(h)
+      .set(patchOf(FUND_HOLDING, facts))
+      .where(eq(h.id, entity.id))
+      .returning();
+    if (written.length !== 1) throw notWritten('A company a fund holds');
+    work.changeEvents('fund_holding.update', 'core.fund_holding', entity.id, facts);
+  }
 
   const contacts = work.newOf('contact');
   for (const batch of inChunks(contacts))
