@@ -1,7 +1,13 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { QueryKey, UseMutationResult } from '@tanstack/react-query';
-import { rowVersionEtag, scheduleEntryRow } from '@pb/contracts';
-import type { ScheduleCommandBody, ScheduleEntryBody, ScheduleEntryRow } from '@pb/contracts';
+import { rowVersionEtag, scheduleEntriesAdded, scheduleEntryRow } from '@pb/contracts';
+import type {
+  ScheduleCommandBody,
+  ScheduleEntriesAdded,
+  ScheduleEntriesBody,
+  ScheduleEntryBody,
+  ScheduleEntryRow,
+} from '@pb/contracts';
 import { api, ApiError } from '../../api/client.js';
 import { describeActionError, invalidate, post } from '../../app/mutations.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
@@ -25,9 +31,9 @@ export const entryQuery = (id: string) =>
   });
 
 /** What refuses a write is most often what somebody else did to the entry: it is read again. */
-function useEntryWrite<V>(
-  write: (variables: V) => Promise<ScheduleEntryRow>,
-): UseMutationResult<ScheduleEntryRow, Error, V> {
+function useEntryWrite<V, R = ScheduleEntryRow>(
+  write: (variables: V) => Promise<R>,
+): UseMutationResult<R, Error, V> {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: write,
@@ -37,6 +43,14 @@ function useEntryWrite<V>(
 
 export const useAddEntry = (): UseMutationResult<ScheduleEntryRow, Error, ScheduleEntryBody> =>
   useEntryWrite((body: ScheduleEntryBody) => post(BASE, scheduleEntryRow, body));
+
+/** Several in one go: all of them are added, or none is. */
+export const useAddEntries = (): UseMutationResult<
+  ScheduleEntriesAdded,
+  Error,
+  ScheduleEntriesBody
+> =>
+  useEntryWrite((body: ScheduleEntriesBody) => post(`${BASE}/batch`, scheduleEntriesAdded, body));
 
 export interface EntryCommand {
   id: string;

@@ -100,6 +100,39 @@ test('a meeting is added for somebody who is away, comes again, and is taken off
   await expect(entry).toHaveCount(0);
 });
 
+test('rows of a sheet are pasted in, and pasted again they add nothing twice', async ({ page }) => {
+  const [mine, theirs] = [nameOf('ops.one'), nameOf('deal.two')];
+  const rows = [
+    'Who\tWhat\tStart date\tEnd date\tTime\tLocation',
+    `${mine}\tMeeting of the lenders\t7/1/2025\t\t2:00 - 3:30 PM\tRoom 4`,
+    `${theirs}\tPTO\t7/1/2025\t7/2/2025\t\t`,
+    'Casey Nobody\tTeam dinner\t7/2/2025\t\t\t',
+  ].join('\n');
+  await signInAs(page, 'ops.one', d);
+  await fromTheMenu(page);
+  const paste = async (): Promise<void> => {
+    await page.getByRole('main').getByRole('button', { name: 'Paste from Excel' }).click();
+    await panelOf(page).getByRole('textbox', { name: 'Rows from your sheet' }).fill(rows);
+  };
+  await paste();
+  const table = panelOf(page).getByRole('table', { name: 'How each row is read' });
+  await expect(table.getByRole('row').nth(1)).toContainText('Jul 1, 2025, 2:00 to 3:30 PM');
+  await expect(table.getByRole('row').nth(3)).toContainText('Nobody on the team is called');
+  await expect(table.getByText('Will be added')).toHaveCount(2);
+  expect(await seriousViolations(page)).toEqual([]);
+  await panelOf(page).getByRole('button', { name: 'Add 2 entries' }).click();
+  await expect(page.getByTestId('schedule-status')).toContainText('2 entries were added');
+  await expect(panelOf(page)).toHaveCount(0);
+  const meeting = week(page).getByRole('button', { name: /Meeting of the lenders/ });
+  expect(await rowsOf(meeting)).toEqual([`${mine} (you)`]);
+
+  await paste();
+  await expect(table.getByText('It is on the schedule already.')).toHaveCount(2);
+  await expect(panelOf(page)).toContainText(
+    'None of 3 rows can be added. 2 rows are there already.',
+  );
+});
+
 test('an entry about a walled position is there for nobody outside', async ({ page }) => {
   const title = 'Visit to the plant';
   await signInAs(page, 'deal.three', d);

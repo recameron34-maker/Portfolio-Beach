@@ -1,6 +1,12 @@
 import type { RouteDefinition } from './route.js';
 import { API_PREFIX } from './route.js';
-import { scheduleCommandBody, scheduleEntryBody, scheduleEntryRow } from './schedule.js';
+import {
+  scheduleCommandBody,
+  scheduleEntriesAdded,
+  scheduleEntriesBody,
+  scheduleEntryBody,
+  scheduleEntryRow,
+} from './schedule.js';
 
 /**
  * Who writes on the schedule: whoever writes a task (docs/18 section 26). Everyone signed in reads
@@ -19,6 +25,19 @@ export const SCHEDULE_ROUTES: readonly RouteDefinition[] = [
     auth: true,
     body: scheduleEntryBody,
     response: scheduleEntryRow,
+    responseStatus: 201,
+    idempotent: true,
+  },
+  {
+    method: 'POST',
+    path: `${API_PREFIX}/schedule-entries/batch`,
+    summary:
+      'Add several entries to the schedule of the team in one go, as they come out of a sheet: all of them, or none where one is wrong (docs/18 section 26)',
+    tags: ['work'],
+    roles: SCHEDULE_WRITERS,
+    auth: true,
+    body: scheduleEntriesBody,
+    response: scheduleEntriesAdded,
     responseStatus: 201,
     idempotent: true,
   },

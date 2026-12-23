@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { addDays, addMonths } from '@pb/calc';
 import type {
@@ -575,7 +575,26 @@ describe('what is done from the schedule', () => {
     mockApi(routes({}, ['viewer']));
     renderWithQuery(<SchedulePage />);
     await screen.findByTestId('schedule-empty');
-    expect(screen.queryByRole('button', { name: /^Add/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(?:Add|Paste)/ })).not.toBeInTheDocument();
+  });
+
+  it('takes rows from Excel, for the days of the portal, and says what came of them', async () => {
+    const user = userEvent.setup();
+    entries = [];
+    mockApi(routes({ '/api/v1/schedule-entries/batch': { status: 201, body: { ids: [id(6)] } } }));
+    renderWithQuery(<SchedulePage />);
+    await user.click(await screen.findByRole('button', { name: 'Paste from Excel' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Rows from your sheet' }), {
+      target: { value: 'Date\tWho\tWhat\n7/8\teveryone\tTeam lunch' },
+    });
+    expect(screen.getByRole('table', { name: 'How each row is read' })).toHaveTextContent(
+      'Jul 8, 2025',
+    );
+    await user.click(await screen.findByRole('button', { name: 'Add 1 entry' }));
+    expect(await screen.findByTestId('schedule-status')).toHaveTextContent(
+      '1 entry was added to the schedule.',
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
   const CALL_ROW: ScheduleEntryRow = {

@@ -138,7 +138,7 @@ export function draftFaults(
 }
 
 /** The most months the calendar answers at once: a repeated entry is looked at for a year. */
-const MONTHS_ASKED = 12;
+export const MONTHS_ASKED = 12;
 
 /** The months a draft has days in, for the question who is away then; null while its days are not whole. */
 export function monthsOf(draft: EntryDraft): { month: string; months: number } | null {

@@ -150,6 +150,7 @@ describe('the guide of the private portal', () => {
     ['Add a task', 'pages/work/Tasks.tsx'],
     ['Calendar file', 'pages/calendar/SchedulePage.tsx'],
     ['Add to the schedule', 'pages/calendar/SchedulePage.tsx'],
+    ['Paste from Excel', 'pages/calendar/SchedulePage.tsx'],
     ['Start package', 'pages/reporting/packages/Packages.tsx'],
     ['Invite', 'private/TeamPage.tsx'],
     ['Take a second look', 'private/PrivateBar.tsx'],

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { addMonths } from '@pb/calc';
-import { calendarPage, scheduleEntryRow, taskPage } from '@pb/contracts';
+import { calendarPage, scheduleEntriesAdded, scheduleEntryRow, taskPage } from '@pb/contracts';
 import type {
   CalendarEntry,
   RecordRef,
@@ -334,6 +334,36 @@ describe('the team schedule of the demo', () => {
     expect(nobody.status).toBe(400);
     const hidden = await send(f, 'ops.one', 'GET', `/api/v1/schedule-entries/${VISIT}`);
     expect(hidden.status).toBe(404);
+  });
+
+  it('adds several in one go, and none of them where one is refused', async () => {
+    const f = setup();
+    const addAll = (who: string, ...says: Partial<ScheduleEntryBody>[]) =>
+      send(f, who, 'POST', '/api/v1/schedule-entries/batch', {
+        entries: says.map((one) => ({ ...BODY, repeats: 'never', ...one })),
+      });
+    const july = async (): Promise<number> =>
+      (await calendarOf(f, 'ops.one', 'month=2025-07&months=1&kind=team')).entries.length;
+    const before = await july();
+    expect((await addAll('viewer.one', {})).status).toBe(403);
+    const untitled = await addAll('ops.one', {}, { title: null });
+    expect(untitled.status).toBe(400);
+    expect(untitled.text).toContain('entries.1.title');
+    const nobody = await addAll(
+      'ops.one',
+      {},
+      { people: ['00000000-0000-4000-8000-00000000abcd'] },
+    );
+    expect(nobody.status).toBe(400);
+    expect(nobody.text).toContain('entries.1.people');
+    expect(await july()).toBe(before);
+
+    const both = await addAll('ops.one', {}, { title: 'Lunch', people: [USERS.deal.userId] });
+    expect(both.status, both.text).toBe(201);
+    const { ids } = scheduleEntriesAdded.parse(both.json);
+    expect(ids).toHaveLength(2);
+    for (const id of ids) expect(await daysOf(f, 'viewer.one', id)).toEqual(['2025-07-01']);
+    expect(await july()).toBe(before + 2);
   });
 
   it('keeps what is about a walled record inside its wall', async () => {
