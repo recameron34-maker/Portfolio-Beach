@@ -113,6 +113,14 @@ describe('what is nearest to days with nothing on them', () => {
     expect(nearestTo([old, done], WEEK)).toEqual({ next: null, open: [] });
   });
 
+  it('goes on to what is still to come, not to a notice that was paid early', () => {
+    const paid = before('2025-07-29', { done: true });
+    const coming = before('2025-08-15');
+    expect(nearestTo([paid, coming], WEEK).next).toEqual(coming);
+    // Where everything after them is done, as after days long gone, that is what comes next.
+    expect(nearestTo([paid], WEEK).next).toEqual(paid);
+  });
+
   it('is said with its record or whom it is for, and its day', () => {
     expect(nextWords(calendarEntry({ on: '2025-07-05' }), [], null)).toBe(
       `Capital call of $2.5M, ${POSITION.name}, Saturday, Jul 5, 2025`,
@@ -189,6 +197,9 @@ describe('the words of a line', () => {
     expect(
       lateWords(calendarEntry({ kind: 'base_case', what: 'planned_exit' }), '2026-01-01'),
     ).toBe('Still held');
+    expect(lateWords(calendarEntry({ kind: 'term', what: 'loan_matures' }), '2026-01-01')).toBe(
+      'Still held',
+    );
     // Something longer is late once its last day has passed.
     expect(lateWords(trip, '2025-07-02')).toBeNull();
     expect(lateWords(trip, '2025-07-03')).toBe('Still open');
