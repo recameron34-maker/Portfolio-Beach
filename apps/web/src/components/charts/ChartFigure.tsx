@@ -156,7 +156,7 @@ export function ChartFigure({
           <button
             type="button"
             className="pb-chart-toggle"
-            aria-pressed={showTable}
+            aria-describedby={`${id}-title`}
             onClick={toggle}
           >
             {showTable ? (
