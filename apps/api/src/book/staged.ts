@@ -279,6 +279,28 @@ export function stagedRows(
   });
 }
 
+/** The words a row in another currency was kept with while the book held one currency alone. */
+const HELD_ONE = [
+  '. The book holds ',
+  ' only for now, so the row cannot be taken in yet.',
+] as const;
+
+/**
+ * A finding as it stands now. The book has held amounts in any currency since migration 0101; a
+ * file added before then keeps its rows and what was said of them, and that is no longer true.
+ */
+function asItStands(finding: BookFinding): BookFinding {
+  const { code, message } = finding;
+  const [from, to] = HELD_ONE;
+  const at = message.lastIndexOf(from);
+  if (code !== 'currency' || at < 0 || !message.endsWith(to)) return finding;
+  const currency = message.slice(at + from.length, -to.length);
+  return {
+    ...finding,
+    message: `${message.slice(0, at)}. When this file was added, the book could hold ${currency} alone. Add the file again to take the row in.`,
+  };
+}
+
 const parseRow = (row: {
   id: string;
   no: number;
@@ -294,7 +316,7 @@ const parseRow = (row: {
   targetId: row.targetId,
   payload: payloadShape.parse(row.payload),
   changes: diffShape.parse(row.diff).changes,
-  findings: z.array(bookFinding).parse(row.validation),
+  findings: z.array(bookFinding).parse(row.validation).map(asItStands),
 });
 
 /** A row as it reads once it is staged. */

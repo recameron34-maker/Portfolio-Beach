@@ -555,6 +555,55 @@ describe('the rest of the book', () => {
     ]);
   });
 
+  it('says of a row the version before held for its currency what to do now, and takes it in', async () => {
+    const rows = [
+      flowOf(ALDER, EUROS, ['2023-05-31', 'distribution', '250000.00'], { currency: 'EUR' }),
+      flowOf(ALDER, EUROS, ['2023-08-31', 'distribution', '150000.00']),
+    ];
+    const first = await ops.take(rows, undefined, 'held-before.xlsx');
+    // As a book saved by the version before this one holds the two.
+    const held = [`This is in EUR`, `${EUROS} is kept in EUR`];
+    for (const [i, why] of held.entries())
+      await h.runtime.db.query(
+        `update stg.intake_row
+            set status = 'flagged', payload = jsonb_set(payload, '{effect}', '"problem"'), validation = $2::jsonb
+          where id = $1`,
+        [
+          first.rows[i]!.id,
+          JSON.stringify([
+            {
+              code: 'currency',
+              severity: 'error',
+              message: `${why}. The book holds USD only for now, so the row cannot be taken in yet.`,
+              field: 'currency',
+              cell: null,
+            },
+          ]),
+        ],
+      );
+    const kept = await ops.file(first.id);
+    expect(kept.counts).toMatchObject({ new: 0, problem: 2 });
+    expect(kept.rows.map((row) => said(row, 'error'))).toEqual(
+      held.map((why) => [
+        `${why}. When this file was added, the book could hold USD alone. Add the file again to take the row in.`,
+      ]),
+    );
+    const again = await ops.take(rows, undefined, 'held-before.xlsx');
+    expect(again).toMatchObject({ id: first.id, duplicate: true, counts: { new: 2, problem: 0 } });
+    expect(again.rows.map(({ status, findings }) => [status, findings.map((f) => f.code)])).toEqual(
+      first.rows.map(({ findings }) => ['validated', findings.map((f) => f.code)]),
+    );
+    const added = await ops.command(first.id, { command: 'approve' });
+    expect(added.rows.map((row) => row.status)).toEqual(['promoted', 'promoted']);
+    const paid = (await ops.records('cash_flow', '?q=alder')).items.map(({ values }) => values);
+    expect(
+      paid
+        .filter(({ date }) => date?.startsWith('2023'))
+        .map(({ date, amount, currency }) => `${date} ${amount} ${currency}`)
+        .sort(),
+    ).toEqual(['2023-05-31 250000.00 EUR', '2023-08-31 150000.00 EUR']);
+  });
+
   it('has no record in another currency than what it belongs to, whichever way it came in', async () => {
     expect(await recordsInAnotherCurrency(h)).toEqual([]);
   });
