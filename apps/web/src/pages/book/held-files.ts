@@ -4,6 +4,7 @@ import type {
   BookChoices,
   BookFile,
   BookKeepAs,
+  BookPages,
   BookReading,
   BookTotalGiven,
   DocumentAddResult,
@@ -17,7 +18,7 @@ import { nameToSend } from '../../lib/file-name.js';
 import { LARGEST_FILE_BYTES, sizeWords } from '../../lib/file-size.js';
 import { base64Of, EMPTY_FILE_PROBLEM } from '../intake/intake.js';
 import { withSubjects } from './about-paper.js';
-import { ASKED_AT_ONCE, readBook } from './api.js';
+import { ASKED_AT_ONCE, drawPages, readBook } from './api.js';
 import {
   askedBy,
   isPaper,
@@ -28,6 +29,7 @@ import {
 } from './book.js';
 import type { FileStanding, SettleItem } from './book.js';
 import { withOtherNames } from './other-names.js';
+import { firstPageAsked } from './pointing.js';
 import { withTotals } from './totals.js';
 import type { TotalsSaid } from './totals.js';
 
@@ -351,6 +353,26 @@ function keepReading(key: string, request: number, reading: BookReading): void {
       ...entry.asked.map((item) => now.get(item.key) ?? item),
       ...asks.filter((item) => !known.has(item.key)),
     ],
+  });
+}
+
+/**
+ * The page of a held paper as it is drawn to be pointed at, with the few after it. They are kept
+ * while the paper is looked at: what a person says about a file changes nothing of its pages.
+ */
+export function pagesQuery(file: Pick<HeldFile, 'key' | 'name'>, page: number) {
+  const from = firstPageAsked(page);
+  return queryOptions({
+    ...ASKED_AT_ONCE,
+    queryKey: ['book-pages', file.key, from],
+    queryFn: (): Promise<BookPages> => {
+      const content = contentOf(file);
+      return content === null
+        ? Promise.reject(new Error('This file is no longer on the page.'))
+        : drawPages({ ...content, from });
+    },
+    staleTime: Infinity,
+    retry: false,
   });
 }
 

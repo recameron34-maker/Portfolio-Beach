@@ -1,6 +1,6 @@
 import { D } from '@pb/calc';
 import type { BookKind, BookPointed } from '@pb/contracts';
-import { bookField, inSentence, typedAnswer } from '@pb/validation';
+import { bookField, fieldsFromPage, inSentence, typedAnswer } from '@pb/validation';
 import type { BookField, BookLists } from '@pb/validation';
 import { amountOf } from './amounts.js';
 import type { Amount } from './amounts.js';
@@ -73,12 +73,15 @@ export function readPointed(input: PointedInput): {
   if (input.pointed.length === 0) return { figures: [], inVain };
   const pages = pagesRead(input);
   const look = besidePage(input.file);
+  const given = new Set(fieldsFromPage(input.kind).map(({ key }) => key));
   for (const one of input.pointed) {
     const field = bookField(input.kind, one.field);
+    // What was pointed at while the paper was taken for another kind.
     if (field === undefined) continue;
     const { typed } = one;
-    const read =
-      typed === undefined
+    const read = !given.has(field.key)
+      ? NOT_FROM_A_PAGE
+      : typed === undefined
         ? readOne(one, field, pages(one.page), input)
         : readTyped(typed, one.page, field, input);
     if (typeof read === 'string')
@@ -269,6 +272,7 @@ const TYPES: Readonly<Partial<Record<BookField['type'], PointedType>>> = {
 };
 const typeOf = ({ type }: BookField): PointedType => TYPES[type] ?? 'term';
 
+const NOT_FROM_A_PAGE = 'It is not given from a page.';
 const NO: Readonly<Record<FigureKind, string>> = {
   money: 'amount',
   percent: 'percentage',

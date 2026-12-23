@@ -49,6 +49,8 @@ import {
 } from './book.js';
 import { PageOf } from './Paper.js';
 import { useFollowPage, usePaper } from './paper-at-hand.js';
+import { isPictures } from './pointing.js';
+import { usePointing } from './pointing-at-hand.js';
 import { useRowKeys } from './row-keys.js';
 import { saidOnce, waitsFor } from './row-views.js';
 import type { RowView, SaidOnce } from './row-views.js';
@@ -540,6 +542,7 @@ function RowDetails({
       !(paper && isUnplaced(finding)),
   );
   const cameForPage = usePaper()?.cameForPage === true;
+  const pointing = usePointing();
   useFollowPage(paper && (isChosen || !cameForPage) ? pageOfFigures(row) : null);
   const answered = taken ? 'An answer' : 'Your answer';
   const isMade = isFromAnswer(row);
@@ -616,7 +619,9 @@ function RowDetails({
                   (one) => one.party === field.party && one.name === row.values[field.key],
                 );
                 const place = placeOf(field.key);
-                const page = paper ? placeOnPaper(sheet, row, field.key).page : null;
+                const { page, hand } = paper
+                  ? placeOnPaper(sheet, row, field.key)
+                  : { page: null, hand: null };
                 return (
                   <tr key={field.key}>
                     <th scope="row">{field.label}</th>
@@ -635,6 +640,9 @@ function RowDetails({
                             <PageOf page={page} words={place} />
                           </>
                         )}
+                        {hand === null || hand === place ? null : (
+                          <span className="pb-cell-sub">{hand}</span>
+                        )}
                       </td>
                     ) : null}
                   </tr>
@@ -651,6 +659,18 @@ function RowDetails({
             : `Nothing ${paper ? 'on the paper' : 'in the file'} for`}{' '}
           {joinList(nothingFor.map((field) => lowerFirst(field.label)))}.
           {row.effect === 'changed' ? ' What is on record for them stays.' : null}
+          {pointing === null || sheet === undefined ? null : (
+            <>
+              {' '}
+              <button
+                type="button"
+                className="pb-btn-quiet"
+                onClick={() => pointing.open({ sheet: sheet.name })}
+              >
+                {isPictures(sheet) ? 'Type what the paper says' : 'Point at what it says'}
+              </button>
+            </>
+          )}
         </p>
       )}
       {otherLinks.length === 0 ? null : (

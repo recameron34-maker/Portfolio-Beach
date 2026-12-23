@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button } from '@fluentui/react-components';
-import { Dismiss16Regular, Open16Regular } from '@fluentui/react-icons';
+import { CursorHover16Regular, Dismiss16Regular, Open16Regular } from '@fluentui/react-icons';
 import { PDF_MEDIA_TYPE } from '@pb/contracts';
 import { Notice } from '../../components/ui.js';
-import { showPdf, tabFor } from '../../lib/download.js';
 import { useNarrowScreen, useWideScreen } from '../../lib/media.js';
 import { whyNotDone } from './api.js';
 import { AtHand, usePaper } from './paper-at-hand.js';
+import { showsPdf, useInTab } from './paper-tab.js';
+import { usePointing } from './pointing-at-hand.js';
 import './book.css';
 
 /*
@@ -29,7 +30,7 @@ interface Place {
  * The paper in the browser's own reader. It is in the page only while the paper is to be seen: it
  * asks for the bytes when it comes, under an address in this tab that it lets go when it leaves.
  */
-function PaperFrame({
+export function PaperFrame({
   name,
   page,
   read,
@@ -84,9 +85,6 @@ function PaperFrame({
   );
 }
 
-/** Whether this browser shows a PDF inside a page. A phone that says so shows its first page only. */
-const showsPdf = (): boolean => navigator.pdfViewerEnabled === true;
-
 /**
  * A page of figures with the paper they were read from: side by side where the screen is wide
  * enough, the paper above the rows at a press where it is not.
@@ -111,12 +109,13 @@ export function PaperBeside({
   const isWide = useWideScreen();
   const isPhone = useNarrowScreen();
   const canShow = showsPdf() && !isPhone;
+  const pointing = usePointing();
   const cameForPage = start !== null;
   const [putAway, setPutAway] = useState(isPutAway && !cameForPage);
   // Below the width for both, the paper is asked for: it would push the rows out of sight.
   const [asked, setAsked] = useState(cameForPage);
   const [place, setPlace] = useState<Place>({ page: start ?? 1, words: null });
-  const [notOpened, setNotOpened] = useState('');
+  const { inTab, notOpened } = useInTab(name, read);
   const isOpen = canShow && (isWide ? !putAway : asked);
   const [tries, setTries] = useState(0);
   const frame = useId();
@@ -126,23 +125,6 @@ export function PaperBeside({
     showButton.current = el;
   }, []);
 
-  const inTab = useCallback(
-    (page: number | null): void => {
-      const tab = tabFor(name);
-      if (tab === null) {
-        setNotOpened('Your browser did not open a tab for it. Allow new tabs, and try again.');
-        return;
-      }
-      setNotOpened('');
-      read()
-        .then(async (paper) => showPdf(tab, new Uint8Array(await paper.arrayBuffer()), page))
-        .catch((error: unknown) => {
-          tab.close();
-          setNotOpened(whyNotDone(error, 'The paper could not be opened.'));
-        });
-    },
-    [name, read],
-  );
   const show = useCallback((): void => {
     isPutAway = false;
     setPutAway(false);
@@ -177,6 +159,18 @@ export function PaperBeside({
     requestAnimationFrame(() => showButton.current?.focus());
   };
 
+  const toPoint =
+    pointing === null ? null : (
+      <Button
+        size="small"
+        appearance="subtle"
+        icon={<CursorHover16Regular />}
+        onClick={() => pointing.open({ page: place.page })}
+      >
+        {pointing.way}
+      </Button>
+    );
+
   return (
     <AtHand value={atHand}>
       <div className={isOpen ? 'pb-paper is-open' : 'pb-paper'}>
@@ -196,6 +190,7 @@ export function PaperBeside({
                   )}
                 </p>
                 <span className="pb-actions">
+                  {toPoint}
                   {hasOwnButton ? null : (
                     <Button
                       size="small"
@@ -225,18 +220,21 @@ export function PaperBeside({
               />
             </>
           ) : canShow || !hasOwnButton || cameForPage ? (
-            <Button
-              ref={captureShow}
-              size="small"
-              icon={<Open16Regular />}
-              onClick={() => (canShow ? show() : inTab(place.page))}
-            >
-              {canShow
-                ? 'Show the paper'
-                : cameForPage
-                  ? `Open the paper at page ${place.page}`
-                  : 'Open the paper'}
-            </Button>
+            <span className="pb-actions">
+              <Button
+                ref={captureShow}
+                size="small"
+                icon={<Open16Regular />}
+                onClick={() => (canShow ? show() : inTab(place.page))}
+              >
+                {canShow
+                  ? 'Show the paper'
+                  : cameForPage
+                    ? `Open the paper at page ${place.page}`
+                    : 'Open the paper'}
+              </Button>
+              {toPoint}
+            </span>
           ) : null}
           {notOpened === '' ? null : <Notice tone="bad">{notOpened}</Notice>}
         </section>

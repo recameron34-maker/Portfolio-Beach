@@ -11,7 +11,7 @@ import {
   RECORD_LACKED,
 } from './book.js';
 import type { NameItem, NeedItem, SettleItem } from './book.js';
-import { isColumnSaid, saidColumn, saidKind, saidName } from './choices.js';
+import { isColumnSaid, saidColumn, saidKind, saidName, saidPointed } from './choices.js';
 
 /*
  * What a file still asks (decision 0041, D7). An answered question keeps its place in the list, so
@@ -35,7 +35,8 @@ function isSaid(item: SettleItem, choices: BookChoices): boolean {
       if (item.column !== undefined) return isColumnSaid(choices, item.sheet, item.column);
       return (
         saidAnswer(choices, item.sheet, item.field) !== null ||
-        saidColumn(choices, item.sheet, item.field) !== null
+        saidColumn(choices, item.sheet, item.field) !== null ||
+        saidPointed(choices, item.sheet, item.field) !== null
       );
   }
 }

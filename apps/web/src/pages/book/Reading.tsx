@@ -65,6 +65,7 @@ import { LeftOutSection, TotalsNotice } from './LeftOut.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import { usePanelClose } from './panel-close.js';
 import { PaperBeside } from './Paper.js';
+import { PointingHere } from './PointAtPage.js';
 import { RecordResult } from './RecordButton.js';
 import { FROM_ANSWER, READING_VIEWS, useShowRows } from './row-views.js';
 import { RowsSection } from './Rows.js';
@@ -553,9 +554,17 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
       )}
       <RecordResult log={added} />
       {paper ? (
-        <PaperBeside name={file.name} read={original}>
-          {read}
-        </PaperBeside>
+        <PointingHere
+          file={file}
+          reading={reading}
+          settled={settled}
+          read={original}
+          isOpenTo={canUse(roles, 'take') && file.taking === null && !file.isKeeping}
+        >
+          <PaperBeside name={file.name} read={original}>
+            {read}
+          </PaperBeside>
+        </PointingHere>
       ) : (
         read
       )}

@@ -8,6 +8,7 @@ import type { BookField } from '@pb/validation';
 import { Badge, Card, SectionHeader, TableWrap } from '../../components/ui.js';
 import { answersTo } from './answers.js';
 import {
+  byHand,
   columnFindings,
   count,
   factFrom,
@@ -20,7 +21,7 @@ import {
   sheetFindings,
   valueText,
 } from './book.js';
-import { sayFact, sayHeaderRow, sayScale } from './choices.js';
+import { sayFact, sayHeaderRow, sayScale, takePointedBack } from './choices.js';
 import { ColumnChoice } from './ColumnChoice.js';
 import { FieldInput } from './FieldInput.js';
 import { asTyped, readTyped } from './form-values.js';
@@ -29,6 +30,7 @@ import type { HeldFile } from './held-files.js';
 import { KindChoice } from './KindChoice.js';
 import { nameOf, useKnownRecords } from './names.js';
 import { PageOf } from './Paper.js';
+import { usePointing } from './pointing-at-hand.js';
 import { FindingLine } from './Rows.js';
 import './book.css';
 
@@ -155,6 +157,33 @@ function FactChoice({
   );
 }
 
+/** A figure a person gave from the page: it goes where they said, until they take it back. */
+function GivenByHand({
+  sheet,
+  column,
+  onSay,
+}: {
+  sheet: BookSheet;
+  column: BookSheet['columns'][number];
+  onSay: Say;
+}): ReactNode {
+  const { field } = column;
+  if (field === null) return null;
+  return (
+    <span className="pb-meta">
+      {byHand(true, column.samples[0] ?? null)}.{' '}
+      <button
+        type="button"
+        className="pb-btn-quiet"
+        aria-label={`Take back ${column.heading}`}
+        onClick={() => onSay((c) => takePointedBack(c, sheet, field))}
+      >
+        Take back
+      </button>
+    </span>
+  );
+}
+
 function ColumnsTable({
   sheet,
   paper,
@@ -196,13 +225,17 @@ function ColumnsTable({
                 </td>
                 {kind === null || !sheet.use ? null : (
                   <td className="pb-book-holds">
-                    <ColumnChoice
-                      sheet={sheet}
-                      kind={kind}
-                      column={column}
-                      paper={paper}
-                      onSay={onSay}
-                    />
+                    {column.pointed === true && column.field !== null ? (
+                      <GivenByHand sheet={sheet} column={column} onSay={onSay} />
+                    ) : (
+                      <ColumnChoice
+                        sheet={sheet}
+                        kind={kind}
+                        column={column}
+                        paper={paper}
+                        onSay={onSay}
+                      />
+                    )}
                     {said.map((finding, at) => (
                       <span key={at} className="pb-cell-sub">
                         {column.field !== null && finding.severity !== 'note' ? (
@@ -219,7 +252,9 @@ function ColumnsTable({
                 )}
                 <td className="pb-book-samples">
                   {column.samples.length === 0 ? (
-                    <span className="pb-meta">Empty</span>
+                    column.pointed === true ? null : (
+                      <span className="pb-meta">Empty</span>
+                    )
                   ) : (
                     column.samples.map((sample, at) => <span key={at}>{sample}</span>)
                   )}
@@ -266,8 +301,9 @@ function SheetRead({
 }): ReactNode {
   // What a paper could not be told for is said where it is asked, under "To settle".
   const said = paper && isUnknown(sheet) ? [] : sheetFindings(sheet);
-  const pointed = said.some((finding) => finding.severity !== 'note');
-  const check = sheet.confidence !== 'sure' || pointed;
+  const doubted = said.some((finding) => finding.severity !== 'note');
+  const check = sheet.confidence !== 'sure' || doubted;
+  const pointing = usePointing();
   // Folded away when there is nothing to check. Once open it stays, so an answer never folds it.
   const [open, setOpen] = useState(check);
   // How the sheet is written is asked, and answered, under "To settle".
@@ -297,7 +333,7 @@ function SheetRead({
               <FindingLine finding={finding} />
             </p>
           ))}
-          {sheet.confidence === 'likely' && !pointed ? (
+          {sheet.confidence === 'likely' && !doubted ? (
             <p className="pb-book-said pb-meta">
               {paper
                 ? 'This is the likeliest reading of its words. See that each figure goes where it should.'
@@ -318,6 +354,18 @@ function SheetRead({
           </div>
           {sheet.columns.length === 0 ? null : (
             <ColumnsTable sheet={sheet} paper={paper} onSay={onSay} />
+          )}
+          {pointing === null || !sheet.use ? null : (
+            <p className="pb-note">
+              A figure it lacks can be given from the page:{' '}
+              <button
+                type="button"
+                className="pb-btn-quiet"
+                onClick={() => pointing.open({ sheet: sheet.name })}
+              >
+                {pointing.way}
+              </button>
+            </p>
           )}
         </div>
       ) : null}

@@ -87,6 +87,8 @@ export type BookPlace = z.infer<typeof bookPlace>;
 export const bookPiece = bookPlace.extend({
   text: z.string(),
   kind: z.enum(['amount', 'date', 'words']),
+  /** A comma or a full stop right behind it, which is drawn and is none of it. */
+  sign: z.string().optional(),
 });
 export type BookPiece = z.infer<typeof bookPiece>;
 

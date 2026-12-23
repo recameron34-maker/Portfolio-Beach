@@ -374,13 +374,25 @@ describe('Files without figures', () => {
     mockBookApi();
     await add([letter, memo]);
     await userEvent.click(
-      within(await line(letter)).getByRole('button', { name: `See how it was read, ${letter}` }),
+      within(await line(letter)).getByRole('button', { name: `Point at its figures, ${letter}` }),
     );
     expect(navigate).toHaveBeenCalledWith({
       to: '/data/add/$key',
       params: { key: expect.stringMatching(/^file-\d+$/) as string },
     });
     // A Word file is not read for figures: there is nothing more to see of it.
-    expect(within(await line(memo)).queryByRole('button', { name: /^See how/ })).toBeNull();
+    expect(within(await line(memo)).queryByRole('button', { name: /figures|read/ })).toBeNull();
+  });
+
+  it('says of a scan that it is one, and leads to its pages to type its figures', async () => {
+    mockBookApi();
+    await add([scan]);
+    const row = await line(scan);
+    expect(row).toHaveTextContent('It is a scan: no word on it can be read.');
+    await userEvent.click(within(row).getByRole('button', { name: `Type its figures, ${scan}` }));
+    expect(navigate).toHaveBeenCalledWith({
+      to: '/data/add/$key',
+      params: { key: expect.stringMatching(/^file-\d+$/) as string },
+    });
   });
 });

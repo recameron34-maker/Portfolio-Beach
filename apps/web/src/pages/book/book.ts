@@ -600,17 +600,25 @@ export function wordsOnPaper(sheet: BookSheet | undefined, field: string): strin
   return figures.map(({ heading, samples }) => samples[0] ?? heading.trim()).join('; ');
 }
 
-/** The words a value of a row was read from on its paper, and the page they stand on. */
+/** How a value came from a page by a person's hand, or null for one that was read there. */
+export const byHand = (pointed: boolean | undefined, words: string | null): string | null =>
+  pointed !== true ? null : words === null ? 'Typed from the page' : 'Pointed at on the page';
+
+/**
+ * The words a value of a row was read from on its paper, and the page they stand on; or, where a
+ * person gave it from the page, how (decision 0041, D41).
+ */
 export function placeOnPaper(
   sheet: BookSheet | undefined,
   row: Pick<BookRow, 'cells'>,
   field: string,
-): { page: number | null; words: string | null } {
+): { page: number | null; words: string | null; hand: string | null } {
   const own = row.cells?.[field];
-  return {
-    page: own?.page ?? columnOf(sheet, field)?.page ?? null,
-    words: own?.words ?? wordsOnPaper(sheet, field) ?? own?.column ?? null,
-  };
+  const page = own?.page ?? columnOf(sheet, field)?.page ?? null;
+  const hand = byHand(own?.pointed, own?.words ?? null);
+  // What was typed has no words on the paper: the page alone says where to look.
+  if (hand !== null) return { page, words: own?.words ?? hand, hand };
+  return { page, words: own?.words ?? wordsOnPaper(sheet, field) ?? own?.column ?? null, hand };
 }
 
 /** The page of a paper that the figures of a row stand on; null for a row of a sheet. */

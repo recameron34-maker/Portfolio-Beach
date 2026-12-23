@@ -379,16 +379,38 @@ describe('values as a person reads them', () => {
     expect(placeOnPaper(paper, row({ cells: own }), 'fees')).toEqual({
       page: 4,
       words: 'Fees (10)',
+      hand: null,
     });
     // A file taken in before each figure kept its own place has that of the reading.
-    expect(placeOnPaper(paper, row(), 'fees')).toEqual({ page: 2, words: 'Fees 10; Costs 5' });
+    expect(placeOnPaper(paper, row(), 'fees')).toEqual({
+      page: 2,
+      words: 'Fees 10; Costs 5',
+      hand: null,
+    });
     // Behind a wall the reading says no words: what the figure is called there still finds it.
     const walled = { fees: { column: 'Fees', page: 4, cell: null, words: null } };
     expect(placeOnPaper(undefined, row({ cells: walled }), 'fees')).toEqual({
       page: 4,
       words: 'Fees',
+      hand: null,
     });
-    expect(placeOnPaper(paper, row(), 'value')).toEqual({ page: null, words: null });
+    expect(placeOnPaper(paper, row(), 'value')).toEqual({ page: null, words: null, hand: null });
+  });
+
+  it('says of a figure a person gave from the page how it was given', () => {
+    const given = (words: string | null): BookRow =>
+      row({ cells: { fees: { column: 'Fees', page: 4, cell: null, words, pointed: true } } });
+    expect(placeOnPaper(sheet(), given('(10)'), 'fees')).toEqual({
+      page: 4,
+      words: '(10)',
+      hand: 'Pointed at on the page',
+    });
+    // What was typed has no words on the page: it says so in their place.
+    expect(placeOnPaper(sheet(), given(null), 'fees')).toEqual({
+      page: 4,
+      words: 'Typed from the page',
+      hand: 'Typed from the page',
+    });
   });
 
   it('turns to the page that holds most of the figures of a row', () => {

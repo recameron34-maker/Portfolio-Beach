@@ -320,7 +320,7 @@ for (const width of [1280, 360]) {
       await back();
 
       // A paper without a figure is asked about: it may be one of ours that says so nowhere.
-      await papers.getByRole('button', { name: `See how it was read, ${FILES.letter}` }).click();
+      await papers.getByRole('button', { name: `Point at its figures, ${FILES.letter}` }).click();
       await page.getByTestId('keep-as-document').waitFor();
       await unfold();
       await expect(page.getByTestId('to-settle')).toContainText('This paper is');

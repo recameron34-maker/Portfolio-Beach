@@ -477,7 +477,12 @@ describe('a figure a person types from the page in sight', () => {
 
   it('settles what a scanned notice is, which nothing on it says', async () => {
     const asked = await read(scan(), [], { kind: 'notice' });
-    expect(asked.sheets[0]).toMatchObject({ use: true, kind: 'notice', confidence: 'sure' });
+    expect(asked.sheets[0]).toMatchObject({
+      use: true,
+      kind: 'notice',
+      confidence: 'sure',
+      findings: [{ code: 'only_pictures', severity: 'warning' }],
+    });
     expect(asked.sheets[0]?.needs.map(({ field }) => field)).toEqual([
       'noticeType',
       'vehicle',
@@ -553,6 +558,15 @@ describe('what cannot be used of what a person pointed at', () => {
     ]);
     expect(rowOf(reading).values.value).toBe('20050000.00');
     expect(said(reading)).toHaveLength(1);
+  });
+
+  it('is a field that no page gives: each company of a list has its own row', async () => {
+    const reading = await read(REPORTS.fund(), [
+      { field: 'company', page: 1, typed: 'Trial Cedar Holdings' },
+    ]);
+    expect(reading.sheets[0]?.findings.map(({ message }) => message)).toContain(
+      'What you typed for the company was not used: It is not given from a page.',
+    );
   });
 
   it('leaves what a person typed where both are given', async () => {

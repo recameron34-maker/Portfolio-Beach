@@ -63,6 +63,7 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 - A paper without figures added there (a memo, a letter, an agreement, a scan) is offered to be kept as a document, one by one or all at once, with what it says of itself filled in and confirmed by the person (decision 0041, D24).
 - The documents of a deal, behind the wall of the deal, found from each position it opened once it has closed (decision 0041, D24).
 - A paper stands beside the figures read from it, at the page of the figure in hand; a document's page shows what was read from it, and a record leads to its document at its page (decision 0041, D24).
+- A figure the reader missed is given by pressing it on the page, and keeps its page and its words as the source; the figures of a scan are typed with its page beside them (decision 0041, D41).
 - Duplicate detection by content hash.
 **Prototype scope:** local folder adapter; synthetic PDFs from `tools/synthetic`.
 **Depends on:** M1.

@@ -98,10 +98,16 @@ const NOT_SAVED_YET = 'Your last changes are not saved yet. Try again when they 
 const NOT_SEEN_YET =
   'A newer version was opened a moment ago, so this was not done. Look at it and do it again.';
 
-/** A file is sent there to be read and compared, again for every answer about it. Nothing is written. */
-const READINGS = `${API_PREFIX}/book/readings`;
+/**
+ * A file is sent there to be read and compared, again for every answer about it, or to have its
+ * pages drawn. Nothing is written.
+ */
+const ONLY_LOOKED_AT: readonly string[] = [
+  `${API_PREFIX}/book/readings`,
+  `${API_PREFIX}/book/pages`,
+];
 const isWrite = ({ method, path }: EngineRequest): boolean =>
-  method !== 'GET' && method !== 'HEAD' && path !== READINGS;
+  method !== 'GET' && method !== 'HEAD' && !ONLY_LOOKED_AT.includes(path);
 
 function sameBytes(a: Uint8Array | null, b: Uint8Array): boolean {
   return a !== null && a.length === b.length && a.every((byte, index) => byte === b[index]);

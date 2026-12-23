@@ -686,6 +686,7 @@ describe('a paper nothing can be read from', () => {
     expect(reading.sheets).toMatchObject([
       { name: NAME, use: false, kind: null, confidence: 'unsure', rowCount: 0 },
     ]);
+    expect(reading.sheets[0]?.findings.map(({ code }) => code)).toEqual(['only_pictures']);
     expect(said(reading.sheets[0]?.findings ?? [])).toEqual([
       'warning: No page of this paper has text on it that can be read: it is a scan or a picture, or its letters are stored in a way that cannot be told. Ask the sender for the original file, or say what the paper is and type its figures with the page beside them.',
     ]);

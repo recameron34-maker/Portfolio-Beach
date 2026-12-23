@@ -45,10 +45,12 @@ export function ColumnChoice({
         const holder = sheet.columns.find((one) => one.field === field.key);
         const elsewhere = holder !== undefined && holder.letter !== column.letter;
         const place = paper ? holder?.heading.trim() : `column ${holder?.letter ?? ''}`;
+        // What a person gave a field is all of it: another figure takes its place.
+        const isAdded = addsUp(paper, field.key) && holder?.pointed !== true;
         return (
           <Option key={field.key} value={field.key} text={field.label}>
             {elsewhere
-              ? `${field.label} (${addsUp(paper, field.key) ? 'added to' : 'now'} ${place ?? ''})`
+              ? `${field.label} (${isAdded ? 'added to' : 'now'} ${place ?? ''})`
               : field.label}
           </Option>
         );

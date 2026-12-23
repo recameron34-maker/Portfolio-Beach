@@ -50,6 +50,19 @@ describe('what can be pointed at', () => {
     ]);
   });
 
+  it('keeps the comma and the full stop behind it apart, so that they are drawn', async () => {
+    const pieces = await piecesOf(
+      page((p) => {
+        p.text('Interest of the partner, end of period');
+        p.text('We thank Trial Harbor Capital, Inc. for 2,450,000.');
+      }),
+    );
+    expect(pieces.flatMap(({ text, sign }) => (sign === undefined ? [] : [[text, sign]]))).toEqual([
+      ['partner', ','],
+      ['2,450,000', '.'],
+    ]);
+  });
+
   it('is each figure of a row, with a loss, a share and a multiple as they are printed', async () => {
     const pieces = await piecesOf(
       page(

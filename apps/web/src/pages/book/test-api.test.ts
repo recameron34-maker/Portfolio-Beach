@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   BOOK_KINDS,
   bookFile,
+  bookPages,
   bookReading,
   bookRecordList,
   intakeFile,
   problemDetails,
 } from '@pb/contracts';
-import type { BookChoices, BookFile, BookReading } from '@pb/contracts';
+import type { BookChoices, BookFile, BookPages, BookReading } from '@pb/contracts';
 import { STAND_IN_FILES, standInBook } from './test-api.js';
 import type { StandInBook } from './test-api.js';
 
@@ -68,11 +69,57 @@ describe('the stand-in for the book', () => {
       scale: '1',
       samples: ['Ending capital account balance $20,050,000'],
       page: 1,
+      place: { left: 485, right: 540, up: 612, size: 10 },
     });
     expect(reading.rows[0]).toMatchObject({
       row: 1,
       values: { value: '20050000', paidIn: '19500000', currency: 'USD', periodStart: null },
     });
+  });
+
+  it('draws the pages of a paper, and reads what a person points at there', () => {
+    const book = standInBook();
+    const draw = (fileName: string, from = 1): BookPages =>
+      bookPages.parse(
+        book.answer('POST', '/api/v1/book/pages', { fileName, contentBase64: 'AAAA', from })?.body,
+      );
+    const { pageCount, pages } = draw(STAND_IN_FILES.statement);
+    expect([pageCount, pages.length, pages[0]?.state]).toEqual([2, 2, 'read']);
+    const balance = pages[0]?.pieces.find((piece) => piece.text === '$20,050,000');
+    expect(balance).toMatchObject({ kind: 'amount', left: 485, right: 540, up: 612 });
+    // A scan is one page with nothing on it, and a workbook has no pages.
+    expect(draw(STAND_IN_FILES.scan).pages).toMatchObject([{ state: 'picture', pieces: [] }]);
+    expect(
+      book.answer('POST', '/api/v1/book/pages', {
+        fileName: STAND_IN_FILES.holdings,
+        contentBase64: 'AAAA',
+        from: 1,
+      })?.status,
+    ).toBe(422);
+    const { left = 0, up = 0, text = '' } = balance ?? {};
+    const reading = read(book, STAND_IN_FILES.statement, {
+      sheets: [
+        {
+          sheet: 'statement-q2',
+          use: true,
+          pointed: [
+            { field: 'opening', page: 1, pieces: [{ left, up, words: text }] },
+            { field: 'value', page: 1, typed: '20050001' },
+          ],
+        },
+      ],
+    });
+    expect(reading.rows[0]).toMatchObject({
+      values: { opening: '20050000', value: '20050001' },
+      cells: {
+        opening: { page: 1, words: '$20,050,000', pointed: true, place: { left: 485, up: 612 } },
+        value: { page: 1, words: null, pointed: true },
+      },
+    });
+    // What was read for the two before is left out and stays to be seen.
+    const columns = reading.sheets[0]?.columns ?? [];
+    expect(columns.filter(({ field }) => field === 'value')).toHaveLength(1);
+    expect(columns.find(({ letter }) => letter === 'G')?.field).toBeNull();
   });
 
   it('asks a person about a paper that contradicts itself, and what one is that does not say', () => {

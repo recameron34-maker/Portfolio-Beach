@@ -30,6 +30,7 @@ import {
   WHAT_IT_IS,
   WHAT_IT_IS_ABOUT,
 } from './KeepFields.js';
+import { isPictures, wayToFigures } from './pointing.js';
 import './book.css';
 
 /*
@@ -72,7 +73,8 @@ function KeepRow({
 }): ReactNode {
   const navigate = useNavigate();
   // Read again when a record is added meanwhile: the file may name it.
-  useReading(file);
+  const sheets = useReading(file).reading?.sheets ?? [];
+  const way = wayToFigures(sheets);
   const as = keptAs(file);
   const before = offerOf(file)?.document ?? null;
   const isReady = factsOf(as) !== null;
@@ -92,14 +94,19 @@ function KeepRow({
           </span>
         )}
         {file.status === 'kept' || file.isKeeping ? null : isPaper({ fileName: file.name }) ? (
-          <button
-            type="button"
-            className="pb-btn-quiet"
-            aria-label={`See how it was read, ${file.name}`}
-            onClick={() => void navigate({ to: '/data/add/$key', params: { key: file.key } })}
-          >
-            See how it was read
-          </button>
+          <>
+            {sheets.some(isPictures) ? (
+              <span className="pb-meta">It is a scan: no word on it can be read.</span>
+            ) : null}
+            <button
+              type="button"
+              className="pb-btn-quiet"
+              aria-label={`${way}, ${file.name}`}
+              onClick={() => void navigate({ to: '/data/add/$key', params: { key: file.key } })}
+            >
+              {way}
+            </button>
+          </>
         ) : file.asDocument ? (
           <button
             type="button"

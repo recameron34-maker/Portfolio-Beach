@@ -42,6 +42,7 @@ import {
 } from './choices.js';
 import { ColumnChoice } from './ColumnChoice.js';
 import { FieldInput } from './FieldInput.js';
+import { FromPage } from './FromPage.js';
 import { asTyped, readTyped } from './form-values.js';
 import { useGoOn } from './go-on.js';
 import { say } from './held-files.js';
@@ -49,6 +50,7 @@ import type { HeldFile } from './held-files.js';
 import { KindChoice } from './KindChoice.js';
 import { useMay } from './may.js';
 import { nameOf, useKnownRecords } from './names.js';
+import { isPictures } from './pointing.js';
 import { FROM_ANSWER } from './row-views.js';
 import { problemReasons, questionsNow, rowsWithProblems } from './settle.js';
 import type { ProblemReason } from './settle.js';
@@ -261,9 +263,19 @@ function KindQuestion({
       answered={answered}
       meta={
         paper ? (
-          // A scan has no words to read: then its figures are typed in.
-          answered || !mayEnter ? undefined : (
-            <Link to="/data/records">Enter its figures under Records</Link>
+          answered ? undefined : (
+            <>
+              {isPictures(sheet)
+                ? 'Once you have said what it is, type its figures with its pages beside them.'
+                : 'Once you have said what it is, point at its figures on its pages.'}
+              {mayEnter ? (
+                <>
+                  {' '}
+                  Of any other paper:{' '}
+                  <Link to="/data/records">Enter its figures under Records</Link>
+                </>
+              ) : null}
+            </>
           )
         ) : headings === '' ? undefined : (
           `Its headings: ${headings}`
@@ -432,6 +444,9 @@ function NeedQuestion({
               )
             }
           />
+        ) : null}
+        {paper ? (
+          <FromPage sheet={sheet} field={item.field} choices={choices} onSay={onSay} />
         ) : null}
       </>
     );

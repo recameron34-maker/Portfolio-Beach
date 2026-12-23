@@ -40,13 +40,14 @@ export const bookFileReader: BookFileReader = {
       pageCount: pdf.pages.length,
       pages: drawnPages(pdf, paperOfPdf(pdf), from, BOOK_PAGES_AT_ONCE).map((page) => ({
         ...page,
-        pieces: page.pieces.map(({ text, kind, left, right, up, size }) => ({
+        pieces: page.pieces.map(({ text, kind, left, right, up, size, sign }) => ({
           text,
           kind,
           left,
           right,
           up,
           size,
+          ...(sign === undefined ? {} : { sign }),
         })),
       })),
     };

@@ -7,6 +7,7 @@ import {
   sayExcept,
   sayFact,
   sayName,
+  sayPointed,
   sayScale,
   saySheetKind,
   saySheetUsed,
@@ -83,6 +84,14 @@ describe('what a file still asks', () => {
   it('takes a column as the answer to what a sheet lacks', () => {
     const choices = sayColumn({}, sheet('Commitments'), 'J', 'asOf');
     expect(now(choices, first, {})[0]).toBe('need|Commitments|asOf, settled');
+  });
+
+  it('takes what was pointed at on the page as the answer to what a paper lacks', () => {
+    const pointed = { field: 'asOf', page: 1, typed: '30 Sep 2026' };
+    const choices = sayPointed({}, sheet('Commitments'), pointed);
+    expect(now(choices, first, {})[0]).toBe('need|Commitments|asOf, settled');
+    // Read with it and asked still: it did not settle it.
+    expect(now(choices, first)[0]).toBe('need|Commitments|asOf');
   });
 
   it('drops what a sheet needed once the sheet is left out', () => {

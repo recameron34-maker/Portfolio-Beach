@@ -31,6 +31,8 @@ export interface PaperPiece extends PaperPlace {
   cell: number;
   /** Where it ends in the text of its cell. */
   end: number;
+  /** The comma or the full stop of the sentence right behind it: drawn, and none of it. */
+  sign?: string;
 }
 
 /** A page drawn from the pieces of its text. */
@@ -87,18 +89,22 @@ const piecesOfLine = (
     // A sheet has no page to point at.
     if (set === undefined) return [];
     const spread = spreadOf(cell);
-    return partsOf(cell.text, manner).map(({ from, end, kind }) => ({
-      page: line.page,
-      text: cell.text.slice(from, end),
-      kind,
-      left: rounded(spread(from)),
-      right: rounded(spread(end)),
-      up: rounded(set.up),
-      size: rounded(set.size),
-      at,
-      cell: index,
-      end,
-    }));
+    return partsOf(cell.text, manner).map(({ from, end, kind }) => {
+      const [sign] = /^[,;.]/.exec(cell.text.slice(end)) ?? [];
+      return {
+        page: line.page,
+        text: cell.text.slice(from, end),
+        kind,
+        left: rounded(spread(from)),
+        right: rounded(spread(end)),
+        up: rounded(set.up),
+        size: rounded(set.size),
+        at,
+        cell: index,
+        end,
+        ...(sign === undefined ? {} : { sign }),
+      };
+    });
   });
 
 const rounded = (points: number): number => Math.round(points * 10) / 10;

@@ -70,6 +70,7 @@ describe('the guide of the private portal', () => {
       'Say who you are',
       'Add what you have',
       'Settle what it asks',
+      'A figure it did not find',
       'Add it to the book',
       'Close the gaps',
       'Compare the totals',
@@ -94,6 +95,7 @@ describe('the guide of the private portal', () => {
   // Each of these was said wrongly once, and somebody would have acted on it.
   it.each([
     ['Compare the totals', 'Performance'],
+    ['A figure it did not find', 'A scan is a picture, and no word on it can be read'],
     ['Its payment', 'whole amount'],
     ['What is due', 'a date that moves later does not move there'],
     ['Statements and reports', 'you do not open it'],

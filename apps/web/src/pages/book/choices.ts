@@ -2,11 +2,12 @@ import type {
   BookChoices,
   BookKind,
   BookParty,
+  BookPointed,
   BookScale,
   BookSheet,
   BookSheetChoice,
 } from '@pb/contracts';
-import { bookField } from '@pb/validation';
+import { bookField, fieldsFromPage } from '@pb/validation';
 import { answersTo, listAsked } from './answers.js';
 
 /*
@@ -29,17 +30,25 @@ function withSheet(
   return { ...choices, sheets: [...others, next] };
 }
 
+/** What was said of a sheet without what was pointed at for one of its fields. */
+function withoutPointed({ pointed, ...said }: BookSheetChoice, field: string): BookSheetChoice {
+  const others = (pointed ?? []).filter((one) => one.field !== field);
+  return others.length === 0 ? said : { ...said, pointed: others };
+}
+
 export const saySheetUsed = (choices: BookChoices, sheet: SheetNow, use: boolean): BookChoices =>
   withSheet(choices, sheet, (said) => ({ ...said, use }));
 
 /**
  * What the rows of a sheet are. What was said about its columns was said of another kind, whose
- * fields are not this one's, so it goes; a fact that holds for both kinds stays, and so does how
- * the sheet is written and what its words mean.
+ * fields are not this one's, so it goes; a fact that holds for both kinds stays, whether it was
+ * typed or pointed at, and so does how the sheet is written and what its words mean.
  */
 export const saySheetKind = (choices: BookChoices, sheet: SheetNow, kind: BookKind): BookChoices =>
   withSheet(choices, sheet, (said) => {
-    const { columns: _columns, fixed, ...rest } = said;
+    const { columns: _columns, fixed, pointed, ...rest } = said;
+    const given = new Set(fieldsFromPage(kind).map(({ key }) => key));
+    const onPage = (pointed ?? []).filter(({ field }) => given.has(field));
     const kept = Object.entries(fixed ?? {}).filter(
       ([key]) =>
         bookField(kind, key) !== undefined ||
@@ -51,6 +60,7 @@ export const saySheetKind = (choices: BookChoices, sheet: SheetNow, kind: BookKi
       use: true,
       kind,
       ...(kept.length === 0 ? {} : { fixed: Object.fromEntries(kept) }),
+      ...(onPage.length === 0 ? {} : { pointed: onPage }),
     };
   });
 
@@ -63,7 +73,7 @@ export const sayScale = (choices: BookChoices, sheet: SheetNow, scale: BookScale
 /**
  * The field a column holds, or null to leave the column out. One field has one column: the column
  * that held the field until now is left out, and the page shows both changes. Only `together`
- * leaves it, for figures of a paper that are added up.
+ * leaves it, for figures of a paper that are added up. What was pointed at for the field gives way.
  */
 export const sayColumn = (
   choices: BookChoices,
@@ -77,17 +87,21 @@ export const sayColumn = (
       field === null || together
         ? undefined
         : sheet.columns.find((column) => column.field === field && column.letter !== letter);
+    const own = field === null ? said : withoutPointed(said, field);
     return {
-      ...said,
+      ...own,
       columns: {
-        ...said.columns,
-        ...(before === undefined ? {} : { [before.letter]: null }),
+        ...own.columns,
+        ...(before === undefined || before.pointed === true ? {} : { [before.letter]: null }),
         [letter]: field,
       },
     };
   });
 
-/** A fact that holds for every row of a sheet; null takes it back. */
+/**
+ * A fact that holds for every row of a sheet; null takes it back. Given, it stands in the place of
+ * what was pointed at for its field.
+ */
 export const sayFact = (
   choices: BookChoices,
   sheet: SheetNow,
@@ -95,11 +109,39 @@ export const sayFact = (
   value: string | null,
 ): BookChoices =>
   withSheet(choices, sheet, (said) => {
-    const { fixed, ...rest } = said;
+    const { fixed, ...rest } = value === null ? said : withoutPointed(said, field);
     const facts = Object.entries(fixed ?? {}).filter(([key]) => key !== field);
     if (value !== null) facts.push([field, value]);
     return facts.length === 0 ? rest : { ...rest, fixed: Object.fromEntries(facts) };
   });
+
+/**
+ * What a person gave a field from a page of the paper (decision 0041, D41): the place they pointed
+ * at, or what they typed with that page in sight. It stands in the place of what was typed or
+ * pointed at for the field before.
+ */
+export const sayPointed = (
+  choices: BookChoices,
+  sheet: SheetNow,
+  pointed: BookPointed,
+): BookChoices =>
+  withSheet(sayFact(choices, sheet, pointed.field, null), sheet, (said) => {
+    const others = withoutPointed(said, pointed.field);
+    return { ...others, pointed: [...(others.pointed ?? []), pointed] };
+  });
+
+/** Takes back what was given a field from a page: what the reader found itself stands again. */
+export const takePointedBack = (
+  choices: BookChoices,
+  sheet: SheetNow,
+  field: string,
+): BookChoices => withSheet(choices, sheet, (said) => withoutPointed(said, field));
+
+/** Leaves out every figure of a paper that the reader has for a field: nothing goes to it. */
+export const leaveFieldOut = (choices: BookChoices, sheet: SheetNow, field: string): BookChoices =>
+  sheet.columns
+    .filter((column) => column.field === field && column.pointed !== true)
+    .reduce((said, { letter }) => sayColumn(said, sheet, letter, null), choices);
 
 export const sayRowLeftOut = (
   choices: BookChoices,
@@ -145,6 +187,15 @@ export function sayName(
 /** What was said about a fact of a sheet, or null when nothing was. */
 export const saidFact = (choices: BookChoices, sheet: string, field: string): string | null =>
   choices.sheets?.find((one) => one.sheet === sheet)?.fixed?.[field] ?? null;
+
+/** What the person gave a field from a page of the paper, or null when nothing was. */
+export const saidPointed = (
+  choices: BookChoices,
+  sheet: string,
+  field: string,
+): BookPointed | null =>
+  choices.sheets?.find((one) => one.sheet === sheet)?.pointed?.find((one) => one.field === field) ??
+  null;
 
 /** The column the person said holds a field, or null when they said none. */
 export const saidColumn = (choices: BookChoices, sheet: string, field: string): string | null =>

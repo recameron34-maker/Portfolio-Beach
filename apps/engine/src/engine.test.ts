@@ -5,6 +5,7 @@ import {
   ROUTES,
   auditPage,
   calendarPage,
+  bookPages,
   bookReading,
   monitoringBoard,
   noteVersionList,
@@ -222,6 +223,32 @@ describe('the engine', () => {
         docType: 'doc_type.investment_memo',
         sure: false,
       });
+    });
+
+    it('draws the pages of a paper to be pointed at, one that is only a picture too', async () => {
+      const written = {
+        kind: 'text',
+        text: 'Ending balance',
+        x: 72,
+        y: 720,
+        size: 10,
+        font: 'Helvetica',
+      } as const;
+      const contentBase64 = Buffer.from(
+        writePdf({ pages: [{ items: [written] }, { items: [] }] }),
+      ).toString('base64');
+      const answer = await ask(sending(engine), 'seat', 'POST', '/api/v1/book/pages', 200, {
+        fileName: 'Statement.pdf',
+        contentBase64,
+        from: 1,
+      });
+      const { pageCount, pages } = bookPages.parse(answer.json());
+      expect(pageCount).toBe(2);
+      expect(pages.map(({ page, state, pieces }) => [page, state, pieces.length])).toEqual([
+        [1, 'read', 2],
+        [2, 'picture', 0],
+      ]);
+      expect(pages[0]?.pieces[0]).toMatchObject({ text: 'Ending', left: 72, up: 720 });
     });
   });
 

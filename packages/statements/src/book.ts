@@ -14,6 +14,7 @@ import {
   answerTo,
   bookField,
   inSentence,
+  mainFields,
   samePlace,
   scaleOf,
   typedAnswer,
@@ -92,6 +93,10 @@ const pageCell = (page: number): string => `page ${String(page)}`;
 /** The code of what is said of a name no label gives: whoever finds it on record can leave it unsaid. */
 export const NAME_AT_HEAD = 'name_at_head';
 const doubtCode = (why: string): string => (why === AT_THE_HEAD ? NAME_AT_HEAD : 'unsure');
+/** The code of what is said of a paper without a word on it: its figures are typed beside its pages. */
+const ONLY_PICTURES = 'only_pictures';
+const noteCode = (note: string, code: string): string =>
+  note === NOTHING_TO_READ ? ONLY_PICTURES : code;
 
 /* ---- What it is ---- */
 
@@ -156,7 +161,9 @@ function readOne(input: SheetInput): Read {
     ]);
   }
   if (kind === null)
-    return left(reading.notes.map((note) => say('not_recognized', 'warning', note)));
+    return left(
+      reading.notes.map((note) => say(noteCode(note, 'not_recognized'), 'warning', note)),
+    );
   const titled = wanted !== undefined || titlesOf(paper).length > 0;
   return new PaperSheet(input, reading, kind, titled).run();
 }
@@ -215,12 +222,6 @@ const PARTS = new Set(
     'income withheld carried_interest'
   ).split(' '),
 );
-/** The figure a kind is about, and its date: a gap here is worth a look. */
-const MAIN: Readonly<Partial<Record<BookKind, readonly string[]>>> = {
-  statement: ['asOf', 'value'],
-  notice: ['dueDate', 'amount'],
-  quarter: ['periodEnd', 'revenueLtm', 'ebitdaLtm'],
-};
 /** The dates that decide what a figure counts for. Another date is only looked at. */
 const DECIDING = new Set(['asOf', 'periodEnd', 'dueDate']);
 const YOU = 'you';
@@ -346,7 +347,9 @@ class PaperSheet {
   private sayNotes(): void {
     const pictures = new Set([...blankNotes(this.input.paper), NOTHING_TO_READ]);
     for (const note of this.reading.notes)
-      this.findings.push(say('paper_note', pictures.has(note) ? 'warning' : 'note', note));
+      this.findings.push(
+        say(noteCode(note, 'paper_note'), pictures.has(note) ? 'warning' : 'note', note),
+      );
   }
 
   private takeAnswers(): void {
@@ -727,7 +730,7 @@ class PaperSheet {
 
   /** Why a figure the record has a place for is not there, each reason once. */
   private sayGaps(facts: readonly Fact[]): void {
-    const main = new Set(MAIN[this.kind]);
+    const main = new Set(mainFields(this.kind));
     const asked = new Set(this.needs.map(({ field }) => field));
     const gaps = facts.flatMap((fact) => {
       const { field, figure } = fact;

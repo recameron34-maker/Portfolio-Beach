@@ -9,6 +9,7 @@ import { z } from 'zod';
 import {
   BOOK_RECORDS_AT_ONCE,
   bookFile,
+  bookPages,
   bookReading,
   bookRecordCounts,
   bookRecordList,
@@ -19,6 +20,7 @@ import type {
   BookEntryBody,
   BookFile,
   BookKind,
+  BookPages,
   BookReading,
   BookRecord,
   BookTotalsBody,
@@ -37,6 +39,13 @@ import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 /** Reads a file with what the person said about it and compares every row. It writes nothing. */
 export const readBook = (body: BookUploadBody): Promise<BookReading> =>
   post('/api/v1/book/readings', bookReading, body);
+
+/** Some pages of a paper as they are drawn to be pointed at, from one on. It writes nothing. */
+export const drawPages = (body: {
+  fileName: string;
+  contentBase64: string;
+  from: number;
+}): Promise<BookPages> => post('/api/v1/book/pages', bookPages, body);
 
 export const takeBook = (body: BookUploadBody): Promise<BookFile> =>
   post('/api/v1/book/files', bookFile, body);

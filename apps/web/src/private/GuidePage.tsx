@@ -49,6 +49,17 @@ const PARTS: readonly Part[] = [
         does: 'A name that could be two, or a column that could be read two ways, is asked about once. The portal does not guess.',
       },
       {
+        name: 'A figure it did not find',
+        does: (
+          <>
+            On the page of a paper choose <b>Point at figures</b>: the page stands beside the
+            fields, and the figure you press goes to the field in hand, with its page and its words
+            as the source. A scan is a picture, and no word on it can be read: choose{' '}
+            <b>Type its figures</b> and type them beside it. The page is kept with them.
+          </>
+        ),
+      },
+      {
         name: 'Add it to the book',
         does: (
           <>

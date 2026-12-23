@@ -7,7 +7,7 @@ import {
   poolCoverage,
 } from '@pb/calc';
 import type { Decimal, PositionOnDate } from '@pb/calc';
-import { mayRecordKind } from '@pb/contracts';
+import { BOOK_PAGES_AT_ONCE, mayRecordKind } from '@pb/contracts';
 import type {
   BookChange,
   BookChoices,
@@ -20,6 +20,10 @@ import type {
   BookKind,
   BookLink,
   BookNameChoice,
+  BookPage,
+  BookPages,
+  BookPagesBody,
+  BookPiece,
   BookPool,
   BookPools,
   BookParty,
@@ -173,6 +177,10 @@ const TERMS: Readonly<Record<string, string>> = {
 /** Money without a direction is no record, so what it is cannot be left empty. */
 const NEVER_EMPTY: ReadonlySet<string> = new Set(['flow_type', 'notice_type']);
 
+const MONTH_NAMES = cells(
+  'January|February|March|April|May|June|July|August|September|October|November|December',
+);
+
 const id = (n: number): string => `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const grouped = (n: number): string => n.toLocaleString('en-US');
@@ -212,6 +220,8 @@ interface StandInSheet {
   asksOfTotals?: true;
   /** What a paper gives that the book has no field for, as its reader words it. */
   besides?: string;
+  /** Lines of its first page that were read for no field, over the ones that were. */
+  prints?: readonly string[];
 }
 
 const note = (message: string, severity: BookFinding['severity'] = 'note'): BookFinding => ({
@@ -668,7 +678,27 @@ const letterPaper = paper(STAND_IN_FILES.letter, null, '', {
       code: 'not_recognized',
     },
   ],
+  prints: [
+    'To the investors of Trial Harbor Equity II',
+    'Your interest at the end of June 30, 2026',
+    'stands in our books at $12,500,000',
+  ],
 });
+
+const { prints: _prints, ...withoutWords } = letterPaper;
+const scanPaper: StandInSheet = {
+  ...withoutWords,
+  name: 'scan-0417',
+  findings: [
+    {
+      ...note(
+        'No page of this paper has text on it that can be read: it is a scan or a picture. Ask the sender for the original file, or say what the paper is and type its figures with the page beside them.',
+        'warning',
+      ),
+      code: 'only_pictures',
+    },
+  ],
+};
 
 /** Said of a Word or PowerPoint file, which has no sheet and no paper to read. */
 const WORDS_ONLY =
@@ -732,7 +762,7 @@ const FILES: Readonly<Record<string, () => readonly StandInSheet[]>> = {
   [STAND_IN_FILES.memo]: () => [],
   [STAND_IN_FILES.deck]: () => [],
   [STAND_IN_FILES.quarterLetter]: () => [{ ...letterPaper, name: 'fund-iii-letter-q3' }],
-  [STAND_IN_FILES.scan]: () => [{ ...letterPaper, name: 'scan-0417' }],
+  [STAND_IN_FILES.scan]: () => [scanPaper],
   [STAND_IN_FILES.holdings]: () => [holdingsSheet(42, companyName)],
   [STAND_IN_FILES.tracker]: () => [
     notRead('Read me', 'This sheet holds instructions and no table.'),
@@ -772,6 +802,68 @@ const FILES: Readonly<Record<string, () => readonly StandInSheet[]>> = {
     },
   ],
 };
+
+/* ---- The pages of a paper ---- */
+
+const PAGE = { width: 612, height: 792 };
+const TOP = 720;
+const LINE = 18;
+const SIZE = 10;
+const wide = (text: string): number => text.length * 5;
+
+/** What stands at the end of the words a figure was read from, when that is an amount or a date. */
+function atTheEnd(words: string): { text: string; kind: 'amount' | 'date' } | null {
+  const all = words.split(' ');
+  const [month = '', day = '', year = ''] = all.slice(-3);
+  if (MONTH_NAMES.includes(month) && /^\d{1,2},$/.test(day) && /^\d{4}$/.test(year))
+    return { text: `${month} ${day} ${year}`, kind: 'date' };
+  const last = all.at(-1) ?? '';
+  // A plain number after words is part of them: "Trial Primary Program 2021".
+  return /[$,.%(]/.test(last) && /^\$?\(?\d[\d,.]*%?\)?$/.test(last)
+    ? { text: last, kind: 'amount' }
+    : null;
+}
+
+/** The pieces of one figure's words: what it is called at the left, what it is worth at the right. */
+function piecesOf(words: string, up: number): BookPiece[] {
+  const end = atTheEnd(words);
+  const start = end === null ? words : words.slice(0, -end.text.length).trim();
+  const at = (text: string, left: number, kind: BookPiece['kind']): BookPiece[] =>
+    text === '' ? [] : [{ text, kind, left, right: left + wide(text), up, size: SIZE }];
+  return [
+    ...at(start, 72, 'words'),
+    ...(end === null ? [] : at(end.text, 540 - wide(end.text), end.kind)),
+  ];
+}
+
+/** Where each figure of a paper stands: its line among those of its page. */
+const linesOf = ({ quotes = [], pages = [] }: StandInSheet): { page: number; up: number }[] =>
+  quotes.map((_quote, at) => {
+    const page = pages[at] ?? 1;
+    const before = pages.slice(0, at).filter((one) => one === page).length;
+    return { page, up: TOP - before * LINE };
+  });
+
+/** A page of a paper as it is drawn: a scan has nothing on it. */
+function drawn(sheets: readonly StandInSheet[], page: number): BookPage {
+  const pieces = sheets.flatMap((sheet) => [
+    ...(page === 1 ? (sheet.prints ?? []) : []).flatMap((words, at) =>
+      piecesOf(words, TOP + ((sheet.prints?.length ?? 0) - at) * LINE),
+    ),
+    ...linesOf(sheet).flatMap((line, at) =>
+      line.page === page ? piecesOf(sheet.quotes?.[at] ?? '', line.up) : [],
+    ),
+  ]);
+  return { page, ...PAGE, state: pieces.length === 0 ? 'picture' : 'read', pieces };
+}
+
+/** The day a paper writes out, as the record has it. */
+function isoOf(text: string): string {
+  const [month = '', day = '', year = ''] = text.split(' ');
+  const at = MONTH_NAMES.indexOf(month);
+  if (at < 0) return text;
+  return `${year}-${String(at + 1).padStart(2, '0')}-${day.replace(',', '').padStart(2, '0')}`;
+}
 
 /* ---- Reading a cell ---- */
 
@@ -971,6 +1063,7 @@ const given = (values: BookValues): [string, string][] =>
 /** Who each route admits (decision 0041, D5). */
 const GATES: readonly { method: string; path: RegExp; roles: readonly string[] }[] = [
   { method: 'POST', path: /^\/book\/readings$/, roles: ['operations', 'deal_team'] },
+  { method: 'POST', path: /^\/book\/pages$/, roles: ['operations', 'deal_team'] },
   { method: 'POST', path: /^\/book\/files$/, roles: ['operations'] },
   { method: 'POST', path: /^\/documents$/, roles: ['operations', 'deal_team'] },
   {
@@ -1333,6 +1426,16 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       : headerRow === null
         ? []
         : (sheet.rows[headerRow - 1] ?? []);
+    const lines = linesOf(sheet);
+    const onPage = (at: number): Pick<BookSheet['columns'][number], 'page' | 'place'> => {
+      const { page, up } = lines[at] ?? { page: 1, up: 0 };
+      const last = piecesOf(quotes?.[at] ?? '', up).at(-1);
+      if (last === undefined) return { page };
+      const { left, right, size } = last;
+      return { page, place: { left, right, up, size } };
+    };
+    /** What a person pointed at, as the text of a cell each. */
+    const given: string[] = [];
     const columns = headings.map((heading, at): BookSheet['columns'][number] => {
       const letter = LETTERS.charAt(at);
       const own = asRead ? (sheet.fields[at] ?? null) : kind === null ? null : guess(kind, heading);
@@ -1349,9 +1452,36 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
         field: chosen === undefined ? own : chosen,
         scale,
         samples: samples.slice(0, 3),
-        ...(isPaper ? { page: sheet.pages?.[at] ?? 1 } : {}),
+        ...(isPaper ? onPage(at) : {}),
       };
     });
+    // What a person pointed at goes to its field, and what was read for the field is left out.
+    const pointed = said?.pointed ?? [];
+    for (const { field, page, pieces, typed } of pointed) {
+      for (const column of columns) if (column.field === field) column.field = null;
+      const [piece] = pieces ?? [];
+      const words = pieces?.map((one) => one.words).join(' ');
+      columns.push({
+        letter: `P${LETTERS.charAt(columns.length)}`,
+        heading: kind === null ? field : (bookField(kind, field)?.label ?? field),
+        field,
+        scale: '1',
+        samples: words === undefined ? [] : [words],
+        page,
+        pointed: true,
+        ...(piece === undefined || words === undefined
+          ? {}
+          : {
+              place: {
+                left: piece.left,
+                right: piece.left + wide(words),
+                up: piece.up,
+                size: SIZE,
+              },
+            }),
+      });
+      given.push(typed ?? isoOf(words ?? ''));
+    }
     const skipped: BookSheet['skipped'] = [];
     const rows: BookRow[] = [];
     const has = new Set(columns.map((column) => column.field));
@@ -1391,15 +1521,15 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     );
     if (use && (isPaper || headerRow !== null)) {
       const before = headerRow ?? 0;
-      const lines = isPaper
-        ? (listed ?? ['']).map(() => sheet.rows[1] ?? [])
+      const records = isPaper
+        ? (listed ?? ['']).map(() => [...(sheet.rows[1] ?? []), ...given])
         : sheet.rows.slice(before);
       sheet.rows.slice(0, Math.max(before - 1, 0)).forEach((line, at) => {
         const text = textOf(line);
         const reason = text === '' ? EMPTY_ROW : 'It stands over the table.';
         skipped.push({ row: at + 1, reason, text });
       });
-      lines.forEach((line, offset) => {
+      records.forEach((line, offset) => {
         const at = before + 1 + offset;
         const text = textOf(line);
         if (text === '' && !isPaper) {
@@ -1447,7 +1577,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
         for (const fact of fixed) take(fact.field, fact.value, null);
         columns.forEach((column, c) => {
           if (column.field === null) return;
-          const { page = 1 } = column;
+          const { page = 1, place, pointed } = column;
           take(column.field, line[c] ?? '', isPaper ? `page ${page}` : `${column.letter}${at}`);
           if (isPaper)
             places[column.field] = {
@@ -1455,6 +1585,8 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
               page,
               cell: null,
               words: column.samples[0] ?? null,
+              ...(place === undefined ? {} : { place }),
+              ...(pointed === undefined ? {} : { pointed }),
             };
         });
         const company = listed?.[offset];
@@ -1544,7 +1676,10 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
         skipped,
         totals,
         findings: [
-          ...(use && sheet.kind === null ? [] : (sheet.findings ?? [])),
+          // What it is was asked and has been said; that it is a picture stays true.
+          ...(sheet.findings ?? []).filter(
+            ({ code }) => !use || sheet.kind !== null || code === 'only_pictures',
+          ),
           ...(sheet.besides !== undefined && listed !== undefined ? [unplaced(sheet.besides)] : []),
         ],
         rowCount: rows.length,
@@ -1646,6 +1781,17 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     };
     documents.set(contentHash, document);
     return answer(document, false);
+  };
+
+  const draw = ({ fileName, from }: BookPagesBody): StandInAnswer => {
+    const sheets = FILES[original(fileName)]?.() ?? [];
+    if (!fileName.endsWith('.pdf') || sheets.length === 0)
+      return problem(422, 'Only a PDF has pages to point at.');
+    const pageCount = Math.max(1, ...sheets.flatMap(({ pages = [] }) => pages));
+    const pages = Array.from({ length: pageCount }, (_, at) => at + 1)
+      .filter((page) => page >= from && page < from + BOOK_PAGES_AT_ONCE)
+      .map((page) => drawn(sheets, page));
+    return { status: 200, body: { pageCount, pages } satisfies BookPages };
   };
 
   const read = (body: BookUploadBody): BookReading | StandInAnswer => {
@@ -2132,6 +2278,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       const reading = read(body as BookUploadBody);
       return 'status' in reading ? reading : { status: 200, body: reading };
     }
+    if (method === 'POST' && path === '/book/pages') return draw(body as BookPagesBody);
     if (method === 'POST' && path === '/book/files') {
       const upload = body as BookUploadBody;
       const reading = read(upload);
