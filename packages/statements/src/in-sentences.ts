@@ -101,7 +101,7 @@ export function vehiclesIn(text: string): (Span & { name: string })[] {
     if (hasEnded && !FORM.test(word)) close();
     if (run.length > 0 || !isJoined) run.push(here);
     // "St." and "L.P." go on; any other word with a stop behind it ends its sentence.
-    if (/[;:]$/.test(word) || (/\p{L}{4,}\.$/u.test(word) && !FORM.test(word))) close();
+    if (/[;:]$/.test(word) || (word.length > 4 && word.endsWith('.') && !FORM.test(word))) close();
   }
   close();
   return out;
@@ -130,11 +130,17 @@ function nameOf(text: string, run: readonly Span[]): (Span & { name: string }) |
   const [start, end] = [run[first], run[last]];
   // One word is no name of a vehicle: "Partners", "Fund".
   if (start === undefined || end === undefined || last - first < 1) return null;
-  const said = text
-    .slice(start.from, end.end)
-    .replace(/^["\u201c(]+/, '')
-    .replace(/[),.;:"\u201d]+$/, '');
+  const said = trimmed(text.slice(start.from, end.end));
   // The stop behind "L.P." belongs to it, and the one behind "Fund II" ends the sentence.
   const name = /\.[a-z]$/i.test(said) ? `${said}.` : said;
   return { from: start.from, end: end.end, name };
+}
+
+const MARKS = '"\u201c\u201d(),.;:';
+/** A name without the marks around it. */
+function trimmed(text: string): string {
+  let [from, end] = [0, text.length];
+  while (from < end && MARKS.includes(text.charAt(from))) from += 1;
+  while (end > from && MARKS.includes(text.charAt(end - 1))) end -= 1;
+  return text.slice(from, end);
 }

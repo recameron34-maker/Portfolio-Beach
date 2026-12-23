@@ -393,7 +393,10 @@ for (const width of [1280, 360]) {
       );
       await look(page, 'a figure that was pointed at');
       // What cannot be the value of the field is refused, with what can.
-      await drawn.getByRole('button', { name: /^June 30, 2026/ }).first().click();
+      await drawn
+        .getByRole('button', { name: /^June 30, 2026/ })
+        .first()
+        .click();
       await expect(dialog.getByText(/takes an amount/)).toBeVisible();
       await dialog.getByRole('button', { name: 'Done' }).click();
       await expect(dialog).toHaveCount(0);
