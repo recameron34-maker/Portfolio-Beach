@@ -56,6 +56,7 @@ import {
   rate,
   recordsInAnotherCurrency,
 } from './currency-book.js';
+import { rowsOf, takeEverything, workedOutIn } from './everything-kit.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
@@ -123,6 +124,11 @@ const clients = (): Promise<ClientList> => read(clientList, '/clients');
 const clientOf = async (name: string): Promise<ClientList['items'][number]> =>
   (await clients()).items.find((client) => client.name === name)!;
 const weekly = (): Promise<WeeklyReport> => read(weeklyReport, '/reports/weekly');
+/** The named columns of a sheet of "Everything", row by row. */
+const inTheFile = async (sheet: string, ...columns: string[]): Promise<(string | null)[][]> =>
+  rowsOf(await takeEverything(h, 'ops.one', AS_OF), sheet).map((row) =>
+    columns.map((column) => row[column] ?? null),
+  );
 const ratesAskedFor = async (): Promise<MissingItem[]> =>
   (await read(missingData, '/data/missing')).gaps
     .filter(({ need }) => need === 'exchange_rate')
@@ -306,6 +312,146 @@ describe('before any exchange rate is on record', () => {
       'Not calculable in USD: what was invested, distributions, NAV and gross IRR of FX-001, because no exchange rate is on record for EUR on Mar 15, 2021, Jun 30, 2022 and Dec 31, 2023.',
       'Not calculable in USD: what was invested, NAV and gross IRR of FX-003, because no exchange rate is on record for GBP on Mar 15, 2021 and Dec 31, 2023.',
       'Not calculable in USD: what was invested, NAV and gross IRR of INV-0001, because no exchange rate is on record for EUR on Mar 28, 2024 and Dec 31, 2024.',
+    ]);
+  });
+
+  it('says in the file with everything which rates an empty figure waits for', async () => {
+    const [currency, keptIn, why] = ['Currency', 'Kept in', 'Not converted because'];
+    const euros = 'No exchange rate for EUR on Mar 15, 2021, Jun 30, 2022 and Dec 31, 2023';
+    const pounds = 'No exchange rate for GBP on Mar 15, 2021 and Dec 31, 2023';
+    expect(
+      await inTheFile('Positions', 'Company', 'Invested', 'NAV', currency, keptIn, why),
+    ).toEqual([
+      [ALDER, null, null, 'USD', 'EUR', euros],
+      [OAK, '5000000', '6000000', 'USD', 'USD', null],
+      [HEATH, null, null, 'USD', 'GBP', pounds],
+      [
+        DUNE_FUND,
+        null,
+        null,
+        'USD',
+        'EUR',
+        'No exchange rate for EUR on Mar 28, 2024 and Dec 31, 2024',
+      ],
+    ]);
+    // A vehicle in its own currency waits for none of it, and one in dollars for the pounds.
+    expect(
+      await inTheFile(
+        'Vehicle figures',
+        'Vehicle',
+        'Invested',
+        'Committed to funds',
+        currency,
+        why,
+      ),
+    ).toEqual([
+      [
+        FUNDS,
+        null,
+        null,
+        'USD',
+        'No exchange rate for EUR on Mar 28, 2024, Dec 31, 2024 and Jun 30, 2025',
+      ],
+      [EUROS, '10000000', null, 'EUR', null],
+      [DOLLARS, null, null, 'USD', pounds],
+    ]);
+    expect(
+      await inTheFile('Sponsor figures', 'Sponsor', 'NAV', 'Committed to its funds', why),
+    ).toEqual([
+      [
+        'Example Dune Partners',
+        null,
+        null,
+        'No exchange rate for EUR on Mar 28, 2024, Dec 31, 2024 and Jun 30, 2025',
+      ],
+      [CO_INVESTMENTS, null, null, `${euros} and GBP on Mar 15, 2021 and Dec 31, 2023`],
+    ]);
+    expect(
+      await inTheFile(
+        'Client figures',
+        'Client',
+        'Vehicle',
+        'Commitment',
+        'NAV',
+        currency,
+        keptIn,
+        why,
+      ),
+    ).toEqual([
+      [
+        PENSION,
+        EUROS,
+        null,
+        null,
+        'USD',
+        'EUR',
+        'No exchange rate for EUR on Mar 15, 2021, Jun 30, 2022, Dec 31, 2023 and 1 other day',
+      ],
+      [
+        TEACHERS,
+        EUROS,
+        null,
+        null,
+        'USD',
+        'EUR',
+        'No exchange rate for EUR on Mar 15, 2021, Jun 30, 2022, Dec 31, 2023 and 1 other day',
+      ],
+      [TEACHERS, DOLLARS, '20000000.00', null, 'USD', 'USD', pounds],
+    ]);
+    expect(
+      await inTheFile('Commitment figures', 'Commitment', 'Called', 'NAV', currency, keptIn, why),
+    ).toEqual([
+      [
+        null,
+        null,
+        null,
+        'USD',
+        'EUR',
+        'No exchange rate for EUR on Mar 28, 2024, Dec 31, 2024 and Jun 30, 2025',
+      ],
+    ]);
+    const quarters = await inTheFile(
+      'NAV by quarter',
+      'Company',
+      'Quarter end',
+      'NAV',
+      keptIn,
+      why,
+    );
+    expect(quarters.filter(([, day]) => day === '2024-03-31')).toEqual([
+      [ALDER, '2024-03-31', null, 'EUR', 'No exchange rate for EUR on Dec 31, 2023'],
+      [OAK, '2024-03-31', '6000000', 'USD', null],
+      [HEATH, '2024-03-31', null, 'GBP', 'No exchange rate for GBP on Dec 31, 2023'],
+      [DUNE_FUND, '2024-03-31', null, 'EUR', null],
+    ]);
+    // What was paid in is open from the payment on that waits, and so is what was received.
+    const flows = await inTheFile(
+      'Flows with totals',
+      'Company',
+      'Date',
+      'Amount',
+      'Paid in to date',
+      'Received to date',
+      keptIn,
+      why,
+    );
+    const paymentsOf = (company: string) => flows.filter(([name]) => name === company);
+    expect(flows).toHaveLength(5);
+    expect(paymentsOf(ALDER)).toEqual([
+      [ALDER, PAID, null, null, '0', 'EUR', 'No exchange rate for EUR on Mar 15, 2021'],
+      [
+        ALDER,
+        BACK,
+        null,
+        null,
+        null,
+        'EUR',
+        'No exchange rate for EUR on Mar 15, 2021 and Jun 30, 2022',
+      ],
+    ]);
+    expect(paymentsOf(OAK)).toEqual([[OAK, PAID, '-5000000', '5000000', '0', 'USD', null]]);
+    expect(paymentsOf(HEATH)).toEqual([
+      [HEATH, PAID, null, null, '0', 'GBP', 'No exchange rate for GBP on Mar 15, 2021'],
     ]);
   });
 });
@@ -531,6 +677,53 @@ describe('once the rates that were asked for are filled in and loaded', () => {
       [HEATH]: ['6350000', 'GBP'],
       [DUNE_FUND]: ['13000000', 'EUR'],
     });
+  });
+
+  it('fills the file with everything with the figures of the pages, a vehicle in its own currency', async () => {
+    const amounts = ['Invested', 'Distributions', 'NAV', 'Currency'];
+    expect(await inTheFile('Positions', 'Company', ...amounts, 'Kept in')).toEqual([
+      [ALDER, '12000000', '2100000', '13200000', 'USD', 'EUR'],
+      [OAK, '5000000', '0', '6000000', 'USD', 'USD'],
+      [HEATH, '5600000', '0', '6350000', 'USD', 'GBP'],
+      [DUNE_FUND, '12960000', '0', '13000000', 'USD', 'EUR'],
+    ]);
+    expect(await inTheFile('Vehicle figures', 'Vehicle', ...amounts, 'Committed to funds')).toEqual(
+      [
+        [FUNDS, '12960000', '0', '13000000', 'USD', '21800000'],
+        [EUROS, '10000000', '2000000', '12000000', 'EUR', null],
+        [DOLLARS, '10600000', '0', '12350000', 'USD', null],
+      ],
+    );
+    expect(await inTheFile('Client figures', 'Client', 'Commitment', ...amounts)).toEqual([
+      [PENSION, '32700000', '9000000', '1575000', '9900000', 'USD'],
+      [TEACHERS, '10900000', '3000000', '525000', '3300000', 'USD'],
+      [TEACHERS, '20000000.00', '10600000', '0', '12350000', 'USD'],
+    ]);
+    // Ten million euros at 1.20 went out, two million at 1.05 came back.
+    const flows = await inTheFile(
+      'Flows with totals',
+      'Company',
+      'Amount',
+      'Paid in to date',
+      'Received to date',
+      'Currency',
+    );
+    expect(flows.filter(([company]) => company === ALDER)).toEqual([
+      [ALDER, '-12000000', '12000000', '0', 'USD'],
+      [ALDER, '2100000', '12000000', '2100000', 'USD'],
+    ]);
+    // The record beside it keeps what was paid.
+    expect(
+      (await inTheFile('Cash flows', 'Company', 'Amount', 'Currency')).filter(
+        ([company]) => company === ALDER,
+      ),
+    ).toEqual([
+      [ALDER, '10000000.00', 'EUR'],
+      [ALDER, '2000000.00', 'EUR'],
+    ]);
+    const file = await takeEverything(h, 'ops.one', AS_OF);
+    for (const sheet of workedOutIn(file))
+      expect(rowsOf(file, sheet).flatMap((row) => row['Not converted because'] ?? [])).toEqual([]);
   });
 
   it('gives a value on the board in the currency of its position, and locks it with its currency', async () => {

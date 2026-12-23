@@ -1,4 +1,5 @@
 import {
+  CURRENCY_COLUMN,
   EVIDENCE_COLUMNS,
   LISTS,
   auditAskedFor,
@@ -6,13 +7,14 @@ import {
   evidenceLines,
   listFilters,
 } from '@pb/contracts';
-import type { ListAddress } from '@pb/contracts';
+import type { AuditEventRow, ListAddress } from '@pb/contracts';
 import { post } from '../../app/mutations.js';
+import { BOOK_CURRENCY } from '../../lib/currency-words.js';
 import { plural } from '../../lib/format.js';
 import { filterWords } from '../../lib/table-file.js';
-import type { FilterNames } from '../../lib/table-file.js';
+import type { FilterNames, TableRows } from '../../lib/table-file.js';
 import { handOver } from '../../lib/take-away.js';
-import { whatWasDone } from './audit-words.js';
+import { amountsIn, whatWasDone } from './audit-words.js';
 
 /*
  * The audit trail as evidence (SEC-11.1; decision 0041, D31): a row for each fact an event keeps,
@@ -21,14 +23,12 @@ import { whatWasDone } from './audit-words.js';
  */
 
 const WORDS = 'What was done';
-const COLUMNS = [...EVIDENCE_COLUMNS, WORDS].map((heading) => [heading, 'text'] as const);
 const LAST = String.fromCharCode('A'.charCodeAt(0) + EVIDENCE_COLUMNS.length - 1);
 const { title } = LISTS.audit;
 
 const RECIPE = `Take columns A to ${LAST} of the sheet "${title}", every row under the headings, from the top. Put a tab between the cells of a row and a line feed after each row, all of it as UTF-8 text. The SHA-256 of that text is the one above. The audit trail keeps it with this download, so the file can be held against the trail.`;
 const UNNAMED =
   'One that the person who made this file may not open, or that is gone. What was done to it is here all the same, and a reason that was given for it is left out.';
-const FUND_SIZES = 'In the currency of the fund, which can be another than the one above.';
 
 /** What the trail is narrowed by, in words; it opens on what was changed, and says so. */
 function narrowed(
@@ -45,6 +45,28 @@ function narrowed(
     : [...words, [LISTS.audit.filters.opened.label, 'Left out'] as const];
 }
 
+/** A row for each fact, and once an amount is in another currency than the book's, which one each is in. */
+function rowsOf(events: readonly AuditEventRow[]): TableRows {
+  const rows = events.flatMap((event) =>
+    evidenceLines(event).map((cells, at) => {
+      const change = event.changes[at];
+      return {
+        cells: [...cells, whatWasDone(event.action)],
+        currency: change === undefined ? null : amountsIn(event, change),
+      };
+    }),
+  );
+  const isMixed = rows.some(({ currency }) => currency !== null && currency !== BOOK_CURRENCY);
+  return {
+    columns: [...EVIDENCE_COLUMNS, WORDS, ...(isMixed ? [CURRENCY_COLUMN] : [])].map(
+      (heading) => [heading, 'text'] as const,
+    ),
+    lines: rows.map(({ cells, currency }) =>
+      [...cells, ...(isMixed ? [currency] : [])].map((value) => ({ kind: 'text', value })),
+    ),
+  };
+}
+
 /** Takes every event under the filters away, and says so. */
 export async function takeEvidence(
   address: ListAddress<'audit'>,
@@ -55,27 +77,22 @@ export async function takeEvidence(
     filters: listFilters(LISTS.audit.filters, address),
     ...(reason === undefined ? {} : { reason }),
   });
-  const lines = events.flatMap((event) =>
-    evidenceLines(event).map((cells) =>
-      [...cells, whatWasDone(event.action)].map((value) => ({ kind: 'text' as const, value })),
-    ),
-  );
+  const rows = rowsOf(events);
   return handOver(
     {
       title,
       what: `The audit trail as the person who made the file may read it: ${plural(events.length, 'event')}, newest first, with a row for each fact an event keeps.`,
       narrowed: narrowed(address, names),
-      rows: lines.length,
+      rows: rows.lines.length,
       reason,
       more: [
         ['SHA-256 of the rows', sha256],
         ['To check it', RECIPE],
         ['A record without a name', UNNAMED],
-        ['The sizes of a fund', FUND_SIZES],
       ],
       made,
     },
-    { columns: COLUMNS, lines },
+    rows,
     address.record === undefined ? undefined : names.record?.(address.record),
   );
 }

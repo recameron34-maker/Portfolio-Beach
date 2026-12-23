@@ -11,6 +11,8 @@ import type { BookValues, InvestmentDetail } from '@pb/contracts';
 import { bookAs, rowsReader, takeAndApprove } from './book-kit.js';
 import type { GivenRow } from './book-kit.js';
 import { rate, recordsInAnotherCurrency } from './currency-book.js';
+import { rowsOf as rowsUnder, takeEverything, workedOutIn } from './everything-kit.js';
+import type { SheetRow } from './everything-kit.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
@@ -428,6 +430,23 @@ const both = async (path: string, other = path, who?: string): Promise<[unknown,
   plain(await bodyOf(dollars, other, who), await namesIn(dollars)),
 ];
 
+/**
+ * The sheets of "Everything" that are worked out, their rows in an order that rests on no id. The
+ * key of a row is an id of this book, and is left out.
+ */
+async function workedOut(h: Harness, asOf: string): Promise<Map<string, SheetRow[]>> {
+  const file = await takeEverything(h, 'ops.one', asOf);
+  const names = await namesIn(h);
+  return new Map(
+    workedOutIn(file).map((sheet) => [
+      sheet,
+      rowsUnder(file, sheet)
+        .map(({ Key: _key, ...row }) => plain(row, names) as SheetRow)
+        .toSorted((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1)),
+    ]),
+  );
+}
+
 /** What a page adds up, ranks or compares is the same in both books, whatever the rates do. */
 function saysTheSameInBoth(): void {
   it.each(DATES)('every page that adds up says the same on %s', async (asOf) => {
@@ -485,6 +504,49 @@ function saysTheSameInBoth(): void {
       expect(own.currency, company).toBe(currency === 'USD' ? undefined : currency);
       expect(figures(own.inBookCurrency ?? own), company).toEqual(figures(inDollars));
     }
+  });
+
+  it.each(DATES)('the file with everything says the same on %s', async (asOf) => {
+    const [mixed, inDollars] = [await workedOut(apart, asOf), await workedOut(dollars, asOf)];
+    const said: string[] = [];
+    for (const [sheet, rows] of mixed) {
+      // A vehicle has its figures in the currency it is kept in, as on its page.
+      const isInDollars = ({ Vehicle }: SheetRow): boolean =>
+        sheet !== 'Vehicle figures' || Vehicle !== THREE;
+      const own = ({ 'Kept in': _keptIn, ...row }: SheetRow): SheetRow => row;
+      expect(rows.filter(isInDollars).map(own), sheet).toEqual(
+        inDollars.get(sheet)?.filter(isInDollars).map(own),
+      );
+      // Whoever adds up a column adds up one currency, and every row says which.
+      expect(new Set(rows.filter(isInDollars).map((row) => row.Currency)), sheet).toEqual(
+        new Set(['USD']),
+      );
+      said.push(...rows.flatMap((row) => row['Kept in'] ?? []));
+    }
+    expect([...new Set(said)].toSorted()).toEqual(['EUR', 'KWD', 'SEK', 'USD']);
+  });
+
+  it.each(DATES)('and has a vehicle in the currency of its page on %s', async (asOf) => {
+    const [id] = await idsOf(THREE);
+    const page = vehicleDetail.parse(await bodyOf(apart, `/vehicles/${id}?asOf=${asOf}`));
+    const { invested, distributions, nav, dpi, rvpi, tvpi, grossIrr } = page.metrics;
+    const rows = (await workedOut(apart, asOf)).get('Vehicle figures') ?? [];
+    expect(rows.find(({ Vehicle }) => Vehicle === THREE)).toMatchObject(
+      plain(
+        {
+          Currency: 'KWD',
+          'Committed by clients': page.lpCommitmentsTotal,
+          Invested: invested,
+          Distributions: distributions,
+          NAV: nav,
+          DPI: dpi,
+          RVPI: rvpi,
+          TVPI: tvpi,
+          'Gross IRR': grossIrr,
+        },
+        new Map(),
+      ) as SheetRow,
+    );
   });
 
   it('scores a deal by the same size against what we hold', async () => {

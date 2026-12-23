@@ -1,20 +1,22 @@
 import { and, asc, eq, lte, sql } from 'drizzle-orm';
 import {
-  D,
   ZERO,
   containingQuarterEnd,
+  exchanged,
   latestQuarterEndOnOrBefore,
   nextQuarterEnd,
+  ratesMissing,
   summarizeFlows,
   toSignedFlows,
 } from '@pb/calc';
-import type { Decimal } from '@pb/calc';
-import { BOOK_RECORDS_AT_ONCE } from '@pb/contracts';
+import type { Decimal, DecimalInput, Exchanged, RateNeeded } from '@pb/calc';
+import { BOOK_RECORDS_AT_ONCE, CURRENCY_COLUMN, KEPT_IN_COLUMN } from '@pb/contracts';
 import type {
   BookKind,
   BookRecord,
   DataSheet,
   PooledMetrics,
+  RatesMissing,
   SeriesPoint,
   ValueKind,
 } from '@pb/contracts';
@@ -29,12 +31,14 @@ import {
 } from '@pb/validation';
 import type { BookField, BookLists } from '@pb/validation';
 import { loadRecords } from '../book/records.js';
-import { sumCalculable } from '../common/order.js';
 import { sponsorFundCount, vehicleLpCommitmentTotal } from '../common/subqueries.js';
+import { commitmentTotals, loadCommitments } from '../portfolio/commitments.js';
 import type { LoadedCommitment } from '../portfolio/commitments.js';
-import { figuresInput } from '../portfolio/loaders.js';
+import { figuresInput, loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
 import type { FlowRow } from '../portfolio/metrics.js';
 import type { LoadedPosition } from '../portfolio/loaders.js';
+import { askedIn, loadExchange, ratesInWords } from '../portfolio/money.js';
+import type { BookCurrency } from '../portfolio/money.js';
 import {
   isEntryDateKnown,
   lockedNavSeries,
@@ -42,7 +46,7 @@ import {
   str,
   typedFlows,
 } from '../portfolio/metrics.js';
-import { shareOf } from '../vehicles/vehicles.service.js';
+import { committedAsAsked, shareOf } from '../vehicles/vehicles.service.js';
 
 /*
  * "Everything, for your own models" (decision 0041, D31), sheet by sheet: what the portal works out
@@ -66,6 +70,8 @@ export interface Read {
   lists: BookLists;
   /** What each term of the taxonomy is called, by its code. */
   terms: ReadonlyMap<string, string>;
+  /** What every amount below is in, as on each page over more than one vehicle (docs/08 rule 19.2). */
+  inBook: BookCurrency;
   positions: readonly LoadedPosition[];
   commitments: readonly LoadedCommitment[];
 }
@@ -147,6 +153,59 @@ const irrColumns = <Row>(name: string, of: (row: Row) => Return): Column<Row>[] 
       return irrFlag === null ? null : NO_IRR[irrFlag];
     },
   ],
+];
+
+/** What figures wait for that are on record in another currency (docs/08 rules 19.5 and 19.6). */
+interface Waiting {
+  ratesMissing?: readonly RatesMissing[] | undefined;
+  /** Payments known as a total alone, which no rate fits: that there are, or of how many. */
+  withoutDay?: true | number | undefined;
+}
+type AllWaiting = readonly (Waiting | null | undefined)[];
+function whyNotConverted(waiting: AllWaiting): string | null {
+  const needed = waiting.flatMap((one) =>
+    (one?.ratesMissing ?? []).flatMap(({ currency, days }) =>
+      days.map((day) => ({ currency, day })),
+    ),
+  );
+  const why = [
+    ...(needed.length === 0 ? [] : [`No exchange rate for ${ratesInWords(ratesMissing(needed))}`]),
+    ...(waiting.some((one) => Boolean(one?.withoutDay)) ? [NO_IRR.undated_flows] : []),
+  ];
+  return why.length === 0 ? null : why.join('. ');
+}
+const notConverted = <Row>(waits: (row: Row) => AllWaiting): Column<Row> => [
+  'Not converted because',
+  'text',
+  'Said where a figure is empty that is on record in another currency: the exchange rates that are missing, each with its day, or payments whose days nobody gave.',
+  (row) => whyNotConverted(waits(row)),
+];
+/**
+ * The last columns of a sheet whose rows are of more than one vehicle. Its amounts are in one
+ * currency, so that whoever adds up a column adds up no two, and beside them stands what the
+ * record of a row is kept in.
+ */
+const inTheBooksCurrency = <Row>(
+  waits: (row: Row) => AllWaiting,
+  keptIn: ((row: Row) => string) | null,
+): Column<Row>[] => [
+  [
+    CURRENCY_COLUMN,
+    'text',
+    'What the amounts of the row are in, as its code.',
+    (_row, { inBook }) => inBook.currency,
+  ],
+  ...(keptIn === null
+    ? []
+    : [
+        [
+          KEPT_IN_COLUMN,
+          'text',
+          'The currency of the record itself, as its code. Where that is another one, each payment and each value counts at the exchange rate of its own day, and what is still open at the last one on record by the day.',
+          keptIn,
+        ] satisfies Column<Row>,
+      ]),
+  notConverted(waits),
 ];
 
 const PAYMENTS = {
@@ -293,6 +352,10 @@ const POSITIONS = sheetOf<LoadedPosition>(
       'The key of its row on the sheets of commitments, for a position that is a fund.',
       ({ row }) => row.commitmentId,
     ],
+    ...inTheBooksCurrency<LoadedPosition>(
+      ({ summary }) => [summary.converted],
+      ({ row }) => row.currency,
+    ),
   ],
   ({ positions }) => positions,
 );
@@ -348,20 +411,40 @@ function poolBy(
   };
 }
 
-/** What our vehicles committed to funds, of those commitments that answer. */
-const committed = (
-  { commitments }: Read,
-  isOf: (commitment: LoadedCommitment) => boolean,
-): Record<'amount' | 'called' | 'distributed' | 'unfunded', string | null> => {
+/** What our vehicles committed to funds, added up as on every page, and what of it waits for a rate. */
+const committed = ({ commitments }: Read, isOf: (commitment: LoadedCommitment) => boolean) => {
   const rows = commitments.filter(isOf).map(({ row }) => row);
-  return {
-    amount: str(sumCalculable(rows, (r) => r.amount)),
-    called: str(sumCalculable(rows, (r) => r.called)),
-    distributed: str(sumCalculable(rows, (r) => r.distributed)),
-    unfunded: str(sumCalculable(rows, (r) => r.unfunded)),
-  };
+  return { ...commitmentTotals(rows), waits: rows.map(({ converted }) => converted) };
 };
+/** What the figures of a vehicle or a sponsor wait for: those of its positions and its commitments. */
+const poolWaits = ({
+  pooled,
+  toFunds,
+}: {
+  pooled: PooledMetrics;
+  toFunds: ReturnType<typeof committed>;
+}): AllWaiting => [pooled.coverage, ...toFunds.waits];
 
+/** The same book in the currency that some vehicles are kept in, and only what is in those. */
+async function ofVehiclesKeptIn(currency: string, read: Read): Promise<Read> {
+  const { tx, asOf, inBook } = read;
+  if (currency === inBook.currency) return read;
+  const asked = askedIn(inBook, currency);
+  const isKeptIn = eq(schema.vehicle.currency, currency);
+  return {
+    ...read,
+    positions: await loadInvestmentsWithMetrics(tx, asOf, asked, isKeptIn),
+    commitments: await loadCommitments(tx, asOf, asked, isKeptIn),
+  };
+}
+/** The figures of each vehicle, as on its page in the currency it is kept in. */
+const vehicleFigures = (read: Read) => {
+  const poolOf = poolBy(read, ({ row }) => row.vehicleId);
+  return (id: string) => ({
+    ...poolOf(id),
+    toFunds: committed(read, ({ row: { vehicleId } }) => vehicleId === id),
+  });
+};
 async function vehiclesOf(read: Read) {
   const v = schema.vehicle;
   const rows = await read.tx
@@ -376,12 +459,11 @@ async function vehiclesOf(read: Read) {
     })
     .from(v)
     .orderBy(asc(v.name), asc(v.id));
-  const poolOf = poolBy(read, ({ row }) => row.vehicleId);
-  return rows.map((row) => ({
-    ...row,
-    ...poolOf(row.id),
-    toFunds: committed(read, ({ row: { vehicleId } }) => vehicleId === row.id),
-  }));
+  const figuresIn = new Map<string, ReturnType<typeof vehicleFigures>>();
+  for (const { currency } of rows)
+    if (!figuresIn.has(currency))
+      figuresIn.set(currency, vehicleFigures(await ofVehiclesKeptIn(currency, read)));
+  return rows.map((row) => ({ ...row, ...figuresIn.get(row.currency)!(row.id) }));
 }
 const VEHICLE_FIGURES = sheetOf<Awaited<ReturnType<typeof vehiclesOf>>[number]>(
   {
@@ -401,9 +483,9 @@ const VEHICLE_FIGURES = sheetOf<Awaited<ReturnType<typeof vehiclesOf>>[number]>(
     ],
     ['Vintage', 'year', 'The year of its first closing.', ({ vintage }) => vintage],
     [
-      'Currency',
+      CURRENCY_COLUMN,
       'text',
-      'The currency it keeps its books in, as its code.',
+      'The currency it keeps its books in, as its code: every amount of the row is in it.',
       ({ currency }) => currency,
     ],
     [
@@ -443,6 +525,7 @@ const VEHICLE_FIGURES = sheetOf<Awaited<ReturnType<typeof vehiclesOf>>[number]>(
       ({ toFunds }) => toFunds.unfunded,
     ],
     ...pooledColumns<Awaited<ReturnType<typeof vehiclesOf>>[number]>(),
+    notConverted(poolWaits),
   ],
   vehiclesOf,
 );
@@ -509,6 +592,7 @@ const SPONSOR_FIGURES = sheetOf<Awaited<ReturnType<typeof sponsorsOf>>[number]>(
       ({ toFunds }) => toFunds.unfunded,
     ],
     ...pooledColumns<Awaited<ReturnType<typeof sponsorsOf>>[number]>(),
+    ...inTheBooksCurrency(poolWaits, null),
   ],
   sponsorsOf,
 );
@@ -523,6 +607,7 @@ async function clientSharesOf(read: Read) {
       vehicleId: l.vehicleId,
       vehicleName: schema.vehicle.name,
       amount: l.amount,
+      currency: l.currency,
       closingNumber: l.closingNumber,
       ownershipPct: l.ownershipPct,
       commitmentDate: l.commitmentDate,
@@ -533,10 +618,19 @@ async function clientSharesOf(read: Read) {
     .orderBy(asc(schema.client.name), asc(schema.vehicle.name), asc(l.closingNumber), asc(l.id));
   const poolOf = poolBy(read, ({ row }) => row.vehicleId);
   const pools = new Map<string, PooledMetrics>();
-  return rows.map((row) => {
+  const exchangeFrom = await loadExchange(
+    read.tx,
+    read.inBook,
+    rows.map(({ currency }) => currency),
+  );
+  return rows.map(({ amount, ...row }) => {
     const pooled = pools.get(row.vehicleId) ?? poolOf(row.vehicleId).pooled;
     pools.set(row.vehicleId, pooled);
-    return { ...row, share: shareOf(pooled, row.ownershipPct) };
+    return {
+      ...row,
+      ...committedAsAsked(amount, read.asOf, exchangeFrom(row.currency)),
+      share: shareOf(pooled, row.ownershipPct),
+    };
   });
 }
 const CLIENT_FIGURES = sheetOf<Awaited<ReturnType<typeof clientSharesOf>>[number]>(
@@ -556,7 +650,7 @@ const CLIENT_FIGURES = sheetOf<Awaited<ReturnType<typeof clientSharesOf>>[number
     ['Client', 'text', 'What it is called.', ({ clientName }) => clientName],
     ['Vehicle', 'text', 'Our fund or account.', ({ vehicleName }) => vehicleName],
     ['Closing', 'count', 'The closing it committed in.', ({ closingNumber }) => closingNumber],
-    ['Commitment', 'money', 'What it committed.', ({ amount }) => amount],
+    ['Commitment', 'money', 'What it committed.', ({ commitment }) => commitment],
     ['Commitment date', 'day', 'When it committed.', ({ commitmentDate }) => commitmentDate],
     [
       'Share of the vehicle',
@@ -590,6 +684,10 @@ const CLIENT_FIGURES = sheetOf<Awaited<ReturnType<typeof clientSharesOf>>[number
       'The key of its row on the sheets of vehicles.',
       ({ vehicleId }) => vehicleId,
     ],
+    ...inTheBooksCurrency<Awaited<ReturnType<typeof clientSharesOf>>[number]>(
+      ({ converted, share }) => [converted, share.coverage],
+      ({ currency }) => currency,
+    ),
   ],
   clientSharesOf,
 );
@@ -670,6 +768,10 @@ const COMMITMENT_FIGURES = sheetOf<LoadedCommitment>(
       'The key of its row on the sheet Sponsor funds.',
       ({ row }) => row.sponsorFundId,
     ],
+    ...inTheBooksCurrency<LoadedCommitment>(
+      ({ row }) => [row.converted],
+      ({ exchange }) => exchange.from,
+    ),
   ],
   ({ commitments }) => commitments,
 );
@@ -691,7 +793,7 @@ function navByQuarter(
     quarters: Number.MAX_SAFE_INTEGER,
     toleranceDays,
   });
-  const valued = new Map(series.map(({ periodEnd, value }) => [periodEnd, value]));
+  const valued = new Map(series.map((point) => [point.periodEnd, point]));
   const known = isEntryDateKnown(input, until);
   const first = containingQuarterEnd(
     known || series[0] === undefined || series[0].periodEnd > entryDate
@@ -701,13 +803,13 @@ function navByQuarter(
   const last = latestQuarterEndOnOrBefore(until);
   const points: SeriesPoint[] = [];
   for (let at = first; at <= last && (exitDate === null || at < exitDate); at = nextQuarterEnd(at))
-    points.push({ periodEnd: at, value: valued.get(at) ?? null });
+    points.push(valued.get(at) ?? { periodEnd: at, value: null });
   return points;
 }
 const NAV_BY_QUARTER = sheetOf<SeriesPoint & { of: LoadedPosition['row'] }>(
   {
     name: 'NAV by quarter',
-    says: "One position at one quarter end it was held on. A vehicle's NAV is the sum of its rows, and open where one of them is empty.",
+    says: "One position at one quarter end it was held on. A vehicle's NAV in this currency is the sum of its rows, and open where one of them is empty.",
     route: '/vehicles/{id}',
   },
   [
@@ -734,6 +836,10 @@ const NAV_BY_QUARTER = sheetOf<SeriesPoint & { of: LoadedPosition['row'] }>(
       'The key of its row on the sheets of vehicles.',
       ({ of }) => of.vehicleId,
     ],
+    ...inTheBooksCurrency<SeriesPoint & { of: LoadedPosition['row'] }>(
+      (point) => [point],
+      ({ of }) => of.currency,
+    ),
   ],
   (read) =>
     read.positions.flatMap((position) =>
@@ -744,11 +850,14 @@ const NAV_BY_QUARTER = sheetOf<SeriesPoint & { of: LoadedPosition['row'] }>(
 interface RunningFlow {
   id: string;
   flow: FlowRow;
-  /** What moved, below zero where it left us. */
-  signed: string;
-  paidIn: Decimal;
-  received: Decimal;
-  fees: Decimal;
+  /** What moved, below zero where it left us. Like the totals, open while a rate is missing. */
+  signed: Decimal | null;
+  paidIn: Decimal | null;
+  received: Decimal | null;
+  fees: Decimal | null;
+  /** The exchange rates that this one waits for, and those before it whose totals it goes on. */
+  needed: readonly RateNeeded[];
+  keptIn: string;
   of: {
     investmentNumber: string | null;
     company: string | null;
@@ -760,10 +869,15 @@ interface RunningFlow {
   };
 }
 
+/** A total to date with one more amount: open from the first one on that has no exchange rate. */
+const withThis = (before: Decimal | null, { amount }: Exchanged): Decimal | null =>
+  before === null || amount === null ? null : before.plus(amount);
+
 /**
  * Every payment on record by the day, each with what was paid in and received up to it. A payment
  * belongs to the position it is keyed by, else to the one its commitment names, else to the
- * commitment (loadPositionFlows), so the last row of a position says what its page does.
+ * commitment (loadPositionFlows), so the last row of a position says what its row on Positions does:
+ * each one counts at the exchange rate of its own day (docs/08 rule 19.3).
  */
 async function runningFlows({ tx, asOf, positions, commitments }: Read): Promise<RunningFlow[]> {
   const f = schema.cashFlow;
@@ -779,31 +893,38 @@ async function runningFlows({ tx, asOf, positions, commitments }: Read): Promise
     .from(f)
     .where(and(eq(f.status, 'record_status.approved'), lte(f.flowDate, asOf)))
     .orderBy(asc(f.flowDate), asc(f.id));
-  const positionBy = new Map(positions.map(({ row }) => [row.id, row]));
-  const commitmentBy = new Map(commitments.map(({ row }) => [row.id, row]));
-  const totals = new Map<string, Pick<RunningFlow, 'paidIn' | 'received' | 'fees'>>();
+  const positionBy = new Map(positions.map((one) => [one.row.id, one]));
+  const commitmentBy = new Map(commitments.map((one) => [one.row.id, one]));
+  const totals = new Map<string, Pick<RunningFlow, 'paidIn' | 'received' | 'fees' | 'needed'>>();
   const running: (RunningFlow & { place: string })[] = [];
   for (const { id, investmentId, commitmentId, ...flow } of flows) {
-    const commitment = commitmentId === null ? undefined : commitmentBy.get(commitmentId);
+    const its = commitmentId === null ? undefined : commitmentBy.get(commitmentId);
+    const commitment = its?.row;
     const positionId = investmentId ?? commitment?.positionId ?? null;
-    const position = positionId === null ? undefined : positionBy.get(positionId);
+    const held = positionId === null ? undefined : positionBy.get(positionId);
+    const position = held?.row;
     // What it belongs to is not this reader's to see, so neither is it.
-    if (positionId === null ? commitment === undefined : position === undefined) continue;
+    const exchange = (positionId === null ? its : held)?.exchange;
+    if (exchange === undefined) continue;
     const place = positionId ?? commitment?.id ?? id;
+    const put = (amount: DecimalInput): Exchanged => exchanged(amount, flow.flowDate, exchange);
     const typed = typedFlows([flow]);
     const one = summarizeFlows(typed);
-    const before = totals.get(place) ?? { paidIn: ZERO, received: ZERO, fees: ZERO };
+    const signed = put(toSignedFlows(typed)[0]?.amount ?? flow.amount);
+    const before = totals.get(place) ?? { paidIn: ZERO, received: ZERO, fees: ZERO, needed: [] };
     const after = {
-      paidIn: before.paidIn.plus(one.contributions),
-      received: before.received.plus(one.distributions),
-      fees: before.fees.plus(one.feesAndExpenses),
+      paidIn: withThis(before.paidIn, put(one.contributions)),
+      received: withThis(before.received, put(one.distributions)),
+      fees: withThis(before.fees, put(one.feesAndExpenses)),
+      needed: [...before.needed, ...signed.needed],
     };
     totals.set(place, after);
     running.push({
       id,
       flow,
-      signed: D(toSignedFlows(typed)[0]?.amount ?? flow.amount).toFixed(),
+      signed: signed.amount,
       ...after,
+      keptIn: exchange.from,
       place,
       of: {
         investmentNumber: position?.investmentNumber ?? null,
@@ -845,7 +966,7 @@ const RUNNING_TOTALS = sheetOf<RunningFlow>(
       ({ of }) => of.client,
     ],
     ['Type', 'text', 'A term of the taxonomy.', ({ flow }, read) => termOf(flow.flowType, read)],
-    ['Amount', 'money', 'Below zero where it left us.', ({ signed }) => signed],
+    ['Amount', 'money', 'Below zero where it left us.', ({ signed }) => str(signed)],
     [
       'Paid in to date',
       'money',
@@ -871,6 +992,10 @@ const RUNNING_TOTALS = sheetOf<RunningFlow>(
       'The key of its row on the sheets of commitments.',
       ({ of }) => of.commitmentId,
     ],
+    ...inTheBooksCurrency<RunningFlow>(
+      ({ needed }) => [{ ratesMissing: ratesMissing(needed) }],
+      ({ keptIn }) => keptIn,
+    ),
   ],
   runningFlows,
 );
@@ -1059,7 +1184,7 @@ const RECORD_NAMES: Readonly<Partial<Record<BookKind, RecordNames>>> = {
       flowType: ['Type'],
       amount: [
         'Amount',
-        'Without a sign: the type says which way it went. The sheet Flows with totals has it with one.',
+        'Without a sign: the type says which way it went. The sheet Flows with totals has it with one, in the currency of the book.',
       ],
       currency: ['Currency'],
       note: ['Note', IN_WORDS],

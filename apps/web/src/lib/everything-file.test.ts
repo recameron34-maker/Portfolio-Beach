@@ -41,6 +41,10 @@ describe('as a workbook', () => {
     expect(said.get('Rows')).toBe('3');
     expect(said.get('Reason')).toBe('The model of the quarter');
     expect(said.get('Version of the names')).toBe('1');
+    expect(said.get('Currency')).toBe('USD unless a column says otherwise, amounts in full');
+    expect(said.get('Other currencies')).toMatch(
+      /^The column Currency says what the amounts of a row are in: a vehicle has its figures in its own currency/,
+    );
     expect(said.get('Positions')).toBe(
       'One investment of one vehicle, as it stands on the day. 3 rows.',
     );

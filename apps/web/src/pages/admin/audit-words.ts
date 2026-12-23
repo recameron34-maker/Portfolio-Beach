@@ -1,9 +1,9 @@
-import type { AuditEventRow, BookKind } from '@pb/contracts';
+import type { AuditChange, AuditEventRow, BookKind } from '@pb/contracts';
 import { bookField } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { formatDate } from '../../lib/format.js';
 import { pageOfRecord } from '../../lib/record-path.js';
-import { valueText } from '../book/book.js';
+import { isAmount, valueText } from '../book/book.js';
 
 /*
  * The audit trail in words: what was done, to what, and what a figure was before. The trail keeps
@@ -260,7 +260,7 @@ const NO_FORM: Record<string, string> = { points: 'Dates of the plan' };
 
 const IS_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
-type Worded = Pick<BookField, 'label' | 'type'>;
+type Worded = Pick<BookField, 'type' | 'counts'> & { label: string | null };
 /**
  * Facts no form asks for by themselves: a form says how many shares are held, and the record keeps
  * what was added to them; and those of a record that has no form, such as a closing.
@@ -287,39 +287,64 @@ const typeOf = (value: string | null): Worded['type'] | null =>
       ? 'date'
       : null;
 
+type Event = Pick<AuditEventRow, 'entity' | 'changes'> & Partial<Pick<AuditEventRow, 'record'>>;
+
+const nameOf = ({ field }: AuditChange): string => field.replace(ITS_OWN, '');
+
+/** The words and the type a fact has on the form of its record. */
+function fieldOf(entity: string, change: AuditChange): Worded | undefined {
+  const key = nameOf(change);
+  const kind = (change.on === undefined ? FORM : LINE_FORM)[entity];
+  const type = typeOf(change.before);
+  return (
+    (kind === undefined ? undefined : bookField(kind, ON_FORM[key] ?? key)) ??
+    NOT_ASKED[key] ??
+    (type === null ? undefined : { type, label: null })
+  );
+}
+
+/**
+ * The currency of what an event says stood there before, and of what stands there after it: the one
+ * the record is kept in, unless the event gave it another.
+ */
+function currenciesOf({ changes, record }: Event): { before: string; after: string } {
+  const kept = record?.currency ?? 'USD';
+  const other = changes.find((change) => nameOf(change) === 'currency');
+  return { before: other?.before ?? kept, after: other?.after ?? kept };
+}
+
+/** Which currency the amounts of a fact are in: "EUR", or "EUR, then GBP". Null for what is no amount. */
+export function amountsIn(event: Event, change: AuditChange): string | null {
+  const field = fieldOf(event.entity, change);
+  if (!isAmount(field) && field?.counts !== 'price') return null;
+  const { before, after } = currenciesOf(event);
+  return change.before === null || before === after ? after : `${before}, then ${after}`;
+}
+
 /**
  * One line for each fact that was written over; what a new record says for the first time is on
  * the record, and an id says nothing to a reader. The ledger keeps money paid out below zero, and
  * the type of a flow says which way it went: its amount is shown as its form shows it, without the
- * sign. An amount is in the currency its record is kept in; where the event gave the record another
- * one, what stood there before is in the one before.
+ * sign.
  */
-export function changeLines({
-  entity,
-  changes,
-  record,
-}: Pick<AuditEventRow, 'entity' | 'changes'> & Partial<Pick<AuditEventRow, 'record'>>): string[] {
-  const kept = record?.currency ?? 'USD';
-  const other = changes.find(({ field }) => field.replace(ITS_OWN, '') === 'currency');
+export function changeLines(event: Event): string[] {
+  const { entity, changes } = event;
+  const currency = currenciesOf(event);
   return changes
     .filter(
       ({ before, after }) => before !== null && !IS_ID.test(before) && !IS_ID.test(after ?? ''),
     )
-    .map(({ field: name, on, before, after }) => {
-      const key = name.replace(ITS_OWN, '');
-      const kind = (on === undefined ? FORM : LINE_FORM)[entity];
-      const type = typeOf(before);
-      const field =
-        (kind === undefined ? undefined : bookField(kind, ON_FORM[key] ?? key)) ??
-        NOT_ASKED[key] ??
-        (type === null ? undefined : { type, label: null });
+    .map((change) => {
+      const { on, before, after } = change;
+      const key = nameOf(change);
+      const field = fieldOf(entity, change);
       const label = field?.label ?? NO_FORM[key] ?? sentence(spelled(key));
       const unsigned = entity === 'mon.cash_flow' && key === 'amount';
-      const shown = (value: string | null, currency: string | null | undefined): string =>
+      const shown = (value: string | null, kept: string): string =>
         value === null
           ? 'none'
-          : valueText(field, unsigned ? value.replace(/^-/, '') : value, currency ?? kept);
-      return `${label}${on === undefined ? '' : `, on ${formatDate(on)}`}: ${shown(after, other?.after)}, was ${shown(before, other?.before)}`;
+          : valueText(field, unsigned ? value.replace(/^-/, '') : value, kept);
+      return `${label}${on === undefined ? '' : `, on ${formatDate(on)}`}: ${shown(after, currency.after)}, was ${shown(before, currency.before)}`;
     });
 }
 

@@ -18,6 +18,8 @@ import { aboutSheet, rowsSheet } from '@pb/report-engine';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
 import { sheetNameProblem, writeTableWorkbook } from '@pb/xlsx';
 import { EVERYTHING_VERSION, RECORDS, SHEETS } from '../exports/everything.js';
+import { rowsOf, takeEverything } from './everything-kit.js';
+import type { SheetRow } from './everything-kit.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
@@ -47,28 +49,18 @@ const ask = (who: string, command: Record<string, unknown> = {}) =>
 const taken = new Map<string, Everything>();
 /** The file of a person, asked for once. */
 async function fileOf(who: string): Promise<Everything> {
-  const kept = taken.get(who) ?? everything.parse((await ask(who).expect(201)).body);
+  const kept = taken.get(who) ?? (await takeEverything(h, who, AS_OF));
   taken.set(who, kept);
   return kept;
 }
 const get = async (who: string, path: string): Promise<unknown> =>
   (await h.http().get(`/api/v1${path}`).set('authorization', h.as(who)).expect(200)).body;
 
-type Row = Readonly<Record<string, string | null>>;
-/** The rows of a sheet, each value under the name of its column. */
-function rowsOf(file: Everything, name: string): Row[] {
-  const sheet = file.sheets.find((s) => s.name === name);
-  if (sheet === undefined) throw new Error(`no sheet ${name}`);
-  return sheet.lines.map((line) => {
-    expect(line).toHaveLength(sheet.columns.length);
-    return Object.fromEntries(sheet.columns.map((column, i) => [column.name, line[i] ?? null]));
-  });
-}
-const byKey = (rows: readonly Row[]): Map<string | null | undefined, Row> =>
+const byKey = (rows: readonly SheetRow[]): Map<string | null | undefined, SheetRow> =>
   new Map(rows.map((row) => [row.Key, row]));
 const text = (value: number | null): string | null => (value === null ? null : String(value));
 
-const pooledCells = (metrics: PooledMetrics): Row => ({
+const pooledCells = (metrics: PooledMetrics): SheetRow => ({
   Positions: String(metrics.count),
   Invested: metrics.invested,
   Distributions: metrics.distributions,

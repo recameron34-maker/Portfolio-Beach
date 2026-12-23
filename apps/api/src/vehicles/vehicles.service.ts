@@ -131,7 +131,7 @@ export function shareOf(
  * What a client committed to a vehicle, in the currency its share is shown in: that has no day of
  * its own, so it counts at the last exchange rate by the date (docs/08 rule 19.4).
  */
-function committedAsAsked(
+export function committedAsAsked(
   amount: string,
   asOf: string,
   exchange: OpenExchange,

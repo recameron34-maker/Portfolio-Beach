@@ -114,6 +114,7 @@ export class ExportsService {
           toleranceDays: bookSettingsOf(this.definitions).quarterTolerance,
           lists: await loadLists(tx),
           terms: await loadTerms(tx),
+          inBook,
           positions: await loadInvestmentsWithMetrics(tx, asOf, inBook),
           commitments: await loadCommitments(tx, asOf, inBook),
         };
