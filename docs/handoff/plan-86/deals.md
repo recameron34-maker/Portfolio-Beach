@@ -8,4 +8,13 @@
 2. **Who said no.** A deal keeps what was asked for and received by vehicle and client. It does not keep which client was offered it and declined, or was cut back and why, which is what a client asks about first (`gaps.md`, row 4 of the front office).
 3. **The currency of a deal.** A deal is in US dollars unless its row says otherwise, and neither its form nor its sheet asks. Every page of a deal and the log of offers already show and add each currency by itself. The field belongs to the part about currencies (`currencies.md`).
 
+**When a clean record joins** (`clean.md`, D39: a file is taken back, and two records that are one are joined). Whichever of the two parts joins second does this. The tests of that part ask for the first three points; nothing asks for the fourth.
+
+1. An approval of the book writes `core.restricted_name`, so it calls `pb.may_be_taken_out` and joins the lists of `apps/api/src/take-back/tables.ts`. The eleven new tables of `deal` call `pb.read_while_correcting`, and the page that says what rests on a deal has words for them: a vote, a paper, a split, a look for a conflict, a background check, what became of a deal we passed on, a confirmed closing.
+2. Two new columns name a record that can be joined: `deal.opportunity.previous_fund_id` a fund, `deal.background_check.contact_id` a person. Both call `pb.may_be_moved` and join `apps/api/src/join/tables.ts`, where two open checks on one person for one deal are a meeting (`background_check_one_open`).
+3. `deal.conflict_match.entity_id` names a position, a deal, what a fund holds or a restricted name, and none of these is ever joined: it stays as it is.
+4. What a fund says of its next raise is offered when two funds are joined: `nextRaise`, `investedShare` with `investedAsOf` as one choice, `decidedBy` and `wantedToSee`. Without that, what only the fund that closes says is no longer seen, and "Coming back" loses it.
+
+A paper that was sent needs nothing. Where no row of the manager it names is shown, the walls of that manager answer alone, so after a join it opens for whoever may read the one that stays (tried on 2026-12-23 with the migrations of both parts in one database, in either order).
+
 **Tests that matter most:** every gate of `docs/18` with and without the new conditions, and that a book saved before this still moves its deals (`apps/api/src/test/deal-gates.test.ts`, `apps/engine/src/deals-before.test.ts`); a walled deal in the log, the memory and the names compared: an outsider learns nothing, not even that a name is restricted (`deal-memory.test.ts`); votes that tie, change and come late; the split adds up to the offer to the cent.

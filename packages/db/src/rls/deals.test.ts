@@ -330,6 +330,39 @@ describe('deals from the first word to the decision (migration 0102)', () => {
     expect(await readAs('deal_team', one)).toEqual([ids.paperOpen]);
   });
 
+  it('opens a paper by the walls of a manager it names when no row of that manager is shown, as after two entries were joined', async () => {
+    const wall = 'b1000000-0000-4000-8000-0000000000f6';
+    const twin = 'b1000000-0000-4000-8000-0000000000f7';
+    const paper = 'b1000000-0000-4000-8000-0000000000f8';
+    const one = `select id from deal.paper where id = '${paper}'`;
+    await handle.exec(`
+      insert into core.sponsor (id, name, canonical_name, tier) values
+        ('${twin}', 'Harborlight Capital Partners', 'harborlight capital partners', 'sponsor_tier.core');
+      insert into deal.paper (id, opportunity_id, kind, version, file_name, media_type, bytes, byte_size, sha256, content, names, sent_by)
+        select '${paper}', opportunity_id, kind, 2, file_name, media_type, bytes, byte_size, sha256, content,
+          '[{"entity": "sponsor", "id": "${twin}"}]', sent_by from deal.paper where id = '${ids.paperOpen}';
+      insert into core.wall (id, name) values ('${wall}', 'Project Tombolo');
+      insert into core.wall_member (wall_id, user_id) values ('${wall}', '${ids.users.approver}');
+    `);
+    // The entry that is joined to another one keeps its row, and no reader is shown it any more.
+    await handle.exec(
+      `create policy joined on core.sponsor as restrictive for select to pb_app using (id <> '${twin}')`,
+    );
+    expect(await readAs('deal_team', `select id from core.sponsor where id = '${twin}'`)).toEqual(
+      [],
+    );
+    expect(await readAs('deal_team', one)).toEqual([paper]);
+    await handle.exec(
+      `insert into core.walled_record (wall_id, entity, entity_id) values ('${wall}', 'sponsor', '${twin}')`,
+    );
+    expect(await readAs('deal_team', one)).toEqual([]);
+    expect(await readAs('approver', one)).toEqual([paper]);
+    await handle.exec(`
+      delete from core.walled_record where wall_id = '${wall}';
+      drop policy joined on core.sponsor;
+    `);
+  });
+
   it('closes what names a record of a manager to whoever may not read the manager', async () => {
     const wall = 'b1000000-0000-4000-8000-0000000000f3';
     const holding = 'b1000000-0000-4000-8000-0000000000f4';

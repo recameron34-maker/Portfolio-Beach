@@ -470,8 +470,11 @@ call pb.add_write_policies('deal.paper_part', array['deal_team', 'approver', 'se
 -- A match and a paper name other records, and each is read by whoever may read what it names. The
 -- question is written once, asked of each record's own table under that table's own rule, and put
 -- into both rules and into pb.named_record_visible, which asks it of one record when a match is
--- written. A record of a manager asks for the manager too, as migration 0096 has it. The kinds go
--- by the names the walls have for them (core.walled_record).
+-- written. A record of a manager asks for the manager too, as migration 0096 has it. Where a manager
+-- is named itself and no row of it is shown, its walls answer alone: two entries of one manager may
+-- be joined later, the one that closes is then shown to nobody, and a paper that names it stays open
+-- to whoever may read the one that stays. The kinds go by the names the walls have for them
+-- (core.walled_record).
 ----------------------------------------------------------------------------------------------
 do $$
 declare
@@ -482,6 +485,7 @@ declare
     when 'opportunity' then exists (
       select 1 from deal.opportunity r join core.sponsor s on s.id = r.sponsor_id where r.id = %2$s offset 0)
     when 'sponsor' then exists (select 1 from core.sponsor r where r.id = %2$s offset 0)
+      or pb.can_see_walled('sponsor', %2$s)
     when 'fund_holding' then exists (
       select 1 from core.fund_holding r join core.sponsor_fund f on f.id = r.sponsor_fund_id
         join core.sponsor s on s.id = f.sponsor_id where r.id = %2$s offset 0)
