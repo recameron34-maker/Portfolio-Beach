@@ -37,7 +37,7 @@ Each branch was cut from the fifth release or before it. None has been read by a
 | Part | Branch, pull request | What is on it | What is left |
 |---|---|---|---|
 | Deals in full | `pb/86-deals`, 111 | The tables, the rules, the API, the pages, the documents and the website's text | The last fixes, then all checks |
-| My work, tasks, team schedule | `pb/86-my-work`, 114 | All of it, on the state of the second reading: `work.md` says what (2026-12-23) | Items 6 to 10 of `work.md`, in a later release |
+| My work, tasks, team schedule | `pb/86-my-work`, 114 | All of it, on the state of the second reading: `work.md` says what (2026-12-23) | Items 6 to 9 of `work.md`, in a later release |
 | Search, downloads, kept views | `pb/86-lists`, 115 | One search, a download of every list, kept views, the data workbook, its documents | `ci` failed at 2451558: the last commit begins the repair |
 
 `gaps.md` is the comparison with other products that these parts came from, each row with the part that covers it. `left.md` is what the reading of the live parts found and did not change.
