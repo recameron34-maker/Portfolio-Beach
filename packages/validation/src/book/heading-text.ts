@@ -45,15 +45,15 @@ interface Beside {
   multiple?: true;
 }
 
-const THOUSANDS = /^'?(?:1,?)?000'?s?$/;
+const THOUSANDS = /^[x\u00d7]?'?(?:1,?)?000'?s?$/i;
 const LONG_UNITS =
   /^(?:k|m|mm|mn|mln|mio|bn|bln|mrd|tsd|thousands?|millions?|billions?|lakhs?|lacs?|crores?)\.?$/i;
 /** Crores, beside rupees. Anywhere else "Cr" is a credit. */
 const CRORES = /^crs?\.?$/i;
 
-/** The unit a word states when it is run together with a currency: "$000s", "USDm", "T\u20ac". */
+/** The unit a word states when it is run together with a currency: "$000s", "USDm", "\u00a3'm", "T\u20ac". */
 const attachedUnit = (word: string): Unit | null =>
-  THOUSANDS.test(word) ? '1000' : /^t$/i.test(word) ? '1000' : unitNamed(word);
+  THOUSANDS.test(word) || /^t$/i.test(word) ? '1000' : unitNamed(word.replace(/^'/, ''));
 
 /** What one word of a heading says of the figures under it, or null when it is a word of the heading. */
 function besideHeading(word: string): Beside | null {
