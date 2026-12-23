@@ -329,7 +329,20 @@ describe('opportunity page', () => {
     });
     await screen.findByTestId('deal-ended');
     expect(beside.filter((card) => screen.queryByTestId(card) !== null)).toEqual([]);
-    expect(jumps()).toEqual(['Gates', 'Diligence', 'Decision', 'From before', 'Closing']);
+    expect(jumps()).toEqual(['Reason', 'Diligence', 'From before']);
+    // No step waits any more: the reason stands where the gates were, and no form asks for more.
+    const why = screen.getByTestId('opportunity-gates');
+    expect(within(why).getByRole('heading', { name: 'Why we passed' })).toBeInTheDocument();
+    expect(why).toHaveTextContent('Valuation');
+    expect(within(why).queryAllByRole('listitem')).toEqual([]);
+    expect(screen.getByTestId('diligence-tasks')).toBeInTheDocument();
+    for (const gone of [
+      'diligence-task-form',
+      'ic-decisions',
+      'allocations-editor',
+      'opportunity-closing',
+    ])
+      expect(screen.queryByTestId(gone)).toBeNull();
     cleanup();
     vi.restoreAllMocks();
 
@@ -380,6 +393,31 @@ describe('opportunity page', () => {
     expect(
       within(kept).queryByRole('button', { name: /Send|Draft|draft|Write|Change/ }),
     ).toBeNull();
+  });
+
+  it('shows no gate, no task and no closing on a deal brought in with its answer', async () => {
+    const taken = opportunityDetailFixture({
+      stage: 'Closed',
+      outcome: 'deal_outcome.taken',
+      decidedOn: '2019-03-14',
+      broughtIn: true,
+      diligenceTasks: [],
+    });
+    open(['deal_team', 'approver', 'operations'], taken, {
+      [DEAL_PATHS.dossier(taken.id)]: ok(dossierFixture({ opportunityId: taken.id })),
+    });
+    expect(await screen.findByTestId('deal-ended')).toHaveTextContent('Mar 14, 2019');
+    const page = screen.getByTestId('opportunity-detail');
+    expect(page).not.toHaveTextContent('Waiting');
+    for (const gone of [
+      'opportunity-gates',
+      'diligence-tasks',
+      'ic-decisions',
+      'allocations-editor',
+      'opportunity-closing',
+    ])
+      expect(screen.queryByTestId(gone)).toBeNull();
+    expect(screen.getByTestId('opportunity-history')).toBeInTheDocument();
   });
 
   it.each(['deal-conflict', 'deal-background', 'deal-papers', 'deal-decision', 'deal-split'])(
@@ -777,7 +815,7 @@ describe('opportunity page', () => {
     const form = screen.getByTestId('ic-decision-form');
     // The form says what recording conditions does, before anything is sent.
     expect(form).toHaveTextContent(
-      'Each condition of an approval becomes an open diligence task for the deal lead.',
+      'Each condition of an approval becomes an open diligence task for the deal lead, or for whoever you name beside it.',
     );
     expect(screen.queryByText('IC condition: Key person clause confirmed')).toBeNull();
     fireEvent.change(within(form).getByLabelText(/Decision date/), {
@@ -1274,6 +1312,11 @@ describe('opportunity page', () => {
       confirmedOpportunityFixture({ stage: 'Closed', investmentId: PIPE_ID.investment }),
     );
     await screen.findByTestId('opportunity-detail');
+    // The decision stays with its minute; the form that recorded it is of no use any more.
+    const decided = screen.getByTestId('ic-decisions');
+    expect(within(decided).getByRole('table', { name: 'IC decisions' })).toBeInTheDocument();
+    expect(within(decided).queryByTestId('ic-decision-form')).toBeNull();
+    expect(within(decided).queryByTestId('no-committee')).toBeNull();
     const closed = screen.getByTestId('allocations-editor');
     expect(within(closed).queryByRole('button', { name: 'Save allocations' })).toBeNull();
     expect(within(closed).getByTestId('allocations-lock')).toHaveTextContent(
@@ -1305,7 +1348,7 @@ describe('opportunity page', () => {
     await screen.findByTestId('opportunity-detail');
     const lines = within(screen.getByTestId('opportunity-gates')).getAllByRole('listitem');
     expect(lines[0]).toHaveTextContent(
-      '1 diligence task required for IC is still open; the advance to IC waits for them (an approver may override with a reason). 2 were done or waived before the deal was reopened.',
+      'Open1 diligence task required for IC is still open: the deal went to IC without it. 2 were done or waived before the deal was reopened.',
     );
     expect(screen.getByTestId('diligence-tasks')).toHaveTextContent(
       '4 tasks, 1 required task open; 2 were done or waived before the deal was reopened',

@@ -332,6 +332,7 @@ export function DiligenceTasksCard({
   roles,
   log,
   readOnly = false,
+  takesMore = true,
 }: {
   opportunityId: string;
   tasks: readonly DiligenceTask[];
@@ -340,6 +341,8 @@ export function DiligenceTasksCard({
   roles: readonly string[];
   log: ActionLog | null;
   readOnly?: boolean;
+  /** Whether a task can be added: not on a deal that is over, whose own tasks still move. */
+  takesMore?: boolean;
 }): ReactNode {
   const command = useDiligenceTaskCommand();
   const changed = useJustChanged();
@@ -460,7 +463,7 @@ export function DiligenceTasksCard({
           </table>
         </TableWrap>
       )}
-      {readOnly || log === null ? null : (
+      {readOnly || log === null || !takesMore ? null : (
         <AddTaskForm opportunityId={opportunityId} roles={roles} log={log} />
       )}
       {pending?.kind === 'complete' ? (

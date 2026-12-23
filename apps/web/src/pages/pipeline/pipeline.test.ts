@@ -256,9 +256,44 @@ describe('gates', () => {
       'The received amounts tie to the closing commitment.',
       'Operations confirmed the closing.',
     ]);
-    for (const l of [...lines, ...one, ...ok]) expect(l.text).not.toContain(EM_DASH);
+    for (const l of [...lines, ...one, ...ok]) {
+      expect(l.text).not.toContain(EM_DASH);
+      expect(l.isBehind).toBeUndefined();
+    }
     expect(gateLines(blocked, true, 'Closing').map((l) => l.key)).not.toContain('conflict');
     expect(gateLines(clear, true, 'Closed').map((l) => l.key)).toContain('conflict');
+  });
+
+  it('says of a deal that went to the committee as it was that it did, and lets nothing wait for it', () => {
+    const [tasks, conflict, decision] = gateLines(
+      { ...blocked, conflict: { required: true, ok: false, result: 'not_cleared' } },
+      true,
+      'Approved',
+    );
+    expect(tasks).toEqual({
+      key: 'diligence',
+      ok: false,
+      isBehind: true,
+      text: '2 diligence tasks required for IC are still open: the deal went to IC without them.',
+    });
+    expect(conflict).toEqual({
+      key: 'conflict',
+      ok: false,
+      isBehind: true,
+      text: 'A conflict was found and is not cleared. The deal went to IC already, so no step waits for it.',
+    });
+    // The decision is still to come for a deal at IC, whatever it came with.
+    expect(decision?.isBehind).toBeUndefined();
+    const one = gateLines(
+      { ...blocked, diligence: { requiredOpen: 1, ok: false, carriedOver: 2 } },
+      true,
+      'IC',
+    );
+    expect(one[0]!.text).toBe(
+      '1 diligence task required for IC is still open: the deal went to IC without it. 2 were done or waived before the deal was reopened.',
+    );
+    // What is done stands as done at every stage.
+    expect(gateLines(clear, true, 'Closed').every((l) => l.ok && !l.isBehind)).toBe(true);
   });
 
   it('says how many tasks were done before the deal was reopened, where the diligence gate is shown', () => {

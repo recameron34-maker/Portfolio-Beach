@@ -230,6 +230,8 @@ export function nextStage(stage: DealStage): DealStage | null {
 export interface GateLine {
   key: 'diligence' | 'conflict' | 'ic' | 'checklist' | 'tieOut' | 'confirmed' | 'fund';
   ok: boolean;
+  /** Said where the deal went past it as it is, so that no step waits for it any more. */
+  isBehind?: true;
   text: string;
 }
 
@@ -247,9 +249,11 @@ export function carriedOverNote(carriedOver: number): string | null {
  * Whether the way to the committee is open by the look for a conflict, in one sentence. It is the
  * same for every reader, and never says that a restricted name was found (docs/18 section 4.1).
  */
-function conflictText({ ok, result }: OpportunityGates['conflict']): string {
+function conflictText({ ok, result }: OpportunityGates['conflict'], isPast: boolean): string {
   if (result === 'not_cleared')
-    return 'A conflict was found and is not cleared; the advance to IC waits until it is.';
+    return isPast
+      ? 'A conflict was found and is not cleared. The deal went to IC already, so no step waits for it.'
+      : 'A conflict was found and is not cleared; the advance to IC waits until it is.';
   if (!ok)
     return 'Nobody has said yet whether there is a conflict; the advance to IC waits for an approver other than the deal lead to say so.';
   if (result === null) return 'No look for a conflict is on record, and none is asked for.';
@@ -258,31 +262,54 @@ function conflictText({ ok, result }: OpportunityGates['conflict']): string {
     : 'A conflict was found and is cleared with conditions.';
 }
 
+/** What is left of the tasks required for IC: what the next step waits for, or went without. */
+function tasksText(
+  { ok, requiredOpen, carriedOver }: OpportunityGates['diligence'],
+  isPast: boolean,
+): string {
+  const carried = carriedOverNote(carriedOver);
+  if (ok)
+    return `Every diligence task required for IC is done or waived${carried === null ? '' : `; ${carried}`}.`;
+  const isOne = requiredOpen === 1;
+  const open = `${plural(requiredOpen, 'diligence task')} required for IC ${isOne ? 'is' : 'are'} still open`;
+  const then = isPast
+    ? `: the deal went to IC without ${isOne ? 'it' : 'them'}.`
+    : '; the advance to IC waits for them (an approver may override with a reason).';
+  return `${open}${then}${carried === null ? '' : ` ${carried}.`}`;
+}
+
 /**
  * The gates of docs/18 sections 4 and 12 as sentences, each saying whether it is clear and what
- * clears it. A deal that is past the committee without a look for a conflict waits for none.
+ * clears it. A deal that is past the committee without a look for a conflict waits for none, and
+ * one that went there with its tasks open waits for them no more.
  */
 export function gateLines(
   gates: OpportunityGates,
   hasClosing: boolean,
   stage: DealStage,
 ): GateLine[] {
-  const open = gates.diligence.requiredOpen;
-  const carried = carriedOverNote(gates.diligence.carriedOver);
   const fund = gates.fundCommitment;
-  const { conflict } = gates;
+  const { conflict, diligence } = gates;
   const isPast = STAGES.indexOf(stage) > STAGES.indexOf('Diligence');
+  const behind = (ok: boolean): Pick<GateLine, 'isBehind'> =>
+    isPast && !ok ? { isBehind: true } : {};
   return [
     {
       key: 'diligence',
-      ok: gates.diligence.ok,
-      text: gates.diligence.ok
-        ? `Every diligence task required for IC is done or waived${carried === null ? '' : `; ${carried}`}.`
-        : `${plural(open, 'diligence task')} required for IC ${open === 1 ? 'is' : 'are'} still open; the advance to IC waits for them (an approver may override with a reason).${carried === null ? '' : ` ${carried}.`}`,
+      ok: diligence.ok,
+      ...behind(diligence.ok),
+      text: tasksText(diligence, isPast),
     },
     ...(conflict.result === null && isPast
       ? []
-      : [{ key: 'conflict' as const, ok: conflict.ok, text: conflictText(conflict) }]),
+      : [
+          {
+            key: 'conflict' as const,
+            ok: conflict.ok,
+            ...behind(conflict.ok),
+            text: conflictText(conflict, isPast),
+          },
+        ]),
     {
       key: 'ic',
       ok: gates.icDecision.ok,

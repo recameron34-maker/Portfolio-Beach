@@ -107,27 +107,31 @@ export function StageWord({
 }
 
 /**
- * The gates the stage commands check (docs/18 sections 4 and 12), each a dot and a sentence, and
- * for a deal that was passed the reason.
+ * The gates the stage commands check (docs/18 sections 4 and 12), each a dot and a sentence. A deal
+ * that was passed waits for none: its reason stands there instead.
  */
 function GatesCard({ detail }: { detail: OpportunityDetail }): ReactNode {
-  return (
+  return detail.stage === 'Passed' ? (
+    <Card testId="opportunity-gates" id="opportunity-gates">
+      <SectionHeader>Why we passed</SectionHeader>
+      <KeyValueTable
+        label="Pass"
+        columns={1}
+        rows={[
+          { label: 'Reason', value: labelOf(detail.passReasonCode) },
+          { label: 'Note', value: detail.passNote ?? MISSING },
+        ]}
+      />
+    </Card>
+  ) : (
     <Card testId="opportunity-gates" id="opportunity-gates">
       <SectionHeader>Gates</SectionHeader>
-      {detail.stage === 'Passed' ? (
-        <KeyValueTable
-          label="Pass"
-          columns={1}
-          rows={[
-            { label: 'Reason', value: labelOf(detail.passReasonCode) },
-            { label: 'Note', value: detail.passNote ?? MISSING },
-          ]}
-        />
-      ) : null}
       <ul className="pb-pipe-gates">
         {gateLines(detail.gates, detail.closing !== null, detail.stage).map((g) => (
           <li key={g.key}>
-            <Badge tone={g.ok ? 'good' : 'watch'}>{g.ok ? 'Clear' : 'Waiting'}</Badge>
+            <Badge tone={g.ok ? 'good' : 'watch'}>
+              {g.ok ? 'Clear' : g.isBehind ? 'Open' : 'Waiting'}
+            </Badge>
             <span>{g.text}</span>
           </li>
         ))}
@@ -271,17 +275,44 @@ function besideOf(stage: DealStage, dossier: DealDossier): Beside {
   };
 }
 
+/**
+ * Which of its own parts a deal shows, by the same rule: on a live one all of them, on one that is
+ * over those that hold something. One brought in with its answer went through no gate here, and one
+ * that was passed keeps its reason where the gates stood.
+ */
+interface Own {
+  gates: boolean;
+  tasks: boolean;
+  decision: boolean;
+  allocations: boolean;
+  closing: boolean;
+}
+function ownOf(detail: OpportunityDetail): Own {
+  const isLive = isLiveStage(detail.stage);
+  return {
+    gates: isLive || detail.stage === 'Passed' || detail.outcome === null,
+    tasks: isLive || detail.diligenceTasks.length > 0,
+    decision: isLive || detail.icDecisions.length > 0,
+    allocations: isLive || detail.allocationTotals.lines > 0,
+    closing: isLive || detail.closing !== null,
+  };
+}
+
 /** The parts of the page one can jump to, in the order they stand; some only once the rest is read. */
-const partsOf = (beside: Beside | null): { id: string; label: string }[] =>
+const partsOf = (
+  stage: DealStage,
+  own: Own,
+  beside: Beside | null,
+): { id: string; label: string }[] =>
   [
-    { id: 'opportunity-gates', label: 'Gates', isThere: true },
+    { id: 'opportunity-gates', label: stage === 'Passed' ? 'Reason' : 'Gates', isThere: own.gates },
     { id: 'deal-conflict', label: 'Conflict', isThere: beside?.conflict === true },
-    { id: 'diligence-tasks', label: 'Diligence', isThere: true },
+    { id: 'diligence-tasks', label: 'Diligence', isThere: own.tasks },
     { id: 'deal-papers', label: 'Papers', isThere: beside?.papers === true },
-    { id: 'deal-decision', label: 'Decision', isThere: true },
+    { id: 'deal-decision', label: 'Decision', isThere: own.decision || beside?.votes === true },
     { id: 'deal-split', label: 'Shares', isThere: beside?.split === true },
     { id: 'deal-memory', label: 'From before', isThere: beside !== null },
-    { id: 'opportunity-closing', label: 'Closing', isThere: true },
+    { id: 'opportunity-closing', label: 'Closing', isThere: own.closing },
   ].filter((part) => part.isThere);
 
 interface PartsProps {
@@ -368,8 +399,10 @@ function Body({
   const requiredOpen = detail.gates.diligence.requiredOpen;
   const agingNote = agingHint(detail.stage, detail.daysInStage);
   const parts = { detail, dossier, roles, userId, log };
+  const own = ownOf(detail);
+  const isLive = isLiveStage(detail.stage);
   // Brought in with its answer, a deal is still put right by editing it: it never moved here.
-  const isHistory = !isLiveStage(detail.stage) && detail.outcome === null;
+  const isHistory = !isLive && detail.outcome === null;
   const about: RecordRef = {
     entity: 'deal.opportunity',
     id: detail.id,
@@ -431,7 +464,7 @@ function Body({
           value={detail.closing === null ? MISSING : tieOutLabel(detail.closing.allocationTieOut)}
           hint={
             detail.closing === null
-              ? 'No closing record yet'
+              ? `No closing record${isLive ? ' yet' : ''}`
               : 'Received amounts against the closing commitment'
           }
           tone={
@@ -443,7 +476,7 @@ function Body({
           }
         />
       </div>
-      <JumpLinks items={partsOf(beside)} label="On this page" />
+      <JumpLinks items={partsOf(detail.stage, own, beside)} label="On this page" />
       {read.isError ? (
         <UnavailableState
           card
@@ -456,7 +489,7 @@ function Body({
         <AtHand detail={detail} dossier={dossier} roles={roles} log={log} />
       )}
       <DealPositionsCard detail={detail} onSaid={log.record} />
-      <GatesCard detail={detail} />
+      {own.gates ? <GatesCard detail={detail} /> : null}
       {read.isError ? null : <BeforeCommittee {...parts} beside={beside} />}
       <DocumentsCard
         home={{ opportunityId: detail.id }}
@@ -469,15 +502,18 @@ function Body({
         onSaid={log.list}
         testId="opportunity-notes"
       />
-      <DiligenceTasksCard
-        opportunityId={detail.id}
-        tasks={detail.diligenceTasks}
-        carriedOver={detail.gates.diligence.carriedOver}
-        roles={roles}
-        log={log}
-      />
+      {own.tasks ? (
+        <DiligenceTasksCard
+          opportunityId={detail.id}
+          tasks={detail.diligenceTasks}
+          carriedOver={detail.gates.diligence.carriedOver}
+          roles={roles}
+          log={log}
+          takesMore={isLive}
+        />
+      ) : null}
       {dossier === null ? (
-        read.isError || !isLiveStage(detail.stage) ? null : (
+        read.isError || !isLive ? null : (
           <WaitingCard title="Papers" id="deal-papers" />
         )
       ) : beside?.papers === true ? (
@@ -487,29 +523,34 @@ function Body({
         {dossier === null || beside?.votes !== true ? null : (
           <VotesCard detail={detail} dossier={dossier} userId={userId} log={log} />
         )}
-        <IcDecisionsCard
-          opportunityId={detail.id}
-          stage={detail.stage}
-          decisions={detail.icDecisions}
-          dossier={dossier}
-          roles={roles}
-          log={log}
-        />
+        {own.decision ? (
+          <IcDecisionsCard
+            opportunityId={detail.id}
+            stage={detail.stage}
+            decisions={detail.icDecisions}
+            dossier={dossier}
+            roles={roles}
+            log={log}
+            readOnly={!isLive}
+          />
+        ) : null}
       </div>
       {dossier === null || beside?.split !== true ? null : (
         <SplitCard detail={detail} dossier={dossier} roles={roles} userId={userId} log={log} />
       )}
-      <AllocationsEditor
-        opportunityId={detail.id}
-        name={detail.name}
-        rows={detail.allocations}
-        totals={detail.allocationTotals}
-        targetCommitment={detail.targetCommitment}
-        closing={detail.closing}
-        roles={roles}
-        log={log}
-        lock={allocationsLock(detail.stage, detail.closing)}
-      />
+      {own.allocations ? (
+        <AllocationsEditor
+          opportunityId={detail.id}
+          name={detail.name}
+          rows={detail.allocations}
+          totals={detail.allocationTotals}
+          targetCommitment={detail.targetCommitment}
+          closing={detail.closing}
+          roles={roles}
+          log={log}
+          lock={allocationsLock(detail.stage, detail.closing)}
+        />
+      ) : null}
       {dossier === null ? null : (
         <>
           <MemoryCard detail={detail} dossier={dossier} />
@@ -518,11 +559,15 @@ function Body({
       )}
       <DealFitCard detail={detail} />
       <HistoryCard detail={detail} />
-      <ClosingSummaryCard detail={detail} />
+      {own.closing ? <ClosingSummaryCard detail={detail} /> : null}
       <RecordTasks
         about={about}
         title="Other tasks"
-        empty="What is to be done on this deal beside its diligence tasks stands here until it is done."
+        empty={
+          isLive
+            ? 'What is to be done on this deal beside its diligence tasks stands here until it is done.'
+            : 'What is still to be done about this deal stands here until it is done.'
+        }
       />
       <RecordComments about={about} />
       <ActionLogCard entries={log.entries} />

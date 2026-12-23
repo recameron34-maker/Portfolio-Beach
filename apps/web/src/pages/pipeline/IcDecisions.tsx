@@ -275,7 +275,7 @@ function DecisionForm({
       <FluentField
         className="pb-pipe-span-2"
         label="Conditions"
-        hint="One per line; blank lines are dropped. Each condition of an approval becomes an open diligence task for the deal lead."
+        hint="One per line; blank lines are dropped. Each condition of an approval becomes an open diligence task for the deal lead, or for whoever you name beside it."
       >
         <Textarea
           value={conditions}
@@ -415,7 +415,7 @@ export function IcDecisionsCard({
           log={log}
         />
       )}
-      {dossier === null || dossier.committee.members.length > 0 ? null : (
+      {readOnly || dossier === null || dossier.committee.members.length > 0 ? null : (
         <p className="pb-note" data-testid="no-committee">
           No committee is set, so one recorded decision is enough. If several of you decide
           together, an approver names who votes under{' '}
