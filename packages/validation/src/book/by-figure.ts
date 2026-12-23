@@ -558,8 +558,25 @@ class ByFigure {
 
   /** A figure that two rows give, each another amount: one of them is not the figure. */
   private sayTwice(uses: ReadonlyMap<number, ColumnUse>): void {
-    for (const { column, reason, differs, field } of uses.values())
-      if (field === null && differs !== undefined && this.side.rowsOf.has(column.index))
+    for (const { column, reason, differs, field, second } of uses.values()) {
+      if (field !== null || differs === undefined || !this.side.rowsOf.has(column.index)) continue;
+      const taken = [...uses.values()].find((use) => use.field === second?.field);
+      // The revenue of the quarter and of the twelve months stand under each other, and both are right.
+      const isShorter =
+        OVER_A_YEAR.has(taken?.field ?? '') &&
+        saysLtm(taken?.column.heading.text ?? '') &&
+        !saysLtm(column.heading.text);
+      if (isShorter)
+        this.notes.push(
+          say(
+            'column_differs',
+            'note',
+            `${upper(placeOf(column))} ("${column.heading.text}") is not read: ${placeOf(taken?.column ?? column)} ("${taken?.column.heading.text ?? ''}") gives the last twelve months, and the record keeps those.`,
+            null,
+            column.cell,
+          ),
+        );
+      else
         this.notes.push(
           say(
             'column_differs',
@@ -569,6 +586,7 @@ class ByFigure {
             column.cell,
           ),
         );
+    }
   }
 
   /** Rows whose figure no field of the kind is for are lost, and said to be. */

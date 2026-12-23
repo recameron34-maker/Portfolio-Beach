@@ -468,6 +468,11 @@ function spread(sheet: Sheet, upper: number, under: Under, last: number): string
       ];
     }),
   );
+  const units = tops.filter((column) => {
+    const { core, unit, currency } = sheet.read(above[column]?.text ?? '').heading;
+    return core === '' && (unit ?? currency) !== null && under.has(column);
+  });
+  const unitsOverTheirOwn = units.length > 1 && units.some((column) => units.includes(column + 1));
   const over: (Over | undefined)[] = [];
   for (let column = 0; column <= last; column += 1) {
     const found = starts.get(column) ?? over[column - 1];
@@ -476,6 +481,8 @@ function spread(sheet: Sheet, upper: number, under: Under, last: number): string
   const texts = over.map((found, column) => {
     if (found === undefined || column > found.until) return '';
     if (column === found.column || found.isMerged) return found.text;
+    // "USDm | USDm | USDm": each stands over the amounts under it, and the dates after them have none.
+    if (unitsOverTheirOwn && sheet.read(found.text).heading.core === '') return '';
     const heading = under.get(column);
     if (heading === undefined) return found.text;
     if (found.isTime && describesRow(heading)) return '';

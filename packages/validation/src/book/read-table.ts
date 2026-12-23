@@ -54,6 +54,7 @@ import type { Filled, PositionLine } from './positions.js';
 import { counted, inSentence, listed, say, spans, upper } from './say.js';
 import { DAY_OF, IDENTITY, askNames } from './sections.js';
 import { OF_POSITIONS, isSecurity, withoutSecurity } from './securities.js';
+import { columnOfFinal, estimatesIn } from './final-line.js';
 import type { Fact, SheetFacts } from './sheet-facts.js';
 import { against, isSaidIn, trustOf } from './sheet-facts.js';
 import { IN_THE_HEADINGS, cellAt, cornerOf, rowAt } from './table.js';
@@ -70,6 +71,7 @@ import { withUnsaidTotals } from './unsaid-totals.js';
 import { LONGEST_TEXT, PLAIN_STYLE, faceAmount, isGap, isUnplaced, readCell } from './values.js';
 import type { CellReading, ColumnStyle, Question, Said, Unit, UpTo } from './values.js';
 import { dayOfFinancialYear, yearEndAround } from './year-ends.js';
+import { partOf, partsOfAWeight, sayMethods, valuesByMethod } from './weighted.js';
 import { YOUR_ANSWER, noYearAbove, sayYears, upToOf, whyNoYear } from './years.js';
 import type { YearsOpen, YearsTaken } from './years.js';
 
@@ -402,7 +404,11 @@ class TableReader {
     this.takeAround(sorted);
     if (recognition.plain !== true) this.yearless = this.cellsWithoutYear(sorted.records);
     this.askYears(sorted.open);
-    const drafts = this.withClosing(sorted.records.flatMap((one, i) => this.draftsOf(one, i)));
+    const drafts = this.withoutEstimates(
+      this.withoutMethods(
+        this.withClosing(sorted.records.flatMap((one, i) => this.draftsOf(one, i))),
+      ),
+    );
     this.turnWhatIsTakenOff(drafts);
     const currencies = this.settleCurrency(drafts, sorted.titles);
     this.askBlanks(this.isOfPositions ? takeFromParts(kind, drafts) : drafts);
@@ -936,6 +942,58 @@ class TableReader {
       this.without.push({ row, reason: NOT_IN, text: rowText(table.grid.rows[index] ?? []) });
       return false;
     });
+  }
+
+  /** The lines without an estimate that another line gives the final value of. */
+  private withoutEstimates(drafts: Draft[]): Draft[] {
+    const { kind, table, recognition } = this.input;
+    const day = DAY_OF[kind];
+    if (recognition.plain === true || day === undefined) return drafts;
+    const lines = drafts.map(({ values, index }) => ({
+      row: index,
+      of: JSON.stringify([...IDENTITY[kind], 'vehicle', day].map((key) => values.get(key)?.value)),
+    }));
+    const column = columnOfFinal(table, recognition.columns, lines);
+    if (column === null) return drafts;
+    const found = estimatesIn(table, column, lines);
+    return drafts.filter(({ index, row, findings }) => {
+      const said = found.get(index);
+      if (said === undefined) return true;
+      if ('finding' in said) {
+        findings.push(said.finding);
+        return true;
+      }
+      const text = rowText(table.grid.rows[index] ?? []);
+      this.without.push({ row, reason: said.reason, text });
+      return false;
+    });
+  }
+
+  /** Of the methods a value is worked out from only the result is a value on record. */
+  private withoutMethods(drafts: Draft[]): Draft[] {
+    const { kind, table, recognition } = this.input;
+    if (!this.isOfPositions && kind !== 'mark') return drafts;
+    if (recognition.plain === true || !this.fields.has('method')) return drafts;
+    const lines = drafts.flatMap(({ values, index }) => {
+      const said = (key: string): string | null => values.get(key)?.value ?? null;
+      const value = said('value');
+      const of = JSON.stringify(['company', 'fund', 'vehicle', 'asOf'].map(said));
+      return value === null ? [] : [{ row: index, of, value, method: said('method') }];
+    });
+    const parts = partsOfAWeight(table, lines);
+    const kept = drafts.filter(({ index, row }) => {
+      const result = parts.get(index);
+      if (result === undefined) return true;
+      const text = rowText(table.grid.rows[index] ?? []);
+      this.without.push({ row, reason: partOf(result), text });
+      return false;
+    });
+    const open = valuesByMethod(lines.filter(({ row }) => !parts.has(row)));
+    for (const { index, findings } of kept) {
+      const count = open.get(index);
+      if (count !== undefined) findings.push(sayMethods(count));
+    }
+    return kept;
   }
 
   /** Net debt in brackets because it is taken off becomes what is owed. */

@@ -483,9 +483,11 @@ function readAmount(cell: BookCell, style: ColumnStyle, signed: boolean): CellRe
     if (/^(?:nil|zero|- ?0 ?-)$/i.test(tidy(text))) return { value: '0.00', exact: '0' };
     const parts = kind === 'text' ? numberParts(text) : null;
     if (parts?.suffix !== null) {
+      // The file holds 1.07 where a person sees 107%.
+      const seen = cell.percent && kind === 'number' ? `${D(text).times(100).toFixed()}%` : text;
       return problem(
         'not_amount',
-        `${quoted(text)} is not an amount this can read. Put one number in the cell, or leave it empty.`,
+        `${quoted(seen)} is not an amount this can read. Put one number in the cell, or leave it empty.`,
       );
     }
     const settled = settledNumber(parts, style);

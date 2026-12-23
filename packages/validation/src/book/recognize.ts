@@ -4,7 +4,9 @@ import { findOpening, nameMoves } from './account-ends.js';
 import { settleLines } from './account-lines.js';
 import type { CountedAs } from './account-lines.js';
 import { asApproved } from './as-approved.js';
+import { takeFinal } from './audited-beside.js';
 import { goByItsOwnDay } from './brought-forward.js';
+import { leaveCallsOfPeriod } from './called-in-period.js';
 import { OF_A_PERIOD, cellsUnder, givenAlready, isMoney, namedAt, placeOf } from './columns.js';
 import { bookCurrencyOf } from './currencies.js';
 import { contentsOf, fits, isFundLike, isVehicleLike, mostAre, readAsTerms } from './contents.js';
@@ -14,7 +16,7 @@ import { NOT_KEPT_YET } from './entry-workbook.js';
 import type { EntrySheet } from './entry-workbook.js';
 import { isOnlyEstimated, sayEstimates } from './estimates.js';
 import { DATED_KINDS } from './figures.js';
-import { COUNTS_ROWS } from './heading-words.js';
+import { COUNTS_ROWS, OF_OUR_HOLDING } from './heading-words.js';
 import {
   EITHER_INVESTMENT,
   fieldsOfHeading,
@@ -29,8 +31,13 @@ import type { HeadingMatch } from './headings.js';
 import { areOfFigures, comesBack, datedRows } from './history.js';
 import { amountIn, isLedger, standApart, standTogether } from './ledger-form.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
+import { markReported } from './local-for-information.js';
 import { namesAre } from './names-alone.js';
+import { countCarry } from './net-of-carry.js';
+import { leaveNextFund } from './next-fund.js';
 import { whyNoAmount } from './no-amounts.js';
+import { areNoVintages } from './one-vintage.js';
+import { takeOurShare } from './our-share.js';
 import type { BookQuestion } from './questions.js';
 import { inSentence, listed, say } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
@@ -38,6 +45,7 @@ import type { GridTable, TableColumn } from './table.js';
 import type { TermLists } from './terms.js';
 import { findSale } from './sold-on.js';
 import { LEFT_FOR, sidesOf } from './two-currencies.js';
+import { isOfAValue } from './value-date.js';
 import { dateParts } from './values.js';
 
 /*
@@ -430,7 +438,8 @@ class Trial {
       }
       const isBlank = use.column.heading.text === '';
       const heading = at === 0 && isBlank && this.areDays(use.column) ? A_DATE : use.column.heading;
-      const matches = heading.text === '' ? [] : fieldsOfHeading(kind, heading);
+      const isApart = kind === 'cash_flow' && isOfAValue(use.column, this.table.columns);
+      const matches = heading.text === '' || isApart ? [] : fieldsOfHeading(kind, heading);
       const [first] = matches;
       if (first === undefined) {
         if (this.contentsOf(use.column).counting) {
@@ -444,6 +453,7 @@ class Trial {
       }
       if (first.field === null) {
         use.reason = first.reason ?? null;
+        if (use.reason === OF_OUR_HOLDING) use.unknown = true;
         return;
       }
       const contents = this.contentsOf(use.column);
@@ -457,6 +467,10 @@ class Trial {
           return [];
         }
         const certain = match.strength === 'strong' && match.pieced !== true;
+        if (match.field === 'vintage' && areNoVintages(kind, this.table, use.column)) {
+          use.reason ??= 'it gives one name more than one year, and a vintage is one';
+          return [];
+        }
         const fitting = isId || fits(field, contents, certain, this.context);
         // "Cost | Sold" over amounts, or over nothing, is not the day of a sale.
         const isDay = field.type === 'date' && !certain && heading.groups !== undefined;
@@ -479,7 +493,9 @@ class Trial {
             use.reason ??= `its cells are not what ${withArticle(kind)} keeps as ${inSentence(field.label)}`;
           continue;
         }
-        const unfit = fitting ? 0 : oneFits ? 2.5 : 1;
+        // "HQ" over cities waits for "Region" over regions, and is asked about without it.
+        const isListed = field.type !== 'term' || fits(field, contents, false, this.context);
+        const unfit = fitting ? (isListed ? 0 : 0.6) : oneFits ? 2.5 : 1;
         // The column that gives all of a figure goes before its parts.
         const ofPart = match.part === true ? 0.4 : 0;
         claims.push({
@@ -666,6 +682,7 @@ class Trial {
         lines.sort((a, b) => uses.indexOf(a.use) - uses.indexOf(b.use));
         notes.push(...settleLines(this.table, kind, field, lines));
       }
+      notes.push(...countCarry(this.table, uses));
     }
     if (kind === 'cash_flow') {
       this.leaveParts(uses);
@@ -673,8 +690,13 @@ class Trial {
     }
     if (kind === 'contact') this.joinNames(uses);
     if (kind === 'holding') findSale(this.table, uses);
+    if (kind === 'fund') leaveNextFund(uses);
+    takeOurShare(kind, this.table, uses);
+    if (kind === 'commitment') leaveCallsOfPeriod(this.table, uses);
     this.keepLatest(uses);
     sayEstimates(uses);
+    takeFinal(kind, uses);
+    markReported(kind, this.table, uses);
     goByItsOwnDay(this.table, kind, uses, this.context.fileName);
     return notes;
   }
@@ -1161,6 +1183,13 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
       return type?.bears === true ? 'vehicle' : 'ask';
     },
   ],
+  // What a fund is worth to us, or has called of us, is on no list of the funds there are.
+  [
+    'fund',
+    'commitment',
+    (_, commitment) =>
+      has(commitment, 'value', 'paidIn', 'unfunded', 'distributions') ? 'commitment' : null,
+  ],
   ['client', 'client_commitment', () => 'client_commitment'],
   [
     'cash_flow',
@@ -1243,7 +1272,12 @@ function addedUpBy(holding: Try, contents: ReadonlyMap<number, Contents>): strin
   if (holding.columns.some(isVintage) && !has(holding, 'vehicle', 'fund')) return 'vintage';
   const by = ['vehicle', 'sponsor', 'fund', 'sector', 'geography', 'dealType'];
   const field = by.find((key) => has(holding, key));
-  return field === undefined ? null : (bookField('holding', field)?.label.toLowerCase() ?? null);
+  if (field === undefined) return null;
+  // "Held for | Investments | Cost" is by the time held, whatever its first word is like.
+  const use = holding.columns.find((one) => one.field === field);
+  if (use !== undefined && (use.strength !== 'strong' || / for$/i.test(use.column.heading.text)))
+    return `"${use.column.heading.text}"`;
+  return bookField('holding', field)?.label.toLowerCase() ?? null;
 }
 
 /** The day the figures are of, from the headings over the ones that are read. */
@@ -1301,7 +1335,9 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
     finding,
   });
   if (isPivot(table)) return nothing('sure', say('no_records', 'note', IS_PIVOT));
-  const reason = noRecordsReason(table.grid.name);
+  // "List" beside other sheets is where they look things up, and alone in its file it is the list.
+  const isList = context.only && best !== undefined && /^lists?$/i.test(table.grid.name.trim());
+  const reason = isList ? null : noRecordsReason(table.grid.name);
   if (reason !== null && (best === undefined || best.score < NAMED_SO * 3))
     return nothing('sure', say('no_records', 'note', reason));
   const holding = tries.find(({ kind }) => kind === 'holding');
