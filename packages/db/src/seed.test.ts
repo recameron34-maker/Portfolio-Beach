@@ -1287,7 +1287,7 @@ describe('the seed loader and the classes of shares (migrations 0060 to 0062)', 
   });
 });
 
-describe('the seed loader and what comes next (migration 0071)', () => {
+describe('the seed loader and what comes next (migration 0102)', () => {
   const read = async (raw: SyntheticDataset): Promise<unknown> => {
     const handle = await createTestDb();
     try {

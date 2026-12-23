@@ -1,6 +1,6 @@
 # Deals from the first word to the decision, and what we learn from them
 
-Read `common.md`, `wave2.md`, `wave3.md` and `later.md` first. **Worktree `/home/user/pb-dls`, branch `pb/86-deals`.** Yours: migration **0071**, decision text **D33**. Study: work 0 to 4, 7, 10, 13 to 16, 20, 21; missed 5 only as far as a deal. Front office design: 0040 D3 to D10, D12.
+Read `common.md`, `wave2.md`, `wave3.md` and `later.md` first. **Worktree `/home/user/pb-dls`, branch `pb/86-deals`.** Yours: migration **0102**, decision text **D33**. Study: work 0 to 4, 7, 10, 13 to 16, 20, 21; missed 5 only as far as a deal. Front office design: 0040 D3 to D10, D12.
 
 1. **A deal knows its next step.** Answer-by date, expected close, next step in words, owner, parked until. In the form, on the card (what is due first stands first), in the list, in the entry workbook's Deals sheet (new columns at its end). Its strategy, size of the round, size offered to us, and the terms offered (fee, carry, our share of costs), each with where it comes from. The stages stay as they are.
 2. **The log of what each manager offered and what we answered** (sponsor page and Analytics): offers, days to answer, taken, passed and why, amount asked and received, and which clients took part. Old deals load as finished: outcome, decision date and pass reason are columns of the sheet. "Taken 5 of 14, median answer in 11 days", and what became of the ones we passed on when somebody records it (a line, a source, a date).

@@ -11,12 +11,12 @@ import { actors, ids, loadFixture } from './fixture.js';
 import type { ActorName } from './matrix.js';
 
 /**
- * Migration 0071 (docs/18 sections 4 and 12, decision 0041 D33): what a deal carries with it from
+ * Migration 0102 (docs/18 sections 4 and 12, decision 0041 D33): what a deal carries with it from
  * its first word to the decision. Who reads and writes each table is in the matrix; here is what
  * the tables themselves hold to, what an outsider of a wall can learn, and that a book saved
  * before this opens with every deal where it was.
  */
-describe('deals from the first word to the decision (migration 0071)', () => {
+describe('deals from the first word to the decision (migration 0102)', () => {
   let handle: DbHandle;
   beforeAll(async () => {
     handle = await createTestDb();
@@ -329,15 +329,45 @@ describe('deals from the first word to the decision (migration 0071)', () => {
     await handle.exec(`delete from core.walled_record where wall_id = '${wall}'`);
     expect(await readAs('deal_team', one)).toEqual([ids.paperOpen]);
   });
+
+  it('closes what names a record of a manager to whoever may not read the manager', async () => {
+    const wall = 'b1000000-0000-4000-8000-0000000000f3';
+    const holding = 'b1000000-0000-4000-8000-0000000000f4';
+    const heldMatch = 'b1000000-0000-4000-8000-0000000000f5';
+    await handle.exec(`
+      insert into core.fund_holding (id, sponsor_fund_id, portfolio_company_id)
+        select '${holding}', f.id, c.id from core.sponsor_fund f, core.portfolio_company c
+        where f.sponsor_id = '${ids.sponsor}' and not exists (
+          select 1 from core.fund_holding h where h.sponsor_fund_id = f.id and h.portfolio_company_id = c.id) limit 1;
+      insert into deal.conflict_match (id, conflict_check_id, entity, entity_id) values
+        ('${heldMatch}', '${ids.conflictCheckOpen}', 'fund_holding', '${holding}');
+      insert into core.wall (id, name) values ('${wall}', 'Project Shoal');
+      insert into core.wall_member (wall_id, user_id) values ('${wall}', '${ids.users.approver}');
+    `);
+    const matches = `select id from deal.conflict_match where conflict_check_id = '${ids.conflictCheckOpen}'`;
+    expect(await readAs('deal_team', matches)).toEqual(
+      [ids.conflictMatchOpenPosition, heldMatch].sort(),
+    );
+    await handle.exec(
+      `insert into core.walled_record (wall_id, entity, entity_id) values ('${wall}', 'sponsor', '${ids.sponsor}')`,
+    );
+    // The position and the holding have no wall of their own; both say whose they are.
+    expect(await readAs('deal_team', matches)).toEqual([]);
+    expect(await readAs('auditor', matches)).toEqual([ids.conflictMatchOpenRestricted]);
+    expect(await readAs('approver', matches)).toEqual(
+      [ids.conflictMatchOpenPosition, ids.conflictMatchOpenRestricted, heldMatch].sort(),
+    );
+    await handle.exec(`delete from core.walled_record where wall_id = '${wall}'`);
+  });
 });
 
-describe('a book saved before migration 0071', () => {
+describe('a book saved before migration 0102', () => {
   it('opens with every deal where it was, at every stage, and the deals still move', async () => {
     const handle = await createDb({ kind: 'pglite' });
     const all = loadMigrations();
     await migrate(
       handle,
-      all.filter((m) => m.id < '0071'),
+      all.filter((m) => m.id < '0102'),
     );
     const u = '10000000-0000-4000-8000-000000000002';
     const deals = [
@@ -359,7 +389,7 @@ describe('a book saved before migration 0071', () => {
     `);
     const stages = 'select name, stage from deal.opportunity order by name';
     const before = await handle.query(stages);
-    expect(await migrate(handle, all)).toMatchObject({ applied: ['0071'] });
+    expect(await migrate(handle, all)).toMatchObject({ applied: ['0102'] });
     expect(await handle.query(stages)).toEqual(before);
     // The deals of that book hold no check, no vote and no split, and one still moves.
     await handle.exec("update deal.opportunity set stage = 'IC' where name = 'Project Diligence'");
@@ -367,6 +397,62 @@ describe('a book saved before migration 0071', () => {
       'select count(*)::int as n from deal.committee',
     );
     expect(committees?.n).toBe(0);
+    await handle.close();
+  });
+
+  it('says of a deal that was brought in as passed that it was, and leaves out what nobody said', async () => {
+    const handle = await createDb({ kind: 'pglite' });
+    const all = loadMigrations();
+    await migrate(
+      handle,
+      all.filter((m) => m.id < '0102'),
+    );
+    const u = '10000000-0000-4000-8000-000000000002';
+    const s = '20000000-0000-4000-8000-000000000001';
+    // Each with its steps: the stage it came from, or null where it was brought in, and where to.
+    const deals = [
+      ['Alder', 'Passed before it was recorded here', [[null, 'Passed']]],
+      ['Birch', 'Outside our size', [[null, 'Passed']]],
+      ['Cedar', 'Too dear', [['Screening', 'Passed']]],
+      [
+        'Dune',
+        'The seller withdrew',
+        [
+          [null, 'IC'],
+          ['IC', 'Passed'],
+        ],
+      ],
+    ] as const;
+    await handle.exec(`
+      insert into core.app_user (id, external_id, display_name, email) values ('${u}', 'seat-1', 'Sample Person', 'seat-1@seat.invalid');
+      insert into core.sponsor (id, name, canonical_name, tier) values ('${s}', 'Example Growth Partners', 'example growth partners', 'sponsor_tier.new');
+      ${deals
+        .map(
+          ([name, note, steps]) => `
+            insert into deal.opportunity (name, company_name, sponsor_id, deal_type, received_date, stage, owner_id, pass_reason_code, pass_note)
+              values ('${name}', '${name} Works', '${s}', 'deal_type.co_invest_equity', '2024-03-01', 'Passed', '${u}', 'pass_reason.other', '${note}');
+            ${steps
+              .map(
+                ([from, to]) =>
+                  `insert into deal.opportunity_stage_history (opportunity_id, from_stage, to_stage, command, reason, changed_by)
+                     select id, ${from === null ? 'null' : `'${from}'`}, '${to}', '${from === null ? 'enter' : 'pass'}', '${note}', '${u}' from deal.opportunity where name = '${name}';`,
+              )
+              .join('\n')}`,
+        )
+        .join('\n')}
+    `);
+    await migrate(handle, all);
+    const now = await handle.query(
+      'select name, outcome, decided_on, pass_reason_code as code, pass_note as note from deal.opportunity order by name',
+    );
+    const none = { outcome: null, decided_on: null };
+    const passed = { outcome: 'deal_outcome.passed', decided_on: null };
+    expect(now).toEqual([
+      { name: 'Alder', ...passed, code: null, note: null },
+      { name: 'Birch', ...passed, code: 'pass_reason.other', note: 'Outside our size' },
+      { name: 'Cedar', ...none, code: 'pass_reason.other', note: 'Too dear' },
+      { name: 'Dune', ...none, code: 'pass_reason.other', note: 'The seller withdrew' },
+    ]);
     await handle.close();
   });
 });

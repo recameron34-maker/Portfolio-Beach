@@ -45,7 +45,7 @@ import type { ConditionLine, PaperFacts } from './paper-sections.js';
  * Everybody who can open the deal can open its papers, so a paper holds nothing that one of them
  * may not read elsewhere: no client, no background check, and of the other deals, the positions
  * and the sponsor only what no wall covers, or what every wall on the deal covers too. A paper
- * that is kept says what it names, so a wall that goes up later closes it (migration 0071).
+ * that is kept says what it names, so a wall that goes up later closes it (migration 0102).
  */
 
 const paper = schema.paper;

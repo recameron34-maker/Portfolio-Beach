@@ -359,7 +359,7 @@ describe('the calendar', () => {
 
   describe('the dates other parts keep', () => {
     it('are there once their columns are: a deal to answer, a close expected, a term that ends', async () => {
-      // The columns of migration 0071, which this one does not wait for.
+      // The columns of migration 0102, which this one does not wait for.
       for (const column of ['answer_by', 'expected_close'])
         await query(`alter table deal.opportunity add column if not exists ${column} date`);
       const live = h.dataset.opportunities!.find(

@@ -14,7 +14,7 @@ import type { Who } from './test/walk.js';
 
 /*
  * A team's book from before a deal had a next step, a look for a conflict or votes (migration
- * 0071, decision 0041 D33). It opens with every deal as it was, and each of them still moves.
+ * 0102, decision 0041 D33). It opens with every deal as it was, and each of them still moves.
  */
 
 const SEAT: Seat = { id: 'trial-owner', name: 'Alex Example', role: 'owner' };
@@ -41,7 +41,7 @@ describe('a book saved before deals knew their next step', () => {
     const db = await createDb({ kind: 'pglite' });
     await migrate(
       db,
-      migrations.filter(({ id }) => id < '0071'),
+      migrations.filter(({ id }) => id < '0102'),
     );
     await takeSeat(db, SEAT);
     const lead = `(select id from core.app_user where display_name = 'Alex Example')`;

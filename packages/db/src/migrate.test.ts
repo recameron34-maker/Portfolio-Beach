@@ -345,7 +345,7 @@ describe('migrations', () => {
     );
     expect(domains).toEqual([
       { domain: 'change_type', n: 9 },
-      // Eight of migration 0013 and the background check of migration 0071.
+      // Eight of migration 0013 and the background check of migration 0102.
       { domain: 'diligence_workstream', n: 9 },
       { domain: 'legal_term_type', n: 10 },
       { domain: 'pass_reason', n: 8 },

@@ -235,7 +235,7 @@ export const ids = {
   contactWalled: 'e1000000-0000-4000-8000-000000000003',
   interactionOpen: 'e1000000-0000-4000-8000-000000000004',
   interactionWalled: 'e1000000-0000-4000-8000-000000000005',
-  // What a deal carries with it (migration 0071), on the open deal and on the walled one.
+  // What a deal carries with it (migration 0102), on the open deal and on the walled one.
   restrictedName: 'b1000000-0000-4000-8000-000000000001',
   followUpOpen: 'b1000000-0000-4000-8000-000000000002',
   followUpWalled: 'b1000000-0000-4000-8000-000000000003',
@@ -1231,7 +1231,7 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.scheduleWalled}', '${u.wallMember}'),
       ('${ids.scheduleClientB}', '${u.operations}');
   `);
-  // What a deal carries with it (migration 0071): one of each on the open deal and on the walled one.
+  // What a deal carries with it (migration 0102): one of each on the open deal and on the walled one.
   const paperBytes = "'\\x504b0304', 4, repeat('c', 64), '{\"blocks\": []}'";
   await handle.exec(`
     insert into deal.pass_follow_up (id, opportunity_id, known_on, what, source, recorded_by) values

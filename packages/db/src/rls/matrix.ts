@@ -180,7 +180,7 @@ export const READ_MATRIX: Record<string, Row> = {
   'deal.closing': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   'deal.closing_item': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   'deal.legal_term': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
-  // What a deal carries with it (migration 0071), one of each on the open deal and on the walled
+  // What a deal carries with it (migration 0102), one of each on the open deal and on the walled
   // one: behind the deal's wall, and otherwise read like the deal. A background check is personal
   // too: the deal team, approvers, auditors and the system actor alone. The committee is one
   // setting of the team.
@@ -1998,7 +1998,7 @@ export const WRITE_MATRIX: WriteCase[] = [
     sql: `delete from mon.class_list_statement where id = '${ids.classListOpen}'`,
     allowed: [],
   },
-  // What a deal carries with it (migration 0071). Whoever says something says it in their own name,
+  // What a deal carries with it (migration 0102). Whoever says something says it in their own name,
   // and what was said is never changed.
   {
     name: 'record what became of the open deal',

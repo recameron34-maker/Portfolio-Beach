@@ -27,7 +27,7 @@ import { NOT_VISIBLE, instantOf, loadStageMoves } from './rows.js';
 import { loadSentPapers } from './sent-papers.js';
 
 /*
- * A committee that votes (docs/18 section 4.2, decision 0041 D33, migration 0071): who sits on it,
+ * A committee that votes (docs/18 section 4.2, decision 0041 D33, migration 0102): who sits on it,
  * what each of them said of a deal, and what the votes come to. A team with nobody on its
  * committee has none, and one recorded decision is its rule, as before. The rules are the shared
  * ones of @pb/workflows (controls-committee.ts); this reads and writes the rows they judge.

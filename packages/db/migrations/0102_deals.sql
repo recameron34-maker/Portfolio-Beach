@@ -1,4 +1,4 @@
--- 0071 Deals from the first word to the decision, and what we learn from them (docs/03 section 2b,
+-- 0102 Deals from the first word to the decision, and what we learn from them (docs/03 section 2b,
 -- docs/04 M5, M7, M8 and M22, docs/05 SEC-2.1, SEC-5.1 to SEC-5.6, SEC-9.1 and SEC-9.2, docs/18
 -- sections 4 and 12, decision 0041 D33; the background check follows decision 0040 D6 to D10).
 -- What a deal needs next and what is offered, the answer of a deal that was finished before it
@@ -8,13 +8,20 @@
 -- Everything here is added. Two checks are made again to let more in: a deal is Closed with its
 -- position, or because it was brought in as taken, and Passed with its reason, or because it was
 -- brought in as passed. The policies of the tables that exist stay as they are; stg.intake_row
--- gets one more that only narrows it.
+-- gets one more that only narrows it. A deal that was brought in as passed before now gets its
+-- answer where the ones brought in from now on have it; nobody's words are changed.
+-- The read rules are written as migration 0068 says: what is the same for every row is asked once,
+-- and a child is read by whoever reads its parent, asked of the parent's table. Each such question
+-- ends in "offset 0", for the reason migration 0096 gives: without it the planner works out two
+-- plans for it, and two for each question of the rule behind it. What is asked of a write is asked
+-- of one row, through the functions that ask it of one.
 -- Rollback note: drop the policy restricted_names on stg.intake_row; drop the columns added to
 -- deal.opportunity, deal.diligence_task, deal.ic_decision, deal.closing_item and
 -- core.sponsor_fund with their checks, and give deal.opportunity its two checks of migration 0013
 -- again; drop the tables below in reverse order, then the functions deal.guard_split(),
 -- pb.restricted_name_readable() and pb.named_record_visible(text, uuid), and the taxonomy rows
--- of the domain deal_outcome. What they held is lost with them.
+-- of the domain deal_outcome. What they held is lost with them; a deal that was brought in as
+-- passed without a reason needs one again first (pass_reason.other), or its check does not hold.
 
 ----------------------------------------------------------------------------------------------
 -- Lists: what became of an offer, and the workstream a background check is a task of.
@@ -94,6 +101,21 @@ alter table deal.opportunity
     outcome is not null or num_nonnulls(decided_on, asked_amount, received_amount) = 0);
 create index opportunity_answer_by_idx on deal.opportunity (answer_by) where answer_by is not null;
 
+-- A deal brought in as Passed before now was kept with the reason "other" and, where nobody had
+-- said why, with words of the program in the place of theirs (decision 0041 D22). It was answered
+-- before it came here like the ones that are brought in from now on, so its answer is its outcome,
+-- and what nobody said is empty and can be filled. One that was passed here has the step on which
+-- it was, from the stage it stood at, and is left alone. The line of its history stays as it is.
+update deal.opportunity o
+  set outcome = 'deal_outcome.passed',
+    pass_reason_code = case when o.pass_note = 'Passed before it was recorded here' then null else o.pass_reason_code end,
+    pass_note = nullif(o.pass_note, 'Passed before it was recorded here')
+  where o.stage = 'Passed' and o.outcome is null
+    and exists (select 1 from deal.opportunity_stage_history h
+      where h.opportunity_id = o.id and h.from_stage is null and h.to_stage = 'Passed')
+    and not exists (select 1 from deal.opportunity_stage_history h
+      where h.opportunity_id = o.id and h.from_stage is not null);
+
 ----------------------------------------------------------------------------------------------
 -- deal.pass_follow_up: what became of a deal we passed on, when somebody records it: a line, where
 -- it was read, and the day it was known. Append-only: what turns out later is a later row.
@@ -165,19 +187,6 @@ create table deal.conflict_match (
   row_version integer not null default 1,
   unique (conflict_check_id, entity, entity_id)
 );
-
--- Whether the caller may read a record that a match or a paper names, by that record's own rule.
-create or replace function pb.named_record_visible(entity_name text, record_id uuid) returns boolean
-language sql stable as $$
-  select case entity_name
-    when 'investment' then pb.investment_visible(record_id)
-    when 'opportunity' then pb.opportunity_visible(record_id)
-    when 'sponsor' then exists (select 1 from core.sponsor s where s.id = record_id)
-    when 'fund_holding' then exists (select 1 from core.fund_holding h where h.id = record_id)
-    when 'restricted_name' then exists (select 1 from core.restricted_name r where r.id = record_id)
-    else false
-  end
-$$;
 
 ----------------------------------------------------------------------------------------------
 -- deal.background_check: that a check was made, on whom, by whom, when, and its outcome in one word
@@ -402,56 +411,48 @@ grant update on core.restricted_name, deal.background_check, deal.paper_part, de
 
 -- The history of a register is no wider than the register, and that of a deal's child follows it.
 call audit.add_history('core.restricted_name');
-drop policy history_read on core.restricted_name_history;
-create policy history_read on core.restricted_name_history for select to pb_app
-  using (pb.has_any_role(array['approver', 'auditor']));
+alter policy history_read on core.restricted_name_history
+  using ((select pb.has_any_role(array['approver', 'auditor'])));
 call audit.add_history('deal.paper_part');
-drop policy history_read on deal.paper_part_history;
-create policy history_read on deal.paper_part_history for select to pb_app
-  using (pb.has_any_role(array['approver', 'auditor'])
-    and pb.opportunity_visible((row_image->>'opportunity_id')::uuid));
+alter policy history_read on deal.paper_part_history
+  using ((select pb.has_any_role(array['approver', 'auditor']))
+    and exists (select 1 from deal.opportunity o
+      where o.id = (paper_part_history.row_image->>'opportunity_id')::uuid offset 0));
 call audit.add_history('deal.background_check');
-drop policy history_read on deal.background_check_history;
-create policy history_read on deal.background_check_history for select to pb_app
-  using (pb.has_any_role(array['approver', 'auditor'])
-    and pb.opportunity_visible((row_image->>'opportunity_id')::uuid));
+alter policy history_read on deal.background_check_history
+  using ((select pb.has_any_role(array['approver', 'auditor']))
+    and exists (select 1 from deal.opportunity o
+      where o.id = (background_check_history.row_image->>'opportunity_id')::uuid offset 0));
 
 ----------------------------------------------------------------------------------------------
 -- Row-level security. A child of a deal is behind the deal's wall; whoever says something says it
 -- in their own name.
 ----------------------------------------------------------------------------------------------
 create policy read_visible on deal.pass_follow_up for select to pb_app
-  using (pb.opportunity_visible(opportunity_id));
+  using (exists (select 1 from deal.opportunity o where o.id = pass_follow_up.opportunity_id offset 0));
 create policy record_it on deal.pass_follow_up for insert to pb_app
   with check (pb.has_any_role(array['deal_team', 'approver', 'service'])
     and recorded_by = pb.current_user_id() and pb.opportunity_visible(opportunity_id));
 
 create policy read_register on core.restricted_name for select to pb_app
-  using (pb.restricted_name_readable());
+  using ((select pb.restricted_name_readable()));
 call pb.add_write_policies('core.restricted_name', array['approver', 'service'], 'true');
 -- A name waiting to be taken in is no wider than the register it goes to. Restrictive: it narrows
 -- what the policies of the table let through, whatever they are.
 create policy restricted_names on stg.intake_row as restrictive for select to pb_app
-  using (target_entity <> 'core.restricted_name' or pb.restricted_name_readable());
+  using (target_entity <> 'core.restricted_name' or (select pb.restricted_name_readable()));
 
 create policy read_visible on deal.conflict_check for select to pb_app
-  using (pb.opportunity_visible(opportunity_id));
+  using (exists (select 1 from deal.opportunity o where o.id = conflict_check.opportunity_id offset 0));
 create policy clear_it on deal.conflict_check for insert to pb_app
   with check (pb.has_any_role(array['approver', 'service'])
     and checked_by = pb.current_user_id()
     and exists (select 1 from deal.opportunity o
-      where o.id = opportunity_id and o.owner_id is distinct from pb.current_user_id()));
-create policy read_visible on deal.conflict_match for select to pb_app
-  using (exists (select 1 from deal.conflict_check c where c.id = conflict_check_id)
-    and pb.named_record_visible(entity, entity_id));
-create policy clear_it on deal.conflict_match for insert to pb_app
-  with check (pb.has_any_role(array['approver', 'service'])
-    and exists (select 1 from deal.conflict_check c
-      where c.id = conflict_check_id and c.checked_by = pb.current_user_id())
-    and pb.named_record_visible(entity, entity_id));
+      where o.id = conflict_check.opportunity_id and o.owner_id is distinct from pb.current_user_id()));
 
 create policy read_inside on deal.background_check for select to pb_app
-  using (pb.has_any_role(array['deal_team', 'approver', 'auditor', 'service']) and pb.opportunity_visible(opportunity_id));
+  using ((select pb.has_any_role(array['deal_team', 'approver', 'auditor', 'service']))
+    and exists (select 1 from deal.opportunity o where o.id = background_check.opportunity_id offset 0));
 create policy request_check on deal.background_check for insert to pb_app
   with check (pb.has_any_role(array['deal_team', 'approver', 'service'])
     and state = 'Open' and requested_by = pb.current_user_id() and pb.opportunity_visible(opportunity_id));
@@ -460,27 +461,61 @@ create policy record_check on deal.background_check for update to pb_app
   with check (pb.has_any_role(array['deal_team', 'approver', 'service']) and pb.opportunity_visible(opportunity_id));
 
 create policy read_visible on deal.paper_part for select to pb_app
-  using (pb.opportunity_visible(opportunity_id));
+  using (exists (select 1 from deal.opportunity o where o.id = paper_part.opportunity_id offset 0));
 call pb.add_write_policies('deal.paper_part', array['deal_team', 'approver', 'service'], 'pb.opportunity_visible(opportunity_id)');
-create policy read_visible on deal.paper for select to pb_app
-  using (pb.opportunity_visible(opportunity_id) and not exists (
-    select 1 from jsonb_array_elements(names) as named
-    where not pb.named_record_visible(named->>'entity', (named->>'id')::uuid)));
+
+----------------------------------------------------------------------------------------------
+-- A match and a paper name other records, and each is read by whoever may read what it names. The
+-- question is written once, asked of each record's own table under that table's own rule, and put
+-- into both rules and into pb.named_record_visible, which asks it of one record when a match is
+-- written. A record of a manager asks for the manager too, as migration 0096 has it. The kinds go
+-- by the names the walls have for them (core.walled_record).
+----------------------------------------------------------------------------------------------
+do $$
+declare
+  -- %1$s is the kind of the record and %2$s its id.
+  reads constant text := $rule$case %1$s
+    when 'investment' then exists (
+      select 1 from core.investment r join core.sponsor s on s.id = r.sponsor_id where r.id = %2$s offset 0)
+    when 'opportunity' then exists (
+      select 1 from deal.opportunity r join core.sponsor s on s.id = r.sponsor_id where r.id = %2$s offset 0)
+    when 'sponsor' then exists (select 1 from core.sponsor r where r.id = %2$s offset 0)
+    when 'fund_holding' then exists (
+      select 1 from core.fund_holding r join core.sponsor_fund f on f.id = r.sponsor_fund_id
+        join core.sponsor s on s.id = f.sponsor_id where r.id = %2$s offset 0)
+    when 'restricted_name' then exists (select 1 from core.restricted_name r where r.id = %2$s offset 0)
+    else false end$rule$;
+begin
+  execute format('create function pb.named_record_visible(entity text, record uuid) returns boolean language sql stable as %L',
+    'select ' || format(reads, 'named_record_visible.entity', 'named_record_visible.record'));
+  execute 'create policy read_visible on deal.conflict_match for select to pb_app'
+    || ' using (exists (select 1 from deal.conflict_check c where c.id = conflict_match.conflict_check_id offset 0)'
+    || ' and ' || format(reads, 'conflict_match.entity', 'conflict_match.entity_id') || ')';
+  execute 'create policy read_visible on deal.paper for select to pb_app'
+    || ' using (exists (select 1 from deal.opportunity o where o.id = paper.opportunity_id offset 0)'
+    || ' and not exists (select 1 from jsonb_array_elements(paper.names) as named (record)'
+    || ' where not ' || format(reads, 'named.record->>''entity''', '(named.record->>''id'')::uuid') || '))';
+end $$;
+create policy clear_it on deal.conflict_match for insert to pb_app
+  with check (pb.has_any_role(array['approver', 'service'])
+    and exists (select 1 from deal.conflict_check c
+      where c.id = conflict_match.conflict_check_id and c.checked_by = pb.current_user_id())
+    and pb.named_record_visible(entity, entity_id));
 create policy send_paper on deal.paper for insert to pb_app
   with check (pb.has_any_role(array['deal_team', 'approver', 'service'])
     and sent_by = pb.current_user_id() and pb.opportunity_visible(opportunity_id));
 
-create policy read_all on deal.committee for select to pb_app using (pb.is_authenticated());
+create policy read_all on deal.committee for select to pb_app using ((select pb.is_authenticated()));
 create policy set_committee on deal.committee for insert to pb_app
   with check (pb.has_any_role(array['approver', 'service']) and set_by = pb.current_user_id());
 create policy read_visible on deal.ic_vote for select to pb_app
-  using (pb.opportunity_visible(opportunity_id));
+  using (exists (select 1 from deal.opportunity o where o.id = ic_vote.opportunity_id offset 0));
 create policy vote on deal.ic_vote for insert to pb_app
   with check (pb.is_authenticated() and member_id = pb.current_user_id()
-    and exists (select 1 from deal.opportunity o where o.id = opportunity_id and o.stage = 'IC'));
+    and exists (select 1 from deal.opportunity o where o.id = ic_vote.opportunity_id and o.stage = 'IC'));
 
 create policy read_visible on deal.split for select to pb_app
-  using (pb.opportunity_visible(opportunity_id));
+  using (exists (select 1 from deal.opportunity o where o.id = split.opportunity_id offset 0));
 create policy send_split on deal.split for insert to pb_app
   with check (pb.has_any_role(array['deal_team', 'operations', 'service'])
     and prepared_by = pb.current_user_id() and pb.opportunity_visible(opportunity_id)
@@ -491,12 +526,12 @@ create policy answer_split on deal.split for update to pb_app
     and (pb.has_any_role(array['approver', 'service'])
       or (state = 'Withdrawn' and prepared_by = pb.current_user_id())));
 create policy read_visible on deal.split_line for select to pb_app
-  using (exists (select 1 from deal.split s where s.id = split_id));
+  using (exists (select 1 from deal.split p where p.id = split_line.split_id offset 0));
 create policy send_split on deal.split_line for insert to pb_app
-  with check (exists (select 1 from deal.split s where s.id = split_id and s.prepared_by = pb.current_user_id()));
+  with check (exists (select 1 from deal.split p where p.id = split_line.split_id and p.prepared_by = pb.current_user_id()));
 
 create policy read_visible on deal.closing_confirmation for select to pb_app
-  using (pb.closing_visible(closing_id));
+  using (exists (select 1 from deal.closing c where c.id = closing_confirmation.closing_id offset 0));
 create policy confirm_it on deal.closing_confirmation for insert to pb_app
   with check (pb.has_any_role(array['operations', 'approver', 'service'])
     and confirmed_by = pb.current_user_id() and pb.closing_visible(closing_id));

@@ -234,7 +234,7 @@ export const walledRecord = core.table(
 );
 
 /**
- * A name nobody may invest in unasked (docs/18 section 4.1, migration 0071). Read by those who
+ * A name nobody may invest in unasked (docs/18 section 4.1, migration 0102). Read by those who
  * clear a conflict and by auditors only: that a name is here is itself something to know.
  */
 export const restrictedName = core.table('restricted_name', {

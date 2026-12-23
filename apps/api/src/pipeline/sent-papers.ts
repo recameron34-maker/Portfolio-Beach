@@ -4,7 +4,7 @@ import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 
 /*
- * That a paper of a deal was sent (docs/04 M7, decision 0041 D33, migration 0071): its kind and
+ * That a paper of a deal was sent (docs/04 M7, decision 0041 D33, migration 0102): its kind and
  * number, its hash, by whom and when. Everybody who can open the deal is told, so a vote and a
  * decision say on which paper they stand and no number is missing from the list. What a paper says
  * opens only for whoever may read everything it names, by the rule of the table: a wall may have
