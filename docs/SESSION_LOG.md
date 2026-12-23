@@ -3122,3 +3122,16 @@ The second reviews of the parts that were live ended while the sales part was be
 
 **Asked by the owner this morning (07:09 UTC):** "I would also like the team schedule stuff to be functional as a part of what i can use in the morning". It is read as who does what and when: tasks for people with a day, everything that is due, and the team's own meetings, travel and time away, on one page. Two builders are at work on it (`pb/86-my-work`, `pb/86-team-schedule`).
 
+
+### Session 69 (2026-12-23): issue 86, small faults of the pages, and the browser tests in four parts
+
+**What changed.** Everything here was found by the readers of session 68 or on the way, and no figure of a book changes.
+
+- Realizations listed the first 100 sold positions, the map, the form that files a document and the parts of a package the first 200, mostly without a word. They read their list to its end now (`apps/web/src/lib/pages.ts`, `wholeList` in `app/queries.ts`).
+- What is missing asked a company for a quarter that ended before it was bought.
+- Pacing said that a year is within its range where no range is set.
+- A PDF whose text cannot be read says so in plain words on its page, with what to do.
+- A share earned against the plan reads "Over 1,000%" where little was planned, and says why that means little.
+- The browser tests run in four parts, and the scans of every page are dealt out over them one by one: the same 102 tests, the longest part in about 17 minutes where it took 30.
+
+**Verified.** Each fault was first seen in a failing test. The 388 tests of the pages touched, those of the server's list of what is missing and of documents, types, lint and format pass here; the rest runs on GitHub.
