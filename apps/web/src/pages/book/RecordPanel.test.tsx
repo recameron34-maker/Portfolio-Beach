@@ -855,5 +855,8 @@ describe('a form with many fields', () => {
     expect(part('Conversion or exercise').open).toBe(true);
     expect(entries()).toEqual([]);
     await waitFor(() => expect(input('Investment number')).toHaveFocus());
+    // Put right, the part does not shut under the hands of whoever is typing in it.
+    fireEvent.change(input('Conversion ratio'), { target: { value: '2' } });
+    expect(part('Conversion or exercise').open).toBe(true);
   });
 });

@@ -8,6 +8,7 @@ import { DEAL_ENTRY_STAGES, FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
 import type { DealEntryStage } from '@pb/workflows';
 import { describeActionError } from '../../app/mutations.js';
 import { meQuery, sponsorQuery, sponsorsQuery, taxonomyQuery } from '../../app/queries.js';
+import { FoldedPart } from '../../components/FoldedPart.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import {
   Card,
@@ -277,6 +278,10 @@ function OfferPart({
   funds: readonly { id: string; name: string }[] | null;
 }): ReactNode {
   const wrong = (text: string | null): string | null => (isTried ? text : null);
+  const isMarked =
+    isTried &&
+    (AMOUNTS.some((key) => amountProblem(draft[key]) !== null) ||
+      RATES.some((key) => rateProblem(draft[key]) !== null));
   const amount = (key: (typeof AMOUNTS)[number], label: string): ReactNode => (
     <TextField
       label={`${label} (dollars)`}
@@ -300,8 +305,11 @@ function OfferPart({
     />
   );
   return (
-    <details className="pb-details" data-testid="new-opportunity-offer">
-      <summary>What is offered, when it is known</summary>
+    <FoldedPart
+      label="What is offered, when it is known"
+      marked={isMarked}
+      testId="new-opportunity-offer"
+    >
       <div className="pb-form-grid pb-pipe-new">
         <TermPicker
           label="Strategy"
@@ -331,7 +339,7 @@ function OfferPart({
           />
         )}
       </div>
-    </details>
+    </FoldedPart>
   );
 }
 

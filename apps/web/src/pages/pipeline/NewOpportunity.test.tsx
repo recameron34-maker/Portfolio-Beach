@@ -213,6 +213,30 @@ describe('new opportunity form', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it('unfolds the terms when one of them holds the form back, until the person folds them again', async () => {
+    mockApi(routes(['deal_team']));
+    renderWithQuery(<NewOpportunityPage />);
+    const offer = await screen.findByTestId<HTMLDetailsElement>('new-opportunity-offer');
+    const fold = (): Promise<void> => userEvent.click(within(offer).getByText(/^What is offered/));
+    const fee = within(offer).getByLabelText(/Fee offered/);
+    await fold();
+    await userEvent.type(fee, 'one');
+    await fold();
+    expect(offer.open).toBe(false);
+    await userEvent.click(screen.getByRole('button', { name: 'Log opportunity' }));
+    expect(offer.open).toBe(true);
+    expect(offer).toHaveTextContent('Use a percentage from 0 to 100, such as 1.25.');
+    expect(sentPosts()).toEqual([]);
+    await fold();
+    expect(offer.open).toBe(true);
+    // Put right, it does not shut under the hands of whoever is typing in it.
+    await userEvent.clear(fee);
+    await userEvent.type(fee, '1.25');
+    expect(offer.open).toBe(true);
+    await fold();
+    expect(offer.open).toBe(false);
+  });
+
   it('shows the form read only to other roles and names the role it needs', async () => {
     mockApi(routes(['operations']));
     renderWithQuery(<NewOpportunityPage />);
