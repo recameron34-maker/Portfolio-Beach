@@ -174,6 +174,81 @@ describe('a later file', () => {
     expect(differences(before, await wholeBook(h))).toEqual([]);
   });
 
+  it('that gave an investment another sponsor finds the first one when it is taken back', async () => {
+    const before = await wholeBook(h);
+    const holding = (sponsor: string): GivenRow => ({
+      kind: 'holding',
+      values: {
+        investmentNumber: 'SB-401',
+        company: 'Trial Maple Foundry',
+        vehicle: CO_INVEST,
+        sponsor,
+        asOf: '2025-03-31',
+        cost: '1000000.00',
+      },
+    });
+    const first = await takeAndApprove(ops, [holding('Trial Maple Capital')]);
+    const second = await takeAndApprove(ops, [holding('Placeholder Capital')]);
+    // The sponsor stays with the investment, though it names another one today.
+    expect(staysOf(await back.show(first.id))).toEqual([
+      ['file', second.id, '1 investment, 1 company, 1 sponsor'],
+    ]);
+    await takeItBack(h, second.id);
+    const between = await ops.records('holding', '?q=SB-401');
+    expect(between.items[0]?.values.sponsor).toBe('Trial Maple Capital');
+    await takeItBack(h, first.id);
+    expect(differences(before, await wholeBook(h))).toEqual([]);
+  });
+
+  it('that changed a deal or a person, and was taken back, is no later work any more', async () => {
+    const before = await wholeBook(h);
+    const deal = {
+      name: 'Trial Maple Deal',
+      sponsor: 'Placeholder Capital',
+      fund: 'Trial Maple Fund I',
+      receivedDate: '2025-02-03',
+      stage: 'deal_stage.sourced',
+    };
+    const first = await takeAndApprove(ops, [
+      { kind: 'fund', values: { fund: 'Trial Maple Fund I', sponsor: 'Placeholder Capital' } },
+      { kind: 'fund', values: { fund: 'Trial Maple Fund II', sponsor: 'Placeholder Capital' } },
+      { kind: 'deal', values: deal },
+      {
+        kind: 'contact',
+        values: {
+          fullName: 'Casey Sample',
+          sponsor: 'Placeholder Capital',
+          email: 'casey@placeholder.example',
+          title: 'Partner',
+        },
+      },
+    ]);
+    const loaded = await wholeBook(h);
+    const recordId = async (kind: 'deal' | 'contact', q: string): Promise<string> =>
+      (await ops.records(kind, `?q=${encodeURIComponent(q)}`)).items[0]?.id ?? '';
+    const onDeal = await ops.enter({
+      kind: 'deal',
+      recordId: await recordId('deal', deal.name),
+      values: { fund: 'Trial Maple Fund II', sector: 'sector.industrials' },
+    });
+    const onPerson = await ops.enter({
+      kind: 'contact',
+      recordId: await recordId('contact', 'Casey Sample'),
+      values: { title: 'Managing partner' },
+    });
+    // The fund the deal had stays with it: the form would go back to it.
+    const held = staysOf(await back.show(first.id));
+    expect(held).toHaveLength(2);
+    expect(held).toContainEqual(['form', onDeal.id, '1 deal, 2 funds']);
+    expect(held).toContainEqual(['form', onPerson.id, '1 person']);
+    await takeItBack(h, onDeal.id);
+    await takeItBack(h, onPerson.id);
+    expect(differences(loaded, await wholeBook(h))).toEqual([]);
+    expect((await back.show(first.id)).stays).toEqual([]);
+    await takeItBack(h, first.id);
+    expect(differences(before, await wholeBook(h))).toEqual([]);
+  });
+
   it('that says something of a record this one added keeps it, and the rest goes when asked', async () => {
     const before = await wholeBook(h);
     const added = await takeAndApprove(ops, [

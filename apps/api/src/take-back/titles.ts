@@ -15,6 +15,9 @@ import type { Row } from './gather.js';
 /** The names of records, by their ids. */
 export type NamesById = ReadonlyMap<string, string>;
 
+/** A row of any table that keeps records: what a title is made of. */
+export type Titled = Pick<Row, 'id' | 'image'> & { table: string };
+
 /** The columns by which a row says whose it is. */
 const PARTIES = [
   'investment_id',
@@ -33,13 +36,13 @@ const A_UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const A_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const A_FIGURE = /^-?\d+(\.\d+)?$/;
 
-const textIn = (row: Row, column: string): string | null => {
+const textIn = (row: Titled, column: string): string | null => {
   const value = row.image[column];
   return typeof value === 'string' && value !== '' ? value : null;
 };
 
 /** Every record that rows or values name, by the ids in them. */
-export const idsNamed = (rows: readonly Row[], values: readonly string[]): Set<string> =>
+export const idsNamed = (rows: readonly Titled[], values: readonly string[]): Set<string> =>
   new Set([
     ...rows.flatMap((row) => [row.id, ...PARTIES.flatMap((party) => textIn(row, party) ?? [])]),
     ...values.filter((value) => A_UUID.test(value)),
@@ -88,10 +91,14 @@ const DAYS = [
 ] as const;
 
 /** One line that names a row: "Example Co in Vehicle A, 30 Sep 2026". Null when nothing does. */
-export function titleOfRow(row: Row, names: NamesById): string | null {
+export function titleOfRow(row: Titled, names: NamesById): string | null {
   const own = names.get(row.id) ?? textIn(row, 'alias') ?? textIn(row, 'short_name');
   const title = row.table === 'ops.task' ? textIn(row, 'title') : own;
   if (title !== undefined && title !== null) return title;
+  // A call names its sponsor as every other call does: its kind and its day tell it apart.
+  const [type, occurredAt] = [textIn(row, 'type'), textIn(row, 'occurred_at')];
+  if (type !== null && occurredAt !== null)
+    return `${type.charAt(0).toUpperCase()}${type.slice(1)}, ${fmtDate(occurredAt.slice(0, 10))}`;
   const nameOf = (column: string): string | undefined => names.get(textIn(row, column) ?? '');
   const [company, fund] = [nameOf('portfolio_company_id'), nameOf('sponsor_fund_id')];
   const whose =
@@ -103,9 +110,9 @@ export function titleOfRow(row: Row, names: NamesById): string | null {
         ? `${company} held by ${fund}`
         : (company ??
           fund ??
+          nameOf('opportunity_id') ??
           nameOf('vehicle_id') ??
-          nameOf('sponsor_id') ??
-          nameOf('opportunity_id')));
+          nameOf('sponsor_id')));
   const day = DAYS.flatMap((column) => textIn(row, column) ?? [])[0];
   const { year } = row.image;
   const when = day === undefined ? (typeof year === 'number' ? String(year) : null) : fmtDate(day);

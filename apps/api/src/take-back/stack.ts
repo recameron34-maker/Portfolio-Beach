@@ -71,6 +71,12 @@ function layersOf(steps: readonly Step[], corrections: readonly TakenBack[]): La
   return layers;
 }
 
+/** When the value a column has today was given to it, or null when it is the first one again. */
+export const standsSince = (
+  steps: readonly Step[],
+  corrections: readonly TakenBack[],
+): number | null => layersOf(steps, corrections).at(-1)?.at ?? null;
+
 /** What the value of a column goes back to when everything written at `mine` is taken back. */
 export function goesBackTo(
   steps: readonly Step[],

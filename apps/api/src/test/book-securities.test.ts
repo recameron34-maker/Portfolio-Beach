@@ -1125,12 +1125,12 @@ describe('a wall around an investment', () => {
     expect(await trail(INSIDER)).toContain(SERIES);
     const seen = await trail('ops.one');
     expect(seen).not.toContain(SERIES);
-    // The company itself is behind no wall here, so its own record is all that names it.
-    const { items } = auditPage.parse(JSON.parse(seen));
+    // Nobody else holds the company, so its name would tell of the position: it is said to be a
+    // company and no more, as the list of companies leaves it out (docs/05 SEC-5.3).
+    expect(seen).not.toContain(ASPEN);
+    const { items } = auditPage.parse(JSON.parse(await trail(INSIDER)));
     const naming = items.filter((event) => JSON.stringify(event).includes(ASPEN));
-    expect(new Set(naming.map(({ entity }) => entity))).toEqual(
-      new Set(['core.portfolio_company']),
-    );
+    expect(naming.map(({ entity }) => entity)).toContain('core.portfolio_company');
   });
 });
 

@@ -43,6 +43,7 @@ import {
   receiveFile,
   writeStaged,
 } from '../intake/stage.js';
+import { standsNowFor } from '../join/closed.js';
 import { SuggestionDerivationService } from '../suggestions/derivation.service.js';
 import { clearTheWay, takeTheirPlace } from '../take-back/set-aside.js';
 import { ComparedAgain, approveRows, choicesOf, inputOf, stillSpeaks } from './approve.js';
@@ -566,8 +567,7 @@ export class BookService {
       await lockBook(tx);
       const lists = await loadLists(tx);
       const held = recordId === undefined ? null : await loadRecordOf(tx, kind, recordId, lists);
-      if (recordId !== undefined && held === null)
-        throw new ProblemError(404, 'not-found', NO_RECORD);
+      if (recordId !== undefined && held === null) throw await notThere(tx, kind, recordId, lists);
       const against = this.against(await whatReaderSees(tx));
       const names = body.names ?? [];
       const form = formName(kind);
@@ -672,6 +672,25 @@ export class BookService {
 }
 
 const NO_RECORD = 'Record not found';
+
+/** Nothing is on record under this id. One that was joined with another since is told where it went. */
+async function notThere(
+  tx: Tx,
+  kind: BookKind,
+  recordId: string,
+  lists: BookLists,
+): Promise<ProblemError> {
+  const now = (await standsNowFor(tx, [recordId])).get(recordId);
+  // Read as the person who asks: of one they may not see, nothing is said.
+  const stays = now === undefined ? null : await loadRecordOf(tx, kind, now, lists);
+  return new ProblemError(
+    404,
+    'not-found',
+    stays === null
+      ? NO_RECORD
+      : `This one was joined with another record since (${stays.title}), and the two are one now. Open that one and enter it there.`,
+  );
+}
 
 const NO_ROWS: BookFinding = {
   code: 'no_rows',

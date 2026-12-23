@@ -221,7 +221,7 @@ export async function openCommitmentPositions(
   return opened.map(({ position }) => position);
 }
 
-interface StandIns {
+export interface StandIns {
   /** The company that stands for each fund, by the fund's canonical name. */
   companies: Map<string, string>;
   /** The ones written here. */
@@ -229,7 +229,7 @@ interface StandIns {
 }
 
 /** The company that stands for each fund: the one on record under the fund's name, else one written here. */
-async function companiesFor(
+export async function companiesFor(
   tx: Tx,
   funds: readonly { name: string; canonicalName: string }[],
 ): Promise<StandIns> {

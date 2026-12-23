@@ -12,7 +12,7 @@ import {
   encodeCursor,
 } from '../common/cursor.js';
 import { DbService } from '../db/db.service.js';
-import { changesIn, isNamed, recordsOf } from './records.js';
+import { changesIn, isAnId, isNamed, pairIn, recordsOf } from './records.js';
 
 export type AuditListOptions = z.infer<typeof auditQuery>;
 
@@ -74,13 +74,29 @@ export class AuditService {
         .limit(opts.limit + 1);
       const page = rows.slice(0, opts.limit);
       const last = page[page.length - 1];
+      const facts = page.map(({ details }) => changesIn(details));
       const named = await recordsOf(tx, [
-        ...new Set(page.flatMap(({ event }) => event.entityId ?? [])),
+        ...new Set([
+          ...page.flatMap(({ event }) => event.entityId ?? []),
+          ...facts.flat().flatMap(({ before, after }) => [before, after].filter(isAnId)),
+        ]),
       ]);
+      const told = (value: string | null): string | null =>
+        value === null ? null : (named.get(value)?.name ?? value);
       return {
-        items: page.map(({ event, details }) => {
+        items: page.map(({ event, details }, i) => {
           const record = named.get(event.entityId ?? '') ?? null;
-          if (record !== null) return { ...event, record, changes: changesIn(details) };
+          if (record !== null)
+            return {
+              ...event,
+              record,
+              changes: (facts[i] ?? []).map((one) => ({
+                ...one,
+                before: told(one.before),
+                after: told(one.after),
+              })),
+              ...pairIn(event.action, details),
+            };
           const unseen = event.entityId !== null && isNamed(event.entity);
           return { ...event, reason: unseen ? null : event.reason, record, changes: [] };
         }),

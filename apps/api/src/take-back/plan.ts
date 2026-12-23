@@ -4,9 +4,9 @@ import type { Tx } from '@pb/db';
 import { contentHashOf } from '../intake/stage.js';
 import { asArray, micros } from './catalog.js';
 import { gather, rowsOf } from './gather.js';
-import type { ChangedRow, LostRow, Row, Written } from './gather.js';
+import type { AddedRow, ChangedRow, Image, LostRow, Row, Written } from './gather.js';
 import { whatRests } from './rests.js';
-import type { Rest } from './rests.js';
+import type { Rest, Resting } from './rests.js';
 import { keyOf, partsOfKey, tableOf } from './tables.js';
 import type { RowKey } from './tables.js';
 
@@ -44,14 +44,24 @@ export interface Plan {
 
 const PAPER = 'doc.document';
 const A_UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
-const idsIn = (row: Row): string[] =>
-  Object.entries(row.image).flatMap(([column, value]) =>
+const idsOfImage = (image: Image): string[] =>
+  Object.entries(image).flatMap(([column, value]) =>
     column === 'id' ? [] : (JSON.stringify(value).match(A_UUID) ?? []),
   );
+const idsIn = (row: Row): string[] => idsOfImage(row.image);
 
-/** The rows that stay with each: what it names of what is new, and what tables.ts says of them all. */
-function mates(fresh: readonly Row[], all: readonly Row[]): (row: Row) => Row[] {
+/**
+ * The rows that stay with each: what it names of what is new, also where something else gave it
+ * another one since, for that is what it goes back to once the later one is taken back; what it was
+ * joined with; and what tables.ts says of them all.
+ */
+function mates(
+  fresh: readonly (Row | AddedRow)[],
+  all: readonly Row[],
+  together: ReadonlyMap<RowKey, readonly RowKey[]>,
+): (row: Row | AddedRow) => Row[] {
   const byId = new Map(fresh.map((row) => [row.id, row]));
+  const byKey = new Map(fresh.map((row) => [row.key, row]));
   const parts = new Map<RowKey, Row[]>();
   const slots = new Map<string, Row[]>();
   const slotOf = (row: Row): string | null => {
@@ -75,6 +85,8 @@ function mates(fresh: readonly Row[], all: readonly Row[]): (row: Row) => Row[] 
   }
   return (row) => [
     ...idsIn(row).flatMap((id) => byId.get(id) ?? []),
+    ...('was' in row ? idsOfImage(row.was) : []).flatMap((id) => byId.get(id) ?? []),
+    ...(together.get(row.key) ?? []).flatMap((key) => byKey.get(key) ?? []),
     ...(parts.get(row.key) ?? []),
     ...(slots.get(slotOf(row) ?? '') ?? []),
   ];
@@ -84,10 +96,10 @@ function mates(fresh: readonly Row[], all: readonly Row[]): (row: Row) => Row[] 
 function closureOf(
   fresh: readonly Row[],
   all: readonly Row[],
-  rests: readonly Rest[],
+  { rests, together }: Pick<Resting, 'rests' | 'together'>,
 ): Map<RowKey, RowKey> {
   const byKey = new Map(all.map((row) => [row.key, row]));
-  const matesOf = mates(fresh, all);
+  const matesOf = mates(fresh, all, together);
   const stays = new Map<RowKey, RowKey>();
   const open: Row[] = [];
   const stay = (row: Row | undefined, root: RowKey): void => {
@@ -155,12 +167,16 @@ async function restoredOf(
 
 export async function planOf(tx: Tx, fileId: string): Promise<Plan> {
   const written = await gather(tx, fileId);
-  const { rests, along, papersNamed, expectedAgain } = await whatRests(tx, fileId, written);
+  const resting = await whatRests(tx, fileId, written);
+  const { rests, along, papersNamed, expectedAgain } = resting;
   const { added, changed } = written;
   const own = [...added.values()];
-  const fresh: Row[] = [...own.filter(({ table }) => table !== PAPER), ...along.values()];
+  const fresh: (Row | AddedRow)[] = [
+    ...own.filter(({ table }) => table !== PAPER),
+    ...along.values(),
+  ];
   const all: Row[] = [...fresh, ...changed.values()];
-  const stays = closureOf(fresh, all, rests);
+  const stays = closureOf(fresh, all, resting);
 
   const staying = all.filter((row) => stays.has(row.key));
   const namedByThem = new Set(staying.flatMap(idsIn));

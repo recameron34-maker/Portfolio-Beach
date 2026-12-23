@@ -26,8 +26,9 @@ import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
 import type { AuditWriter } from '../db/db.service.js';
 import { NOT_FOUND, countsByFile, filesHeldBack } from '../intake/stage.js';
+import { closedFor } from '../join/closed.js';
 import { SuggestionDerivationService } from '../suggestions/derivation.service.js';
-import { micros, named, writtenAt } from './catalog.js';
+import { asArray, micros, named, writtenAt } from './catalog.js';
 import { planOf } from './plan.js';
 import type { Plan } from './plan.js';
 import { TABLE_OF } from './tables.js';
@@ -277,33 +278,33 @@ const ORIGINS = 20;
 
 /**
  * A record comes from the row that is about it, or along with one: a holding brings its company and
- * its sponsor, and then it is the time it was written at that says which file did.
+ * its sponsor, and then it is the time it was written at that says which file did. What wrote a
+ * record that was joined with this one since wrote this one too.
  */
 async function originsOf(tx: Tx, kind: BookKind, recordId: string): Promise<BookOrigins['items']> {
   const table = TABLE_OF[kind];
   // Read as the person who asks: of a record they may not see, nothing is said.
-  const record = await tx.execute<{ at: string }>(sql`
-    select ${micros(`t.${writtenAt(table)}`)}::text as at from ${named(table)} t
-     where t.id = ${recordId}::uuid and t.taken_out_by is null`);
-  const [written] = record.rows;
-  if (written === undefined) return [];
+  const record = await tx.execute(sql`
+    select 1 from ${named(table)} t where t.id = ${recordId}::uuid and t.taken_out_by is null`);
+  if (record.rows.length === 0) return [];
+  const ids = asArray([recordId, ...((await closedFor(tx, [recordId])).get(recordId) ?? [])]);
   const broughtBy = await correctionStep(tx, async () => {
     const found = await tx.execute<{ id: string }>(sql`
-      select e.entity_id::text as id from audit.event e
+      select distinct e.entity_id::text as id from audit.event e
        where e.entity = 'stg.intake_file' and e.entity_id is not null
          and e.action in ('intake.approve', 'intake.enter')
-         and ${micros('e.at')} = ${written.at}::bigint
-       limit 1`);
-    return found.rows[0]?.id ?? null;
+         and ${micros('e.at')} in (
+           select ${micros(`t.${writtenAt(table)}`)} from ${named(table)} t where t.id = any(${ids}::uuid[]))`);
+    return found.rows.map(({ id }) => id);
   });
   const found = await tx.execute<BookOrigins['items'][number]>(sql`
     with said as (
       select r.intake_file_id as id, r.payload ->> 'effect' = 'new' as added
         from stg.intake_row r
-       where r.target_id = ${recordId}::uuid and r.status = 'promoted' and r.taken_out_by is null
+       where r.target_id = any(${ids}::uuid[]) and r.status = 'promoted' and r.taken_out_by is null
          and r.payload ->> 'effect' <> 'unchanged'
       union all
-      select ${broughtBy}::uuid, true),
+      select unnest(${asArray(broughtBy)}::uuid[]), true),
     files as (select id, bool_or(added) as added from said where id is not null group by id)
     select f.id::text as "fileId", f.source, f.file_name as "fileName",
         to_char(f.received_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as at,

@@ -2,9 +2,11 @@ import { sql } from 'drizzle-orm';
 import { registeredStatistic } from '@pb/contracts';
 import type { StatisticPosition } from '@pb/contracts';
 import type { Tx } from '@pb/db';
+import type { Joined } from '../join/closed.js';
 import { asArray, named as identifier, micros, namingOf, withHistory } from './catalog.js';
 import type { Naming } from './catalog.js';
-import { rowsOf, writtenWhen } from './gather.js';
+import { UNTOLD } from './events.js';
+import { idsOf, rowsOf, writtenWhen } from './gather.js';
 import type { ChangedRow, Row, Written } from './gather.js';
 import { keyOf, mayBeTakenOut, partsOfKey } from './tables.js';
 import type { RowKey } from './tables.js';
@@ -36,6 +38,8 @@ export interface Resting {
   papersNamed: ReadonlySet<RowKey>;
   /** Papers that were expected and that one of the file answered: they are expected again. */
   expectedAgain: ReadonlyMap<string, RowKey>;
+  /** Rows of the file that were joined with each other: while one of them stays, all of them do. */
+  together: ReadonlyMap<RowKey, readonly RowKey[]>;
 }
 
 /**
@@ -71,22 +75,98 @@ function letsGo(row: Row, column: string, { added, changed }: Written): boolean 
   );
 }
 
+/** The table of what a join is: what rests on a row because of one names it. */
+export const CORRECTION = 'core.book_correction';
+const byJoin = (on: RowKey, id: string): Rest => ({ on, table: CORRECTION, id, fileId: null });
+
+/**
+ * The joins of two records that the file added itself, as long as no other join holds on to one of
+ * them: they leave with it, joined as they are. One for which a company was written that stands for
+ * a fund is not among them: that company is nobody's but the join's.
+ */
+function ownJoins({ added, joins }: Written): ReadonlySet<Joined> {
+  const own = new Set(
+    joins.filter(
+      ({ stays, leaves, moved }) =>
+        added.has(stays) && added.has(leaves) && moved.standIn?.isNew !== true,
+    ),
+  );
+  for (let before = -1; before !== own.size;) {
+    before = own.size;
+    const held = new Set(joins.flatMap((join) => (own.has(join) ? [] : [join.stays, join.leaves])));
+    for (const join of own) if (held.has(join.stays) || held.has(join.leaves)) own.delete(join);
+  }
+  return own;
+}
+
+/** The rows of the file that each of these joins is made of: the two records and what it left out. */
+function madeOf(joins: Iterable<Joined>, { added }: Written): Map<RowKey, RowKey[]> {
+  const out = new Map<RowKey, RowKey[]>();
+  for (const { id, stays, touched } of joins) {
+    const all = [...touched].filter(
+      (key) => key === stays || added.get(key)?.image.taken_out_by === id,
+    );
+    for (const key of all) out.set(key, [...(out.get(key) ?? []), ...all]);
+  }
+  return out;
+}
+
+const idIn = (json: string): string => (json.startsWith('"') ? json.slice(1, -1) : '');
+
+/**
+ * What a join holds on to of a file: a record of the file that it gave another one's rows, the
+ * record it closed and the rows it left out, and a value on file that it gave another record since,
+ * or that would go back to one it closed. Undone, each of them is what it was, and then it can be
+ * taken back. Any other value the file gave a record on file goes back, joined or not.
+ */
+function heldByJoins({ added, changed, joins }: Written, own: ReadonlySet<Joined>): Rest[] {
+  const records = joins.flatMap((join) =>
+    own.has(join)
+      ? []
+      : [...join.touched].flatMap((key) => {
+          const row = added.get(key) ?? changed.get(key);
+          const isHeld =
+            (key === join.stays && added.has(key)) || row?.image.taken_out_by === join.id;
+          return isHeld ? [byJoin(key, join.id)] : [];
+        }),
+  );
+  const values = [...changed.values()].flatMap(({ key, table, id, columns }) =>
+    [...columns].flatMap(([column, goes]) => {
+      const join = joins.find(({ at, leaves, moved }) => {
+        if (goes.what === 'back') return partsOfKey(leaves).id === idIn(goes.to);
+        if (goes.what !== 'keeps') return false;
+        const gave = moved.links[`${table}.${column}`] ?? [];
+        return goes.since === at || (goes.since === UNTOLD && gave.includes(id));
+      });
+      return join === undefined ? [] : [byJoin(key, join.id)];
+    }),
+  );
+  return [...records, ...values];
+}
+
+interface NamedBy extends Pick<Resting, 'papersNamed' | 'expectedAgain'> {
+  hard: Naming[];
+  along: Map<RowKey, Row>;
+  /** Of the rows that name one, those that a join left out of the book. */
+  outBy: ReadonlyMap<RowKey, string>;
+}
+
 /** The rows on record that name a record of the file, and those the app made along with one. */
-async function named(
-  tx: Tx,
-  written: Written,
-): Promise<
-  { hard: Naming[] } & Pick<Resting, 'papersNamed' | 'expectedAgain'> & {
-      along: Map<RowKey, Row>;
-    }
-> {
-  const { added, changed } = written;
+async function named(tx: Tx, written: Written, own: ReadonlySet<Joined>): Promise<NamedBy> {
+  const { added, changed, joins } = written;
   const along = new Map<RowKey, Row>();
+  const outBy = new Map<RowKey, string>();
   const expectedAgain = new Map<string, RowKey>();
   const hard: Naming[] = [];
+  // The names a join added to a record of the file are the ones the file gave the other.
+  const kept = new Set(
+    [...own].flatMap(({ moved }) =>
+      Object.entries(moved.names).flatMap(([table, ids]) => ids.map((id) => keyOf(table, id))),
+    ),
+  );
   let asked = [...added.values()].map(({ id }) => id);
   while (asked.length > 0) {
-    const others = (await namingOf(tx, asked)).filter(({ key, column, names }) => {
+    const others = (await namingOf(tx, asked, idsOf(joins))).filter(({ key, column, names }) => {
       if (added.has(key) || along.has(key)) return false;
       if (column === 'received_document_id') {
         expectedAgain.set(partsOfKey(key).id, keyOf(PAPER, names));
@@ -101,8 +181,12 @@ async function named(
     const found = new Map<RowKey, Row>();
     for (const [table, ids] of byTable)
       if (mayBeTakenOut(table))
-        for (const row of await rowsOf(tx, table, [...ids])) found.set(row.key, row);
-    const next = [...found.values()].filter(madeAlong);
+        for (const row of await rowsOf(tx, table, [...ids], joins)) found.set(row.key, row);
+    for (const [key, { image }] of found)
+      if (typeof image.taken_out_by === 'string') outBy.set(key, image.taken_out_by);
+    const next = [...found.values()].filter(
+      (row) => !outBy.has(row.key) && (madeAlong(row) || kept.has(row.key)),
+    );
     for (const row of next) along.set(row.key, row);
     hard.push(
       ...others.filter(({ key, column }) => {
@@ -120,12 +204,26 @@ async function named(
     if (added.has(paper)) papersNamed.add(paper);
     return !added.has(paper);
   });
-  return { hard: others, along, papersNamed, expectedAgain };
+  return { hard: others, along, outBy, papersNamed, expectedAgain };
+}
+
+/** The records that were closed for each one, also those that were closed for one of them before. */
+function closedInto(joins: readonly Joined[]): ReadonlyMap<string, readonly string[]> {
+  const pairs = joins.map(
+    ({ stays, leaves }) => [partsOfKey(leaves).id, partsOfKey(stays).id] as const,
+  );
+  const standsFor = new Map(pairs);
+  const out = new Map<string, string[]>();
+  for (const [closed] of pairs)
+    for (let at = standsFor.get(closed); at !== undefined; at = standsFor.get(at))
+      out.set(at, [...(out.get(at) ?? []), closed]);
+  return out;
 }
 
 /**
  * When a row came to name a record of the file: the day it was written, or for one that was there
- * before the record was, the day its column was given that value.
+ * before the record was, the day its column was given that value. It named one that was joined with
+ * the record from the day it named that one.
  */
 async function namedWhen(
   tx: Tx,
@@ -139,6 +237,7 @@ async function namedWhen(
   const first = Math.min(...written.times);
   const histories: ReadonlySet<string> = await withHistory(tx);
   const later = new Map<string, number>();
+  const closed = closedInto(written.joins);
   const older = hard.filter(
     ({ key, table }) => (when.get(key) ?? 0) < first && histories.has(table),
   );
@@ -147,7 +246,9 @@ async function namedWhen(
     const found = await tx.execute<{ at: string | null }>(sql`
       select min(${micros('h.at')})::text as at from ${identifier(`${table}_history`)} h
        where h.row_id = ${id}::uuid and ${micros('h.at')} > ${first}
-         and position(${names} in h.row_image ->> ${column}) > 0`);
+         and exists (
+           select 1 from unnest(${asArray([names, ...(closed.get(names) ?? [])])}::text[]) as n (id)
+            where position(n.id in h.row_image ->> ${column}) > 0)`);
     later.set(`${key}|${column}`, Number(found.rows[0]?.at ?? 0));
   }
   return ({ key, column }) => later.get(`${key}|${column}`) ?? when.get(key) ?? 0;
@@ -435,6 +536,8 @@ async function plansSince(tx: Tx, written: Written): Promise<Rest[]> {
 
 /** Everything that rests on what a file wrote. Read in the step of a correction. */
 export async function whatRests(tx: Tx, fileId: string, all: Written): Promise<Resting> {
+  const own = ownJoins(all);
+  const joined = heldByJoins(all, own);
   // A record the file changed and something else changed again has nothing to go back to, so
   // nothing can rest on that either.
   const goingBack = [...all.changed].filter(([, { columns }]) =>
@@ -442,15 +545,25 @@ export async function whatRests(tx: Tx, fileId: string, all: Written): Promise<R
   );
   const written: Written = { ...all, changed: new Map(goingBack) };
   const { added, changed, fileAt } = written;
+  const together = madeOf(own, written);
   if (added.size + changed.size === 0)
-    return { rests: [], along: new Map(), papersNamed: new Set(), expectedAgain: new Map() };
-  const { hard, along, papersNamed, expectedAgain } = await named(tx, all);
+    return {
+      rests: joined,
+      along: new Map(),
+      papersNamed: new Set(),
+      expectedAgain: new Map(),
+      together,
+    };
+  const { hard, along, outBy, papersNamed, expectedAgain } = await named(tx, all, own);
   const when = await namedWhen(tx, hard, written);
   const onRow = new Map([...added.values(), ...along.values()].map((row) => [row.id, row.key]));
   const naming = hard.flatMap((one): Rest[] => {
     const on = onRow.get(one.names);
     const { table, id } = partsOfKey(one.key);
-    return on === undefined ? [] : [{ on, table, id, fileId: fileAt.get(when(one)) ?? null }];
+    const join = outBy.get(one.key);
+    if (on === undefined) return [];
+    if (join !== undefined) return [byJoin(on, join)];
+    return [{ on, table, id, fileId: fileAt.get(when(one)) ?? null }];
   });
   const since = [...added.values()].flatMap((row): Rest[] =>
     row.changedSince === null || row.table === PAPER
@@ -470,7 +583,9 @@ export async function whatRests(tx: Tx, fileId: string, all: Written): Promise<R
     along,
     papersNamed,
     expectedAgain,
+    together,
     rests: [
+      ...joined,
       ...naming,
       ...since,
       ...(await saidByOthers(tx, fileId, written)),

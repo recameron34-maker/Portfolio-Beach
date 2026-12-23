@@ -436,7 +436,8 @@ function linkContact(plan: Plan, row: DraftRow): void {
   const email = row.values.email ?? null;
   if (sponsor === null || email === null) return;
   const all = plan.input.record.contacts;
-  const byEmail = all.find((c) => c.facts.email === email);
+  const byEmail =
+    all.find((c) => c.facts.email === email) ?? all.find((c) => c.otherEmails.includes(email));
   const found = row.recordId === null ? byEmail : all.find((c) => c.id === row.recordId);
   /** Who has the address, as far as the reader may know. */
   const taken = (code: string, by: Contact, message: string): void => {
@@ -467,13 +468,17 @@ function linkContact(plan: Plan, row: DraftRow): void {
   }
   const contact =
     found ??
-    (again?.kind === 'contact' ? again : opened<Contact>(row, { kind: 'contact', sponsor }));
+    (again?.kind === 'contact'
+      ? again
+      : opened<Contact>(row, { kind: 'contact', sponsor, otherEmails: [] }));
   if (!contact.onRecord) {
     row.opens.add(contact);
     plan.newPairs.set(email, contact);
   }
   row.subject = contact;
-  facts(plan, row, contact, ['fullName', 'email', 'title']);
+  // A file with another address of theirs is about them and leaves the main one: their form changes it.
+  const isAnother = row.recordId === null && contact.otherEmails.includes(email);
+  facts(plan, row, contact, ['fullName', ...(isAnother ? [] : ['email']), 'title']);
 }
 
 /** A deal is known by its name and its sponsor. A file adds what it knows of one, and never moves it. */

@@ -1,6 +1,7 @@
-import { sql } from 'drizzle-orm';
+import { inArray, sql } from 'drizzle-orm';
 import { TAKE_BACK_NAMED } from '@pb/contracts';
 import type {
+  DoubleItem,
   TakeBack,
   TakeBackCause,
   TakeBackGroup,
@@ -8,12 +9,15 @@ import type {
   TakeBackReturn,
   TakeBackStay,
 } from '@pb/contracts';
+import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import type { BookLists } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
+import { namedPairs } from '../join/told.js';
 import { asArray, named } from './catalog.js';
 import type { Row } from './gather.js';
 import type { Plan } from './plan.js';
+import { CORRECTION } from './rests.js';
 import type { Rest } from './rests.js';
 import { mayBeTakenOut, partsOfKey, tableOf } from './tables.js';
 import type { RowKey } from './tables.js';
@@ -26,7 +30,7 @@ import {
   shownAs,
   titleOfRow,
 } from './titles.js';
-import type { NamesById } from './titles.js';
+import type { NamesById, Titled } from './titles.js';
 
 /*
  * What a person is told before a file is taken back (decision 0041 D39). It is worked out by the
@@ -42,6 +46,7 @@ interface Cause {
   because: TakeBackCause;
   words: string;
   fileId: string | null;
+  pair?: TakeBackStay['pair'];
 }
 
 interface OtherFile {
@@ -89,6 +94,28 @@ async function otherFiles(tx: Tx, ids: Iterable<string>): Promise<Map<string, Ot
   return new Map(found.rows.map(({ id, ...file }) => [id, file]));
 }
 
+const causeOfJoin = ({ kind, stays, leaves }: DoubleItem): Cause => ({
+  because: 'join',
+  words: `Two records were joined since (${leaves.name} is now ${stays.name}). Undo that first to take these back too.`,
+  fileId: null,
+  pair: { kind, stays: stays.id, leaves: leaves.id },
+});
+
+/** Joins by the names of their two records, as far as the person may read both. */
+async function joinsBy(tx: Tx, asked: Iterable<string>): Promise<ReadonlyMap<string, DoubleItem>> {
+  const ids = [...new Set(asked)];
+  if (ids.length === 0) return new Map();
+  const c = schema.bookCorrection;
+  const joins = await tx.select().from(c).where(inArray(c.id, ids));
+  const itemOf = await namedPairs(tx, joins);
+  return new Map(
+    joins.flatMap((join) => {
+      const item = itemOf(join);
+      return item === null ? [] : [[join.id, item] as const];
+    }),
+  );
+}
+
 /** Which of the things that rest on the file the person may read, by table and id. */
 async function readable(tx: Tx, rests: readonly Rest[]): Promise<ReadonlySet<string>> {
   const byTable = new Map<string, Set<string>>();
@@ -107,9 +134,14 @@ function causeOf(
   rest: Rest,
   isRead: ReadonlySet<string>,
   files: ReadonlyMap<string, OtherFile>,
+  joins: ReadonlyMap<string, DoubleItem>,
 ): Cause {
   const { table, id, fileId, on } = rest;
   if (!isRead.has(`${table}|${id}`)) return UNSEEN;
+  if (table === CORRECTION) {
+    const join = joins.get(id);
+    return join === undefined ? UNSEEN : causeOfJoin(join);
+  }
   const file = fileId === null ? undefined : files.get(fileId);
   if (fileId !== null) return file === undefined ? UNSEEN : causeOfFile(fileId, file);
   const report = REPORTS[table];
@@ -121,14 +153,22 @@ function causeOf(
   return { because: 'work', words, fileId: null };
 }
 
+/** What a row of a table a file writes is called; null for what is part of another record. */
+const calledOf = (table: string): readonly [string, string] | null =>
+  mayBeTakenOut(table) ? tableOf(table).called : null;
+
 /** The rows by what they are called, each sort counted, the first of them by name. */
-export function groupsOf(rows: Iterable<Row>, names: NamesById): TakeBackGroup[] {
+export function groupsOf(
+  rows: Iterable<Titled>,
+  names: NamesById,
+  wordsFor: (table: string) => readonly [string, string] | null = calledOf,
+): TakeBackGroup[] {
   const byName = new Map<
     string,
     { called: readonly [string, string]; titles: string[]; n: number }
   >();
   for (const row of rows) {
-    const { called } = tableOf(row.table);
+    const called = wordsFor(row.table);
     if (called === null) continue;
     const group = byName.get(called[0]) ?? { called, titles: [], n: 0 };
     const title = titleOfRow(row, names);
@@ -143,7 +183,15 @@ export function groupsOf(rows: Iterable<Row>, names: NamesById): TakeBackGroup[]
   }));
 }
 
-const ORDER: readonly TakeBackCause[] = ['file', 'form', 'report', 'work', 'unseen', 'later'];
+const ORDER: readonly TakeBackCause[] = [
+  'join',
+  'file',
+  'form',
+  'report',
+  'work',
+  'unseen',
+  'later',
+];
 
 /** The rows that stay, by what rests on them: each once, under the first thing that does. */
 function staysOf(
@@ -245,19 +293,29 @@ export async function viewOf(
     ),
   );
   const files = await otherFiles(tx, [...rests.flatMap(({ fileId }) => fileId ?? []), ...since]);
+  const back = [...returns.values()];
+  const rows = [
+    ...leaves.values(),
+    ...back.map(({ row }) => row),
+    ...[...stays.keys()].flatMap((key) => rowOf(key) ?? []),
+  ];
+  const joins = await joinsBy(tx, [
+    ...rests.flatMap(({ table, id }) => (table === CORRECTION ? [id] : [])),
+    ...rows.flatMap(({ image }) =>
+      typeof image.taken_out_by === 'string' ? [image.taken_out_by] : [],
+    ),
+  ]);
   const isRead = await readable(tx, rests);
   const causes = new Map<RowKey, Cause[]>();
   for (const rest of rests)
-    causes.set(rest.on, [...(causes.get(rest.on) ?? []), causeOf(rest, isRead, files)]);
+    causes.set(rest.on, [...(causes.get(rest.on) ?? []), causeOf(rest, isRead, files, joins)]);
   const later = changedAgain(plan, files);
-
-  const back = [...returns.values()];
-  const shown = [
-    ...leaves.values(),
-    ...back.map(({ row }) => row),
-    ...[...stays.keys(), ...later.keys()].flatMap((key) => rowOf(key) ?? []),
-  ];
-  const names = await namesOf(tx, idsNamed(shown, valuesOf(plan)));
+  const shown = [...rows, ...[...later.keys()].flatMap((key) => rowOf(key) ?? [])];
+  const names = new Map([
+    ...(await namesOf(tx, idsNamed(shown, valuesOf(plan)))),
+    // The one that a join closed is in no list any more, and its name is told with the join.
+    ...[...joins.values()].map(({ leaves: closed }) => [closed.id, closed.name] as const),
+  ]);
   const labels = labelsIn(lists);
   const all = back
     .filter(({ row }) => tableOf(row.table).called !== null)

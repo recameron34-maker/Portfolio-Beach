@@ -75,6 +75,8 @@ import { WeeklyController } from './intake/weekly/weekly.controller.js';
 import { WeeklyService } from './intake/weekly/weekly.service.js';
 import { LookthroughController } from './intake/lookthrough/lookthrough.controller.js';
 import { LookthroughService } from './intake/lookthrough/lookthrough.service.js';
+import { DoublesController } from './join/doubles.controller.js';
+import { DoublesService } from './join/doubles.service.js';
 import { MissingController } from './missing/missing.controller.js';
 import { MissingService } from './missing/missing.service.js';
 import { MonitoringController } from './monitoring/monitoring.controller.js';
@@ -143,6 +145,7 @@ export const CONTROLLERS = [
   LookthroughController,
   BookController,
   TakeBackController,
+  DoublesController,
   ExceptionsController,
   DocumentsController,
   ExtractionController,
@@ -213,6 +216,7 @@ export class AppModule implements NestModule {
         LookthroughService,
         BookService,
         TakeBackService,
+        DoublesService,
         ExceptionsService,
         DocumentsService,
         ExpectedDocumentsService,

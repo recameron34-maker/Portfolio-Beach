@@ -1,7 +1,12 @@
 import { inArray, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
+import { recordPair } from '@pb/contracts';
 import type { AuditChange, AuditEventRow } from '@pb/contracts';
 import type { Tx } from '@pb/db';
+import { companiesPastWalls } from '../book/record.js';
+import { standsNowFor } from '../join/closed.js';
+import { FUND_STAND_IN_DESCRIPTION } from '../portfolio/commitment-position.js';
+import { asArray } from '../take-back/catalog.js';
 
 /*
  * What the record of an event is called, so the trail reads "Trial Cedar Holdings in Vehicle A"
@@ -24,18 +29,33 @@ const PLACES = sql`place as not materialized (
     join core.vehicle v on v.id = k.vehicle_id
 )`;
 
+/**
+ * A fund and a company have no wall of their own, and their tables are open to everyone: a fund is
+ * named to who reads its sponsor, and a company to who may know that it is held, as in the lists.
+ * One that stands for a fund goes by that fund's name, and is told to who may read the fund.
+ */
+const OPEN_TO_READ = sql`fund as not materialized (
+  select f.id, f.name from core.sponsor_fund f
+   where exists (select 1 from core.sponsor s where s.id = f.sponsor_id)
+), company as not materialized (
+  select c.id, c.name from core.portfolio_company c
+   where c.id not in (select id from hidden)
+     and (c.description is distinct from ${FUND_STAND_IN_DESCRIPTION}
+       or c.name in (select name from fund))
+)`;
+
 /** What a record is called, and its day where records share a name, by the entity its events name. */
 const NAMES: Readonly<Record<string, SQL>> = {
   'core.investment': sql`select id, concat_ws(' ', number, name) as name, null::date as day from place where number is not null`,
   'core.commitment': sql`select id, name || ' in ' || vehicle, null from place where number is null`,
   'core.vehicle': sql`select id, name, null from core.vehicle`,
   'core.sponsor': sql`select id, name, null from core.sponsor`,
-  'core.sponsor_fund': sql`select id, name, null from core.sponsor_fund`,
-  'core.portfolio_company': sql`select id, name, null from core.portfolio_company`,
+  'core.sponsor_fund': sql`select id, name, null from fund`,
+  'core.portfolio_company': sql`select id, name, null from company`,
   'core.company_alias': sql`select a.id, a.alias || ' for ' || c.name, null
-    from core.company_alias a join core.portfolio_company c on c.id = a.portfolio_company_id`,
+    from core.company_alias a join company c on c.id = a.portfolio_company_id`,
   'core.fund_alias': sql`select a.id, a.alias || ' for ' || f.name, null
-    from core.fund_alias a join core.sponsor_fund f on f.id = a.sponsor_fund_id`,
+    from core.fund_alias a join fund f on f.id = a.sponsor_fund_id`,
   'core.record_alias': sql`select a.id, a.alias || ' for ' || r.name, null
     from core.record_alias a join (
       select id, name from core.vehicle union all select id, name from core.sponsor
@@ -45,12 +65,12 @@ const NAMES: Readonly<Record<string, SQL>> = {
     from core.lp_commitment l join core.client c on c.id = l.client_id join core.vehicle v on v.id = l.vehicle_id`,
   'core.fund_holding': sql`select h.id, c.name || ' in ' || f.name, null
     from core.fund_holding h
-    join core.portfolio_company c on c.id = h.portfolio_company_id
-    join core.sponsor_fund f on f.id = h.sponsor_fund_id`,
+    join company c on c.id = h.portfolio_company_id
+    join fund f on f.id = h.sponsor_fund_id`,
   'mon.fund_holding_value': sql`select x.id, c.name || ' in ' || f.name, x.as_of
     from mon.fund_holding_value x
-    join core.portfolio_company c on c.id = x.portfolio_company_id
-    join core.sponsor_fund f on f.id = x.sponsor_fund_id`,
+    join company c on c.id = x.portfolio_company_id
+    join fund f on f.id = x.sponsor_fund_id`,
   'mon.cash_flow': sql`select x.id, p.name || ' in ' || p.vehicle, x.flow_date
     from mon.cash_flow x join place p on p.id = coalesce(x.commitment_id, x.investment_id)`,
   'mon.position_statement': sql`select x.id, p.name || ' in ' || p.vehicle, x.as_of
@@ -106,7 +126,7 @@ const NAMES: Readonly<Record<string, SQL>> = {
   'doc.expected_document': sql`select x.id, w.name, x.period_end
     from doc.expected_document x join (
       select id, name || ' in ' || vehicle as name from place
-      union all select id, name from core.sponsor_fund) w on w.id in (x.investment_id, x.sponsor_fund_id)`,
+      union all select id, name from fund) w on w.id in (x.investment_id, x.sponsor_fund_id)`,
   'ops.task': sql`select id, title, due_date from ops.task`,
   'stg.intake_file': sql`select id, file_name, null from stg.intake_file`,
   'rpt.package': sql`select p.id, c.name, p.period_end from rpt.package p join core.client c on c.id = p.client_id`,
@@ -120,11 +140,17 @@ export const isNamed = (entity: string): boolean => Object.hasOwn(NAMES, entity)
 
 type Named = Map<string, NonNullable<AuditEventRow['record']>>;
 
-async function namesNow(tx: Tx, ids: readonly string[]): Promise<Named> {
+async function namesNow(
+  tx: Tx,
+  ids: readonly string[],
+  hidden: ReadonlySet<string>,
+): Promise<Named> {
   if (ids.length === 0) return new Map();
   const id = sql`record.id`;
   const { rows } = await tx.execute<{ id: string; name: string; day: string | null }>(
-    sql`with ${PLACES}, ${RECORDS} select id::text, name, day::text from record where ${inArray(id, [...ids])}`,
+    sql`with hidden as materialized (select unnest(${asArray(hidden)}::uuid[]) as id),
+      ${OPEN_TO_READ}, ${PLACES}, ${RECORDS}
+      select id::text, name, day::text from record where ${inArray(id, [...ids])}`,
   );
   return new Map(rows.map(({ id: of, name, day }) => [of, { name, date: day }]));
 }
@@ -136,15 +162,24 @@ async function namesNow(tx: Tx, ids: readonly string[]): Promise<Named> {
  * table still asks (pb.reads_what_left, migration 0092).
  */
 export async function recordsOf(tx: Tx, ids: readonly string[]): Promise<Named> {
-  const named = await namesNow(tx, ids);
+  if (ids.length === 0) return new Map();
+  const hidden = await companiesPastWalls(tx);
+  const named = await namesNow(tx, ids, hidden);
   const unnamed = ids.filter((id) => !named.has(id));
   if (unnamed.length === 0) return named;
+  // One that a join closed is told to whoever may read the one it was joined with.
+  const now = await standsNowFor(tx, unnamed);
   const ask = (setting: 'on' | ''): Promise<unknown> =>
     tx.execute(sql`select set_config('app.what_left', ${setting}, true)`);
   await ask('on');
-  const left = await namesNow(tx, unnamed);
+  const past = new Set([...hidden, ...(await companiesPastWalls(tx))]);
+  const left = await namesNow(tx, [...new Set([...unnamed, ...now.values()])], past);
   await ask('');
-  for (const [id, record] of left) named.set(id, { ...record, takenOut: true });
+  for (const id of unnamed) {
+    const record = left.get(id);
+    if (record !== undefined && left.has(now.get(id) ?? id))
+      named.set(id, { ...record, takenOut: true });
+  }
   return named;
 }
 
@@ -206,4 +241,16 @@ export function changesIn(details: unknown): AuditChange[] {
       .sort()
       .flatMap((on) => between(field, was.get(on) ?? {}, is.get(on) ?? {}, { on }));
   });
+}
+
+const A_UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+export const isAnId = (value: string | null): value is string =>
+  value !== null && A_UUID.test(value);
+
+/** The two records an event about a join names (join/write.ts), for the way to their page. */
+export function pairIn(action: string, details: unknown): Pick<AuditEventRow, 'pair'> {
+  if (!action.startsWith('record.') || !isFacts(details)) return {};
+  const { kind, staysId: stays, leavesId: leaves } = details;
+  const pair = recordPair.safeParse({ kind, stays, leaves });
+  return pair.success ? { pair: pair.data } : {};
 }

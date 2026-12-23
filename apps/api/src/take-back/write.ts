@@ -7,7 +7,8 @@ import { inChunks, updateEach } from '../common/batch.js';
 import { correctionStep } from '../common/correction-step.js';
 import { ProblemError } from '../common/problem.js';
 import type { AuditEntry, AuditWriter } from '../db/db.service.js';
-import { asArray, named, namingOf } from './catalog.js';
+import { asArray, inTheBook, named, namingOf } from './catalog.js';
+import { idsOf } from './gather.js';
 import type { Row } from './gather.js';
 import type { Plan, Return } from './plan.js';
 import { BOOKKEEPING, keyOf } from './tables.js';
@@ -61,13 +62,18 @@ function byTable<T>(
 /** The figures of each row that leaves, as the text they are: their old value on the audit trail. */
 type Figures = ReadonlyMap<RowKey, Readonly<Record<string, string>>>;
 
-async function takeOut(tx: Tx, correctionId: string, rows: Iterable<Row>): Promise<Figures> {
+async function takeOut(
+  tx: Tx,
+  correctionId: string,
+  rows: Iterable<Row>,
+  joins: readonly string[],
+): Promise<Figures> {
   const figures = new Map<RowKey, Readonly<Record<string, string>>>();
   for (const [table, of] of byTable(rows, (row) => row.table))
     for (const batch of inChunks(of)) {
       const left = await tx.execute<{ id: string; figures: Record<string, string> | null }>(sql`
         update ${named(table)} t set taken_out_by = ${correctionId}::uuid
-         where t.id in ${idList(batch.map(({ id }) => id))} and t.taken_out_by is null
+         where t.id in ${idList(batch.map(({ id }) => id))} and ${inTheBook('t', joins)}
         returning t.id::text as id, (
           select jsonb_object_agg(fact.key, fact.value #>> '{}')
             from jsonb_each(to_jsonb(t)) as fact where jsonb_typeof(fact.value) = 'number') as figures`);
@@ -218,7 +224,7 @@ const onTrail = (column: string): boolean =>
   !(saysNothing(column) || (BOOKKEEPING as readonly string[]).includes(column));
 
 /** Facts for the trail with both of their values, under the names the other events use. */
-const facts = (
+export const factsOf = (
   of: Iterable<readonly [column: string, before: unknown, after: unknown]>,
 ): Record<string, { before: unknown; after: unknown }> =>
   Object.fromEntries(
@@ -248,7 +254,7 @@ function eventsFor({ plan, reason, fileId, id }: Correction, figures: Figures): 
       reason,
       details: {
         ...from,
-        ...facts(Object.entries(figures.get(row.key) ?? {}).map(([c, was]) => [c, was, null])),
+        ...factsOf(Object.entries(figures.get(row.key) ?? {}).map(([c, was]) => [c, was, null])),
       },
     })),
     ...[...plan.returns.values()].map(({ row, columns }) => ({
@@ -261,7 +267,7 @@ function eventsFor({ plan, reason, fileId, id }: Correction, figures: Figures): 
         fields: [...columns.keys()],
         ...(row.table === 'rel.contact'
           ? {}
-          : facts([...columns].map(([c, { from: was, to }]) => [c, said(was), said(to)]))),
+          : factsOf([...columns].map(([c, { from: was, to }]) => [c, said(was), said(to)]))),
       },
     })),
     ...plan.restored.map(({ table, id: rowId }) => ({
@@ -297,11 +303,13 @@ export async function carryOut(
 ): Promise<TakeBackResult> {
   const { id, plan, fileId } = correction;
   const result = resultOf(plan);
+  // A record of the file that was joined with another one of it is out already, and leaves with it.
+  const joins = idsOf(plan.written.joins);
   const figures = await correctionStep(
     tx,
     async () => {
       // What left makes room first: the version before it is in force again, under its name.
-      const left = await takeOut(tx, id, plan.leaves.values());
+      const left = await takeOut(tx, id, plan.leaves.values(), joins);
       await putBack(tx, plan.returns.values());
       await restore(tx, plan);
       await documents(tx, audit, plan, { intakeFileId: fileId, correctionId: id });
@@ -309,6 +317,7 @@ export async function carryOut(
       const [naming] = await namingOf(
         tx,
         [...plan.leaves.values()].map((row) => row.id),
+        joins,
       );
       if (naming !== undefined)
         throw new Error(`a row of ${naming.table} still names one that was taken out`);

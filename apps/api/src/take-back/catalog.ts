@@ -17,6 +17,8 @@ export interface Naming {
   column: string;
   /** The record it names. */
   names: string;
+  /** Named inside a document of its own, such as the content of a report, and not by a link. */
+  inside: boolean;
 }
 
 /** What names records without resting on them: walls, who did what, and what only passes through. */
@@ -71,21 +73,38 @@ const NAMES_NO_RECORD = (column: string): boolean =>
   column === 'id' || column === 'taken_out_by' || column.endsWith('_by');
 const A_UUID = sql.raw("'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'");
 
+/**
+ * Whether a row of a table that takes the mark is in the book; one that a join left out counts as
+ * in it where the joins are given, for undoing the join brings it back.
+ */
+export const inTheBook = (row: string, joins: readonly string[] = []): SQL => {
+  const mark = named(`${row}.taken_out_by`);
+  return joins.length === 0
+    ? sql`${mark} is null`
+    : sql`(${mark} is null or ${mark} = any(${asArray(joins)}::uuid[]))`;
+};
+
 /** Every row in the book that names one of these records, once for each column that does. */
-export async function namingOf(tx: Tx, ids: readonly string[]): Promise<Naming[]> {
+export async function namingOf(
+  tx: Tx,
+  ids: readonly string[],
+  joins: readonly string[] = [],
+): Promise<Naming[]> {
   if (ids.length === 0) return [];
   const byTable = new Map<string, Column[]>();
   for (const column of await columnsOf(tx, ['uuid', 'uuid[]', 'jsonb']))
     if (!NAMES_NO_RECORD(column.column))
       byTable.set(column.table, [...(byTable.get(column.table) ?? []), column]);
+  const inside = new Set<string>();
   const asked = [...byTable].map(([table, columns]) => {
+    for (const { column, type } of columns) if (type === 'jsonb') inside.add(`${table}.${column}`);
     const each = columns.map(({ column, type }) => {
       const value = named(`t.${column}`);
       if (type === 'uuid') return sql`select ${text(column)}, ${value}`;
       if (type === 'uuid[]') return sql`select ${text(column)}, unnest(${value})`;
       return sql`select ${text(column)}, (m.found)[1]::uuid from regexp_matches(${value}::text, ${A_UUID}, 'g') as m (found)`;
     });
-    const inBook = mayBeTakenOut(table) ? sql`and t.taken_out_by is null` : sql``;
+    const inBook = mayBeTakenOut(table) ? sql`and ${inTheBook('t', joins)}` : sql``;
     return sql`select distinct ${text(table)} as "table", t.id::text as id, v.col as "column", v.ref::text as "names"
       from ${named(table)} t cross join lateral (${sql.join(each, sql` union all `)}) as v (col, ref)
       where v.ref in (select id from asked) ${inBook}`;
@@ -99,6 +118,7 @@ export async function namingOf(tx: Tx, ids: readonly string[]): Promise<Naming[]
     table,
     column,
     names,
+    inside: inside.has(`${table}.${column}`),
   }));
 }
 

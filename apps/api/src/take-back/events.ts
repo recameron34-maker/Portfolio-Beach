@@ -1,8 +1,11 @@
 import { sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import type { Tx } from '@pb/db';
-import { asArray, micros, named } from './catalog.js';
+import type { Joined } from '../join/closed.js';
+import { asArray, inTheBook, micros, named } from './catalog.js';
 import type { ChangedRow } from './gather.js';
-import type { GoesBack, Step } from './stack.js';
+import { standsSince } from './stack.js';
+import type { GoesBack, Step, TakenBack } from './stack.js';
 import type { OutTableName } from './tables.js';
 
 /*
@@ -99,27 +102,37 @@ function saidOf({ table, action, details, staged }: Event): [string, Omit<Step, 
   });
 }
 
-/** Every change of every column of the deals, people and documents that something changed at one of these times. */
-export async function changesByEvents(
-  tx: Tx,
-  times: readonly number[],
-): Promise<Map<OutTableName, Map<string, Map<string, Step[]>>>> {
-  const tables = sql`${asArray(Object.keys(COLUMNS))}::text[]`;
-  const actions = sql`${asArray(CHANGES)}::text[]`;
-  const events = await tx.execute<Event>(sql`
-    select e.entity as "table", e.entity_id::text as id, ${micros('e.at')}::text as at, e.action,
-        e.details, r.diff -> 'changes' as staged
-      from audit.event e
-      left join stg.intake_row r on e.entity = 'rel.contact'
-        and r.id = (e.details ->> 'intakeRowId')::uuid
-     where e.entity = any(${tables}) and e.action = any(${actions})
-       and (e.entity, e.entity_id) in (
-          select m.entity, m.entity_id from audit.event m
-           where m.entity = any(${tables}) and m.action = any(${actions})
-             and ${micros('m.at')} in (select unnest(${asArray(times.map(String))}::bigint[])))
-     order by e.id`);
-  const out = new Map<OutTableName, Map<string, Map<string, Step[]>>>();
-  for (const event of events.rows) {
+/** Whether an event tells what it did as values of columns, so that putting them back undoes it. */
+function isTold({ table, action, details }: Event): boolean {
+  const columns = COLUMNS[table] ?? {};
+  if (action === 'record.put_back') return true;
+  if (!CHANGES.some((one) => one === action)) return false;
+  const fields: readonly unknown[] = Array.isArray(details.fields)
+    ? details.fields
+    : pairsIn(details).map(([field]) => field);
+  return (
+    fields.length > 0 && fields.every((field) => typeof field === 'string' && field in columns)
+  );
+}
+
+const eventsWhere = async (tx: Tx, which: SQL): Promise<Event[]> =>
+  (
+    await tx.execute<Event>(sql`
+      select e.entity as "table", e.entity_id::text as id, ${micros('e.at')}::text as at, e.action,
+          e.details, r.diff -> 'changes' as staged
+        from audit.event e
+        left join stg.intake_row r on e.entity = 'rel.contact'
+          and r.id = (e.details ->> 'intakeRowId')::uuid
+       where ${which}
+       order by e.id`)
+  ).rows;
+
+type Changes = Map<string, Map<string, Step[]>>;
+
+/** Every change of every column that these events tell, by table and record. */
+function changesIn(events: readonly Event[]): Map<OutTableName, Changes> {
+  const out = new Map<OutTableName, Changes>();
+  for (const event of events) {
     const byId = out.get(event.table) ?? new Map<string, Map<string, Step[]>>();
     const columns = byId.get(event.id) ?? new Map<string, Step[]>();
     for (const [column, step] of saidOf(event))
@@ -130,20 +143,102 @@ export async function changesByEvents(
   return out;
 }
 
+const CHANGING = sql`${asArray(CHANGES)}::text[]`;
+
+/** Every change of every column of the deals, people and documents that something changed at one of these times. */
+export async function changesByEvents(
+  tx: Tx,
+  times: readonly number[],
+): Promise<Map<OutTableName, Changes>> {
+  const tables = sql`${asArray(Object.keys(COLUMNS))}::text[]`;
+  return changesIn(
+    await eventsWhere(
+      tx,
+      sql`e.entity = any(${tables}) and e.action = any(${CHANGING})
+        and (e.entity, e.entity_id) in (
+          select m.entity, m.entity_id from audit.event m
+           where m.entity = any(${tables}) and m.action = any(${CHANGING})
+             and ${micros('m.at')} in (select unnest(${asArray(times.map(String))}::bigint[])))`,
+    ),
+  );
+}
+
+/** The names in values of an event; none stands for a value that was empty. */
+const namesIn = (values: readonly string[]): string[] =>
+  values.flatMap((text) => {
+    const name: unknown = JSON.parse(text);
+    return typeof name === 'string' ? [name] : [];
+  });
+
 /** The record of each name, as the JSON of its id; an empty name is no record. */
 async function recordsNamed(
   tx: Tx,
   table: string,
   names: readonly string[],
+  joins: readonly Joined[],
 ): Promise<ReadonlyMap<string, string>> {
+  const isThere = inTheBook(
+    't',
+    joins.map(({ id }) => id),
+  );
   const found = await tx.execute<{ name: string; id: string }>(sql`
-    select n.name, min(t.id::text) as id from unnest(${asArray(names)}::text[]) as n (name)
-      join ${named(table)} t on t.name = n.name and t.taken_out_by is null group by n.name`);
+    select n.name, (array_agg(t.id::text order by t.taken_out_by is not null, t.id))[1] as id from unnest(${asArray(names)}::text[]) as n (name)
+      join ${named(table)} t on t.name = n.name and ${isThere} group by n.name`);
   return new Map([
     ['null', 'null'],
     ...found.rows.map(({ name, id }) => [json(name), json(id)] as const),
   ]);
 }
+
+/**
+ * Of the deals and people a file added, those that somebody did something with since: when last, and
+ * what the file said where the record says something else today. What a correction put back is as
+ * if it had never been, and so is what a join did: that is held against the join itself.
+ */
+export async function changedOnTrail(
+  tx: Tx,
+  table: OutTableName,
+  ids: readonly string[],
+  since: { times: readonly number[]; corrections: readonly TakenBack[]; joins: readonly Joined[] },
+): Promise<Map<string, { at: number; was: Readonly<Record<string, unknown>> }>> {
+  const last = Math.max(...since.times);
+  const events = await eventsWhere(
+    tx,
+    sql`e.entity = ${table} and e.entity_id = any(${asArray(ids)}::uuid[])
+      and e.action not like '%.read'
+      and (e.action not like 'record.%' or e.action = any(${CHANGING}))`,
+  );
+  const later = events.filter(({ at }) => Number(at) > last);
+  const at = new Map<string, number>();
+  const put = (id: string, time: number): void => {
+    at.set(id, Math.max(at.get(id) ?? 0, time));
+  };
+  for (const event of later) if (!isTold(event)) put(event.id, Number(event.at));
+  const named: { id: string; column: string; name: string }[] = [];
+  for (const [id, columns] of changesIn(later).get(table) ?? [])
+    for (const [column, steps] of columns) {
+      const stands = standsSince(steps, since.corrections);
+      if (stands === null) continue;
+      put(id, stands);
+      const name = steps[0]?.before;
+      if (table === 'deal.opportunity' && column in BY_NAME && name !== undefined)
+        named.push({ id, column, name });
+    }
+  const was = new Map<string, Record<string, unknown>>();
+  for (const [column, party] of Object.entries(BY_NAME)) {
+    const asked = named.filter((one) => one.column === column);
+    if (asked.length === 0) continue;
+    const idOf = await recordsNamed(tx, party, namesIn(asked.map(({ name }) => name)), since.joins);
+    for (const { id, name } of asked) {
+      const record: unknown = JSON.parse(idOf.get(name) ?? 'null');
+      if (record !== null) was.set(id, { ...was.get(id), [column]: record });
+    }
+  }
+  return new Map([...at].map(([id, time]) => [id, { at: time, was: was.get(id) ?? {} }]));
+}
+
+/** Since when a value stays whose change no event tells of. */
+export const UNTOLD = 0;
 
 /**
  * What an event says of a value is held against the record: a value that somebody gave it since
@@ -153,8 +248,9 @@ export async function asOnRecord(
   tx: Tx,
   table: OutTableName,
   rows: readonly ChangedRow[],
+  joins: readonly Joined[],
 ): Promise<ChangedRow[]> {
-  const unknown: GoesBack = { what: 'keeps', since: 0 };
+  const unknown: GoesBack = { what: 'keeps', since: UNTOLD };
   const out = rows.map((row) => ({ ...row, columns: new Map(row.columns) }));
   if (table === 'deal.opportunity')
     for (const [column, party] of Object.entries(BY_NAME)) {
@@ -162,12 +258,9 @@ export async function asOnRecord(
         const goes = columns.get(column);
         return goes?.what === 'back' ? [goes.from, goes.to] : [];
       });
-      const names = told.flatMap((text) => {
-        const name: unknown = JSON.parse(text);
-        return typeof name === 'string' ? [name] : [];
-      });
+      const names = namesIn(told);
       if (names.length === 0) continue;
-      const idOf = await recordsNamed(tx, party, names);
+      const idOf = await recordsNamed(tx, party, names, joins);
       for (const { columns } of out) {
         const goes = columns.get(column);
         if (goes?.what !== 'back') continue;

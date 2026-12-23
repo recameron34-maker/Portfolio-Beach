@@ -601,13 +601,15 @@ async function loadContacts(tx: Tx, find: Find): Promise<Contact[]> {
         fullName: c.fullName,
         email: c.email,
         title: c.title,
+        otherEmails: c.otherEmails,
       })
       .from(c)
       .orderBy(asc(c.id))
-  ).map(({ id, sponsorId, ...facts }) => ({
+  ).map(({ id, sponsorId, otherEmails, ...facts }) => ({
     kind: 'contact' as const,
     id,
     sponsor: known(find.sponsor, sponsorId, 'sponsor'),
+    otherEmails,
     ...kept(facts),
   }));
 }
