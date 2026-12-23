@@ -331,6 +331,7 @@ export function factsPage(grid: BookGrid): FactsPage | null {
       top: 0,
       headerTop: start.at,
       header: start.at,
+      headings: headingsOver(grid, start.at, blocks),
       columns: [],
       end,
       repeats: new Set(),
@@ -347,6 +348,18 @@ export function factsPage(grid: BookGrid): FactsPage | null {
     isTimed: isTimed(grid, end, blocks),
   };
 }
+
+/** The cells over the labels of a page: the heading of a block of them is no value of the one before it. */
+const headingsOver = ({ rows }: BookGrid, end: number, blocks: readonly Block[]): Set<string> =>
+  new Set(
+    rows
+      .slice(0, end)
+      .flatMap((row, at) =>
+        blocks.flatMap(({ label }) =>
+          isFilled(row[label]) ? [cellReference({ row: at, column: label })] : [],
+        ),
+      ),
+  );
 
 /** The labels as columns, with what stands beside them as their one row. */
 function asRow(name: string, facts: readonly PageFact[]): GridTable {
@@ -413,7 +426,7 @@ function partyOf(
   return !isGuessed || knownHeading(readHeading(value)) !== null ? null : 'company';
 }
 
-/** The names around a page that no label gives, the surest place first. */
+/** The names around a page that no label of its own gives, the surest place first. */
 function namesOver(page: FactsPage, fileName: string, names: FileNames, isNamed: boolean): Named[] {
   const { table, row } = page;
   const given = partiesOf(row, { orCould: false });
@@ -425,7 +438,15 @@ function namesOver(page: FactsPage, fileName: string, names: FileNames, isNamed:
     return words.length > 0 && values.some((own) => words.every((word) => own.has(word)));
   };
   const found: Named[] = [];
-  const facts = [...factsAround(table, 'holding', fileName).names];
+  const around = factsAround(table, 'holding', fileName);
+  // "Company | Northwind" over a page whose labels stand further to the right.
+  for (const [key, fact] of around.labelled) {
+    const party = bookField('holding', key)?.party;
+    if (party === undefined || given.has(party)) continue;
+    given.add(party);
+    found.push({ party, fact });
+  }
+  const facts = [...around.names];
   for (const fact of facts.sort((a, b) => trustOf(a) - trustOf(b))) {
     const party = partyOf(fact, names, isGuessed);
     if (party === null || given.has(party)) continue;

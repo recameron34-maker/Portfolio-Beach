@@ -3240,8 +3240,10 @@ The second reviews of the parts that were live ended while the sales part was be
 
 **What changed.** The words of a day are found as whole words, one right after the other, in titles, labels and the names of tabs and files.
 
+**A second one beside it.** A page about one company often has two blocks of labels, each with a heading: "Investment" on the left and "Valuation at 30-Sep-26" on the right. The right heading was taken for the value of the left one, so the company was called "Valuation at 30-Sep-26". What stands over the labels of two blocks is a heading of each now, and its day is still the one of the figures. The company comes from the title. And a name that a label gives over such a page ("Company | Northwind") is taken where the labels under it stand further to the right.
+
 **How it was found.** While tables on their side were built (the next part of this issue): the page of one company had "Valuation at 30-Sep-26" beside the word "Investment", and came in as a company called "Valu".
 
-**Verified.** Ten names with each of six ways to write the day, in a title, behind a comma, in brackets and behind a label, all failed first. All tests of the reader pass.
+**Verified.** Ten names with each of six ways to write the day, in a title, behind a comma, in brackets and behind a label, all failed first. The page with two blocks failed first too. All tests of the reader pass.
 
 **For whoever loaded files before this was live.** Look through the companies, vehicles and funds for a name that stops in the middle of a word. The name can be changed under Records.

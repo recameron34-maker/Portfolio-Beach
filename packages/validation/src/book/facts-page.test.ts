@@ -94,6 +94,39 @@ Amounts in USD millions | | | |
     ]);
   });
 
+  it('has a heading over each block, and the day one of them gives is of the figures', () => {
+    const page = (over: string): string => `
+Trial Cedar Holdings | | | |
+${over}
+Vehicle | Sample Beach Co-Invest I | | Invested capital | $25.0m
+Sponsor | Example Growth Partners | | Fair value | $41.5m
+Investment date | 2021-03-31 | | MOIC | 1.66x
+`;
+    const own =
+      'vehicle Sample Beach Co-Invest I B3, paidIn 25000000.00 E3, sponsor Example Growth Partners B4, value 41500000.00 E4, entryDate 2021-03-31 B5, statedMultiple 1.66 E5';
+    for (const over of [
+      'Investment | | | Valuation at 30-Sep-26 |',
+      'Company | | | Value as of September 30, 2026 |',
+      'The deal | | | 30 September 2026 |',
+    ])
+      expect(rowLines(readSheets(drawnSheet('Sheet1', page(over)))), over).toEqual([
+        `3 holding: ${own}, asOf 2026-09-30, company Trial Cedar Holdings, currency USD`,
+      ]);
+  });
+
+  it('has a label with its value over it, where the labels stand further to the right', () => {
+    const page = `
+Company | Northwind | |
+ | Vehicle | Sample Beach Co-Invest I |
+ | Invested capital | $25.0m |
+ | Fair value | $41.5m |
+ | As of | 2026-09-30 |
+`;
+    expect(rowLines(readSheets(drawnSheet('Sheet1', page)))).toEqual([
+      '2 holding: vehicle Sample Beach Co-Invest I C2, paidIn 25000000.00 C3, value 41500000.00 C4, asOf 2026-09-30 C5, company Northwind, currency USD',
+    ]);
+  });
+
   it('says what it has no place for, with its value', () => {
     const reading = readSheets(
       drawnSheet(
