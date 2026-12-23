@@ -416,6 +416,34 @@ describe('what speaks against one payment on the investment date', () => {
     expect(askedOf(reading)).toEqual({ paidOnce: [2] });
   });
 
+  it('in the file too: a payment that waits for its name or its number to be put right', async () => {
+    const paid = (company: string, values: BookValues): GivenRow =>
+      about('cash_flow', company, {
+        date: '2022-05-31',
+        flowType: CONTRIBUTION,
+        amount: '6000000.00',
+        ...values,
+      });
+    const reading = await ops.read([
+      holding('Trial Willow Freight'),
+      // The number says which investment it is, and the vehicle beside it is spelled another way.
+      holding('Sample Heron Optics', { investmentNumber: 'SB-701' }),
+      paid('Sample Heron Optics', { investmentNumber: 'SB-701', vehicle: 'Sample Beach Co-Inv I' }),
+      // The company is held, and not by the vehicle the payment names.
+      holding('Trial Plover Media'),
+      paid('Trial Plover Media', { vehicle: CO_INVEST_TWO }),
+      // The company is spelled another way.
+      holding('Sample Curlew Kitchens'),
+      paid('Sample Curlow Kitchens', {}),
+      // Two investments in one company, and the payment does not say which.
+      holding('Trial Avocet Dental', { investmentNumber: 'SB-702' }),
+      holding('Trial Avocet Dental', { investmentNumber: 'SB-703' }),
+      paid('Trial Avocet Dental', {}),
+    ]);
+    expect(problemsOf(reading.rows)).toHaveLength(4);
+    expect(askedOf(reading)).toEqual({ paidOnce: [2] });
+  });
+
   it('on record: a payment, one that was taken out, a notice, a day that is only the first known, another day', async () => {
     const held = [
       'Trial Laurel Print',
