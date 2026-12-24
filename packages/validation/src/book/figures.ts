@@ -4,6 +4,7 @@ import { FLAG_REASONS, OF_ONE_PERIOD, OF_OUR_HOLDING } from './heading-words.js'
 import { datesAmong, fieldsOfHeading, headingKey, piecesOf, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
 import { BOOK_KIND_ORDER, bookField } from './kinds.js';
+import { isTakenBack } from './not-made.js';
 import { inSentence } from './say.js';
 import { tabAndFile } from './sheet-facts.js';
 import { titlesOver } from './table.js';
@@ -109,6 +110,8 @@ function figureIn(text: string): Named | null {
     for (let length = Math.min(LONGEST_PHRASE, words.length - at); length > 0; length -= 1) {
       const named = figureOf(readHeading(words.slice(at, at + length).join(' ')));
       if (named === null) continue;
+      // "Approved, not funded" names nothing that was funded.
+      if (isTakenBack(words, at)) break;
       found.set(
         named.is === 'figure' ? named.label : named.is === 'moved' ? named.what : named.reason,
         named,

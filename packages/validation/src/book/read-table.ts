@@ -33,6 +33,8 @@ import type { Detail } from './details.js';
 import { UNSAVED_FORMULA } from './grids.js';
 import { EXCHANGE_RATE } from './heading-words.js';
 import { EITHER_INVESTMENT } from './headings.js';
+import { askHowFar, leavesOut, waitsForAnswer } from './how-far.js';
+import type { Unplaced } from './how-far.js';
 import { BOOK_KIND_SPECS, bookField, opensAlone, statesFigure } from './kinds.js';
 import type { BookField } from './kinds.js';
 import { isSameVehicle } from './names.js';
@@ -356,6 +358,8 @@ class TableReader {
   private readonly upTo: UpTo | null;
   /** The cells of the column of days that name no year, found or not. */
   private yearless: YearsOpen['stops'] = [];
+  /** The rows whose status does not tell whether they were made. */
+  private unplaced: ReadonlyMap<number, Unplaced> = new Map();
   /** Cells of such a sheet that hold no figure, so that nothing is recorded for their date. */
   private readonly blank: string[] = [];
   /** Its rows that hold none at any date. */
@@ -431,9 +435,10 @@ class TableReader {
     this.findings.push(...(recognition.notes ?? []), ...sayYears(this.input.years.taken));
     for (const { question, label, reason } of recognition.asked ?? [])
       this.need(question, label, reason);
-    this.sayColumns();
+    this.sayColumns(sorted.weighed);
     this.sayUnit();
     this.takeAround(sorted);
+    this.unplaced = sorted.unplaced;
     if (recognition.plain !== true) this.yearless = this.cellsWithoutYear(sorted.records);
     this.askYears(sorted.open);
     const drafts = this.withoutEstimates(
@@ -454,6 +459,7 @@ class TableReader {
     this.sayBlank();
     this.sayDifferences();
     this.askSections(sorted);
+    this.askHowFar(drafts);
     const { lines, added, within } = this.addedUp(drafts);
     const said = this.saidLeftOut(sorted);
     const { totals, findings } = totalsOf(
@@ -511,6 +517,7 @@ class TableReader {
       known: (party, name) => file.names.has(party, name),
       isListed: (party, name) => file.names.isListed(party, name),
       answer: answerTo(choice, 'sections'),
+      standing: answerTo(choice, 'standing'),
       upTo: this.upTo,
       day: recognition.dated?.value ?? facts.days[0]?.value ?? null,
       context: file,
@@ -787,8 +794,8 @@ class TableReader {
 
   /* ---- Columns ---- */
 
-  private sayColumns(): void {
-    const { table, recognition } = this.input;
+  private sayColumns(weighed: ReadonlySet<TableColumn>): void {
+    const { table, recognition, kind } = this.input;
     for (const use of recognition.columns) {
       if (use.field !== null) {
         const finding = this.looselyRead(use, use.field);
@@ -798,7 +805,12 @@ class TableReader {
       if (use.isSaid === true) continue;
       const held = cellsHeld(table, use.column);
       // An empty column of the portal's own workbook goes without saying.
-      if (held > 0 || recognition.plain !== true) this.findings.push(whyLeftOut(use, held));
+      const { unknown: _unknown, ...own } = use;
+      const says =
+        weighed.has(use.column) && use.planned === undefined
+          ? { ...own, reason: leavesOut(kind) }
+          : use;
+      if (held > 0 || recognition.plain !== true) this.findings.push(whyLeftOut(says, held));
     }
     const asked = this.sharesOfWhom();
     if (asked !== null) this.findings.push(asked);
@@ -1382,11 +1394,21 @@ class TableReader {
     return said.find(({ code }) => code !== this.input.file.bookCurrency) ?? said[0];
   }
 
+  /** Asks once whether the rows were made whose status does not tell. */
+  private askHowFar(drafts: readonly Draft[]): void {
+    const rows = drafts.flatMap(({ index }) => this.unplaced.get(index) ?? []);
+    if (rows.length === 0) return;
+    const { label, reason } = askHowFar(this.input.kind, rows);
+    this.need('standing', label, reason);
+  }
+
   /** What a row says of the questions the whole sheet waits on. */
   private waiting(values: ReadonlyMap<string, Filled>, row: number): BookFinding[] {
     const { kind, recognition } = this.input;
     const day = values.get(DAY_OF[kind] ?? '')?.value ?? null;
-    return (recognition.asked ?? []).flatMap(({ fields, message, about }) =>
+    const status = this.unplaced.get(row);
+    const waits = status === undefined ? [] : [say('asked', 'error', waitsForAnswer(kind, status))];
+    const ofSheet = (recognition.asked ?? []).flatMap(({ fields, message, about }) =>
       fields.flatMap((key) => {
         const filled = values.get(key);
         if (filled === undefined || filled.value === null) return [];
@@ -1394,6 +1416,7 @@ class TableReader {
         return [say('asked', 'error', message, key, filled.cell)];
       }),
     );
+    return [...waits, ...ofSheet];
   }
 
   /** Says on its row what a figure is read as that is written in another way than the rest of its column. */
