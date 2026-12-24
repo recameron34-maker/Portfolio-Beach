@@ -287,7 +287,7 @@ describe('files without a figure (decision 0041, D24)', () => {
   it('takes thirty files, twelve of them without a figure: eighteen are rows and twelve are offered', async () => {
     const flows = (n: number): Uint8Array =>
       new TextEncoder().encode(
-        `Company,Vehicle,Date,Type,Amount\nTrial Pier ${n},Sample Beach Co-Invest I,2026-06-${String(n + 1).padStart(2, '0')},Capital call,1000\n`,
+        `Company,Vehicle,Date,Type,Amount\nTrial Pier ${n},Sample Beach Co-Invest I,2025-06-${String(n + 1).padStart(2, '0')},Capital call,1000\n`,
       );
     const files: [string, Uint8Array][] = [
       ...Array.from({ length: 18 }, (_, n): [string, Uint8Array] => [`Flows ${n}.csv`, flows(n)]),
