@@ -2405,7 +2405,8 @@ class Sorter {
     const alone = sorts.filter(({ row, sort }) => sort.is === 'alone' && !sections.has(row));
     if (alone.length * 2 > sorts.length) return;
     for (const { row, sort } of alone) {
-      if (sort.is !== 'alone') continue;
+      // One that names nobody is no record either way, and is said to be left out.
+      if (sort.is !== 'alone' || this.ofNobody(row) !== null) continue;
       this.out.findings.push({
         code: 'only_name',
         severity: 'warning',
