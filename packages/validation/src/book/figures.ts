@@ -43,7 +43,9 @@ const FLOWS = keysOf(
     'called capital|called|distributed|proceeds|net contribution|net distribution|fund flow|' +
     'investment activity|call and distribution|capital call and distribution',
 );
-const PROMISES = keysOf('commitment|new commitment|commitment made|capital commitment');
+const PROMISES = keysOf(
+  'commitment|new commitment|commitment made|capital commitment|re-up|reup|re-up commitment',
+);
 /** Words that only sum up, and so say nothing of what is summed. */
 const SAYS_NOTHING = keysOf('total|weight|age|rank|line|number|growth');
 
@@ -185,8 +187,8 @@ export function isOfAYear(text: string): boolean {
 /* ---- Headings that are only a date ---- */
 
 const BESIDE_A_DAY = keysOf(
-  'as of|ltm|quarter|period|year|month|end|actual|fiscal|fy|cy|calendar|full|reported|audited|unaudited|final|restated|' +
-    'current|current quarter|latest',
+  'as of|as|ltm|quarter|period|year|month|end|actual|fiscal|fy|cy|calendar|full|reported|audited|unaudited|final|restated|' +
+    'current|current quarter|latest|preliminary|prelim|provisional|draft',
 );
 /** Whether a heading holds a date and nothing that says what stands under it. */
 export const isOnlyDay = ({ core, period }: Heading): boolean =>

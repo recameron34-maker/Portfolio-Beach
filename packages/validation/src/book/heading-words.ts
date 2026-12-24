@@ -44,6 +44,8 @@ const NOTE =
 /** What a team writes of how a company or a fund is doing. */
 const NEWS =
   'update|status update|latest update|quarterly update|business update|investment update|company update|operational update|operating update|performance update|key update|highlight|key highlight|key development|recent development|recent performance|performance summary|performance commentary|quarterly commentary|management commentary|narrative|update commentary|investment commentary';
+/** What stands beside a value or a commitment for how it came about. */
+const WHY = 'reason|why|main reason|rationale|reasoning|explanation|justification|decision';
 /** What a date of figures is called after: "NAV date", "Valuation as of", "Last statement date". */
 const OF_FIGURES =
   'nav|value|valuation|fmv|fv|fair value|market value|mark|data|pricing|price|statement|financials|balance|information';
@@ -52,7 +54,7 @@ const AS_OF =
   'as of|as of date|reporting date|report date|valuation date|period end|period end date|quarter end|quarter end date|statement date|nav date|mark date|measurement date|date of valuation|balance date|position date|effective date|fair value date|fmv date|value as of|data as of|reporting period|reporting quarter|valued as of|valued on|stichtag|date de valorisation';
 /** A column of days under one of these is of the commitment, and one of "Y" is not. */
 const SIGNED_ON =
-  'admitted|date admitted|admitted on|signed|date signed on|signed on|subscribed|date subscribed|subscribed on';
+  'admitted|date admitted|admitted on|signed|date signed on|signed on|subscribed|date subscribed|subscribed on|countersigned|date countersigned|countersigned on|accepted|date accepted|accepted on|executed|date executed|executed on|when';
 const AS_OF_LOOSE =
   'date|quarter|period|snapshot date|end|last statement|latest statement|last pcap|latest pcap|pcap date|last report|last reported|last report date|last valued|last valuation|last mark|last nav|valued at|date valued';
 const YEARS = 'year|year end|fiscal year|financial year|reporting year|calendar year|fy';
@@ -75,7 +77,10 @@ const UNFUNDED =
   'unfunded|unfunded commitment|unfunded capital|unfunded balance|remaining commitment|remaining capital commitment|commitment remaining|uncalled|uncalled capital|uncalled commitment|undrawn|undrawn capital|undrawn commitment|open commitment|outstanding commitment|available commitment|remaining unfunded|remaining unfunded commitment|remaining to fund|unpaid commitment|offene zusage|engagement non appele|available for drawdown|remaining to be called|to be called|left to call|left to fund|callable capital|remaining uncalled|outstanding unfunded';
 const VALUE =
   'fair value|value|nav|fmv|fv|market value|mv|carrying value|holding value|investment value|unrealized value|unrealized fair value|unrealized nav|remaining value|residual value|adjusted nav|valuation|mark|statement nav|statement value|stated nav|pcap nav|last reported nav|last reported value|last statement nav|last statement value|capital account|capital account balance|capital account value|capital balance|partner capital|closing balance|end balance|end nav|end value|end capital|end capital balance|end capital account|closing nav|closing value|nav balance|zeitwert|marktwert|verkehrswert|nettoinventarwert|juste valeur|valeur|valeur liquidative|valor razonable|valued at|carried at|carried value|value carried|amount carried|' +
-  each('final|approved|agreed|confirmed|audited', 'value|fair value|nav|valuation|mark');
+  each(
+    'final|approved|agreed|confirmed|audited|adopted|new|revised|updated',
+    'value|fair value|nav|valuation|mark|fmv',
+  );
 /** What an account holds at one end of its period, by any of its names. */
 const ACCOUNT =
   'nav|value|fair value|fmv|market value|mv|balance|capital|partner capital|capital account|capital balance|capital account balance|partner capital balance';
@@ -160,7 +165,7 @@ export const SHARED: Readonly<Record<string, Words>> = {
   fund: [SPONSOR_FUND, 'fund|fund name'],
   client: [CLIENT, 'account|plan|plan name'],
   currency: [CURRENCY],
-  note: [NOTE, 'description|detail|status note|purpose|reason|use of proceed|summary|outlook'],
+  note: [NOTE, `description|detail|status note|purpose|use of proceed|summary|outlook|${WHY}`],
   asOf: [`${AS_OF}|value date|date of value`, AS_OF_LOOSE],
   sector: [SECTOR, 'sub sector|subsector|sub industry|subindustry|end market'],
   geography: [
@@ -229,7 +234,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     ],
     note: [
       `${NOTE}|${NEWS}`,
-      'description|detail|status note|purpose|reason|summary|outlook|next step|business description|company description|thesis|investment thesis',
+      `description|detail|status note|purpose|summary|outlook|next step|business description|company description|thesis|investment thesis|${WHY}`,
     ],
   },
   commitment: {
@@ -238,7 +243,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       'investment|investment name|name|holding|asset|asset name|commitment|fund commitment|lp interest|legal name|fund legal name|underlying investment|deal|deal name',
     ],
     value: [VALUE, 'balance|unrealized|book value|net book value'],
-    note: [`${NOTE}|${NEWS}`, 'description|detail|status note|purpose|reason|summary|outlook'],
+    note: [`${NOTE}|${NEWS}`, `description|detail|status note|purpose|summary|outlook|${WHY}`],
     // "Fund commitment" is what is committed to it, or over names the commitment itself.
     committed: [`${COMMITTED}|${ALLOCATED}`, 'amount|size|fund commitment|allocation'],
     commitmentDate: [
@@ -746,6 +751,12 @@ export const HOW_MANY = 'it says how many there are, which the portal counts its
 export const EXCHANGE_RATE =
   'it is an exchange rate, and amounts are kept in the currency they are given in';
 export const FORECAST = 'it is a forecast, not a figure on record';
+const ESTIMATE = 'it is an estimate, not a figure on record';
+
+/** What a spreadsheet writes over the rows of a pivot table, and over its figures. */
+export const PIVOT_ROWS = /^(?:row labels|zeilenbeschriftungen|\u00e9tiquettes de lignes)$/i;
+export const PIVOT_FIGURES =
+  /^(?:sum|count|average|max|min) of |^(?:summe|anzahl) von |^somme de /i;
 /** A total that grows down a ledger, whose lines are each recorded. */
 export const RUNNING = 'it adds up the lines so far, and each line is recorded';
 export const OF_ONE_PERIOD =
@@ -1068,7 +1079,7 @@ export const FLAG_REASONS: Readonly<Record<Exclude<HeadingFlag, 'local' | 'base'
   change: 'it is a change, worked out from other figures',
   entry: 'it is what it was at entry',
   forecast: FORECAST,
-  estimate: FORECAST,
+  estimate: ESTIMATE,
   'part year': PART_OF_A_YEAR,
 };
 

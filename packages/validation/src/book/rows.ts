@@ -272,9 +272,14 @@ const DECISION = new Set(
 );
 const UNDECIDED =
   /^(?:open|pending|tb[acd]|to be (?:decided|confirmed|discussed)|undecided|not (?:yet )?decided|(?:under|in) review|deferred|postponed|on hold|offen|ausstehend|vertagt|en attente)$/i;
-/** Whether a column gives the status of each row. One that a person left out says nothing. */
+/**
+ * Whether a column gives the status of each row. One that a person left out says nothing, and a
+ * decision that is kept as the note still says what was declined.
+ */
 const isStatus = ({ field, column: { heading }, strength }: ColumnUse): boolean =>
-  field === null && strength !== 'given' && (STATUS.has(heading.key) || saysHowFar(heading));
+  (field === null || field === 'note') &&
+  strength !== 'given' &&
+  (STATUS.has(heading.key) || saysHowFar(heading));
 const statusIs = (
   { heading }: Pick<TableColumn, 'heading'>,
   status: string,
@@ -530,6 +535,8 @@ class Sorter {
   private besideOther: ReadonlySet<number> = new Set();
   /** How many rows are left out so far as planned, or as sums of others. */
   private readonly apart: number[] = [];
+  /** Values among payments that are left out so far: what adds up the payments can have them in it. */
+  private readonly valued: number[] = [];
   /** The column that says which security a row is, beside the companies or among them. */
   private readonly security: number | null;
   private readonly mixed: number | null;
@@ -1140,6 +1147,7 @@ class Sorter {
         this.skip(row, sort.reason);
         if (isLeftOut(sort)) this.out.leftOut.push(this.recordAt(row, open, carried.get(row)));
         if (sort.reason === REASONS.notInvested) this.beside.push(row);
+        if (sort.reason === REASONS.valueAtDate) this.valued.push(row);
         // A company alone on a line that a person left out is still the one of the rows under it.
         if (sort.reason === REASONS.leftOut) this.headingsOver(row, this.under(open).facts);
         continue;
@@ -1887,8 +1895,11 @@ class Sorter {
     row: number,
     since: number,
   ): { total: TotalRow | null; reason?: string } | null {
-    if (this.identity.length === 0 && this.describing.length === 0) return null;
     const { columns } = this.input;
+    // Where the title names whose the payments are, a line without a day is all that can add them up.
+    const day = columns.find(({ field: { key } }) => key === 'date');
+    if (this.identity.length === 0 && this.describing.length === 0)
+      if (day === undefined || this.says(row, day)) return null;
     // A multiple or a return beside the sums is worked out like them.
     const other = columns.some(
       (column) =>
@@ -1897,7 +1908,8 @@ class Sorter {
     if (other) return null;
     const covers = this.silentCover(row, since);
     if (covers.length > 1) return { total: { index: row, label: '', covers } };
-    if (this.isOfBoth(row, since, this.apart)) return { total: null, reason: REASONS.totalApart };
+    if (this.isOfBoth(row, since, [...this.apart, ...this.valued]))
+      return { total: null, reason: REASONS.totalApart };
     const beside = this.beside.slice(this.besideSince);
     if (this.isOfBoth(row, since, beside) || this.isOfBoth(row, 0, this.beside))
       return { total: null, reason: this.withOthers() };
