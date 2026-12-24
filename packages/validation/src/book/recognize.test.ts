@@ -742,7 +742,7 @@ describe('which column is what', () => {
       B: null,
       F: 'it is of an earlier date',
       G: 'it is worked out from other figures',
-      H: 'a holding has no place for it',
+      H: 'nothing this portal keeps of a holding goes by that name',
     });
   });
 

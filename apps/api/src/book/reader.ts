@@ -9,7 +9,10 @@ import type { BookFileReading, BookReadInput } from '@pb/validation';
  */
 
 /** A file as it was sent, with what the person said about it and what the record knows. */
-export interface BookFileInput extends Pick<BookReadInput, 'choices' | 'lists' | 'bookCurrency'> {
+export interface BookFileInput extends Pick<
+  BookReadInput,
+  'choices' | 'lists' | 'bookCurrency' | 'today'
+> {
   fileName: string;
   bytes: Uint8Array;
   limits: BookReadInput['limits'] & {

@@ -56,7 +56,7 @@ describe('names with nothing over them', () => {
     const reading = readSheets({ ...named, rows: named.rows.slice(1) });
     expect(reading.rows).toEqual([]);
     expect(saidLines(sheetOf(reading))).toEqual([
-      'warning: The rows could be client commitments or holdings, and nothing on the sheet settles which. Say which they are to have them read.',
+      'warning: The rows could be client commitments or holdings, and nothing on the sheet settles which. Say what they are to have them read. If they are neither, leave the sheet out.',
     ]);
     expect(readsAs(named)).toEqual(asEach(PLAIN, 'holding', 'company'));
   });

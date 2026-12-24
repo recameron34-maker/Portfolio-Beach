@@ -51,6 +51,8 @@ export interface BookReadInput {
   lists: BookLists;
   /** The currency of the book, taken only when neither the file nor the person names one, and said so. */
   bookCurrency: string;
+  /** The day it is at the firm: what is dated after it has not happened yet. Not given, nothing is ahead. */
+  today?: string | undefined;
   limits: { maxRows: number };
 }
 

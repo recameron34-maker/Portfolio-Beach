@@ -499,9 +499,9 @@ describe('the reporting template of the industry', () => {
 
   it('says of every line that is not read why', () => {
     const lines = skippedLines(sheetOf(reading));
-    expect(lines.filter((line) => line.includes('has no place for it'))).toEqual([
-      '42: A capital account statement has no place for it.',
-      '43: A capital account statement has no place for it.',
+    expect(lines.filter((line) => line.includes('goes by that name'))).toEqual([
+      '42: Nothing this portal keeps of a capital account statement goes by that name.',
+      '43: Nothing this portal keeps of a capital account statement goes by that name.',
     ]);
     const inside = `It is of row 18 ("Reconciliation for Unapplied Offset Balance (Roll-forward)"), a balance beside the account's own.`;
     expect(lines.filter((line) => line.includes("the account's own"))).toEqual(

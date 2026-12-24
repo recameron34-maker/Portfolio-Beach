@@ -13,6 +13,7 @@ import { unmarked } from './measures.js';
 import { wordsOfName } from './names.js';
 import type { FileNames } from './names.js';
 import { noAccount } from './no-account.js';
+import { orChoose } from './no-place.js';
 import { withPlanned } from './planned.js';
 import { sampleOf } from './read-table.js';
 import type { BookCell, BookGrid } from './reading.js';
@@ -677,7 +678,7 @@ const unread = (
     return say(
       unknown === true ? 'column_unknown' : 'column_left_out',
       unknown === true ? 'warning' : 'note',
-      `"${column.heading.text}" in ${column.cell} is not read: ${why}. It says "${sampleOf(cell)}".`,
+      `"${column.heading.text}" in ${column.cell} is not read: ${why}.${orChoose(reason)} It says "${sampleOf(cell)}".`,
       null,
       column.cell,
     );

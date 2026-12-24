@@ -166,6 +166,7 @@ export class BookService {
         choices: body.choices,
         lists: known.lists,
         bookCurrency: currency,
+        today: this.adapters.clock.today(),
         limits: { maxRows, maxPdfBytes, maxPages },
       });
       const rows = reading.rows.map((row, i): RowInput => {

@@ -74,7 +74,7 @@ describe('a sheet with a column for each investment', () => {
       'note B2: It has a column for each investment (B "Sample Alder Software", C "Sample Birch Dental" and 2 more), and is read as if each of them were a row, with the words in column A as the headings.',
       'warning A2: The name over each column is read as the company. Check that this is right.',
       'warning A13: Row 13, "LTM revenue", is not read: a holding has no place for it. It holds 4 cells.',
-      'warning A14: Row 14, "Rating", is not read: a holding has no place for it. It holds 4 cells.',
+      'warning A14: Row 14, "Rating", is not read: nothing this portal keeps of a holding goes by that name. Choose what it is if it belongs on record. It holds 4 cells.',
       'note: Amounts are read in millions, as the title in A2 says.',
     ]);
     expect(skippedLines(sheet)).toEqual([
@@ -322,7 +322,7 @@ Mock Larch Aerospace | 300 | 4
 `;
     const grids = drawnSheet('Places', odd);
     expect(saidLines(sheetOf(readSheets(grids)))).toEqual([
-      'warning: The rows could be vehicles or clients, and nothing on the sheet settles which. Say which they are to have them read.',
+      'warning: The rows could be vehicles or clients, and nothing on the sheet settles which. Say what they are to have them read. If they are neither, leave the sheet out.',
     ]);
     const told = readSheets(grids, [
       { sheet: 'Places', use: true, kind: 'company', columns: { A: 'company', B: null, C: null } },

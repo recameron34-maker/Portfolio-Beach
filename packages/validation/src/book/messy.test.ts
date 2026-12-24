@@ -414,11 +414,11 @@ const FILES: readonly Kept[] = [
         not row 1: It stands over the table.
         not row 2: It is empty.
         not row 7: It counts the rows.
-        warning C3: Column C, "Coverage Lead", is not read: a sponsor has no place for it. It holds 2 cells.
+        warning C3: Column C, "Coverage Lead", is not read: nothing this portal keeps of a sponsor goes by that name. Choose what it is if it belongs on record. It holds 2 cells.
         note E3: Column E, "Strategies", is read as the description. Check that this is right.
-        warning F3: Column F, "AUM (USDbn)", is not read: a sponsor has no place for it. It holds 3 cells.
-        warning G3: Column G, "Last Meeting", is not read: a sponsor has no place for it. It holds 2 cells.
-        warning H3: Column H, "Next Fund", is not read: a sponsor has no place for it. It holds 1 cell.
+        warning F3: Column F, "AUM (USDbn)", is not read: nothing this portal keeps of a sponsor goes by that name. Choose what it is if it belongs on record. It holds 3 cells.
+        warning G3: Column G, "Last Meeting", is not read: nothing this portal keeps of a sponsor goes by that name. Choose what it is if it belongs on record. It holds 2 cells.
+        warning H3: Column H, "Next Fund", is not read: nothing this portal keeps of a sponsor goes by that name. Choose what it is if it belongs on record. It holds 1 cell.
         note I3: Column I, "Comments", is not read: column E ("Strategies") gives the description already.
         note: Column B: "Watchlist" is read as Watch.
         note: Column D: "US" is read as North America.
@@ -451,7 +451,7 @@ const FILES: readonly Kept[] = [
         E Tel.: none
         F Last contacted: none
         note E1: Column E, "Tel.", is not read: the record keeps no phone numbers or addresses.
-        warning F1: Column F, "Last contacted", is not read: a contact has no place for it. It holds 1 cell.
+        warning F1: Column F, "Last contacted", is not read: nothing this portal keeps of a contact goes by that name. Choose what it is if it belongs on record. It holds 1 cell.
         warning: Column A gives a sponsor once over the rows it is for: the blank cell in row 3 is read as the one above it. Check that this is right.
         row 2 contact: sponsor Example Growth Partners A2, fullName Ana Probe B2, title Partner C2, email ana@example.com D2
         row 3 contact: sponsor Example Growth Partners A2, fullName Ben Probe B3, title IR C3, email ben@example.com D3
@@ -592,7 +592,7 @@ const FILES: readonly Kept[] = [
         C Vintage: vintage
         D Currency: currency
         E Size ($m): none
-        warning E1: Column E, "Size ($m)", is not read: a vehicle has no place for it. It holds 2 cells.
+        warning E1: Column E, "Size ($m)", is not read: nothing this portal keeps of a vehicle goes by that name. Choose what it is if it belongs on record. It holds 2 cells.
         note: Column B: "Fund of funds" is read as Primary program (fund of funds).
         row 2 vehicle: vehicle Sample Beach Co-Invest I, L.P. A2, vehicleType vehicle_type.co_invest B2, vintage 2020 C2, currency USD D2
         row 3 vehicle: vehicle Sample Beach Primary Program A3, vehicleType vehicle_type.primary_program B3, vintage 2019 C3, currency USD D3
@@ -841,7 +841,7 @@ const FILES: readonly Kept[] = [
         total in row 8: value 31250000.00 agrees
         note C5: Column C, "Prior FV", is not read: it is of an earlier date.
         note E5: Column E, "Change", is not read: it is a change, worked out from other figures.
-        warning G5: Column G, "Reviewer comment", is not read: a value has no place for it. It holds 2 cells.
+        warning G5: Column G, "Reviewer comment", is not read: nothing this portal keeps of a value goes by that name. Choose what it is if it belongs on record. It holds 2 cells.
         note: Amounts are read in thousands, as B3, beside "Currency:" says.
         note: Column B: "Market comps" is read as Market multiple.
         row 6 mark: company Trial Cedar Holdings A6, method valuation_method.market_multiple B6, value 18750000.00 D6, asOf 2026-09-30, vehicle Sample Beach Co-Invest I, L.P., currency USD

@@ -144,6 +144,7 @@ export const readSheets = (
   grids: BookGrid | readonly BookGrid[],
   choices: BookSheetChoice[] = [],
   fileName = 'Book.xlsx',
+  today?: string,
 ): BookFileReading =>
   readBookFile({
     fileName,
@@ -151,6 +152,7 @@ export const readSheets = (
     choices: { sheets: choices },
     lists: LISTS,
     bookCurrency: 'USD',
+    today,
     limits: { maxRows: 5000 },
   });
 

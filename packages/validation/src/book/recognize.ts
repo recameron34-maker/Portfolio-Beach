@@ -55,6 +55,7 @@ import type { FileNames } from './names.js';
 import { countCarry } from './net-of-carry.js';
 import { leaveNextFund } from './next-fund.js';
 import { whyNoAmount } from './no-amounts.js';
+import { whyNoPlace, withArticle } from './no-place.js';
 import { NUMBERS_THEM, TICKS, areTicks, numbersThem, readEachOnce } from './one-payment.js';
 import { areNoVintages } from './one-vintage.js';
 import { takeOurShare } from './our-share.js';
@@ -535,7 +536,7 @@ class Trial {
           return;
         }
         use.unknown = true;
-        use.reason = isBlank ? 'it has no heading' : `${withArticle(kind)} has no place for it`;
+        use.reason = isBlank ? 'it has no heading' : whyNoPlace(kind, heading);
         if (isBlank && at === 0) claims.push(...this.namesWithoutHeading(kind, use));
         return;
       }
@@ -574,7 +575,7 @@ class Trial {
         return [{ match: { ...match, field: match.field }, field, order, certain, fitting }];
       });
       if (tried.length === 0 && use.reason === null)
-        Object.assign(use, { unknown: true, reason: `${withArticle(kind)} has no place for it` });
+        Object.assign(use, { unknown: true, reason: whyNoPlace(kind, heading) });
       // "Initial investment" over days is when it was made, and over amounts how much.
       const oneFits = tried.some(({ fitting }) => fitting);
       for (const { match, field, order, certain, fitting } of tried) {
@@ -1184,9 +1185,6 @@ class Trial {
   }
 }
 
-/** "a holding", "an entity", in the middle of a sentence. */
-export const withArticle = (kind: BookKind): string =>
-  `a ${BOOK_KIND_SPECS[kind].label.toLowerCase()}`;
 /** "holdings", "sponsor funds", in the middle of a sentence. */
 const manyOf = (kind: BookKind): string => BOOK_KIND_SPECS[kind].plural.toLowerCase();
 
@@ -1780,7 +1778,7 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
         finding: say(
           'which_kind',
           'warning',
-          `The rows could be ${manyOf(choice.kind)} or ${manyOf(other.kind)}, and nothing on the sheet settles which. Say which they are to have them read.`,
+          `The rows could be ${manyOf(choice.kind)} or ${manyOf(other.kind)}, and nothing on the sheet settles which. Say what they are to have them read. If they are neither, leave the sheet out.`,
         ),
       });
     }

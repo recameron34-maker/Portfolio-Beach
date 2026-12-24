@@ -170,7 +170,7 @@ As of | 2026-09-30
     expect(saidLines(sheetOf(reading))).toEqual(
       expect.arrayContaining([
         'warning A5: "Hurdle" in A5 is not read: a holding has no place for it. It says "8%".',
-        'warning A6: "Board seat" in A6 is not read: a holding has no place for it. It says "Observer".',
+        'warning A6: "Board seat" in A6 is not read: nothing this portal keeps of a holding goes by that name. Choose what it is if it belongs on record. It says "Observer".',
       ]),
     );
   });

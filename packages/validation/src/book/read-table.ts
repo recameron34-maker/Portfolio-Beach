@@ -38,6 +38,7 @@ import type { BookField } from './kinds.js';
 import { isSameVehicle } from './names.js';
 import { measureIn, UNIT_WORDS, unmarked } from './measures.js';
 import type { Measure } from './measures.js';
+import { orChoose } from './no-place.js';
 import { noteOfOtherCase, oddAmounts, oddShares } from './odd-figures.js';
 import type { ReadFigure } from './odd-figures.js';
 import { BOOK_ANSWERS, answerTo, scaleOf } from './questions.js';
@@ -242,7 +243,7 @@ export function whyLeftOut(
     return say('column_differs', 'warning', apart, null, column.cell);
   }
   if (unknown !== true || held === 0) return say('column_left_out', 'note', why, null, column.cell);
-  const holds = `${why} It holds ${counted(held, 'cell')}.`;
+  const holds = `${why}${orChoose(reason)} It holds ${counted(held, 'cell')}.`;
   return say('column_unknown', 'warning', holds, null, column.cell);
 }
 

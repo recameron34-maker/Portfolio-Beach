@@ -56,7 +56,11 @@ describe('many figures, a row for each', () => {
       { row: 4, reason: 'It is worked out from other figures.', text: '% growth | 6% | 8%' },
       { row: 6, reason: 'It is worked out from other figures.', text: 'EBITDA margin | 20% | 21%' },
       { row: 7, reason: 'It is empty.', text: '' },
-      { row: 9, reason: 'A company quarter has no place for it.', text: 'Headcount | 420 | 431' },
+      {
+        row: 9,
+        reason: 'Nothing this portal keeps of a company quarter goes by that name.',
+        text: 'Headcount | 420 | 431',
+      },
     ]);
     expect(sheet.findings.map(({ code, severity }) => [code, severity])).toEqual([
       ['by_figure', 'note'],
@@ -64,7 +68,7 @@ describe('many figures, a row for each', () => {
       ['unit_taken', 'note'],
     ]);
     expect(sheet.findings[1]?.message).toBe(
-      'Row 9 ("Headcount") is not read: a company quarter has no place for it.',
+      'Row 9 ("Headcount") is not read: nothing this portal keeps of a company quarter goes by that name.',
     );
     expect(sheet.rowCount).toBe(2);
   });
@@ -252,13 +256,13 @@ describe('figures by row, in the ways they come', () => {
     const sheet = sheetOf(reading);
     expect(skippedLines(sheet)).toEqual([
       '3: It is worked out from other figures.',
-      '4: A company quarter has no place for it.',
-      '6: A company quarter has no place for it.',
+      '4: Nothing this portal keeps of a company quarter goes by that name.',
+      '6: Nothing this portal keeps of a company quarter goes by that name.',
     ]);
     expect(saidLines(sheet)).toEqual([
       'note B1: It has a row for each figure: the figures of one company at one date are read together, as one row.',
       'note C1: Column C says what each figure is in, and is read with it.',
-      'warning: Rows 4 and 6 ("Employees") are not read: a company quarter has no place for it.',
+      'warning: Rows 4 and 6 ("Employees") are not read: nothing this portal keeps of a company quarter goes by that name.',
       'note F1: Column F, "Dec-26E", is not read: it is a forecast, not a figure on record.',
     ]);
   });
