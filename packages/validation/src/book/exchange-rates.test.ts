@@ -299,6 +299,23 @@ describe('a sheet of exchange rates', () => {
       /^\d+: It is not filled in yet: it gives no rate\.$/,
     );
   });
+
+  it('is left alone where nothing calls them exchange rates, until a person does', () => {
+    const lines = ['Currency | Date | Rate', 'EUR | 2026-06-30 | 1.17', 'GBP | 2026-09-30 | 1.34'];
+    const reading = read('Rates', ...lines);
+    expect(reading.rows).toEqual([]);
+    expect(saidLines(sheetOf(reading)).join()).toContain(
+      'this is a list of exchange rates. Rates of interest can look the same, so nothing on it is read. If its rows are a record all the same, say what they are.',
+    );
+    const said = readSheets(drawnSheet('Rates', `\n${lines.join('\n')}\n`), [
+      { sheet: 'Rates', use: true, kind: 'exchange_rate' },
+    ]);
+    expect(ratesOf(said)).toEqual(['2026-06-30 EUR 1.17', '2026-09-30 GBP 1.34']);
+    const undated = read('Rates', 'Currency | Rate', 'EUR | 1.17', 'GBP | 1.34');
+    expect(saidLines(sheetOf(undated)).join()).toContain(
+      'Exchange rates are read only from rows that each have a day, a currency and a rate, so nothing on it is read.',
+    );
+  });
 });
 
 describe('a sheet with a rate beside other figures', () => {

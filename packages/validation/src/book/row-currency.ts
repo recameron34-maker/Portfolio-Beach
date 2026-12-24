@@ -64,6 +64,8 @@ export interface CurrencyInput {
   isOfFirst?: boolean;
   /** What one of them says of it and names none, or more than one. */
   open?: Fact | undefined;
+  /** What one of them says the investments are in, which their amounts need not be: "EUR holdings". */
+  ofRows?: Fact | undefined;
   /** What the other pages of the workbook say of all its sheets, for a sheet that says nothing. */
   elsewhere?: Pick<SaidElsewhere, 'currencies' | 'noCurrency'> | undefined;
   /** The column gives the currency a fund reports in, which the amounts need not be in. */
@@ -115,6 +117,7 @@ type Source =
   | 'others'
   | 'name'
   | 'beside'
+  | 'rows'
   | 'book';
 /** The ones that speak for one row. */
 const OF_THE_ROW: ReadonlySet<Source> = new Set(['typed', 'shown', 'column', 'over'] as const);
@@ -464,25 +467,27 @@ export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
       column === undefined ? elsewhere : columnCodes.length > 0 ? columnCodes : elsewhere;
     const [only] = others;
     if (only === undefined) {
-      if (name !== undefined) {
-        const { code, cell } = name;
-        if (agree(code, bookCurrency)) return take({ named: code, where: '', source: 'name' });
-        return leftOpen(
-          hold(
-            `the name in cell ${cell} says ${code}, and nothing here says what the amounts are in`,
-          ),
-          code,
+      /** One said of the investments, which is taken where it is the book's and asked about where not. */
+      const ofThem = (named: string, source: Source, says: string, ofAll = false): Settled =>
+        agree(named, bookCurrency)
+          ? take({ named, where: '', source })
+          : leftOpen(hold(says, ofAll), named);
+      if (name !== undefined)
+        return ofThem(
+          name.code,
+          'name',
+          `the name in cell ${name.cell} says ${name.code}, and nothing here says what the amounts are in`,
         );
-      }
-      if (beside !== undefined) {
-        const { code, sheet: other, cell } = beside;
-        if (agree(code, bookCurrency)) return take({ named: code, where: '', source: 'beside' });
-        return leftOpen(
-          hold(
-            `cell ${cell} of the sheet "${other}" says ${code} for this investment, and nothing here says what its amounts are in`,
-          ),
-          code,
+      if (beside !== undefined)
+        return ofThem(
+          beside.code,
+          'beside',
+          `cell ${beside.cell} of the sheet "${beside.sheet}" says ${beside.code} for this investment, and nothing here says what its amounts are in`,
         );
+      if (input.ofRows !== undefined) {
+        const { value, from } = input.ofRows;
+        const says = `${from} says ${value}, and nothing here says what the amounts are in`;
+        return ofThem(value, 'rows', says, true);
       }
       // One that is not their sum can be of them all converted, or of one row more than is here.
       if (total !== undefined && !agree(total.named, bookCurrency))
@@ -661,7 +666,7 @@ function ownCurrencies(
 
 /** Where the one currency of a sheet is said, the plainest place first. */
 function fromWhere(
-  { rows, sheet, elsewhere, report }: CurrencyInput,
+  { rows, sheet, elsewhere, report, ofRows }: CurrencyInput,
   sources: ReadonlySet<Source>,
   under: ReadonlyMap<string, NamedTotal>,
 ): string {
@@ -690,5 +695,6 @@ function fromWhere(
   if (named !== undefined) return `the name in cell ${named.name?.cell ?? ''}`;
   const beside = sources.has('beside') ? rows.find((row) => row.beside !== undefined) : undefined;
   if (beside !== undefined) return `the sheet "${beside.beside?.sheet ?? ''}"`;
+  if (sources.has('rows')) return ofRows?.from ?? '';
   return sources.has('shown') ? 'the signs the amounts are shown with' : BOOK_CURRENCY;
 }

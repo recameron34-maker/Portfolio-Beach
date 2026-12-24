@@ -1,4 +1,5 @@
 import { datesIn, nameApart, wordsIn } from './beside-name.js';
+import { measureOfPair } from './currency-in-title.js';
 import { MADE_LABEL } from './heading-words.js';
 import { dayIn, oneDay, readHeading } from './headings.js';
 import { measureBeside, pairInside } from './labels.js';
@@ -64,7 +65,8 @@ export function lineOver(text: string, besideIt: string | null = null): LineOver
   const whole = pair?.value ?? line;
   const label = besideIt ?? pair?.label ?? null;
   const nobody = { name: whole, whole, label, words: whole, day: null, isNobody: true };
-  const ofLabel = label === null ? null : measureBeside(label, whole);
+  const ofLabel =
+    label === null ? null : (measureBeside(label, whole) ?? measureOfPair(label, whole));
   if (ofLabel !== null) return { ...nobody, said: ofLabel };
   if (label !== null && MADE_LABEL.test(label)) return { ...nobody, said: NO_MEASURE };
   const { name, beside, isNobody } = nameApart(whole);

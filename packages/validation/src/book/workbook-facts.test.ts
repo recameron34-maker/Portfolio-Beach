@@ -447,6 +447,25 @@ describe('what a page says that is of something else', () => {
     );
   });
 
+  it('is of one sheet alone where the line is the name of that sheet', () => {
+    const VALUES = `
+Company              | Vehicle                  | As of      | Value
+Mock Larch Aerospace | Sample Beach Co-Invest I | 2026-09-30 | 9,000,000
+`;
+    for (const name of ['Holdings (EUR)', 'Holdings EUR', 'Portfolio EUR'])
+      for (const point of ['', '1. ']) {
+        const reading = readSheets([
+          sheet('Contents', `Quarterly report\n${point}${name}\n${point}Valuations`),
+          sheet(name, IN_FULL),
+          sheet('Valuations', VALUES),
+        ]);
+        expect(fixedOf(reading, name).currency, name).toBe('EUR, the name of the sheet');
+        expect(fixedOf(reading, 'Valuations').currency, name).toBe(
+          'USD, the currency of the book, because the sheet names none',
+        );
+      }
+  });
+
   it('is all it says where the file has no other sheet', () => {
     const reading = readSheets(sheet('Cover', `All amounts in EUR millions\n${POSITIONS}`));
     expect(firstOf(reading, 'Cover')).toBe('22000000.00 EUR none');
