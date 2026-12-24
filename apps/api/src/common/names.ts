@@ -49,7 +49,10 @@ const NAMES = {
     own: [i.investmentNumber, c.name, alsoCalled('company_alias', 'portfolio_company_id', c.id)],
     under: [v.name, f.name, s.name],
   },
-  contact: { own: [ct.fullName, ct.email], under: [s.name] },
+  contact: {
+    own: [ct.fullName, ct.email, sql`array_to_string(${whole(ct.otherEmails)}, ' ')`],
+    under: [s.name],
+  },
   // Not its sponsor: a reader outside that sponsor's wall is not given the name (decision 0033).
   deal: { own: [o.name, o.companyName] },
   notice: { own: [i.investmentNumber, c.name, f.name, v.name] },

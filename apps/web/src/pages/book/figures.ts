@@ -138,7 +138,8 @@ function cellsOf({ before, after }: BookPools, currency: string = BOOK_CURRENCY)
   ];
 }
 
-const HOME = "Home and each vehicle's page show the same until something else is added.";
+const HOME =
+  "Home and each vehicle's page show the same until something else is added or taken back.";
 
 function leadOf(
   { before, after, between, vehicles, all }: BookFigures,

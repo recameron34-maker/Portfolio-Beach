@@ -31,10 +31,6 @@ create table core.exchange_rate (
   updated_at timestamptz not null default now(), updated_by uuid,
   row_version integer not null default 1
 );
--- One rate in force for a currency and a day: two would let one amount be worth two things. Its
--- order is also the one the rates are read in.
-create unique index exchange_rate_one_approved on core.exchange_rate (currency, rate_date)
-  where status = 'record_status.approved';
 
 comment on table core.exchange_rate is
   'What one unit of a currency was in US dollars on a day. A corrected rate supersedes the earlier row, which stays readable.';
@@ -42,11 +38,18 @@ comment on table core.exchange_rate is
 -- Kept as every stated figure is, under the guard of mon.position_statement (migration 0055): an
 -- approved row never changes but to be superseded, and a superseded one is read-only.
 create trigger exchange_rate_guard before update on core.exchange_rate
-  for each row execute function mon.guard_position_statement();
+  for each row when (not pb.corrects()) execute function mon.guard_position_statement();
 create trigger exchange_rate_no_delete before delete on core.exchange_rate
   for each row execute function pb.reject_mutation();
 call pb.add_standard_columns_trigger('core.exchange_rate');
 call audit.add_history('core.exchange_rate');
+-- A file that brought rates can be taken back with them (migration 0092).
+call pb.may_be_taken_out('core.exchange_rate');
+
+-- One rate in force for a currency and a day: two would let one amount be worth two things. Its
+-- order is also the one the rates are read in.
+create unique index exchange_rate_one_approved on core.exchange_rate (currency, rate_date)
+  where status = 'record_status.approved' and taken_out_by is null;
 
 -- A rate says nothing of any position or client, and everyone sees figures that stand on it: read by
 -- everyone who is signed in, as the lists are. Written by whoever writes a cash flow. The rules have

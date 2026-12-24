@@ -3218,7 +3218,7 @@ The second reviews of the parts that were live ended while the sales part was be
 
 ### Session 74 (2026-12-23): issue 86, what holds no record puts none on record (decision 0041 D51, first part)
 
-**What was asked.** The owner loads the firm's own files from this morning on. The reader had been tried with the files we thought of. So four people who did not know its rules wrote about 480 made-up sheets the way a team keeps them and said what came out wrong. Three have reported so far: 113 faults. This release has the gravest of them; five builders have the rest.
+**What was asked.** The owner loads the firm's own files from this morning on. The reader had been tried with the files we thought of. So four AI agents that were not told its rules wrote about 480 made-up sheets the way a team keeps them and said what came out wrong. Three have reported so far: 113 faults. This release has the gravest of them; five builders have the rest.
 
 **What a person sees now that is different.**
 
@@ -3276,7 +3276,7 @@ The second reviews of the parts that were live ended while the sales part was be
 
 ### Session 77 (2026-12-23): issue 86, the file reader takes no rubbish (decision 0041 D51, the first part)
 
-**What was asked.** The owner's team loads its own spreadsheets. Most of what a team keeps holds no record of the portal, and most people press the button without reading every line. Four people who did not know the reader's rules wrote 491 made-up files (711 sheets) as such a team keeps them. The reader read 486 of the sheets, and offered 2,545 records.
+**What was asked.** The owner's team loads its own spreadsheets. Most of what a team keeps holds no record of the portal, and most people press the button without reading every line. Four AI agents that were not told the reader's rules wrote 491 made-up files (711 sheets) as such a team keeps them. The reader read 486 of the sheets, and offered 2,545 records.
 
 **What was wrong.** Task lists, bank accounts and bills became deals, investments or payments. Tables that add the book up by sector, year or sponsor became values of a company called after the file. A proposal the committee had declined became a commitment. The size of a deal on offer was taken for our own amount. What a sponsor's fund holds became ours. A call with its fee and its total on one row was counted twice, and today's value at the end of the working of a return was money received.
 
@@ -3290,6 +3290,43 @@ The second reviews of the parts that were live ended while the sales part was be
 
 **Joined.** The five touched the same places in the reader. Where two of them had a rule for the same thing it is one rule now, and four rules were added while joining: rows of nothing but our own vehicles hold nothing to record; the one investment a list is about is told from its title; the allocation of a deal to our vehicles is read as holdings; a page with labels never takes its name from the file.
 
-**Verified.** The numbers of the last run are in the pull request. Of the same 711 sheets the reader now reads 376 and offers 1,759 records. Four people with fresh eyes go through every one of the files before the second part is released, and their counts stand in that pull request.
+**Verified.** The numbers of the last run are in the pull request. Of the same 711 sheets the reader now reads 376 and offers 1,759 records. Four more AI agents go through every one of the files before the second part is released, and their counts stand in that pull request.
 
 **Left open.** Tables with the vehicles, clients, companies, funds, years or days across the top are still left out with words: the second part. The reader has no clock, so a day still to come raises no doubt. Revenue by quarter that does not say how long it covers is still read as twelve months, with a request to check it. A vehicle of ours that is called like any sponsor's fund, with nothing else on the sheet that says it is ours, gets a question it did not get before. Names already on record cannot help the reader yet.
+
+### Session 78 (2026-12-24): issue 86, an easy first sign-in (decision 0043)
+
+The owner wants to come in the first time without the key of 43 characters, and wants it easy for colleagues and still safe.
+
+**Built.**
+- *The owner, the first time:* on a portal nobody has come into yet, their own password is enough to begin. The page draws one code to scan with an authenticator app, asks for the six digits, and the portal is open. The same step takes the name of the firm.
+- *The owner, from then on:* the password and the six digits. The password alone opens nothing, sets up no second phone and shows no key.
+- *Colleagues:* an invitation is a message with a link and three steps, ready to copy. The code in it stands behind the `#`, which reaches no server.
+- *Guesses:* wrong passwords are counted for each address and for everybody together, and never hold up the full key or a colleague's link.
+- *Where it is explained:* `ChatGPT/hosting/README.md`, "Signing in", also with what to do when the site does not know the password.
+
+**Verified.** The numbers stand in the pull request. The code to scan was read back off the screen in a browser, and in the tests by a reader written apart from the maker. Two AI agents reviewed the sign-in, as a stranger and as the owner with colleagues; what they found and what became of it stands in decision 0043. No person has reviewed it. Earlier entries, decision 0041 and the handoff page called such agents people; that is put right.
+
+**Left open.** Passkeys, and a place the portal knows, so that the limit for everybody cannot keep the owner's password out: the next part.
+
+### Session 79 (2026-12-24): issue 86, how investor relations collects its client details
+
+- *Built:* a page in the private portal, **Guide > Investor relations** (`apps/web/src/private/InvestorRelationsPage.tsx`): five prompts to paste into the assistant the firm approved, each copied with one button, and a blank workbook with ten sheets (clients, their people, commitments, meetings and calls, requests, reporting needs, special terms, interest in new vehicles, key dates, questions and answers). The headings, the lists and the prompts come from one place, `investor-relations.ts`, so they cannot differ.
+- *Rules in every prompt:* only what a mail, a meeting or a file says, each row with its source, nothing guessed, no text of mails, no bank or identity details, nothing private about a person.
+- *Verified:* the page's tests, and a filled copy of the workbook read by the portal: the client commitments are taken, every other sheet is named and left out, and nothing on it becomes a wrong record.
+- *Open:* the pages and tables that keep the other nine sheets (`docs/handoff/plan-86/people.md`). They are to read exactly this workbook.
+
+### Session 80 (2026-12-24): issue 86, taking back what was added by mistake (decision 0041 D39, pull request 131)
+
+- *Built:* **Take this file back** on every approved file and form: the page says what leaves the book, what goes back to what it said before, and what stays because later work rests on it. One person asks with a reason, somebody else decides, and nothing is deleted. **Entered twice** joins two sponsors, funds, companies, clients or people, and can be undone. A later paper about the same holding and day replaces the earlier one, and both are kept (migrations 0092, 0095 and 0099).
+- *Somebody who works alone* decides from the second look, as with every other approval. The walk through the private portal does exactly that in each browser: it adds the workbook, takes it back, finds the book empty, adds it again and goes on from there.
+- *Verified:* a book saved by the live version opens with it, and every list answers. A second AI agent read the part and tried it; what it found is in the commits after `dce1741`. The numbers stand in the pull request.
+- *Open:* one row of a larger file cannot be taken back alone. A file of 7,800 rows takes about half a minute.
+
+### Session 81 (2026-12-24): issue 86, positions in other currencies (decision 0041 D26, pull request 132)
+
+- *Built:* every amount keeps the currency it was given in, and a total stands in US dollars by the rate of its day. Rates come from the sheet "Exchange rates" of the entry workbook, from a list or from a form, and never from anywhere else (migration 0101, docs/08 section 19). Without a rate the figures that need it stay open, and "What is missing" names the rate. No total adds up two currencies.
+- *Joined with taking back:* a rate leaves the book with the file that brought it, like every other record, and the audit trail says the currency of a record that left as it does of one that stayed.
+- *For the owner:* rows in other currencies of a workbook that was loaded before this release were held back. The workbook is added once more, and the portal takes only what is new in it.
+- *Verified:* the numbers stand in the pull request. A second AI agent read the part.
+- *Open:* `docs/handoff/plan-86/currencies.md`: the currency of an investment that has amounts cannot be changed (take its file back and load it again), and quarters from the accounting file are in US dollars.

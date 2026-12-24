@@ -28,6 +28,8 @@ const engine = process.argv.find((word) => word.startsWith('--in='))?.slice(5) ?
 assert.ok(ENGINES.includes(engine), `no engine is called "${engine}": ${ENGINES.join(', ')}`);
 const dist = process.argv.slice(2).find((word) => !word.startsWith('--'));
 
+/** What the owner made up in the Lab, and all they need to start with here. */
+const PASSWORD = 'Harbor9';
 const SCREEN = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
 const started = Date.now();
@@ -375,21 +377,39 @@ async function everyPage(person, addresses, at) {
 
 // ---- What a person does --------------------------------------------------------------------------
 
-/** Signs in over the pages: the code, then a code from the authenticator that they pair. */
-async function signIn(person, office, code, organization) {
+/**
+ * Signs in over the pages: the owner with their own password, a colleague with the link they were
+ * sent. Then each pairs an authenticator, whose key stands under the code to scan.
+ */
+async function signIn(person, office, { password, link, organization }) {
   const { page, complaints } = person;
-  await page.goto(`${AREA}/app/`);
-  await page.getByLabel('PE access code').fill(code);
-  await page.getByRole('button', { name: 'Login' }).click();
-  const key = await page.locator('#setup-key').innerText();
-  if (organization !== undefined) await page.getByLabel('Organization name').fill(organization);
+  if (link !== undefined) {
+    await page.goto(link.slice(0, -9));
+    await page.getByText('This link is not whole.').waitFor();
+  }
+  // The whole link in the same tab changes only what stands behind the #.
+  await page.goto(link ?? `${AREA}/app/`);
+  if (password !== undefined) await page.getByLabel('Password or access code').fill(password);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('heading', { level: 1, name: 'Set up your authenticator' }).waitFor();
+  assert.ok(await page.getByRole('img', { name: /^Code to scan/ }).isVisible());
+  assert.ok(!page.url().includes('#'), 'the code of the link stands in the address bar');
+  const key = await page.locator('#setup-key').textContent();
+  if (organization !== undefined)
+    await page.getByLabel('Name of your firm or team').fill(organization);
   await page
     .getByLabel('Six-digit code')
     .fill(await office.timeCode(key, Math.floor(Date.now() / 30_000)));
   // The sign-in page itself comes with a refusal, which is right.
   complaints.splice(0);
-  await page.getByRole('button', { name: 'Verify' }).click();
+  // Pressed twice, as people do, while the first answer is on its way.
+  await page.route('**/secret/team/verify', async (route) => {
+    await new Promise((done) => setTimeout(done, 400));
+    await route.continue();
+  });
+  await page.getByRole('button', { name: 'Finish' }).dblclick();
   await look(person, 'The portal as it opens');
+  await page.unroute('**/secret/team/verify');
 }
 
 /** Gives a file to Add files and opens what was read of it. */
@@ -419,6 +439,30 @@ async function add(person) {
   await page.waitForURL(/#\/data\/files\/[0-9a-f-]{36}$/);
   await main.getByText(/rows? added to the book\./).waitFor();
   await settled(person);
+}
+
+/**
+ * Takes back the file on the page, as somebody who works alone does: the owner asks with a reason,
+ * and decides on it in the second look. Gives what the page says of it then.
+ */
+async function takeFileBack(owner) {
+  const { page, main } = owner;
+  await main.getByRole('button', { name: 'Take this file back', exact: true }).click();
+  await main.getByRole('list', { name: 'Leaves the book' }).waitFor();
+  await look(owner, 'What taking the workbook back would do');
+  await main.getByRole('button', { name: 'Ask to take it back' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox').fill(REASON);
+  await dialog.getByRole('button', { name: 'Ask to take it back' }).click();
+  await main.getByTestId('take-back-asked').waitFor();
+  await main
+    .getByTestId('take-back-own')
+    .getByRole('button', { name: 'Take a second look' })
+    .click();
+  await main.getByRole('button', { name: 'Approve: take the file back' }).click();
+  await main.getByText('Nothing of it is in the book any more.').waitFor();
+  await look(owner, 'The workbook, taken back');
+  await takeSeat(owner, false);
 }
 
 /** Home, against the figures worked out by hand. */
@@ -797,9 +841,9 @@ async function onPhone(phone) {
 }
 
 /** A colleague who may only read: the same figures, and nothing to change on any page. */
-async function asReader(reader, office, code) {
+async function asReader(reader, office, link) {
   const { page, main, context } = reader;
-  await signIn(reader, office, code);
+  await signIn(reader, office, { link });
   await holdHome(reader, 'a colleague who may only read');
   await logoIn(page.getByRole('banner'));
   // What was given to them before they came is theirs: in their own work and in their own week.
@@ -836,7 +880,10 @@ async function fullPortal() {
   const office = await open();
   const owner = await sit(office, SCREEN);
   const { page, main } = owner;
-  await signIn(owner, office, office.ownerCode, 'Example Capital');
+  await signIn(owner, office, {
+    password: await office.passwordOfTheLab(PASSWORD),
+    organization: 'Example Capital',
+  });
   await main.getByText('The portfolio is empty').waitFor();
   await look(owner, 'Home with nothing on record');
   const forPhone = await page.locator('link[rel="manifest"]').evaluate(async ({ href }) => {
@@ -858,6 +905,16 @@ async function fullPortal() {
   await main.getByText(`${rows} rows added to the book.`).waitFor();
   await look(owner, 'The workbook, taken in');
   say(`the workbook is in the book: ${rows} rows`);
+
+  // Everything after this stands on the same workbook, taken back and added once more.
+  await takeFileBack(owner);
+  await go(owner, '/');
+  await main.getByText('The portfolio is empty').waitFor();
+  await look(owner, 'Home once the workbook was taken back');
+  await give(owner, 'Entry workbook.xlsx', 'application/octet-stream', workbook);
+  await add(owner);
+  await main.getByText(`${rows} rows added to the book.`).waitFor();
+  say('it was taken back, which left the book empty, and added again');
 
   // The paper writes the fund's name another way than the workbook does, and by more than the legal
   // form at its end, which the reader settles by itself.
@@ -919,7 +976,9 @@ async function fullPortal() {
   await main.getByRole('textbox', { name: 'Name' }).first().fill(COLLEAGUE);
   await main.getByRole('combobox', { name: 'Role' }).selectOption('reader');
   await main.getByRole('button', { name: 'Invite' }).click();
-  const code = await page.getByTestId('new-code').locator('code').nth(1).innerText();
+  const invitation = await page.getByTestId('invitation').innerText();
+  const link = /^https:\S+\/join#[\w-]{43}$/m.exec(invitation)?.[0];
+  assert.ok(link !== undefined, 'the invitation carries no link');
   await giveToColleague(owner);
   await go(owner, '/team');
   say('a colleague was invited, and has a task and a day on the schedule before they come');
@@ -940,7 +999,7 @@ async function fullPortal() {
   const looked = await Promise.all([
     everyPage(owner, await menuOf(page), (address) => look(owner, `${address} on a screen`)),
     onPhone(await sit(office, PHONE, session)),
-    asReader(await sit(office, SCREEN), office, code),
+    asReader(await sit(office, SCREEN), office, link),
   ]);
   say(`pages looked at: ${looked.join(', ')} (on a screen, on a phone, by a reader)`);
 
@@ -965,10 +1024,17 @@ async function fullPortal() {
   say(`forms opened and left again: ${String(opened.size)}, and the book is as it was`);
 
   await page.getByRole('button', { name: 'Sign out' }).click();
-  await page.getByLabel('PE access code').waitFor();
+  await page.getByLabel('Password or access code').waitFor();
   const late = await office.ask('GET', 'book', { cookie: session });
   assert.equal(late.status, 401, 'the book still opens after signing out');
-  say('signed out');
+  // The password was enough once. From then on it leads to the six digits and no further.
+  await page.getByLabel('Password or access code').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('heading', { level: 1, name: 'Verify your sign-in' }).waitFor();
+  assert.equal(await page.locator('#setup-key').count(), 0, 'the key is shown a second time');
+  await page.goto(`${AREA}/app/`);
+  await page.getByLabel('Password or access code').waitFor();
+  say('signed out, and the password alone does not lead back in');
 }
 
 /** Without a connection the earlier portal says so, keeps what was typed and goes on once it is back. */

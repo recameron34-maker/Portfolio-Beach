@@ -25,7 +25,7 @@ import {
 import { ProblemError } from '../common/problem.js';
 import { DbService } from '../db/db.service.js';
 import { ExportsService } from '../exports/exports.service.js';
-import { changesIn, recordsHolding, recordsOf, takenIn } from './records.js';
+import { changesIn, isAnId, pairIn, recordsHolding, recordsOf, takenIn } from './records.js';
 
 export type AuditListOptions = z.output<typeof auditQuery>;
 
@@ -117,20 +117,38 @@ async function readEvents(
     .limit(limit + 1);
   const part = rows.slice(0, limit);
   if (newer !== undefined) part.reverse();
+  const facts = part.map(({ details }) => changesIn(details));
+  // An id inside a change says nothing of what it is one of; an event does of its own record.
   const named = await recordsOf(
     tx,
-    part.flatMap(({ event }) => event.entityId ?? []),
+    new Map([
+      ...facts
+        .flat()
+        .flatMap(({ before, after }) => [before, after].filter(isAnId))
+        .map((id) => [id, null] as const),
+      ...part.flatMap(({ event: { entity, entityId } }) =>
+        entityId === null ? [] : [[entityId, entity] as const],
+      ),
+    ]),
   );
+  const told = (value: string | null): string | null =>
+    value === null ? null : (named.get(value)?.name ?? value);
   return {
-    items: part.map(({ event, details }) => {
+    items: part.map(({ event, details }, i) => {
       const record = named.get(event.entityId ?? '') ?? null;
       const unseen = event.entityId !== null && record === null;
+      const changes = record === null ? [] : (facts[i] ?? []);
       return {
         ...event,
         reason: unseen ? null : event.reason,
         record,
-        changes: record === null ? [] : changesIn(details),
+        changes: changes.map((one) => ({
+          ...one,
+          before: told(one.before),
+          after: told(one.after),
+        })),
         taken: unseen ? null : takenIn(event.action, details),
+        ...(record === null ? {} : pairIn(event.action, details)),
       };
     }),
     keys: part.map(({ event, exactAt }) => encodeCursor([exactAt, event.id])),

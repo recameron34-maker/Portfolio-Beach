@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { issuedWeeklyReport } from '@pb/contracts';
-import type { BookFile } from '@pb/contracts';
+import type { BookFile, BookRow, DoubleRequest, TakeBackRequest } from '@pb/contracts';
 import { ControlTotals } from '@pb/validation';
 import { formatDate } from '../lib/format.js';
 import { fileNameOf } from '../lib/take-away.js';
@@ -36,8 +36,10 @@ import {
 import { CONTACTS, noteFixture, pageOfNotes, theirNote } from '../test/notes-api.js';
 import { renderWithQuery } from '../test/render.js';
 import { computerIn } from '../test/zone.js';
-import { fileSentence } from './book/book.js';
+import { becameWords, fileSentence } from './book/book.js';
+import * as doubles from './book/doubles.js';
 import { RecordListPage } from './book/RecordList.js';
+import * as takeBack from './book/take-back.js';
 import { givenWords, hold } from './book/totals.js';
 import { dayOf as dayOfWire } from './capital/wires.js';
 import { datePart } from './deal/data.js';
@@ -128,6 +130,51 @@ const withdrawnStatistic = statistic({
   withdrawReason: 'Counted twice',
 });
 
+/** Taking that file back, asked for and approved that evening. */
+const takingBack: TakeBackRequest = {
+  id: '00000000-0000-4000-8000-000000000972',
+  state: 'Done',
+  reason: 'A test file',
+  restOnly: false,
+  askedBy: 'Sample Operations One',
+  isOwn: false,
+  askedAt: EVENING,
+  decidedBy: 'Sample Approver One',
+  decidedAt: EVENING,
+  decisionReason: null,
+  result: { left: [{ called: 'funds', count: 3 }], wentBack: 0, stayed: [] },
+};
+/** Two records that were made one, asked for and approved that evening. */
+const joining: DoubleRequest = {
+  id: '00000000-0000-4000-8000-000000000973',
+  what: 'join',
+  state: 'Done',
+  reason: 'One and the same',
+  stays: '00000000-0000-4000-8000-000000000974',
+  takes: [],
+  apart: false,
+  askedBy: 'Sample Operations One',
+  isOwn: false,
+  askedAt: EVENING,
+  decidedBy: 'Sample Approver One',
+  decidedAt: EVENING,
+  decisionReason: null,
+};
+const twoOfThem = {
+  kind: 'sponsor' as const,
+  stays: { id: joining.stays, name: 'Trial Gull Partners', sponsor: null },
+  leaves: {
+    id: '00000000-0000-4000-8000-000000000975',
+    name: 'Trial Gull Partners LLC',
+    sponsor: null,
+  },
+};
+/** A row of a file that somebody turned down. */
+const turnedDown = {
+  status: 'rejected',
+  decided: { by: 'Sample Approver One', at: EVENING, reason: 'Sold before' },
+} as BookRow;
+
 /** What the pages say of a moment of that evening, each by the words it says it in. */
 const SAID: readonly [string, () => (string | null)[]][] = [
   ['who approved a version of a wording', () => [versionApproval(approvedWording)]],
@@ -139,6 +186,37 @@ const SAID: readonly [string, () => (string | null)[]][] = [
   [
     'who gave a total of it, and who added its rows all the same',
     () => givenWords(hold(new ControlTotals(taken), total)),
+  ],
+  ['who turned a row of it down', () => [becameWords(turnedDown)]],
+  [
+    'who asked for a file to be taken back, and what became of it',
+    () => [
+      takeBack.askedWords(takingBack),
+      takeBack.decidedWords(takingBack),
+      takeBack.takenBackWords(
+        { at: EVENING, by: takingBack.askedBy, reason: takingBack.reason, isPart: false },
+        'book',
+      ),
+      takeBack.setAsideWords({ at: EVENING, by: takingBack.askedBy, replacedBy: null }),
+      takeBack.originWords({
+        fileId: taken.id,
+        source: 'entry',
+        fileName: 'Sponsor form',
+        at: EVENING,
+        by: takingBack.askedBy,
+        added: true,
+        rows: 1,
+      }),
+    ],
+  ],
+  [
+    'who asked for two records to be one, and since when they are',
+    () => [
+      doubles.askedWords(joining),
+      doubles.decidedWords(joining),
+      doubles.waitingWords({ ...twoOfThem, ...joining, stays: twoOfThem.stays }),
+      doubles.joinedWords({ ...twoOfThem, at: EVENING, by: joining.decidedBy }),
+    ],
   ],
   ['when a quarter was approved', () => [approvedOnText(EVENING)]],
   ['when a valuation was approved', () => [approvedOn(EVENING)]],

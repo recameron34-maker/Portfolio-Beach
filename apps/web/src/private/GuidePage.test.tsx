@@ -19,7 +19,7 @@ import {
 } from '../app/nav.js';
 import { commandLabel } from '../lib/states.js';
 import GuidePage from './GuidePage.js';
-import { TEAM_LINK } from './nav.js';
+import { INVESTORS_LINK, TEAM_LINK } from './nav.js';
 
 vi.mock('../app/env.js', () => ({ previewMode: false, privateMode: true }));
 vi.mock('@tanstack/react-router', async () =>
@@ -93,6 +93,7 @@ describe('the guide of the private portal', () => {
       'Who does what',
       'Inviting somebody',
       'A second look',
+      'Investor relations',
       'Saving',
       'Going back',
     ]);
@@ -107,6 +108,9 @@ describe('the guide of the private portal', () => {
     ['Statements and reports', 'then there is no document to open'],
     ['What is late', 'the portal sends nothing'],
     ['Who is where', 'Time away needs no reason'],
+    ['Something added by mistake', 'Once somebody else approves it'],
+    ['Something added by mistake', 'the page offers you Take a second look'],
+    ['The same one twice', 'Once somebody else approves it'],
     ['Values', 'Locked as soon as it is added'],
     ['Client packages', 'an approver accepts it with a reason'],
     ['Anything by its name', 'the beginning of its text'],
@@ -134,7 +138,7 @@ describe('the guide of the private portal', () => {
         ADMIN_TABS,
         BOOK_LINKS,
         DATA_LINKS,
-        [TEAM_LINK],
+        [TEAM_LINK, INVESTORS_LINK],
       ]
         .flat()
         .map(({ to }) => to)
@@ -151,6 +155,12 @@ describe('the guide of the private portal', () => {
     ['Send for review', 'pages/book/Reading.tsx'],
     ['Taken in before', 'pages/book/AddFiles.tsx'],
     ['Record the payment', 'pages/capital/NoticePayment.tsx'],
+    ['Take this file back', 'pages/book/take-back.ts'],
+    ['Take it back', 'pages/book/take-back.ts'],
+    ['Entered twice', 'pages/book/Doubles.tsx'],
+    ['They are two', 'pages/book/Doubles.tsx'],
+    ['Replaced by a later one', 'pages/documents/other-papers.ts'],
+    ['Ask to join them', 'pages/book/DoublePair.tsx'],
     ['New opportunity', 'pages/pipeline/Pipeline.tsx'],
     ['Edit', 'pages/book/RecordButton.tsx'],
     ['Add quarter', 'pages/book/InvestmentActions.tsx'],

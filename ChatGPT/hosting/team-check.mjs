@@ -7,11 +7,11 @@ import { timeCode } from './team/auth.mjs';
 const peCode = randomBytes(32).toString('base64url');
 const peDigest = createHash('sha256').update(peCode).digest('hex');
 async function enroll(page, owner = false) {
-  const secret = await page.locator('#setup-key').innerText();
+  const secret = await page.locator('#setup-key').textContent();
   const code = await timeCode(secret, Math.floor(Date.now() / 30000));
   if (owner) await page.locator('#organization').fill('Example Capital');
   await page.locator('#otp').fill(code);
-  await page.getByRole('button', { name: 'Verify', exact: true }).click();
+  await page.getByRole('button', { name: 'Finish', exact: true }).click();
 }
 import assert from 'node:assert/strict';
 
@@ -206,11 +206,17 @@ async function check(shared) {
     await show(personal, 'Lock Lab');
     await status(personal, path + '/state', null, 401);
     await personal.goto(origin + path + '/portal');
-    for (const value of [pin, code]) {
-      await personal.locator('#code').fill(value);
-      await btn(personal, 'Login');
-      await show(personal, 'Check your PE code. It may be expired or revoked.');
-    }
+    // The Lab's own long key opens no portal. The password of its owner sets up an empty one,
+    // which takes the authenticator too.
+    await personal.locator('#code').fill(code);
+    await btn(personal, 'Continue');
+    await show(
+      personal,
+      'This was not recognized. Check your password, or the link you were given: it may have expired or been removed.',
+    );
+    await personal.locator('#code').fill(pin);
+    await btn(personal, 'Continue');
+    await show(personal, 'Set up your authenticator');
     await status(personal, path + '/members', null, 401);
     await personal.context().close();
     contexts.pop();
@@ -228,18 +234,13 @@ async function check(shared) {
     assert.equal(configure, 200);
     await owner.goto(origin + path);
     await owner.locator('#code').fill(temporary);
-    await btn(owner, 'Login');
-    await show(owner, 'Pair your authenticator');
-    assert.equal(await owner.locator('#setup-key').count(), 0);
-    await status(owner, path + '/state', null, 401);
-    await owner.locator('#code').fill(peCode);
     await btn(owner, 'Continue');
-    await owner.locator('#setup-key').waitFor();
+    await owner.locator('#setup-key').waitFor({ state: 'attached' });
     await status(owner, path + '/state', null, 401);
     await owner.locator('#organization').fill('Example Capital');
     await owner.locator('#otp').evaluate((el) => el.removeAttribute('pattern'));
     await owner.locator('#otp').fill('000');
-    await btn(owner, 'Verify');
+    await btn(owner, 'Finish');
     await show(owner, 'Check your authenticator. Enter a fresh six-digit code.');
     await enroll(owner, true);
     await show(owner, 'Example Capital · PE team book');
@@ -249,16 +250,17 @@ async function check(shared) {
     const join = async (alias, role) => {
       await owner.getByLabel('Team member').fill(alias);
       await owner.getByRole('combobox', { name: 'Role', exact: true }).selectOption(role);
-      await btn(owner, 'Create team code');
-      const field = owner.getByRole('textbox', { name: 'New team code', exact: true });
-      const credential = await field.inputValue();
-      assert.ok(credential.length === 43);
+      await btn(owner, 'Invite');
+      const field = owner.getByRole('textbox', { name: 'Invitation link', exact: true });
+      const [address, credential] = (await field.inputValue()).split('#');
+      assert.equal(address, origin + path + '/join');
+      assert.equal(credential.length, 43);
       await btn(owner, 'Done');
       await show(owner, alias);
       const member = await tab();
       await member.goto(origin + path);
       await member.locator('#code').fill(credential);
-      await btn(member, 'Login');
+      await btn(member, 'Continue');
       await enroll(member);
       await show(member, 'Example Capital · PE team book');
       assert.equal(member.url(), origin + path);
@@ -356,7 +358,7 @@ async function check(shared) {
     await owner.locator('#code').waitFor();
     await status(owner, path + '/state', null, 401);
     await owner.locator('#code').fill(temporary);
-    await btn(owner, 'Login');
+    await btn(owner, 'Continue');
     await owner.locator('#otp').waitFor();
     assert.equal(await owner.locator('#setup-key').count(), 0);
     await status(owner, path + '/state', null, 401);

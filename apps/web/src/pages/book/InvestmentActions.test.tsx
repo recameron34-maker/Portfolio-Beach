@@ -11,6 +11,10 @@ import { sentPosts, sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { InvestmentActions } from './InvestmentActions.js';
 
+vi.mock('@tanstack/react-router', async () =>
+  (await import('../../test/router-mock.js')).routerMock(),
+);
+
 const COMPANY = 'Trial Lagoon Holdings';
 const VEHICLE = 'Sample Beach Co-Invest I';
 const NUMBER = 'INV-0101';

@@ -1,5 +1,5 @@
 import { pgSchema, text, timestamp, uuid } from 'drizzle-orm/pg-core';
-import { standardColumns } from './columns.js';
+import { standardColumns, takenOut } from './columns.js';
 
 export const rel = pgSchema('rel');
 
@@ -9,7 +9,10 @@ export const contact = rel.table('contact', {
   sponsorId: uuid('sponsor_id').notNull(),
   fullName: text('full_name').notNull(),
   email: text('email').notNull(),
+  /** Of a record of the same person that was joined with this one (migration 0095). */
+  otherEmails: text('other_emails').array().notNull().default([]),
   title: text('title'),
+  ...takenOut,
   ...standardColumns,
 });
 

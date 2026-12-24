@@ -117,8 +117,10 @@ beforeEach(() => {
 
 describe('the simulated list of what waits', () => {
   it('asks every area the API asks: each kind has its source, once', () => {
-    // The demo keeps no notes, so nothing in it can have a next step.
-    expect([...WORK_SOURCES.flatMap(({ kinds }) => kinds), 'next_step'].toSorted()).toEqual(
+    // The demo keeps no notes, so nothing in it can have a next step, and it takes no file into the
+    // book, so nothing in it is asked to be taken back.
+    const left: WorkKind[] = ['next_step', 'correction'];
+    expect([...WORK_SOURCES.flatMap(({ kinds }) => kinds), ...left].toSorted()).toEqual(
       [...workKind.options].toSorted(),
     );
   });

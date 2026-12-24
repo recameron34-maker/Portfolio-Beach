@@ -290,6 +290,27 @@ function useNextPlace(things: number): (button: HTMLButtonElement | null) => voi
 
 const ROLES = ['editor', 'reviewer', 'reader'] as const;
 
+/**
+ * What the owner sends to somebody they invite (decision 0043): the link and what to do with it.
+ * The code stands behind the # of the link, which a browser sends to no server.
+ */
+function invitationOf(given: { name: string; code: string; expires: number }): string {
+  const portal = new URL('./', window.location.href);
+  return [
+    `Hello ${given.name},`,
+    '',
+    'this link is your way into our private equity portal:',
+    '',
+    new URL(`../join#${given.code}`, portal).href,
+    '',
+    '1. Open it on your computer and choose Continue.',
+    '2. Scan the code it shows with an authenticator app on your phone. In Microsoft Authenticator, add an account and choose Other account.',
+    '3. Enter the six digits the app shows.',
+    '',
+    `Keep this message: you sign in with the link each time, together with the six digits. It works until ${momentOf(given.expires)} and is meant for you alone.`,
+  ].join('\n');
+}
+
 function People(): ReactNode {
   const desk = useDesk();
   const list = useStore(['members'], (server) => server.members());
@@ -310,7 +331,7 @@ function People(): ReactNode {
       setName('');
       teamAgain();
     },
-    (_result, input) => `${input.alias} can sign in with the code below.`,
+    (_result, input) => `${input.alias} is invited. Send them what is written below.`,
   );
   const extend = useAction(
     say,
@@ -327,7 +348,6 @@ function People(): ReactNode {
   );
   const members = list.data ?? [];
   const inviting = useNextPlace(members.length + (given === null ? 0 : 1));
-  const address = new URL('./', window.location.href).href;
   return (
     <Card>
       <SectionHeader
@@ -450,17 +470,16 @@ function People(): ReactNode {
       </form>
       <Said said={said} />
       {given === null ? null : (
-        <div data-testid="new-code">
+        <div data-testid="invitation">
           <p>
-            {`Give ${given.name} this address and this code. They pair an authenticator app of their own the first time. The code works until ${momentOf(given.expires)} and is shown only here, only now.`}
+            {`Send this to ${given.name} alone, in a message only they read: whoever opens the link first pairs their own authenticator with it. It is shown only here, only now.`}
           </p>
-          <code className="pb-team-code">{address}</code>
-          <code className="pb-team-code">{given.code}</code>
+          <p className="pb-team-invitation">{invitationOf(given)}</p>
           <span className="pb-command-buttons">
             <Button
               size="small"
               onClick={() => {
-                void navigator.clipboard.writeText(given.code).then(
+                void navigator.clipboard.writeText(invitationOf(given)).then(
                   () => {
                     say(null);
                     setCopied(true);
@@ -468,13 +487,13 @@ function People(): ReactNode {
                   () => {
                     say({
                       tone: 'bad',
-                      text: 'The browser did not copy it. Select the code and copy it yourself.',
+                      text: 'The browser did not copy it. Select the invitation and copy it yourself.',
                     });
                   },
                 );
               }}
             >
-              {copied ? 'Copied' : 'Copy the code'}
+              {copied ? 'Copied' : 'Copy the invitation'}
             </Button>
             <Button
               size="small"
@@ -483,7 +502,7 @@ function People(): ReactNode {
                 setGiven(null);
               }}
             >
-              I have passed it on
+              I have sent it
             </Button>
           </span>
         </div>
@@ -507,39 +526,38 @@ function People(): ReactNode {
   );
 }
 
-function YourName(): ReactNode {
-  const desk = useDesk();
-  const { seat } = useDeskView();
-  const [name, setName] = useState(seat.name === 'Owner' ? '' : seat.name);
+interface Naming {
+  title: string;
+  about: string;
+  label: string;
+  /** As many letters as the store takes. */
+  most: number;
+  now: string;
+  button: string;
+  save: (name: string) => Promise<void>;
+  done: (name: string) => string;
+}
+
+/** A name that the owner puts right. */
+function Named({ title, about, label, most, now, button, save, done }: Naming): ReactNode {
+  const [name, setName] = useState(now);
   const [said, say] = useState<Outcome | null>(null);
-  const teamAgain = useTeamAgain();
-  const rename = useAction(
-    say,
-    async (alias: string) => {
-      await desk.server.rename(alias);
-      teamAgain();
-    },
-    (_result, alias) =>
-      `Your name is ${alias} now, on what you did before as well. Until your next visit this page still shows the old one, and the versions saved so far keep it.`,
-  );
+  const change = useAction(say, save, (_result, given) => done(given));
   return (
     <Card>
-      <SectionHeader>Your name</SectionHeader>
-      <p className="pb-meta">
-        The audit trail and the approvals show this name. Use your own, so a reader knows who it
-        was.
-      </p>
+      <SectionHeader>{title}</SectionHeader>
+      <p className="pb-meta">{about}</p>
       <form
         className="pb-team-form"
         onSubmit={(event) => {
           event.preventDefault();
-          if (name.trim() !== '') rename.run(name.trim());
+          if (name.trim() !== '') change.run(name.trim());
         }}
       >
-        <Field label="Name">
+        <Field label={label}>
           <Input
             value={name}
-            maxLength={40}
+            maxLength={most}
             onChange={(_event, data) => {
               setName(data.value);
             }}
@@ -547,13 +565,55 @@ function YourName(): ReactNode {
         </Field>
         <Button
           type="submit"
-          disabledFocusable={rename.busy || name.trim() === '' || name.trim() === seat.name}
+          disabledFocusable={change.busy || name.trim() === '' || name.trim() === now}
         >
-          Save the name
+          {button}
         </Button>
       </form>
       <Said said={said} />
     </Card>
+  );
+}
+
+function YourName(): ReactNode {
+  const desk = useDesk();
+  const { seat } = useDeskView();
+  const teamAgain = useTeamAgain();
+  return (
+    <Named
+      title="Your name"
+      about="The audit trail and the approvals show this name. Use your own, so a reader knows who it was."
+      label="Name"
+      most={40}
+      now={seat.name === 'Owner' ? '' : seat.name}
+      button="Save the name"
+      save={async (alias) => {
+        await desk.server.rename(alias);
+        teamAgain();
+      }}
+      done={(alias) =>
+        `Your name is ${alias} now, on what you did before as well. Until your next visit this page still shows the old one, and the versions saved so far keep it.`
+      }
+    />
+  );
+}
+
+function FirmName(): ReactNode {
+  const desk = useDesk();
+  const { organization } = useDeskView();
+  return (
+    <Named
+      title="Your firm's name"
+      about="It stands at the top of every page, as long as there is no logo."
+      label="Name of the firm or team"
+      most={48}
+      now={organization}
+      button="Save the firm's name"
+      save={(name) => desk.nameFirm(name)}
+      done={(name) =>
+        `The name is ${name} now. Colleagues see it the next time they open the portal.`
+      }
+    />
   );
 }
 
@@ -725,6 +785,7 @@ export default function TeamPage(): ReactNode {
         <>
           <People />
           <YourName />
+          <FirmName />
           <FirmLogo />
         </>
       ) : null}

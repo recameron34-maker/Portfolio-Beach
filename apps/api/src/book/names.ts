@@ -171,6 +171,18 @@ function closeness(a: Shape, b: Shape): number | null {
   return edits <= allowed && onlySlips(a.words, b.words) ? edits : null;
 }
 
+/**
+ * Whether two names on record are likely one: the same, or close, with the same numbers in them. A
+ * fund without its number may be any of a series, and is asked about for no one of them.
+ */
+export function areLikelyOne(a: string, b: string): boolean {
+  const [one, other] = [shapeOf(a), shapeOf(b)];
+  return (
+    one.marks.join(' ') === other.marks.join(' ') &&
+    (one.key === other.key || closeness(one, other) !== null)
+  );
+}
+
 /** Whether two names are close enough for a person to be asked. */
 export function areNear(a: string, b: string): boolean {
   return closeness(shapeOf(a), shapeOf(b)) !== null;

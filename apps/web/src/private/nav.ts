@@ -1,5 +1,11 @@
 /** What to do when, and where a figure comes from: for the people the owner invites. */
 export const GUIDE_LINK = { label: 'Guide', to: '/guide', href: '/guide' } as const;
+/** How investor relations collects what it knows of its clients; the guide leads to it. */
+export const INVESTORS_LINK = {
+  label: 'Investor relations',
+  to: '/guide/investor-relations',
+  href: '/guide/investor-relations',
+} as const;
 /** Saved versions, who has access, and what they did. */
 export const TEAM_LINK = { label: 'Versions and team', to: '/team', href: '/team' } as const;
 

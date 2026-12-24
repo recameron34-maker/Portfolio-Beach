@@ -1,8 +1,9 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { FUND_COMMITMENT_DEAL_TYPE, largestShare } from '@pb/workflows';
 import type { VehicleShare } from '@pb/workflows';
+import { keyOfName } from '../common/name-key.js';
 import { isUniqueViolation } from '../common/pg-errors.js';
 import { ProblemError } from '../common/problem.js';
 import type { AuditWriter } from '../db/db.service.js';
@@ -16,7 +17,7 @@ import type { LockedOpportunity } from './rows.js';
  * fund and deal type come from the opportunity as they were captured, and the entry date is the
  * closing's close date (the single source of every close date). The portfolio company is created
  * from the company name when the deal did not name one yet, or linked to the company already on
- * record under that name, so no second record is made.
+ * record under that name, its own or another one it goes by, so no second record is made.
  *
  * A deal into a fund becomes commitments: each vehicle's commitment to the fund, for what it
  * received, and the position that carries it (portfolio/commitment-position.ts), whose company
@@ -142,6 +143,16 @@ async function companyOf(
     await tx.select({ id: pc.id }).from(pc).where(eq(pc.canonicalName, canonical)).limit(1)
   )[0];
   if (onRecord !== undefined) return { id: onRecord.id, created: false };
+  // One that was on record twice goes by the name of the other since the two were joined.
+  const a = schema.companyAlias;
+  const goesByIt = (
+    await tx
+      .select({ id: a.portfolioCompanyId })
+      .from(a)
+      .where(eq(keyOfName(a.alias), keyOfName(sql`${opportunity.companyName}::text`)))
+      .limit(1)
+  )[0];
+  if (goesByIt !== undefined) return { id: goesByIt.id, created: false };
   const created = (
     await tx
       .insert(pc)

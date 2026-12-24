@@ -277,8 +277,9 @@ describe('terms, fund holdings, plans and the history of the reference records (
             values ('Trial Cedar Holdings', 'trial cedar holdings', 'Austin', 'US', 30.27, -97.74);`);
         await migrate(old, all);
         for (const [table] of TABLES) {
+          // The mark of a row taken out of the book came with migration 0092.
           const kept = await old.query<{ op: string; same: boolean }>(
-            `select h.op, h.row_image = to_jsonb(t) and h.at = t.updated_at as same
+            `select h.op, h.row_image = to_jsonb(t) - 'taken_out_by' and h.at = t.updated_at as same
              from ${table}_history h join ${table} t on t.id = h.row_id`,
           );
           expect(kept, table).toEqual([{ op: 'INSERT', same: true }]);

@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   customType,
   date,
   integer,
@@ -10,7 +11,7 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { standardColumns } from './columns.js';
+import { standardColumns, takenOut } from './columns.js';
 
 export const doc = pgSchema('doc');
 
@@ -65,6 +66,22 @@ export const document = doc.table('document', {
   searchText: tsvector('search_text').generatedAlwaysAs(
     sql`to_tsvector('simple', coalesce(title, '') || ' ' || coalesce(file_name, '') || ' ' || coalesce(text_excerpt, ''))`,
   ),
+  ...takenOut,
+  ...standardColumns,
+});
+
+/**
+ * Two papers about the same (decision 0041 D39, migration 0099): that the later one replaces the
+ * earlier one, found by an approval of its figures (`byRule`) or said by a person, or that both
+ * count (`answer` 'beside'), said by a person. Both papers are kept. One row for the two.
+ */
+export const paperPair = doc.table('paper_pair', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  laterId: uuid('later_id').notNull(),
+  earlierId: uuid('earlier_id').notNull(),
+  answer: text('answer').notNull(),
+  byRule: boolean('by_rule').notNull().default(false),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -84,6 +101,7 @@ export const expectedDocument = doc.table('expected_document', {
   docType: text('doc_type').notNull(),
   dueDate: date('due_date').notNull(),
   receivedDocumentId: uuid('received_document_id'),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -105,6 +123,7 @@ export const expectedReminder = doc.table('expected_reminder', {
   sentOn: date('sent_on').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   createdBy: uuid('created_by').notNull(),
+  ...takenOut,
 });
 
 /**

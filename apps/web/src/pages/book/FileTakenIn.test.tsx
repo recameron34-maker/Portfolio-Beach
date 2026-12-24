@@ -6,6 +6,7 @@ import type {
   BookFile,
   BookLink,
   BookRow,
+  IntakeFile,
   UnderwritingWaitingCase,
 } from '@pb/contracts';
 import { setCredential } from '../../app/session.js';
@@ -238,7 +239,8 @@ describe('A file taken in', () => {
     ]);
     // Nothing is left to do: the buttons go, and what was done has the focus.
     await waitFor(() => expect(screen.queryByTestId('file-commands')).toBeNull());
-    expect(screen.getByText('1 row turned down.').closest('[role="status"]')).toHaveFocus();
+    const done = screen.getByText('1 row turned down.').closest('[role="status"]');
+    await waitFor(() => expect(done).toHaveFocus());
   });
 
   it('leaves a change of a locked value for an approver and says which role that is', async () => {
@@ -560,7 +562,7 @@ describe('A file taken in', () => {
     await waitFor(() => expect(status()).toHaveTextContent('41 rows added to the book.'));
     // One is left to settle, so there is a command still, though not the one that had the focus.
     expect(buttons()).toEqual(['Turn down 1 row']);
-    expect(status()).toHaveFocus();
+    await waitFor(() => expect(status()).toHaveFocus());
   });
 
   it('goes back to the button that asked for a reason, in the panel of a row too', async () => {
@@ -691,6 +693,36 @@ describe('A file taken in', () => {
           'Whether its rows are the ones here could not be looked up: compare the two before you add them.',
         ),
       { timeout: 3000 },
+    );
+  });
+
+  it('tells so of a file of which a part was taken back, and counts what stayed of it', async () => {
+    const first = takeAgain(STAND_IN_FILES.flows, {});
+    approveAll(first);
+    const again = takeAgain(STAND_IN_FILES.flows, {
+      sheets: [{ sheet: STAND_IN_FILES.flows, use: true, scale: '1000' }],
+    });
+    const list = api.answer('GET', '/api/v1/intake/files?source=book')?.body as {
+      items: IntakeFile[];
+    };
+    const items = list.items.map((file) =>
+      file.id === first.id ? { ...file, outcome: 'partly_taken_back' } : file,
+    );
+    api.once(/intake\/files/, () => ({ status: 200, body: { ...list, items } }));
+    const then = api.answer('GET', `/api/v1/book/files/${first.id}`)?.body as BookFile;
+    // Three of those it added stayed, and what was on record before it came is there as well.
+    const added = then.rows.filter(({ effect }) => effect === 'new');
+    const gone = new Set(added.slice(3).map(({ id }) => id));
+    const rows = then.rows.map((row) => (gone.has(row.id) ? { ...row, takenBack: true } : row));
+    api.once(new RegExp(`/book/files/${first.id}$`), () => ({
+      status: 200,
+      body: { ...then, rows },
+    }));
+    at.id = again.id;
+    api.signIn(['approver']);
+    renderWithQuery(<FileTakenInPage />);
+    expect(await screen.findByTestId('added-from-another')).toHaveTextContent(
+      `If this is the same file, read another way, ${198 - gone.size} of the rows here are in the book already: added again, they would be there twice.`,
     );
   });
 

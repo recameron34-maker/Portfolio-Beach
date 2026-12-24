@@ -294,6 +294,9 @@ export class PrivateServer {
   async rename(alias: string): Promise<void> {
     await this.post('rename', { alias });
   }
+  async nameFirm(organization: string): Promise<void> {
+    await this.post('rename', { organization });
+  }
   async activity(): Promise<ActivityEvent[]> {
     return (await this.read(await this.ask('activity'), activity)).events;
   }

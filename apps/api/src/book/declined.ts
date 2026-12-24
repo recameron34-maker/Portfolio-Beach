@@ -15,9 +15,9 @@ const noted = (code: string): string => JSON.stringify([{ code }]);
 
 /**
  * What somebody said no to before (asked.ts), by investment or commitment: the note stands on the
- * row that was approved with it. A holding that was approved while the payment made for it was
- * turned down was answered so too. Read as the system, because whoever said it may have seen more
- * than the reader; no word of it is answered.
+ * row that was approved with it, for as long as its file is not taken back. A holding that was
+ * approved while the payment made for it was turned down was answered so too. Read as the system,
+ * because whoever said it may have seen more than the reader; no word of it is answered.
  */
 export async function declinedBefore(
   tx: Tx,
@@ -43,7 +43,7 @@ export async function declinedBefore(
           left join turned_down t
             on t.intake_file_id = r.intake_file_id
            and t.sheet = r.payload ->> 'sheet' and t."row" = r.payload -> 'row'
-         where r.status = 'promoted'
+         where r.status = 'promoted' and r.taken_out_by is null
            and r.target_entity in (${TARGET_ENTITY.holding}, ${TARGET_ENTITY.commitment})
            and r.target_id in (
              select x::uuid from jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb) x)
