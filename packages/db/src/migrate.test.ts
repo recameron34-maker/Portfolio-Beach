@@ -21,6 +21,8 @@ const READ_IN_A_CORRECTION = [
   'core.commitment',
   'core.lp_commitment',
   'core.record_alias',
+  'rel.client_person',
+  'rel.client_record',
   'rpt.approved_statistic',
   'rpt.disclosure',
   'rpt.weekly_issue',

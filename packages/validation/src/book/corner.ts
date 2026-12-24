@@ -43,9 +43,7 @@ export function isName(text: string): boolean {
 
 /** Whether a label is over whose something is: "Vehicle", "Fund". */
 const namesParty = (label: string, value: string): boolean =>
-  READ_KINDS.some(
-    (kind) => fieldOfLabel(kind, readHeading(label), value)?.party !== undefined,
-  );
+  READ_KINDS.some((kind) => fieldOfLabel(kind, readHeading(label), value)?.party !== undefined);
 
 /**
  * Whether the words where a heading of names would stand are said of the rows under them: surely,

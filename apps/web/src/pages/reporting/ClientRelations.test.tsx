@@ -29,7 +29,7 @@ function open(
   put: (api: BookApi) => void = () => undefined,
   {
     roles = ['operations'],
-    status = 'client_status.prospect' as string | null,
+    status = 'client_status.prospect',
   }: {
     roles?: Principal['roles'];
     status?: string | null;

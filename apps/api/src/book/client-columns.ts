@@ -1,6 +1,6 @@
 import type { PgTable } from 'drizzle-orm/pg-core';
 import type { BookValues, RelationKind } from '@pb/contracts';
-import { schema } from '@pb/db';
+import type { schema } from '@pb/db';
 import { BOOK_KIND_SPECS } from '@pb/validation';
 import type { Text } from './model.js';
 import type { To } from './write-parties.js';
@@ -150,7 +150,11 @@ export const fieldsOf = (kind: RelationKind): string[] =>
 /** A row as its columns hold it, in the words of a form. */
 export type Held = Readonly<Record<string, unknown>>;
 const said = (value: unknown): Text =>
-  typeof value === 'string' ? value : value === null || value === undefined ? null : String(value);
+  typeof value === 'string'
+    ? value
+    : typeof value === 'number' || typeof value === 'boolean'
+      ? String(value)
+      : null;
 const columnsOfKind = (kind: RelationKind): Readonly<Record<string, string>> =>
   kind === 'client_person'
     ? PERSON_COLUMNS

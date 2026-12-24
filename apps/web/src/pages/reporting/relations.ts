@@ -1,5 +1,5 @@
 import { addDays, addMonths } from '@pb/calc';
-import type { BookRecord, RelationKind } from '@pb/contracts';
+import type { BookRecord, ClientSummary, RelationKind } from '@pb/contracts';
 
 /*
  * What investor relations keeps of its clients, put in order (decision 0041 D40): the records of a
@@ -186,3 +186,9 @@ export function openRequests(requests: readonly BookRecord[]): Map<string, numbe
   }
   return out;
 }
+
+/** A prospect or a former client that holds nothing with us: it is known, and has no figures. */
+export const hasNoFigures = ({ status, vehicles, ownCommitments }: ClientSummary): boolean =>
+  status !== null &&
+  status !== 'client_status.client' &&
+  vehicles.length + ownCommitments.length === 0;

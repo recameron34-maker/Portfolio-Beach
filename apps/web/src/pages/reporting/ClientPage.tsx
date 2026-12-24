@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { clientsQuery } from '../../app/queries.js';
-import { ClientCard, hasNoFigures, ReportingWords } from '../../components/ClientLookThrough.js';
+import { ClientCard, ReportingWords } from '../../components/ClientLookThrough.js';
 import { TablesOf } from '../../components/DownloadTable.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { Breadcrumbs, ErrorState, PageHeader, PageSkeleton } from '../../components/ui.js';
@@ -11,6 +11,7 @@ import { WHO_READS_EVERY_CLIENT } from '../../lib/roles.js';
 import { RecordComments } from '../work/Comments.js';
 import { RecordTasks } from '../work/Tasks.js';
 import { ClientRelations } from './ClientRelations.js';
+import { hasNoFigures } from './relations.js';
 
 const TRAIL = [
   { label: 'Reporting', to: '/reporting' },

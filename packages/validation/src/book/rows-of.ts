@@ -102,9 +102,7 @@ export function byCells(contents: Contents, lists: TermLists): string | null {
 
 /** The fields of every kind a heading can be over. */
 const fieldsOf = (heading: Heading): string[] =>
-  READ_KINDS.flatMap((kind) =>
-    fieldsOfHeading(kind, heading).flatMap(({ field }) => field ?? []),
-  );
+  READ_KINDS.flatMap((kind) => fieldsOfHeading(kind, heading).flatMap(({ field }) => field ?? []));
 
 /** What a column tells the rows apart by, from its heading; null when nothing knows it. */
 function byHeading({ heading }: TableColumn, contents: Contents): string | null {

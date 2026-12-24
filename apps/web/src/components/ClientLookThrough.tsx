@@ -30,6 +30,7 @@ import {
   Subhead,
 } from './ui.js';
 import { CommitmentFigures, CommitmentHeads } from '../pages/capital/commitment-figures.js';
+import { hasNoFigures } from '../pages/reporting/relations.js';
 import { commitmentColumns, commitmentLines } from '../pages/capital/commitment-file.js';
 import { useListAddress } from '../lib/list-address.js';
 import { isBehind } from '../lib/pages.js';
@@ -98,12 +99,6 @@ export function ReportingWords({ client }: { client: ClientSummary }): ReactNode
   const bases = client.reportingBases.map((b) => labelOf(b)).join(', ');
   return `${labelOf(client.reportingCadence)} reporting${bases === '' ? '' : ` \u00B7 ${bases}`}`;
 }
-
-/** A prospect or a former client that holds nothing with us: it is known, and has no figures. */
-export const hasNoFigures = ({ status, vehicles, ownCommitments }: ClientSummary): boolean =>
-  status !== null &&
-  status !== 'client_status.client' &&
-  vehicles.length + ownCommitments.length === 0;
 
 /** A client's commitments and its share of each vehicle, in one card under the heading given. */
 export function ClientCard({
