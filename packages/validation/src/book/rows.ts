@@ -53,6 +53,8 @@ import { isHowFar } from './title-words.js';
 import { isSaidOfSum, meansAll } from './total-names.js';
 import { roundingOf } from './totals.js';
 import { underTotal } from './under-total.js';
+import { besideLast } from './unknown-heading.js';
+import type { OverRows } from './unknown-heading.js';
 import { dateParts, dayInYear, isGap, numberParts, unitNamed } from './values.js';
 import type { Unit, UpTo } from './values.js';
 import { datesOf, sayYears } from './years.js';
@@ -386,8 +388,7 @@ const isLeftOut = (sort: Sort): boolean => sort.is === 'skip' && sort.isRecord =
  * A heading in force over some rows. One that gives them no field can still say what their amounts
  * are in, and is ended by a total like any other.
  */
-interface OpenHeading {
-  field: string | null;
+interface OpenHeading extends OverRows {
   text: string;
   cell: string;
   /** What it says beside its name; none for a day alone. */
@@ -2192,7 +2193,12 @@ class Sorter {
           open: { ...open(null, name), isOfSums: true },
         };
       case 'unknown':
-        return { text: name, reason: REASONS.notKnown, open: open(null, name), isOpen: true };
+        return {
+          text: name,
+          reason: REASONS.notKnown,
+          open: { ...open(null, name), isUnknown: true },
+          isOpen: true,
+        };
     }
   }
 
@@ -2806,12 +2812,15 @@ const isInvestment = (field: string): boolean => field === 'company' || field ==
  * takes the place of the last such, or of the first when it is an outer one itself.
  */
 function nested(open: readonly OpenHeading[], next: OpenHeading, inside: boolean): OpenHeading[] {
+  const beside = besideLast(open, next, inside);
+  if (beside !== null) return beside;
   const isPlan = next.plan !== undefined;
-  const isSame = ({ field, plan }: OpenHeading): boolean =>
+  const isSame = ({ field, plan, inPlaceOf }: OpenHeading): boolean =>
     // "Projected" ends "Actual", and neither ends a name or is ended by one inside it.
     isPlan || plan !== undefined
       ? isPlan && plan !== undefined
       : field === next.field ||
+        (inPlaceOf !== undefined && inPlaceOf === next.field) ||
         (!inside &&
           field !== null &&
           next.field !== null &&
