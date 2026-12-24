@@ -113,7 +113,7 @@ Revenue | 101.5 | 104.2 | 107.9
 EBITDA | 20.1 | 20.8 | 21.6
 Our value | 35.1 | 36.0 | 37.3`).join('\n');
     expect(said).toContain(
-      'Row 5 ("Our value") is not read: it is of our investment and not of the company: load the file once more with these rows read as holdings to have it.',
+      'Row 5 ("Our value") is of our investment and not of the company. "Sheet1, our value" reads it from the same rows.',
     );
   });
 });
