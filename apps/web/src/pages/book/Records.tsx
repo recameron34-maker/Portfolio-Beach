@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { EVERYTHING } from '@pb/contracts';
 import type { BookKind } from '@pb/contracts';
-import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
+import { BOOK_KIND_SPECS } from '@pb/validation';
 import { previewMode } from '../../app/env.js';
 import { meQuery } from '../../app/queries.js';
 import { TableWrap } from '../../components/TableWrap.js';
@@ -167,7 +167,7 @@ function Kinds({ log }: { log: ActionLog }): ReactNode {
             ['What it holds', 'text', (kind) => BOOK_KIND_SPECS[kind].says],
             ['On record', 'count', (kind) => onRecord.get(kind)],
           ],
-          BOOK_KIND_ORDER,
+          groups.flatMap(({ kinds }) => kinds),
         )}
       >
         <table className="pb-table pb-record-kinds" aria-label="Kinds of record">

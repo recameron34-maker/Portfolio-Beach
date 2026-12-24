@@ -12,9 +12,10 @@ import { setCredential } from '../../app/session.js';
 import type * as Download from '../../lib/download.js';
 import { mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
-import { EXPORT_MADE } from '../../test/downloads.js';
+import { EXPORT_MADE, shownTable } from '../../test/downloads.js';
 import { sentPosts, sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
+import { differences, readTableFile } from '../../test/same-table.js';
 import { RecordsPage } from './Records.js';
 import { RECORD_GROUPS } from './record-groups.js';
 
@@ -115,6 +116,15 @@ describe('Records', () => {
       );
     expect(api.records('cash_flow').length).toBeGreaterThan(10);
     expect(screen.queryByText(/Nothing is on record yet/)).toBeNull();
+  });
+
+  it('takes away the table as it stands there: its groups in order, and no kind that is folded', async () => {
+    show();
+    await screen.findByTestId('folded');
+    await userEvent.click(screen.getByRole('button', { name: 'Download: Kinds of record' }));
+    await waitFor(() => expect(downloads).toHaveLength(1));
+    const file = await readTableFile(downloads[0]?.bytes ?? new Uint8Array());
+    expect(differences(shownTable('Kinds of record'), file)).toEqual([]);
   });
 
   it('counts a book of any length with one request, and reads none of its records', async () => {
