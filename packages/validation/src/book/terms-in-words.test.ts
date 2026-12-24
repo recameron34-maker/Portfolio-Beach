@@ -1,6 +1,7 @@
+import type { BookSheetChoice } from '@pb/contracts';
 import { describe, expect, it } from 'vitest';
 import { columnLines, drawnSheet, readSheets, saidLines, sheetOf } from './fixtures.js';
-import type { BookFileReading, BookSheetChoice } from './reading.js';
+import type { BookFileReading } from './reading.js';
 
 /*
  * Several terms of a security in one cell, and its type in the name of its class (decision 0041,

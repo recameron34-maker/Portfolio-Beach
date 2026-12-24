@@ -930,7 +930,8 @@ export function readBookFile(input: BookReadInput): BookFileReading {
   const isEntryWorkbook = isWorkbook(entries);
   // The portal's own workbook is read as it was filled in, with a word about a day that is ahead.
   const today = template || isEntryWorkbook ? undefined : input.today;
-  const context = { ...words, bookCurrency, answers: unlisted.answers, today };
+  const places = !template && !isEntryWorkbook;
+  const context = { ...words, bookCurrency, places, answers: unlisted.answers, today };
   const ofGrids = grids.flatMap((grid) => {
     const entry = entryDraft(grid, entries.get(grid), choices.get(grid.name));
     if (entry !== null) return [{ grid, drafts: entry }];
