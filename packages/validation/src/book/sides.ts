@@ -23,7 +23,7 @@ const EMPTY: BookCell = { text: '', kind: 'empty', percent: false };
 const isFilled = (cell: BookCell): boolean => cell.kind !== 'empty';
 
 /** Columns side by side, zero-based and inclusive. */
-interface Run {
+export interface Run {
   left: number;
   right: number;
 }
@@ -47,7 +47,7 @@ function runsOf({ rows }: BookGrid, top = 0, end = rows.length): Run[] {
 const isIn = ({ left, right }: Run, column: number): boolean => left <= column && column <= right;
 
 /** The sheet with one side of it left, every cell at its own place. */
-function sideOf(grid: BookGrid, side: Run): BookGrid {
+export function sideOf(grid: BookGrid, side: Run): BookGrid {
   const letters = (column: number): string => columnLetters(column);
   return {
     ...grid,
@@ -214,7 +214,7 @@ function isApartFrom({ table, names }: Whole, { table: other, labels }: List): b
 }
 
 /** The rows over a side's headings, with a title that stands alone over the sheet and so over all of it. */
-function withTitles(grid: BookGrid, side: BookGrid, headerTop: number): BookGrid {
+export function withTitles(grid: BookGrid, side: BookGrid, headerTop: number): BookGrid {
   const rows = side.rows.map((own, row) => {
     const all = grid.rows[row] ?? [];
     const isOverAll = !own.some(isFilled) && all.filter(isFilled).length === 1;

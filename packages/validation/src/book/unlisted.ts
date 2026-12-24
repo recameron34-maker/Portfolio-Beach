@@ -1,7 +1,15 @@
 import type { BookSheet, BookSheetChoice } from '@pb/contracts';
+import { hintOf } from './flow-words.js';
 import type { BookField } from './kinds.js';
 import { counted, inSentence, listed, upper } from './say.js';
-import { askedOfList, listQuestion, questionOfOthers, termOf, wordsOfList } from './terms.js';
+import {
+  askedOfList,
+  listQuestion,
+  questionOfOthers,
+  termKey,
+  termOf,
+  wordsOfList,
+} from './terms.js';
 import type { Term, TermLists } from './terms.js';
 import { isGap } from './values.js';
 
@@ -130,10 +138,11 @@ export class Unlisted {
     const say = `${who} "${text}" for the ${inSentence(label)}`;
     const refused = this.refusedWords(question);
     const known = refused === '' ? `${say}, and the list has no such value.` : `${refused}${say}.`;
+    const hint = domain === 'flow_type' ? hintOf(termKey(text)) : '';
     return {
       field: question,
       label: `${label} "${text}"`,
-      reason: `${known} Which is it: ${this.choicesOf(domain, 'it')}`,
+      reason: `${[known, hint].filter((part) => part !== '').join(' ')} Which is it: ${this.choicesOf(domain, 'it')}`,
     };
   }
 

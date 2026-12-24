@@ -6,6 +6,7 @@ import { RUNNING } from './heading-words.js';
 import { fieldsOfHeading, headingKey, readHeading } from './headings.js';
 import { amountIn } from './ledger-form.js';
 import { isValueNow } from './ledger-lines.js';
+import { isTick } from './no-amounts.js';
 import type { ColumnUse } from './recognize.js';
 import type { GridTable } from './table.js';
 
@@ -155,13 +156,8 @@ export function numbersThem(
 }
 
 /** Whether the cells under what could be an amount only say yes or no: "Recallable" over Y and N. */
-export const TICKS = 'its cells say yes or no, and not how much';
 export const areTicks = ({ filled, numbers, texts }: Contents): boolean =>
-  filled > 0 &&
-  numbers === 0 &&
-  [...texts].every((text) =>
-    /^(?:y|n|yes|no|x|true|false|ja|nein|oui|non|\u2713|\u2714|n\/a)$/i.test(text),
-  );
+  filled > 0 && numbers === 0 && [...texts].every(isTick);
 
 /* ---- A running total ---- */
 

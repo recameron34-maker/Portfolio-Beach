@@ -42,6 +42,31 @@ describe('why a column is not read', () => {
   });
 });
 
+describe('the cost at the end of a roll-forward', () => {
+  const sheet = (names: string): string => `
+Sample Beach Co-Invest II, quarter ended 30 September 2026, USD
+${names} | Opening fair value | Purchases | Distributions | Unrealized gain (loss) | Closing fair value | Cost
+Trial Fir Components | 28800000 | 0 | 0 | 600000 | 29400000 | 15700000
+Example Rail Parts | 12600000 | 0 | (150000) | (550000) | 11900000 | 12600000
+`;
+  const saidOfCost = (names: string): string[] =>
+    saidLines(sheetOf(readSheets(drawnSheet('Rollforward', sheet(names))))).filter((line) =>
+      line.includes('"Cost"'),
+    );
+
+  it('is kept with the holding, and it says how to have it', () => {
+    expect(saidOfCost('Investment')).toEqual([
+      'warning G2: Column G, "Cost", is not read: a capital account statement keeps no cost: load the file once more with these rows read as holdings to have it. It holds 2 cells.',
+    ]);
+  });
+
+  it('has no place where the rows are funds', () => {
+    expect(saidOfCost('Fund')).toEqual([
+      'warning G2: Column G, "Cost", is not read: a capital account statement has no place for it. It holds 2 cells.',
+    ]);
+  });
+});
+
 describe('a question between two kinds', () => {
   it('leaves room for neither', () => {
     const sheet = `

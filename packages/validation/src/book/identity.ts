@@ -5,7 +5,9 @@ import type { Heading } from './headings.js';
 import type { KnownSheet } from './ids.js';
 import { bookField } from './kinds.js';
 import { FileNames } from './names.js';
+import { isNoName } from './no-name.js';
 import type { Recognition } from './recognize.js';
+import { isNote } from './rows.js';
 import { IDENTITY } from './sections.js';
 import type { GridTable } from './table.js';
 import { isGap } from './values.js';
@@ -48,6 +50,7 @@ export function namesOf(sheets: readonly KnownSheet[]): FileNames {
       for (let row = table.header + 1; row < table.end; row += 1) {
         const cell = table.grid.rows[row]?.[column.index];
         if (cell?.kind !== 'text' || isGap(cell.text) || left.has(row)) continue;
+        if (recognition.plain !== true && isNoName(cell.text)) continue;
         if (others.length === 0) names.add(party, cell.text, field === kind);
         else open.push([party, cell.text, others]);
       }
@@ -125,7 +128,8 @@ export function nameByContents(
     const texts = [...(contents.get(use.column.index)?.texts ?? [])];
     const count = (is: (name: string) => boolean): number => texts.filter(is).length;
     const known = count((name) => names.has('company', name) || names.has('fund', name));
-    const formed = count((name) => isCompanyLike(name) || isFundLike(name));
+    // "The manager plans its next fund for 2027." has a word of a fund, and is a remark.
+    const formed = count((name) => !isNote(name) && (isCompanyLike(name) || isFundLike(name)));
     if (texts.length === 0 || Math.max(known, formed) * 2 < texts.length) continue;
     const funds = count((name) => names.has('fund', name) || (known === 0 && isFundLike(name)));
     const wanted = funds * 2 > texts.length ? ['fund', 'company'] : ['company', 'fund'];

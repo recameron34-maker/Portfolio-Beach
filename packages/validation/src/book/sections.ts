@@ -2,10 +2,13 @@ import type { BookKind, BookParty } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
 import { isFundLike, isNumbered, isSponsorsFund, isVehicleLike } from './contents.js';
 import { firstWord, headingKey, readHeading } from './headings.js';
+import { howFarUnder } from './how-far.js';
+import { saysHowFar } from './in-pipeline.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
 import { fieldOfLabel } from './labels.js';
 import type { LineOver } from './line-over.js';
+import { isNoName } from './no-name.js';
 import { canBePlanned, isOfPlans, planOf } from './plan-words.js';
 import type { BookQuestion } from './questions.js';
 import { listed, spans } from './say.js';
@@ -151,6 +154,8 @@ export type SectionGives =
   /** It says that what is under it is planned, or that it came true. */
   | { is: 'planned' }
   | { is: 'actual' }
+  /** It says that what is under it was not signed, paid or invested, or nobody can tell whether it was. */
+  | { is: 'not made'; isAsked: boolean }
   /** It says that what is under it adds up other rows in another way. */
   | { is: 'sums' }
   | { is: 'unknown' };
@@ -216,6 +221,12 @@ export function whatSectionsGive(
   // "Estimated" is planned beside "Actual", and over payments. Over values it is how they were made.
   const isLoose =
     kind === 'cash_flow' || rows.some(({ line }) => planOf(line, kind, false) === 'actual');
+  const isSaid = ({ label }: LineOver): boolean => label === null || saysHowFar(readHeading(label));
+  const howFar = howFarUnder(
+    rows.flatMap(({ line }) => (isSaid(line) ? [line.whole] : [])),
+    kind,
+    context,
+  );
   const parted = sisters(rows);
   const give = (field: string, text: string): SectionGives =>
     open.has(field) ? { is: 'given', field, text } : { is: 'in column', field };
@@ -262,6 +273,11 @@ export function whatSectionsGive(
     const plan = canPlan ? planOf(line, kind, isLoose) : null;
     const isListed = PARTIES.some((party) => party !== inColumn && listed(party, line) !== null);
     if (plan !== null && !isListed) return { is: plan };
+    const verdict = isListed || !isSaid(line) ? undefined : howFar.get(line.whole);
+    if (verdict !== undefined)
+      return verdict === 'made'
+        ? { is: 'how far' }
+        : { is: 'not made', isAsked: verdict === 'unknown' };
     if (label !== null && !isNobody) return byLabel(line, label);
     const names = PARTIES.flatMap((party) => {
       const own = bookField(kind, party) === undefined ? null : listed(party, line);
@@ -272,7 +288,8 @@ export function whatSectionsGive(
     if (isNobody) return { is: 'nobody' };
     if (isOfSums(name)) return { is: 'sums' };
     const field = byForm(name, i);
-    if (field !== null) return give(field, textOf(line));
+    const isOfParty = field !== null && bookField(kind, field)?.party !== undefined;
+    if (field !== null && !(isOfParty && isNoName(name))) return give(field, textOf(line));
     const other = names.find(({ party }) => party !== inColumn);
     if (other !== undefined) return give(other.party, other.own);
     if (isHowFar(name)) return { is: 'how far' };

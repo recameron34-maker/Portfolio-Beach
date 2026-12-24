@@ -40,6 +40,8 @@ export const BOOK_ANSWERS = {
    */
   noneReceived: answers('yes=There were none so far|no=There were some, not in this file'),
   paidOnce: answers('yes=Yes, each in one payment|no=No, leave them as they are'),
+  /** Of rows whose status nobody can place, beside others that are signed or not: "With the lawyers". */
+  standing: answers('yes=Yes, read them|no=No, leave them out'),
   /** Which figure a sheet with a column for each quarter gives. */
   figure: answers(
     'revenueLtm=Revenue, last twelve months|ebitdaLtm=EBITDA, last twelve months|ev=Enterprise value|' +

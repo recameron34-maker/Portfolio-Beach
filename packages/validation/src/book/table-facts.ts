@@ -25,6 +25,7 @@ import { inSentence, listed, say, upper } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
 import { tabAndFile, titlesOf, trustOf } from './sheet-facts.js';
 import type { Fact, NamedFact, OpenDay, SheetFacts } from './sheet-facts.js';
+import { signsOfHeading } from './sign-words.js';
 import { stageOfList } from './stands-at.js';
 import { askDay, isAhead, ownDaysOf } from './still-to-come.js';
 import { filledIn, rowsUnder } from './table.js';
@@ -474,7 +475,8 @@ class Taker {
     ];
     // Where the title says what a minus is, the sign of each amount is its type.
     const areSigned = key === 'flowType' && this.hasBothSigns();
-    if (areSigned && named.some(({ value }) => OF_SIGNS.test(value))) return;
+    const saysSigns = facts.signs !== undefined || this.amountSaysSigns();
+    if (areSigned && (saysSigns || named.some(({ value }) => OF_SIGNS.test(value)))) return;
     for (const { value, from } of named) {
       const term = termIn(value, own);
       if (term === null) continue;
@@ -483,6 +485,12 @@ class Taker {
       else if (PAID_IN.includes(term.code)) this.need(field, whyBothSigns(from, value));
       return;
     }
+  }
+
+  /** Whether the heading over the amounts says it: "Contributions / (distributions)". */
+  private amountSaysSigns(): boolean {
+    const amount = this.input.recognition.columns.find(({ field }) => field === 'amount');
+    return amount !== undefined && signsOfHeading(amount.column.heading.text) !== null;
   }
 
   /** Whether some of the amounts are above zero and some below, so that the sign says what they are. */
@@ -549,7 +557,10 @@ class Taker {
     const wanted = this.wants(WANTED_WHEN_NEW[kind] ?? '');
     if (wanted !== undefined) {
       const one = BOOK_KIND_SPECS[kind].label.toLowerCase();
-      this.need(wanted, `No column gives it, and a ${one} that is not on record yet needs one.`);
+      const { columns } = this.input.recognition;
+      const maybe = columns.find(({ couldBe }) => couldBe?.field === wanted.key)?.couldBe;
+      const none = `No column gives it, and a ${one} that is not on record yet needs one.`;
+      this.need(wanted, maybe?.asked ?? none);
     }
   }
 }

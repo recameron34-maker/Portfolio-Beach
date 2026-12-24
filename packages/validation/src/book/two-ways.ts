@@ -10,6 +10,8 @@ import { listed, say, upper } from './say.js';
 import { NAMES_INVESTMENT } from './sections.js';
 import type { GridTable } from './table.js';
 import { dateParts } from './values.js';
+import { wayOf, wordsIn } from './way-words.js';
+import type { Way } from './way-words.js';
 
 /*
  * A column for each way the money goes (decision 0041, D7 and D51): "Invested" and "Returned",
@@ -24,35 +26,6 @@ import { dateParts } from './values.js';
  * words mostly mean, the person is asked.
  */
 
-export type Way = 'paid' | 'back';
-
-/** Whose or what money it is, before the word that says which way it went. */
-const OF_WHAT = new Set(
-  'we amount amounts equity capital money cash fund funds total gross net principal'.split(' '),
-);
-/** The words that say it by themselves. */
-const SURE: readonly (readonly [Way, ReadonlySet<string>])[] = [
-  [
-    'paid',
-    new Set(
-      (
-        'invested|paid|called|contributed|contribution|contributions|contr|contrib|contribs|funded|drawn|drawn down|' +
-        'drawdown|drawdowns|draw|draws|call|calls|sent|wired|remitted|advanced|advance|advances|lent|bought|buy|buys|' +
-        'purchase|purchases|purchased|payment|payments|outflow|outflows|investment|investments|cost'
-      ).split('|'),
-    ),
-  ],
-  [
-    'back',
-    new Set(
-      (
-        'returned|return|returns|received|receipt|receipts|repaid|repayment|repayments|realised|realized|realisation|' +
-        'realization|realisations|realizations|distributed|distribution|distributions|dist|dists|distr|distrib|sold|' +
-        'sale|sales|sell|sells|exit|exits|proceeds|proceeds received|inflow|inflows|redeemed|redemption|redemptions'
-      ).split('|'),
-    ),
-  ],
-];
 /** The words that depend on whose account it is: what they mostly mean to the one who pays. */
 const BY_ACCOUNT: readonly (readonly [paid: RegExp, back: RegExp, isOfAccounts: boolean])[] = [
   [/^(?:debits?|dr)$/, /^(?:credits?|cr)$/, true],
@@ -67,27 +40,6 @@ const BY_ACCOUNT: readonly (readonly [paid: RegExp, back: RegExp, isOfAccounts: 
 /** What an investment pays while it is held, in a column beside the two. */
 const COMES_BESIDE =
   /^(?:cash )?(?:interest|dividends?|income|coupons?)(?: (?:paid|received|income))?$/;
-/** The currency and the unit of a heading, which say nothing of the way. */
-const UNITS = new Set('usd eur gbp chf cad us m mm mn k thousands millions'.split(' '));
-
-/** A heading in plain words, without its unit: "Money in (USD m)" is "money in". */
-function wordsIn(text: string): string {
-  const words = text
-    .toLowerCase()
-    .replace(/\([^()]*\)/g, ' ')
-    .split(/[^a-z]+/)
-    .filter((word) => word !== '');
-  while (UNITS.has(words.at(-1) ?? '')) words.pop();
-  return words.join(' ');
-}
-
-/** Which way a heading says the money went, whoever wrote it. */
-export function wayOf(text: string): Way | null {
-  const words = wordsIn(text).split(' ');
-  if (words.length > 1 && OF_WHAT.has(words[0] ?? '')) words.shift();
-  const rest = words.join(' ');
-  return SURE.find(([, known]) => known.has(rest))?.[0] ?? null;
-}
 
 const isGiven = (cell: BookCell | undefined): boolean => {
   const amount = amountIn(cell);

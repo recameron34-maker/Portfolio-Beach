@@ -5,9 +5,12 @@ import { cellsUnder, columnWords, isMoney } from './columns.js';
 import type { ReadColumn } from './columns.js';
 import { currencyNamed } from './currencies.js';
 import { datesAmong, headingKey, onlyDay, piecesOf, readHeading } from './headings.js';
-import { canBeProposed, notMadeBy, saysHowFar } from './in-pipeline.js';
+import { howFarBy, isLineOfGap } from './how-far.js';
+import type { Unplaced, Verdict } from './how-far.js';
+import { canBeProposed, saysHowFar } from './in-pipeline.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
+import { addsUpThoseOver } from './flow-words.js';
 import { FlowSums, isValueNow, ledgerLineOf } from './ledger-lines.js';
 import type { Flows } from './ledger-lines.js';
 import { AS_OF_KEY, fieldOfLabel, isLabel, pairInside } from './labels.js';
@@ -23,7 +26,11 @@ import type { NamedLine } from './named-totals.js';
 import { isNameAlone } from './names-in-title.js';
 import { outlineRows } from './outline.js';
 import type { Outline, OutlineLine } from './outline.js';
+import { isTotal } from './no-name.js';
+import { rowOfNobody } from './no-names.js';
 import { NO_PAYMENT, isBroughtForward, valueAtTheEnd } from './no-payment.js';
+import { NO_RECORD } from './not-made-sheet.js';
+import { ONCE_MADE, makingOf } from './not-made.js';
 import { groupsTold, placesInState, runOver, stateIn, totalsBeside } from './part-totals.js';
 import { firmsFromAbove } from './people.js';
 import { NOT_ON_RECORD, isOfPlans, isPlanned, planOf } from './plan-words.js';
@@ -39,7 +46,7 @@ import { sumsBySign } from './sign-totals.js';
 import type { LedgerLine } from './sign-totals.js';
 import { cellAt, mergedRanges, rowAt, rowsUnder } from './table.js';
 import type { GridTable, SaidOver, TableColumn } from './table.js';
-import { listQuestion, termOf, wordsOfList } from './terms.js';
+import { listQuestion, termOf, valueNamed, wordsOfList } from './terms.js';
 import type { TermLists, TermWords } from './terms.js';
 import { isHowFar } from './title-words.js';
 import { isSaidOfSum, meansAll } from './total-names.js';
@@ -97,6 +104,10 @@ export interface SortedRows {
   open: YearsOpen | null;
   /** The column headed as the companies' whose names are the vehicles that hold each. */
   turned: ReadColumn | null;
+  /** Rows whose status does not tell whether they were made, by their place on the sheet. */
+  unplaced: Map<number, Unplaced>;
+  /** The columns of a status by which some rows were left out. */
+  weighed: Set<TableColumn>;
   findings: BookFinding[];
 }
 
@@ -113,6 +124,8 @@ export interface SortInput {
   isListed?: (party: BookParty, name: string) => boolean;
   /** What a person said the headings over groups name. */
   answer: string | null;
+  /** What a person said of the rows whose status does not tell whether they were made. */
+  standing?: string | null;
   /** The day that a quarter without its year is counted back from. */
   upTo: UpTo | null;
   /** The day the headings or the titles give the figures. */
@@ -143,6 +156,7 @@ export const REASONS = {
   counts: 'It counts the rows.',
   notInvested: 'It is cash, another asset or the net assets of the vehicle, and no investment.',
   totalOfAll: 'It adds up the rows with the cash and the other assets listed beside them.',
+  totalWithOthers: 'It adds up the rows with the ones beside them that are left out.',
   howFar:
     'It is a heading over the rows under it, and says how far they are, not what they are of.',
   when: 'It is a heading over the rows under it, and says when they are of.',
@@ -258,13 +272,15 @@ const DECISION = new Set(
 );
 const UNDECIDED =
   /^(?:open|pending|tb[acd]|to be (?:decided|confirmed|discussed)|undecided|not (?:yet )?decided|(?:under|in) review|deferred|postponed|on hold|offen|ausstehend|vertagt|en attente)$/i;
-/** What a row has once it is made: money that has moved, or a value. */
-const ONCE_MADE: ReadonlySet<string> = new Set(['paidIn', 'distributions', 'value']);
 /** Whether a column gives the status of each row. One that a person left out says nothing. */
 const isStatus = ({ field, column: { heading }, strength }: ColumnUse): boolean =>
   field === null && strength !== 'given' && (STATUS.has(heading.key) || saysHowFar(heading));
-const statusIs = ({ heading }: Pick<TableColumn, 'heading'>, status: string): string =>
-  `Its ${inSentence(heading.text.replace(/^(?:our|the) /i, ''))} is "${status}".`;
+const statusIs = (
+  { heading }: Pick<TableColumn, 'heading'>,
+  status: string,
+  cell: string | null = null,
+): string =>
+  `Its ${inSentence(heading.text.replace(/^(?:our|the) /i, ''))}${cell === null ? '' : ` in ${cell}`} is "${status}".`;
 /** Whether a column that is not read says of some rows that they are left out: by a status, or as planned. */
 const saysWhichRows = (use: ColumnUse): boolean =>
   use.field === null && (use.planned !== undefined || isStatus(use));
@@ -378,6 +394,8 @@ interface OpenHeading {
   joins?: boolean;
   /** It says whether what is under it came true. */
   plan?: 'planned' | 'actual';
+  /** What is under it was not signed, paid or invested; asked where nobody can tell. */
+  notMade?: 'left out' | 'asked';
   /** What is under it, up to the next heading, adds up rows that stand elsewhere. */
   isOfSums?: true;
 }
@@ -390,6 +408,8 @@ interface UnderHeadings {
   names: readonly string[];
   /** Why none of the rows is taken: they are planned, or add up others. */
   apart: string | null;
+  /** The one that says of its rows that they were not made. */
+  notMade: OpenHeading | null;
 }
 /** A heading over a group, and the first record it stands over. */
 interface HeadingRow extends AloneRow {
@@ -465,6 +485,8 @@ class Sorter {
     titles: [],
     open: null,
     turned: null,
+    unplaced: new Map(),
+    weighed: new Set(),
     findings: [],
   };
   private readonly rows: readonly (readonly BookCell[])[];
@@ -476,8 +498,8 @@ class Sorter {
   private readonly statuses: readonly TableColumn[];
   /** Whether a row can be something that was only proposed. */
   private readonly isProposed: boolean;
-  /** What says of each row that it is not made yet, with the column it stands in. */
-  private readonly proposals: readonly (readonly [TableColumn, (text: string) => boolean])[];
+  /** What says of each row whether it was made, with the column it stands in. */
+  private readonly proposals: readonly (readonly [TableColumn, (text: string) => Verdict])[];
   /** The column of a ledger that says what each line is, with the words for that. */
   private readonly flowType: number | null;
   private readonly types: TermWords | null;
@@ -498,6 +520,8 @@ class Sorter {
   /** Rows of cash and other assets, which a total can have added in, and how many the last total closed. */
   private readonly beside: number[] = [];
   private besideSince = 0;
+  /** Whether a line that names nobody is among them. */
+  private hasNobody = false;
   /** The columns that say which rows are planned. */
   private readonly plans: readonly ReadonlyMap<number, string>[];
   /** Totals of what is so far beside a total of what is not: each is over a part of the rows. */
@@ -530,8 +554,8 @@ class Sorter {
     this.statuses = uses.flatMap((use) => (kind !== 'deal' && isStatus(use) ? [use.column] : []));
     this.proposals = this.statuses.flatMap((column) => {
       const texts = new Set([...cellsUnder(table, column)].map(({ text }) => text.trim()));
-      const isOpen = notMadeBy(column.heading, texts, kind, input.context);
-      return isOpen === null ? [] : [[column, isOpen] as const];
+      const verdictOf = howFarBy(column.heading, texts, kind, input.context);
+      return verdictOf === null ? [] : [[column, verdictOf] as const];
     });
     this.flowType = columns.find(({ field }) => field.key === 'flowType')?.index ?? null;
     this.types = kind === 'cash_flow' ? wordsOfList(input.context, 'flow_type') : null;
@@ -671,16 +695,49 @@ class Sorter {
     };
   }
 
+  /** A row whose names are none: "Calls expected", "Other investors". A person's choice of the column stands. */
+  private ofNobody(row: number): ReturnType<typeof rowOfNobody> {
+    const names = this.identity.flatMap(({ field: { key, party }, index, use }) => {
+      const text = this.textOf(row, index);
+      const isKnown =
+        use.strength === 'given' ||
+        use.stands !== undefined ||
+        // The first payment for a company stands under it, and is a part of its position.
+        (index === this.mixed && this.company !== null && isSecurity(text)) ||
+        (party !== undefined && this.input.isListed?.(party, text));
+      return text === '' || isGap(text) ? [] : [{ field: key, text, isKnown }];
+    });
+    if (this.input.plain || names.some(({ isKnown }) => isKnown === true)) return null;
+    return rowOfNobody(this.input.kind, names);
+  }
+
+  /** The cell a column has a row's text from, where that is on another line of the sheet: its deals stand across. */
+  private elsewhere(row: number, column: number): string | null {
+    const { table } = this.input;
+    const cell = cellAt(table, row, column);
+    return cell.replace(/^[A-Z]+/, '') === String(rowAt(table, row)) ? null : cell;
+  }
+
+  /** Whether money has moved on a row, or it is worth something. */
+  private wasMade(row: number): boolean {
+    const amounts = this.amountsOf(row);
+    return this.money.some(
+      ({ field: { key } }, i) => ONCE_MADE.has(key) && amounts[i]?.isZero() === false,
+    );
+  }
+
   /** Why a row is a proposal: its status says so, and nothing was paid on it or is worth anything yet. */
   private whyOpen(row: number): string | null {
-    for (const [column, isOpen] of this.proposals) {
+    for (const [column, verdictOf] of this.proposals) {
       const status = this.cell(row, column.index)?.text.trim() ?? '';
-      if (!isOpen(status)) continue;
-      const amounts = this.amountsOf(row);
-      const isMade = this.money.some(
-        ({ field: { key } }, i) => ONCE_MADE.has(key) && amounts[i]?.isZero() === false,
-      );
-      if (!isMade) return statusIs(column, status);
+      const verdict = verdictOf(status);
+      if (verdict === 'made') continue;
+      if (this.wasMade(row)) continue;
+      if (verdict === 'open' || this.input.standing === 'no') {
+        this.out.weighed.add(column);
+        return statusIs(column, status, this.elsewhere(row, column.index));
+      }
+      if (this.input.standing !== 'yes') this.out.unplaced.set(row, { column, status });
     }
     return null;
   }
@@ -821,9 +878,24 @@ class Sorter {
   private withoutWords(row: number, filled: readonly number[]): Sort {
     const [at = 0, more] = filled;
     if (!filled.some((index) => this.says(row, { index })))
-      return { is: 'skip', reason: REASONS.empty };
+      return more === undefined && this.isLineOfGap(row, at)
+        ? { is: 'alone', at, text: this.textOf(row, at), label: null }
+        : { is: 'skip', reason: REASONS.empty };
     if (more !== undefined || this.money.some(({ index }) => index === at)) return { is: 'record' };
     return this.whenOf(row, at) ?? { is: 'record' };
+  }
+
+  /** Whether "Pending" alone in the first column stands over the rows under it, and is no name still to come. */
+  private isLineOfGap(row: number, at: number): boolean {
+    const { table, kind } = this.input;
+    if (at !== table.columns[0]?.index) return false;
+    return isLineOfGap(this.textOf(row, at), kind, () =>
+      range(table.header + 1, table.end).some((other) => {
+        const [first, more] = this.filled(other);
+        const text = first === at && more === undefined ? this.textOf(other, at) : '';
+        return text !== '' && makingOf(text, kind) === 'made';
+      }),
+    );
   }
 
   /** What the one cell of a row says that holds a day, a quarter or a year and nothing else. */
@@ -852,14 +924,19 @@ class Sorter {
     const { types, flowType } = this;
     if (types === null) return null;
     const isTyped = flowType !== null && this.holdsWords(row, flowType);
-    if (isTyped && this.typeCalled(this.textOf(row, flowType)) !== null) return null;
+    const type = isTyped ? this.typeCalled(this.textOf(row, flowType)) : null;
+    if (isTyped && type !== null && !this.isNetOfOthers(row, flowType, type)) return null;
     const at = isTyped ? flowType : filled.find((column) => this.holdsWords(row, column));
     if (at === undefined) return null;
     const text = this.textOf(row, at);
     const line = ledgerLineOf(text, types);
     if (line === null) return null;
-    if (line.is !== 'total')
+    if (line.is !== 'total') {
+      const isOwn = line.is === 'net' && isTyped && this.isOfItsOwn(row);
+      if (isOwn && /\b(?:gains?|loss(?:es)?|profits?)\b/i.test(text))
+        return { is: 'skip', reason: NO_PAYMENT.gain, isRecord: true };
       return { is: 'skip', reason: NO_FLOW[line.is], isRecord: line.is !== 'net' };
+    }
     const beside = this.describing.filter(
       (column) => column.index !== at && this.says(row, column),
     );
@@ -873,6 +950,38 @@ class Sorter {
     if (!TOTAL.test(text) && (isTyped || !isAlone)) return null;
     const rest = line.rest || beside.map(({ index }) => this.textOf(row, index)).join(' ');
     return { is: 'total', label: text, at, rest, sure: line.rest === '', types: line.types };
+  }
+
+  /** Whether a line of a ledger has a day, and an investment where the ledger names them. */
+  private isOfItsOwn(row: number): boolean {
+    const says = ({ index }: { index: number }): boolean => this.says(row, { index });
+    const days = this.input.columns.filter(({ field }) => field.type === 'date');
+    return (
+      (days.length === 0 || days.some(says)) &&
+      (this.identity.length === 0 || this.identity.some(says))
+    );
+  }
+
+  /**
+   * Whether "Net proceeds" or "Realised gains" for a type is the net of the lines over it. On a day
+   * and an investment of its own it says what was paid out, and is a payment like its neighbours.
+   */
+  private isNetOfOthers(row: number, flowType: number, type: string): boolean {
+    const { types, input, identity } = this;
+    if (types === null || ledgerLineOf(this.textOf(row, flowType), types)?.is !== 'net')
+      return false;
+    if (!this.isOfItsOwn(row)) return true;
+    if (identity.length > 0) return false;
+    const [column] = this.money;
+    const amount = column === undefined ? null : input.exactOf(row, column);
+    if (column === undefined || amount === null) return false;
+    const over = range(input.table.header + 1, row).flatMap((other) => {
+      const one = input.table.repeats.has(other) ? null : input.exactOf(other, column);
+      return one === null
+        ? []
+        : [{ type: this.typeCalled(this.textOf(other, flowType)), amount: one }];
+    });
+    return addsUpThoseOver(type, amount, over);
   }
 
   /** What a line of a ledger is that names an investment and is no payment, by its remark or by what it lacks. */
@@ -918,7 +1027,7 @@ class Sorter {
   /** The type of a flow that some words name, on the list or by a person's answer. */
   private typeCalled(text: string): string | null {
     const said = this.input.context.answers?.get(listQuestion('flow_type', text) ?? '');
-    const term = said === undefined && this.types !== null ? termOf(text, this.types) : said;
+    const term = said === undefined && this.types !== null ? valueNamed(text, this.types) : said;
     return term?.code ?? null;
   }
 
@@ -1065,7 +1174,9 @@ class Sorter {
         continue;
       }
       const section = sections.get(row);
-      const aside = this.whyAside(sort, section === undefined ? this.under(open).apart : null);
+      const over = section === undefined ? this.under(open) : null;
+      const apart = over?.apart ?? (sort.is === 'record' ? this.whyNotMade(row, over) : null);
+      const aside = this.whyAside(sort, apart);
       if (aside !== null) {
         this.skip(row, aside.reason);
         this.out.leftOut.push(this.recordAt(row, open, carried.get(row)));
@@ -1100,6 +1211,17 @@ class Sorter {
         this.skip(row, plain ? REASONS.total : (silent.reason ?? unsaid));
         if (silent.total !== null) this.out.totals.push(silent.total);
         since = this.out.records.length;
+        continue;
+      }
+      const ofNobody = this.ofNobody(row);
+      if (ofNobody !== null) {
+        this.skip(row, ofNobody.reason);
+        // What it gives is in the total of the list all the same.
+        if (!ofNobody.isOfFigures) {
+          this.out.leftOut.push(this.recordAt(row, open, carried.get(row)));
+          this.beside.push(row);
+          this.hasNobody = true;
+        }
         continue;
       }
       this.keep(row, open, carried.get(row) ?? NOTHING_CARRIED);
@@ -1145,6 +1267,11 @@ class Sorter {
     }
   }
 
+  /** What a total is that adds up the records with what is listed beside them. */
+  private withOthers(): string {
+    return this.hasNobody ? REASONS.totalWithOthers : REASONS.totalOfAll;
+  }
+
   /** Marks where a heading or a total stands among the records, and gives that place. */
   private stop(): number {
     const count = this.out.records.length;
@@ -1156,6 +1283,17 @@ class Sorter {
   private whyAside(sort: Sort, apart: string | null): { reason: string; isApart?: true } | null {
     if (sort.is === 'aside') return sort;
     return apart === null ? null : { reason: apart, isApart: true };
+  }
+
+  /** Why a row is none by the line over it: that says that nothing under it is signed, paid or invested yet. */
+  private whyNotMade(row: number, over: UnderHeadings | null): string | null {
+    const heading = over?.notMade ?? null;
+    if (heading === null || this.wasMade(row)) return null;
+    if (heading.notMade === 'left out' || this.input.standing === 'no')
+      return `It stands under "${heading.text}". ${NO_RECORD[this.input.kind]?.why ?? ''}.`;
+    if (this.input.standing !== 'yes')
+      this.out.unplaced.set(row, { column: null, status: heading.text });
+    return null;
   }
 
   private isDay(heading: OpenHeading | undefined): boolean {
@@ -1179,6 +1317,7 @@ class Sorter {
         : open.some((heading) => heading.isOfSums === true)
           ? REASONS.sums
           : null,
+      notMade: open.findLast(({ notMade }) => notMade !== undefined) ?? null,
     };
     return this.force;
   }
@@ -1515,7 +1654,7 @@ class Sorter {
         from === 0 &&
         this.addsUp(row, this.withRows(0, count, this.beside))
       ) {
-        this.skip(row, REASONS.totalOfAll);
+        this.skip(row, this.withOthers());
         continue;
       }
       if (to === undefined && this.apart.length > 0) {
@@ -1603,7 +1742,7 @@ class Sorter {
         this.addsUp(row, this.withRows(since, count, this.beside.slice(this.besideSince))) ||
         this.addsUp(row, this.withRows(0, count, this.beside));
       if (withOthers || beside === true) {
-        this.skip(row, withOthers ? REASONS.totalOfAll : REASONS.notInvested);
+        this.skip(row, withOthers ? this.withOthers() : REASONS.notInvested);
         return 'filed';
       }
       const isTold = sure || named !== undefined || this.isKnownName(rest);
@@ -1623,7 +1762,7 @@ class Sorter {
     }
     if (exact === undefined && !sure && named === undefined && !this.isKnownName(rest)) {
       // Where no name can stand the words name none: it is a total of something not told here.
-      if (!this.holdsNames(at)) {
+      if (!this.holdsNames(at) || isTotal(label)) {
         this.skip(row, REASONS.totalApart);
         return 'filed';
       }
@@ -1809,7 +1948,8 @@ class Sorter {
     const covers = this.silentCover(row, since);
     if (covers.length > 0) return { total: { index: row, label, covers } };
     const doubt = maybeTotal(label, cellAt(table, row, at));
-    if (!out.findings.some(({ message }) => message === doubt.message)) out.findings.push(doubt);
+    const isSaid = isTotal(label) || out.findings.some(({ message }) => message === doubt.message);
+    if (!isSaid) out.findings.push(doubt);
     return null;
   }
 
@@ -2012,6 +2152,14 @@ class Sorter {
         const planned = this.ofPlans ? REASONS.otherCaseOver : REASONS.plannedOver;
         const reason = gives.is === 'planned' ? planned : REASONS.nobody;
         return { text: name, reason, open: { ...open(null, name), plan: gives.is } };
+      }
+      case 'not made': {
+        const made = NO_RECORD[kind]?.made ?? '';
+        const reason = gives.isAsked
+          ? REASONS.howFar
+          : `${over}, and says that they are not ${made} yet.`;
+        const notMade = gives.isAsked ? 'asked' : 'left out';
+        return { text: name, reason, open: { ...open(null, name), notMade } };
       }
       case 'sums':
         return {

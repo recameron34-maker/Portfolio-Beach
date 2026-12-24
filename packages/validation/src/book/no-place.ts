@@ -1,7 +1,8 @@
 import type { BookKind } from '@pb/contracts';
 import type { Heading } from './heading-text.js';
-import { knownHeading } from './headings.js';
+import { fieldsOfHeading, knownHeading } from './headings.js';
 import { BOOK_KIND_SPECS } from './kinds.js';
+import type { ColumnUse } from './recognize.js';
 
 /*
  * Why a column, a row or a label is not read when no field of the record goes by its name (decision
@@ -31,3 +32,18 @@ export function whyNoPlace(kind: BookKind, heading: Heading): string {
 /** What the person can do about it, as a sentence of its own; nothing where the reason settles it. */
 export const orChoose = (reason: string | null): string =>
   reason?.endsWith(BY_THAT_NAME) === true ? ' Choose what it is if it belongs on record.' : '';
+
+/**
+ * A roll-forward of investments often ends with what each of them cost. That is kept with the
+ * holding, and the same rows read as holdings give it.
+ */
+export function sayWhereCostGoes(uses: readonly ColumnUse[]): void {
+  if (!uses.some(({ field }) => field === 'company')) return;
+  for (const use of uses) {
+    const isCost = fieldsOfHeading('holding', use.column.heading).some(
+      ({ field, strength }) => field === 'cost' && strength === 'strong',
+    );
+    if (isCost && use.field === null && use.unknown === true)
+      use.reason = `${withArticle('statement')} keeps no cost: load the file once more with these rows read as holdings to have it`;
+  }
+}
