@@ -33,7 +33,7 @@ const read = (name: string, rows: string): ReturnType<typeof readSheets> =>
 const odd = (name: string, rows: string): string[] =>
   read(name, rows).rows.flatMap(({ row, findings }) =>
     findings
-      .filter(({ code }: BookFinding) => code === 'odd_amount')
+      .filter(({ code }: BookFinding) => code === 'odd_amount' || code === 'typed_in_full')
       .map(({ severity, field, cell, message }) =>
         [row, severity, field ?? '', cell ?? '', message].join(' | '),
       ),
@@ -65,7 +65,7 @@ describe('one amount in another unit than the rest of its column', () => {
     ]);
   });
 
-  it('is said of a whole amount in a column of millions', () => {
+  it('is said of a whole amount in a column of millions, which is read as it is written', () => {
     const rows = holdings(
       [
         ['8.0', '11.5'],
@@ -76,7 +76,21 @@ describe('one amount in another unit than the rest of its column', () => {
       ' ($m)',
     );
     expect(odd('Holdings', rows)).toEqual([
-      '3 | warning | cost | D3 | "12,500,000" is read as 12,500,000,000,000.00, because its column is in millions, and most other amounts there are between 8,000,000.00 and 20,000,000.00. If it is written in another unit, write it in millions like the others.',
+      '3 | warning | cost | D3 | "12,500,000" is read as it is written, 12,500,000.00. In millions, as its column is, it would be 12,500,000,000,000.00, and the largest amount beside it is 20,000,000.00.',
+    ]);
+    expect(read('Holdings', rows).rows[1]?.values.cost).toBe('12500000.00');
+    // In thousands it would be one of the largest there are, and it could be: that is only said.
+    const inThousands = holdings(
+      [
+        ['8,000', '11,500'],
+        ['3,250,000', '19,000'],
+        ['14,250', '21,750'],
+        ['20,000', '31,000'],
+      ],
+      ' ($000)',
+    );
+    expect(odd('Holdings', inThousands)).toEqual([
+      '3 | warning | cost | D3 | "3,250,000" is read as 3,250,000,000.00, because its column is in thousands, and most other amounts there are between 8,000,000.00 and 20,000,000.00. If it is written in another unit, write it in thousands like the others.',
     ]);
   });
 

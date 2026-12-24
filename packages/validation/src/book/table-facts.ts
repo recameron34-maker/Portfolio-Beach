@@ -1,6 +1,7 @@
 import { D, dateWords } from '@pb/calc';
 import type { BookFinding, BookKind, BookParty, BookSheet, BookSheetChoice } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
+import { clientOver } from './client-of-sheet.js';
 import { columnWords } from './columns.js';
 import type { Details } from './details.js';
 import type { Writing } from './columns.js';
@@ -11,28 +12,45 @@ import {
   isNumbered,
   isOneVehicle,
   isOurs,
+  isProjectName,
   isVehicleLike,
 } from './contents.js';
 import { firstWord } from './headings.js';
+import { isVehicleInBrackets } from './in-brackets.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
 import { PAID_IN } from './ledger-lines.js';
 import { wordsOfName } from './names.js';
 import type { FileNames } from './names.js';
+import {
+  OF_A_VEHICLE,
+  couldBeOurs,
+  isOfOthers,
+  offered,
+  paidOnThat,
+  sayWhence,
+} from './names-around.js';
+import { isNoName } from './no-name.js';
 import { answerTo } from './questions.js';
+import type { BookGrid } from './reading.js';
 import type { Recognition } from './recognize.js';
 import { inSentence, listed, say, upper } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
 import { tabAndFile, titlesOf, trustOf } from './sheet-facts.js';
 import type { Fact, NamedFact, OpenDay, SheetFacts } from './sheet-facts.js';
+import { signsOfHeading } from './sign-words.js';
 import { stageOfList } from './stands-at.js';
+import { askDay, isAhead, ownDaysOf } from './still-to-come.js';
 import { filledIn, rowsUnder } from './table.js';
 import type { GridTable } from './table.js';
-import { termIn, wordsOfList } from './terms.js';
+import { termIn, termKey, wordsOfList } from './terms.js';
 import { isAssetOf } from './one-asset.js';
 import type { Unlisted } from './unlisted.js';
 import { PLAIN_STYLE, isUnplaced, readCell } from './values.js';
 import type { ValueContext } from './values.js';
+import { wayOfTitle } from './way-of-title.js';
+import { dayElsewhere } from './workbook-day.js';
+import type { WorkbookFacts } from './workbook-facts.js';
 import { whyNoYear } from './years.js';
 import type { YearsTaken } from './years.js';
 
@@ -54,8 +72,16 @@ export interface FileContext extends ValueContext {
   unlisted: Unlisted;
   /** The workbook the private area gives out, in which a share is written as a part of one. */
   isTemplate: boolean;
+  /** Whether no other sheet of the file has rows that this one could add up or check. */
+  isAlone: (grid: BookGrid) => boolean;
   /** Whose figures the workbook holds, as its own cover or summary says it. */
   workbook?: ReadonlyMap<BookParty, Fact>;
+  /** Whose its other sheets seem to be, for a question to offer. */
+  elsewhere?: ReadonlyMap<BookParty, Fact>;
+  /** What its cover, its read-me and its notes say of the currency, the unit and the day. */
+  saidOfAll?: WorkbookFacts | undefined;
+  /** The day it is at the firm; not given for the portal's own workbook, which is read as filled in. */
+  today?: string | undefined;
 }
 
 export interface FactsInput {
@@ -111,6 +137,17 @@ const SUBJECTS: ReadonlySet<string> = new Set(
 const whyBothSigns = (from: string, title: string): string =>
   `${upper(from)} says ${quoted(title)}, and some of the amounts are above zero and some below, so not all of them are one thing. If they are, say which. If the sign tells money paid in from money that came back, choose for the column of a comment what it holds, or put the type of each in a column of its own.`;
 
+const PAID =
+  '(?:calls?|contributions?|drawdowns?|draw downs?|investments?|invested|outflows?|paid)';
+const MINUS = '(?:negatives?|minus|below (?:zero|nought)|in (?:brackets|parentheses|red))';
+/** What a sign means, as a title says it: "calls negative", "money paid in is negative", "(-) contributions". */
+const OF_SIGNS = new RegExp(
+  `\\b${PAID}\\b[^.;]{0,40}?(?:\\b${MINUS}\\b|\\(-\\))|(?:\\b${MINUS}\\b|\\(-\\))[^.;]{0,20}?\\b${PAID}\\b`,
+  'i',
+);
+
+/** "Paid to funds (in $m)": what stands in brackets says nothing of the way. */
+const IN_BRACKETS = /\([^()]*\)/g;
 /** Longer than this a text says something about an investment, and does not name it. */
 const LONGEST_NAME = 60;
 
@@ -169,6 +206,7 @@ class Taker {
     }
     this.ask();
     this.sayFigures();
+    this.out.findings.push(...sayWhence(this.input.kind, this.out.taken, this.input.file.workbook));
     return this.out;
   }
 
@@ -191,14 +229,33 @@ class Taker {
       this.need(field, whyNoYear(years.open, dayOrQuarter(field)));
       return;
     }
-    const days: Fact[] = [
+    const own: Fact[] = [
       ...(dated === null ? [] : [{ value: dated.value, from: `the heading in ${dated.cell}` }]),
       ...facts.days,
       ...facts.open.flatMap((open) => this.settled(open)),
     ];
-    const [first] = days;
+    const isLate = ({ value }: Fact): boolean =>
+      ownDaysOf(kind).includes(field.key) && isAhead(value, file.today);
+    // What the workbook says of all its sheets comes before what the file is called.
+    const { day, question } = dayElsewhere(
+      this.input.table,
+      facts,
+      dated === null ? own.filter((one) => !isLate(one)) : own,
+    );
+    if (question !== null) {
+      this.need(field, question);
+      return;
+    }
+    const days = day === null ? own : [day, ...own];
+    // The day over the figures is theirs. Of those around them, one that has not come is not.
+    const [nearest] = days;
+    const first = (dated === null ? days.find((one) => !isLate(one)) : undefined) ?? nearest;
     if (first === undefined) {
       this.need(field, this.whyNoDay(field));
+      return;
+    }
+    if (isLate(first)) {
+      this.need(field, askDay(upper(first.from), first.value, dayOrQuarter(field)));
       return;
     }
     const cell = { text: first.value, kind: 'date' as const, percent: false };
@@ -211,13 +268,15 @@ class Taker {
       return;
     }
     this.out.taken.set(field.key, { value, from: first.from });
-    const other = days.find((day) => day.value !== first.value);
+    const other = days.find(({ value: another }) => another !== first.value);
     if (other === undefined) return;
     this.out.findings.push(
       say(
         'two_days',
         'warning',
-        `${upper(first.from)} says ${dateWords(first.value)} and ${other.from} says ${dateWords(other.value)}. The first is taken.`,
+        isLate(other)
+          ? `${upper(other.from)} says ${dateWords(other.value)}, which has not come yet, and ${first.from} says ${dateWords(first.value)}. The second is taken.`
+          : `${upper(first.from)} says ${dateWords(first.value)} and ${other.from} says ${dateWords(other.value)}. The first is taken.`,
         field.key,
       ),
     );
@@ -237,8 +296,8 @@ class Taker {
       return `${none} ${upper(day.from)} says ${quoted(day.value)} and gives no full date.`;
     const column = this.undatedColumn();
     if (column !== null) return `${none} ${upper(column)} holds dates, and nothing says of what.`;
-    const [other] = facts.otherDays;
-    if (other === undefined) return none;
+    const other = facts.otherDays[0] ?? facts.elsewhere?.otherDay ?? null;
+    if (other === null) return none;
     return `${none} ${upper(other.from)} says ${dateWords(other.value)}, and not that the figures are of that day.`;
   }
 
@@ -273,6 +332,8 @@ class Taker {
       if (labelled === undefined || field.type === 'currency') continue;
       // "Net IRR" over a list is of all its rows together, and of none of them.
       if (OF_FIGURES.has(field.type) && !this.isOne) continue;
+      // "Vehicle: (All)" over a pivot table says that none was chosen, so one is asked for.
+      if (field.party !== undefined && isNoName(labelled.value)) continue;
       const { value, problem } = readCell(field, labelled.cell, PLAIN_STYLE, file);
       const { whole } = labelled;
       const isListed =
@@ -352,22 +413,37 @@ class Taker {
 
   /**
    * The one name among those that can be of a party. The title and the tab say it of the sheet; then
-   * comes what the workbook says of itself on its cover, and only then what the file is called.
+   * comes what the workbook says of itself on its cover, and then what the file is called.
    */
   private bestOf(party: BookParty, could: readonly Fact[]): Fact | undefined {
     const near = could.filter((fact) => trustOf(fact) < 2);
     if (near.length > 0) return onlyName(near);
-    return this.input.file.workbook?.get(party) ?? onlyName(could);
+    const { facts, file } = this.input;
+    const isVehicle = party === 'vehicle';
+    const inside = isVehicle ? (facts.inside ?? []) : [];
+    const beside = onlyName(inside.filter(({ value }) => isVehicleInBrackets(value)));
+    if (beside !== undefined) return beside;
+    const elsewhere = isVehicle && this.isApart() ? undefined : file.workbook?.get(party);
+    // A file is named in a hurry: a name that stands there alone is asked about, unless it is known.
+    return elsewhere ?? onlyName(could.filter(({ value }) => file.names.has(party, value)));
+  }
+
+  /** Whether the sheet is of what is not with the rest, and so perhaps of another vehicle. */
+  private isApart(): boolean {
+    const { table, facts } = this.input;
+    return isOfOthers([table.name, ...(facts.titles ?? titlesOf(table))]);
   }
 
   /**
    * The company every row is of, where no heading and no list names it. A title names it as it
-   * stands. A tab and a file are called by what they hold as often ("Development", "charts"), so
-   * from there only a name with the form of one is taken, and any other is asked about.
+   * stands. A tab is called by what it holds as often ("Development", "charts"), so from there only
+   * a name with the form of one is taken, and any other is asked about.
    */
   private companyOver(): Fact | undefined {
     const names = this.free().filter(({ value }) => !isNumbered(value));
-    const title = names.find((fact) => trustOf(fact) === 0);
+    // "Project Crane: Example Granite Foods" is the name of a deal, and then the company's own.
+    const inTitle = names.filter((fact) => trustOf(fact) === 0);
+    const title = inTitle.find(({ value }) => !isProjectName(value)) ?? inTitle[0];
     return (
       title ??
       this.bestOf(
@@ -383,7 +459,8 @@ class Taker {
     // What the file lists as a vehicle or a fund is one wherever it is named.
     for (const { key, party } of this.open) {
       if (party === undefined || this.wants(key) === undefined) continue;
-      const all = [...this.free(), ...(this.input.facts.phrases ?? [])];
+      const { phrases = [], inside = [] } = this.input.facts;
+      const all: NamedFact[] = [...this.free(), ...phrases, ...(party === 'vehicle' ? inside : [])];
       const listed = all.flatMap(({ value, whole, from }): Fact[] =>
         whole !== undefined && file.names.has(party, whole)
           ? [{ value: whole, from }]
@@ -399,6 +476,10 @@ class Taker {
       const could = this.free().filter(({ value }) => isFundLike(value) && !isOurs(value));
       const fund = this.bestOf('fund', could);
       if (fund !== undefined) this.out.taken.set('fund', fund);
+    }
+    if (this.wants('client')?.required === true) {
+      const client = clientOver(this.input.facts, file.names);
+      if (client !== undefined) this.out.taken.set('client', client);
     }
     if (this.wants('vehicle') !== undefined) {
       // A shorter name of the fund just taken is no vehicle of ours.
@@ -435,15 +516,26 @@ class Taker {
       })),
       ...tabAndFile(table, file.fileName).map(({ text, from }) => ({ value: text, from })),
     ];
+    // Where the title says what a minus is, the sign of each amount is its type.
+    const areSigned = key === 'flowType' && this.hasBothSigns();
+    const saysSigns = facts.signs !== undefined || this.amountSaysSigns();
+    if (areSigned && (saysSigns || named.some(({ value }) => OF_SIGNS.test(value)))) return;
     for (const { value, from } of named) {
-      const term = termIn(value, own);
-      if (term === null) continue;
-      if (key !== 'flowType' || !this.hasBothSigns())
-        this.out.taken.set(key, { value: term.code, from });
+      const code =
+        termIn(value, own)?.code ??
+        (key === 'flowType' ? wayOfTitle(termKey(value.replace(IN_BRACKETS, ' '))) : null);
+      if (code === null) continue;
+      if (!areSigned) this.out.taken.set(key, { value: code, from });
       // Under "Distributions" what went out is below zero. Under "Capital calls" either can be.
-      else if (PAID_IN.includes(term.code)) this.need(field, whyBothSigns(from, value));
+      else if (PAID_IN.includes(code)) this.need(field, whyBothSigns(from, value));
       return;
     }
+  }
+
+  /** Whether the heading over the amounts says it: "Contributions / (distributions)". */
+  private amountSaysSigns(): boolean {
+    const amount = this.input.recognition.columns.find(({ field }) => field === 'amount');
+    return amount !== undefined && signsOfHeading(amount.column.heading.text) !== null;
   }
 
   /** Whether some of the amounts are above zero and some below, so that the sign says what they are. */
@@ -477,15 +569,54 @@ class Taker {
     return '';
   }
 
-  /** The names around the table that could be the answer: "The name of the file says "Trial Cedar": is that it?" */
-  private namesBeside({ party }: BookField): string {
-    if (party === undefined) return '';
-    const names = this.unlikeTaken()
-      .filter(({ value }) => couldBe(party, value))
-      .slice(0, 2);
-    const said = names.map(({ value, from }) => `${from} says ${quoted(value)}`);
+  /** The names around the table that could be of a party, the nearest first. */
+  private namesAround({ party }: BookField): readonly Fact[] {
+    if (party === undefined) return [];
+    const { file } = this.input;
+    const open = this.unlikeTaken();
+    // "Sample Water Testing CV" begins like the company it holds, and is no other name of it.
+    const ours =
+      party === 'vehicle'
+        ? this.free().filter((fact) => isOurs(fact.value) && !open.includes(fact))
+        : [];
+    return offered(
+      [...open, ...ours].filter(({ value }) => couldBe(party, value)),
+      file.workbook?.get(party) ?? file.elsewhere?.get(party),
+    ).slice(0, 2);
+  }
+
+  /** The names that could be the answer: "The name of the file says "Trial Cedar": is that it?" */
+  private namesBeside(field: BookField): string {
+    const said = this.namesAround(field).map(({ value, from }) => `${from} says ${quoted(value)}`);
     const one = said.length === 1 ? 'is that it' : 'is it one of these';
     return said.length === 0 ? '' : ` ${upper(listed(said))}: ${one}?`;
+  }
+
+  /** That nothing gives a field. A name the title has is offered, and not said to be missing there. */
+  private noneGives(field: BookField): string {
+    const { names } = this.input.facts;
+    const isInTitle = this.namesAround(field).some((fact) =>
+      names.some((own) => own === fact && trustOf(own) === 0),
+    );
+    return `No column${isInTitle ? '' : ' and no title'} gives the ${inSentence(field.label)}.${this.namesBeside(field)}`;
+  }
+
+  /** Payments and values go on record without a vehicle. A tab that is called like one is asked about. */
+  private askVehicle(): void {
+    const { kind, gives, hasColumn } = this.input;
+    const field = OF_A_VEHICLE.has(kind) ? this.wants('vehicle') : undefined;
+    const has = (key: string): boolean => gives(key) || this.out.taken.has(key);
+    if (field === undefined || !IDENTITY[kind].some(has)) return;
+    const areCompanies = has('company') && !hasColumn('fund');
+    const ours = this.free().filter(({ value }) => couldBeOurs(value, areCompanies));
+    if (new Set(ours.map(({ value }) => normalizeName(value))).size !== 1) return;
+    this.need(field, this.noneGives(field));
+  }
+
+  /** The day in the name of a tab or a file, for the question when all of a list was paid. */
+  private dayBeside({ key, type }: BookField): string {
+    const { table, file } = this.input;
+    return type === 'date' && key === 'date' ? paidOnThat(tabAndFile(table, file.fileName)) : '';
   }
 
   private ask(): void {
@@ -504,13 +635,16 @@ class Taker {
     for (const field of this.open) {
       if (field.required !== true || field.key === DAY_OF[kind]) continue;
       if (this.out.taken.has(field.key)) continue;
-      const none = `No column and no title gives the ${inSentence(field.label)}.`;
-      this.need(field, `${none}${this.namesBeside(field)}`);
+      this.need(field, `${this.noneGives(field)}${this.dayBeside(field)}`);
     }
+    this.askVehicle();
     const wanted = this.wants(WANTED_WHEN_NEW[kind] ?? '');
     if (wanted !== undefined) {
       const one = BOOK_KIND_SPECS[kind].label.toLowerCase();
-      this.need(wanted, `No column gives it, and a ${one} that is not on record yet needs one.`);
+      const { columns } = this.input.recognition;
+      const maybe = columns.find(({ couldBe }) => couldBe?.field === wanted.key)?.couldBe;
+      const none = `No column gives it, and a ${one} that is not on record yet needs one.`;
+      this.need(wanted, maybe?.asked ?? this.input.facts.asks?.[wanted.key] ?? none);
     }
   }
 }

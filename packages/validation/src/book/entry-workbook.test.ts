@@ -286,7 +286,7 @@ describe('the entry workbook', () => {
       'H Checked by: none',
     ]);
     expect(saidLines(sheet)).toEqual([
-      'warning H2: Column H, "Checked by", is not read: a fund holding has no place for it. It holds 2 cells.',
+      'warning H2: Column H, "Checked by", is not read: nothing this portal keeps of a fund holding goes by that name. Choose what it is if it belongs on record. It holds 2 cells.',
       'note: The file names no currency, so its amounts are read as USD, the currency of the book.',
     ]);
   });

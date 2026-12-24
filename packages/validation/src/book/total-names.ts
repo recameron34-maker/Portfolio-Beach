@@ -26,7 +26,7 @@ const OF_WHAT = setOf(
     'programmes programs clients investors sponsors managers gps lps deals opportunities ' +
     'commitments assets names lines rows items co invest invests primaries secondaries private ' +
     'equity credit direct active current live realized unrealized realised unrealised gross net ' +
-    'value cost nav first second third fourth date',
+    'value cost nav first second third fourth date taken added',
 );
 
 const MONTH =

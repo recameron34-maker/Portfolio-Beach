@@ -25,7 +25,9 @@ export type CellSign =
   /** A day for each week. */
   | 'weeks'
   /** The companies between a sponsor and what it bought: "Topco", "Midco", "Borrower". */
-  | 'layers';
+  | 'layers'
+  /** The accounts of our vehicles: "Sample Beach Primaries III, operating". */
+  | 'accounts';
 
 /** What a list is about, and how it shows. */
 export interface Subject {
@@ -56,6 +58,8 @@ export interface Subject {
   unless?: RegExp;
   /** An investment that a column names makes a record of it after all: what was lent to a company. */
   namesNone?: true;
+  /** A column with the names of funds or companies makes a list of payments with them of it. */
+  unlessNamed?: true;
   /** Where only its title settles it, names of the form of our own clients say that it is of those. */
   canBeOurClients?: true;
   /** Where an investment or a capital account is named over it, it can be our account with that one. */
@@ -202,6 +206,21 @@ export const SUBJECTS: readonly Subject[] = [
     holdsNoAmounts: true,
   },
   {
+    is: 'a list of changes to commitments',
+    so: 'The book keeps a commitment as it stands, and not each change to it',
+    rows: /^(?:(?:type|kind|nature) of )?change(?: type)?$|^(?:amendment|anderung|modification)$/,
+    called:
+      /\bchanges? (?:to|of|in) (?:\w+ ){0,3}commitments?\b|\bcommitments? (?:changes?|amendments?|adjustments?)\b|\b(?:increases?|reductions?|decreases?) (?:of|to|in) (?:\w+ ){0,3}commitments?\b/,
+    beside: [
+      /^(?:from|before|old|previous|prior|was|original|von|alt|avant)$/,
+      /^(?:to|after|new|now|revised|bis|neu|apres)$/,
+      /^(?:reason|why|note|notes|comment|comments|grund|motif)$/,
+      DAY,
+    ],
+    rulesOut: ['vehicle', 'fund', 'sponsor', 'client', 'commitment', 'client_commitment'],
+    takes: ['commitmentDate', 'committed', 'asOf', 'date'],
+  },
+  {
     is: 'a list of news',
     so: 'The book keeps no news',
     rows: /^(?:headline|news|news item|article|story|schlagzeile|meldung|titre|actualite)s?$/,
@@ -255,6 +274,33 @@ export const SUBJECTS: readonly Subject[] = [
   {
     is: 'a list of bank accounts',
     so: 'The book keeps no bank accounts and not what is in them',
+    // The names alone say it, whatever the sheet is called.
+    cells: 'accounts',
+    need: 1,
+    beside: [
+      /^accounts?$|^account name$/,
+      /^(?:currency|ccy)$/,
+      /\bbalance\b|^(?:amount|value|cash|total)$/,
+    ],
+    rulesOut: [
+      'vehicle',
+      'holding',
+      'commitment',
+      'client_commitment',
+      'fund',
+      'company',
+      'sponsor',
+      'client',
+      'deal',
+      'mark',
+      'statement',
+      'quarter',
+    ],
+    takes: ['value', 'opening', 'currency'],
+  },
+  {
+    is: 'a list of bank accounts',
+    so: 'The book keeps no bank accounts and not what is in them',
     called: /\bcash by account\b|\b(?:bank|cash) balances?\b/,
     beside: [
       /^accounts?$|^account name$/,
@@ -299,6 +345,26 @@ export const SUBJECTS: readonly Subject[] = [
       BALANCE,
       /^(?:cleared|cleared on|value date|booking date)$/,
     ],
+  },
+  {
+    // Whoever sends the money lists all of it: the calls, the bills and what goes to our clients.
+    ...BANK_LINES,
+    tells: /^(?:bank|wire|cheque|check) (?:ref|reference|no|number)$/,
+    called:
+      /\b(?:outgoing|incoming|outbound|inbound) (?:wires?|payments?)\b|\bwires? (?:log|register|report|list|transfers?)\b/,
+    beside: [
+      /^(?:payees?|beneficiary|counterparty|paid to|received from|from|to|name)$/,
+      /^(?:description|details|narrative|for|purpose|memo|particulars)$/,
+      /^(?:reference|ref)$/,
+      GOES_OUT,
+      COMES_IN,
+      BALANCE,
+      /^(?:cleared|cleared on|value date|booking date)$/,
+      /^(?:(?:from|to|our|debit|credit|bank) )?account$/,
+      /^approv(?:ed|al|er)s?(?: (?:by|\d))?$|^(?:first|second) approv(?:al|er)$|^released(?: by)?$/,
+    ],
+    rulesOut: [...BANK_LINES.rulesOut, 'client_commitment'],
+    unlessNamed: true,
   },
   {
     // A bank says what goes in and out where a fund says what was called and distributed.
@@ -377,6 +443,60 @@ export const SUBJECTS: readonly Subject[] = [
     // What an investment cost us stands on a list of investments, under "Cost" and nothing else.
     takes: ['amount', 'fee', 'expense', 'receivedDate'],
     unless: /^(?:fair value|value|nav|stage)$/,
+  },
+  {
+    is: 'a list of which rights we have in each company',
+    so: 'The book keeps a right with the class of security that has it and in words, and not as a yes or a no beside a company',
+    tells:
+      /^(?:tag(?: ?-?along)?(?: rights?)?|drag(?: ?-?along)?(?: rights?)?|tag ?[/&] ?drag|rofrs?|rofos?|rofr ?[/&] ?rofo|right of first (?:refusal|offer)|pre ?-?empti(?:on|ve)(?: rights?)?|veto(?:s| rights?| matters)?|reserved matters|consent rights?|registration rights?)$/,
+    called:
+      /^(?:(?:our|investor|governance|minority|shareholders?'?|control|protective) )?rights?(?: (?:matrix|overview|summary|grid|tracker|table|by company|we have\b.*))?$|\brights we have\b|\b(?:rights|governance) (?:matrix|grid)\b/,
+    beside: [
+      /^(?:board )?seats?$|^board(?: rights?| representation)?$/,
+      /^(?:board )?observers?(?: seats?| rights?)?$/,
+      /^info(?:rmation)?(?: rights?)?$/,
+      /^pre ?-?empti(?:on|ve)(?: rights?)?$|^anti ?-?dilution$/,
+      /\btag\b/,
+      /\bdrag\b/,
+      /^(?:rofrs?|rofos?)\b|^right of first\b/,
+      /^(?:vetos?|consents?|reserved)\b/,
+      /^(?:registration|exit|redemption|put|call)(?: rights?)?$/,
+    ],
+    // A right in words is a record of its own, and so is a position with a mark for a right beside it.
+    rulesOut: ['fund_holding', 'holding', 'vehicle', 'fund', 'commitment', 'company', 'sponsor'],
+    takes: ['fund', 'vehicle', 'sponsor'],
+    unless:
+      /^(?:(?:share |security )?class|class of (?:security|shares?)|securit(?:y|ies)|instrument|right|right type|type of right|terms|cost|value|nav|fair value|invested|committed|commitment|moic|irr|ownership)$/,
+  },
+  {
+    is: 'a list of what fees come to',
+    so: 'The book keeps a fee with the day it was paid or in the call it was part of, and not what it is counted on',
+    tells:
+      /^(?:(?:management |advisory |performance |monitoring |net )?fees?) (?:amount|due|payable|charged|billed|accrued|this quarter|for the (?:quarter|period|year)|q[1-4](?: ?\d+)?)$/,
+    called:
+      /^(?:\w+ )?fees$|\b(?:management|advisory|monitoring|partnership|performance|incentive|manager) fees?\b.*\b(?:charged|billed|accrued|by (?:quarter|period|year|month|vehicle|fund)|calculation|calc|q[1-4]|fy ?\d+|20\d\d)\b|\bfee (?:calc\w*|billing|accruals?|run)\b|\bfees? (?:charged|billed|by (?:quarter|period|year|month|vehicle|fund))\b/,
+    beside: [
+      /^(?:fee )?(?:basis|base)(?: amount)?$|^(?:charged|calculated|billed|counted) on$/,
+      /^(?:(?:annual|yearly|fee) )?rate(?: p ?a)?$|^% (?:p ?a|per year|a year)$/,
+      /^(?:billing )?(?:quarter|period|month|year)$/,
+      /\bfees?\b/,
+      /^(?:ltm|ytd|12 months|full year|year to date)$/,
+    ],
+    // What each client committed, or each fund charges by its terms, is on record all the same.
+    rulesOut: [
+      'holding',
+      'vehicle',
+      'commitment',
+      'statement',
+      'mark',
+      'fund',
+      'company',
+      'sponsor',
+      'cash_flow',
+    ],
+    takes: ['cost', 'committed', 'fee', 'expense', 'feesInPeriod', 'managementFee', 'value'],
+    unless:
+      /^(?:date|(?:value|due|notice|payment|closing) date|paid(?: on)?|due|vintage|carry|carried interest|hurdle|pref(?:erred return)?)$/,
   },
   {
     is: 'a list of the customers of a company',

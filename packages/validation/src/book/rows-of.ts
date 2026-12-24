@@ -80,6 +80,10 @@ const namesInvestments = (heading: Heading): boolean =>
 const isOurVehicle = (name: string): boolean =>
   isOurs(name) && !/\b(?:cv|continuation|spv)\b/i.test(name);
 
+/** Whether a list has our own vehicles and nothing else: beside the others one for a single company is ours. */
+const areOurVehicles = (names: readonly string[]): boolean =>
+  names.some(isOurVehicle) && names.every(isOurs);
+
 /** The texts of a column that can be names: no total, and no part of the row before it. */
 const namesAmong = ({ texts }: Contents): string[] =>
   [...texts].filter((text) => !isTotalName(text) && !/^(?:of which|thereof|incl)/i.test(text));
@@ -93,7 +97,7 @@ export function byCells(contents: Contents, lists: TermLists): string | null {
   for (const what of new Set(lines))
     if (what !== null && lines.filter((one) => one === what).length * 2 > names.length) return what;
   if (mostAre(names, (name) => countryOf(name) !== null)) return 'country';
-  return names.length > 1 && names.every(isOurVehicle) ? VEHICLE : null;
+  return names.length > 1 && areOurVehicles(names) ? VEHICLE : null;
 }
 
 /** The fields of every kind a heading can be over. */
@@ -117,8 +121,7 @@ function byHeading({ heading }: TableColumn, contents: Contents): string | null 
 
 /** Whether a column under a heading such as "Fund" names our own vehicles, each of them. */
 const namesOurVehicles = ({ heading }: TableColumn, contents: Contents): boolean => {
-  const names = namesAmong(contents);
-  return names.length > 0 && names.every(isOurVehicle) && fieldsOf(heading).includes('vehicle');
+  return areOurVehicles(namesAmong(contents)) && fieldsOf(heading).includes('vehicle');
 };
 
 /** Whether the names of a column are types of cash flows in good part: "Capital call", "Dividend". */

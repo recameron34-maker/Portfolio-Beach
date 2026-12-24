@@ -127,6 +127,9 @@ const rowsOf = (lines: readonly PositionLine[]): string => {
   const rows = [...new Set(lines.map(({ row }) => row))];
   return `${rows.length === 1 ? 'row' : 'rows'} ${spans(rows)}`;
 };
+/** Whether they all stand on one row of the sheet, as columns side by side do. */
+const areOnOneRow = (lines: readonly PositionLine[]): boolean =>
+  new Set(lines.map(({ row }) => row)).size === 1;
 
 /** What several lines say of one field, as the position has it, with what there is to say of that. */
 function together(
@@ -152,10 +155,14 @@ function together(
     const lacking = lines.filter((line) => valueOf(line, key) === null);
     if (lacking.length === 0) return { filled, findings: [] };
     const gives = lacking.length === 1 ? 'gives' : 'give';
-    const message = `${upper(rowsOf(lacking))} ${gives} no ${inSentence(label)}, so the ${inSentence(label)} added up is without ${lacking.length === 1 ? 'it' : 'them'}.`;
+    const isOneRow = areOnOneRow(lines);
+    const which = isOneRow
+      ? `${lacking.length === 1 ? 'One' : String(lacking.length)} of the ${String(lines.length)} entries on ${rowsOf(lines)}`
+      : upper(rowsOf(lacking));
+    const message = `${which} ${gives} no ${inSentence(label)}, so the ${inSentence(label)} added up is without ${lacking.length === 1 ? 'it' : 'them'}.`;
     // The empty cell stands in the column the others are in.
     const [letters] = /^[A-Z]+/.exec(first.cell ?? '') ?? [];
-    const at = letters === undefined ? null : `${letters}${lacking[0]?.row ?? ''}`;
+    const at = letters === undefined || isOneRow ? null : `${letters}${lacking[0]?.row ?? ''}`;
     return { filled, findings: [say('lines_lack', 'warning', message, key, at)] };
   }
   if (type === 'date') {
@@ -201,7 +208,9 @@ function addUp<Line extends PositionLine>(
     values.set(key, filled);
     findings.push(...said);
   }
-  const rows = upper(rowsOf(lines));
+  const rows = areOnOneRow(lines)
+    ? `The ${String(lines.length)} entries on ${rowsOf(lines)}`
+    : upper(rowsOf(lines));
   const added =
     by === 'part'
       ? say(

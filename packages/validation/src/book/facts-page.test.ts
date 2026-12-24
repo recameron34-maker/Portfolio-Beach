@@ -127,6 +127,30 @@ Company | Northwind | |
     ]);
   });
 
+  it('has its names over it on lines of their own, where the labels stand further to the right', () => {
+    const page = (over: string): string => `
+${over}
+ | Invested capital | $25.0m |
+ | Fair value | $41.5m |
+ | As of | 2026-09-30 |
+ | MOIC | 1.66x |
+`;
+    const figures = (row: number): string =>
+      `${row} holding: paidIn 25000000.00 C${row}, value 41500000.00 C${row + 1}, asOf 2026-09-30 C${row + 2}, statedMultiple 1.66 C${row + 3}`;
+    const lines: [string, string][] = [
+      [
+        'Company | Northwind | |\nVehicle | Sample Beach Co-Invest I | |',
+        `${figures(3)}, company Northwind, vehicle Sample Beach Co-Invest I, currency USD`,
+      ],
+      [
+        'Vehicle | Sample Beach Co-Invest I | |\nCompany | Northwind | |\nSponsor | Example Growth Partners | |',
+        `${figures(4)}, company Northwind, vehicle Sample Beach Co-Invest I, sponsor Example Growth Partners, currency USD`,
+      ],
+    ];
+    for (const [over, record] of lines)
+      expect(rowLines(readSheets(drawnSheet('Sheet1', page(over)))), over).toEqual([record]);
+  });
+
   it('says what it has no place for, with its value', () => {
     const reading = readSheets(
       drawnSheet(
@@ -146,7 +170,7 @@ As of | 2026-09-30
     expect(saidLines(sheetOf(reading))).toEqual(
       expect.arrayContaining([
         'warning A5: "Hurdle" in A5 is not read: a holding has no place for it. It says "8%".',
-        'warning A6: "Board seat" in A6 is not read: a holding has no place for it. It says "Observer".',
+        'warning A6: "Board seat" in A6 is not read: nothing this portal keeps of a holding goes by that name. Choose what it is if it belongs on record. It says "Observer".',
       ]),
     );
   });
@@ -368,6 +392,77 @@ describe('a page that holds no record', () => {
     const reading = readSheets(drawnSheet('Sheet1', `\n${lines.join('\n')}\n`));
     expect(rowLines(reading)).toEqual([]);
     expect(sheetOf(reading).use).toBe(false);
+  });
+});
+
+describe('a page of something that is not made, or never was', () => {
+  const holding = (said: string): string => `
+Company | Trial Cedar Holdings
+Vehicle | Sample Beach Co-Invest I
+${said}
+Invested capital | 25,000,000
+Fair value | 41,500,000
+As of | 2026-09-30
+`;
+  const commitment = (said: string): string => `
+Fund | Example Growth Partners IV
+Vehicle | Sample Beach Fund of Funds I
+${said}
+Commitment | 25,000,000
+As of | 2026-09-30
+`;
+
+  it.each([
+    [holding('Status | Declined'), 'Its status in B3 is "Declined".'],
+    [holding('IC decision | Declined'), 'Its IC decision in B3 is "Declined".'],
+    [holding('Status | Withdrawn'), 'Its status in B3 is "Withdrawn".'],
+    [commitment('Status | Declined'), 'Its status in B3 is "Declined".'],
+    [commitment('Status | Subject to IC'), 'Its status in B3 is "Subject to IC".'],
+    [commitment('Deal stage | Term sheet'), 'Its deal stage in B3 is "Term sheet".'],
+    [commitment('IC decision | Pending'), 'Its IC decision in B3 is "Pending".'],
+  ])('leaves it out with what it says: %s', (lines, reason) => {
+    const reading = readSheets(drawnSheet('Sheet1', lines));
+    expect(rowLines(reading)).toEqual([]);
+    expect(skippedLines(sheetOf(reading))).toEqual([`1: ${reason}`]);
+    // It is said once, with the row it is about.
+    expect(saidLines(sheetOf(reading)).join('\n')).not.toContain('is not read');
+  });
+
+  it.each([
+    [holding('Status | Planned'), 'Cell A3, "Status", says "Planned"'],
+    [commitment('Status | Proposed'), 'Cell A3, "Status", says "Proposed"'],
+  ])('leaves it out where it is planned: %s', (lines, says) => {
+    const reading = readSheets(drawnSheet('Sheet1', lines));
+    expect(rowLines(reading)).toEqual([]);
+    expect(skippedLines(sheetOf(reading))).toEqual([
+      `1: ${says}, and what is planned or expected is not on record.`,
+    ]);
+  });
+
+  it.each(['Proposed investment', 'Planned investment', '2027 budget'])(
+    'leaves it out where its title says so: %s',
+    (title) => {
+      const reading = readSheets(
+        drawnSheet('Sheet1', `\n${title}\n${holding('Sector | Healthcare').trim()}\n`),
+      );
+      expect(rowLines(reading)).toEqual([]);
+      expect(saidLines(sheetOf(reading)).join('\n')).toContain(`The title in A1 says "${title}".`);
+    },
+  );
+
+  it.each(['Active', 'Closed', 'Realized', 'In diligence', 'Exploring exit', 'Open'])(
+    'is one we hold where its status is "%s"',
+    (word) => {
+      const reading = readSheets(drawnSheet('Sheet1', holding(`Status | ${word}`)));
+      expect(rowLines(reading)).toHaveLength(1);
+      expect(saidLines(sheetOf(reading)).join('\n')).toContain(`"${word}"`);
+    },
+  );
+
+  it('is read once a person says that the label has no say', () => {
+    const choice = { sheet: 'Sheet1', use: true, columns: { A3: null } };
+    const drawn = drawnSheet('Sheet1', holding('Status | Declined'));
+    expect(rowLines(readSheets(drawn, [choice]))).toHaveLength(1);
   });
 });
 

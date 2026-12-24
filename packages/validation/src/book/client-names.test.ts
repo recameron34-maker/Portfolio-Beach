@@ -11,6 +11,8 @@ describe('the name of an investor in our vehicles', () => {
     'Demo University Endowment',
     'Placeholder Life Insurance Company',
     'Trial Mutual Insurance Co.',
+    'Trial Mutual Life Insurance',
+    'Sample Life Assurance',
     'Sample Harbor Foundation',
     'Example Family Office',
     'Beispiel Pensionskasse AG',
@@ -34,6 +36,8 @@ describe('the name of an investor in our vehicles', () => {
     'Example Growth Partners III',
     'Mock Endowment Capital Partners',
     'Trial Mutual Fund Services',
+    'Sample Life Insurance Software',
+    'Mock Harbor Insurance',
   ])('is no word in the name of something else: %s', (name) => {
     expect(isClientLike(name)).toBe(false);
   });

@@ -17,7 +17,8 @@ import { dateParts } from './values.js';
 /** Words over a table, or over a column, that say its figures are of one period each. */
 const BY_PERIOD =
   /\b(?:by|per|each|every|for each|in each) (?:calendar |fiscal )?(?:quarter|month|year|half[- ]?year|period)\b|\b(?:quarterly|monthly|yearly|annual)\b/i;
-const OF_ALL_TIME = /\b(?:to[- ]?date|cumulative|since inception|itd|so far|running total)\b/i;
+export const OF_ALL_TIME =
+  /\b(?:to[- ]?date|cumulative|since inception|itd|so far|running total)\b/i;
 
 const SO_FAR = /\b(?:ytd|year[- ]to[- ]date|so far)\b/i;
 
@@ -56,6 +57,18 @@ export function areSumsOfPeriods(
   // Without an amount there is nothing to be the sum of anything.
   if (series.flat().every((amount) => D(amount).isZero())) return false;
   return isSaid && stays === 0 && rises < RISES_OF_A_TOTAL;
+}
+
+/** Whether amounts over time are totals to date: they rise time and again, and never fall. */
+export function areTotalsToDate(series: readonly (readonly string[])[]): boolean {
+  let rises = 0;
+  for (const amounts of series)
+    for (const [i, amount] of amounts.entries()) {
+      const [now, last] = [D(amount).abs(), D(amounts[i - 1] ?? amount).abs()];
+      if (now.lt(last)) return false;
+      if (now.gt(last)) rises += 1;
+    }
+  return rises >= RISES_OF_A_TOTAL;
 }
 
 /** "YTD", "2026 so far": the sum of the periods of a year, beside the ones it adds up. */

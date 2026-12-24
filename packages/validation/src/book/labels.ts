@@ -1,5 +1,5 @@
 import type { BookKind } from '@pb/contracts';
-import { isVehicleLike } from './contents.js';
+import { isSponsorsFund, isVehicleLike } from './contents.js';
 import { MADE_LABEL, UNIT_LABEL } from './heading-words.js';
 import { fieldsOfHeading, headingKey, knownHeading, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
@@ -46,6 +46,9 @@ export function pairInside(text: string): LabelledText | null {
   return isLabel(label) ? { label, value } : null;
 }
 
+/** A label that a sponsor's fund and a vehicle of ours can both stand beside. */
+const FUND = new Set(['fund', 'fund name'].map(headingKey));
+
 /** The field of a kind a label is for; null when it is for none. */
 export function fieldOfLabel(kind: BookKind, heading: Heading, value: string): BookField | null {
   const isPartner = kind === 'statement' && PARTNER.has(heading.key);
@@ -54,6 +57,8 @@ export function fieldOfLabel(kind: BookKind, heading: Heading, value: string): B
   // The investor of a fund is a client, or one of our vehicles when it is named like one.
   const isOurs = fields.includes('client') && fields.includes('vehicle') && isVehicleLike(value);
   const key = isOurs ? 'vehicle' : fields[0];
+  // "Fund | Example Growth Partners V" over the quarters of a company is who bought it, and no vehicle of ours.
+  if (kind === 'quarter' && FUND.has(own.key) && isSponsorsFund(value)) return null;
   return key === undefined ? null : (bookField(kind, key) ?? null);
 }
 

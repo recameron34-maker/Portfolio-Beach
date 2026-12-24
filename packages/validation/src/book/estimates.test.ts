@@ -76,3 +76,63 @@ Trial Cedar Holdings | Sample Beach Co-Invest I | 22.0 | 37.3`),
     ).toContain('value 37300000.00 D3');
   });
 });
+
+describe('a figure of a time that has not begun', () => {
+  const held = (heading: string): string => `
+Company | Vehicle | Cost | ${heading}
+Trial Cedar Holdings | Sample Beach Co-Invest I | 20000000 | 25000000
+Demo Quartz Coatings | Sample Beach Co-Invest I | 12000000 | 15000000`;
+  const promised = (heading: string): string => `
+Fund | Vehicle | Commitment | ${heading}
+Example Growth Partners V | Sample Beach Fund of Funds I | 18000000 | 4000000
+Trial Buyout Fund VI | Sample Beach Fund of Funds I | 15000000 | 2000000`;
+  const on = (lines: string, today?: string) =>
+    readSheets([drawnSheet('List', `${lines}\n`)], [], 'Book.xlsx', today);
+
+  it.each([
+    held('Value 2027'),
+    held('Value Q1 2027'),
+    promised('NAV 2027'),
+    promised('Paid in 2027'),
+    promised('Unfunded 2027'),
+    promised('To be called in 2027'),
+    promised('Distributions 1H 2027 ($m)'),
+  ])('is not read beside the others: %s', (lines) => {
+    const reading = on(lines, '2026-12-23');
+    const [, heading = ''] = /\| ([^|]*)\n/.exec(lines) ?? [];
+    expect(saidLines(sheetOf(reading))).toContain(
+      `note D1: Column D, "${heading}", is not read: its time has not come yet.`,
+    );
+    expect(reading.rows).toHaveLength(2);
+    expect(rowLines(reading).join()).not.toMatch(/value|paidIn|unfunded|distributions/);
+  });
+
+  it.each([
+    [held('Value 31 January 2027'), 'Jan 31, 2027'],
+    [held('Value Q4 2026'), 'Dec 31, 2026'],
+    [held('Value 2026'), 'Dec 31, 2026'],
+    [promised('Undrawn at 31 December 2026'), 'Dec 31, 2026'],
+  ])('asks for the day where it can be a report sent early: %s', (lines, day) => {
+    const reading = on(lines, '2026-12-23');
+    expect(sheetOf(reading).needs.map(({ reason }) => reason)).toEqual([
+      `The heading in D1 says ${day}, which has not come yet. Which day are the figures of? If it is that one, give it here again.`,
+    ]);
+  });
+
+  it.each([held('Value 2025'), held('Value 30 September 2026'), promised('NAV Q3 2026')])(
+    'says nothing against what has ended: %s',
+    (lines) => {
+      const reading = on(lines, '2026-12-23');
+      expect(sheetOf(reading).needs).toEqual([]);
+      expect(rowLines(reading)[0]).toContain('value');
+    },
+  );
+
+  it('is read where no day is given for today, or a person says what the column holds', () => {
+    expect(rowLines(on(held('Value 2027')))[0]).toContain('value');
+    const choices = [{ sheet: 'List', use: true, columns: { D: 'value' } }];
+    const grid = drawnSheet('List', `${held('Value 2027')}\n`);
+    const reading = readSheets([grid], choices, 'Book.xlsx', '2026-12-23');
+    expect(rowLines(reading)[0]).toContain('value');
+  });
+});
