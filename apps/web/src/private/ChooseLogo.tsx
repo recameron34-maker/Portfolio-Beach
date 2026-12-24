@@ -102,7 +102,7 @@ export function ChooseLogo({
       >
         <DialogBody>
           <DialogTitle>{`A logo for ${name}`}</DialogTitle>
-          <DialogContent className="pb-dialog-content">
+          <DialogContent className="pb-dialog-content pb-logo-dialog">
             <Field
               className="pb-team-file"
               label="A picture of your own"
@@ -115,6 +115,7 @@ export function ChooseLogo({
               {(control) => (
                 <input
                   {...control}
+                  className="pb-file"
                   type="file"
                   accept="image/*"
                   aria-disabled={give.busy}

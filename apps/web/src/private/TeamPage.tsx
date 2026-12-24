@@ -192,6 +192,7 @@ function Versions(): ReactNode {
             <input
               {...control}
               {...opener}
+              className="pb-file"
               type="file"
               accept={BOOK_FILE}
               // Switched off for real, the browser would take the keyboard off it.
@@ -642,6 +643,7 @@ function FirmLogo(): ReactNode {
           <input
             {...control}
             ref={input}
+            className="pb-file"
             type="file"
             accept={PICTURES}
             // Switched off for real, the browser would take the keyboard off it.

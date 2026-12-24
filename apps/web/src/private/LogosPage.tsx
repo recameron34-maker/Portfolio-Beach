@@ -104,6 +104,7 @@ function LogoFileCard({ library, say }: { library: FirmLogo | null; say: Say }):
         {(control) => (
           <input
             {...control}
+            className="pb-file"
             type="file"
             accept=".zip"
             // Switched off for real, the browser would take the keyboard off it.
@@ -390,6 +391,7 @@ function OwnPictures({ named }: { named: Named[] }): ReactNode {
         {(control) => (
           <input
             {...control}
+            className="pb-file"
             type="file"
             accept="image/*"
             multiple

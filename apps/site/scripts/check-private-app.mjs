@@ -303,15 +303,26 @@ async function look(person, where) {
       headed: [...main.querySelectorAll('h1')].some((heading) => heading.innerText.trim() !== ''),
       // Against the page itself, which leaves room for a scroll bar where the screen does not.
       sideways: root.scrollWidth - Math.round(root.getBoundingClientRect().width),
-      // What a form holds, against the form.
-      over: Math.max(
-        0,
-        ...parts
-          .slice(1)
-          .flatMap((form) => [form, ...form.querySelectorAll('*')])
-          .filter((it) => ['auto', 'scroll'].includes(globalThis.getComputedStyle(it).overflowX))
-          .map((it) => it.scrollWidth - it.clientWidth),
-      ),
+      // What a form holds, against the form: by how much it is wider, and which part of it is.
+      over: parts
+        .slice(1)
+        .flatMap((form) => [form, ...form.querySelectorAll('*')])
+        .filter((it) => ['auto', 'scroll'].includes(globalThis.getComputedStyle(it).overflowX))
+        .filter((it) => it.scrollWidth > it.clientWidth)
+        .map((it) => {
+          const edge = (one) => one.getBoundingClientRect().right;
+          const widest = [...it.querySelectorAll('*')].reduce((a, b) =>
+            edge(b) > edge(a) ? b : a,
+          );
+          const which = widest.closest('[class*="pb-"]') ?? widest;
+          return `${String(it.scrollWidth - it.clientWidth)} px wider than its frame, by <${widest.localName}> in ${which.className}`;
+        })[0],
+      // A button too low for its words, which then stand cut off.
+      cut: parts
+        .slice(1)
+        .flatMap((form) => [...form.querySelectorAll('button')])
+        .filter((it) => it.checkVisibility() && it.scrollHeight > it.clientHeight + 3)
+        .map((it) => it.innerText.replace(/\s+/g, ' ').trim())[0],
       odd: says(/\bundefined\b|\bNaN\b|\bnull\b|\[object Object\]/),
       unnamed: all('input, select, textarea').filter(
         (it) =>
@@ -330,7 +341,8 @@ async function look(person, where) {
   if (fitted > MOST_FITS) wrong.push(`its parts changed size ${String(fitted)} times over`);
   if (!seen.headed) wrong.push('it has no heading');
   if (seen.sideways > 0) wrong.push(`${String(seen.sideways)} px wider than the screen`);
-  if (seen.over > 0) wrong.push(`its form is ${String(seen.over)} px wider than its frame`);
+  if (seen.over !== undefined) wrong.push(`its form is ${seen.over}`);
+  if (seen.cut !== undefined) wrong.push(`a button cuts off its words: "${seen.cut}"`);
   if (seen.unnamed > 0) wrong.push(`fields without a name: ${String(seen.unnamed)}`);
   if (seen.odd !== undefined) wrong.push(`it says "${seen.odd}"`);
   if (seen.missing !== undefined) wrong.push(`it says "${seen.missing}"`);
