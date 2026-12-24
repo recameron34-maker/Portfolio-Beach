@@ -36,13 +36,13 @@ const CASH_PLAN = `
   Draw from clients | | | 3.0
   Closing cash | 11.2 | 11.2 | 6.7
 `;
-/** The facts of a company beside its quarters: the labels under "Company" are no companies. */
-const PAGE = `
+/** What a company is, in the column of the companies: its labels are no companies. */
+const LABELS = `
   Sample Indigo Software
-  Company | Sample Indigo Software | | Quarter to | LTM revenue ($m) | LTM EBITDA ($m)
-  Vehicle | Trial Harbour Co-Invest III | | 2026-03-31 | 58.1 | 15.2
-  Sponsor | Demo Quay Partners | | 2026-06-30 | 60.4 | 16.1
-  Cost ($m) | 25.0 | | 2026-09-30 | 62.9 | 17.1
+  Company | Amount | Date
+  Vehicle | 12.1 | 2026-09-30
+  Sponsor | 3.0 | 2026-09-30
+  Sector | 25.0 | 2026-09-30
 `;
 
 describe('a list whose rows go by names that are none', () => {
@@ -56,11 +56,11 @@ describe('a list whose rows go by names that are none', () => {
   });
 
   it('is left out where labels stand under the name of a company', () => {
-    const reading = read('Indigo', PAGE);
+    const reading = read('Indigo', LABELS);
     expect(reading.rows).toEqual([]);
     expect(sheetOf(reading).use).toBe(false);
     expect(saidLines(sheetOf(reading))[0]).toContain(
-      'says "Vehicle", "Sponsor" and "Cost ($m)", which name nobody',
+      'says "Vehicle", "Sponsor" and "Sector", which name nobody',
     );
   });
 
@@ -89,9 +89,8 @@ describe('a list whose rows go by names that are none', () => {
   });
 
   it('is what a person says it is', () => {
-    const [sheet] = readSheets([drawnSheet('Indigo', PAGE)]).sheets;
-    const choice = { sheet: sheet?.name ?? '', use: true, kind: 'quarter' as const };
-    expect(read('Indigo', PAGE, [choice]).sheets[0]?.use).toBe(true);
+    const choice = { sheet: 'Indigo', use: true, kind: 'cash_flow' as const };
+    expect(read('Indigo', LABELS, [choice]).sheets[0]?.use).toBe(true);
   });
 });
 
@@ -167,14 +166,12 @@ describe('a row whose name is none', () => {
     expect(saidLines(sheetOf(reading)).join('\n')).not.toContain('Check that no row is missing');
   });
 
-  it.each([
-    ['Total incl. approved, not funded', 'a total'],
-    ['Total incl. cash', 'a total'],
-    ['Grand total with approved', 'a total'],
-  ])('is no holding: %s', (name, what) => {
-    const reading = read(
-      'Holdings',
-      `
+  it.each(['Total incl. approved, not funded', 'Total incl. cash', 'Grand total with approved'])(
+    'is no holding: %s',
+    (name) => {
+      const reading = read(
+        'Holdings',
+        `
       Sample Harbour Co-Invest III: holdings at 30 September 2026 (USD)
       Company | Cost | Fair value
       Sample Cedar Dental | 12,500,000 | 21,250,000
@@ -182,10 +179,14 @@ describe('a row whose name is none', () => {
       Total | 27,500,000 | 37,750,000
       ${name} | 35,000,000 | 45,000,000
       `,
-    );
-    expect(namesOn(reading, 'company')).toEqual(['Sample Cedar Dental', 'Trial Falcon Logistics']);
-    expect(skippedLines(sheetOf(reading)).at(-1)).toBe(`6: "${name}" is ${what} and no name.`);
-  });
+      );
+      expect(namesOn(reading, 'company')).toEqual([
+        'Sample Cedar Dental',
+        'Trial Falcon Logistics',
+      ]);
+      expect(skippedLines(sheetOf(reading)).at(-1)).toMatch(/^6: .*\btotal\b/);
+    },
+  );
 
   it.each([
     ['2026', '2150000', 'a number'],

@@ -1,6 +1,7 @@
 import { D, dateWords } from '@pb/calc';
 import type { BookFinding, BookKind, BookParty, BookSheet, BookSheetChoice } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
+import { clientOver } from './client-of-sheet.js';
 import { columnWords } from './columns.js';
 import type { Details } from './details.js';
 import type { Writing } from './columns.js';
@@ -19,7 +20,9 @@ import type { BookField, BookFieldType } from './kinds.js';
 import { PAID_IN } from './ledger-lines.js';
 import { wordsOfName } from './names.js';
 import type { FileNames } from './names.js';
+import { isNoName } from './no-name.js';
 import { answerTo } from './questions.js';
+import type { BookGrid } from './reading.js';
 import type { Recognition } from './recognize.js';
 import { inSentence, listed, say, upper } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
@@ -58,6 +61,8 @@ export interface FileContext extends ValueContext {
   unlisted: Unlisted;
   /** The workbook the private area gives out, in which a share is written as a part of one. */
   isTemplate: boolean;
+  /** Whether no other sheet of the file has rows that this one could add up or check. */
+  isAlone: (grid: BookGrid) => boolean;
   /** Whose figures the workbook holds, as its own cover or summary says it. */
   workbook?: ReadonlyMap<BookParty, Fact>;
   /** What its cover, its read-me and its notes say of the currency, the unit and the day. */
@@ -311,6 +316,8 @@ class Taker {
       if (labelled === undefined || field.type === 'currency') continue;
       // "Net IRR" over a list is of all its rows together, and of none of them.
       if (OF_FIGURES.has(field.type) && !this.isOne) continue;
+      // "Vehicle: (All)" over a pivot table says that none was chosen, so one is asked for.
+      if (field.party !== undefined && isNoName(labelled.value)) continue;
       const { value, problem } = readCell(field, labelled.cell, PLAIN_STYLE, file);
       const { whole } = labelled;
       const isListed =
@@ -438,6 +445,10 @@ class Taker {
       const fund = this.bestOf('fund', could);
       if (fund !== undefined) this.out.taken.set('fund', fund);
     }
+    if (this.wants('client')?.required === true) {
+      const client = clientOver(this.input.facts, file.names);
+      if (client !== undefined) this.out.taken.set('client', client);
+    }
     if (this.wants('vehicle') !== undefined) {
       // A shorter name of the fund just taken is no vehicle of ours.
       const fund = firstWord(this.out.taken.get('fund')?.value ?? '');
@@ -557,7 +568,10 @@ class Taker {
     const wanted = this.wants(WANTED_WHEN_NEW[kind] ?? '');
     if (wanted !== undefined) {
       const one = BOOK_KIND_SPECS[kind].label.toLowerCase();
-      this.need(wanted, `No column gives it, and a ${one} that is not on record yet needs one.`);
+      const { columns } = this.input.recognition;
+      const maybe = columns.find(({ couldBe }) => couldBe?.field === wanted.key)?.couldBe;
+      const none = `No column gives it, and a ${one} that is not on record yet needs one.`;
+      this.need(wanted, maybe?.asked ?? this.input.facts.asks?.[wanted.key] ?? none);
     }
   }
 }

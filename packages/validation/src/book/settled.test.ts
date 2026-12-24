@@ -483,18 +483,34 @@ describe('a column with nothing in it', () => {
 });
 
 describe('a pivot table', () => {
+  const PIVOT = gridOf('Sheet4', [
+    ['Row Labels', 'Sum of Cost', 'Sum of Fair Value'],
+    ['Sample Beach I', '30000000', '33000000'],
+    ['Sample Beach II', '5000000', '5500000'],
+    ['Grand Total', '35000000', '38500000'],
+  ]);
   it('is left out for sure, because it adds up what another sheet has', () => {
-    const reading = readSheets(
-      gridOf('Sheet4', [
-        ['Row Labels', 'Sum of Cost', 'Sum of Fair Value'],
-        ['Sample Beach I', '30000000', '33000000'],
-        ['Sample Beach II', '5000000', '5500000'],
-        ['Grand Total', '35000000', '38500000'],
-      ]),
-    );
+    const tracker = gridOf('Tracker', [
+      ['Vehicle', 'Company', 'Cost', 'Fair Value'],
+      ['Sample Beach I', 'Trial Cedar Holdings', '30000000', '33000000'],
+      ['Sample Beach II', 'Trial Oak Foods', '5000000', '5500000'],
+    ]);
+    const reading = readSheets([tracker, PIVOT]);
+    expect(sheetOf(reading, 'Sheet4')).toMatchObject({
+      use: false,
+      confidence: 'sure',
+      rowCount: 3,
+    });
+    expect(saidLines(sheetOf(reading, 'Sheet4'))).toEqual([
+      'note: It is a pivot table: it adds up rows that stand on another sheet.',
+    ]);
+    expect(reading.rows.filter(({ sheet }) => sheet === 'Sheet4')).toEqual([]);
+  });
+  it('speaks of no other sheet where its file has none', () => {
+    const reading = readSheets(PIVOT);
     expect(sheetOf(reading)).toMatchObject({ use: false, confidence: 'sure', rowCount: 3 });
     expect(saidLines(sheetOf(reading))).toEqual([
-      'note: It is a pivot table: it adds up rows that stand on another sheet.',
+      'note: It is a pivot table: it adds up rows that are not in this file, so nothing on it is read. If it has a line for each investment, say what they are to have them read.',
     ]);
     expect(rowLines(reading)).toEqual([]);
   });

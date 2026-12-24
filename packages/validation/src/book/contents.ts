@@ -191,6 +191,10 @@ const COMPANY_FORM =
 const FUND_FORM =
   /\b(?:funds?|fonds|feeder|sicav|sicar|scsp|fcpr|fpci|l\.?p\.?|slp|partnership|buyout|buy-out|secondaries|opportunit(?:y|ies)|ventures?|private equity|credit partners|growth equity)\b/;
 
+/** Words of a fund that has a number behind it: "Growth III", "Mid-Market IV". */
+const OF_FUNDS_BY_NUMBER =
+  /\b(?:partners|capital|equity|growth|investors|(?:lower |upper )?(?:mid|middle)[- ]?market|mezzanine|special situations|turnaround)\b/;
+
 /** Whether a name has the form of a company: "Trial Cedar Holdings", "Trial Oak Ltd". */
 export const isCompanyLike = (name: string): boolean => COMPANY_FORM.test(foldAccents(name));
 
@@ -199,16 +203,23 @@ export function isFundLike(name: string): boolean {
   const plain = foldAccents(name).trim();
   if (FUND_FORM.test(plain)) return true;
   if (COMPANY_FORM.test(plain) && !/\b(?:partners|capital|equity)\b/.test(plain)) return false;
-  return /\b(?:partners|capital|equity|growth|investors)\b/.test(plain) && NUMERAL.test(plain);
+  return OF_FUNDS_BY_NUMBER.test(plain) && NUMERAL.test(plain);
 }
 
+/**
+ * "Demo Teachers Mandate", "Sample Mandate II": an account we run for one client, named after it.
+ * "Investment mandate" is what somebody may buy, and "Sample Mandate Software" a company.
+ */
+const MANDATE =
+  /(?<!\b(?:investment|advisory|discretionary|our|the|this|new|by|per|each|and|of) )\bmandate(?: (?:[ivx]{1,5}|\d{1,2}|[a-h]))?$/;
 const VEHICLE_FORM =
   /\b(?:funds?|co-?\s?invest(?:ments?)?|vehicle|spv|cv|continuation|sma|managed account|separate account|feeder|parallel|program(?:me)?|primaries|sidecar|l\.?p\.?|fof)\b/;
 
 /** Whether a name has the form of one of our own vehicles: "Sample Beach Co-Invest I", "Trial SMA". */
 export function isVehicleLike(name: string): boolean {
   const plain = foldAccents(name).trim();
-  return VEHICLE_FORM.test(plain) && /\p{L}{3}/u.test(plain.replace(VEHICLE_FORM, ''));
+  const [form] = [VEHICLE_FORM, MANDATE].filter((one) => one.test(plain));
+  return form !== undefined && /\p{L}{3}/u.test(plain.replace(form, ''));
 }
 
 /** "Beach I", "Trial 2": the name of one of a row of vehicles or funds, and of no company. */
@@ -217,12 +228,15 @@ export const isNumbered = (name: string): boolean => /\s(?:[ivx]{1,5}|\d{1,2})$/
 const OUR_FORM =
   /\b(?:co-?\s?invest(?:ments?)?|vehicle|spv|cv|sma|managed account|separate account|sidecar|fund of funds|fof|program(?:me)?|primaries)\b/;
 /** Whether a name can be one of our vehicles and hardly a sponsor's fund: "Sample Beach Co-Invest I, L.P." */
-export const isOurs = (name: string): boolean => OUR_FORM.test(foldAccents(name));
+export function isOurs(name: string): boolean {
+  const plain = foldAccents(name);
+  return OUR_FORM.test(plain) || MANDATE.test(plain.trim());
+}
 
 const LEGAL_END = /,?\s(?:l\.?p\.?|llc|ltd|limited|scsp|slp|sarl)$/;
 /** "Co-Invest I", "Co-Invest 2", "Co-Invest I-A", "Vehicle B". */
 const ONE_OF_A_ROW = /\s(?:[ivx]{1,5}|\d{1,2}|[a-h])(?:-?[a-d])?$/;
-const FOR_ONE = /\b(?:spv|cv|continuation|sma|feeder|parallel|sidecar)\b/;
+const FOR_ONE = /\b(?:spv|cv|continuation|sma|feeder|parallel|sidecar|mandate)\b/;
 /** The year a fund began, behind its name: "Example Ridgeline Fund VI (2021)". */
 const ITS_YEAR = /\s\((?:19|20)\d{2}\)$/;
 /**

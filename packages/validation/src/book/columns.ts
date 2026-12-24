@@ -148,8 +148,11 @@ export interface WritingAnswers {
 
 /* ---- Units ---- */
 
-/** The digits of an amount before its decimal mark, none where it is less than one. */
-function digitsOf(cell: BookCell): number | null {
+/**
+ * The digits of an amount before its decimal mark, none where it is less than one. The mark is the
+ * one its column is read with: "EUR 210.000" beside "EUR 1.875.000" has six digits and not three.
+ */
+function digitsOf(cell: BookCell, mark: ColumnStyle['mark']): number | null {
   // A cell that its format shows in thousands holds the whole amount, whatever is said beside it.
   if (cell.percent || isGap(cell.text) || cell.shown?.dividedBy !== undefined) return null;
   let number = cell.text;
@@ -157,14 +160,14 @@ function digitsOf(cell: BookCell): number | null {
     const parts = numberParts(cell.text);
     // A cell with its own unit says nothing of the others.
     if (parts?.unit !== null || parts.suffix !== null) return null;
-    number = parts.point ?? parts.comma ?? '';
+    number = (mark === 'comma' ? parts.comma : null) ?? parts.point ?? parts.comma ?? '';
   } else if (cell.kind !== 'number') return null;
   const whole = /^-?0*(\d*)/.exec(number)?.[1] ?? '';
   return whole === '' && !/[1-9]/.test(number) ? null : whole.length;
 }
 /** The same for telling thousands from whole amounts, which one that is less than one does not. */
-const sizeOf = (cell: BookCell): number | null => {
-  const digits = digitsOf(cell);
+const sizeOf = (cell: BookCell, mark: ColumnStyle['mark']): number | null => {
+  const digits = digitsOf(cell, mark);
   return digits === 0 ? null : digits;
 };
 
@@ -442,7 +445,7 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
     }
     const unit = isMoney(field) ? (heading.unit ?? stated) : null;
     if (isMoney(field)) {
-      const here = [...cells()].flatMap((cell) => sizeOf(cell) ?? []);
+      const here = [...cells()].flatMap((cell) => sizeOf(cell, mark.found) ?? []);
       const isOpen = heading.unit === null && input.asksWhole !== undefined;
       if (unit === null || isOpen) (OF_A_PERIOD.has(field.key) ? moved : sizes).push(...here);
       if (
@@ -453,7 +456,7 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
       if (heading.unit !== null) {
         if (here.length > 0) headed.push({ column, unit: heading.unit });
       } else {
-        const digits = [...cells()].flatMap((cell) => digitsOf(cell) ?? []);
+        const digits = [...cells()].flatMap((cell) => digitsOf(cell, mark.found) ?? []);
         (OF_A_PERIOD.has(field.key) ? bareMoved : bare).push(...digits);
       }
     }
@@ -500,7 +503,9 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
   for (const { use, field, style } of columns) {
     const { unit } = style;
     if (!isMoney(field) || isPageScale(unit)) continue;
-    const said = [...cellsUnder(table, use.column)].find((cell) => sizeOf(cell) !== null);
+    const said = [...cellsUnder(table, use.column)].find(
+      (cell) => sizeOf(cell, style.mark) !== null,
+    );
     if (said === undefined) continue;
     const { point = null, comma = null } = numberParts(said.text) ?? {};
     const number = (style.mark === 'comma' ? comma : point) ?? point ?? comma ?? said.text;

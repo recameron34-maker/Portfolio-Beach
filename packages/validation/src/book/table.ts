@@ -74,6 +74,8 @@ export interface GridTable {
   saidOfNames?: ReadonlyMap<number, ReadonlyMap<number, number>>;
   /** One word by itself is all its headings, and can as well be a line over some rows: "Leverage". */
   isLonely?: true;
+  /** It is a pivot table that is read as the list it is (`pivot.ts`). */
+  isUnfolded?: true;
   /** Where its rows and cells stand on the sheet, for a table put together from one laid out another way. */
   origin?: Origin | undefined;
   /** Cells over the labels of a page. Two side by side are the headings of its blocks, each for itself. */

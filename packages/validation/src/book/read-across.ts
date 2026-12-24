@@ -14,6 +14,7 @@ import {
   apartFrom,
   cellOf,
   isCheck,
+  isNotSettled,
   isOfWhich,
   isSum,
   isTotal,
@@ -28,6 +29,7 @@ import { clientParts, partsNotRead, readTheWhole } from './client-parts.js';
 import { cellsUnder, isMoney, namedAt, whyNoRecord } from './columns.js';
 import { contentsOf } from './contents.js';
 import type { Contents } from './contents.js';
+import { figureInTheCorner } from './corner-figure.js';
 import { sayInTheCorner, wordOfNames } from './corner-word.js';
 import type { Corner } from './corner-word.js';
 import {
@@ -89,6 +91,7 @@ import {
   isParty,
   namesNobody,
   partyAcross,
+  partyOfNames,
   partyUnder,
 } from './whose.js';
 import type { Over, Party } from './whose.js';
@@ -149,6 +152,10 @@ interface Settled {
 }
 
 const OF_ANOTHER = 'It belongs to a second table.';
+const IS_OPEN = 'nothing of it is settled yet, and what is only expected is not on record';
+/** Whether the figures under some names are what was committed. */
+const isCommitted = ({ heading, field }: Figure): boolean =>
+  field === 'committed' || fieldsOfHeading('commitment', heading)[0]?.field === 'committed';
 
 class Across {
   private readonly contents: ReadonlyMap<number, Contents>;
@@ -162,6 +169,8 @@ class Across {
   private readonly own: TableColumn[] = [];
   /** The word over the first of them, where it says what the names across are. */
   private corner: Corner | null = null;
+  /** The same word where it says what the figures are: "Fair value" over companies. */
+  private inCorner: Words | null = null;
   /** The one of them with the day of each row, where it is all that the rows say. */
   private days: TableColumn | null = null;
   /** The one of them that says only what the figures under some days are, and of nobody: "Net cash flow". */
@@ -293,7 +302,8 @@ class Across {
 
   /** A column of the rows with the heading they go by. */
   private headed(column: TableColumn): TableColumn {
-    const { corner } = this;
+    const { corner, inCorner } = this;
+    if (inCorner !== null && column === this.own[0]) return { ...column, heading: readHeading('') };
     return column === corner?.column ? { ...column, heading: corner.rows } : column;
   }
 
@@ -318,7 +328,13 @@ class Across {
 
   /** Whose names the rows have. */
   private partiesOfRows(): Set<Party> {
-    return new Set(this.own.flatMap((column) => this.partyOf(column) ?? []));
+    const parties = new Set(this.own.flatMap((column) => this.partyOf(column) ?? []));
+    // With nothing over them our own vehicles are known by their form, and are not named again.
+    const [first] = this.own;
+    const isBlank = first !== undefined && this.headed(first).heading.text === '';
+    if (isBlank && partyOfNames([...this.textsOf(first)], this.file) === 'vehicle')
+      parties.add('vehicle');
+    return parties;
   }
 
   /** Finds the columns that add the names up, whatever they are called. */
@@ -377,7 +393,8 @@ class Across {
       from: 'the heading over the names',
       loose: false,
     }));
-    return [...over, ...wordsAround(this.table, this.context.fileName, isAll)];
+    const corner = this.inCorner === null ? [] : [this.inCorner];
+    return [...over, ...corner, ...wordsAround(this.table, this.context.fileName, isAll)];
   }
 
   /** What a plan with a column for each year is of; null where the table is no plan of commitments. */
@@ -656,6 +673,7 @@ class Across {
       areInvestments: this.under.some(
         ({ heading }) => heading !== null && isOfInvestments(heading),
       ),
+      areCommitments: figure !== null && isCommitted(figure),
     });
     if (whose === null) return null;
     const { party, isSaid, isGuess = false, isOpen = false } = whose;
@@ -770,6 +788,15 @@ class Across {
     return [sayWorth(what, 'investment', worth.why, cell)];
   }
 
+  /** Leaves out what clients only say they will commit: "Fund IV (indicated)". */
+  private leaveUnsettled(): void {
+    const open = this.named.filter(({ heading }) => isNotSettled(heading.text));
+    if (open.length === this.named.length) return;
+    this.named = this.named.filter((one) => !open.includes(one));
+    for (const { column, heading } of open)
+      this.left.push({ column, heading, reason: () => IS_OPEN, isLost: false, is: 'of nobody' });
+  }
+
   /** Whether more rows with figures are of one of these names, or give none. */
   private namesAgain(party: Party): boolean {
     const column = this.own.find((one) => this.partyOf(one) === party);
@@ -796,6 +823,10 @@ class Across {
     if (!this.sortColumns()) return null;
     const second = this.findSecond();
     const areNames = !this.areYears && !this.areDays;
+    const [first] = this.own;
+    const isBefore = this.named.every(({ column }) => column.index > (first?.index ?? 0));
+    if (areNames && isBefore && context.given?.[first?.letter ?? ''] === undefined)
+      this.inCorner = figureInTheCorner(first, this.contents.get(first?.index ?? -1));
     this.days = areNames ? daysDown(table, this.own, this.named) : null;
     this.under = rowsUnderNames(table, this.own, this.named, file);
     this.total = totalRow(this.labelled());
@@ -812,6 +843,7 @@ class Across {
     const settled = this.settle();
     if (settled === null || 'recognition' in settled) return settled;
     const { over, figure, isGuess } = settled;
+    if (isCommitted(figure)) this.leaveUnsettled();
     this.sortRows(figure, over);
     if (over === 'day' && !this.settleLabels()) return null;
     const worth = over === 'day' ? this.settleLastDay() : [];
@@ -1203,7 +1235,7 @@ export const recognizeAcross = (
   names: FileNames,
 ): ReadByFigure | null =>
   // One that checks the others is known by its name.
-  context.kind === undefined && noRecordsReason(table.grid.name) !== null
+  context.kind === undefined && noRecordsReason(table.grid.name, context.alone) !== null
     ? null
     : new Across(table, context, names).run();
 

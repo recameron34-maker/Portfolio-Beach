@@ -15,6 +15,7 @@ import {
   contentsOf,
   fits,
   isFundLike,
+  isOneVehicle,
   isOurs,
   isSponsorsFund,
   isVehicleLike,
@@ -58,10 +59,11 @@ import type { Moved } from './moved-between.js';
 import type { FileNames } from './names.js';
 import { countCarry } from './net-of-carry.js';
 import { leaveNextFund } from './next-fund.js';
-import { whyNoAmount } from './no-amounts.js';
+import { takeNewValue } from './new-value.js';
+import { TICKS, whyNoAmount } from './no-amounts.js';
 import { columnOfNobody } from './no-names.js';
 import { sayWhereCostGoes, whyNoPlace, withArticle } from './no-place.js';
-import { NUMBERS_THEM, TICKS, areTicks, numbersThem, readEachOnce } from './one-payment.js';
+import { NUMBERS_THEM, areTicks, numbersThem, readEachOnce } from './one-payment.js';
 import { areNoVintages } from './one-vintage.js';
 import { takeOurShare } from './our-share.js';
 import { takeOwnDays } from './own-days.js';
@@ -79,7 +81,9 @@ import {
   onOrdinaryDays,
   paidOnNoDay,
 } from './payments.js';
+import { takePayees } from './payees.js';
 import { partsOfNames } from './people.js';
+import { isPivot, leavePivot, PIVOT_OF_OTHERS } from './pivot.js';
 import type { BookQuestion } from './questions.js';
 import { byCells, VEHICLE } from './rows-of.js';
 import { inSentence, listed, say } from './say.js';
@@ -91,6 +95,7 @@ import { wordsOfList } from './terms.js';
 import type { TermLists, TermWords } from './terms.js';
 import { findSale } from './sold-on.js';
 import { splitOf } from './split-by-vehicle.js';
+import { leaveDayOfStage } from './stands-at.js';
 import { LEFT_FOR, sidesOf } from './two-currencies.js';
 import { takeWays, whichWay } from './two-ways.js';
 import { typeByCells, typeOfLines } from './types-by-cells.js';
@@ -105,6 +110,7 @@ import {
   stakeOfFund,
   whoseFund,
 } from './whose-fund.js';
+import { leaveOtherNumbers } from './whose-number.js';
 
 /*
  * What a table holds and which of its columns is what (decision 0041, D7). Every kind is tried:
@@ -156,8 +162,12 @@ export interface ColumnUse {
   twin?: TableColumn | null;
   /** The rows it calls planned, zero-based, with the reason of each. */
   planned?: ReadonlyMap<number, string>;
+  /** It is not read because it can be the field or something else, and what to say where that is asked for. */
+  couldBe?: { field: string; asked: string };
   /** Why it is not read is said already, of the columns of the sheet it was put together from. */
   isSaid?: true;
+  /** It names whoever a payment is with: the rows that are of no investment, zero-based, with the reason of each. */
+  others?: ReadonlyMap<number, string>;
 }
 
 /** A question the rows of a sheet wait on, that is no field of its kind. */
@@ -186,6 +196,8 @@ export interface Recognition {
   dated: { value: string; cell: string } | null;
   /** Why it is not read, or what to settle. */
   finding: BookFinding | null;
+  /** The other kind its rows could be, where a person is asked which. */
+  or?: BookKind;
   /** The rows say more of the investments another sheet has the figures of, and hold none themselves. */
   details?: true;
   /** Every row is a record and a blank cell is blank: a sheet of the portal's own workbook. */
@@ -201,6 +213,8 @@ export interface SheetContext extends TermLists {
   fileName: string;
   /** The file holds this sheet only, so the file's own name speaks for it. */
   only: boolean;
+  /** No other sheet of the file has rows that this one could add up or check. */
+  alone?: boolean;
   bookCurrency: string;
   /** The kind a person gave. */
   kind?: BookKind | undefined;
@@ -854,6 +868,10 @@ class Trial {
       sayWhereCostGoes(uses);
     }
     if (kind === 'cash_flow') {
+      const known = { names: this.context.known, types: this.typesOfFlows() };
+      notes.push(
+        ...takePayees(kind, this.table, uses, ({ column }) => this.contentsOf(column), known),
+      );
       takeWays(this.table, uses, ({ column }) => this.contentsOf(column));
       this.takeTypes(uses);
       notes.push(...takeOwnDays(uses, ({ column }) => this.contentsOf(column)));
@@ -861,12 +879,15 @@ class Trial {
       this.leaveParts(uses);
       this.goByTypes(uses);
     }
+    leaveOtherNumbers(kind, this.table, uses, this.context.known);
     if (kind === 'contact') this.joinNames(uses);
     if (kind === 'holding') findSale(this.table, uses);
     if (kind === 'fund') leaveNextFund(uses);
+    if (kind === 'deal') leaveDayOfStage(this.table, uses, this.context);
     notes.push(...takeOwnMultiple(kind, this.table, uses));
     takeDayOfEach(kind, uses);
     takeOurShare(kind, this.table, uses);
+    takeNewValue(kind, this.table, uses, this.context.fileName);
     this.keepLatest(uses);
     sayEstimates(uses);
     takeFinal(kind, uses);
@@ -1216,18 +1237,8 @@ const manyOf = (kind: BookKind): string => BOOK_KIND_SPECS[kind].plural.toLowerC
 
 /* ---- Between the kinds ---- */
 
-const IS_PIVOT = 'It is a pivot table: it adds up rows that stand on another sheet.';
-/** What a spreadsheet writes over the rows and the columns of one. */
-const OVER_ROWS = /^(?:row labels|zeilenbeschriftungen|\u00e9tiquettes de lignes)$/i;
-const OVER_FIGURES = /^(?:sum|count|average|max|min) of |^(?:summe|anzahl) von |^somme de /i;
-function isPivot({ columns }: GridTable): boolean {
-  const over = (words: RegExp): number =>
-    columns.filter(({ heading }) => words.test(heading.text)).length;
-  return over(OVER_ROWS) > 0 || over(OVER_FIGURES) * 2 > columns.length;
-}
-
-/** Sheets that say themselves they hold no records. */
-const NO_RECORDS: readonly (readonly [RegExp, string])[] = [
+/** Sheets that say themselves they hold no records. Some say it of the other sheets, and mean nothing without them. */
+const NO_RECORDS: readonly (readonly [RegExp, string, 'of others'?])[] = [
   [
     /^(?:instructions?|read ?me|cover|contents|table of contents|toc|index|glossary|definitions?|disclaimers?|legend|field guide|input map|guide|help|about(?: this file)?|how to .*|(?:change|version|revision) (?:log|history))$/i,
     'It explains the workbook and holds no records.',
@@ -1236,10 +1247,11 @@ const NO_RECORDS: readonly (readonly [RegExp, string])[] = [
     /^(?:lists?|look ?ups?|drop ?downs?|validations?|(?:data )?validation lists?|reference(?: data)?|parameters?|settings?|config(?:uration)?|taxonomy|mappings?|fx(?: rates?)?|(?:exchange|currency|fx) rates?)$/i,
     'It is a list the other sheets look things up in, and holds no records.',
   ],
-  [/\bpivot\b/i, IS_PIVOT],
+  [/\bpivot\b/i, PIVOT_OF_OTHERS, 'of others'],
   [
     /^(?:checks?|control totals?|reconciliations?|recon|tie ?outs?)$/i,
     'It checks the other sheets and holds no records of its own.',
+    'of others',
   ],
 ];
 
@@ -1260,9 +1272,12 @@ const isAboutTheFile = ({ columns }: GridTable): boolean =>
 const ABOUT_REASON = 'It is about the files and the sheets, and holds no records of its own.';
 
 /** Why a sheet holds no records, by its name; null when its name does not say so. */
-export function noRecordsReason(sheetName: string): string | null {
+export function noRecordsReason(sheetName: string, isAlone = false): string | null {
   const name = sheetName.trim();
-  return NO_RECORDS.find(([words]) => words.test(name))?.[1] ?? null;
+  const said = NO_RECORDS.find(
+    ([words, , of]) => words.test(name) && !(isAlone && of === 'of others'),
+  );
+  return said?.[1] ?? null;
 }
 
 /** What the words around a table say it holds: the sheet's name, a title, then the file's own name. */
@@ -1270,7 +1285,11 @@ export function namedKinds(
   table: GridTable,
   { titles, fileName, only }: SheetContext,
 ): BookKind | null {
-  const kindOf = (name: string): BookKind | null => kindNamed(name, kindOfSheetName(name));
+  // "Sample Beach Fund of Funds IV, L.P." says whose the rows are, and not that they are funds.
+  const kindOf = (name: string): BookKind | null => {
+    const kind = kindNamed(name, kindOfSheetName(name));
+    return (kind === 'fund' || kind === 'vehicle') && isOneVehicle(name) ? null : kind;
+  };
   const own = kindOf(table.grid.name);
   // A second table on a sheet is what its own title says, whatever the sheet is called.
   const isSecond = table.top > 0 || table.name !== table.grid.name;
@@ -1754,10 +1773,10 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
     dated: null,
     finding,
   });
-  if (isPivot(table)) return nothing('sure', say('no_records', 'note', IS_PIVOT));
+  if (isPivot(table)) return nothing('sure', leavePivot(table, context));
   // "List" beside other sheets is where they look things up, and alone in its file it is the list.
   const isList = context.only && best !== undefined && /^lists?$/i.test(table.grid.name.trim());
-  const reason = isList ? null : noRecordsReason(table.grid.name);
+  const reason = isList ? null : noRecordsReason(table.grid.name, context.alone);
   if (reason !== null && (best === undefined || best.score < NAMED_SO * 3))
     return nothing('sure', say('no_records', 'note', reason));
   if (whose?.is === 'theirs' && best !== undefined) {
@@ -1812,6 +1831,7 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
       return taken(choice, {
         confidence: 'unsure',
         use: false,
+        or: other.kind,
         finding: say(
           'which_kind',
           'warning',

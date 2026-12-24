@@ -124,6 +124,8 @@ export interface SheetFacts {
   figures: readonly Fact[];
   /** The titles of a table that was put together, and has none of its own. */
   titles?: readonly string[];
+  /** What to say of a field that is asked for, where its table says more of it than that no column has it. */
+  asks?: Readonly<Record<string, string>>;
   /** What a minus and brackets mean, where a line says it. */
   signs?: SignsSaid;
   /** What the other pages of the workbook say of all its sheets, for what this one does not say. */
