@@ -643,6 +643,42 @@ describe('starting a package', () => {
     expect(within(form).getByRole('button', { name: 'Start new version' })).toBeEnabled();
   }, 30_000);
 
+  it('offers no prospect, and a former client only while something of it is on record', async () => {
+    const list = packageClientsFixture();
+    const [first] = list.items;
+    const client = (
+      n: number,
+      name: string,
+      status: string,
+      vehicles: NonNullable<typeof first>['vehicles'],
+    ): NonNullable<typeof first> => ({
+      ...first!,
+      id: `00000000-0000-4000-8000-00000000092${String(n)}`,
+      name,
+      status,
+      vehicles,
+    });
+    const items = [
+      client(1, 'Sample Prospect', 'client_status.prospect', []),
+      client(2, 'Sample Former', 'client_status.former_client', first!.vehicles),
+      client(3, 'Sample Client', 'client_status.client', []),
+    ];
+    const form = await openStartForm({ [CLIENTS]: ok({ ...list, items }) });
+    await userEvent.click(within(form).getByRole('combobox', { name: 'Client' }));
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual([
+      'Sample Former',
+      'Sample Client',
+    ]);
+    expect(within(form).queryByTestId('package-no-clients')).not.toBeInTheDocument();
+    cleanup();
+    vi.restoreAllMocks();
+    // With prospects only it says that, and not that the reader may see no client.
+    const alone = await openStartForm({ [CLIENTS]: ok({ ...list, items: items.slice(0, 1) }) });
+    expect(within(alone).getByTestId('package-no-clients')).toHaveTextContent(
+      'Only prospects and former clients without a commitment are on record',
+    );
+  }, 60_000);
+
   it('says so when the reader is entitled to no client, and when the client list fails', async () => {
     const form = await openStartForm({
       [CLIENTS]: ok({ ...packageClientsFixture(), items: [] }),
