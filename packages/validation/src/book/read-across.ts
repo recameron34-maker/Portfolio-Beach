@@ -47,6 +47,7 @@ import {
   figureOf,
   isOfFigures,
   isOnlyDay,
+  isCashHeld,
   isPaid,
   sharesOut,
   wordsAround,
@@ -523,6 +524,12 @@ class Across {
     if (typed !== null)
       return read('Amount', `: ${namedAt(typed)} says what each payment is`, true);
     const found = figureAround(words);
+    if (
+      found?.named.is === 'figure' &&
+      isCashHeld(found.named.heading) &&
+      this.arePaymentsBothWays()
+    )
+      return read('Amount', ': some are above nought and some below, as payments are', true);
     if (found?.named.is === 'figure') return this.asNamed(found.named.heading, asSaid(found.from));
     if (found?.named.is === 'moved' && found.named.what === 'commitments')
       return read('Commitment', asSaid(found.from));
@@ -599,6 +606,11 @@ class Across {
       this.table,
       this.named.map(({ column }) => column.index),
     );
+  }
+
+  /** Whether what stands under some days was paid on them, in and out. */
+  private arePaymentsBothWays(): boolean {
+    return this.areDays && this.goBothWays() && areDaysOfPayments(this.table, this.dayOf());
   }
 
   /** Whether most rows are of days on which no account is drawn up. */

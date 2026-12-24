@@ -86,6 +86,12 @@ export const isPaid = (heading: Heading): boolean =>
       strength === 'strong' && (field === 'contribution' || field === 'distribution'),
   );
 
+/** Whether a figure is what a company has in the bank, which "Cash" is on a list of figures: "Cash balance". */
+export const isCashHeld = (heading: Heading): boolean =>
+  fieldsOfHeading('quarter', heading).some(
+    ({ field, strength }) => strength === 'strong' && field === 'cash',
+  );
+
 /** Whether a heading is over amounts, shares or multiples, and not over years or numbers of something. */
 export const isOfFigures = (heading: Heading): boolean =>
   BOOK_KIND_ORDER.some((kind) =>

@@ -55,6 +55,32 @@ describe('cash movements with a column for each day', () => {
     expect(paid(lines, 'Cash Q3', 'Co-invest cash Q3 2026.xlsx')).toEqual(SIX);
   });
 
+  it('are no cash balance under a tab called "Cash", for some of them are below nought', () => {
+    const lines = `
+      Company | Vehicle | 2026-07-08 | 2026-07-31 | 2026-08-14 | 2026-09-30 | Q3 2026
+      Mock Ferry Logistics | Sample Beach Co-Invest II | -1125000 | | | | -1125000
+      Mock Ferry Logistics | Sample Beach Co-Invest III | -375000 | | | | -375000
+      Sample Orchard Dental | Sample Beach Co-Invest II | | 1350000 | | 900000 | 2250000
+      Demo Quartz Coatings | Sample Beach Co-Invest III | | | -2000000 | | -2000000
+      Total | | -1500000 | 1350000 | -2000000 | 900000 | -1250000`;
+    // What a sign stands for is not said here, so it is settled when the payments are planned.
+    const five = SIX.filter((line) => !line.startsWith('2026-09-16'));
+    expect(paid(lines, 'Cash Q3')).toEqual(
+      five.map((line) => line.replace(/ (?:contribution|distribution)/, '')),
+    );
+    expect(saidLines(sheetOf(readSheets(drawnSheet('Cash Q3', lines)))).join('\n')).toContain(
+      'some are above nought and some below',
+    );
+  });
+
+  it('are left a cash balance where each day has one, whatever its sign', () => {
+    const lines = `
+      Company | 2026-03-31 | 2026-06-30 | 2026-09-30
+      Mock Ferry Logistics | 12000000 | 9500000 | 11250000
+      Sample Orchard Dental | 4000000 | -350000 | 1200000`;
+    expect(kindOf(lines, 'Cash')).toBe('quarter');
+  });
+
   it('are no values though they are said to be by value date', () => {
     const lines = `Paid (-) and received (+) by value date, USD
       Programme | Fund | 2026-07-15 | 2026-08-03 | 2026-09-28 | Total Q3
