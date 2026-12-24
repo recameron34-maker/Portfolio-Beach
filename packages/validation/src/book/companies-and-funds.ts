@@ -1,13 +1,25 @@
+import { D } from '@pb/calc';
 import type { BookFinding } from '@pb/contracts';
-import { contentsOf, isCompanyLike, isOurs, isSponsorsFund, mostAre } from './contents.js';
+import { apartFrom, cellOf } from './across-parts.js';
+import { isMoney } from './columns.js';
+import {
+  contentsOf,
+  isCompanyLike,
+  isNumbered,
+  isOurs,
+  isSponsorsFund,
+  mostAre,
+} from './contents.js';
 import { fieldsOfHeading, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
+import { bookField } from './kinds.js';
 import { isNoName, isTotal } from './no-name.js';
 import type { BookCell, BookGrid } from './reading.js';
 import { recognize } from './recognize.js';
 import type { SheetContext } from './recognize.js';
 import { counted, say } from './say.js';
 import type { GridTable, TableColumn } from './table.js';
+import { canMeanAll } from './total-names.js';
 
 /*
  * One list with companies and with funds of sponsors (decision 0041, D51). The book of everything
@@ -35,9 +47,13 @@ const ofWord = (text: string): Of | null => {
   if (COMPANIES.test(word)) return 'company';
   return FUNDS.test(word) ? 'fund' : null;
 };
-/** Whose a name is by its form alone. */
+/** Whose a name is by its form alone. "Whole fund" has the word in it and is the name of none. */
 const ofForm = (name: string): Of | null =>
-  isSponsorsFund(name) ? 'fund' : isCompanyLike(name) ? 'company' : null;
+  isSponsorsFund(name) && (isNumbered(name) || !canMeanAll(name))
+    ? 'fund'
+    : isCompanyLike(name)
+      ? 'company'
+      : null;
 
 const isStrong = (kind: 'holding' | 'commitment', heading: Heading, field: string): boolean =>
   fieldsOfHeading(kind, heading).some((one) => one.field === field && one.strength === 'strong');
@@ -68,6 +84,39 @@ function typeColumn(table: GridTable, own: TableColumn): TableColumn | null {
   );
 }
 
+/** Whether a heading is of an amount that a total adds up, and not of a multiple or a share. */
+const isOfMoney = (heading: Heading): boolean =>
+  (['holding', 'commitment'] as const).some((kind) =>
+    fieldsOfHeading(kind, heading).some(({ field }) => {
+      const known = bookField(kind, field ?? '');
+      return known !== undefined && isMoney(known);
+    }),
+  );
+/** Whether a row holds in each of its amounts exactly what some others add up to. */
+function addsUp(table: GridTable, row: number, others: readonly number[]): boolean {
+  const figures = new Set<string>();
+  for (const column of table.columns.filter(({ heading }) => isOfMoney(heading))) {
+    const cells = others.map((other) => cellOf(table, other, column));
+    const said = apartFrom(cellOf(table, row, column), cells);
+    if (said?.isApart === true) return false;
+    if (said !== null && !D(said.stated).isZero()) figures.add(said.stated);
+  }
+  return others.length > 1 && (figures.size > 1 || (figures.size === 1 && others.length > 2));
+}
+/** With more funds than this on a list, none is looked at as the sum of the others. */
+const MOST_LOOKED_AT = 50;
+/** Names that can be those of a total: each stands on one row, and can mean all or is that of a fund. */
+function maybeTotals(names: readonly string[]): ReadonlySet<string> {
+  const [once, again] = [new Set<string>(), new Set<string>()];
+  for (const name of names) (once.has(name) ? again : once).add(name);
+  const alone = [...once].filter((name) => name !== '' && !again.has(name));
+  const funds = alone.filter(isSponsorsFund);
+  return new Set([
+    ...(funds.length > MOST_LOOKED_AT ? [] : funds),
+    ...alone.filter(canMeanAll).slice(-MOST_LOOKED_AT),
+  ]);
+}
+
 /** Tells the rows of a list apart by what stands under one of its headings, or gives null. */
 function sorted(table: GridTable, own: TableColumn): Sorted | null {
   const { grid, header, end, repeats } = table;
@@ -77,20 +126,32 @@ function sorted(table: GridTable, own: TableColumn): Sorted | null {
   const both: Sorted['both'] = [];
   const over: Sorted['over'] = [];
   const found = { company: 0, fund: 0 };
-  // Rows since the last total, and lines over the rows that are still to come.
-  let since = new Set<Of>();
+  const nameIn = (row: number): string => cellOf(table, row, own)?.text.trim() ?? '';
+  const under = Array.from({ length: Math.max(0, end - header - 1) }, (_, at) => header + 1 + at);
+  const maybe = maybeTotals(under.filter((row) => !repeats.has(row)).map(nameIn));
+  // Rows since the last total and all of them, and lines over the rows that are still to come.
+  let since = new Map<number, Of>();
+  const all = new Map<number, Of>();
   let lines: number[] = [];
   let section: Of | null = null;
   const put = (row: number, kind: Of): void => {
     for (const one of [...lines, row]) of.set(one, kind);
     lines = [];
-    since.add(kind);
+    since.set(row, kind);
+    all.set(row, kind);
   };
-  for (let row = header + 1; row < end; row += 1) {
+  /** A total goes with the rows it adds up, where they are of one kind. */
+  const putTotal = (row: number, parts: ReadonlyMap<number, Of>, isNamed: boolean): void => {
+    const [one, other] = new Set(parts.values());
+    if (one !== undefined && other === undefined) of.set(row, one);
+    else both.push({ row, isTotal: isNamed });
+    since = new Map();
+  };
+  for (const row of under) {
     const cells = grid.rows[row] ?? [];
     const filled = cells.filter(isFilled);
     if (repeats.has(row) || filled.length === 0) continue;
-    const name = cells[own.index]?.text.trim() ?? '';
+    const name = nameIn(row);
     const [only] = filled;
     if (filled.length === 1 && only !== undefined) {
       const kind = ofWord(only.text);
@@ -103,13 +164,19 @@ function sorted(table: GridTable, own: TableColumn): Sorted | null {
       continue;
     }
     if (name === '' || isTotal(name)) {
-      const [one, other] = since;
-      if (one !== undefined && other === undefined) of.set(row, one);
-      else both.push({ row, isTotal: name !== '' });
-      since = new Set();
+      putTotal(row, since, name !== '');
       continue;
     }
     const said = type === null ? null : ofWord(cells[type.index]?.text ?? '');
+    // "Fund II" under our companies is what they add up to, and no fund of a sponsor.
+    const sum =
+      said === null && maybe.has(name)
+        ? [since, all].find((parts) => addsUp(table, row, [...parts.keys()]))
+        : undefined;
+    if (sum !== undefined) {
+      putTotal(row, sum, true);
+      continue;
+    }
     // Under "Fund" a name with "Holdings" in it is still a fund.
     const form = byHeading === 'fund' ? null : ofForm(name);
     const kind = said ?? section ?? form ?? byHeading;

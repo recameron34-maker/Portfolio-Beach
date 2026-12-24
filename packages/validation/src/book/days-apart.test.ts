@@ -28,11 +28,11 @@ describe('the same amount for the same investment a few days apart', () => {
       sheet(
         'Bank',
         `
-        Company              | Value date | Amount (USD) | Text
-        Trial Cedar Holdings | 2026-07-14 | (925,000)    | Wire out
-        Sample Elm Dental    | 2026-08-04 | (1,250,000)  | Wire out
-        Trial Cedar Holdings | 2026-09-16 | (310,500)    | Wire out
-        Trial Cedar Holdings | 2026-10-20 | 75,000       | Wire in
+        Company              | Value date | Amount (USD)
+        Trial Cedar Holdings | 2026-07-14 | (925,000)
+        Sample Elm Dental    | 2026-08-04 | (1,250,000)
+        Trial Cedar Holdings | 2026-09-16 | (310,500)
+        Trial Cedar Holdings | 2026-10-20 | 75,000
         `,
       ),
     ]);
