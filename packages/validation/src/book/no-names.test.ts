@@ -36,13 +36,13 @@ const CASH_PLAN = `
   Draw from clients | | | 3.0
   Closing cash | 11.2 | 11.2 | 6.7
 `;
-/** The facts of a company beside its quarters: the labels under "Company" are no companies. */
-const PAGE = `
+/** What a company is, in the column of the companies: its labels are no companies. */
+const LABELS = `
   Sample Indigo Software
-  Company | Sample Indigo Software | | Quarter to | LTM revenue ($m) | LTM EBITDA ($m)
-  Vehicle | Trial Harbour Co-Invest III | | 2026-03-31 | 58.1 | 15.2
-  Sponsor | Demo Quay Partners | | 2026-06-30 | 60.4 | 16.1
-  Cost ($m) | 25.0 | | 2026-09-30 | 62.9 | 17.1
+  Company | Amount | Date
+  Vehicle | 12.1 | 2026-09-30
+  Sponsor | 3.0 | 2026-09-30
+  Sector | 25.0 | 2026-09-30
 `;
 
 describe('a list whose rows go by names that are none', () => {
@@ -56,11 +56,11 @@ describe('a list whose rows go by names that are none', () => {
   });
 
   it('is left out where labels stand under the name of a company', () => {
-    const reading = read('Indigo', PAGE);
+    const reading = read('Indigo', LABELS);
     expect(reading.rows).toEqual([]);
     expect(sheetOf(reading).use).toBe(false);
     expect(saidLines(sheetOf(reading))[0]).toContain(
-      'says "Vehicle", "Sponsor" and "Cost ($m)", which name nobody',
+      'says "Vehicle", "Sponsor" and "Sector", which name nobody',
     );
   });
 
@@ -89,9 +89,8 @@ describe('a list whose rows go by names that are none', () => {
   });
 
   it('is what a person says it is', () => {
-    const [sheet] = readSheets([drawnSheet('Indigo', PAGE)]).sheets;
-    const choice = { sheet: sheet?.name ?? '', use: true, kind: 'quarter' as const };
-    expect(read('Indigo', PAGE, [choice]).sheets[0]?.use).toBe(true);
+    const choice = { sheet: 'Indigo', use: true, kind: 'cash_flow' as const };
+    expect(read('Indigo', LABELS, [choice]).sheets[0]?.use).toBe(true);
   });
 });
 
