@@ -229,7 +229,8 @@ function lineSays(text: string, kind: BookKind, lists: TermLists): Says {
   if (TO_COME.test(text) || (kind !== 'holding' && LOST.test(text)) || TAKEN_BACK.test(text))
     return 'open';
   if (making === 'not made' || (making === 'meant' && !WAITS.test(text))) return 'open';
-  if (kind === 'cash_flow') return isUnpaid(text) || OWED.test(text) ? 'approved' : making;
+  if (kind === 'cash_flow')
+    return isUnpaid(text) || OWED.test(text) || making === 'meant' ? 'approved' : making;
   const says = sayingOf(text, STATUS, kind, lists);
   const isWhole =
     making !== null ||
