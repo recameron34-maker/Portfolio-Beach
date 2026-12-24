@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { AuditChange } from '@pb/contracts';
-import { changeLines, recordAddress, whatWasDone } from './audit-words.js';
+import { changeLines, currencyOfFact, recordAddress, whatWasDone } from './audit-words.js';
 
 const API = join(import.meta.dirname, '../../../../api/src');
 const sources = readdirSync(API, { recursive: true, encoding: 'utf8' })
@@ -146,6 +146,48 @@ describe('what an audit event says of a change', () => {
         changes: [{ field: 'amount', before: '-10000000.00', after: '-12500000.00' }],
       }),
     ).toEqual(['Amount: EUR 12,500,000, was EUR 10,000,000']);
+  });
+
+  /** The names under which the trail keeps amounts: those of a whole book of which each was changed. */
+  const AMOUNTS: Readonly<Record<string, readonly string[]>> = {
+    'core.commitment': ['committed'],
+    'core.lp_commitment': ['committed'],
+    'core.sponsor_fund': ['sizeTarget', 'sizeHardCap', 'sizeFinal'],
+    'deal.closing': ['commitmentAmount'],
+    'deal.opportunity': ['targetCommitment', 'requested', 'received'],
+    'mon.capital_notice': ['amount', 'ticket.amount'],
+    'mon.cash_flow': ['amount'],
+    'mon.fund_holding_value': ['cost', 'value'],
+    'mon.holding_movement': ['costAdded'],
+    'mon.pacing_plan': ['targetCommitments'],
+    'mon.position_statement': ['committed', 'cost', 'paidIn', 'distributions', 'unfunded', 'value'],
+    'mon.quarterly_performance': ['revenueLtm', 'ebitdaLtm', 'ev', 'netDebt', 'cash'],
+    'mon.security_class_version': ['issuePrice', 'conversionPrice', 'exercisePrice'],
+    'mon.valuation': ['fairValue'],
+  };
+  it.each(Object.entries(AMOUNTS))('says the currency of each amount of %s', (entity, names) => {
+    const changes = names.map((field) => ({ field, before: '1000000.00', after: '2000000.00' }));
+    const kept = { name: 'Trial Alder Works', date: null, currency: 'EUR' };
+    const changed = { entity, changes, record: kept };
+    expect(changes.map((change) => currencyOfFact(changed, change))).toEqual(
+      names.map(() => 'EUR'),
+    );
+    expect(changeLines(changed).filter((line) => !line.includes(': EUR 2,000,000'))).toEqual([]);
+  });
+
+  it('gives a value, and the cost and the share a list of holdings states, as their forms do', () => {
+    expect(
+      lines('mon.valuation', [
+        ['fairValue', '8746412.16', '12345678.90'],
+        ['state', 'Stated', 'Locked'],
+      ]),
+    ).toEqual(['Value: $12,345,678.90, was $8,746,412.16', 'State: Locked, was Stated']);
+    expect(
+      lines('mon.position_statement', [
+        ['cost', '11000000.00', '12000000.00'],
+        ['ownership', '0.11', '0.12'],
+      ]),
+    ).toEqual(['Cost: $12,000,000, was $11,000,000', 'Ownership: 12.0%, was 11.0%']);
   });
 
   it('writes a rate as a rate, and not as an amount of anything', () => {

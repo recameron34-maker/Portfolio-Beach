@@ -253,6 +253,7 @@ const ON_FORM: Record<string, string> = {
   grossMoic: 'moic',
   grossIrr: 'irr',
   targetCommitments: 'planned',
+  fairValue: 'value',
 };
 
 /** Facts no form asks for, in words. */
@@ -263,9 +264,12 @@ const IS_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 type Worded = Pick<BookField, 'type' | 'counts'> & { label: string | null };
 /**
  * Facts no form asks for by themselves: a form says how many shares are held, and the record keeps
- * what was added to them; and those of a record that has no form, such as a closing.
+ * what was added to them; what only a list of holdings states, a cost and a share, and a statement
+ * then keeps; and those of a record that has no form, such as a closing.
  */
 const NOT_ASKED: Readonly<Record<string, Worded>> = {
+  cost: { label: 'Cost', type: 'amount' },
+  ownership: { label: 'Ownership', type: 'percent' },
   movementDate: { label: 'Date', type: 'date' },
   movementKind: { label: 'What happened', type: 'term' },
   sharesAdded: { label: 'Shares added', type: 'quantity' },
