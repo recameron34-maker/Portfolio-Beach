@@ -28,7 +28,7 @@ import { withPlanned } from './planned.js';
 import { asSaved, cellsHeld, columnOf, whyLeftOut } from './read-table.js';
 import type { BookCell } from './reading.js';
 import { recognizeTable } from './recognize-table.js';
-import { noRecordsReason } from './recognize.js';
+import { noRecordsOf } from './recognize.js';
 import type { ColumnUse, Recognition, SheetContext } from './recognize.js';
 import { columnsRead, REASONS, rowText } from './rows.js';
 import { counted, listed, say, spans } from './say.js';
@@ -784,8 +784,7 @@ export function recognizeGroups(
   names: FileNames,
 ): ReadByFigure | null {
   // One that checks the others is known by its name.
-  if (context.kind === undefined && noRecordsReason(table.grid.name, context.alone) !== null)
-    return null;
+  if (context.kind === undefined && noRecordsOf(table, context) !== null) return null;
   for (const groups of groupsOf(table, context, names)) {
     const read = groups.run();
     if (read !== null) return read;

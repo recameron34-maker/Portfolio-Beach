@@ -58,11 +58,12 @@ import { amountIn } from './ledger-form.js';
 import type { FileNames } from './names.js';
 import { withArticle } from './no-place.js';
 import { goBothWays } from './payments.js';
+import { isPivot, leavePivot } from './pivot.js';
 import { withPlanned } from './planned.js';
 import { cellsHeld, whyLeftOut } from './read-table.js';
 import type { BookCell } from './reading.js';
 import { recognizeTable } from './recognize-table.js';
-import { noRecordsReason } from './recognize.js';
+import { noRecordsOf } from './recognize.js';
 import type { ColumnUse, Recognition, SheetContext } from './recognize.js';
 import { columnsRead, REASONS, rowText } from './rows.js';
 import { entryOfSheet } from './sheet-entry.js';
@@ -1092,7 +1093,9 @@ class Across {
 
   /** What to say where the names are known and what stands under them is not. */
   private noFigure(party: Party): BookFinding {
-    const { named } = this;
+    const { named, table, context } = this;
+    // What a pivot is says more than that nothing explains the figures under the names.
+    if (isPivot(table)) return leavePivot(table, context);
     const arePaid = this.goBothWays() || this.onOrdinaryDays();
     const what = !this.hasDays() ? 'Commitments' : arePaid ? 'Cash flows' : 'Values';
     const said = figureAround(this.words(this.context.only));
@@ -1239,7 +1242,7 @@ export const recognizeAcross = (
   names: FileNames,
 ): ReadByFigure | null =>
   // One that checks the others is known by its name.
-  context.kind === undefined && noRecordsReason(table.grid.name, context.alone) !== null
+  context.kind === undefined && noRecordsOf(table, context) !== null
     ? null
     : new Across(table, context, names).run();
 

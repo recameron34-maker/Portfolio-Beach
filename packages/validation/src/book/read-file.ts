@@ -44,7 +44,7 @@ import { askOfGroups, recognizeGroups } from './across-groups.js';
 import { columnOf, readTable, tableNotes } from './read-table.js';
 import type { BookFileReading, BookGrid, BookReadInput, BookReadRow } from './reading.js';
 import { recognizeTable } from './recognize-table.js';
-import { noRecordsReason, recognize } from './recognize.js';
+import { isCheck, noRecordsReason, recognize } from './recognize.js';
 import type { Recognition, SheetContext } from './recognize.js';
 import { withValuesSaid } from './new-value.js';
 import { withoutRepeats } from './paid-twice.js';
@@ -540,7 +540,7 @@ function recognizeDraft(
   draft.recognition =
     (byFigure ?? (isTurned ? onSide : null))?.recognition ??
     // What the words over the figures are says more than that they are no names.
-    whichAcross(table) ??
+    (isCheck(table, context) ? null : whichAcross(table)) ??
     onSide?.recognition ??
     recognizeTable(table, context);
   const { notes = [] } = draft.recognition;

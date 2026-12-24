@@ -10,7 +10,7 @@ import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { withPlanned } from './planned.js';
 import { asSaved } from './read-table.js';
 import { recognizeTable } from './recognize-table.js';
-import { noRecordsReason } from './recognize.js';
+import { noRecordsOf } from './recognize.js';
 import type { SheetContext } from './recognize.js';
 import { REASONS, isTotalName, rowText } from './rows.js';
 import { counted, say } from './say.js';
@@ -404,8 +404,7 @@ function hasFigureOnEachRow({ grid, end }: GridTable, { row, label }: NamesAcros
  */
 export function readOnItsSide(table: GridTable, context: SheetContext): ReadByFigure | null {
   // One that checks the others is known by its name.
-  if (context.kind === undefined && noRecordsReason(table.grid.name, context.alone) !== null)
-    return null;
+  if (context.kind === undefined && noRecordsOf(table, context) !== null) return null;
   const across = namesAcross(table.grid, table, true);
   const own = ofNames(across);
   const words = own ?? wordsAcross(table.grid, table);
