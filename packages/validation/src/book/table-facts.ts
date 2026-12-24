@@ -557,7 +557,10 @@ class Taker {
     const wanted = this.wants(WANTED_WHEN_NEW[kind] ?? '');
     if (wanted !== undefined) {
       const one = BOOK_KIND_SPECS[kind].label.toLowerCase();
-      this.need(wanted, `No column gives it, and a ${one} that is not on record yet needs one.`);
+      const { columns } = this.input.recognition;
+      const maybe = columns.find(({ couldBe }) => couldBe?.field === wanted.key)?.couldBe;
+      const none = `No column gives it, and a ${one} that is not on record yet needs one.`;
+      this.need(wanted, maybe?.asked ?? none);
     }
   }
 }

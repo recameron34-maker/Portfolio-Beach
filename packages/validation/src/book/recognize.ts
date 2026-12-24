@@ -14,6 +14,7 @@ import {
   contentsOf,
   fits,
   isFundLike,
+  isOneVehicle,
   isOurs,
   isSponsorsFund,
   isVehicleLike,
@@ -56,10 +57,10 @@ import type { Moved } from './moved-between.js';
 import type { FileNames } from './names.js';
 import { countCarry } from './net-of-carry.js';
 import { leaveNextFund } from './next-fund.js';
-import { whyNoAmount } from './no-amounts.js';
+import { TICKS, whyNoAmount } from './no-amounts.js';
 import { columnOfNobody } from './no-names.js';
 import { sayWhereCostGoes, whyNoPlace, withArticle } from './no-place.js';
-import { NUMBERS_THEM, TICKS, areTicks, numbersThem, readEachOnce } from './one-payment.js';
+import { NUMBERS_THEM, areTicks, numbersThem, readEachOnce } from './one-payment.js';
 import { areNoVintages } from './one-vintage.js';
 import { takeOurShare } from './our-share.js';
 import { takeOwnDays } from './own-days.js';
@@ -89,6 +90,7 @@ import { wordsOfList } from './terms.js';
 import type { TermLists, TermWords } from './terms.js';
 import { findSale } from './sold-on.js';
 import { splitOf } from './split-by-vehicle.js';
+import { leaveDayOfStage } from './stands-at.js';
 import { LEFT_FOR, sidesOf } from './two-currencies.js';
 import { takeWays, whichWay } from './two-ways.js';
 import { typeByCells, typeOfLines } from './types-by-cells.js';
@@ -154,6 +156,8 @@ export interface ColumnUse {
   twin?: TableColumn | null;
   /** The rows it calls planned, zero-based, with the reason of each. */
   planned?: ReadonlyMap<number, string>;
+  /** It is not read because it can be the field or something else, and what to say where that is asked for. */
+  couldBe?: { field: string; asked: string };
   /** Why it is not read is said already, of the columns of the sheet it was put together from. */
   isSaid?: true;
 }
@@ -184,6 +188,8 @@ export interface Recognition {
   dated: { value: string; cell: string } | null;
   /** Why it is not read, or what to settle. */
   finding: BookFinding | null;
+  /** The other kind its rows could be, where a person is asked which. */
+  or?: BookKind;
   /** The rows say more of the investments another sheet has the figures of, and hold none themselves. */
   details?: true;
   /** Every row is a record and a blank cell is blank: a sheet of the portal's own workbook. */
@@ -862,6 +868,7 @@ class Trial {
     if (kind === 'contact') this.joinNames(uses);
     if (kind === 'holding') findSale(this.table, uses);
     if (kind === 'fund') leaveNextFund(uses);
+    if (kind === 'deal') leaveDayOfStage(this.table, uses, this.context);
     notes.push(...takeOwnMultiple(kind, this.table, uses));
     takeOurShare(kind, this.table, uses);
     this.keepLatest(uses);
@@ -1267,7 +1274,11 @@ export function namedKinds(
   table: GridTable,
   { titles, fileName, only }: SheetContext,
 ): BookKind | null {
-  const kindOf = (name: string): BookKind | null => kindNamed(name, kindOfSheetName(name));
+  // "Sample Beach Fund of Funds IV, L.P." says whose the rows are, and not that they are funds.
+  const kindOf = (name: string): BookKind | null => {
+    const kind = kindNamed(name, kindOfSheetName(name));
+    return (kind === 'fund' || kind === 'vehicle') && isOneVehicle(name) ? null : kind;
+  };
   const own = kindOf(table.grid.name);
   // A second table on a sheet is what its own title says, whatever the sheet is called.
   const isSecond = table.top > 0 || table.name !== table.grid.name;
@@ -1798,6 +1809,7 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
       return taken(choice, {
         confidence: 'unsure',
         use: false,
+        or: other.kind,
         finding: say(
           'which_kind',
           'warning',

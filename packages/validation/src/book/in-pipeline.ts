@@ -43,9 +43,10 @@ const PROPOSED: ReadonlySet<BookKind> = new Set(['holding', 'commitment', 'clien
 export const canBeProposed = (kind: BookKind): boolean => PROPOSED.has(kind);
 
 /** "Closed, subject to adjustments", "Final close": it is made, whatever comes after. */
-const IS_MADE = /^(?:closed|(?:first|second|interim|subsequent|final|initial) clos(?:e|ing))\b/i;
+export const IS_MADE =
+  /^(?:closed|(?:first|second|interim|subsequent|final|initial) clos(?:e|ing))\b/i;
 /** What is said of the end of an investment is said of one we hold. */
-const OF_ITS_EXIT =
+export const OF_ITS_EXIT =
   /\b(?:exit\w*|sale|sell\w*|sold|reali[sz]\w*|divest\w*|dispos\w*|refinanc\w*|recap\w*|merger|ipo|liquidat\w*|wind\w*|exten\w*|transfer\w*|audit\w*|valuation|nav|report\w*)\b/i;
 /** "Subject to IC", "Awaiting final IC approval", "Approved, pending documentation". */
 const AWAITS =
@@ -69,19 +70,25 @@ const NOT_SIGNED =
 const CLOSES_LATER = /^(?:closing|closes|to close|signing)\b/i;
 /** Of a company we hold these say what became of it, and of a deal that we let it go. */
 const IS_LOST = /^(?:dead|lost|killed|abandoned)\b/i;
-/** Said of anything we hold as well, and of a proposal where others beside it are at some stage. */
-const COULD_WAIT =
-  /^(?:(?:under|in|initial|first|further) review|reviewing|on hold|paused|deferred|postponed|delayed|pending|tb[acd]|in (?:process|progress))$/i;
+/** Which stage of a deal a text is a word for, as a whole. */
+export const stageOf = (text: string, lists: TermLists): string | undefined =>
+  termOf(text, wordsOfList(lists, 'deal_stage'))?.code;
+/** Whether a status is a word for the last stage, "Done", or for the signature that makes a commitment. */
+export const isClosed = (text: string, lists: TermLists): boolean =>
+  SIGNED.test(text) || stageOf(text, lists) === CLOSED;
+/** Whether it is a word for the end of what never came to be: "Passed", "Declined". */
+export const isPassed = (text: string, lists: TermLists): boolean =>
+  stageOf(text, lists) === PASSED;
 
 /** Whether a status by itself says that a row is not made yet, or never was. */
-function isProposal(
+export function isProposal(
   text: string,
   { key }: Pick<Heading, 'key'>,
   kind: BookKind,
   lists: TermLists,
 ): boolean {
   if (IS_MADE.test(text) || OF_ITS_EXIT.test(text)) return false;
-  const code = termOf(text, wordsOfList(lists, 'deal_stage'))?.code;
+  const code = stageOf(text, lists);
   if (code === PASSED) return HOW_FAR.has(key) && !(kind === 'holding' && IS_LOST.test(text));
   if (code === CLOSING) return !SIGNED.test(text);
   if (code !== undefined) return OF_DEALS_ALONE.has(code);
@@ -94,22 +101,6 @@ function isProposal(
     NOT_SIGNED,
     CLOSES_LATER,
   ].some((words) => words.test(text));
-}
-
-/**
- * What a column says of each row of a list: whether it is not made yet, or never was. Null for a
- * column that is none of a status, and for rows that are no proposals.
- */
-export function notMadeBy(
-  heading: Pick<Heading, 'key'>,
-  texts: ReadonlySet<string>,
-  kind: BookKind,
-  lists: TermLists,
-): ((text: string) => boolean) | null {
-  if (!canBeProposed(kind) || !saysHowFar(heading)) return null;
-  const open = new Set([...texts].filter((text) => isProposal(text, heading, kind, lists)));
-  if (open.size === 0) return null;
-  return (text) => open.has(text) || COULD_WAIT.test(text);
 }
 
 /* ---- A list of deals ---- */
