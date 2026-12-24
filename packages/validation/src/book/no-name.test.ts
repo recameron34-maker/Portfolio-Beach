@@ -76,7 +76,7 @@ describe('texts that name nobody', () => {
     ['Paid in', 'a figure'],
     ['Dry powder', 'a figure'],
     ['% of deal', 'a figure'],
-    ['In % of the vehicle', 'a figure'],
+    ['In % of the vehicle', 'a currency or a unit'],
     ['Share of each vehicle', 'a figure'],
     ['Number of deals', 'a figure'],
     ['Requested', 'a status'],

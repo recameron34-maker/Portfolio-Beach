@@ -44,8 +44,9 @@ const isDay = (name: string): boolean =>
 const isTime = ({ core, period, yearless }: Heading): boolean =>
   core === '' && (period !== null || yearless !== null);
 
-/** "USD", "EUR/USD", "in $m": what amounts are written in. */
+/** "USD", "EUR/USD", "in $m", "In % of the vehicle": what amounts are written in. */
 const isUnit = (name: string, { core, currency, unit, percent }: Heading): boolean =>
+  /^in (?:%|percent\b|per cent\b)/i.test(name) ||
   (core === '' && (currency !== null || unit !== null || percent)) ||
   (name.includes('/') && name.split('/').every((part) => currencyNamed(part.trim()) !== null));
 

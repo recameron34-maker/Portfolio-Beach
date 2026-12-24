@@ -217,7 +217,7 @@ export function isFundLike(name: string): boolean {
  * "Investment mandate" is what somebody may buy, and "Sample Mandate Software" a company.
  */
 const MANDATE =
-  /(?<!\b(?:investment|advisory|discretionary|our|the|this|new|by|per|each|and|of) )\bmandate(?: (?:[ivx]{1,5}|\d{1,2}|[a-h]))?$/;
+  /(?<!\b(?:investment|advisory|discretionary|our|the|this|new|by|per|each|and|of) )(?<=\S )mandate(?: (?:[ivx]{1,5}|\d{1,2}|[a-h]))?$/;
 const VEHICLE_FORM =
   /\b(?:funds?|co-?\s?invest(?:ments?)?|vehicle|spv|cv|continuation|sma|managed account|separate account|feeder|parallel|program(?:me)?|primaries|sidecar|l\.?p\.?|fof)\b/;
 

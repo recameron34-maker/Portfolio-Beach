@@ -27,6 +27,7 @@ import { areCurrencies } from './corner-units.js';
 import { areCounted, cutOfBook, isHowMany, listsAddedUp } from './cuts.js';
 import { takeDayOfEach } from './day-of-each.js';
 import { oursAlone } from './deal-amounts.js';
+import { notClosed, splitAhead, splitIn, takePartsOfOne, takeSplit } from './deal-split.js';
 import { NOT_KEPT_YET } from './entry-workbook.js';
 import type { EntrySheet } from './entry-workbook.js';
 import { isOnlyEstimated, leaveTimesAhead, sayEstimates } from './estimates.js';
@@ -83,6 +84,8 @@ import {
   paidOnNoDay,
 } from './payments.js';
 import { takePayees } from './payees.js';
+import { takePeople } from './main-contact.js';
+import { leaveTotals, overVehicles } from './over-vehicles.js';
 import { partsOfNames } from './people.js';
 import { isPivot, leavePivot, PIVOT_OF_OTHERS } from './pivot.js';
 import type { BookQuestion } from './questions.js';
@@ -905,12 +908,14 @@ class Trial {
     }
     leaveOtherNumbers(kind, this.table, uses, this.context.known);
     if (kind === 'contact') this.joinNames(uses);
+    takePeople(kind, this.table, uses);
     if (kind === 'holding') findSale(this.table, uses);
     if (kind === 'fund') leaveNextFund(uses);
     if (kind === 'deal') leaveDayOfStage(this.table, uses, this.context);
     notes.push(...takeOwnMultiple(kind, this.table, uses));
     takeDayOfEach(kind, uses);
     takeOurShare(kind, this.table, uses);
+    takeSplit(kind, this.table, uses);
     takeNewValue(kind, this.table, uses, this.context.fileName);
     this.keepLatest(uses);
     leaveTimesAhead(kind, uses, this.context.today);
@@ -1564,6 +1569,17 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
     'security',
     (schedule) => (has(schedule, 'value', 'paidIn', 'committed') ? other : 'security'),
   ]),
+  // A list of sponsors can name whom to call at each. What the sheet is called says which it is.
+  [
+    'contact',
+    'sponsor',
+    (_, sponsor, { named }) => {
+      if (named === 'contact') return 'contact';
+      return named === 'sponsor' && has(sponsor, 'tier', 'geography', 'strategy')
+        ? 'sponsor'
+        : null;
+    },
+  ],
   // A look through a fund lists what the fund holds, with figures that are not ours. Either could
   // have a fund, a company, a cost and a value, and what we hold ourselves is the commoner sheet.
   [
@@ -1582,7 +1598,11 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
     (other): readonly [BookKind, BookKind, Rule] => [
       'deal',
       other,
-      (deal, held, { trial }) => {
+      (deal, held, { trial, table }) => {
+        // A deal on a line for each vehicle is no list of deals, whatever it is taken for in the end.
+        const split = splitIn(table, deal.columns);
+        if (split !== null && (other === 'holding' || other === 'commitment'))
+          return split.kind === other && !trial.isInPipeline(deal.columns) ? other : 'deal';
         const isHeld = has(held, ...OF_WHAT_IS_HELD);
         if (trial.isInPipeline(deal.columns) && !isHeld) return 'deal';
         // What a vehicle of ours put into each is held, and no sponsor's fund is called like one.
@@ -1834,7 +1854,11 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
       : whose?.is === 'ours' && called === 'fund_holding'
         ? 'holding'
         : called;
-  const [best, ...others] = rank(tries, named);
+  // What one of our own vehicles holds is no fund of a sponsor's, whatever else the list says of it.
+  const [best, ...others] = rank(
+    whose?.is === 'ours' ? tries.filter(({ kind }) => kind !== 'fund_holding') : tries,
+    named,
+  );
   // A sponsor's fund has a place for the fees of our own vehicles, and a vehicle has none.
   const vehicle = tries.find(({ kind }) => kind === 'vehicle');
   if (best?.kind === 'fund' && vehicle?.possible === true)
@@ -1947,8 +1971,26 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
     ? stakeOfFund(table, choice.columns, context.fileName)
     : null;
   if (stake !== null) return nothing('sure', stake);
+  const where =
+    choice.kind === 'client_commitment' ? overVehicles(table, choice.columns, context) : null;
+  if (where !== null) {
+    const clients = trial.of('client');
+    leaveTotals(clients.columns, choice.columns, where);
+    return taken(clients);
+  }
   const split =
     choice.kind === 'client_commitment' ? splitOf(table, choice.columns, context) : null;
-  if (split !== null) return taken(trial.of(split));
+  if (split !== null) {
+    const ahead = notClosed(context.titles, context.today);
+    if (ahead !== null) return nothing('sure', ahead);
+    const parts = trial.of(split);
+    if (split === 'holding') takePartsOfOne(table, parts.columns);
+    return taken(parts);
+  }
+  const parts = choice.kind === 'deal' ? splitIn(table, choice.columns) : null;
+  if (parts !== null)
+    return trial.isInPipeline(choice.columns)
+      ? nothing('sure', splitAhead())
+      : taken(trial.of(parts.kind));
   return unlessOpen(choice) ?? taken(choice);
 }

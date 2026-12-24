@@ -1,3 +1,4 @@
+import { isNumbered, isOurs } from './contents.js';
 import { countryOf } from './countries.js';
 
 /*
@@ -28,8 +29,22 @@ const isOneName = (part: string): boolean =>
   !A_PLACE.test(part) &&
   countryOf(part) === null;
 
+/** What stands between two vehicles that are written on one line without a comma. */
+const JOINS = /\s*[/+]\s*|\s+(?:and|&)\s+/;
+const JUST_A_NUMBER = /^(?:[IVX]{1,5}|\d{1,2})$/;
+/**
+ * "Sample Beach Co-Invest II and Sample Beach CV I", "Sample Beach Co-Invest II/III": each part has
+ * a number of its own. "Demo Primaries & Co-Invest Fund II" is one vehicle.
+ */
+function areSeveralOfOurs(text: string): boolean {
+  const [first = '', ...rest] = text.split(JOINS).map((part) => part.trim());
+  const isOne = (name: string): boolean => isNumbered(name) && isOurs(name);
+  return rest.length > 0 && isOne(first) && rest.every((x) => JUST_A_NUMBER.test(x) || isOne(x));
+}
+
 /** Whether a cell lists several names. */
 export function isSeveralNames(text: string): boolean {
+  if (areSeveralOfOurs(text)) return true;
   if (!BETWEEN.test(text)) return false;
   const parts = text
     .split(BETWEEN)

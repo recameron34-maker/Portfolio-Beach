@@ -30,7 +30,9 @@ import type { Outline, OutlineLine } from './outline.js';
 import { underProspects } from './no-client.js';
 import type { NoClient } from './no-client.js';
 import { isTotal } from './no-name.js';
+import { isLastFirst, severalPeople } from './main-contact.js';
 import { rowOfNobody } from './no-names.js';
+import { runsVehicles } from './own-firm.js';
 import { NO_PAYMENT, isBroughtForward, isSigned, valueAtTheEnd } from './no-payment.js';
 import { NO_RECORD } from './not-made-sheet.js';
 import { ONCE_MADE, makingOf } from './not-made.js';
@@ -503,6 +505,8 @@ class Sorter {
   private readonly rows: readonly (readonly BookCell[])[];
   private readonly money: readonly ReadColumn[];
   private readonly identity: readonly ReadColumn[];
+  /** Whether the people of a list have their last names first, once somebody asks. */
+  private turned: boolean | null = null;
   /** Columns that describe a row: a total leaves them blank. */
   private readonly describing: readonly ReadColumn[];
   /** The columns that say what became of each row. */
@@ -739,8 +743,38 @@ class Sorter {
         (party !== undefined && this.input.isListed?.(party, text));
       return text === '' || isGap(text) ? [] : [{ field: key, text, isKnown }];
     });
-    if (this.input.plain || names.some(({ isKnown }) => isKnown === true)) return null;
+    if (this.input.plain) return null;
+    const people = this.input.kind === 'contact' ? severalPeople(names, this.isTurned()) : null;
+    if (people !== null) return { reason: people, isOfFigures: false };
+    // The list itself has the firm among the vehicles, so that it is on one says nothing for it.
+    const isGiven = this.identity.some(({ use }) => use.strength === 'given');
+    const runs = isGiven ? null : this.runsOurs(row, names[0]?.text ?? '');
+    if (runs !== null) return { reason: runs, isOfFigures: false };
+    if (names.some(({ isKnown }) => isKnown === true)) return null;
     return rowOfNobody(this.input.kind, names);
+  }
+
+  /** Whether the people of a list have their last names first. */
+  private isTurned(): boolean {
+    const { table } = this.input;
+    const column = this.identity.find(({ field }) => field.key === 'fullName');
+    if (column === undefined) return false;
+    this.turned ??= isLastFirst(
+      rowsUnder(table).flatMap((row) =>
+        row > table.header ? this.textOf(row, column.index) || [] : [],
+      ),
+    );
+    return this.turned;
+  }
+
+  /** Why a line of a list of vehicles is the firm that runs them. */
+  private runsOurs(row: number, name: string): string | null {
+    const type = this.input.columns.find(({ field }) => field.key === 'vehicleType');
+    return runsVehicles(
+      this.input.kind,
+      name,
+      type === undefined ? null : { text: this.textOf(row, type.index), column: type.use.column },
+    );
   }
 
   /** The cell a column has a row's text from, where that is on another line of the sheet: its deals stand across. */
@@ -2371,7 +2405,8 @@ class Sorter {
     const alone = sorts.filter(({ row, sort }) => sort.is === 'alone' && !sections.has(row));
     if (alone.length * 2 > sorts.length) return;
     for (const { row, sort } of alone) {
-      if (sort.is !== 'alone') continue;
+      // One that names nobody is no record either way, and is said to be left out.
+      if (sort.is !== 'alone' || this.ofNobody(row) !== null) continue;
       this.out.findings.push({
         code: 'only_name',
         severity: 'warning',
