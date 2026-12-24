@@ -718,7 +718,7 @@ describe('versions and team', () => {
     expect(screen.getByRole('button', { name: 'Go back to version 1' })).toBeVisible();
 
     await user.type(screen.getAllByRole('textbox', { name: 'Name' })[0]!, 'Kim Reader{Enter}');
-    await press('I have passed it on');
+    await press('I have sent it');
     expect(await button('Invite')).toHaveFocus();
 
     store.members.mockResolvedValue([]);

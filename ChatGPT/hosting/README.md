@@ -11,14 +11,26 @@ Open [the Lab](https://cameroncastle.com/secret) with the owner code. The intera
 - The host's free plan gives the store 1 GB. The limits stay inside that, because a full store cannot sign anyone in either.
 - `pnpm --filter @pb/site check:private` checks the store in Cloudflare's own runtime and then walks the portal in a browser, on this machine only ([what it does](../../apps/site/README.md#checks)). The rules are tested by `node --test ChatGPT/hosting/private-app.test.mjs` and `pnpm exec vitest run apps/site/src/private`.
 
+## Signing in
+
+Every sign-in takes two things: what the person knows or was sent, and the six digits of an authenticator app on their phone. [Decision 0043](../../docs/decisions/0043-an-easy-first-sign-in.md) gives the rules and the reasons, and `first-time.test.mjs` holds them.
+
+- **The owner, the first time.** Open <https://cameroncastle.com/secret/team/app/> and enter the password you made up for the Lab. While nothing is in the portal and nobody has an authenticator, that is enough to start: scan the code on the page with an authenticator app, give the name of your firm or team, and enter the six digits the app shows. The full PE owner key does the same.
+- **The owner, from then on.** The same password and the six digits. The portal keeps the password for itself: it does not run out here when it does in the Lab, and a new one made up there changes nothing here. To change it, open **Manage access** in the [team book](https://cameroncastle.com/secret/team) and then **Owner password**, which takes the full key.
+- **A colleague.** The owner chooses **Invite** under **Versions and team** and sends the message it shows. The colleague opens the link in it, scans the code on the page and enters the six digits. They sign in with the same link each time.
+- **The portal does not know the password, or you forgot it.** In the Cloudflare dashboard open **Workers & Pages**, the Worker `portfolio-beach`, then **Settings**. Under **Variables and Secrets** choose **Add**, the type **Secret**, the name `PE_OWNER_PASSWORD` and the password as its value (2 to 64 letters, numbers or signs), then **Deploy**. While this secret is there it is the only password of the owner. Publishing the site again keeps it.
+- **It asks for six digits, and you never paired an authenticator.** Then somebody was here before you. Take the portal back with the steps under [The owner's](#the-owners), and afterwards remove everybody you did not invite under **People with access**.
+
+Five wrong passwords from one address pause that address for 15 minutes, ten for two hours, and every five after that for a day. After 100 wrong ones in a day from all addresses together no password is looked at until the day is over. The full key and the links of colleagues always work, and so does a sign-in that is open already.
+
 ## When an authenticator is lost
 
 Each account has one authenticator, and nobody can read its key again, so a lost one is replaced. `recovery.test.mjs` follows these steps against the code.
 
 ### A colleague's
 
-1. The owner opens **Versions and team** in the full portal, finds the person under **People with access**, chooses **Remove** and confirms with **Remove access**. The old code and the old authenticator open nothing from then on.
-2. The owner chooses **Invite** with the same name and role, and passes on the new code. The person pairs a new authenticator the first time they use it.
+1. The owner opens **Versions and team** in the full portal, finds the person under **People with access**, chooses **Remove** and confirms with **Remove access**. The old link and the old authenticator open nothing from then on.
+2. The owner chooses **Invite** with the same name and role, and sends the new message. The person pairs a new authenticator when they open its link.
 
 What the person recorded stays under their name. The book takes the new access for another person of that name, so let somebody else approve what they had prepared before.
 
@@ -37,10 +49,11 @@ The owner needs the Cloudflare account that publishes the site, a computer and a
    ```
 
 2. Save the key (43 characters) in the password manager in place of the old one. It belongs nowhere else: not in Cloudflare, not in this repository, not in a message. The digest (64 characters) does not give the key away.
-3. In the Cloudflare dashboard open **Workers & Pages**, the Worker `portfolio-beach`, then **Settings**. Under **Variables and Secrets** choose **Add**, the type **Secret**, the name `PE_ADMIN_DIGEST` and the digest as its value, then **Deploy**. If a secret of that name is there already, give that one the new value. From then on the old key, the short code and the old authenticator open nothing, and the owner is signed out everywhere.
-4. Open <https://cameroncastle.com/secret/team/app/> and sign in with the new key. The page **Set up your authenticator** shows a setup key: add it to the authenticator app, and enter its six digits within five minutes. Delete the old Portfolio Beach PE entry from the app if it is still there.
+3. In the Cloudflare dashboard open **Workers & Pages**, the Worker `portfolio-beach`, then **Settings**. Under **Variables and Secrets** choose **Add**, the type **Secret**, the name `PE_ADMIN_DIGEST` and the digest as its value, then **Deploy**. If a secret of that name is there already, give that one the new value. From then on the old key, the password and the old authenticator open nothing, and the owner is signed out everywhere.
+4. Open <https://cameroncastle.com/secret/team/app/> and sign in with the new key. The page **Set up your authenticator** shows a code: scan it with the authenticator app, and enter the six digits within 15 minutes. Delete the old Portfolio Beach PE entry from the app if it is still there.
 5. The owner's account is new, so it is called "Owner" again: in **Versions and team**, under **Your name**, enter the name and choose **Save the name**.
-6. If a short code was in use, set it again with the new key: in the [team book](https://cameroncastle.com/secret/team), **Manage access**, **Owner short code**.
+6. Set your password again with the new key: in the [team book](https://cameroncastle.com/secret/team), **Manage access**, **Owner password**.
+7. If somebody else may have been in the portal, look through **People with access** in **Versions and team** and remove everybody you did not invite.
 
 The books with all their versions, the documents, the team and its access stay as they were. Never delete the secret `PE_ADMIN_DIGEST`: the site would go back to the key it was first set up with, and the new one would open nothing. Publishing the site again keeps it.
 
@@ -50,16 +63,10 @@ The books with all their versions, the documents, the team and its access stay a
 
 ### First sign-in and access
 
-1. The PE owner enters the separate PE owner code. Add the setup key to an authenticator as a time-based account, enter the private organization name on first setup and verify with a six-digit code. Store the access code in an approved password manager. The Lab keys, workbook passes, retired trial codes and cookies cannot unlock PE.
-2. Choose **Manage access**. Create one named account per verified PE colleague. Deliver the one-time display of their code through an approved secure channel. Each person must pair their own authenticator. Check enrollment in **Manage access**. Revoke and reissue a lost credential. Revocation ends future server access but cannot recall downloads.
+1. The owner and the people they invite sign in as [above](#signing-in), with one account for both portals. The Lab's keys and its sessions, workbook passes, retired trial codes and cookies open nothing here.
+2. **Manage access** makes the same invitations as **Versions and team**. Create one named account per verified PE colleague, and send its link through an approved secure channel. Check enrollment in **Manage access**. Revoke and reissue a lost link. Revocation ends future server access but cannot recall downloads.
 3. The owner manages members and edits. Editors import, correct and submit. Reviewers inspect the complete draft, return it with a reason or approve it for PE readers. Readers can open and export only the latest approval. All roles can see the entire book for their version, including notes. There are no per-deal barriers or enterprise identity integration. Verify membership independently.
-4. A five-minute sign-in challenge becomes an eight-hour session after successful verification. Five incorrect second factors in a row pause the account for five minutes, and every further five for twice as long as the time before, up to a day. Each login replaces the previous session for that account. Member access ends after 30 days. Sign out separately from the Lab.
-
-### Temporary PE owner code
-
-The owner may use a temporary short code followed by the existing authenticator. Before pairing, the owner needs the full PE key once. A short code cannot create an owner, show a pairing key, replace a factor or grant a session. The Lab shortcut and its sessions stay separate.
-
-Under **Manage access** open **Owner short code**. Enter the full PE owner key to set, renew or disable a shortcut. Codes are case-sensitive, expire in seven days and are throttled after repeated failed attempts. Keep the full key in a password manager. Changing the PE key invalidates the shortcut.
+4. A sign-in that was begun waits five minutes for the six digits, and 15 minutes while an authenticator is being set up. It becomes a session of eight hours. Five incorrect second factors in a row pause the account for five minutes, and every further five for twice as long as the time before, up to a day. Those entered after the owner's password are counted apart from those after the full key. Each sign-in replaces the previous session of that account. Member access ends after 30 days. Sign out separately from the Lab.
 
 ### Load and publish
 
@@ -191,7 +198,7 @@ Open [PE data connection](https://cameroncastle.com/secret/pe-portal) with the o
 
 ## Owner access and checks
 
-The optional short code applies only to the demo Lab. It cannot open the PE team book. Keep the Lab and the Microsoft sandbox on example records.
+The optional short code opens the demo Lab for seven days. It is also the password with which its owner sets up the PE portal the first time ([Signing in](#signing-in)), where it opens nothing without an authenticator. Keep the Lab and the Microsoft sandbox on example records.
 
 Only a session authenticated with the full owner key can enable or replace the code using a same-origin form POST to `/secret/quick/setup` with field `code`, or remove it using POST `/secret/quick/forget`. Never put credentials in a URL, log, screenshot or repository. The server stores a salted verifier and session digests in a separate object. Replacing or removing the code invalidates all temporary sessions. Owner key rotation also invalidates them.
 

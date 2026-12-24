@@ -352,9 +352,10 @@ const PARTS: readonly Part[] = [
         does: (
           <>
             Under <Link to="/team">Versions and team</Link> the owner gives a name and a role and
-            chooses <b>Invite</b>. The page then shows an address and a code, once: pass both on.
-            Each person pairs an authenticator app of their own. Access ends after 30 days unless
-            the owner extends it there.
+            chooses <b>Invite</b>. The page then shows a message with a link, once: send it to that
+            person alone. They open the link, scan the code it shows with an authenticator app and
+            enter the six digits. They sign in with the link each time, so they keep the message.
+            Access ends after 30 days unless the owner extends it there.
           </>
         ),
       },
