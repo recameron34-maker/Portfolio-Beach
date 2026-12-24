@@ -22,7 +22,7 @@ const OVER_ALL =
   /\b(?:all|across|over|several|every) (?:of )?(?:our |the |its |their )?(?:vehicles|funds|products|accounts|strategies)\b/i;
 /** Of the vehicles a client is in besides the one the list is of. */
 const BESIDES = /\b(?:also|other|previous(?:ly)?|prior|former(?:ly)?|existing|past|earlier)\b/i;
-const BETWEEN = /\s*[,;/+\n\u2022]\s*|\s+(?:and|&)\s+/;
+const BETWEEN = /[,;/+\n\u2022]|\s(?:and|&)\s/;
 
 const textsIn = (table: GridTable, { index }: TableColumn): string[] =>
   rowsUnder(table).flatMap((row) => {
@@ -32,7 +32,10 @@ const textsIn = (table: GridTable, { index }: TableColumn): string[] =>
 
 /** Whether a cell lists several of our vehicles, by their names or as a team shortens them. */
 function listsVehicles(text: string, isOfVehicles: boolean, file: FileNames | undefined): boolean {
-  const parts = text.split(BETWEEN).filter((part) => part !== '');
+  const parts = text
+    .split(BETWEEN)
+    .map((part) => part.trim())
+    .filter((part) => part !== '');
   const isOne = (part: string): boolean =>
     isOurs(part) || file?.has('vehicle', part) === true || (isOfVehicles && isNumbered(part));
   return parts.length > 1 && parts.every(isOne);

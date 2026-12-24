@@ -10,7 +10,7 @@ import { countryOf } from './countries.js';
  */
 
 const AND = /\s(?:and|&)\s/i;
-const BETWEEN = /\s*[,;\n\u2022]\s*/;
+const BETWEEN = /[,;\n\u2022]/;
 /** What stands behind a comma and is a part of the name before it. */
 const LEGAL_FORM =
   /^(?:inc|incorporated|corp|corporation|co|company|llc|llp|lp|l\.? ?p|ltd|limited|plc|gmbh|ag|se|s\.? ?a|s\.? ?a ?r\.? ?l|scsp|slp|n\.? ?v|b\.? ?v|pte|pty)\.?(?: (?:ltd|limited))?\.?$/i;
@@ -30,7 +30,7 @@ const isOneName = (part: string): boolean =>
   countryOf(part) === null;
 
 /** What stands between two vehicles that are written on one line without a comma. */
-const JOINS = /\s*[/+]\s*|\s+(?:and|&)\s+/;
+const JOINS = /[/+]|\s(?:and|&)\s/;
 const JUST_A_NUMBER = /^(?:[IVX]{1,5}|\d{1,2})$/;
 /**
  * "Sample Beach Co-Invest II and Sample Beach CV I", "Sample Beach Co-Invest II/III": each part has
@@ -48,7 +48,7 @@ export function isSeveralNames(text: string): boolean {
   if (!BETWEEN.test(text)) return false;
   const parts = text
     .split(BETWEEN)
-    .map((part) => part.replace(/^and /i, '').trim())
+    .map((part) => part.trim().replace(/^and /i, '').trim())
     .filter((part) => part !== '' && !LEGAL_FORM.test(part));
   // "Mock Health, Wellness and Care Group" is one name with a list inside it.
   const last = parts.at(-1)?.split(AND) ?? [];

@@ -10,6 +10,7 @@ import {
   readAsTerms,
 } from './contents.js';
 import { isClientLike } from './client-names.js';
+import { areClients, haveAccounts } from './clients-across.js';
 import { coversOf } from './covers.js';
 import { currencyNamed } from './currencies.js';
 import {
@@ -287,17 +288,22 @@ export function partyAcross({
   // What clients commit to is ours, and a fund of a manager only where the file lists it as one.
   if (areCommitments && rows.has('client') && free.includes('vehicle') && names.every(isOneOfOurs))
     return { party: 'vehicle', isSaid: false };
+  const areNames = all.every(({ heading }) => canBeName(heading));
+  if (areCommitments && areNames && areClients(names, { rows, said, file }))
+    return { party: 'client', isSaid: false };
   const formed = FORMS.find(
     ([one, is]) => free.includes(one) && all.every(({ heading }) => is(heading)),
   );
   if (formed !== undefined) return { party: formed[0], isSaid: false };
-  if (!all.every(({ heading }) => canBeName(heading))) return null;
+  if (!areNames) return null;
   if (areInvestments && free.includes('company') && !mostAre(names, isOurs))
     return { party: mostAre(names, isOfSponsor) ? 'fund' : 'company', isSaid: true };
   if (isOfOne || said.some((text) => partsByOther(text, rows))) return null;
   // Among vehicles that are called what they are, one goes by the name of its client.
   if (free.includes('vehicle') && mostAre(names, isOurs))
     return { party: 'vehicle', isSaid: false };
+  // Those who invest with us have accounts with our vehicles, and are no companies.
+  if (haveAccounts(names, { rows, said, file })) return { party: 'client', isSaid: false };
   // Beside companies, clients or funds stand the vehicles that hold them, and beside those companies.
   const areTheirs = !areOurs && mostAre(names, isFundLike);
   const areHolders = areOurs || (!areTheirs && rows.size > 0 && !rows.has('vehicle'));

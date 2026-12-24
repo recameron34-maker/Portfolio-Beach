@@ -11,17 +11,10 @@ import { meansAll } from './total-names.js';
  * companies into it.
  */
 
-const SEVERAL = String.raw`(?:portfolio |active |underlying |held )?(?:companies|investments|holdings|positions|assets|deals)`;
 /** Words that say the results of companies are of all of them. "Portfolio KPIs" over one of them does not. */
 const COMPANIES_TOGETHER = [
-  new RegExp(
-    String.raw`\b(?:all|combined|aggregated?|total|average|median|weighted) (?:of )?(?:the |our )?${SEVERAL}\b`,
-    'i',
-  ),
-  new RegExp(
-    String.raw`\b(?:${SEVERAL}|portfolio|book)\b[^.;]{0,20}\b(?:together|combined|aggregated?|on average|as a whole|in total|weighted average|average|median|totals?)\b`,
-    'i',
-  ),
+  /\b(?:all|combined|aggregated?|total|average|median|weighted) (?:of )?(?:the |our )?(?:portfolio |active |underlying |held )?(?:companies|investments|holdings|positions|assets|deals)\b/i,
+  /\b(?:companies|investments|holdings|positions|assets|deals|portfolio|book)\b[^.;]{0,20}\b(?:together|combined|aggregated?|on average|as a whole|in total|weighted average|average|median|totals?)\b/i,
   /\b(?:the|our) (?:whole|entire) (?:portfolio|book)\b|^(?:in )?aggregate(?:d|s)?(?: (?:results?|figures?|kpis?|financials?|performance))?$/i,
 ];
 /** Whether a title or a tab says that the results under it are of all companies together. */
