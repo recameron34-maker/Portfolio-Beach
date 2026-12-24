@@ -14,6 +14,7 @@ import { wordsOfName } from './names.js';
 import type { FileNames } from './names.js';
 import { noAccount } from './no-account.js';
 import { orChoose } from './no-place.js';
+import { isPageOfOne, partyOfPage } from './page-of-party.js';
 import { withPlanned } from './planned.js';
 import { sampleOf } from './read-table.js';
 import type { BookCell, BookGrid } from './reading.js';
@@ -296,7 +297,8 @@ function areOfPage(facts: readonly PageFact[], fewest: number): boolean {
 /** Looks for a page of labels and values at the top of a sheet. */
 export function factsPage(grid: BookGrid, fewest = FEWEST): FactsPage | null {
   const { rows } = grid;
-  const blocks = blocksOf(grid, Math.min(fewest, 2));
+  const isOfOne = fewest === FEWEST && isPageOfOne(grid);
+  const blocks = blocksOf(grid, isOfOne ? 1 : Math.min(fewest, 2));
   const page = rowsOfPage(grid, blocks);
   const start = page?.kept[0];
   if (page === null || start === undefined) return null;
@@ -308,7 +310,7 @@ export function factsPage(grid: BookGrid, fewest = FEWEST): FactsPage | null {
     else all.push(...facts);
     if (aside !== null) others.push({ row: at + 1, ...aside });
   }
-  if (!areOfPage(all, fewest)) return null;
+  if (!isOfOne && !areOfPage(all, fewest)) return null;
 
   const times = new Map<string, number>();
   for (const fact of all) times.set(keyOf(fact), (times.get(keyOf(fact)) ?? 0) + 1);
@@ -407,18 +409,19 @@ function partiesOf({ columns }: GridTable, { orCould }: { orCould: boolean }): S
   return parties;
 }
 
+/** Which of the three a list of the file has a name as. */
+const listedAs = ({ value, whole }: NamedFact, names: FileNames): BookParty | undefined =>
+  (['company', 'fund', 'vehicle'] as const).find(
+    (party) => names.has(party, value) || (whole !== undefined && names.has(party, whole)),
+  );
+
 /**
  * What a name is of: by the lists of the file, by its form, else a company. "Terms" and "Details"
  * are what a page is called, and name nobody.
  */
-function partyOf(
-  { value, whole }: NamedFact,
-  names: FileNames,
-  isGuessed: boolean,
-): BookParty | null {
-  const isListed = (party: BookParty): boolean =>
-    names.has(party, value) || (whole !== undefined && names.has(party, whole));
-  const listed = (['company', 'fund', 'vehicle'] as const).find(isListed);
+function partyOf(fact: NamedFact, names: FileNames, isGuessed: boolean): BookParty | null {
+  const { value } = fact;
+  const listed = listedAs(fact, names);
   if (listed !== undefined) return listed;
   if (isOurs(value)) return 'vehicle';
   if (isFundLike(value)) return 'fund';
@@ -582,7 +585,12 @@ export function recognizePage(
     isSettled: true,
   });
   if (!isTold && isOfMany(row)) return refused(ofMany());
-  if (kind === null) return null;
+  const party = isTold || isOver ? null : partyOfPage(row);
+  const ofParty = (): PageRead | null =>
+    party === null
+      ? null
+      : recognizePage(page, { ...context, kind: party }, names, { isOver, isNamed });
+  if (kind === null) return ofParty();
   const read = columns.map(({ field }) => field);
   const another = noAccount(table, context, kind, read);
   if (another !== null) return refused(another);
@@ -591,7 +599,7 @@ export function recognizePage(
     columns.flatMap(({ field }) => field ?? []),
   );
   if (!isTold) {
-    if (labels < 2 || !bearsOut(kind, found.columns)) return null;
+    if (labels < 2 || !bearsOut(kind, found.columns)) return ofParty();
     const isNamed = found.columns.some(({ field }) => IDENTITY[kind].includes(field ?? ''));
     const vehicle = vehicleOf(found.columns, named.table);
     if (!isNamed && vehicle !== null) return refused(ofVehicle(vehicle));
@@ -599,7 +607,13 @@ export function recognizePage(
     if (!found.use) return { recognition: { ...found, columns: [] }, turned: null, labels: 0 };
   }
   const isLeftOut = (context.choice?.leaveOut ?? []).includes(rowOf(page) + 1);
-  const taken = over.filter(({ party }) => bookField(kind, party) !== undefined);
+  // A file is named in a hurry: what stands there alone tells what the page is, and is asked about
+  // before it goes on record (names-around.ts), unless a list of the file has it.
+  const taken = over.filter(
+    ({ party, fact }) =>
+      bookField(kind, party) !== undefined &&
+      (trustOf(fact) < 2 || listedAs(fact, names) !== undefined),
+  );
   const said = [...factsAround(table, kind, context.fileName).labelled.keys()].filter(
     (key) => bookField(kind, key) !== undefined,
   );

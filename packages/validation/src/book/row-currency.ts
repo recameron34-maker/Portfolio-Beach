@@ -51,7 +51,10 @@ export interface CurrencyInput {
   sheet: Fact | null;
   /** The ones stated over the table, where two that differ cannot both be true. */
   titles?: readonly Fact[];
-  /** That title is the heading of the first rows alone, as the other groups have theirs. */
+  /**
+   * That title is the heading of the first rows alone, as the other groups have theirs, or says
+   * itself that some of the rows can be in another currency.
+   */
   isOfFirst?: boolean;
   /** What one of them says of it and names none, or more than one. */
   open?: Fact | undefined;

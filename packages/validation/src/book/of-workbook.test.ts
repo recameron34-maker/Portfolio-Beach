@@ -153,12 +153,18 @@ describe('what a tab or a file is called', () => {
     for (const { values } of reading.rows) expect(values).not.toHaveProperty('company');
   });
 
-  it('is taken where it has the form of a name, or a list of the file has it', () => {
-    const own = readSheets(sheet('Flows', FLOWS), [], 'Trial Cedar Holdings flows.xlsx');
+  it('is taken from a tab that has the form of a name, or that a list of the file has', () => {
+    const own = readSheets(sheet('Trial Cedar Holdings', FLOWS));
     expect(own.rows.map(({ values }) => values.company)).toEqual([
       'Trial Cedar Holdings',
       'Trial Cedar Holdings',
     ]);
+    // A file is often a copy of another: what stands in its name alone is asked about.
+    const file = readSheets(sheet('Flows', FLOWS), [], 'Trial Cedar Holdings flows.xlsx');
+    expect(askedOf(file).company).toContain(
+      'The name of the file says "Trial Cedar Holdings": is that it?',
+    );
+    for (const { values } of file.rows) expect(values).not.toHaveProperty('company');
     const listed = readSheets([
       sheet('Companies', 'Company | Sector\nTrial Cedar | Software\nMock Larch | Aerospace'),
       sheet('Trial Cedar', FLOWS),

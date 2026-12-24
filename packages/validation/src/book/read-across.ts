@@ -30,7 +30,7 @@ import { clientParts, partsNotRead, readTheWhole } from './client-parts.js';
 import { cellsUnder, isMoney, namedAt, whyNoRecord } from './columns.js';
 import { contentsOf } from './contents.js';
 import type { Contents } from './contents.js';
-import { figureInTheCorner } from './corner-figure.js';
+import { figureInTheCorner, isOverItsFigures } from './corner-figure.js';
 import { sayInTheCorner, wordOfNames } from './corner-word.js';
 import type { Corner } from './corner-word.js';
 import {
@@ -709,6 +709,10 @@ class Across {
     // By their form alone, names are none beside a figure that is given for the row as a whole.
     if (!isSaid && left.some(({ is }) => is === 'given once')) return null;
     if (figure !== null) return { over: party, figure, isGuess };
+    // Each row says what its figures are: revenue and EBITDA, under "LTM 30 September 2026, $m".
+    const [first] = this.own;
+    const labels = this.contents.get(first?.index ?? -1)?.texts ?? [];
+    if (first !== undefined && isOverItsFigures(first.heading, labels)) return null;
     return { recognition: notRead(table, null, this.noFigure(party)), turned: null };
   }
 
