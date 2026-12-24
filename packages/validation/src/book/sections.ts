@@ -1,5 +1,6 @@
 import type { BookKind, BookParty } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
+import { isClientLike } from './client-names.js';
 import { isFundLike, isNumbered, isSponsorsFund, isVehicleLike } from './contents.js';
 import { firstWord, headingKey, readHeading } from './headings.js';
 import { howFarUnder } from './how-far.js';
@@ -247,6 +248,7 @@ export function whatSectionsGive(
     const isOn = onLists(name, context);
     for (const { key, domain = '' } of terms) if (isOn(domain)) return key;
     if (isHowFar(name)) return null;
+    if (open.get('client')?.required === true && isClientLike(name)) return 'client';
     if (open.has('vehicle')) {
       const kin = families[i];
       // A ledger must say what it is of, and nothing but the fund over its lines does.
