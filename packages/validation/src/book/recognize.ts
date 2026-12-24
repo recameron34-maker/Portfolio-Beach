@@ -1707,7 +1707,8 @@ function noFlowOfOurs(
   const flow = tries.find((found) => found.kind === 'cash_flow');
   if (flow === undefined || !isLooselyCalled(kind, columns)) return null;
   const types = wordsOfList(context, bookField('cash_flow', 'flowType')?.domain ?? '');
-  const finding = paidOnNoDay(table, kind, flow.columns, { names: words, types });
+  const { fileName } = context;
+  const finding = paidOnNoDay(table, kind, flow.columns, { names: words, types, fileName });
   return finding === null ? null : { kind: 'cash_flow', finding };
 }
 

@@ -1951,8 +1951,12 @@ class TableReader {
       );
       held.add(main);
     }
+    // Payments wait where a tab is called like one of our vehicles and it is asked whose they are.
+    const isAsked =
+      !this.fields.has('vehicle') && this.needs.some(({ field }) => field === 'vehicle');
     for (const { key, label, required } of fields) {
-      if (required !== true || !lacks(key) || held.has(key)) continue;
+      const isWanted = required === true || (key === 'vehicle' && isAsked);
+      if (!isWanted || !lacks(key) || held.has(key)) continue;
       if (isAlone && key === DAY_OF[kind]) continue;
       const column = this.fields
         .get(key)

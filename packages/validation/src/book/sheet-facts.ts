@@ -14,6 +14,7 @@ import {
 } from './headings.js';
 import type { DayNamed, Heading } from './headings.js';
 import { MADE_LABEL } from './heading-words.js';
+import { inBrackets } from './in-brackets.js';
 import {
   AS_OF_KEY,
   fieldOfLabel,
@@ -120,6 +121,8 @@ export interface SheetFacts {
   names: NamedFact[];
   /** What is left of them and only says what a sheet is: a name where the file lists it, and else none. */
   phrases?: readonly NamedFact[];
+  /** What the titles have in brackets, where a vehicle can stand behind the company. */
+  inside?: readonly Fact[];
   /** Figures beside a label over the table, by the label: of all its rows together, most often. */
   figures: readonly Fact[];
   /** The titles of a table that was put together, and has none of its own. */
@@ -622,10 +625,13 @@ export function factsAround(
   }
   const names: NamedFact[] = [];
   const phrases: NamedFact[] = [];
+  const inside: Fact[] = [];
   for (const line of lines) {
     measure(measureIn(line.text), line.text, line.from, line.isOver);
     readDays(line, kind, '', found);
     if (line.where === 'note') continue;
+    if (line.where === 'title')
+      inside.push(...inBrackets(line.text).map((value) => ({ value, from: line.from })));
     for (const { name: value, whole, isOfSheet } of namesIn(line)) {
       const fact = {
         value,
@@ -668,6 +674,7 @@ export function factsAround(
     labelled,
     names,
     phrases,
+    inside,
     figures,
     ...(signs === undefined ? {} : { signs }),
   };

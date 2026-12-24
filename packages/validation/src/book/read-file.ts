@@ -51,6 +51,7 @@ import { counted, say } from './say.js';
 import { onTheirNames } from './second-line.js';
 import { IDENTITY } from './sections.js';
 import { factsAround, measuresAround, titlesOf } from './sheet-facts.js';
+import { namedElsewhere } from './names-around.js';
 import { ofWorkbook } from './of-workbook.js';
 import { isOfSomebody, oneAmount } from './one-amount.js';
 import { onlyRates } from './only-rates.js';
@@ -1047,6 +1048,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     isTemplate: template,
     isAlone,
     workbook: template || isEntryWorkbook ? new Map() : ofWorkbook(grids),
+    elsewhere: template || isEntryWorkbook ? new Map() : namedElsewhere(grids),
     saidOfAll: template || isEntryWorkbook ? undefined : new WorkbookFacts(grids, input.today),
     writing: together(
       drafts.flatMap((draft) => {
