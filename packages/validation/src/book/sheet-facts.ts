@@ -24,6 +24,7 @@ import {
   saysSomething,
 } from './labels.js';
 import {
+  allowsAnother,
   isPairOfCurrencies,
   measureIn,
   measureOf,
@@ -83,6 +84,8 @@ export interface OpenDay {
 export interface StatedCurrency extends Fact {
   /** It is said over this very table, where two that differ cannot both be true. */
   isOver?: boolean;
+  /** The line says itself that some of the rows can be in another: "USD 000s unless noted". */
+  butNotAll?: true;
 }
 
 export interface SheetFacts {
@@ -568,7 +571,11 @@ export function factsAround(
   const measure = (said: Measure, words: string, from: string, isOver = false): void => {
     if (said.unit !== null)
       units.push({ unit: said.unit, value: unmarked(words, ' ()[]'), from, isOver });
-    if (said.currency !== null) currencies.push({ value: said.currency, from, isOver });
+    if (said.currency !== null)
+      currencies.push({
+        ...{ value: said.currency, from, isOver },
+        ...(allowsAnother(words) ? { butNotAll: true } : {}),
+      });
     if (said.oddUnit !== null) unread.unit ??= { value: said.oddUnit, from };
     if (said.noCurrency !== null) unread.currency ??= { value: said.noCurrency, from };
   };

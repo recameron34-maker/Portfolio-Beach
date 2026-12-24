@@ -1775,7 +1775,7 @@ class TableReader {
       bookCurrency,
       sheet: ofAll ?? ofTitle,
       titles: all.filter(({ isOver }) => isOver === true),
-      isOfFirst: ofAll === undefined,
+      isOfFirst: ofAll === undefined || ofAll.butNotAll === true,
       open: unread.currency,
       elsewhere: this.input.facts.elsewhere,
       local: beside !== null || (column?.flags.has('local') ?? false),
