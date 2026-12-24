@@ -763,7 +763,7 @@ describe('which column is what', () => {
       Net: null,
     });
     expect(ledger.columns.map(({ reason }) => reason).slice(-2)).toEqual([
-      'it is part of another column, which has it already',
+      'it is the part of the amount that can be called again, and is read as that',
       'it is the net of the columns beside it',
     ]);
   });

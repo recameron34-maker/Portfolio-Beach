@@ -18,7 +18,7 @@ const SAYS: readonly (readonly [Way, RegExp])[] = [
   ],
   [
     'distribution',
-    /\b(?:returns? of (?:capital|cost|equity|invested capital)|(?:release of )?escrow(?: funds?)? releases?|releases? (?:of|from) (?:the )?escrow|(?:release of )?holdback(?: release)?|earn ?outs?|distributions?|distr?|dists|proceeds|sale|sales|sold|exit|exits|reali[sz]ations?|reali[sz]ed profits?|gains?|dividends?|roc|redemptions?|income)\b/g,
+    /\b(?:returns? of (?:capital|cost|equity|invested capital)|(?:release of )?escrow(?: funds?)? releases?|releases? (?:of|from) (?:the )?escrow|(?:release of )?holdback(?: release)?|earn ?outs?|distributions?|distr?|dists|proceeds|sale|sales|sold|exit|exits|reali[sz]ations?|reali[sz]ed profits?|gains?|dividends?|roc|redemptions?|income|received|returned|(?:money|cash|paid|sent|came) back)\b/g,
   ],
   ['expense', /\b(?:due diligence (?:costs?|expenses?|fees?)|expenses?|exp|costs?)\b/g],
   ['fee', /\bfees?\b/g],
@@ -34,7 +34,7 @@ const BESIDE: ReadonlySet<string> = new Set(
     'second third final interim initial additional further new net gross capital equity cash ' +
     'payment payments paid closing close deal deals company fund funds co invest legal advisory ' +
     'transaction broken professional audit admin administration organizational organisational ' +
-    'setup set up tax secondary strip mgmt management realised realized'
+    'setup set up tax secondary strip mgmt management realised realized made'
   ).split(' '),
 );
 /** Beside another way these say what the call was for: "Contribution - fees" pays fees. */
@@ -81,6 +81,10 @@ const HINTS: readonly (readonly [RegExp, string])[] = [
   [
     /\b(?:reversals?|reversed|corrections?|corrected|cancel\w*)\b/,
     'Where it only takes back another row, leave both rows out.',
+  ],
+  [
+    /\bclos(?:e|ing)\b/,
+    'Money paid at a closing is a contribution. Where only a fund closed or a paper was signed, leave the row out.',
   ],
   [
     /\b(?:escrow|holdback)\b/,

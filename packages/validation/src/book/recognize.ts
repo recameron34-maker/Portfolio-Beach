@@ -3,6 +3,7 @@ import type { BookFinding, BookKind, BookSheetChoice } from '@pb/contracts';
 import { findOpening, nameMoves } from './account-ends.js';
 import { settleLines } from './account-lines.js';
 import type { CountedAs } from './account-lines.js';
+import { hasBothKinds } from './both-kinds.js';
 import { asApproved } from './as-approved.js';
 import { takeFinal } from './audited-beside.js';
 import { movedAtBank } from './bank-lines.js';
@@ -24,6 +25,7 @@ import {
 import type { Contents } from './contents.js';
 import { areCurrencies } from './corner-units.js';
 import { areCounted, cutOfBook, isHowMany } from './cuts.js';
+import { takeDayOfEach } from './day-of-each.js';
 import { oursAlone } from './deal-amounts.js';
 import { NOT_KEPT_YET } from './entry-workbook.js';
 import type { EntrySheet } from './entry-workbook.js';
@@ -61,7 +63,7 @@ import { takeNewValue } from './new-value.js';
 import { TICKS, whyNoAmount } from './no-amounts.js';
 import { columnOfNobody } from './no-names.js';
 import { sayWhereCostGoes, whyNoPlace, withArticle } from './no-place.js';
-import { NUMBERS_THEM, areTicks, numbersThem, readEachOnce } from './one-payment.js';
+import { areTicks, NET_OF_BOTH, NUMBERS_THEM, numbersThem, readEachOnce } from './one-payment.js';
 import { areNoVintages } from './one-vintage.js';
 import { takeOurShare } from './our-share.js';
 import { takeOwnDays } from './own-days.js';
@@ -86,6 +88,7 @@ import type { BookQuestion } from './questions.js';
 import { byCells, VEHICLE } from './rows-of.js';
 import { inSentence, listed, say } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
+import { CAN_BE_CALLED_AGAIN, isRecallablePart, paidOutIn } from './recallable-part.js';
 import { isSecurity } from './securities.js';
 import { takeSinceTheStart } from './since-the-start.js';
 import type { GridTable, TableColumn } from './table.js';
@@ -402,6 +405,8 @@ const WORTH = 'it gives what the investment is worth, and no money that moved';
 
 /** What the days in the first column of a table are, where they have no heading. */
 const A_DATE = readHeading('Date');
+/** What "USD" is over the amounts of a list that says of each line what moved. */
+const AMOUNT_OF_LINES: HeadingMatch = { field: 'amount', strength: 'strong' };
 
 class Trial {
   private readonly contents: ReadonlyMap<number, Contents>;
@@ -534,9 +539,11 @@ class Trial {
       const isBlank = use.column.heading.text === '';
       const heading = at === 0 && isBlank && this.areDays(use.column) ? A_DATE : use.column.heading;
       const isApart = kind === 'cash_flow' && isOfAValue(use.column, this.table.columns);
-      const matches =
-        heading.text === '' || isApart
-          ? []
+      const isOfNone = heading.text === '' || isApart;
+      const matches = isOfNone
+        ? []
+        : this.isAmountOfLines(kind, use.column)
+          ? [AMOUNT_OF_LINES]
           : overDays(
               kind,
               heading.key,
@@ -883,6 +890,7 @@ class Trial {
     if (kind === 'fund') leaveNextFund(uses);
     if (kind === 'deal') leaveDayOfStage(this.table, uses, this.context);
     notes.push(...takeOwnMultiple(kind, this.table, uses));
+    takeDayOfEach(kind, uses);
     takeOurShare(kind, this.table, uses);
     takeNewValue(kind, this.table, uses, this.context.fileName);
     this.keepLatest(uses);
@@ -1008,6 +1016,18 @@ class Trial {
     return typeOfLines(this.table, [column], amounts, this.typesOfFlows()) !== null;
   }
 
+  /** Whether a column is headed by its currency alone, on a list that says of each line what moved. */
+  private isAmountOfLines(kind: BookKind, column: TableColumn): boolean {
+    const { core, currency } = column.heading;
+    return (
+      kind === 'cash_flow' &&
+      core === '' &&
+      currency !== null &&
+      this.contentsOf(column).numbers > 0 &&
+      this.table.columns.some((one) => one !== column && this.givesTypes(one))
+    );
+  }
+
   /** The column whose cells say what each line is, whatever stands over it. */
   private takeTypes(uses: ColumnUse[]): void {
     const words = this.typesOfFlows();
@@ -1024,16 +1044,20 @@ class Trial {
   private leaveParts(uses: ColumnUse[]): void {
     const has = (field: string): boolean => uses.some((use) => use.field === field);
     const net = has('contribution') && has('distribution');
+    const whole = paidOutIn(uses);
     for (const use of uses) {
       if (use.strength === 'given') continue;
+      if (this.contentsOf(use.column).numbers > 0 && isRecallablePart(use, whole, uses)) {
+        Object.assign(use, { field: null, reason: CAN_BE_CALLED_AGAIN });
+        delete use.unknown;
+        continue;
+      }
       const isAmount =
         use.field === 'amount' || (use.field === null && use.second?.field === 'amount');
       if (isAmount && net && use.settled !== true)
         Object.assign(use, {
           field: null,
-          reason: isValueNow(use.column.heading.text)
-            ? WORTH
-            : 'it is the net of the columns beside it',
+          reason: isValueNow(use.column.heading.text) ? WORTH : NET_OF_BOTH,
         });
       else if (use.field !== null && PART_OF.test(use.column.heading.text))
         Object.assign(use, {
@@ -1387,6 +1411,17 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
       return has(holding, 'vehicle') ? 'holding' : 'ask';
     },
   ],
+  // One line can have our position and the figures of the company. What the first reading leaves is
+  // read after it (`second-kind.ts`), so where neither fits better our position is the first.
+  ...(['holding', 'mark'] as const).map((ours): readonly [BookKind, BookKind, Rule] => [
+    ours,
+    'quarter',
+    (position, quarter, { table }) =>
+      Math.abs(position.score - quarter.score) < CLOSE &&
+      hasBothKinds(table, position.columns, quarter.columns)
+        ? ours
+        : null,
+  ]),
   [
     'holding',
     'statement',

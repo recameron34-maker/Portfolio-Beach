@@ -2,6 +2,7 @@ import type { BookFinding, BookKind } from '@pb/contracts';
 import { ZERO, lastPlaceOf, rowsWith } from './adds-up.js';
 import type { Amount } from './adds-up.js';
 import { placesOf } from './columns.js';
+import { SPONSORS_SHARE } from './heading-words.js';
 import { fieldsOfHeading, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
 import { bookField } from './kinds.js';
@@ -43,7 +44,7 @@ const WORDS: readonly (readonly [Line, RegExp])[] = [
     'contributionsInPeriod',
     /\b(?:calls?|called|contribut\w*|contribs?|drawn|draw ?downs?|draws|funded|invested|purchases?|additions?|subscriptions?|new money|paid in)\b/i,
   ],
-  ['feesInPeriod', /\b(?:fees?|expenses?|exp|costs?|charges?|carry|carried interest)\b/i],
+  ['feesInPeriod', /\b(?:fees?|expenses?|exp|costs?|charges?)\b/i],
   [
     'gainInPeriod',
     /\b(?:gains?|loss(?:es)?|income|earned|earnings|accru\w*|interest|dividends?|coupons?|marks?|marked|re-?valuations?|valuations?|values?|apprec\w*|deprec\w*|fx|foreign exchange|currency|translation|uplifts?|write[- ]?(?:ups?|downs?|offs?)|p ?& ?l|pnl|yield|pik)\b/i,
@@ -60,14 +61,26 @@ function lineOf({ text }: Heading): Line | null {
 
 /** A column between the balances: what it is by its heading, or null where nothing says. */
 type Named = readonly [use: ColumnUse, line: Line | null];
+type Way = 'in' | 'out' | 'as written';
+
+/**
+ * The sponsor's share of the gains is no fee. It is counted with the gain, whichever way it is
+ * written, and `net-of-carry.ts` does that and says so once the other lines are known.
+ */
+const isShare = ({ field, reason }: ColumnUse): boolean =>
+  field === null && reason === SPONSORS_SHARE;
+const wayOf = ([use, line]: Named, share: Way): Way => {
+  if (isShare(use)) return share;
+  if (use.counts !== undefined) return 'out';
+  return line === null ? 'as written' : COUNTS[line];
+};
 
 /** Whether the first balance and its lines, each the way it counts, make the last one on every row. */
-function addsUp(rows: readonly (readonly Amount[])[], lines: readonly (Line | null)[]): boolean {
-  const off = lastPlaceOf(rows.flat()).times(String(lines.length + 1));
+function addsUp(rows: readonly (readonly Amount[])[], ways: readonly Way[]): boolean {
+  const off = lastPlaceOf(rows.flat()).times(String(ways.length + 1));
   return rows.every((row) => {
-    const sum = lines.reduce((so, line, i) => {
+    const sum = ways.reduce((so, way, i) => {
       const amount = row[i + 1] ?? ZERO;
-      const way = line === null ? 'as written' : COUNTS[line];
       if (way === 'as written') return so.plus(amount);
       return way === 'in' ? so.plus(amount.abs()) : so.minus(amount.abs());
     }, row[0] ?? ZERO);
@@ -98,7 +111,8 @@ export function takeMoves(
       uses.some((use) => use.field === line && !inside.includes(use));
     const lines = inside.map((use): Named => {
       if (isLine(use.field)) return [use, use.field];
-      const line = use.strength === 'given' ? null : lineOf(use.column.heading);
+      const isOpen = use.strength !== 'given' && !isShare(use);
+      const line = isOpen ? lineOf(use.column.heading) : null;
       return [use, line !== null && isElsewhere(line) ? null : line];
     });
     const named = lines.flatMap(([use, line]) =>
@@ -108,10 +122,17 @@ export function takeMoves(
       table,
       [before, ...inside.map(({ column }) => column), after].map(({ index }) => index),
     );
-    const known = lines.map(([, line]) => line);
     // A bridge moves a value by its EBITDA and its multiple, and "FX" among them makes no account.
-    const isAccount = !known.includes(null) || inside.some(({ field }) => ofAccount(field));
-    if (named.length === 0 || !isAccount || !addsUp(rows, known)) continue;
+    const isAccount =
+      lines.every(([use, line]) => line !== null || isShare(use)) ||
+      inside.some(({ field }) => ofAccount(field));
+    const comesOut = (share: Way): boolean =>
+      addsUp(
+        rows,
+        lines.map((one) => wayOf(one, share)),
+      );
+    if (named.length === 0 || !isAccount) continue;
+    if (!comesOut('as written') && !comesOut('out')) continue;
     for (const [use, field] of named) {
       delete use.unknown;
       Object.assign(use, { field, strength: 'strong', reason: null });

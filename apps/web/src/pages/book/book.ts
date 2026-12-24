@@ -687,6 +687,13 @@ export const columnFindings = (sheet: BookSheet, letter: string): BookFinding[] 
     return /^\d+$/.test(row) && Number(row) <= (sheet.headerRow ?? 0);
   });
 
+/**
+ * What is said once for the figures of a sheet that another entry over the same rows has: the
+ * figures of a company beside our position in it (decision 0041, D51). None of its columns says it.
+ */
+export const saidOfTheOther = (sheet: BookSheet): BookFinding | undefined =>
+  sheet.findings.find(({ code }) => code === 'second_kind');
+
 type StatedTotal = BookSheet['totals'][number];
 
 /** What the reader says of a total: that rounding explains the difference, or that nothing does. */
