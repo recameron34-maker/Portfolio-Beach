@@ -196,6 +196,41 @@ describe('a file that names no currency at all', () => {
   });
 });
 
+describe('a sheet that names no currency beside one that does', () => {
+  const holdings = (tab: string, row: readonly string[]): Sheets => ({ [tab]: [HEADINGS, row] });
+
+  it('is in the currency of what its rows are about, and says so', async () => {
+    const reading = await look({
+      ...holdings('Values Q2 (EUR)', [ALDER, EUROS, '2024-06-28', '12800000']),
+      ...values(alder('13000000')),
+    });
+    expect(reading.rows.map(told)).toEqual([['EUR new'], ['EUR new', taken('EUR')]]);
+    expect(saidOf(reading.sheets[1])).toEqual({
+      fixed: [['EUR', 'what its rows are about, because the sheet names none']],
+      asks: [],
+      says: [
+        'Nothing on this sheet names a currency, so its amounts are read as EUR, the currency of what they are about. The sheet "Values Q2 (EUR)" says EUR.',
+      ],
+    });
+  });
+
+  it('gives each row its own where they differ, also in the file as it is kept', async () => {
+    const sheets = {
+      ...holdings('Values Q2 (USD)', [OAK, DOLLARS, '2024-06-28', '6400000']),
+      ...values(alder('13000000'), oak('6500000'), heath('5200000')),
+    };
+    const said = {
+      fixed: [['', 'what each row is about, because the sheet names none']],
+      asks: [],
+      says: [
+        'Nothing on this sheet names a currency, so its amounts are read as EUR, GBP and USD, each in the currency of what it is about. The sheet "Values Q2 (USD)" says USD.',
+      ],
+    };
+    expect(saidOf((await look(sheets)).sheets[1])).toEqual(said);
+    expect(saidOf((await take(sheets, 'Beside.xlsx')).sheets[1])).toEqual(said);
+  });
+});
+
 describe('a currency in the name of a tab', () => {
   const FIELDS = ['Company', 'Vehicle', 'Sponsor', 'Deal type', 'Entry date', 'As of', 'Value'];
   const opened = (company: string, vehicle: string): string[] => [

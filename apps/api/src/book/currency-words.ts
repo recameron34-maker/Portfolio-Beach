@@ -12,10 +12,13 @@ import type { PlannedRow } from './model.js';
 /** A row as it is compared, or as it is kept (staged.ts). */
 type SettledRow = Pick<PlannedRow, 'sheet' | 'unsaid' | 'values' | 'effect' | 'findings'>;
 
-/** As the readers write it: `BOOK_CURRENCY` of @pb/validation, and the same of a paper in @pb/statements. */
-const OF_THE_BOOK = /^the currency of the book, (because the (file|paper) names none)$/;
-/** The end of the sentence that says it. */
-const IN_THAT_OF_THE_BOOK = /[A-Z]{3}, the currency of the book\.$/;
+/**
+ * As the readers write it: `BOOK_CURRENCY` of @pb/validation, the same of a sheet beside one that
+ * names a currency (currency-elsewhere.ts there), and of a paper in @pb/statements.
+ */
+const OF_THE_BOOK = /^the currency of the book, (because the (file|sheet|paper) names none)$/;
+/** The end of the sentence that says it, behind which another can say what the other sheets name. */
+const IN_THAT_OF_THE_BOOK = /[A-Z]{3}, the currency of the book\.(?=$| )/;
 
 const says = ({ findings }: SettledRow, code: string): boolean =>
   findings.some((finding) => finding.code === code);
