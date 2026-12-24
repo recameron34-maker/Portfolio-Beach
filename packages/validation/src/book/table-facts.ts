@@ -27,6 +27,7 @@ import { tabAndFile, titlesOf, trustOf } from './sheet-facts.js';
 import type { Fact, NamedFact, OpenDay, SheetFacts } from './sheet-facts.js';
 import { signsOfHeading } from './sign-words.js';
 import { stageOfList } from './stands-at.js';
+import { askDay, isAhead, ownDaysOf } from './still-to-come.js';
 import { filledIn, rowsUnder } from './table.js';
 import type { GridTable } from './table.js';
 import { termIn, wordsOfList } from './terms.js';
@@ -57,6 +58,8 @@ export interface FileContext extends ValueContext {
   isTemplate: boolean;
   /** Whose figures the workbook holds, as its own cover or summary says it. */
   workbook?: ReadonlyMap<BookParty, Fact>;
+  /** The day it is at the firm; not given for the portal's own workbook, which is read as filled in. */
+  today?: string | undefined;
 }
 
 export interface FactsInput {
@@ -206,9 +209,17 @@ class Taker {
       ...facts.days,
       ...facts.open.flatMap((open) => this.settled(open)),
     ];
-    const [first] = days;
+    const isLate = ({ value: day }: Fact): boolean =>
+      ownDaysOf(kind).includes(field.key) && isAhead(day, file.today);
+    // The day over the figures is theirs. Of those around them, one that has not come is not.
+    const [nearest] = days;
+    const first = (dated === null ? days.find((day) => !isLate(day)) : undefined) ?? nearest;
     if (first === undefined) {
       this.need(field, this.whyNoDay(field));
+      return;
+    }
+    if (isLate(first)) {
+      this.need(field, askDay(upper(first.from), first.value, dayOrQuarter(field)));
       return;
     }
     const cell = { text: first.value, kind: 'date' as const, percent: false };
@@ -227,7 +238,9 @@ class Taker {
       say(
         'two_days',
         'warning',
-        `${upper(first.from)} says ${dateWords(first.value)} and ${other.from} says ${dateWords(other.value)}. The first is taken.`,
+        isLate(other)
+          ? `${upper(other.from)} says ${dateWords(other.value)}, which has not come yet, and ${first.from} says ${dateWords(first.value)}. The second is taken.`
+          : `${upper(first.from)} says ${dateWords(first.value)} and ${other.from} says ${dateWords(other.value)}. The first is taken.`,
         field.key,
       ),
     );

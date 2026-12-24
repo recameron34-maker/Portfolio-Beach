@@ -59,6 +59,8 @@ export function daysDown(
   if (days === undefined || another !== undefined) return null;
   let found = 0;
   for (let row = table.header + 1; row < table.end; row += 1) {
+    // The vintage of each fund is no figure of a day.
+    if (table.saidOfNames?.has(row) === true) continue;
     const isRow = named.some(({ column }) => amountIn(cellOf(table, row, column)) !== null);
     const isOfDay = isDay(cellOf(table, row, days)?.text ?? '');
     if (isRow && !isOfDay && found === 0) return null;

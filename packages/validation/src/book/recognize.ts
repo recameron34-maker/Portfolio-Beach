@@ -27,6 +27,7 @@ import { oursAlone } from './deal-amounts.js';
 import { NOT_KEPT_YET } from './entry-workbook.js';
 import type { EntrySheet } from './entry-workbook.js';
 import { isOnlyEstimated, sayEstimates } from './estimates.js';
+import { isAhead, whyAhead } from './still-to-come.js';
 import { DATED_KINDS } from './figures.js';
 import { COUNTS_ROWS, OF_OUR_HOLDING } from './heading-words.js';
 import {
@@ -215,6 +216,8 @@ export interface SheetContext extends TermLists {
   page?: boolean;
   /** What the other sheets call their names, once they have been read. */
   known?: FileNames;
+  /** The day it is at the firm: a figure of a later one is not on record. */
+  today?: string | undefined;
 }
 
 /* ---- One kind at a time ---- */
@@ -1062,6 +1065,11 @@ class Trial {
 
   /** Of two columns for one figure at two dates, the later one is read. */
   private keepLatest(uses: ColumnUse[]): void {
+    const { today } = this.context;
+    // A figure of a day that has not come is in the place of none that has.
+    const isLater = (period: string | null, than: string): boolean =>
+      period !== null &&
+      (isAhead(period, today) === isAhead(than, today) ? period > than : isAhead(than, today));
     for (const use of uses) {
       const { period } = use.column.heading;
       if (use.field === null || period === null || use.strength === 'given') continue;
@@ -1070,7 +1078,7 @@ class Trial {
           other !== use &&
           other.field === null &&
           other.strength !== 'given' &&
-          (other.column.heading.period ?? '') > period &&
+          isLater(other.column.heading.period, period) &&
           other.column.heading.core === use.column.heading.core &&
           !isOnlyEstimated(other, use),
       );
@@ -1086,8 +1094,10 @@ class Trial {
       const later = uses.find(
         (other) => other.field !== null && other.column.heading.core === core && core !== '',
       );
-      if (later !== undefined && (later.column.heading.period ?? '') > period)
-        use.reason = `it is of an earlier date than ${placeOf(later.column)}`;
+      if (later === undefined || !isLater(later.column.heading.period, period)) continue;
+      use.reason = isAhead(period, today)
+        ? whyAhead(null, period)
+        : `it is of an earlier date than ${placeOf(later.column)}`;
     }
   }
 

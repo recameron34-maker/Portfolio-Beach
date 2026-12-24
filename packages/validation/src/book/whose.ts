@@ -79,8 +79,11 @@ function partiesSaid(text: string): Party[] {
 }
 /** "By quarter" says what the rows are, and "by manager" and "by segment" what the columns are. */
 const OF_TIME = /^(?:the )?(?:quarter|month|year|day|date|period|week)s?\b/i;
-const partsByOther = (text: string): boolean =>
-  partsOf(text).some((words) => !OF_TIME.test(words.trim()));
+/** "Cost by vehicle" says no more of the columns where the rows are vehicles. */
+const isOfRows = (words: string, rows: ReadonlySet<Party>): boolean =>
+  SAID.some(([party, word]) => rows.has(party) && word.test(words.replace(OF_A_PARTY, '')));
+const partsByOther = (text: string, rows: ReadonlySet<Party>): boolean =>
+  partsOf(text).some((words) => !OF_TIME.test(words.trim()) && !isOfRows(words, rows));
 
 /** The lists whose words head columns that are of no party. */
 const LISTS = [
@@ -223,6 +226,8 @@ export interface NamesAcross {
   areOfSomebody: boolean;
   /** A title names one company: names without a form beside it are of its parts. */
   isOfOne: boolean;
+  /** A line under them gives the sponsor or the sector of each, which only an investment has. */
+  areInvestments?: boolean;
 }
 export interface Whose {
   party: Party;
@@ -243,6 +248,7 @@ export function partyAcross({
   lists,
   areOfSomebody,
   isOfOne,
+  areInvestments = false,
 }: NamesAcross): Whose | null {
   const names = all.map(({ name }) => name);
   const free = PARTIES.filter((party) => !rows.has(party));
@@ -263,7 +269,9 @@ export function partyAcross({
   );
   if (formed !== undefined) return { party: formed[0], isSaid: false };
   if (!all.every(({ heading }) => canBeName(heading))) return null;
-  if (isOfOne || said.some(partsByOther)) return null;
+  if (areInvestments && free.includes('company') && !mostAre(names, isOurs))
+    return { party: mostAre(names, isOfSponsor) ? 'fund' : 'company', isSaid: true };
+  if (isOfOne || said.some((text) => partsByOther(text, rows))) return null;
   // Beside companies, clients or funds stand the vehicles that hold them, and beside those companies.
   const areTheirs = !areOurs && mostAre(names, isFundLike);
   const areHolders = areOurs || (!areTheirs && rows.size > 0 && !rows.has('vehicle'));
