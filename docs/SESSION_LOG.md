@@ -3330,3 +3330,10 @@ The owner wants to come in the first time without the key of 43 characters, and 
 - *For the owner:* rows in other currencies of a workbook that was loaded before this release were held back. The workbook is added once more, and the portal takes only what is new in it.
 - *Verified:* the numbers stand in the pull request. A second AI agent read the part.
 - *Open:* `docs/handoff/plan-86/currencies.md`: the currency of an investment that has amounts cannot be changed (take its file back and load it again), and quarters from the accounting file are in US dollars.
+
+### Session 82 (2026-12-24): issue 86, the file reader's second half (decision 0041 D51, pull request 147)
+
+- *Built, by six AI agents, one theme each:* names across the top of a table; rows that are planned, approved or of a day to come; lines that hold our position and the company's own figures; what a cover says once for the whole workbook, and what stands on two sheets; which words are nobody's name; which way money went, on which day, and what stands under it. The rules stand in decision 0041, D51, "The second half".
+- *Joined with the currencies, and four faults found by that:* amounts in yen in a column of millions, a cover in one currency over a column of others, co-investments added up by fund, and payments under a tab called "Cash". Each has a test that failed first.
+- *Verified:* all tests of the reader (251 files, 6,080 tests); 1,369 made-up files read before and after each step, with every difference looked at.
+- *Open, and nothing wrong goes in for any of it:* a vehicle that stands only in the name of the file takes one click. A pivot table in tabular form, insurers' own names across the top and a list of more than 50 funds with a sum among them are left out or need a word. Approved deals carry no stage. "To be called in 2026" is read as all that is unfunded. Two sheets of 3,000 payments each take about ten seconds.
