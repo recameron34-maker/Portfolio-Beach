@@ -8,6 +8,7 @@ import type { Naming } from './catalog.js';
 import { UNTOLD } from './events.js';
 import { idsOf, rowsOf, writtenWhen } from './gather.js';
 import type { ChangedRow, Row, Written } from './gather.js';
+import { saidByOthers, textOf } from './said.js';
 import { keyOf, mayBeTakenOut, partsOfKey } from './tables.js';
 import type { RowKey } from './tables.js';
 
@@ -63,11 +64,6 @@ const madeAlong = ({ table, image }: Row): boolean =>
   ALONG.has(table) ||
   (table === 'mon.valuation_suggestion' &&
     (image.state === 'Open' || image.state === 'Superseded'));
-
-const textOf = (row: Row, column: string): string | null => {
-  const value = row.image[column];
-  return typeof value === 'string' ? value : null;
-};
 
 const PAPER = 'doc.document';
 /** By this a payment names the notice it paid. */
@@ -460,81 +456,6 @@ async function firmFigures(tx: Tx, { added, changed, times }: Written): Promise<
         : [{ on: row.key, table, id, fileId: null }],
     );
   });
-}
-
-interface TakenInRow extends Record<string, unknown> {
-  id: string;
-  file: string;
-  target: string | null;
-  payload: {
-    kind: string;
-    recordId: string | null;
-    given: string[];
-    values: Record<string, string | null>;
-    links: { recordId: string | null }[];
-  };
-  changes: { field: string; after: string | null }[];
-}
-
-/** The records a staged row is about, by their ids. */
-const recordsIn = ({ target, payload }: TakenInRow): string[] =>
-  [target, payload.recordId, ...payload.links.map(({ recordId }) => recordId)].flatMap(
-    (id) => id ?? [],
-  );
-
-/**
- * Rows of other files and forms that are in the book and are about a record of this one, whatever
- * they did: one that found everything as it stood wrote nothing, and says it all the same.
- */
-async function saidByOthers(tx: Tx, fileId: string, written: Written): Promise<Rest[]> {
-  const { added, changed } = written;
-  const ids = [...added.values(), ...changed.values()].map(({ id }) => id);
-  if (ids.length === 0) return [];
-  const found = await tx.execute<TakenInRow>(sql`
-    with asked as materialized (select unnest(${asArray(ids)}::uuid[])::text as id)
-    select r.id::text as id, r.intake_file_id::text as file, r.target_id::text as target,
-        r.payload - array['cells', 'words', 'names', 'read', 'about'] as payload,
-        coalesce(r.diff -> 'changes', '[]'::jsonb) as changes
-      from stg.intake_row r join stg.intake_file f on f.id = r.intake_file_id
-     where f.source in ('book', 'entry') and r.status = 'promoted' and r.taken_out_by is null
-       and (r.intake_file_id = ${fileId}::uuid
-         or r.target_id::text in (select id from asked)
-         or r.payload ->> 'recordId' in (select id from asked)
-         or exists (select 1 from jsonb_array_elements(r.payload -> 'links') as link
-                     where link ->> 'recordId' in (select id from asked)))`);
-  const byId = new Map(
-    [...added.keys(), ...changed.keys()].map((key) => [partsOfKey(key).id, key]),
-  );
-  const own = found.rows.filter(({ file }) => file === fileId);
-  // What this file changed of a record on file, by its fields: another row may say the same of it.
-  const gave = new Map<string, Map<string, string | null>>();
-  for (const row of own)
-    for (const id of recordsIn(row)) {
-      const fields = gave.get(id) ?? new Map<string, string | null>();
-      for (const { field, after } of row.changes) fields.set(`${row.payload.kind}|${field}`, after);
-      gave.set(id, fields);
-    }
-  const saysTheSame = (row: TakenInRow, id: string): boolean => {
-    const fields = gave.get(id);
-    const { kind, given, values } = row.payload;
-    return given.some((field) => {
-      const after = fields?.get(`${kind}|${field}`) ?? null;
-      return (
-        after !== null &&
-        values[field] === after &&
-        !row.changes.some((change) => change.field === field)
-      );
-    });
-  };
-  return found.rows.flatMap((row): Rest[] =>
-    row.file === fileId
-      ? []
-      : [...new Set(recordsIn(row))].flatMap((id): Rest[] => {
-          const on = byId.get(id);
-          if (on === undefined || (changed.has(on) && !saysTheSame(row, id))) return [];
-          return [{ on, table: 'stg.intake_row', id: row.id, fileId: row.file }];
-        }),
-  );
 }
 
 /**

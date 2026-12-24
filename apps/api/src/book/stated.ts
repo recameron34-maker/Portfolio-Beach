@@ -42,6 +42,8 @@ export const STATED_FIGURES: ReadonlySet<string> = new Set([
 ]);
 /** What it keeps beside them. */
 const BESIDE = new Set(['periodStart', 'note']);
+/** Everything a statement keeps that a row may give. */
+export const KEPT_WITH_STATEMENT: readonly string[] = [...STATED_FIGURES, ...BESIDE];
 /** The method of a value nobody here worked out: what the sponsor says it is worth. */
 export const AS_STATED = 'valuation_method.sponsor_mark';
 

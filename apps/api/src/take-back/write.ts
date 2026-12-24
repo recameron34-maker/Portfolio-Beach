@@ -12,7 +12,7 @@ import { asArray, inTheBook, named, namingOf } from './catalog.js';
 import { idsOf } from './gather.js';
 import type { Row } from './gather.js';
 import type { Plan, Return } from './plan.js';
-import { BOOKKEEPING, keyOf } from './tables.js';
+import { BEGAN, BOOKKEEPING, hasBegun, keyOf } from './tables.js';
 import type { OutTableName, RowKey } from './tables.js';
 import { saysNothing } from './titles.js';
 import { resultOf } from './view.js';
@@ -116,6 +116,14 @@ async function putBack(tx: Tx, returns: Iterable<Returning>): Promise<void> {
     if (written !== rows.length) throw changedMeanwhile();
   }
 }
+
+/**
+ * When a position began may be a day that it never said before, found anew in what stays
+ * (first-dates.ts). The database holds a correction to what a record said before, so such a record
+ * is written as the app writes that day at any approval.
+ */
+const beganAnew = ({ row: { table }, columns }: Returning): boolean =>
+  hasBegun(table) && columns.has(BEGAN[table].day);
 
 /** Rows that a file took out of a plan, as they were: the plan is a draft, and its history has them. */
 async function restore(tx: Tx, { restored }: Plan): Promise<void> {
@@ -318,7 +326,12 @@ export async function carryOut(
     async () => {
       // What left makes room first: the version before it is in force again, under its name.
       const left = await takeOut(tx, id, plan.leaves.values(), joins);
-      await putBack(tx, plan.returns.values());
+      const returns = [...plan.returns.values()];
+      await putBack(
+        tx,
+        returns.filter((one) => !beganAnew(one)),
+      );
+      await correctionStep(tx, () => putBack(tx, returns.filter(beganAnew)));
       await restore(tx, plan);
       await documents(tx, audit, plan, { intakeFileId: fileId, correctionId: id });
       await file(tx, principal, correction, at);

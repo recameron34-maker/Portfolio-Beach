@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { Tx } from '@pb/db';
+import { FIRST_ON_RECORD } from '../book/model.js';
 import { everyJoin } from '../join/closed.js';
 import type { Joined } from '../join/closed.js';
 import {
@@ -18,7 +19,7 @@ import {
 import { asOnRecord, changedOnTrail, changesByEvents } from './events.js';
 import { goesBackTo } from './stack.js';
 import type { GoesBack, Step, TakenBack } from './stack.js';
-import { BOOKKEEPING, OUT_TABLE_NAMES, keyOf, mayBeTakenOut } from './tables.js';
+import { BEGAN, BOOKKEEPING, OUT_TABLE_NAMES, hasBegun, keyOf, mayBeTakenOut } from './tables.js';
 import type { OutTableName, RowKey } from './tables.js';
 
 /*
@@ -145,9 +146,14 @@ const FILLED_LATER = list(FILLED);
  * What a person said since of a row `t` and of nothing else, by the column `e.key`: it leaves with
  * the row. A base case was confirmed, or withdrawn. A notice was reviewed, or somebody said
  * which payment is its own: that payment names the notice, and holds on to it from another file. A
- * payment names no notice any more, or one of the same file; any other counts on it.
+ * payment names no notice any more, or one of the same file; any other counts on it. The first day
+ * known of a position is said by nobody: it follows the figures there are (first-dates.ts).
  */
 const saidOfItself = (table: OutTableName, times: readonly number[]): SQL => {
+  if (hasBegun(table)) {
+    const { day, basis } = BEGAN[table];
+    return sql`e.key = ${day}::text and t.${named(basis)} = ${FIRST_ON_RECORD}::text`;
+  }
   if (table === CASE)
     return sql`e.key in ('state', 'confirmed_by', 'confirmed_at', 'withdrawn_reason')
       and t.state in ('Confirmed', 'Withdrawn')`;
