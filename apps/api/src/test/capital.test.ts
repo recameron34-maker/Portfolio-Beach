@@ -1254,7 +1254,10 @@ describe('capital activity (M16)', () => {
       expect((await control('ops.one', blank)).state).toBe('Received');
 
       // Review keeps the flags.
-      const reviewed = await ok('ops.one', loud, { command: 'review' });
+      const reviewed = await ok('ops.one', loud, {
+        command: 'review',
+        reason: 'The notices of this test are of one amount.',
+      });
       expect(reviewed.state).toBe('Reviewed');
       expect(reviewed.alerts).toContain('urgency_language');
 

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { capitalNoticeMachine } from '@pb/workflows';
 import { noticeRows } from '../test/fixtures-capital.js';
-import { isSettled, noticeState, noticeSteps, paymentNote } from './notices.js';
+import { checkNote, isSettled, noticeState, noticeSteps, paymentNote } from './notices.js';
 
 const env = vi.hoisted(() => ({ previewMode: false, privateMode: false }));
 vi.mock('../app/env.js', () => env);
@@ -86,6 +86,20 @@ describe('the steps of a notice', () => {
     expect(steps('Reconciled', null)).toEqual([
       ['Received', 'done'],
       ['Paid', 'current'],
+    ]);
+  });
+});
+
+describe('what stands out about a notice nobody has reviewed', () => {
+  it('is said with how many things it is, of the one it is about', () => {
+    const toCheck = [
+      { id: 'one', count: 1 },
+      { id: 'two', count: 2 },
+    ];
+    expect(['one', 'two', 'three'].map((id) => checkNote(id, { toCheck }))).toEqual([
+      '1 thing stands out',
+      '2 things stand out',
+      null,
     ]);
   });
 });

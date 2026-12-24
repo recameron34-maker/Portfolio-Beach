@@ -32,7 +32,6 @@ import {
   gateSteps,
   isPackageBasis,
   isPackageLabel,
-  isPackageState,
   NEXT_STEP_WORDS,
   PACKAGE_QUARTER_CHOICES,
   PACKAGE_STATES,
@@ -706,9 +705,7 @@ describe('the list of packages', () => {
     expect(clientChoices([])).toEqual([]);
   });
 
-  it('knows a state, a basis and a label from any other text', () => {
-    expect(isPackageState('QAFailed')).toBe(true);
-    expect(isPackageState('Locked')).toBe(false);
+  it('knows a basis and a label from any other text', () => {
     expect(isPackageBasis('net')).toBe(true);
     expect(isPackageBasis('net_of_fees_and_carry')).toBe(false);
     expect(isPackageLabel('final')).toBe(true);

@@ -143,6 +143,35 @@ describe('periodOf', () => {
     expect(read.figures.period_start).toMatchObject({ value: '2026-04-01', quote: 'Apr-26' });
   });
 
+  it.each([
+    ['LTM Jun-26', '2026-06-30: LTM Jun-26'],
+    ['June 30, 2026', '2026-06-30: June 30, 2026'],
+    // A quarter over a column is counted as the one in the title is, whatever year they count by.
+    ['Q2-26', '2026-06-30 (not sure): Q2 2026'],
+    // The company's own second quarter ends in September.
+    ['LTM Sep-26', '2026-06-30 (not sure): Q2 2026'],
+  ])('settles a quarter in the title by "%s" over a column', async (over, expected) => {
+    const read = await period((p) => {
+      p.text('Quarterly company update');
+      p.text('Q2 2026');
+      p.row('', 'Q2-25', over);
+      p.row('Contributions', '1,000,000', '1,750,000');
+    });
+    expect(said(read)).toBe(expected);
+  });
+
+  it('settles a quarter in the title by the date of the report', async () => {
+    const told = async (date: string): Promise<string> =>
+      said(
+        await period((p) => {
+          p.text('Quarterly report, Q2 2026');
+          p.text(`Report date: ${date}`);
+        }),
+      );
+    expect(await told('June 30, 2026')).toBe('2026-06-30: Report date: June 30, 2026');
+    expect(await told('August 14, 2026')).toBe('2026-06-30 (not sure): Quarterly report, Q2 2026');
+  });
+
   it('reads a time over the columns that takes two lines, and quotes the line of each day', async () => {
     const read = await period((p) => {
       p.text('Capital Account Statement as at 30.06.2026');
@@ -205,6 +234,42 @@ describe('periodOf', () => {
     expect(said(named)).toBe('2026-06-30 (not sure): Q2 2026');
   });
 
+  it.each([
+    ['As of', null],
+    ['As of:', null],
+    ['NAV date', null],
+    ['Quarter ended', '2026-07-01'],
+    ['Year ended', '2025-10-01'],
+    ['Period', '2026-09-01'],
+  ])(
+    'takes the month behind "%s" for the last of a time, or for the whole of it',
+    async (label, start) => {
+      const draws = [
+        (p: Page): void => p.row(label, 'Sep-26'),
+        (p: Page): void => p.text(`${label} Sep-26`),
+      ];
+      for (const draw of draws)
+        expect(await period(draw)).toMatchObject({ start, end: '2026-09-30' });
+    },
+  );
+
+  it('does not take the first of a list of times for the time of the paper', async () => {
+    const list = (p: Page): void => {
+      p.row('Period', 'Opening balance', 'Closing balance');
+      p.row('Q1 2026', '16,150,000', '17,250,000');
+      p.row('Q2 2026', '17,250,000', '18,400,000');
+      p.row('Q3 2026', '18,400,000', '19,750,000');
+      p.row('YTD 2026', '16,150,000', '19,750,000');
+    };
+    const titled = await period((p) => {
+      p.text('Quarter ended September 30, 2026');
+      list(p);
+    });
+    expect(said(titled)).toBe('2026-09-30: Quarter ended September 30, 2026');
+    expect(titled.start).toBe('2026-07-01');
+    expect((await period(list)).end).toBe('2026-09-30');
+  });
+
   it('does not take a day in a row of figures for a title', async () => {
     const read = await period((p) => {
       p.text('Capital Account Statement');
@@ -247,6 +312,26 @@ describe('periodOf', () => {
     expect(said(read)).toBe('2026-06-30: June 30, 2026');
   });
 
+  it('falls back on the dates over the columns of a schedule', async () => {
+    const read = await period((p) => {
+      p.row('', 'December 31, 2025', 'September 30, 2026');
+      p.row('Company', 'Fair Value', 'Fair Value');
+      p.row('Trial Cedar Holdings, Inc.', '90,100', '94,800');
+      p.row('Trial Birch Foods, LLC', '70,000', '71,900');
+    });
+    expect(said(read)).toBe('2026-09-30: September 30, 2026');
+  });
+
+  it('quotes a day over the columns whose year stands on the line below', async () => {
+    const read = await period((p) => {
+      p.text('Capital Account Statement');
+      p.row('', 'March 31,', 'June 30,');
+      p.row('', '2026', '2026');
+      p.row('Net asset value', '1,100,000', '1,200,000');
+    });
+    expect(said(read)).toBe('2026-06-30: June 30,');
+  });
+
   it('is not sure when the paper says two days, and quotes both', async () => {
     const read = await period((p) => {
       p.text('For the quarter ended June 30, 2026');
@@ -276,5 +361,31 @@ describe('periodOf', () => {
       p.text('Period ended: June 30, 2026');
     });
     expect(said(read)).toBe('2026-06-30: Period ended: June 30, 2026');
+  });
+
+  it('takes the one month\u2019s end the sentences lead to where nothing else says a day, and asks', async () => {
+    const letter = (...lines: string[]): Promise<ReturnType<typeof periodOf>> =>
+      period((p) => {
+        for (const line of ['Dear Investor,', ...lines]) p.text(line);
+        p.row('Closing balance', '4,550,000');
+      });
+    const one = await letter(
+      'Please find below the balance of your account with the partnership as of June 30, 2026.',
+    );
+    expect(one.figures.period_end).toMatchObject({
+      value: '2026-06-30',
+      sure: false,
+      quote: 'as of June 30, 2026',
+      why: 'The paper says this day in a sentence and names no period end.',
+    });
+    for (const other of [
+      'Your account is as of June 30, 2026, and was sent as of March 31, 2026 before.',
+      'Please find below the balance of your account with the partnership as of May 12, 2026.',
+      'Your commitment to the partnership is under the agreement dated as of June 30, 2021.',
+      'We were pleased to welcome you to the annual meeting of the fund on June 30, 2026.',
+    ])
+      expect(said(await letter(other)), other).toBe(
+        'gap: The paper does not say which day its period ends.',
+      );
   });
 });

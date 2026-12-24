@@ -12,6 +12,7 @@ import {
   CLIENT_FUND,
   CO_INVEST,
   FUND_FOUR,
+  FUND_THREE,
   PROGRAM,
   bookAs,
   rowsReader,
@@ -165,6 +166,22 @@ const book: readonly GivenRow[] = [
   flow('contribution', '2022-03-31', '31500000.00', ours),
   flow('distribution', '2024-03-28', '8050000.00', ours),
   flow('recallable', '2024-03-28', '1200000.00', ours),
+  // A fund sold three months and more before its manager still says nothing of what it brought.
+  {
+    kind: 'commitment',
+    values: {
+      vehicle: PROGRAM,
+      fund: FUND_THREE,
+      sponsor: 'Example Growth Partners',
+      committed: '12000000.00',
+      commitmentDate: '2022-02-15',
+    },
+  },
+  {
+    kind: 'statement',
+    values: { vehicle: PROGRAM, fund: FUND_THREE, asOf: Q1, paidIn: '10000000.00' },
+  },
+  flow('contribution', '2022-03-31', '10000000.00', { vehicle: PROGRAM, fund: FUND_THREE }),
   // Two accounts of clients of their own: one stated by its manager, one from a schedule.
   {
     kind: 'commitment',
@@ -229,6 +246,12 @@ beforeAll(async () => {
   const ops = bookAs(h, 'ops.one');
   // The later date of one position is a file of its own: a file gives a position one row a date.
   await takeAndApprove(ops, book);
+  await h.runtime.db.query(
+    `update core.investment set exit_date = '2024-12-16', is_active = false
+      where id = (select c.position_id from core.commitment c
+        join core.sponsor_fund f on f.id = c.sponsor_fund_id where f.name = $1)`,
+    [FUND_THREE],
+  );
 }, 60_000);
 afterAll(async () => {
   await h.close();
@@ -379,6 +402,18 @@ describe('what a source states of a position, beside what is on record', () => {
       ours: { committed: '40000000', paidIn: '31500000', unfunded: null, value: null },
       payments: 'stated',
       apart: [{ figure: 'paid_in', by: '1500000', onRecord: 'less' }],
+    });
+  });
+});
+
+describe('a position whose sale nobody put on record', () => {
+  it('keeps what was paid in and what may still be called, and says no zero of what came back', async () => {
+    const [said] = await statedOf(FUND_THREE);
+    expect(said).toMatchObject({
+      stated: { paidIn: '10000000', distributions: null },
+      ours: { paidIn: '10000000', distributions: null, unfunded: '2000000', multiple: null },
+      payments: 'missing',
+      apart: [],
     });
   });
 });

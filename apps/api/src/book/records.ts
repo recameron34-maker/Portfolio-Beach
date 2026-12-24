@@ -1,5 +1,5 @@
 import { and, eq, inArray, or, sql } from 'drizzle-orm';
-import type { SQL } from 'drizzle-orm';
+import type { AnyColumn, SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import type {
   BookKind,
@@ -13,12 +13,16 @@ import type { Tx } from '@pb/db';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
 import type { BookLists } from '@pb/validation';
 import { decodeCursor, encodeCursor } from '../common/cursor.js';
+import { namesHold } from '../common/text-search.js';
 import { FIGURE_RECORDS } from './records-figures.js';
 import { PARTY_RECORDS } from './records-parties.js';
+import { PLAN_RECORDS } from './records-plans.js';
 import { POSITION_RECORDS } from './records-positions.js';
+import { SECURITY_RECORDS } from './records-securities.js';
+import { NOTED_BY_ROW, notesFromRows } from './notes.js';
 import type { Text } from './model.js';
 import { pageOf } from './paper.js';
-import { LOCATOR, cameFrom } from './staged.js';
+import { LOCATOR, cameFrom, documentsKeeping } from './staged.js';
 import { titleOf } from './titles.js';
 
 /*
@@ -43,8 +47,15 @@ export interface RecordRow {
   source?: Text;
   /** Said when no file and no form of the book is known to have given it. */
   otherwise?: string;
-  /** The row of the file it came from, when its table keeps that (staged.ts): one row may give several figures. */
+  /**
+   * The row of the file it came from, when its table keeps that (staged.ts): one row may give
+   * several figures. Beside a source in words it is the row that may have given it.
+   */
   locator?: Text;
+  /** Said beside where it came from, of a record that is not in force yet. */
+  standing?: string;
+  /** The document its own table names, for one that was read outside the book. */
+  document?: { id: Text; page: number | null };
 }
 
 /** The part of a kind's query that is the same for every kind. */
@@ -54,11 +65,17 @@ export interface Asked {
   orderBy: SQL[];
   limit: number;
 }
-export type Ask = (list: { sort: SQL; id: PgColumn; names: readonly (PgColumn | SQL)[] }) => Asked;
+export type Ask = (list: { sort: SQL; id: PgColumn; names: readonly (AnyColumn | SQL)[] }) => Asked;
 export type RecordsOf = (tx: Tx, ask: Ask) => Promise<RecordRow[]>;
 
 const RECORDS: ReadonlyMap<string, RecordsOf> = new Map(
-  Object.entries({ ...PARTY_RECORDS, ...POSITION_RECORDS, ...FIGURE_RECORDS }),
+  Object.entries({
+    ...PARTY_RECORDS,
+    ...POSITION_RECORDS,
+    ...FIGURE_RECORDS,
+    ...PLAN_RECORDS,
+    ...SECURITY_RECORDS,
+  }),
 );
 
 /** The records of a kind that answer what is asked; none for a kind no part of the book lists. */
@@ -69,22 +86,11 @@ async function rowsOf(tx: Tx, kind: BookKind, ask: Ask): Promise<RecordRow[]> {
 
 const CURSOR = /^([^\n]*)\|([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
-/** Every word looked for is in one of the names, whatever its case; the text is never a pattern. */
-function found(q: string | undefined, names: readonly (PgColumn | SQL)[]): SQL[] {
-  const all = sql`lower(concat_ws(' ', ${sql.join(
-    names.map((name) => sql`${name}`),
-    sql`, `,
-  )}))`;
-  return (q ?? '')
-    .split(/\s+/)
-    .filter((word) => word !== '')
-    .map((word) => sql`position(lower(${word}) in ${all}) > 0`);
-}
-
 const asked =
   (page: RecordPage, ids?: readonly string[]): Ask =>
   (list) => {
-    const conditions = found(page.q, list.names);
+    const { q = '' } = page;
+    const conditions: SQL[] = q.trim() === '' ? [] : [namesHold(list.names, q)];
     if (ids !== undefined) conditions.push(inArray(list.id, [...ids]));
     if (page.cursor !== undefined) {
       const [sort = '', after = ''] = decodeCursor(page.cursor, CURSOR);
@@ -161,24 +167,43 @@ export async function loadValuesOf(
   ids: readonly string[],
 ): Promise<ReadonlyMap<string, BookValues>> {
   if (ids.length === 0) return new Map();
-  const rows = await rowsOf(tx, kind, asked({ limit: ids.length }, ids));
+  const rows = await withNotes(tx, kind, await rowsOf(tx, kind, asked({ limit: ids.length }, ids)));
   return new Map(rows.map(({ id, values }) => [id, everyField(kind, values)]));
+}
+
+/** The records with what was said beside them, where they keep no note of their own (notes.ts). */
+async function withNotes(tx: Tx, kind: BookKind, rows: RecordRow[]): Promise<RecordRow[]> {
+  if (!BOOK_KIND_SPECS[kind].fields.some(({ key }) => key === 'note')) return rows;
+  const byRow = NOTED_BY_ROW.has(kind);
+  const asked = rows.filter(({ values }) => byRow || (values.note ?? null) === null);
+  const notes = await notesFromRows(
+    tx,
+    asked.map(({ id, locator = null, values: { asOf = null } }) => ({ id, locator, asOf })),
+  );
+  return rows.map((row) => {
+    const note = notes.get(row.id);
+    return note === undefined ? row : { ...row, values: { ...row.values, note } };
+  });
 }
 
 async function toRecords(
   tx: Tx,
   kind: BookKind,
-  rows: readonly RecordRow[],
+  found: RecordRow[],
   lists: BookLists,
 ): Promise<BookRecord[]> {
-  const sources = await sourcesOf(tx, rows);
-  return rows.map(({ id, updatedAt, values: given }) => {
+  const { words, documents } = await originsOf(tx, found);
+  const rows = await withNotes(tx, kind, found);
+  return rows.map(({ id, updatedAt, values: given, standing }) => {
     const values = everyField(kind, given);
+    const source = words.get(id) ?? null;
+    const document = documents.get(id);
     return {
       id,
       title: titleOf({ kind, subject: null, holders: [], values }, lists),
       values,
-      source: sources.get(id) ?? null,
+      source: standing === undefined ? source : `${source ?? 'No source is named'} (${standing})`,
+      ...(document === undefined ? {} : { document }),
       updatedAt: updatedAt.toISOString(),
     };
   });
@@ -187,47 +212,65 @@ async function toRecords(
 interface FromRow {
   source: string;
   fileName: string;
+  fileHash: Text;
   sheet: Text;
   row: string;
   kind: BookKind | null;
   cells: Record<string, string> | null;
 }
 
-/** Where each record came from last: the file with its sheet and row or its page, or the form. */
-async function sourcesOf(tx: Tx, records: readonly RecordRow[]): Promise<Map<string, string>> {
-  const sources = new Map<string, string>();
+/** Where records came from, each by its id. */
+interface Origins {
+  /** The file with its sheet and row or its page, or the form. */
+  words: Map<string, string>;
+  /** The document that keeps the file, at the page the figures stand on (decision 0041, D24). */
+  documents: Map<string, NonNullable<BookRecord['document']>>;
+}
+
+/** Where each record came from last. */
+async function originsOf(tx: Tx, records: readonly RecordRow[]): Promise<Origins> {
+  const words = new Map<string, string>();
+  /** The records that say in words of their own where they came from. */
+  const own = new Set<string>();
+  /** The file a record came from, by its content, and the page in it. */
+  const files = new Map<string, { fileHash: string; page: number | null }>();
   /** The records that keep the row they came from, by that row. */
   const byRow = new Map<string, Map<number, string[]>>();
   const byTarget: string[] = [];
   for (const { id, source = null, otherwise, locator = null } of records) {
     const [, fileId, rowNo] = LOCATOR.exec(locator ?? '') ?? [];
     const said = source ?? otherwise;
-    if (said !== undefined) sources.set(id, said);
-    if (source !== null) continue;
-    if (fileId === undefined) byTarget.push(id);
-    else {
+    if (said !== undefined) words.set(id, said);
+    if (source !== null) own.add(id);
+    if (fileId !== undefined) {
       const rows = byRow.get(fileId) ?? new Map<number, string[]>();
       byRow.set(fileId, rows);
       rows.set(Number(rowNo), [...(rows.get(Number(rowNo)) ?? []), id]);
     }
+    if (fileId === undefined || source !== null) byTarget.push(id);
   }
   const r = schema.intakeRow;
   const f = schema.intakeFile;
   const from = {
     source: f.source,
     fileName: f.fileName,
+    fileHash: sql<Text>`${f.reading} ->> 'fileHash'`,
     sheet: sql<Text>`${r.payload} ->> 'sheet'`,
     // The accounting import keeps no row number of its own beside the staged row's.
     row: sql<string>`coalesce(${r.payload} ->> 'row', ${r.rowNo}::text)`,
     kind: sql<BookKind | null>`${r.payload} ->> 'kind'`,
     cells: sql<Record<string, string> | null>`${r.payload} -> 'cells'`,
   };
-  /** The words for a staged row; only one of the book says which cell or page each value stands on. */
-  const wordsOf = ({ source, fileName, kind, cells, ...at }: FromRow): string =>
-    cameFrom(
-      { source, fileName },
-      { ...at, page: kind === null || cells === null ? null : pageOf(kind, cells) },
-    );
+  /** Only a staged row of the book says which cell or page each value stands on. */
+  const cameOf = (id: string, row: FromRow): void => {
+    const { source, fileName, fileHash, kind, cells, ...at } = row;
+    const page = kind === null || cells === null ? null : pageOf(kind, cells);
+    const came = cameFrom({ source, fileName }, { ...at, page });
+    // One that says where it came from is led to a row only when that row says the same.
+    if (own.has(id) && words.get(id) !== came) return;
+    words.set(id, came);
+    if (fileHash !== null) files.set(id, { fileHash, page });
+  };
   if (byTarget.length > 0) {
     const rows = await tx
       .selectDistinctOn([r.targetId], { targetId: r.targetId, ...from })
@@ -241,8 +284,7 @@ async function sourcesOf(tx: Tx, records: readonly RecordRow[]): Promise<Map<str
         ),
       )
       .orderBy(r.targetId, sql`${r.promotedAt} desc`, sql`${r.id}`);
-    for (const { targetId, ...row } of rows)
-      if (targetId !== null) sources.set(targetId, wordsOf(row));
+    for (const { targetId, ...row } of rows) if (targetId !== null) cameOf(targetId, row);
   }
   if (byRow.size > 0) {
     const rows = await tx
@@ -257,7 +299,37 @@ async function sourcesOf(tx: Tx, records: readonly RecordRow[]): Promise<Map<str
         ),
       );
     for (const { fileId, rowNo, ...row } of rows)
-      for (const id of byRow.get(fileId)?.get(rowNo) ?? []) sources.set(id, wordsOf(row));
+      for (const id of byRow.get(fileId)?.get(rowNo) ?? []) cameOf(id, row);
   }
-  return sources;
+  return { words, documents: await documentsOf(tx, records, files) };
+}
+
+/** The documents of records, those the reader may open: the one that keeps the file, or the one the record names. */
+async function documentsOf(
+  tx: Tx,
+  records: readonly RecordRow[],
+  files: ReadonlyMap<string, { fileHash: string; page: number | null }>,
+): Promise<Origins['documents']> {
+  const documents: Origins['documents'] = new Map();
+  const keeping = await documentsKeeping(tx, [
+    ...new Set([...files.values()].map(({ fileHash }) => fileHash)),
+  ]);
+  for (const [id, { fileHash, page }] of files) {
+    const document = keeping.get(fileHash);
+    if (document !== undefined) documents.set(id, { id: document, page });
+  }
+  const named = records.flatMap(({ id, document }) =>
+    document === undefined || document.id === null || documents.has(id)
+      ? []
+      : [{ id, document: { id: document.id, page: document.page } }],
+  );
+  if (named.length === 0) return documents;
+  const d = schema.document;
+  const seen = await tx
+    .select({ id: d.id })
+    .from(d)
+    .where(inArray(d.id, [...new Set(named.map(({ document }) => document.id))]));
+  const open = new Set(seen.map(({ id }) => id));
+  for (const { id, document } of named) if (open.has(document.id)) documents.set(id, document);
+  return documents;
 }

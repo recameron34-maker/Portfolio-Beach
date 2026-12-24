@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { FUND_COMMITMENT_DEAL_TYPE } from './controls-suggestion.js';
-import { dealStageMachine } from './machines.js';
+import { DEAL_ENTRY_STAGES, dealStageMachine } from './machines.js';
 import {
+  dealEntry,
+  dealEntryRefusal,
+  dealStageCode,
   fitFlagApplies,
   fundFitFlags,
+  isDealEntryStage,
   isLiveStage,
   DILIGENCE_TASK_TITLE_MAX,
   icConditionTasks,
@@ -88,6 +92,69 @@ describe('a live deal: the stages the weekly report counts and ages', () => {
   });
 });
 
+describe('where a deal may enter the pipeline (docs/18 section 4, decision 0041 D22)', () => {
+  it('is any stage before the committee has approved it, or Passed', () => {
+    expect(dealStageMachine.states.filter(isDealEntryStage)).toEqual([...DEAL_ENTRY_STAGES]);
+    expect(dealStageMachine.entries).toBe(DEAL_ENTRY_STAGES);
+    expect(DEAL_ENTRY_STAGES).toEqual([
+      'Sourced',
+      'Screening',
+      'Prescreen',
+      'Diligence',
+      'IC',
+      'Passed',
+    ]);
+  });
+
+  it.each(['Approved', 'Closing', 'Closed'] as const)(
+    'is never %s, and the refusal says what to do',
+    (stage) => {
+      expect(isDealEntryStage(stage)).toBe(false);
+      expect(dealEntryRefusal(stage)).toBe(
+        `A new deal cannot start at ${stage}, because its approval is recorded here. Bring it in at IC and approve it here, or, if it has been bought, record the holding itself.`,
+      );
+    },
+  );
+
+  it('goes by one code in the lists of terms', () => {
+    expect(dealStageMachine.states.map(dealStageCode)).toEqual([
+      'deal_stage.sourced',
+      'deal_stage.screening',
+      'deal_stage.prescreen',
+      'deal_stage.diligence',
+      'deal_stage.ic',
+      'deal_stage.approved',
+      'deal_stage.closing',
+      'deal_stage.closed',
+      'deal_stage.passed',
+    ]);
+  });
+
+  it('keeps what is said of it with its first step, and a passed deal always with a reason', () => {
+    expect(dealEntry('Sourced', null)).toEqual({
+      reason: null,
+      passReasonCode: null,
+      passNote: null,
+    });
+    expect(dealEntry('Diligence', 'Site visit in May')).toEqual({
+      reason: 'Site visit in May',
+      passReasonCode: null,
+      passNote: null,
+    });
+    expect(dealEntry('Passed', 'Price too high')).toEqual({
+      reason: 'Price too high',
+      passReasonCode: 'pass_reason.other',
+      passNote: 'Price too high',
+    });
+    for (const nothing of [null, '  '])
+      expect(dealEntry('Passed', nothing)).toEqual({
+        reason: 'Passed before it was recorded here',
+        passReasonCode: 'pass_reason.other',
+        passNote: 'Passed before it was recorded here',
+      });
+  });
+});
+
 describe('searching the pipeline list (the pass log, decision 0033)', () => {
   const row = {
     name: 'Project Kittiwake',
@@ -101,17 +168,19 @@ describe('searching the pipeline list (the pass log, decision 0033)', () => {
     expect(opportunityMatches(row, {})).toBe(true);
   });
 
-  it('finds the text anywhere in the deal name or the company name, whatever the case', () => {
+  it('finds each word by how it begins, in the deal name or the company name, whatever the case', () => {
     expect(opportunityMatches(row, { q: 'kitti' })).toBe(true);
     expect(opportunityMatches(row, { q: 'FREIGHT' })).toBe(true);
     expect(opportunityMatches(row, { q: 'Project Kittiwake' })).toBe(true);
+    expect(opportunityMatches(row, { q: 'freight kitti' })).toBe(true);
+    expect(opportunityMatches(row, { q: 'wake' })).toBe(false);
     expect(opportunityMatches(row, { q: 'heron' })).toBe(false);
   });
 
-  it('reads the text as text: a wildcard character is a character', () => {
+  it('reads the text as text: a wildcard character finds nothing of its own', () => {
     expect(opportunityMatches(row, { q: '%' })).toBe(false);
     expect(opportunityMatches(row, { q: '_' })).toBe(false);
-    expect(opportunityMatches({ ...row, name: '100% Kelp' }, { q: '0%' })).toBe(true);
+    expect(opportunityMatches({ ...row, name: '100% Kelp' }, { q: '100%' })).toBe(true);
   });
 
   it('matches the sponsor and the pass reason exactly', () => {

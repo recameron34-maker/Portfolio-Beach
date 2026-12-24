@@ -21,7 +21,7 @@ import {
   plural,
 } from './format.js';
 import { isSettled, openWords, paymentNote } from './notices.js';
-import { coverageNotes, leftOutNote, openReasons } from './value-words.js';
+import { coverageNotes, leftOutNote, openReasons, salesInNav, stillOwed } from './value-words.js';
 import {
   checkedCount,
   cleanTitle,
@@ -348,13 +348,20 @@ function nav(analytics: AnalyticsSummary | null, report: WeeklyReport | null): B
   const sources = [SOURCES.performance, SOURCES.weekly];
   if (analytics === null) return missing('The analytics summary', sources);
   const a = analytics.active;
+  const across = `${formatMoneyM(a.nav)} across ${plural(analytics.activeInvestments, 'active position')}`;
+  const asOf = formatDate(analytics.asOf);
+  const sales = salesInNav(analytics);
+  const total =
+    sales === null
+      ? `Portfolio NAV is ${across} as of ${asOf}; invested`
+      : `Portfolio NAV is ${formatMoneyM(analytics.totals.nav)} as of ${asOf}: ${across}, and ${sales}. Over the active positions, invested`;
   const paragraphs = [
-    `Portfolio NAV is ${formatMoneyM(a.nav)} across ${plural(analytics.activeInvestments, 'active position')} as of ${formatDate(analytics.asOf)}; invested capital is ${formatMoneyM(a.invested)}, distributions to date are ${formatMoneyM(a.distributions)} and the gross MOIC is ${formatMoic(a.grossMoic)}.`,
+    `${total} capital is ${formatMoneyM(a.invested)}, distributions to date are ${formatMoneyM(a.distributions)} and the gross MOIC is ${formatMoic(a.grossMoic)}.`,
     ...coverageNotes(a),
   ];
   // The last two quarter ends of the one NAV series: each counts every position held then, at its
-  // latest Locked mark with the cash since, so the two cover like with like; a point that is not
-  // calculable is said so.
+  // latest Locked mark with the cash since, and what was still owed on a sale, so the two cover
+  // like with like; a point that is not calculable is said so.
   const [prev, last] = analytics.navSeries.slice(-2);
   if (last === undefined || prev === undefined) {
     paragraphs.push(
@@ -447,7 +454,11 @@ function stale(report: WeeklyReport | null, watchlist: Watchlist | null): Built 
   const items = report.staleValuations;
   if (items.length === 0) {
     return {
-      paragraphs: [`Every active position has a Locked valuation for ${period} as of ${asOf}.`],
+      paragraphs: [
+        report.summary.activeInvestments === 0
+          ? `No active position is on record as of ${asOf}.`
+          : `Every active position has a Locked valuation for ${period} as of ${asOf}.`,
+      ],
       sources,
       complete: true,
     };
@@ -512,11 +523,12 @@ function realized(analytics: AnalyticsSummary | null): Built {
     };
   }
   const m = analytics.realized;
+  const owed = stillOwed(m.nav);
   return {
     paragraphs: [
-      `${plural(n, 'position')} ${n === 1 ? 'is' : 'are'} realized as of ${formatDate(analytics.asOf)}. Pooled across them, invested capital is ${formatMoneyM(m.invested)}, distributions are ${formatMoneyM(m.distributions)}, the gross MOIC is ${formatMoic(m.grossMoic)}, DPI is ${formatMoic(m.dpi)} and the gross IRR is ${irrDisplay(m)}.`,
+      `${plural(n, 'position')} ${n === 1 ? 'is' : 'are'} realized as of ${formatDate(analytics.asOf)}. Pooled across them, invested capital is ${formatMoneyM(m.invested)}, distributions are ${formatMoneyM(m.distributions)}${owed === null ? '' : `, with ${owed}`}, the gross MOIC is ${formatMoic(m.grossMoic)}, DPI is ${formatMoic(m.dpi)} and the gross IRR is ${irrDisplay(m)}.`,
       ...coverageNotes(m),
-      'Each realized position with its own multiple is on the Portfolio page with Active only switched off.',
+      'Each realized position with its own multiple is on the Portfolio page, with Status set to Realized.',
     ],
     sources,
     complete: true,
@@ -544,21 +556,15 @@ function largest(analytics: AnalyticsSummary | null): Built {
     return `${i + 1}. ${p.companyName} (${p.vehicleName}): ${formatMoneyM(p.nav)}${share}, ${moic}.`;
   });
   const shares = top.map((p) => p.navShare);
-  // One active position without a value leaves the whole NAV open, and so every share of it.
-  const unvalued = analytics.active.coverage?.withoutValue ?? 0;
-  const [has, it, is] = unvalued === 1 ? ['has', 'it', 'is'] : ['have', 'they', 'are'];
-  const tail = !shares.includes(null)
-    ? [`Together they hold ${formatPct(sumOf(shares))} of NAV.`]
-    : unvalued === 0
-      ? []
-      : [
-          `${plural(unvalued, 'active position')} ${has} no Locked valuation, so ${it} ${is} not ranked and no share of NAV is calculable.`,
-        ];
+  // A share is of the NAV of the positions that have a value: how many have none comes after it.
+  const withoutValue = analytics.active.coverage?.withoutValue ?? 0;
+  const leftOut = leftOutNote([{ withoutValue, withoutPayments: 0 }], false);
   return {
     paragraphs: [
       `The ${top.length} largest positions by NAV as of ${formatDate(analytics.asOf)}:`,
       ...lines,
-      ...tail,
+      ...(shares.includes(null) ? [] : [`Together they hold ${formatPct(sumOf(shares))} of NAV.`]),
+      ...(leftOut === null ? [] : [leftOut]),
     ],
     sources,
     complete: true,

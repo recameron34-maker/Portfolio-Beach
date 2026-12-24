@@ -39,7 +39,7 @@
   max-width: min(900px, 95vw);
 }
 #team-home .team-stage .actions {
-  margin: 0;
+  margin: 0 0 8px;
 }
 #team-home .team-stage .team-caption {
   flex: 1 1 240px;
@@ -62,6 +62,16 @@
 }
 #team-home .team-body details input {
   min-width: 0;
+}
+#team-home > .row {
+  row-gap: 8px;
+  margin-bottom: 8px;
+}
+#team-home > nav.book-tabs > a {
+  align-self: center;
+}
+#team-home .team-body details + .intro {
+  margin-top: 20px;
 }
 @media (max-width: 759px) {
   #team-home > nav.book-tabs {

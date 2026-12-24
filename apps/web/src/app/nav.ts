@@ -1,6 +1,10 @@
 /** Navigation groups from docs/06 section 2, with the secondary tabs each area shows. */
 export const NAV_GROUPS: { label: string; to: string }[] = [
   { label: 'Home', to: '/' },
+  // What waits for the person signed in (decision 0041 D32); a phone opens on it.
+  { label: 'My work', to: '/work' },
+  // Who does what and when, and what is due (decision 0041 D32).
+  { label: 'Team schedule', to: '/schedule' },
   { label: 'Pipeline', to: '/pipeline' },
   { label: 'Portfolio', to: '/portfolio' },
   { label: 'Sponsors', to: '/sponsors' },
@@ -88,6 +92,10 @@ export const BOOK_LINKS: { label: string; to: string }[] = [
 export const DATA_LINKS: { label: string; to: string }[] = [
   // What the record still lacks, right after the files and the records that close it.
   { label: 'What is missing', to: '/data/missing' },
+  // And where what others state is not what it says.
+  { label: 'Statement against record', to: '/data/statements' },
+  // How well the papers of each manager are read, and what is remembered for them.
+  { label: 'Papers by manager', to: '/data/labels' },
   { label: 'Data health', to: '/data/health' },
   { label: 'Data dictionary', to: '/data/dictionary' },
   { label: 'Taxonomy', to: '/data/taxonomy' },
@@ -116,6 +124,19 @@ export const NOT_IN_PRIVATE: ReadonlySet<string> = new Set([
   '/admin/health',
 ]);
 
+/**
+ * Pages the demo does not lead to: they are about files, records, statements and papers a team
+ * keeps itself, and the demo's portfolio has none of its own.
+ */
+export const NOT_IN_DEMO: ReadonlySet<string> = new Set([
+  ...BOOK_LINKS.map(({ to }) => to),
+  '/data/statements',
+  '/data/labels',
+]);
+
+/** The tab of the classes of shares and notes: for a position that holds a company of its own. */
+export const SECURITIES_TAB = '/securities';
+
 /** Deal workspace tabs (docs/06 section 2). The Overview tab is the one-pager. */
 export const DEAL_TABS = [
   { path: '', label: 'Overview' },
@@ -123,6 +144,7 @@ export const DEAL_TABS = [
   { path: '/sponsor', label: 'Sponsor and contacts' },
   { path: '/diligence', label: 'Diligence' },
   { path: '/closing', label: 'Closing' },
+  { path: SECURITIES_TAB, label: 'Securities' },
   { path: '/valuations', label: 'Valuations' },
   { path: '/capital', label: 'Capital activity' },
   { path: '/documents', label: 'Documents' },

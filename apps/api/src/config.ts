@@ -1,3 +1,4 @@
+import { UTC, knowsZone } from '@pb/calc';
 import { z } from 'zod';
 
 /** Runtime configuration from the environment. No secrets are read here (SEC-4.6, docs/16). */
@@ -16,6 +17,11 @@ export const configSchema = z.object({
   PB_MAIL_ROOT: z.string().default('.synthetic/mail'),
   /** Drop folders: weekly values under <root>/weekly, ops workbooks under <root>/ops-drop, look-through extracts under <root>/lookthrough. */
   PB_DROP_ROOT: z.string().default('.synthetic/drops'),
+  /** The time zone the server counts its days in, by its name (decision 0041, D47). */
+  PB_TIME_ZONE: z
+    .string()
+    .refine(knowsZone, 'Give a time zone by its name, America/Chicago for one, or leave it out')
+    .default(UTC),
   PB_LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'silent']).default('info'),
   PB_VERSION: z.string().default('0.1.0'),
 });

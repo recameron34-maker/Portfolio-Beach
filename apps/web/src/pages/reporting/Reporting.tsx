@@ -8,6 +8,7 @@ import { ApiError } from '../../api/client.js';
 import { REPORTING_TABS } from '../../app/nav.js';
 import { fetchWeeklyIssueFile, weeklyReportQuery } from '../../app/queries.js';
 import { ClientLookThrough } from '../../components/ClientLookThrough.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   AiDraftBadge,
   Badge,
@@ -19,12 +20,10 @@ import {
   PageSkeleton,
   SectionHeader,
   StatTile,
-  TableWrap,
   TabNav,
 } from '../../components/ui.js';
 import {
   formatDate,
-  formatDateTime,
   formatMoic,
   formatMoneyM,
   formatPct,
@@ -33,12 +32,15 @@ import {
   MISSING,
   plural,
 } from '../../lib/format.js';
+import { TablesOf } from '../../components/DownloadTable.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import { isSettled, noticeState } from '../../lib/notices.js';
 import { dueLabel } from '../../lib/states.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
 import { changeBadge } from './report-ui.js';
@@ -46,7 +48,7 @@ import { balanceTiles } from '../../lib/tiles.js';
 import { NAV_BASIS } from '../../lib/value-words.js';
 import { IssuedReports } from './IssuedReports.js';
 import { KeptFiles } from './packages/KeptFiles.js';
-import { ISSUE_COVERS, positionsSentence, weeklyIssueQuery } from './weekly-issues.js';
+import { ISSUE_COVERS, issueTime, positionsSentence, weeklyIssueQuery } from './weekly-issues.js';
 import { PipelineSection, ScheduleSection, SumCells } from './WeeklySections.js';
 import { allLines, openFiguresNote } from './weekly-open.js';
 import type { ScheduleLines } from './weekly-open.js';
@@ -87,6 +89,35 @@ function SummaryTiles({ report }: { report: ShownReport }): ReactNode {
   );
 }
 
+type VehicleSums = ShownReport['byVehicle'][number];
+const BY_VEHICLE: readonly FileColumn<
+  Omit<VehicleSums, 'vehicleId' | 'vehicleType'> & Partial<Pick<VehicleSums, 'vehicleType'>>
+>[] = [
+  ['Vehicle', 'text', (v) => v.vehicleName],
+  ['Vehicle type', 'text', (v) => labelOf(v.vehicleType ?? null)],
+  ['Positions', 'count', (v) => v.count],
+  ['Invested', 'money', (v) => v.invested],
+  ['Distributions', 'money', (v) => v.distributions],
+  ['NAV', 'money', (v) => v.nav],
+  ['Gross MOIC', 'multiple', (v) => v.grossMoic],
+];
+const MOVERS: readonly FileColumn<ShownReport['movers'][number]>[] = [
+  ['Investment', 'text', (m) => `${m.investmentNumber} ${m.companyName}`],
+  ['Period', 'day', (m) => m.periodEnd],
+  ['Prior fair value', 'money', (m) => m.priorFairValue],
+  ['Fair value', 'money', (m) => m.fairValue],
+  ['Change', 'percent', (m) => m.changePct],
+  ['Direction', 'text', (m) => changeBadge(m.changePct)?.word],
+];
+const CAPITAL: readonly FileColumn<ShownReport['capitalActivity'][number]>[] = [
+  ['Type', 'text', (n) => labelOf(n.noticeType)],
+  ['Company or fund', 'text', (n) => n.companyName ?? n.sponsorFundName],
+  ['Vehicle', 'text', (n) => n.vehicleName],
+  ['Due', 'day', (n) => n.dueDate],
+  ['Amount', 'money', (n) => n.amount],
+  ['State', 'text', (n) => noticeState(n.state).word],
+];
+
 function ByVehicle({ report }: { report: ShownReport }): ReactNode {
   const s = report.summary;
   const linesOf = (id: string): ScheduleLines =>
@@ -102,7 +133,15 @@ function ByVehicle({ report }: { report: ShownReport }): ReactNode {
           detail="No vehicle you can see holds an active position as of this date."
         />
       ) : (
-        <TableWrap label="By vehicle">
+        <TableWrap
+          label="By vehicle"
+          file={tableFile(
+            'weekly.by_vehicle',
+            BY_VEHICLE,
+            [...report.byVehicle, { ...s, vehicleName: 'Total', count: s.activeInvestments }],
+            { asOf: report.asOf },
+          )}
+        >
           <table className="pb-table" aria-label="By vehicle">
             <thead>
               <tr>
@@ -166,7 +205,9 @@ function Direction({ word }: { word: string }): ReactNode {
 function Movers({ report }: { report: ShownReport }): ReactNode {
   return (
     <Card>
-      <SectionHeader aside="Locked fair value against the prior quarter end">Movers</SectionHeader>
+      <SectionHeader aside="Locked fair value against the prior quarter end, cash paid in or received included">
+        Movers
+      </SectionHeader>
       {report.movers.length === 0 ? (
         <EmptyLine
           title="No movers"
@@ -174,7 +215,10 @@ function Movers({ report }: { report: ShownReport }): ReactNode {
           testId="movers-empty"
         />
       ) : (
-        <TableWrap label="Movers">
+        <TableWrap
+          label="Movers"
+          file={tableFile('weekly.movers', MOVERS, report.movers, { asOf: report.asOf })}
+        >
           <table className="pb-table" aria-label="Movers">
             <thead>
               <tr>
@@ -230,7 +274,11 @@ function StaleValuations({ report }: { report: ShownReport }): ReactNode {
       >
         Stale valuations
       </SectionHeader>
-      {items.length === 0 ? (
+      {report.summary.activeInvestments === 0 ? (
+        <p className="pb-meta" data-testid="stale-none">
+          No active position is on record.
+        </p>
+      ) : items.length === 0 ? (
         <p className="pb-chips">
           <Badge tone="good">All current</Badge>
           <span className="pb-meta">
@@ -271,7 +319,10 @@ function CapitalActivity({ report }: { report: ShownReport }): ReactNode {
           testId="capital-empty"
         />
       ) : (
-        <TableWrap label="Capital activity">
+        <TableWrap
+          label="Capital activity"
+          file={tableFile('weekly.capital', CAPITAL, rows, { asOf: report.asOf })}
+        >
           <table className="pb-table" aria-label="Capital activity">
             <thead>
               <tr>
@@ -470,7 +521,7 @@ function IssueRecord({ issue }: { issue: WeeklyIssueDetail }): ReactNode {
     <Card testId="weekly-issue-record">
       <SectionHeader>This issue</SectionHeader>
       <p className="pb-issue-holds">
-        Issued {formatDateTime(issue.issuedAt)} and unchanged since. {positionsSentence(issue)}
+        Issued {issueTime(issue)} and unchanged since. {positionsSentence(issue)}
       </p>
       {issue.report.pipeline === undefined ? (
         <p className="pb-issue-holds" data-testid="issue-before-sections">
@@ -563,7 +614,7 @@ export function WeeklyIssuePage(): ReactNode {
         meta={
           <span className="pb-meta-list">
             <PeriodItems periodEnd={issue.periodEnd} asOf={issue.asOf} />
-            <span>Issue time {formatDateTime(issue.issuedAt)}</span>
+            <span>Issue time {issueTime(issue)}</span>
             <span>Issued by {issue.issuedBy}</span>
           </span>
         }
@@ -571,7 +622,12 @@ export function WeeklyIssuePage(): ReactNode {
       />
       <IssueRecord issue={issue} />
       <IssueFiles issue={issue} />
-      <ReportSections report={issue.report} issued />
+      <TablesOf
+        id={issue.id}
+        name={`Weekly report as of ${formatDate(issue.asOf)}, issued ${issueTime(issue)}`}
+      >
+        <ReportSections report={issue.report} issued />
+      </TablesOf>
     </>
   );
 }
@@ -583,6 +639,7 @@ export function ClientsPage(): ReactNode {
       <PageHeader title="Clients" />
       <TabNav label="Reporting" items={REPORTING_TABS} />
       <ClientLookThrough
+        views="/reporting/clients"
         note={"Shares are the vehicle's pooled figures times the client's ownership percentage."}
         whenEmpty={<AddFilesLine without={['client']} />}
       />

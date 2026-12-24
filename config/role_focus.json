@@ -44,6 +44,16 @@
           "what": "Add or change one record by hand, and download everything as Excel"
         },
         {
+          "to": "/data/statements",
+          "label": "Statement against record",
+          "what": "Which lines of the latest statements differ from the record, and by how much"
+        },
+        {
+          "to": "/data/labels",
+          "label": "Papers by manager",
+          "what": "What needed a hand on each manager's papers, and the labels remembered for them"
+        },
+        {
           "to": "/portfolio/monitoring",
           "label": "Monitoring board",
           "what": "See which quarterly reports are in, read and approved for each position"
@@ -193,6 +203,16 @@
           "to": "/data/missing",
           "label": "What is missing",
           "what": "What the record still lacks, for which positions, and the form that adds it"
+        },
+        {
+          "to": "/data/statements",
+          "label": "Statement against record",
+          "what": "Which lines of the latest statements differ from the record, and by how much"
+        },
+        {
+          "to": "/data/labels",
+          "label": "Papers by manager",
+          "what": "What needed a hand on each manager's papers, and the labels remembered for them"
         },
         {
           "to": "/capital-activity",

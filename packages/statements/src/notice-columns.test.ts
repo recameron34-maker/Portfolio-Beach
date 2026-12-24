@@ -47,6 +47,61 @@ describe('the columns of a notice', () => {
     ]);
   });
 
+  it.each([
+    ['Total Fund (USD)', 'Your share (USD)'],
+    ['All Investors (USD)', 'Investor (USD)'],
+    ['Partnership, US$', 'Sample Beach Co-Invest I, L.P., US$'],
+  ])('knows whose they are with a unit in the headings: %s and %s', async (whole, ours) => {
+    const { figures, checks, notes } = await told((p) => {
+      p.text('Example Growth Partners III, L.P.');
+      p.text('Capital Call and Distribution Notice');
+      p.text('Investor: Sample Beach Co-Invest I, L.P.');
+      p.stops([left(72), right(400), right(540)]);
+      p.row('', whole, ours);
+      p.row('Investments', '34,000,000', '850,000');
+      p.row('Management fees', '6,000,000', '150,000');
+      p.row('Capital call', '40,000,000', '1,000,000');
+      p.row('Less: distribution of proceeds', '(12,000,000)', '(300,000)');
+      p.row('Net amount due', '28,000,000', '700,000');
+    });
+    expect(figures).toEqual([
+      'amount = 1000000 USD, p1 "Capital call 40,000,000 1,000,000"',
+      'investments = 850000 USD, p1 "Investments 34,000,000 850,000"',
+      'management_fees = 150000 USD, p1 "Management fees 6,000,000 150,000"',
+    ]);
+    expect(checks).toEqual([
+      'yes The two halves and the net amount: 1,000,000 of call - 300,000 of distribution = 700,000, as the net amount says.',
+      'yes Parts of the call: 850,000 for investments + 150,000 for management fees = 1,000,000, as the amount says.',
+    ]);
+    expect(notes).toEqual([
+      'This notice sets a distribution of 300,000 off against the call. The amount here is the call alone: read the paper as a distribution notice too, to record the other half.',
+    ]);
+  });
+
+  it.each([
+    ['Per unit (USD)', 'Total (USD)'],
+    ['Per share', 'Amount'],
+    ['Amount per LP interest', 'Your amount'],
+    ['$ per unit', 'Your share'],
+  ])('takes no figure from a column of rates: %s beside %s', async (rate, ours) => {
+    const { figures, checks } = await told((p) => {
+      head(p, 'Distribution Notice');
+      p.stops(TWO);
+      p.row('', rate, ours);
+      p.row('Return of capital', '0.30', '1,500,000');
+      p.row('Realized gain', '0.12', '600,000');
+      p.row('Total distribution', '0.42', '2,100,000');
+    });
+    expect(figures).toEqual([
+      'amount = 2100000 USD, p1 "Total distribution 0.42 2,100,000"',
+      'return_of_capital = 1500000 USD, p1 "Return of capital 0.30 1,500,000"',
+      'realized_gain = 600000 USD, p1 "Realized gain 0.12 600,000"',
+    ]);
+    expect(checks).toEqual([
+      'yes Parts of the payment: 1,500,000 of capital returned + 600,000 of gain = 2,100,000, as the amount says.',
+    ]);
+  });
+
   it('goes by headings set left in their cells, over figures set right', async () => {
     const { figures, notes } = await told((p) => {
       head(p, 'Drawdown Notice');
@@ -344,6 +399,169 @@ describe('the commitment set out under a call', () => {
       'amount = 29927 USD, p1 "Total amount due 29,927"',
       'cumulative_called = 913270 USD, p1 "Funded commitment 883,343 29,927 913,270"',
       'remaining_commitment = 5086730 USD, p1 "Uncalled commitment 5,116,657 (29,927) 5,086,730"',
+    ]);
+  });
+});
+
+describe('this notice in a column beside those before it', () => {
+  const roll = async (...headings: string[]): Promise<Told> =>
+    told((p) => {
+      head(p, 'Capital Call Notice');
+      p.stops([left(72), right(320), right(430), right(540)]);
+      p.row('', ...headings);
+      p.row('Investments', '13,000,000', '850,000', '13,850,000');
+      p.row('Management fees', '1,500,000', '150,000', '1,650,000');
+      p.row('Total called', '14,500,000', '1,000,000', '15,500,000');
+      p.row('Unfunded commitment', '10,500,000', '(1,000,000)', '9,500,000');
+    });
+
+  it.each([
+    ['Before this call', 'This call', 'After this call'],
+    ['Prior to this notice', 'Current notice', 'Cumulative'],
+    ['Previously called', 'This call', 'Total'],
+    ['Prior calls', 'Current call', 'To date'],
+  ])('takes what is called now from its own column: %s, %s, %s', async (...headings) => {
+    const { figures, checks } = await roll(...headings);
+    expect(figures).toEqual([
+      'amount = 1000000 USD, p1 "Total called 14,500,000 1,000,000"',
+      'investments = 850000 USD, p1 "Investments 13,000,000 850,000"',
+      'management_fees = 150000 USD, p1 "Management fees 1,500,000 150,000"',
+      'cumulative_called = 15500000 USD, p1 "Total called 14,500,000 1,000,000 15,500,000"',
+      'remaining_commitment = 9500000 USD, p1 "Unfunded commitment 10,500,000 (1,000,000) 9,500,000"',
+    ]);
+    expect(checks).toEqual([
+      'yes Parts of the call: 850,000 for investments + 150,000 for management fees = 1,000,000, as the amount says.',
+      'yes Commitment before and after this call: 10,500,000 before this call - 1,000,000 called = 9,500,000, as the paper says.',
+      'yes Called before and after this call: 14,500,000 before this call + 1,000,000 called = 15,500,000, as the paper says.',
+    ]);
+  });
+
+  it('takes what a payment gives back to the commitment for no balance', async () => {
+    const { figures, checks } = await told((p) => {
+      head(p, 'Distribution Notice');
+      p.stops([left(72), right(320), right(430), right(540)]);
+      p.row('', 'Prior distributions', 'This distribution', 'Total');
+      p.row('Return of capital', '4,000,000', '2,000,000', '6,000,000');
+      p.row('Realized gain', '1,300,000', '1,000,000', '2,300,000');
+      p.row('Total', '5,300,000', '3,000,000', '8,300,000');
+      p.row('Unfunded commitment', '9,500,000', '2,000,000', '11,500,000');
+    });
+    expect(figures).toEqual([
+      'amount = 3000000 USD, p1 "Total 5,300,000 3,000,000"',
+      'return_of_capital = 2000000 USD, p1 "Return of capital 4,000,000 2,000,000"',
+      'realized_gain = 1000000 USD, p1 "Realized gain 1,300,000 1,000,000"',
+      'cumulative_distributed = 8300000 USD, p1 "Total 5,300,000 3,000,000 8,300,000"',
+      'remaining_commitment = 11500000 USD, p1 "Unfunded commitment 9,500,000 2,000,000 11,500,000"',
+      'recallable = 2000000 USD, p1 "Unfunded commitment 9,500,000 2,000,000"',
+    ]);
+    expect(checks).toEqual([
+      'yes Parts of the payment: 2,000,000 of capital returned + 1,000,000 of gain = 3,000,000, as the amount says.',
+      'yes Commitment before and after this payment: 9,500,000 before this payment + 2,000,000 given back = 11,500,000, as the paper says.',
+      'yes Distributed before and after this payment: 5,300,000 before this payment + 3,000,000 paid = 8,300,000, as the paper says.',
+    ]);
+  });
+
+  it('gives our own part of each where the whole fund stands beside it', async () => {
+    const { figures } = await told((p) => {
+      head(p, 'Capital Call Notice');
+      p.stops([left(72), right(310), right(390), right(470), right(550)]);
+      p.row('', 'Fund', 'Fund', 'Investor', 'Investor');
+      p.row('', 'This call', 'To date', 'This call', 'To date');
+      p.row('Investments', '34,000,000', '554,000,000', '850,000', '13,850,000');
+      p.row('Total called', '40,000,000', '620,000,000', '1,000,000', '15,500,000');
+      p.row('Unfunded commitment', '', '380,000,000', '', '9,500,000');
+    });
+    expect(only(figures, 'amount', 'investments', 'remaining_commitment')).toEqual([
+      'amount = 1000000 USD, p1 "Total called 40,000,000 620,000,000 1,000,000"',
+      'investments = 850000 USD, p1 "Investments 34,000,000 554,000,000 850,000"',
+      'remaining_commitment ?= 9500000 USD, p1 "Unfunded commitment 380,000,000 9,500,000". The paper does not say whether this call is in it.',
+    ]);
+  });
+});
+
+describe('what was called before, now and in all, one under the other', () => {
+  const column = async (
+    title: string,
+    ...rows: readonly (readonly [string, string])[]
+  ): Promise<Told> =>
+    told((p) => {
+      head(p, title);
+      for (const row of rows) p.row(...row);
+    });
+
+  it.each([
+    ['Previously called', 'This call', 'Total called', 'Remaining'],
+    ['Already called', 'Called with this notice', 'Called so far', 'Left to call'],
+    ['Called before this notice', 'Called now', 'Called in total', 'Remaining balance'],
+    ['Previous contributions', 'Current call', 'Contributions', 'Balance to be called'],
+  ])('knows each by the sums: %s, %s, %s, %s', async (before, now, all, left) => {
+    const { figures } = await column(
+      'Capital Call Notice',
+      ['Commitment', '25,000,000'],
+      [before, '14,500,000'],
+      [now, '1,000,000'],
+      [all, '15,500,000'],
+      [left, '9,500,000'],
+    );
+    expect(figures).toEqual([
+      `amount = 1000000 USD, p1 "${now} 1,000,000"`,
+      'total_commitment = 25000000 USD, p1 "Commitment 25,000,000"',
+      `cumulative_called = 15500000 USD, p1 "${all} 15,500,000"`,
+      `remaining_commitment = 9500000 USD, p1 "${left} 9,500,000"`,
+    ]);
+  });
+
+  it('knows what was paid out in all by the sum', async () => {
+    const { figures } = await column(
+      'Distribution Notice',
+      ['Previous distributions', '5,300,000'],
+      ['This distribution', '3,000,000'],
+      ['Total distributed', '8,300,000'],
+    );
+    expect(figures).toEqual([
+      'amount = 3000000 USD, p1 "This distribution 3,000,000"',
+      'cumulative_distributed = 8300000 USD, p1 "Total distributed 8,300,000"',
+    ]);
+  });
+
+  it('takes "Total called" for the amount where the parts over it come to it', async () => {
+    const { figures, checks } = await column(
+      'Capital Call Notice',
+      ['Investments', '850,000'],
+      ['Management fees', '150,000'],
+      ['Total called', '1,000,000'],
+    );
+    expect(figures).toEqual([
+      'amount = 1000000 USD, p1 "Total called 1,000,000"',
+      'investments = 850000 USD, p1 "Investments 850,000"',
+      'management_fees = 150000 USD, p1 "Management fees 150,000"',
+    ]);
+    expect(checks).toEqual([
+      'yes Parts of the call: 850,000 for investments + 150,000 for management fees = 1,000,000, as the amount says.',
+    ]);
+  });
+
+  it('says that "Total called" alone may be this call or all of them', async () => {
+    const { figures } = await column('Capital Call Notice', ['Total called', '1,000,000']);
+    expect(figures).toEqual([
+      'amount: none, p1 "Total called 1,000,000". The paper does not say whether this is called now or was called so far.',
+    ]);
+  });
+
+  it('does not take what was contributed in all for the amount', async () => {
+    const { figures } = await column(
+      'Capital Call Notice',
+      ['Total amount due', '1,000,000'],
+      ['Commitment', '25,000,000'],
+      ['Contributions', '15,500,000'],
+      ['Unfunded commitment', '9,500,000'],
+    );
+    const open = 'The paper does not say whether this call is in it.';
+    expect(figures).toEqual([
+      'amount = 1000000 USD, p1 "Total amount due 1,000,000"',
+      'total_commitment = 25000000 USD, p1 "Commitment 25,000,000"',
+      `cumulative_called ?= 15500000 USD, p1 "Contributions 15,500,000". ${open}`,
+      `remaining_commitment ?= 9500000 USD, p1 "Unfunded commitment 9,500,000". ${open}`,
     ]);
   });
 });

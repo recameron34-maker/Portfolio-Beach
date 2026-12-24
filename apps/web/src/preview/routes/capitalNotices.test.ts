@@ -165,6 +165,46 @@ describe('a notice settled by a payment on record (docs/18 section 3)', () => {
   });
 });
 
+describe('a notice something stands out about (docs/18 section 3)', () => {
+  const open = IDS.notice.Extracted;
+  const path = `/api/v1/capital-notices/${open}`;
+
+  /** The recordings as they are where our record says two things of the notice. */
+  function world(): ReturnType<typeof buildWorld>['fixtures'] {
+    const { fixtures } = buildWorld();
+    const response = fixtures.responses[getKey(USERS.ops.externalId, path)];
+    if (response === undefined) throw new Error('the notice is recorded for operations');
+    const recorded = capitalNoticeControlDetail.parse(
+      JSON.parse(fixtures.bodies[response.body] ?? '{}'),
+    );
+    const checks: CapitalNoticeControlDetail['checks'] = [
+      { rule: 'on_record_once', answer: 'stands_out', says: 'Another one is on record.' },
+      { rule: 'may_be_called', answer: 'fits', says: 'It fits the commitment.' },
+    ];
+    response.body = 'a notice something stands out about';
+    fixtures.bodies[response.body] = JSON.stringify({ ...recorded, checks });
+    return fixtures;
+  }
+
+  it('is reviewed with the reason, which stays with it until it is opened again', async () => {
+    const f = createPreviewFetch(world(), never, { env, state: createPreviewState() });
+    const run = (body: unknown): Promise<Answer> =>
+      send(f, USERS.ops.externalId, 'POST', `${path}/commands`, body);
+    const without = await run({ command: 'review' });
+    expect(without.status).toBe(422);
+    expect(problemOf(without).detail).toContain('something about this notice stands out');
+
+    const reason = 'The manager sent it twice.';
+    const reviewed = detailOf(await run({ command: 'review', reason }));
+    expect(reviewed).toMatchObject({
+      state: 'Reviewed',
+      review: { by: { id: USERS.ops.userId }, at: env.now(), reason },
+    });
+    // What was said of it is there to read until it is paid.
+    expect(reviewed.checks.map(({ rule }) => rule)).toEqual(['on_record_once', 'may_be_called']);
+  });
+});
+
 describe('journey 4 over the simulated controls', () => {
   it('review, draft, the hold, the callback by a second person, dual control, funding, reconciliation', async () => {
     const { f, state } = setup();

@@ -2,12 +2,13 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, gt, gte, lt, lte, ne, or } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { AdapterSet, Principal } from '@pb/adapters';
-import { D, addDays } from '@pb/calc';
+import { D } from '@pb/calc';
 import { capitalNoticeState } from '@pb/contracts';
 import type {
   CapitalNoticeCommandBody,
   CapitalNoticeControlDetail,
   CapitalNoticePage,
+  CapitalNoticeRow,
   CapitalNoticeState,
   TradeTicketPage,
   TradeTicketRow,
@@ -16,12 +17,21 @@ import type {
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { FLOW_OF_NOTICE, attempt, capitalNoticeMachine, isSettled } from '@pb/workflows';
+import {
+  FLOW_OF_NOTICE,
+  attempt,
+  capitalNoticeMachine,
+  holdUntil,
+  isSettled,
+  whatStandsOut,
+} from '@pb/workflows';
+import type { NoticeCheck } from '@pb/workflows';
 import type { z } from 'zod';
 import { lockBook } from '../book/lock.js';
 import { decodeCursor, encodeCursor } from '../common/cursor.js';
 import { fmtDate } from '../common/dates.js';
 import { configInteger, configIntegerList, configStringList } from '../common/definitions.js';
+import { found } from '../common/names.js';
 import { ProblemError, workflowProblem } from '../common/problem.js';
 import { requireFreshRow } from '../common/row-version.js';
 import { systemStep } from '../common/system-step.js';
@@ -33,11 +43,11 @@ import { readStoredDocument, storedDocumentProblem } from '../documents/read.js'
 import { documentSettingsOf } from '../documents/settings.js';
 import { str } from '../portfolio/metrics.js';
 import { noticeAlerts, urgencyLanguageIn } from './alerts.js';
+import { checkNotices, checksShown, noticesToCheck } from './notice-checks.js';
 import { DUE_ORDER, REGISTER_ORDER, buildNoticeRows, noticesOfPosition } from './notices.js';
 import {
   EMPTY_REGISTER,
   counterpartyOfNotice,
-  isoDateOf,
   keyOf,
   loadRegisters,
   pendingChange,
@@ -85,7 +95,8 @@ import type { LockedTicket } from './tickets.js';
  * and not Rejected, holds the ticket. A Proposed version waiting for its callback holds it; once
  * that version is verified by a second person it is the active one and that hold lifts, the
  * callback being the second approval the control asks for. The detail's wireChangeHold field
- * derives from the same rule against the as-of date. For the rest of the window the verified
+ * derives from the same rule against the as-of date. The window is counted in UTC and judged on
+ * this moment (holdAt), so it ends at the same time in every zone. For the rest of it the verified
  * change still counts as recent (register.ts recentVerifiedChange): the ticket approver must be a
  * person other than its proposer and other than the person whose callback verified it, so three
  * people touch a recently changed instruction; after the window dual control alone stands.
@@ -98,6 +109,10 @@ import type { LockedTicket } from './tickets.js';
  * and no money is released by that (settlement.ts, decision 0041 D14): the system does it after an
  * approval of the book, and here a person names the payment or says that it is not the one. Either
  * way the notices beside it are looked at again, as a step of the system after the person's.
+ *
+ * What our record says of a notice before it is paid (notice-checks.ts, decision 0041 D41) is worked
+ * out for whoever asks and stored nowhere. A review of one that something stands out about needs a
+ * reason: it is kept on the notice with who reviewed it, and both go when it is opened again.
  *
  * Writes to the notice by an actor whose role the notice's write policy does not admit (an
  * approver approving a ticket) run as the system actor inside the same transaction (systemStep),
@@ -143,6 +158,24 @@ const CURSOR =
 /** The ticket cursor is "fundingDate|id" of the last row. */
 const TICKET_CURSOR =
   /^(\d{4}-\d{2}-\d{2})\|([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+
+/** What a notice says of its review while nobody has taken that step. */
+const NOT_REVIEWED = { reviewedBy: null, reviewedAt: null, reviewReason: null } as const;
+
+/** Who reviewed a notice, when and why; null while nobody has. */
+function reviewOf(on: {
+  reviewerId: string | null;
+  reviewerName: string | null;
+  reviewedAt: Date | null;
+  reviewReason: string | null;
+}): CapitalNoticeControlDetail['review'] {
+  if (on.reviewerId === null || on.reviewerName === null || on.reviewedAt === null) return null;
+  return {
+    by: { id: on.reviewerId, name: on.reviewerName },
+    at: on.reviewedAt.toISOString(),
+    reason: on.reviewReason,
+  };
+}
 
 /** The notice as locked for a command. */
 interface LockedNotice {
@@ -199,6 +232,7 @@ export class CapitalService {
         ),
       );
     }
+    if (opts.q !== undefined) conditions.push(found('notice', opts.q));
     if (opts.state !== undefined) conditions.push(eq(notice.state, opts.state));
     if (opts.vehicleId !== undefined) conditions.push(eq(notice.vehicleId, opts.vehicleId));
     if (opts.investmentId !== undefined) conditions.push(noticesOfPosition(opts.investmentId));
@@ -216,6 +250,7 @@ export class CapitalService {
         orderBy: DUE_ORDER,
       });
       const last = page[page.length - 1];
+      const both = [...page, ...attention];
       return {
         items: page,
         nextCursor:
@@ -224,10 +259,8 @@ export class CapitalService {
             : null,
         asOf: opts.asOf,
         attention,
-        ...(await noticesWithPayments(tx, settlementRuleOf(this.definitions), [
-          ...page,
-          ...attention,
-        ])),
+        ...(await noticesWithPayments(tx, settlementRuleOf(this.definitions), both)),
+        toCheck: await noticesToCheck(tx, this.definitions, opts.asOf, both),
         alertDaysBeforeDue: alertDays,
       };
     });
@@ -287,8 +320,8 @@ export class CapitalService {
     body: CapitalNoticeCommandBody,
     ifMatch?: readonly number[],
   ): Promise<{ from: CapitalNoticeState; to: CapitalNoticeState }> {
-    const today = this.adapters.clock.today();
     const now = new Date(this.adapters.clock.now());
+    const today = this.adapters.clock.today();
     const holdDays = this.holdDays();
     const onPayment = body.command === 'settle' || body.command === 'reopen';
     // One payment answers one notice: whoever says which takes turns with the book.
@@ -346,15 +379,17 @@ export class CapitalService {
     // Where the rule looks again once the person has said which payment it was, or that it was not.
     const beside = onPayment ? [placeOf(locked)] : [];
     const before = await recordAt(tx, beside);
+    const standsOut =
+      body.command === 'review' ? whatStandsOut(await this.checksOf(tx, id, today)) : [];
     const live = ticketBefore !== null && ticketBefore.state !== 'Withdrawn';
-    const recent = recentVerifiedChange(register, today, holdDays);
+    const recent = recentVerifiedChange(register, now.toISOString(), holdDays);
     const record = {
       documentIndexed,
       bankFieldsExtracted: false,
       ticketExists: live,
       ticketPreparedBy: live ? ticketBefore.preparedBy : undefined,
       wireVerified: register.active !== null,
-      wireChangedWithinHold: pendingChange(register, today, holdDays) !== null,
+      wireChangedWithinHold: pendingChange(register, now.toISOString(), holdDays) !== null,
       // Null when no verified change sits inside the hold window: the machine then asks for
       // nothing beyond dual control.
       wireProposedByWithinHold: recent?.proposedBy.id ?? null,
@@ -362,6 +397,7 @@ export class CapitalService {
       ticketApproved: live && ticketBefore.state === 'Approved',
       paymentOnRecord: payment !== null,
       fundedHere: locked.fundedAt !== null || ticketBefore?.state === 'Funded',
+      standsOut: standsOut.length > 0,
     };
     const result = attempt(capitalNoticeMachine, from, body.command, {
       actorId: principal.userId,
@@ -387,8 +423,15 @@ export class CapitalService {
         details.urgencyFlag = { before: locked.urgencyFlag, after: urgencyFlag };
         break;
       }
-      case 'review':
+      case 'review': {
+        patch.reviewedBy = principal.userId;
+        patch.reviewedAt = now;
+        const reason = body.reason?.trim() ?? '';
+        patch.reviewReason = reason === '' ? null : reason;
+        // The rules alone: a sentence may name an account that a reader of the log may not know of.
+        details.standsOut = standsOut.map(({ rule }) => rule);
         break;
+      }
       case 'draftTicket': {
         const values = {
           amount: body.amount ?? locked.amount,
@@ -467,6 +510,7 @@ export class CapitalService {
       case 'reopen': {
         details.payment = { cashFlows: (await unlinkPayments(tx, [id])).get(id) ?? [] };
         patch.fundedBy = principal.userId;
+        Object.assign(patch, NOT_REVIEWED);
         break;
       }
     }
@@ -525,7 +569,7 @@ export class CapitalService {
         ),
       );
     }
-    const ctx = { asOf: this.adapters.clock.today(), holdDays: this.holdDays(), principal };
+    const ctx = { asOf: this.adapters.clock.now(), holdDays: this.holdDays(), principal };
     return this.db.run(principal, requestId, async (tx) => {
       const rows = await buildTicketRows(tx, ctx, and(...conditions), {
         orderBy: TICKET_ORDER,
@@ -546,7 +590,7 @@ export class CapitalService {
   /** One ticket; 404 when its notice is not visible to the caller. The open is audited. */
   async ticketDetail(principal: Principal, requestId: string, id: string): Promise<TradeTicketRow> {
     requireUuid(id, TICKET_NOT_FOUND);
-    const ctx = { asOf: this.adapters.clock.today(), holdDays: this.holdDays(), principal };
+    const ctx = { asOf: this.adapters.clock.now(), holdDays: this.holdDays(), principal };
     return this.db.run(principal, requestId, async (tx, audit) => {
       const [row] = await buildTicketRows(tx, ctx, eq(ticket.id, id));
       if (row === undefined) throw new ProblemError(404, 'not-found', TICKET_NOT_FOUND);
@@ -581,10 +625,15 @@ export class CapitalService {
         wireChangeFlag: notice.wireChangeFlag,
         clientName: schema.client.name,
         positionId: schema.commitment.positionId,
+        reviewerId: schema.appUser.id,
+        reviewerName: schema.appUser.displayName,
+        reviewedAt: notice.reviewedAt,
+        reviewReason: notice.reviewReason,
       })
       .from(notice)
       .leftJoin(schema.commitment, eq(schema.commitment.id, notice.commitmentId))
       .leftJoin(schema.client, eq(schema.client.id, schema.commitment.clientId))
+      .leftJoin(schema.appUser, eq(schema.appUser.id, notice.reviewedBy))
       .where(eq(notice.id, id));
     if (control === undefined) return null;
     // Those dated ahead as well: one of them may be what the notice's state rests on. What is paid
@@ -608,15 +657,16 @@ export class CapitalService {
     const register: RegisterView =
       (await systemStep(tx, principal, () => loadRegisters(tx, [keys]))).get(keyOf(keys)) ??
       EMPTY_REGISTER;
-    const pending = pendingChange(register, asOf, holdDays);
-    const changedOn = pending === null ? null : isoDateOf(new Date(pending.proposedAt));
+    const pending = pendingChange(register, this.holdAt(asOf), holdDays);
     const wireChangeHold =
-      changedOn === null ? null : { until: addDays(changedOn, holdDays), holdDays };
+      pending === null ? null : { until: holdUntil(pending.proposedAt, holdDays), holdDays };
     const notes: string[] = [];
-    if (wireChangeHold !== null && changedOn !== null && !isSettled(row.state))
+    if (pending !== null && wireChangeHold !== null && !isSettled(row.state)) {
+      const changedOn = this.adapters.clock.dayOf(pending.proposedAt);
       notes.push(
         `Wire instructions changed on ${fmtDate(changedOn)}; release is held until ${fmtDate(wireChangeHold.until)} (SEC-12.3).`,
       );
+    }
     if (!cashFlows.some(({ status }) => status === APPROVED))
       notes.push(
         cashFlows.length === 0
@@ -625,7 +675,7 @@ export class CapitalService {
       );
     const [ticketRow] = await buildTicketRows(
       tx,
-      { asOf, holdDays, principal },
+      { asOf: this.holdAt(asOf), holdDays, principal },
       eq(ticket.capitalNoticeId, id),
     );
     // What left the account is the ticket's amount; the reconciliation books it (writeCashFlow).
@@ -653,7 +703,29 @@ export class CapitalService {
       // whether a Verified instruction is on file (unverified_instruction).
       activeWireInstruction: readsRegister(principal) ? register.active : null,
       alerts,
+      checks: checksShown(await this.checksOf(tx, id, asOf, row), row),
+      review: reviewOf(control),
     };
+  }
+
+  /** What our record says of one notice; nothing once its money has moved. */
+  private async checksOf(
+    tx: Tx,
+    id: string,
+    asOf: string,
+    known?: CapitalNoticeRow,
+  ): Promise<NoticeCheck[]> {
+    const rows = known === undefined ? await buildNoticeRows(tx, asOf, eq(notice.id, id)) : [known];
+    return (await checkNotices(tx, this.definitions, asOf, rows)).get(id) ?? [];
+  }
+
+  /**
+   * What the hold window is judged on for a read of a date: this moment when the date is today, so
+   * that no zone ends the hold before another does, and the date itself when it is another day.
+   */
+  private holdAt(asOf: string): string {
+    const { clock } = this.adapters;
+    return asOf === clock.today() ? clock.now() : asOf;
   }
 
   private holdDays(): number {

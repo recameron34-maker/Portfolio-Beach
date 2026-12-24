@@ -176,7 +176,7 @@ describe('a capital notice', () => {
     expect(effectsOf((await ops.read(twice)).rows)).toEqual(['unchanged', 'unchanged']);
   });
 
-  it('keeps its note in the audit trail, and not on the record', async () => {
+  it('shows its note from the row that gave it, and keeps it in the audit trail', async () => {
     const paid = {
       noticeType: 'notice_type.distribution',
       company: 'Sample Harbor Foods',
@@ -186,14 +186,17 @@ describe('a capital notice', () => {
       amount: '90000.00',
       note: 'Refinancing.',
     };
-    const [row] = (await ops.read([notice(paid)])).rows;
-    expect(saysOf(row, 'note_not_kept')).toBe(
-      'The note stays with this file: a notice keeps none of its own.',
-    );
     await takeAndApprove(ops, [notice(paid)]);
     const [record] = await listed('harbor');
-    expect(record?.values).toMatchObject({ amount: '90000.00', note: null });
+    expect(record?.values).toMatchObject({ amount: '90000.00', note: 'Refinancing.' });
     expect((await eventsOf(h, record?.id))[0]?.details).toMatchObject({ note: 'Refinancing.' });
+    const noted = await ops.enter({
+      kind: 'notice',
+      recordId: record?.id ?? '',
+      values: { note: 'Refinancing, second part.' },
+    });
+    expect(changesOf(noted.rows[0])).toEqual(['Note: Refinancing. to Refinancing, second part.']);
+    expect((await listed('harbor'))[0]?.values.note).toBe('Refinancing, second part.');
   });
 });
 
@@ -361,7 +364,8 @@ describe('the form of a notice', () => {
       .post(`/api/v1/capital-notices/${record?.id ?? ''}/commands`)
       .set('authorization', h.as('ops.one'))
       .set('idempotency-key', randomUUID())
-      .send({ command: 'review' })
+      // Another notice of the same amount is due near its day (notice-checks.test.ts).
+      .send({ command: 'review', reason: 'These are two calls of the same amount.' })
       .expect(200);
     expect(capitalNoticeDetail.parse(reviewed.body).state).toBe('Reviewed');
     expect(await refused(record, { amount: '1300000.00' })).toBe(

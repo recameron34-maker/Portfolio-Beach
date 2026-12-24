@@ -60,7 +60,7 @@ export interface PoolTotals {
   contributions: DecimalInput | null;
   /** The distributions, interest, principal and recallable distributions received; null likewise. */
   distributions: DecimalInput | null;
-  /** The value on the date of the positions still held; null while one of them has no Locked mark. */
+  /** The value on the date, what is still owed after a sale included; null while one position has none. */
   nav: DecimalInput | null;
   /** What each position's own IRR runs over (`returnFlows`), taken together: its value among them. */
   flows: readonly CashFlow[];
@@ -68,7 +68,8 @@ export interface PoolTotals {
   payments: PaymentsBasis;
 }
 
-export interface PooledReturns {
+/** What a pool comes to but for its return, which costs more to work out than all the rest. */
+export interface PooledMultiples {
   count: number;
   invested: Decimal | null;
   distributions: Decimal | null;
@@ -77,6 +78,9 @@ export interface PooledReturns {
   rvpi: Decimal | null;
   tvpi: Decimal | null;
   grossMoic: Decimal | null;
+}
+
+export interface PooledReturns extends PooledMultiples {
   grossIrr: Decimal | null;
   irrFlag: IrrFlag;
 }
@@ -92,6 +96,18 @@ export interface PooledReturns {
  * what was paid in and what was received.
  */
 export function pooledReturns(totals: PoolTotals): PooledReturns {
+  const multiples = pooledMultiples(totals);
+  const rate: Pick<PooledReturns, 'grossIrr' | 'irrFlag'> =
+    totals.count === 0
+      ? { grossIrr: null, irrFlag: 'insufficient_flows' }
+      : flaggedIrr(totals.flows, multiples.nav !== null, totals.payments);
+  return { ...multiples, ...rate };
+}
+
+/** The same without the IRR, for whoever does not show it. */
+export function pooledMultiples(
+  totals: Pick<PoolTotals, 'count' | 'contributions' | 'distributions' | 'nav'>,
+): PooledMultiples {
   if (totals.count === 0) {
     return {
       count: 0,
@@ -102,8 +118,6 @@ export function pooledReturns(totals: PoolTotals): PooledReturns {
       rvpi: null,
       tvpi: null,
       grossMoic: null,
-      grossIrr: null,
-      irrFlag: 'insufficient_flows',
     };
   }
   const read = (value: DecimalInput | null): Decimal | null => (value === null ? null : D(value));
@@ -121,7 +135,6 @@ export function pooledReturns(totals: PoolTotals): PooledReturns {
     rvpi: invested === null || nav === null ? null : rvpi(nav, invested),
     tvpi: whole ? null : tvpi(distributions, nav, invested),
     grossMoic: whole ? null : moic(distributions, nav, invested),
-    ...flaggedIrr(totals.flows, nav !== null, totals.payments),
   };
 }
 
@@ -139,7 +152,15 @@ export interface PooledFigures {
   irrFlag: IrrFlag;
 }
 
-export function pooledFigures(pooled: PooledReturns): PooledFigures {
+export type PooledMultipleFigures = Omit<PooledFigures, 'grossIrr' | 'irrFlag'>;
+
+export const pooledFigures = (pooled: PooledReturns): PooledFigures => ({
+  ...pooledMultipleFigures(pooled),
+  grossIrr: toDecimalString(pooled.grossIrr),
+  irrFlag: pooled.irrFlag,
+});
+
+export function pooledMultipleFigures(pooled: PooledMultiples): PooledMultipleFigures {
   return {
     count: pooled.count,
     invested: toDecimalString(pooled.invested),
@@ -149,7 +170,5 @@ export function pooledFigures(pooled: PooledReturns): PooledFigures {
     rvpi: toDecimalString(pooled.rvpi),
     tvpi: toDecimalString(pooled.tvpi),
     grossMoic: toDecimalString(pooled.grossMoic),
-    grossIrr: toDecimalString(pooled.grossIrr),
-    irrFlag: pooled.irrFlag,
   };
 }

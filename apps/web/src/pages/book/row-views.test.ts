@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { BookFinding, BookRow } from '@pb/contracts';
-import { EFFECT_VIEWS, saidOnce, STANDING_VIEWS, waitsFor } from './row-views.js';
+import {
+  EFFECT_VIEWS,
+  FILE_VIEWS,
+  FROM_ANSWER,
+  READING_VIEWS,
+  saidOnce,
+  STANDING_VIEWS,
+  waitsFor,
+} from './row-views.js';
 
 const warned = (row: number, message: string, change: Partial<BookFinding> = {}): BookRow => ({
   id: null,
@@ -51,7 +59,7 @@ describe('what is said once over many rows', () => {
       })),
     });
     const rows = [5, 6, 7, 8].map((row) => waiting(row, 'currency', 'asOf'));
-    expect(saidOnce([...rows, waiting(9, 'currency')], needs)).toEqual([
+    expect(saidOnce([...rows, waiting(9, 'currency')], () => needs)).toEqual([
       {
         about: 'As of and Currency',
         tone: 'bad',
@@ -75,7 +83,7 @@ describe('what is said once over many rows', () => {
     expect(
       saidOnce(
         [5, 6, 7, 8].map((row) => word(row, 'warning')),
-        needs,
+        () => needs,
       ),
     ).toEqual([]);
     // Nothing asks about it any more once the file is taken in: then it is said.
@@ -89,6 +97,17 @@ describe('what is said once over many rows', () => {
     expect(saidOnce(rows)[0]?.words).toBe(
       'Row 5, and 4 more like it: Nobody names the sponsor of 5.',
     );
+  });
+
+  it('speaks of papers by their names: they have no rows', () => {
+    const papers = ['Q1, page 1', 'Q1, page 3', 'Q1, page 5', 'Q1, page 7'].map(
+      (sheet, at): BookRow => ({ ...warned(1, `It names nobody for ${at}.`), sheet }),
+    );
+    expect(saidOnce(papers, undefined, true)[0]?.words).toBe(
+      'Q1, page 1, and 3 more like it: It names nobody for 0.',
+    );
+    const alike = papers.map((row): BookRow => ({ ...warned(1, SAME), sheet: row.sheet }));
+    expect(saidOnce(alike, undefined, true)[0]?.words).toBe(`4 of them: ${SAME}`);
   });
 
   it('leaves a few warnings beside their rows, and what holds a row always', () => {
@@ -120,5 +139,21 @@ describe('the ways to look at rows', () => {
         expect(
           STANDING_VIEWS.filter((view) => view.of({ ...warned(5, SAME), effect, status })),
         ).toHaveLength(1);
+  });
+
+  it('shows the payments an answer made by themselves, and not the holding they are of', () => {
+    const from: BookFinding = {
+      code: 'from_answer',
+      severity: 'note',
+      message: 'From the answer.',
+      field: null,
+      cell: null,
+    };
+    const holding = { ...warned(5, SAME), findings: [{ ...from, field: 'distributions' }] };
+    for (const views of [READING_VIEWS, FILE_VIEWS]) {
+      const view = views.find(({ key }) => key === FROM_ANSWER);
+      expect(view?.of({ ...holding, kind: 'cash_flow', findings: [from] })).toBe(true);
+      expect(view?.of(holding)).toBe(false);
+    }
   });
 });

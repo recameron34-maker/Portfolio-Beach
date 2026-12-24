@@ -37,6 +37,11 @@ export const isoDate = z
   .refine((value) => !ISO_DATE.test(value) || isCalendarDate(value), 'Not a real calendar date')
   .meta({ format: 'date' });
 export const uuid = z.string().uuid();
+/**
+ * Whoever did something. The portal itself is among them, under an id that no generator gave it, so
+ * this is held to the form of a UUID and not to its version.
+ */
+export const actorId = z.guid();
 
 /**
  * A control character other than tab, line feed and carriage return. The database refuses a NUL
@@ -64,12 +69,16 @@ export const trimmedText = (max: number): z.ZodString =>
     .max(max)
     .refine((value) => !FORBIDDEN_CONTROL.test(value), CONTROL_MESSAGE);
 
+/** One half of a character that is written as two, which no JSON column of the database takes. */
+const HALF_CHARACTER = /\p{Cs}/u;
+
 /** A code or name a list is filtered by: one bounded line of text, matched exactly, never empty. */
 export const filterText = z
   .string()
   .min(1)
   .max(200)
-  .refine((value) => !FORBIDDEN_CONTROL.test(value), CONTROL_MESSAGE);
+  .refine((value) => !FORBIDDEN_CONTROL.test(value), CONTROL_MESSAGE)
+  .refine((value) => !HALF_CHARACTER.test(value), 'Half of a character is not allowed');
 
 export const appRole = z.enum([
   'viewer',
@@ -168,24 +177,40 @@ export const pageQuery = z
   .strict();
 
 export const investmentListQuery = pageQuery.extend({
+  /** Words of its number, its company or another name of it, its sponsor, fund or vehicle (words.ts). */
+  q: filterText.optional(),
   vehicleId: uuid.optional(),
   dealType: filterText.optional(),
   active: z.enum(['true', 'false']).optional(),
   asOf: isoDate.optional(),
 });
 
+/** Why a head office stands nowhere on the map (decision 0041, D22). */
+export const HQ_UNPLACED = ['no_city', 'no_country', 'city_not_listed', 'several_cities'] as const;
+
 /**
- * A portfolio company's head office (migration 0018): the city and country as recorded, and the
- * coordinates the co-investment map draws it at. Coordinates are plain degrees, north and east
- * positive; they are positions, not money, so they travel as numbers.
+ * A portfolio company's head office: its city and country as given, one of them or both, and where
+ * the co-investment map draws it. Coordinates are plain degrees, north and east positive; they are
+ * positions, not money, so they travel as numbers. They are never guessed: without them `unplaced`
+ * says why the company stands under "Not on the map".
  */
-export const companyHq = z.object({
-  city: z.string().min(1),
-  /** ISO 3166-1 alpha-2, in capitals. */
-  country: z.string().regex(/^[A-Z]{2}$/),
-  latitude: z.number().min(-90).max(90),
-  longitude: z.number().min(-180).max(180),
-});
+export const companyHq = z
+  .object({
+    city: z.string().min(1).nullable(),
+    /** ISO 3166-1 alpha-2, in capitals. */
+    country: z
+      .string()
+      .regex(/^[A-Z]{2}$/)
+      .nullable(),
+    latitude: z.number().min(-90).max(90).nullable(),
+    longitude: z.number().min(-180).max(180).nullable(),
+    unplaced: z.enum(HQ_UNPLACED).nullable().default(null),
+  })
+  .refine((hq) => hq.city !== null || hq.country !== null, 'a city, a country or both')
+  .refine(
+    (hq) => new Set([hq.latitude === null, hq.longitude === null, hq.unplaced !== null]).size === 1,
+    'on the map, or the reason why it is not',
+  );
 export type CompanyHq = z.infer<typeof companyHq>;
 
 /**
@@ -231,21 +256,24 @@ export type StatedPayments = z.infer<typeof statedPayments>;
 
 /**
  * One row of the portfolio grid (M9 metrics from packages/calc, null where not calculable). The
- * vehicle and sponsor ids let a page link a position to its vehicle and sponsor.
+ * ids let a page link a position to its vehicle and sponsor, and tie a task to its company or its
+ * fund. The last two default to null on parse so answers recorded before they existed still read.
  */
 export const investmentSummary = z.object({
   id: uuid,
   investmentNumber: z.string(),
+  companyId: uuid.nullable().default(null),
   companyName: z.string(),
   sponsorId: uuid,
   sponsorName: z.string(),
+  sponsorFundId: uuid.nullable().default(null),
   sponsorFundName: z.string().nullable(),
   vehicleId: uuid,
   vehicleName: z.string(),
   dealType: z.string(),
   sector: z.string().nullable(),
   geography: z.string().nullable(),
-  /** The company's head office; null when none is recorded (it is never placed by a guess). */
+  /** The company's head office; null when neither its city nor its country is recorded. */
   hq: companyHq.nullable(),
   /** The year of entryDate. */
   vintage: z.number().int(),
@@ -274,21 +302,26 @@ export const investmentSummary = z.object({
    */
   payments: paymentsBasis.default('dated'),
   stated: statedPayments.nullable().default(null),
-  /** Our value on the as-of date: the latest Locked mark with the cash that moved since (`reported`). */
+  /**
+   * Our value on the as-of date: the latest Locked mark with the cash that moved since
+   * (`reported`). For a sold position it is what is still owed, 0 once the sale is settled
+   * (docs/08 section 2, "After a sale").
+   */
   nav: decimalString.nullable(),
   /** The date of that mark. */
   navDate: isoDate.nullable(),
   /**
-   * The mark behind the value; null for a realized position and for one with no Locked mark. It
-   * defaults to null on parse so answers recorded before the field existed still read.
+   * The mark behind the value; null once nothing is owed on a sale, and for a position with no
+   * Locked mark. It defaults to null on parse so answers recorded before the field existed still
+   * read.
    */
   reported: reportedValue.nullable().default(null),
   grossMoic: decimalString.nullable(),
   grossIrr: decimalString.nullable(),
   /**
-   * Why grossIrr is missing or not meaningful; no_valuation: something still held has no Locked
-   * mark; payments_missing and undated_flows: a payment is not on record, or is known only within
-   * a stated total (docs/08 section 18).
+   * Why grossIrr is missing or not meaningful; no_valuation: something still held or owed has no
+   * Locked mark; payments_missing and undated_flows: a payment is not on record, or is known only
+   * within a stated total (docs/08 section 18).
    */
   irrFlag: z
     .enum([
@@ -400,6 +433,30 @@ export const statementBeside = z
   .strict();
 export type StatementBeside = z.infer<typeof statementBeside>;
 
+/**
+ * What a position holds of one class of its company, for a line beside its other facts (decision
+ * 0041, D21): a count, with the terms that say how it is told. A note of a dollar each is told by
+ * its amount, and a page puts the classes in the order a sale pays them.
+ */
+export const classHeld = z
+  .object({
+    classId: uuid,
+    shortName: z.string(),
+    securityType: z.string(),
+    /** Null while none of its terms has begun. */
+    terms: z
+      .object({
+        originalIssuePrice: decimalString.nullable(),
+        seniorityRank: z.number().int().nullable(),
+      })
+      .strict()
+      .nullable(),
+    /** Ours of it, 0 for none; null while our share of the vehicle that holds it is not on record. */
+    held: decimalString.nullable(),
+  })
+  .strict();
+export type ClassHeld = z.infer<typeof classHeld>;
+
 export const investmentDetail = investmentSummary.extend({
   companyId: uuid,
   sponsorFundId: uuid.nullable(),
@@ -469,6 +526,13 @@ export const investmentDetail = investmentSummary.extend({
    * field existed still read.
    */
   statements: z.array(statementBeside).default([]),
+  /**
+   * The classes of shares and notes of the company with what we hold of each on the as-of date.
+   * Null for a position that holds none of its own (a fund, a loan) and for a role that does not
+   * read them, so none on record is told from none shown. It defaults to null on parse so answers
+   * recorded before the field existed still read.
+   */
+  heldAs: z.array(classHeld).nullable().default(null),
 });
 export type InvestmentDetail = z.infer<typeof investmentDetail>;
 
@@ -484,6 +548,10 @@ export const sponsorPage = z.object({
   items: z.array(sponsorSummary),
   nextCursor: z.string().nullable(),
 });
+export type SponsorPage = z.infer<typeof sponsorPage>;
+
+/** The sponsors by name; `q` finds one by any name it goes by. */
+export const sponsorListQuery = pageQuery.extend({ q: filterText.optional() });
 
 export const vehicleSummary = z.object({
   id: uuid,
@@ -495,6 +563,10 @@ export const vehicleSummary = z.object({
   lpCommitmentsTotal: decimalString.nullable(),
 });
 export const vehicleList = z.object({ items: z.array(vehicleSummary) });
+export type VehicleList = z.infer<typeof vehicleList>;
+
+/** `q` finds a vehicle by any name it goes by. */
+export const vehicleListQuery = z.object({ q: filterText.optional() }).strict();
 
 /**
  * The quarter that is due on the as-of date (docs/04 M9, decision 0041 D15; dueQuarter in
@@ -524,7 +596,8 @@ export const dataHealth = z.object({
   ),
   /**
    * The latest quarter end a valuation version the reader reads, dated on or before the as-of
-   * date, reports for: the period the valuation board opens on. Null with no such version.
+   * date, reports for: the period the valuation board opens on. Null with no such version, and a
+   * version's own date only where none reports for a quarter end (latestQuarterOf).
    */
   latestValuationQuarter: isoDate.nullable(),
   /**
@@ -536,10 +609,40 @@ export const dataHealth = z.object({
 });
 export type DataHealth = z.infer<typeof dataHealth>;
 
+/** What a value in a file is, which decides how a spreadsheet shows it (decision 0041, D31). */
+export const VALUE_KINDS = [
+  'text',
+  /** Dollars and cents. */
+  'money',
+  /** A rate as the API has it: 0.125 for 12.5 percent. */
+  'percent',
+  'multiple',
+  /** A decimal that is none of these, such as years held. */
+  'number',
+  'count',
+  'year',
+  /** An ISO date. */
+  'day',
+  /** An ISO time in UTC. */
+  'moment',
+] as const;
+export type ValueKind = (typeof VALUE_KINDS)[number];
+
+/** A sheet of "Everything, for your own models" (everything.ts): what a row is, and its columns in their order. */
+export const dataSheet = z.object({
+  name: z.string(),
+  says: z.string(),
+  columns: z.array(z.object({ name: z.string(), kind: z.enum(VALUE_KINDS), says: z.string() })),
+});
+export type DataSheet = z.infer<typeof dataSheet>;
+
 export const dataDictionary = z.object({
   source: z.literal('config/definitions.json'),
   definitions: z.record(z.string(), z.unknown()),
+  /** What each column of that file holds, and the version of its names. */
+  everything: z.object({ version: z.number().int().positive(), sheets: z.array(dataSheet) }),
 });
+export type DataDictionary = z.infer<typeof dataDictionary>;
 
 /* ------------------------------------------------------------------------------------------------
  * Shared pieces for the aggregate views (vehicles, sponsors, clients, analytics, reports).
@@ -568,11 +671,14 @@ const pooledMultiples = z.object({
  */
 export const poolCoverage = z
   .object({
-    /** Positions held with no Locked mark. */
+    /** Positions held, or sold and still owed something, with no Locked mark. */
     withoutValue: z.number().int(),
-    /** Positions some payment into which is neither on record nor stated. */
+    /** Positions something paid into which is neither on record nor stated, so all else is open. */
     withoutPayments: z.number().int(),
-    /** Positions whose receipts are open: nobody states them, or somebody says more than is known. */
+    /**
+     * Positions whose receipts alone are open: nobody states them, somebody says more than is known,
+     * or what a sale brought is not on record.
+     */
     withoutDistributions: z.number().int(),
     /** Positions whose payments are stated as totals, so no IRR runs over them. */
     withoutDates: z.number().int(),
@@ -608,13 +714,21 @@ export const flowSeriesPoint = z.object({
   cumulativeNet: decimalString,
 });
 
+/**
+ * One part of the portfolio: the count and what was invested are of its active positions, and the
+ * NAV adds what is still owed for its sold ones, so the parts add up to the NAV of all positions
+ * (docs/08 section 2, "After a sale"). A part that holds nothing but such money counts 0.
+ */
 export const exposureBucket = z.object({
   key: z.string(),
   label: z.string(),
   count: z.number().int(),
   invested: decimalString.nullable(),
   nav: decimalString.nullable(),
-  /** Share of total NAV, a rate between 0 and 1; null when total NAV is not calculable. */
+  /**
+   * Share of the NAV of the active positions that have a value, a rate between 0 and 1; null
+   * where none in the bucket has one, or that NAV is zero.
+   */
   navShare: decimalString.nullable(),
   /**
    * How many of the `count` are not in `nav`, having no Locked mark, and how many not in
@@ -629,7 +743,7 @@ export type ExposureBucket = z.infer<typeof exposureBucket>;
 /**
  * One vehicle's NAV split by deal type (the stacked chart on the Exposure tab). Segments are
  * exposure buckets keyed by deal type code with taxonomy labels; their NAV shares are of the total
- * active NAV, like every other bucket.
+ * NAV, like every other bucket.
  */
 export const vehicleDealTypeRow = z.object({
   /** The vehicle id, the same key as the vehicle's bucket in exposures.vehicle. */
@@ -661,23 +775,25 @@ export const analyticsSummary = z.object({
     sponsor: z.array(exposureBucket),
     vintage: z.array(exposureBucket),
     /**
-     * NAV per vehicle and deal type over the active positions with a Locked mark, as Decimal sums
-     * (a position without one is left out). Vehicles by total NAV, largest first, then name;
+     * NAV per vehicle and deal type over the positions with a value, as Decimal sums (a held
+     * position with no Locked mark is left out). Vehicles by total NAV, largest first, then name;
      * each vehicle's segments in the order of the dealType buckets. Segment NAVs sum to the
-     * vehicle's NAV in `vehicle`; a vehicle with no Locked mark at all has no row.
+     * vehicle's NAV in `vehicle`; a vehicle with no value at all has no row.
      */
     vehicleByDealType: z.array(vehicleDealTypeRow),
   }),
   /**
    * NAV at each calendar quarter end, oldest first, the latest `analytics.navSeriesQuarters`
    * points: every visible position held then at its latest Locked mark for that quarter or an
-   * earlier one, with the cash that moved between that mark and the quarter end. Null for a
-   * quarter end at which a position held then, or one nobody says when it was bought, has no
-   * Locked mark yet (docs/08 section 2 and rule 18.8), never a partial sum.
+   * earlier one, with the cash that moved between that mark and the quarter end, and what was
+   * still owed for one sold by then. Null for a quarter end at which a position, or one that may
+   * have been held then because nobody says when it was bought, has no value yet (docs/08 section
+   * 2 and rule 18.8), never a partial sum.
    */
   navSeries: z.array(seriesPoint),
   /** Investment-level cash flows grouped by calendar year, oldest first. */
   flowsByYear: z.array(flowSeriesPoint),
+  /** The largest values: of positions held, and of sales something is still owed for. */
   topPositions: z.array(
     z.object({
       id: uuid,
@@ -685,6 +801,7 @@ export const analyticsSummary = z.object({
       companyName: z.string(),
       vehicleName: z.string(),
       nav: decimalString.nullable(),
+      /** Of the NAV of the active positions that have a value, as in the exposure buckets. */
       navShare: decimalString.nullable(),
       grossMoic: decimalString.nullable(),
       /** What the multiple stands on, so a page can say why there is none (docs/08 section 18). */
@@ -707,6 +824,32 @@ export type AnalyticsSummary = z.infer<typeof analyticsSummary>;
 export const commitmentMarkReason = z.enum(['no_position', 'client_directed', 'no_locked_mark']);
 export type CommitmentMarkReason = z.infer<typeof commitmentMarkReason>;
 
+/**
+ * What a sponsor's fund charges and how long it runs, as its documents state it: shares as
+ * decimals (0.02 is 2%). Null is not on record, never free of charge.
+ */
+export const fundTerms = z.object({
+  managementFee: decimalString.nullable(),
+  carriedInterest: decimalString.nullable(),
+  preferredReturn: decimalString.nullable(),
+  /** The last day it can make new investments. */
+  investmentPeriodEnd: isoDate.nullable(),
+  /** The day it ends, without extensions. */
+  termEnd: isoDate.nullable(),
+  /** The business days its agreement gives between the notice of a call and its due date. */
+  noticeDays: z.number().int().nullable(),
+});
+export type FundTerms = z.infer<typeof fundTerms>;
+/** A fund nobody has given the terms of. */
+export const NO_FUND_TERMS: FundTerms = {
+  managementFee: null,
+  carriedInterest: null,
+  preferredReturn: null,
+  investmentPeriodEnd: null,
+  termEnd: null,
+  noticeDays: null,
+};
+
 export const fundCommitmentRow = z.object({
   id: uuid,
   vehicleId: uuid,
@@ -718,6 +861,8 @@ export const fundCommitmentRow = z.object({
   sponsorFundName: z.string(),
   vintage: z.number().int().nullable(),
   strategy: z.string().nullable(),
+  /** The fund's own terms; none on parse for an answer recorded before the field existed. */
+  terms: fundTerms.default(NO_FUND_TERMS),
   /** Set only for client-directed (separate account) commitments the caller is entitled to see. */
   clientName: z.string().nullable(),
   amount: decimalString,
@@ -791,6 +936,9 @@ export const vehicleDetail = vehicleSummary.extend({
   currency: z.string(),
   closingCount: z.number().int(),
   finalCloseDate: isoDate.nullable(),
+  /** The last day it can make new investments, and the day it ends without extensions. */
+  investmentPeriodEnd: isoDate.nullable().default(null),
+  termEnd: isoDate.nullable().default(null),
   metrics: pooledMetrics,
   positions: z.array(investmentSummary),
   fundCommitments: z.array(fundCommitmentRow),
@@ -853,7 +1001,61 @@ export const clientList = z.object({
 });
 export type ClientList = z.infer<typeof clientList>;
 
+/** `q` finds a client by any name it goes by. */
+export const clientListQuery = asOfQuery.extend({ q: filterText.optional() });
+
 /* ---- Sponsors (M6 relationship intelligence, firm-side data only in the prototype) ---- */
+
+/**
+ * A company a sponsor's fund holds, with what the whole fund has in it at the latest date given.
+ * None of it is ours: our part of it is not worked out here.
+ */
+export const fundCompany = z.object({
+  id: uuid,
+  companyName: z.string(),
+  sector: z.string().nullable(),
+  /** The country of its head office. This and the next are null in an answer recorded before them. */
+  country: z.string().nullable().default(null),
+  /** Since when the fund holds it; the last day of the month where its report gives the month alone. */
+  firstInvested: isoDate.nullable().default(null),
+  /** The date of the figures; null while no figure of it is on record. */
+  asOf: isoDate.nullable(),
+  currency: z.string().nullable(),
+  cost: decimalString.nullable(),
+  value: decimalString.nullable(),
+  /** Value over cost, without what it has paid back; null with either missing, or with no cost. */
+  multiple: decimalString.nullable(),
+  /** The fund's share of the company. */
+  ownership: decimalString.nullable(),
+});
+export type FundCompany = z.infer<typeof fundCompany>;
+
+/** What a sponsor's fund holds, as its reports state it. */
+export const fundHoldings = z.object({
+  /** The latest date with figures, on or before the date of the page; null with none. */
+  asOf: isoDate.nullable(),
+  /** The latest date with figures after the date of the page, which are not shown; null with none. */
+  laterAsOf: isoDate.nullable(),
+  /** The largest value first; a company without a figure last. */
+  companies: z.array(fundCompany),
+  /** The companies with a cost and a value at `asOf`, added up; null when none has both. */
+  total: z
+    .object({
+      companies: z.number().int(),
+      cost: decimalString,
+      value: decimalString,
+      multiple: decimalString.nullable(),
+    })
+    .nullable(),
+});
+export type FundHoldings = z.infer<typeof fundHoldings>;
+/** What an answer recorded before the field existed says of a fund. */
+export const NO_FUND_HOLDINGS: FundHoldings = {
+  asOf: null,
+  laterAsOf: null,
+  companies: [],
+  total: null,
+};
 
 export const sponsorFundRow = z.object({
   id: uuid,
@@ -863,11 +1065,13 @@ export const sponsorFundRow = z.object({
   sizeTarget: decimalString.nullable(),
   sizeFinal: decimalString.nullable(),
   currency: z.string(),
+  terms: fundTerms.default(NO_FUND_TERMS),
   aliases: z.array(z.string()),
   holdings: z.number().int(),
   ourPositions: z.number().int(),
   /** Our commitment to this fund across visible commitments; null when none. */
   ourCommitment: decimalString.nullable(),
+  held: fundHoldings.default(NO_FUND_HOLDINGS),
 });
 
 export const sponsorDetail = sponsorSummary.extend({
@@ -904,36 +1108,82 @@ export const sponsorContact = z.object({
   interactions: z.number().int().nonnegative(),
   /** When the latest of them happened; null when there is none. */
   lastInteractionAt: z.string().nullable(),
+  /** The day of the latest, counted as each says its own (`occurredOn`). */
+  lastInteractionOn: isoDate.nullable(),
 });
 export type SponsorContact = z.infer<typeof sponsorContact>;
 
 export const sponsorContactList = z.object({ items: z.array(sponsorContact) });
 export type SponsorContactList = z.infer<typeof sponsorContactList>;
 
-export const interactionType = z.enum(['email', 'meeting', 'call', 'event']);
+export const interactionType = z.enum(['email', 'meeting', 'call', 'event', 'note']);
+
+/** The states of the next step of a note (docs/18 section 27). */
+export const NEXT_STEP_STATES = ['open', 'done', 'cancelled'] as const;
+export const nextStepState = z.enum(NEXT_STEP_STATES);
+export type NextStepState = z.infer<typeof nextStepState>;
+
+/** What somebody has to do after a call, a meeting or a note: the task it became. */
+export const nextStep = z.object({
+  id: uuid,
+  title: z.string(),
+  dueDate: isoDate,
+  /** Counted from the day of the answer; below zero once the day has gone by. */
+  daysToDue: z.number().int(),
+  /** Whose step it is. */
+  owner: z.object({ id: uuid, name: z.string() }),
+  state: nextStepState,
+  /** The reader may finish, drop or take it up again: it is theirs, or they wrote the note. */
+  isYours: z.boolean(),
+});
+export type NextStep = z.infer<typeof nextStep>;
+
+/** What a note is about, where that is more than its sponsor: one deal or one position. */
+export const noteSubject = z.object({
+  kind: z.enum(['deal', 'position']),
+  id: uuid,
+  name: z.string(),
+});
+export type NoteSubject = z.infer<typeof noteSubject>;
 
 /**
- * One captured interaction: when, who was on it and the summary a model drafted from the redacted
- * message. There is no subject and no body: neither is stored (rule 4, SEC-6.4).
+ * One interaction: captured from a mailbox (when, who was on it and the summary a model drafted
+ * from the redacted message), or written down by a person who was there (decision 0041, D24). A
+ * captured one has no subject and no body: neither is stored (rule 4, SEC-6.4).
  */
 export const sponsorInteraction = z.object({
   id: uuid,
   type: interactionType,
   occurredAt: z.string(),
+  /** Its day: the one somebody gave for a note, or the day the portal was on for a captured one. */
+  occurredOn: isoDate,
   /** A draft a model wrote and nobody approved; null when the record holds none. */
   aiSummary: z.string().nullable(),
+  /** What a person wrote about it. Null for a captured one, which never holds a message's text. */
+  note: z.string().nullable(),
+  about: noteSubject.nullable(),
+  /** The reader wrote it, or it came from their mailbox: only they take it back, and correct a note. */
+  isYours: z.boolean(),
+  /** When what it says was last put right; null when it stands as it was written. */
+  correctedAt: z.string().nullable(),
+  nextStep: nextStep.nullable(),
   /** The sponsor's contacts who were on it, by name. */
   contacts: z.array(z.object({ id: uuid, fullName: z.string() })),
   /** Our people who were on it, by display name: only those who opted in to capture (SEC-13.1). */
   colleagues: z.array(z.string()),
-  /** The person whose mailbox it was captured from. */
+  /** The person whose mailbox it was captured from, or who wrote it down. */
   capturedBy: z.string(),
 });
 export type SponsorInteraction = z.infer<typeof sponsorInteraction>;
 
+/** The interactions of a sponsor, a deal or a position, newest first. */
 export const sponsorInteractionPage = z.object({
+  /** The day of the answer. */
+  asOf: isoDate,
   items: z.array(sponsorInteraction),
   nextCursor: z.string().nullable(),
+  /** Who a next step can be given to: the people on record inside the walls of what it is about. */
+  people: z.array(z.object({ id: uuid, name: z.string() })),
 });
 export type SponsorInteractionPage = z.infer<typeof sponsorInteractionPage>;
 
@@ -1014,6 +1264,8 @@ export const capitalNoticeState = z.enum([
 export type CapitalNoticeState = z.infer<typeof capitalNoticeState>;
 
 export const capitalNoticeListQuery = pageQuery.extend({
+  /** Words of the company, the fund, the vehicle or the investment number it names (words.ts). */
+  q: filterText.optional(),
   state: capitalNoticeState.optional(),
   vehicleId: uuid.optional(),
   /**
@@ -1068,6 +1320,8 @@ export const capitalNoticePage = z.object({
   toConfirm: z.array(uuid),
   /** Those of the rest with cash flows on record in their time that are not their whole amount. */
   otherAmounts: z.array(uuid),
+  /** Those of both lists that nobody has reviewed and that something stands out about (`checks`): how many things do. */
+  toCheck: z.array(z.object({ id: uuid, count: z.number().int() })),
   alertDaysBeforeDue: z.number().int(),
 });
 export type CapitalNoticePage = z.infer<typeof capitalNoticePage>;
@@ -1182,6 +1436,28 @@ export const capitalNoticeAlert = z.enum([
 ]);
 export type CapitalNoticeAlert = z.infer<typeof capitalNoticeAlert>;
 
+/**
+ * One thing a notice is held against before it is paid (docs/18 section 3, decision 0041 D41): what
+ * may still be called, what our other accounts in the fund were asked for and whether each of them
+ * was, the same money twice, the parts it is made up of, and the days the fund's agreement gives.
+ */
+export const capitalNoticeCheck = z
+  .object({
+    rule: z.enum([
+      'may_be_called',
+      'same_share',
+      'others_have_theirs',
+      'on_record_once',
+      'parts_add_up',
+      'time_to_pay',
+    ]),
+    /** `not_known` where the record cannot say. None of them says that the notice is wrong. */
+    answer: z.enum(['fits', 'stands_out', 'not_known']),
+    says: z.string(),
+  })
+  .strict();
+export type CapitalNoticeCheck = z.infer<typeof capitalNoticeCheck>;
+
 /** One cash flow as a notice shows it: the way the money went is the sign of the amount. */
 const noticeCashFlow = z.object({ id: uuid, flowType: z.string(), amount: decimalString });
 
@@ -1250,6 +1526,13 @@ export const capitalNoticeDetail = capitalNoticeRow.extend({
   activeWireInstruction: wireInstructionRow.nullable(),
   /** The alerts in the contract's order; empty when nothing needs attention. */
   alerts: z.array(capitalNoticeAlert),
+  /** What our record says of it, while its money has not moved; what stands out comes first. */
+  checks: z.array(capitalNoticeCheck),
+  /**
+   * Who reviewed it, when, and why it is right where something stood out. Null while nobody has,
+   * and for one reviewed before the portal kept this.
+   */
+  review: z.object({ by: person, at: z.string(), reason: z.string().nullable() }).nullable(),
 });
 export type CapitalNoticeDetail = z.infer<typeof capitalNoticeDetail>;
 
@@ -1427,17 +1710,39 @@ export type Watchlist = z.infer<typeof watchlist>;
 
 /* ---- Audit, taxonomy, walls (SEC-11, SEC-5.3) ---- */
 
-export const auditQuery = pageQuery.extend({
+/** What the trail is asked for, whichever part of it is read. */
+export const auditFilters = z.object({
   entity: filterText.optional(),
   entityId: uuid.optional(),
   action: filterText.optional(),
+  /** Who did it. */
+  actorId: actorId.optional(),
+  /** Words of what the record is called, as the person who asks may read it. */
+  q: filterText.optional(),
+  /** The first and the last day, in UTC, both among them. */
+  from: isoDate.optional(),
+  to: isoDate.optional(),
   /** changes: without what was only opened, which the trail keeps as well (SEC-11.1). */
   show: z.enum(['changes']).optional(),
 });
+export type AuditFilters = z.infer<typeof auditFilters>;
+
+export const auditQuery = pageQuery
+  .extend({
+    ...auditFilters.shape,
+    /** The key of an event, for the ones after it; `cursor` gives the ones before. */
+    newer: pageQuery.shape.cursor,
+  })
+  .refine(({ cursor, newer }) => cursor === undefined || newer === undefined, {
+    message: 'Ask for the events before one or after one, not both',
+    path: ['newer'],
+  });
 
 /** A fact that was written over, or written for the first time (before: null). */
 export const auditChange = z.object({
   field: z.string(),
+  /** The date the figure is for, where one record holds figures for several: the plan of a base case. */
+  on: isoDate.optional(),
   before: z.string().nullable(),
   after: z.string().nullable(),
 });
@@ -1458,6 +1763,10 @@ export const auditEventRow = z.object({
   record: z.object({ name: z.string(), date: isoDate.nullable() }).nullable(),
   /** Old value and new, where the event keeps them; none without the record. */
   changes: z.array(auditChange),
+  /** Of a list that was taken away (SEC-5.5): which, how many rows, and the hash of an evidence file. */
+  taken: z
+    .object({ list: z.string(), rows: z.number().int(), sha256: z.string().nullable() })
+    .nullable(),
   reason: z.string().nullable(),
   requestId: z.string().nullable(),
 });
@@ -1465,7 +1774,9 @@ export type AuditEventRow = z.infer<typeof auditEventRow>;
 
 export const auditPage = z.object({
   items: z.array(auditEventRow),
+  /** The key the older events begin after, and the one the newer ones do; null where there are none. */
   nextCursor: z.string().nullable(),
+  previousCursor: z.string().nullable(),
 });
 export type AuditPage = z.infer<typeof auditPage>;
 
@@ -1477,6 +1788,8 @@ export const taxonomy = z.object({
         z.object({
           code: z.string(),
           label: z.string(),
+          /** What the term means in plain words, where its list has them. */
+          plainWords: z.string().optional(),
           parentCode: z.string().nullable(),
           active: z.boolean(),
           sortOrder: z.number().int(),
@@ -2563,6 +2876,12 @@ export const documentSummary = z.object({
   investmentId: uuid.nullable(),
   investmentNumber: z.string().nullable(),
   companyName: z.string().nullable(),
+  /**
+   * The deal the paper belongs to (decision 0041, D24). It then names no position and no fund, and
+   * whoever may not open the deal is not shown it.
+   */
+  opportunityId: uuid.nullable().default(null),
+  opportunityName: z.string().nullable().default(null),
   periodEnd: isoDate.nullable(),
   confidentiality: documentConfidentiality,
   /** SHA-256 of the bytes, hex: the duplicate key. */
@@ -2595,6 +2914,12 @@ export type DocumentDuplicate = z.infer<typeof documentDuplicate>;
 export const documentDetail = documentSummary.extend({
   /** Every other document with the same content hash the caller may see. */
   duplicates: z.array(documentDuplicate),
+  /**
+   * The files of the book its content was taken in as, newest first (decision 0041, D24): only
+   * those the caller may read a row of. GET /book/files/{id} gives each with its rows. Left out
+   * where no file is ever taken in, which is the demo.
+   */
+  takenInAs: z.array(z.object({ fileId: uuid, receivedAt: z.string() })).optional(),
 });
 export type DocumentDetail = z.infer<typeof documentDetail>;
 
@@ -2614,7 +2939,8 @@ export type DocumentPage = z.infer<typeof documentPage>;
 
 /**
  * Newest first (indexedAt, id). `q` is a full-text query over title, file name and text excerpt:
- * every word of it, each found by how it begins.
+ * every word of it, each found by how it begins. The documents of a position (`investmentId`) are
+ * its own, its fund's where it stands for our account there, and those of the deal it came from.
  */
 export const documentListQuery = pageQuery.extend({
   q: filterText.optional(),
@@ -2622,6 +2948,7 @@ export const documentListQuery = pageQuery.extend({
   reviewStatus: documentReviewStatus.optional(),
   investmentId: uuid.optional(),
   sponsorFundId: uuid.optional(),
+  opportunityId: uuid.optional(),
   periodEnd: isoDate.optional(),
 });
 
@@ -2645,12 +2972,23 @@ const documentClassifyCommand = z
     docType: docTypeCode,
     investmentId: uuid.optional(),
     sponsorFundId: uuid.optional(),
+    /** The deal it belongs to, instead of a position or a fund. */
+    opportunityId: uuid.optional(),
     periodEnd: isoDate.optional(),
     reason: plainText(500).optional(),
   })
   .strict();
-/** What a person says a document is: the type, and the links the type needs. */
-export const documentFacts = documentClassifyCommand.omit({ command: true });
+/**
+ * What a person says a document is: the type, and the links the type needs. One added to a deal may
+ * leave its type to its own words, and waits for a person when they do not say.
+ */
+export const documentFacts = documentClassifyCommand
+  .omit({ command: true })
+  .partial({ docType: true })
+  .refine((facts) => facts.docType !== undefined || facts.opportunityId !== undefined, {
+    path: ['docType'],
+    message: 'Say what kind of document it is.',
+  });
 export type DocumentFacts = z.infer<typeof documentFacts>;
 export const documentCommandBody = z.discriminatedUnion('command', [documentClassifyCommand]);
 export type DocumentCommandBody = z.infer<typeof documentCommandBody>;
@@ -2716,57 +3054,124 @@ export const documentAddResult = z.object({
 });
 export type DocumentAddResult = z.infer<typeof documentAddResult>;
 
-/* ---- Expected documents (M3 tracker; status derived from the clock and config, never stored) ---- */
+/* ---- Expected documents (M3 tracker; worked out from the record, the clock and config, never stored) ---- */
 
 /**
- * expected: not yet due; received: a classified document matched it; late: past due by less than
- * definitions.documents.missingAfterDays beyond the lateAfterDays grace; missing: later than that.
+ * expected: not yet due; received: a classified document answers it, or approved figures on record
+ * do; late: past due by less than definitions.documents.missingAfterDays beyond the lateAfterDays
+ * grace; missing: later than that.
  */
 export const expectedDocumentStatus = z.enum(['expected', 'received', 'late', 'missing']);
 export type ExpectedDocumentStatus = z.infer<typeof expectedDocumentStatus>;
 
+/** One paper a quarter waits for (docs/18 section 6). */
 export const expectedDocument = z.object({
+  /** Made of what the line is, so it is the same in every answer. */
   id: uuid,
+  /** The position it is about: a company's, a borrower's, or the one of a fund commitment. */
   investmentId: uuid.nullable(),
   investmentNumber: z.string().nullable(),
   companyName: z.string().nullable(),
+  /** The fund that sends it; null for the report of a company. */
   sponsorFundId: uuid.nullable(),
   sponsorFundName: z.string().nullable(),
+  /** The commitment whose account it states. */
+  commitmentId: uuid.nullable(),
+  /** The vehicle of ours it is for; null for what a fund sends once to everyone in it. */
+  vehicleId: uuid.nullable(),
+  vehicleName: z.string().nullable(),
+  /** The manager to ask. */
+  sponsorId: uuid,
+  sponsorName: z.string(),
   periodEnd: isoDate,
   docType: docTypeCode,
   dueDate: isoDate,
+  /** Null also when approved figures on record answer it and no paper is kept. */
   receivedDocumentId: uuid.nullable(),
+  /** The day the paper came, or the day those figures were approved. */
+  receivedOn: isoDate.nullable(),
+  /** The paper names the fund, several accounts of ours in it are waited for, and it does not say whose it is. */
+  fundOnly: z.boolean(),
   status: expectedDocumentStatus,
   /**
    * Whole days from the due date to the as-of day (negative while not yet due); for a received
    * document, from the due date to the day it was received, so a late receipt keeps its age.
    */
   ageDays: z.number().int(),
+  /** The day this manager's usually comes, from its last ones on record; null when too few are. */
+  usualOn: isoDate.nullable(),
+  /** The last time somebody recorded that they had asked for it. */
+  reminded: z.object({ on: isoDate, by: z.string() }).nullable(),
 });
 export type ExpectedDocument = z.infer<typeof expectedDocument>;
 
 export const expectedDocumentPage = z.object({
   items: z.array(expectedDocument),
   nextCursor: z.string().nullable(),
+  /** The first quarter that is followed by itself; null while the book holds nothing. */
+  followedFrom: isoDate.nullable(),
 });
 export type ExpectedDocumentPage = z.infer<typeof expectedDocumentPage>;
 
-/** Newest period first (periodEnd, dueDate, id). `asOf` is the day the status is judged on; the clock otherwise. */
+/** Newest due date first (dueDate, id). `asOf` is the day the status is judged on; the clock otherwise. */
 export const expectedDocumentListQuery = pageQuery.extend({
   periodEnd: isoDate.optional(),
   status: expectedDocumentStatus.optional(),
   investmentId: uuid.optional(),
   sponsorFundId: uuid.optional(),
+  sponsorId: uuid.optional(),
   asOf: isoDate.optional(),
 });
 
-/** Generate the expected rows of a quarter: one per active investment and per sponsor fund with a position. */
+/** What is late or missing, by the manager to ask, with the people there who are on record. */
+export const lateDocuments = z.object({
+  asOf: isoDate,
+  managers: z.array(
+    z.object({
+      sponsorId: uuid,
+      sponsorName: z.string(),
+      contacts: z.array(
+        z.object({
+          id: uuid,
+          fullName: z.string(),
+          title: z.string().nullable(),
+          email: z.string(),
+        }),
+      ),
+      items: z.array(expectedDocument),
+    }),
+  ),
+});
+export type LateDocuments = z.infer<typeof lateDocuments>;
+
+/** The most lines one reminder asks for. */
+export const REMINDER_LINES_MAX = 200;
+
+/** That a person asked a manager for papers, by their own mail: the app sends nothing. */
+export const expectedReminderBody = z
+  .object({
+    sponsorId: uuid,
+    contactId: uuid.nullable(),
+    lines: z.array(uuid).min(1).max(REMINDER_LINES_MAX),
+    sentOn: isoDate,
+  })
+  .strict();
+export type ExpectedReminderBody = z.infer<typeof expectedReminderBody>;
+
+export const expectedReminderResult = z.object({
+  sendingId: uuid,
+  sentOn: isoDate,
+  recorded: z.number().int(),
+});
+export type ExpectedReminderResult = z.infer<typeof expectedReminderResult>;
+
+/** Follow a quarter that is not followed by itself: one from before the book was kept here. */
 export const expectedDocumentGenerateBody = z.object({ periodEnd: quarterEndDate }).strict();
 export type ExpectedDocumentGenerateBody = z.infer<typeof expectedDocumentGenerateBody>;
 
 export const expectedDocumentGenerateResult = z.object({
   periodEnd: isoDate,
-  /** Rows created by this call; rows the quarter already had are counted as existing and left as they were. */
+  /** Lines this call opened; a quarter that is followed already has all of them. */
   created: z.number().int(),
   existing: z.number().int(),
 });
@@ -3186,17 +3591,39 @@ const wholeNumber = z.number().int().min(0);
 /** A decimal fraction between 0 and 1 as a JSON number (definitions.json keeps rates as decimals). */
 const fraction = z.number().min(0).max(1);
 
+/** Days after a quarter ends, and after the last quarter of a year. */
+const reportDays = z.object({ quarter: wholeNumber, yearEnd: wholeNumber }).strict();
+
 /**
- * config/definitions.json `documents`: when a quarter's report is due (days after the quarter end),
- * when it counts as late and then missing (days after the due date), the search page size, the
- * largest file a person may add and the limits the PDF reader works to.
+ * config/definitions.json `documents`: when a company's report and a fund's papers are due (days
+ * after the quarter end), when they count as late and then missing (days after the due date), how
+ * many of a manager's last papers say when it usually sends, how long a manager that was asked for a
+ * late paper has to answer before My work asks again, how many of a manager's papers on record a
+ * label is tried on before it is remembered (each is read twice), the search page size, the largest
+ * file a person may add and the limits the PDF reader works to.
  */
 export const documentDefinitions = z
   .object({
     _note: z.string().optional(),
     expectedDueDaysAfterQuarterEnd: wholeNumber,
+    fundReportDueDays: z
+      .object({
+        fund: reportDays,
+        fundOfFunds: reportDays,
+        fundOfFundsStrategies: z.array(z.string().startsWith('strategy.')),
+      })
+      .strict(),
     lateAfterDays: wholeNumber,
     missingAfterDays: wholeNumber,
+    usualArrival: z
+      .object({ ofLast: z.number().int().min(1), atLeast: z.number().int().min(1) })
+      .strict()
+      .refine((d) => d.atLeast <= d.ofLast, {
+        path: ['atLeast'],
+        message: 'No more papers can be asked for than are looked at',
+      }),
+    askAgainAfterDays: wholeNumber,
+    labelTrials: z.number().int().min(1).max(200),
     searchPageSize: z.number().int().min(1).max(200),
     maxFileBytes: z.number().int().min(1).max(MAX_FILE_BYTES),
     maxPdfBytes: z.number().int().min(1),
@@ -3348,7 +3775,7 @@ export const valueCreationPosition = z
     /** The calendar year of entryDate. */
     entryYear: z.number().int().nullable(),
     exitDate: isoDate.nullable(),
-    /** Held on the as-of date; a realized position holds no NAV. */
+    /** Held on the as-of date; the NAV of a position sold by then is what is still owed for it. */
     isActive: z.boolean(),
     /** `active` while held on the as-of date, `realized` once exited. */
     status: valueCreationStatus,
@@ -3520,8 +3947,8 @@ export function matchesValueCreationFilters(
 /**
  * One point of a position's indexed series: the entry snapshot (every company line at 100) and
  * then each approved quarter on or before the as-of date. EBITDA, EV and equity value are indexed
- * to 100 at entry; `markIndex` is the Locked mark for the quarter per 100 of the capital paid in by
- * the date the mark is counted from (docs/08 section 2), so cost reads as 100 on the same axis.
+ * to 100 at entry; `markIndex` is the Locked mark for the quarter per 100 of the capital paid in
+ * that the mark holds (docs/08 rule 18.10), so cost reads as 100 on the same axis.
  * Null where a figure is missing or its base is not positive.
  */
 export const valueCreationSeriesPoint = z

@@ -4,7 +4,7 @@ import { choose, figureOf } from './answers.js';
 import type { Answer, Candidate } from './answers.js';
 import { meets, whole } from './balances.js';
 import { holdUnfunded } from './commitment.js';
-import { doubt } from './draft.js';
+import { check, doubt } from './draft.js';
 import type { Draft } from './draft.js';
 import type { Fact } from './facts.js';
 import { gap } from './reading.js';
@@ -48,6 +48,7 @@ interface Known {
 
 const MORE_THAN_COMMITTED = 'The call is more than the commitment, so one of the two is not ours.';
 
+/** Answers whether the balances before this notice and after it are apart by its amount. */
 export function readStanding(
   stated: readonly Stated[],
   amount: Fact | null,
@@ -55,7 +56,7 @@ export function readStanding(
   against: Half | null,
   draft: Draft,
   payment: boolean,
-): void {
+): boolean {
   const open = stagesOf(stated.filter(of('unfunded')), stated);
   const sumsOf = (...concepts: readonly Concept[]): Stages =>
     stagesOf(
@@ -92,9 +93,13 @@ export function readStanding(
   const given = payment ? sumsOf('contributions') : sums;
   const contributed = (given.after ?? given.bare ?? (payment ? given.before : null))?.fact;
   const unfunded = (open.after ?? open.bare)?.fact;
-  if (own === null || contributed === undefined || unfunded === undefined) return;
+  const now = ({ after, bare }: Stages): Answer | null => after ?? bare;
+  const isMoved =
+    isApartBy(amount, sums.before, now(sums)) ||
+    (!payment && isApartBy(amount, now(open), open.before));
+  if (own === null || contributed === undefined || unfunded === undefined) return isMoved;
   // Before this call and after it are not to be mixed: the two have to be of one moment.
-  if (!payment && (given.after === null) !== (open.after === null) && !proven) return;
+  if (!payment && (given.after === null) !== (open.after === null) && !proven) return isMoved;
   const beside = [
     {
       value: again.soFar === null ? again.value : sizeOf(again.soFar),
@@ -103,12 +108,19 @@ export function readStanding(
     { value: sizeOf(totalOf(stated, 'outside_commitment')), words: 'called outside it' },
   ];
   const facts = { commitment: own, contributed, unfunded };
-  if (holdUnfunded(facts, beside, draft) === false && open.before === null)
-    doubt(
-      draft,
-      ['remaining_commitment'],
-      'The commitment less what was called is another figure.',
-    );
+  holdUnfunded(facts, beside, draft, {
+    keys: ['total_commitment', 'cumulative_called', 'remaining_commitment'],
+    why: 'The commitment less what was called is another figure.',
+    doubted: open.before === null ? ['remaining_commitment'] : [],
+  });
+  return isMoved;
+}
+
+/** Whether the smaller balance with the amount is the larger one. */
+function isApartBy(amount: Fact | null, small: Answer | null, large: Answer | null): boolean {
+  const [step, from, to] = [amount, small?.fact, large?.fact].map(sizeOf);
+  if (!step || !from || !to || !amount || !small || !large) return false;
+  return meets(from.plus(step), to, [amount, small.fact, large.fact]);
 }
 
 /** Of several of one kind the best that are not the whole fund's. */
@@ -195,8 +207,11 @@ function movedBy(
   const impact =
     totalOf(stated, 'impact') ?? (payment ? null : totalOf(stated, 'inside_commitment'));
   const effect = sizeOf(impact);
-  if (impact !== null && effect !== null)
-    return { value: effect, facts: [impact], words: payment ? 'given back' : 'taken off it' };
+  const called = payment ? null : sizeOf(amount);
+  if (impact !== null && effect !== null) {
+    const words = payment ? 'given back' : called?.eq(effect) === true ? 'called' : 'taken off it';
+    return { value: effect, facts: [impact], words };
+  }
   if (again.facts.length > 0 && again.value === null) return null;
   const back = again.value ?? ZERO;
   if (payment) {
@@ -209,7 +224,6 @@ function movedBy(
       words: back.isZero() && !taken.isZero() ? 'called' : words,
     };
   }
-  const called = sizeOf(amount);
   if (amount === null || called === null) return null;
   const outside = totalOf(stated, 'outside_commitment');
   const beside = sizeOf(outside);
@@ -298,16 +312,12 @@ function checkMoves(open: Stages, sums: Stages, known: Known, draft: Draft): voi
     const mark = (sign === '-') === by.value.isNegative() ? '+' : '-';
     const step =
       by.facts.length === 0 ? '' : ` ${mark} ${show(by.value.abs())} ${by.words} = ${show(made)}`;
-    draft.checks.push({
-      name: texts.name,
-      agrees,
-      says:
-        by.facts.length === 0 && agrees
-          ? `${show(was)} before this ${word} and after it${unit}.`
-          : `${show(was)} before this ${word}${step}, ${agrees ? 'as the paper says' : `and the paper says ${show(now)} after it: ${show(made.minus(now).abs())} apart`}${unit}.${agrees ? '' : ` ${texts.explains}`}`,
-    });
-    if (!agrees)
-      doubt(draft, [texts.key], `What stood before this ${word} and the ${word} do not make it.`);
+    const says =
+      by.facts.length === 0 && agrees
+        ? `${show(was)} before this ${word} and after it${unit}.`
+        : `${show(was)} before this ${word}${step}, ${agrees ? 'as the paper says' : `and the paper says ${show(now)} after it: ${show(made.minus(now).abs())} apart`}${unit}.${agrees ? '' : ` ${texts.explains}`}`;
+    const why = `What stood before this ${word} and the ${word} do not make it.`;
+    check(draft, { name: texts.name, agrees, says }, [texts.key], why);
   };
   compare(open, moved, payment ? '+' : '-', {
     name: `Commitment before and after this ${word}`,

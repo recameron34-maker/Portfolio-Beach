@@ -15,8 +15,10 @@ const INPUTS: FitInputs = {
   sponsorMoic: '1.6',
   commitment: 'fund',
   sectorShare: '0.1',
+  sectorUnplaced: '0',
   sponsorShare: '0.1',
   geographyShare: '0.3',
+  geographyUnplaced: '0',
   targetCommitment: '10000000',
   medianPosition: '10000000',
 };
@@ -53,8 +55,10 @@ describe('deal fit (docs/08 section 8)', () => {
         sponsorMoic: null,
         commitment: 'none',
         sectorShare: null,
+        sectorUnplaced: '0',
         sponsorShare: null,
         geographyShare: null,
+        geographyUnplaced: '0',
         targetCommitment: null,
         medianPosition: null,
       },
@@ -77,6 +81,29 @@ describe('deal fit (docs/08 section 8)', () => {
     expect(noTier.find((m) => m.key === 'sponsor_relationship')?.missing).toBe('tier_not_scored');
   });
 
+  it('scores a room only where what has no sector or geography on record could not change it', () => {
+    const rooms = (share: string, unplaced: string): unknown[] =>
+      dealFit(
+        {
+          ...INPUTS,
+          sectorShare: share,
+          sectorUnplaced: unplaced,
+          geographyShare: share,
+          geographyUnplaced: unplaced,
+        },
+        THRESHOLDS,
+      )
+        .filter(({ key }) => key === 'sector_room' || key === 'geography_room')
+        .map(({ score, missing }) => score?.toString() ?? missing);
+    expect(rooms('0.14', '0')).toEqual(['44', '80']);
+    // Any of the rest may be in this sector and this geography too, so neither share is known.
+    expect(rooms('0.14', '0.05')).toEqual(['unplaced_exposure', 'unplaced_exposure']);
+    expect(rooms('0', '1')).toEqual(['unplaced_exposure', 'unplaced_exposure']);
+    // At its cap or over it a sector has no room, whatever else is in it.
+    expect(rooms('0.25', '0.05')).toEqual(['0', 'unplaced_exposure']);
+    expect(rooms('0.7', '0.3')).toEqual(['0', '0']);
+  });
+
   it('keeps every score between 0 and 100, whatever the inputs', () => {
     const next = stream(42);
     const amount = (): string => (next() * 5).toFixed(4);
@@ -87,8 +114,10 @@ describe('deal fit (docs/08 section 8)', () => {
           sponsorMoic: next() < 0.1 ? null : amount(),
           commitment: (['fund', 'otherFund', 'none'] as const)[Math.floor(next() * 3)]!,
           sectorShare: next() < 0.1 ? null : (next() * 1.2).toFixed(4),
+          sectorUnplaced: next() < 0.5 ? '0' : (next() * 0.5).toFixed(4),
           sponsorShare: next() < 0.1 ? null : (next() * 1.2).toFixed(4),
           geographyShare: next() < 0.1 ? null : (next() * 1.2).toFixed(4),
+          geographyUnplaced: next() < 0.5 ? '0' : (next() * 0.5).toFixed(4),
           targetCommitment: next() < 0.1 ? null : (next() * 90_000_000).toFixed(2),
           medianPosition: next() < 0.1 ? null : (1 + next() * 30_000_000).toFixed(2),
         },

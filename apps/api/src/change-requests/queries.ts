@@ -6,6 +6,7 @@ import type { ChangeRequestRow, ChangeRequestState } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { EXACT_AT_FORMAT } from '../common/cursor.js';
+import { isShutOut } from '../work/records.js';
 
 /*
  * The one read of mon.deal_change_request (docs/04 M11, docs/18 section 8, decision 0013): the
@@ -36,6 +37,8 @@ export interface LoadedChangeRequest {
   details: unknown;
   ownerId: string | null;
   ownerName: string | null;
+  /** Whoever it was routed to cannot open it any more. */
+  ownerGone: boolean | null;
   submittedBy: string;
   submitterName: string;
   state: string;
@@ -62,6 +65,7 @@ function selectChangeRequests(tx: Tx) {
       details: changeRequest.details,
       ownerId: changeRequest.ownerId,
       ownerName: owner.displayName,
+      ownerGone: isShutOut(owner, 'core.investment', changeRequest.investmentId),
       submittedBy: changeRequest.submittedBy,
       submitterName: submitter.displayName,
       state: changeRequest.state,

@@ -11,6 +11,7 @@ import {
   documentDetail,
   documentIndexResult,
   expectedDocumentGenerateResult,
+  expectedReminderResult,
   extractionBatch,
   extractionRunDetail,
   featureFlag,
@@ -31,6 +32,8 @@ import type {
   DocumentIndexResult,
   ExpectedDocumentGenerateBody,
   ExpectedDocumentGenerateResult,
+  ExpectedReminderBody,
+  ExpectedReminderResult,
   ExtractionBatch,
   ExtractionBatchBody,
   ExtractionRunCommandBody,
@@ -49,6 +52,7 @@ import type { z as zod } from 'zod';
 import { api, ApiError } from '../api/client.js';
 import { MACHINES } from '@pb/workflows';
 import { base64Of, bytesOf } from '../lib/file-bytes.js';
+import { nameToSend } from '../lib/file-name.js';
 import { commandLabel, humanizeState } from '../lib/states.js';
 import { withoutReferences } from '../lib/references.js';
 import { whyFailed } from '../lib/unavailable.js';
@@ -335,40 +339,50 @@ export interface CommandVariables<C extends string> {
 }
 
 /**
- * The reads a write can change. A Locked valuation moves NAV wherever it is pooled (grid, one-pager,
- * performance, vehicle, sponsor, analytics, watchlist, weekly report) and every command changes the
- * version's own screen (its approval trail); a funded notice moves called and unfunded amounts,
- * the report's capital activity, its trade ticket and the wire register the ticket was approved
- * against. In the static preview these reads replay their recordings (metrics are never
+ * The reads a write can change. A Locked valuation moves NAV wherever it is pooled and every command
+ * changes the version's own screen (its approval trail); a funded notice moves called and unfunded
+ * amounts, the report's capital activity, its trade ticket and the wire register the ticket was
+ * approved against. In the static preview these reads replay their recordings (metrics are never
  * recomputed), so refreshing them costs nothing; against the API it keeps every page true after a
  * write, including the reads held fresh for a minute. The per-domain api files (the api.ts
  * beside each Phase 3 page folder) spread these lists into their own.
  */
 /**
- * The valuation suggestions (decision 0023). They are worked out again when a statement or a
- * report is approved, when an import is promoted and when a valuation is locked or reopened, and
- * what they offer follows the valuation versions of their quarter, so each of those writes
- * refreshes them.
+ * Every read with a figure of a position in it: its own pages, what its classes are worth, the
+ * suggestions for its value (decision 0023), wherever it is pooled, and the files still waiting on
+ * Add files, which are compared with what is on record. A payment, a mark, a quarter and a new
+ * position each move some of them, so whoever writes one of those refreshes them all: a page that
+ * still said the figure from before would look as right as one that does not.
  */
-const SUGGESTION_READS: QueryKey[] = [['valuation-suggestions'], ['valuation-suggestion']];
+export const FIGURE_READS: QueryKey[] = [
+  ['valuation-suggestions'],
+  ['valuation-suggestion'],
+  ['investment'],
+  ['investments'],
+  ['investment-performance'],
+  ['securities'],
+  ['vehicle'],
+  ['vehicles'],
+  ['sponsor'],
+  ['sponsors'],
+  ['commitments'],
+  ['clients'],
+  ['analytics-summary'],
+  ['missing'],
+  ['statements'],
+  ['pacing'],
+  ['watchlist'],
+  ['weekly-report'],
+  ['book-reading'],
+];
 
 export const VALUATION_KEYS: QueryKey[] = [
   ['valuations'],
   ['valuation'],
-  ...SUGGESTION_READS,
-  ['investment'],
-  ['investments'],
-  ['investment-performance'],
-  ['vehicle'],
-  ['vehicles'],
-  ['sponsor'],
-  ['analytics-summary'],
-  ['missing'],
-  ['pacing'],
-  ['watchlist'],
-  ['weekly-report'],
+  ...FIGURE_READS,
   ['audit'],
 ];
+/** A notice that is reconciled writes its payment as a cash flow, which every return is worked out from. */
 export const NOTICE_KEYS: QueryKey[] = [
   ['capital-notices'],
   ['capital-notice'],
@@ -376,13 +390,7 @@ export const NOTICE_KEYS: QueryKey[] = [
   ['trade-ticket'],
   ['wire-instructions'],
   ['wire-instruction'],
-  ['investment'],
-  ['commitments'],
-  ['vehicle'],
-  ['sponsor'],
-  ['clients'],
-  ['missing'],
-  ['weekly-report'],
+  ...FIGURE_READS,
   ['audit'],
 ];
 
@@ -395,22 +403,22 @@ const INTAKE_KEYS: QueryKey[] = [
   ['intake-files'],
   ['intake-file'],
   ['intake-exports'],
-  ...SUGGESTION_READS,
-  ['investment'],
-  ['investments'],
-  ['investment-performance'],
+  ...FIGURE_READS,
   ['data-health'],
-  ['missing'],
-  ['analytics-summary'],
-  ['pacing'],
-  ['watchlist'],
-  ['weekly-report'],
   ['audit'],
 ];
 
-/** Refresh every read under these keys; the per-domain api files call it after their own writes. */
+/** What any write can change: a line leaves My work, and a day of the calendar is done, by its step. */
+export const DUE_KEYS: QueryKey[] = [['work'], ['calendar']];
+
+/**
+ * Refresh every read under these keys, with what waits and what is due. The per-domain api files
+ * call it after their own writes.
+ */
 export function invalidate(queryClient: QueryClient, keys: QueryKey[]): void {
-  void Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+  void Promise.all(
+    [...keys, ...DUE_KEYS].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+  );
 }
 
 export function useValuationCommand(): UseMutationResult<
@@ -506,7 +514,12 @@ export function postDocumentCommand(
   return post(`/api/v1/documents/${encodeURIComponent(id)}/commands`, documentDetail, body);
 }
 
-/** POST /api/v1/expected-documents/generate: the expected rows of a quarter; operations only; existing rows kept. */
+/** POST /api/v1/expected-documents/reminders: that a manager was asked, on a day; nothing is sent. */
+export function postReminder(body: ExpectedReminderBody): Promise<ExpectedReminderResult> {
+  return post('/api/v1/expected-documents/reminders', expectedReminderResult, body);
+}
+
+/** POST /api/v1/expected-documents/generate: follow a quarter from before the book was kept; operations only. */
 export function postGenerateExpectedDocuments(
   body: ExpectedDocumentGenerateBody,
 ): Promise<ExpectedDocumentGenerateResult> {
@@ -529,6 +542,10 @@ const DOCUMENT_KEYS: QueryKey[] = [
   ['audit'],
 ];
 
+/** Has every page that shows documents ask for them again, after one was added or changed. */
+export const refreshDocuments = (queryClient: QueryClient): void =>
+  invalidate(queryClient, DOCUMENT_KEYS);
+
 export function useIndexDocuments(): UseMutationResult<DocumentIndexResult, Error, void> {
   const queryClient = useQueryClient();
   return useMutation({
@@ -547,7 +564,7 @@ export function useAddDocument(): UseMutationResult<
   return useMutation({
     mutationFn: async ({ file, filedAs }) =>
       postDocument({
-        fileName: file.name,
+        fileName: nameToSend(file.name),
         contentBase64: base64Of(await bytesOf(file)),
         ...(filedAs === undefined ? {} : { filedAs }),
       }),
@@ -605,20 +622,12 @@ const EXTRACTION_KEYS: QueryKey[] = [
   ['extraction-batches'],
   ['extraction-runs'],
   ['extraction-run'],
-  ...SUGGESTION_READS,
+  ...FIGURE_READS,
   ['documents'],
   ['document'],
   ['monitoring-board'],
-  ['investment'],
-  ['investments'],
-  ['investment-performance'],
   ['data-health'],
   ['data-exceptions'],
-  ['missing'],
-  ['analytics-summary'],
-  ['pacing'],
-  ['watchlist'],
-  ['weekly-report'],
   ['audit'],
 ];
 
@@ -655,7 +664,19 @@ export function useExtractionRunCommand(): UseMutationResult<
   });
 }
 
-/** Generated rows appear on the tracker and the monitoring board; the generation is audited. */
+export function useRecordReminder(): UseMutationResult<
+  ExpectedReminderResult,
+  Error,
+  ExpectedReminderBody
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ExpectedReminderBody) => postReminder(body),
+    onSuccess: () => invalidate(queryClient, EXPECTED_KEYS),
+  });
+}
+
+/** An opened quarter appears on the tracker and the monitoring board; opening it is audited. */
 const EXPECTED_KEYS: QueryKey[] = [['expected-documents'], ['monitoring-board'], ['audit']];
 
 export function useGenerateExpectedDocuments(): UseMutationResult<

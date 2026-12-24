@@ -220,7 +220,12 @@ function columnsOf(draw: Draw): Column[] {
       field: 'vehicle',
       cell: () => `Sample Beach Co-Invest ${pick(['I', 'II'])}`,
     },
-    { heading: 'Sector', field: 'sector', cell: () => pick(['Software', 'Tech', 'Aerospace', '']) },
+    // A blank before the names can stand for the sector over it, so a gap is said to be one here.
+    {
+      heading: 'Sector',
+      field: 'sector',
+      cell: () => pick(['Software', 'Tech', 'Aerospace', 'n/a']),
+    },
     { heading: 'As of', field: 'asOf', cell: () => dateCell('2026-09-30') },
     {
       heading: pick(['Investment Date', 'Date of Investment']),

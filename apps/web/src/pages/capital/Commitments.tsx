@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -7,7 +6,10 @@ import type { CommitmentList, FundCommitmentRow } from '@pb/contracts';
 import { CAPITAL_TABS } from '../../app/nav.js';
 import { commitmentsQuery } from '../../app/queries.js';
 import { HorizontalBars } from '../../components/charts/index.js';
+import { ListBar } from '../../components/ListBar.js';
+import { ListSearch } from '../../components/ListSearch.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Card,
   EmptyLine,
@@ -18,17 +20,23 @@ import {
   PageSkeleton,
   SectionHeader,
   StatTile,
-  TableWrap,
   TabNav,
-  Toolbar,
 } from '../../components/ui.js';
 import { formatDate, formatMoneyM, joinList, labelOf, MISSING, plural } from '../../lib/format.js';
+import { foundBy, useListAddress } from '../../lib/list-address.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { RecordButton, RecordResult } from '../book/RecordButton.js';
-import { COMMITMENT_RETURNS, CommitmentFigures, CommitmentHeads } from './commitment-figures.js';
-import { distinctNames, unfundedCaveats, unfundedChart } from './notices.js';
+import {
+  COMMITMENT_RETURNS,
+  CommitmentFigures,
+  CommitmentHeads,
+  FundTermsLines,
+} from './commitment-figures.js';
+import { commitmentColumns, commitmentLines } from './commitment-file.js';
+import { noticeVehicles, unfundedCaveats, unfundedChart } from './notices.js';
 import './capital.css';
 import { balanceTiles } from '../../lib/tiles.js';
 
@@ -113,7 +121,7 @@ function CommitmentsTable({
 }): ReactNode {
   const t = list.totals;
   return (
-    <TableWrap label="Commitments">
+    <TableWrap label="Commitments" file="above">
       <table className="pb-table pb-cap-commitments" aria-label="Commitments">
         <thead>
           <tr>
@@ -132,6 +140,7 @@ function CommitmentsTable({
                     <span key={i}>{part}</span>
                   ))}
                 </span>
+                <FundTermsLines terms={r.terms} asOf={list.asOf} />
               </td>
               <td className="pb-cap-vehicle">
                 {/* The API names a client only for a separate account the reader may see; a
@@ -195,7 +204,8 @@ function countOutside(rows: readonly FundCommitmentRow[]): { count: number; word
  * and what stays unfunded. Totals come from the API (docs/08); the page never sums money.
  */
 export function CommitmentsPage(): ReactNode {
-  const [vehicle, setVehicle] = useState('');
+  const [address, narrowBy] = useListAddress('commitments');
+  const { q: words, vehicle = '' } = address;
   const q = useQuery({
     ...commitmentsQuery,
     placeholderData: keepPreviousData,
@@ -220,8 +230,14 @@ export function CommitmentsPage(): ReactNode {
   }
   const list = q.data;
   const t = list.totals;
-  const vehicles = distinctNames(list.items.map((r) => r.vehicleName));
-  const rows = vehicle === '' ? list.items : list.items.filter((r) => r.vehicleName === vehicle);
+  const vehicles = noticeVehicles(list.items);
+  const vehicleName = vehicles.find((v) => v.id === vehicle)?.name;
+  const everyOne = vehicle === '' && words === undefined;
+  const rows = list.items.filter(
+    (r) =>
+      (vehicle === '' || r.vehicleId === vehicle) &&
+      foundBy(words, [r.sponsorFundName, r.sponsorName, r.vehicleName, r.clientName]),
+  );
   // A commitment with no recorded cash flow counts in Committed only. Each tile that leaves one
   // out says how many it covers (a count of rows, never a sum), so Committed less Called is not
   // read as Unfunded.
@@ -292,7 +308,7 @@ export function CommitmentsPage(): ReactNode {
       <Card testId="commitments-card">
         <SectionHeader
           aside={
-            vehicle === ''
+            everyOne
               ? plural(rows.length, 'commitment')
               : `${rows.length} of ${plural(list.items.length, 'commitment')}`
           }
@@ -300,36 +316,65 @@ export function CommitmentsPage(): ReactNode {
         >
           Commitments
         </SectionHeader>
-        <Toolbar>
+        <ListBar
+          views="/capital-activity/commitments"
+          file={
+            rows.length === 0
+              ? null
+              : tableFile(
+                  'commitments',
+                  commitmentColumns(
+                    ['Sponsor fund', 'Sponsor', 'Vintage', 'Strategy', 'Vehicle', 'Client'],
+                    { withTerms: true },
+                  ),
+                  commitmentLines(rows, everyOne ? t : undefined),
+                  {
+                    ...underFilters('commitments', address, {
+                      vehicle: () => vehicleName ?? 'One vehicle',
+                    }),
+                    asOf: list.asOf,
+                  },
+                )
+          }
+          busy={false}
+        >
+          <ListSearch
+            words={address.q}
+            narrowBy={narrowBy}
+            label="Search"
+            placeholder="Fund, sponsor or client"
+          />
           <Field>
             <Label htmlFor="commitment-vehicle">Vehicle</Label>
             <Dropdown
               id="commitment-vehicle"
               className="pb-cap-filter is-wide"
-              value={vehicle === '' ? 'All vehicles' : vehicle}
+              value={vehicle === '' ? 'All vehicles' : (vehicleName ?? 'One vehicle')}
               selectedOptions={[vehicle]}
-              onOptionSelect={(_e, d) => setVehicle(d.optionValue ?? '')}
+              onOptionSelect={(_e, d) => narrowBy({ vehicle: d.optionValue ?? '' })}
             >
               <Option value="">All vehicles</Option>
               {vehicles.map((v) => (
-                <Option key={v} value={v}>
-                  {v}
+                <Option key={v.id} value={v.id}>
+                  {v.name}
                 </Option>
               ))}
             </Dropdown>
           </Field>
-        </Toolbar>
+        </ListBar>
         {rows.length === 0 ? (
           <EmptyState
             title="No commitments"
             detail="No commitment you are entitled to see is recorded for this selection."
           />
         ) : (
-          <CommitmentsTable rows={rows} list={list} showTotal={vehicle === ''} />
+          <CommitmentsTable rows={rows} list={list} showTotal={everyOne} />
         )}
-        {vehicle === '' ? null : (
+        {everyOne ? null : (
           <p className="pb-meta">
-            The total covers every vehicle, so it shows only with All vehicles selected.
+            {words === undefined
+              ? 'The total covers every vehicle, so it shows only with All vehicles selected.'
+              : 'The total covers every commitment, so it shows only without a search.'}
           </p>
         )}
         <p className="pb-meta" data-testid="commitments-note">

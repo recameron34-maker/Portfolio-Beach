@@ -1,12 +1,20 @@
 import { capitalNoticeControlDetail } from './controls.js';
+import { auditChoices, auditEvidence, auditEvidenceCommand } from './evidence.js';
 import { BOOK_ROUTES } from './routes-book.js';
+import { statementsAgainstRecord, statementsQuery } from './against-record.js';
+import { LABEL_ROUTES } from './routes-labels.js';
+import { LIST_ROUTES } from './routes-lists.js';
 import { missingData } from './missing.js';
 import { CONTROL_ROUTES } from './routes-controls.js';
 import { DISCLOSURE_ROUTES } from './routes-disclosures.js';
 import { DISTRIBUTION_ROUTES } from './routes-distributions.js';
+import { NOTE_ROUTES } from './routes-notes.js';
 import { REPORTING_ROUTES } from './routes-reporting.js';
+import { SECURITIES_ROUTES } from './routes-securities.js';
 import { STATISTIC_ROUTES } from './routes-statistics.js';
 import { UNDERWRITING_ROUTES } from './routes-underwriting.js';
+import { SCHEDULE_ROUTES } from './routes-schedule.js';
+import { WORK_ROUTES } from './routes-work.js';
 import { pacingView } from './pacing.js';
 import { reportFileBytes } from './reporting.js';
 import type { RouteDefinition } from './route.js';
@@ -104,7 +112,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     tags: ['portfolio'],
     roles: [],
     auth: true,
-    query: s.pageQuery,
+    query: s.sponsorListQuery,
     response: s.sponsorPage,
   },
   {
@@ -114,6 +122,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     tags: ['portfolio'],
     roles: [],
     auth: true,
+    query: s.vehicleListQuery,
     response: s.vehicleList,
   },
   {
@@ -136,6 +145,17 @@ export const ROUTES: readonly RouteDefinition[] = [
     auth: true,
     query: s.asOfQuery,
     response: missingData,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/data/statements`,
+    summary:
+      'Statement against record: the latest statement of each account the caller can see, or every one of an account, line by line beside what our own record gives on its date, with what sets the two apart (M1)',
+    tags: ['data'],
+    roles: [],
+    auth: true,
+    query: statementsQuery,
+    response: statementsAgainstRecord,
   },
   {
     method: 'GET',
@@ -190,7 +210,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     method: 'GET',
     path: `${API_PREFIX}/sponsors/{id}/interactions`,
     summary:
-      'The interactions captured with a sponsor, newest first, each with its draft summary and the people on it; never a subject or a body (404 when the sponsor is not visible)',
+      'The interactions with a sponsor, newest first: captured ones with their draft summary, and what people wrote down by hand; never a subject or a body of a message (404 when the sponsor is not visible)',
     tags: ['relationships'],
     roles: s.RELATIONSHIP_READ_ROLES,
     auth: true,
@@ -216,7 +236,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     tags: ['clients'],
     roles: [],
     auth: true,
-    query: s.asOfQuery,
+    query: s.clientListQuery,
     response: s.clientList,
   },
   {
@@ -366,6 +386,27 @@ export const ROUTES: readonly RouteDefinition[] = [
     auth: true,
     query: s.auditQuery,
     response: s.auditPage,
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/audit/choices`,
+    summary: 'The people on the audit trail and the actions it has, for the choices over it',
+    tags: ['admin'],
+    roles: ['operations', 'approver', 'auditor', 'platform_admin'],
+    auth: true,
+    response: auditChoices,
+  },
+  {
+    method: 'POST',
+    path: `${API_PREFIX}/audit/evidence`,
+    summary:
+      'Takes the audit trail away under the filters of its page: every event, the SHA-256 of the lines of the file, and one event on the trail that keeps both (SEC-5.5, SEC-11.1). 422 above 50,000 events, and for a large file without a reason',
+    tags: ['admin'],
+    roles: ['operations', 'approver', 'auditor', 'platform_admin'],
+    auth: true,
+    body: auditEvidenceCommand,
+    responseStatus: 201,
+    response: auditEvidence,
   },
   {
     method: 'GET',
@@ -636,7 +677,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     method: 'GET',
     path: `${API_PREFIX}/expected-documents`,
     summary:
-      'Expected documents with their status (expected, received, late, missing) and age, newest period first',
+      'What the quarters followed wait for, each with its status (expected, received, late, missing) and age, newest due date first',
     tags: ['documents'],
     roles: [],
     auth: true,
@@ -644,10 +685,32 @@ export const ROUTES: readonly RouteDefinition[] = [
     response: s.expectedDocumentPage,
   },
   {
+    method: 'GET',
+    path: `${API_PREFIX}/expected-documents/late`,
+    summary: 'What is late or missing, by the manager to ask, with its contacts on record',
+    tags: ['documents'],
+    roles: ['operations', 'deal_team'],
+    auth: true,
+    response: s.lateDocuments,
+  },
+  {
+    method: 'POST',
+    path: `${API_PREFIX}/expected-documents/reminders`,
+    summary:
+      'Record that a manager was asked for papers that are late, on a day; the app sends nothing itself',
+    tags: ['documents'],
+    roles: ['operations', 'deal_team'],
+    auth: true,
+    body: s.expectedReminderBody,
+    response: s.expectedReminderResult,
+    responseStatus: 201,
+    idempotent: true,
+  },
+  {
     method: 'POST',
     path: `${API_PREFIX}/expected-documents/generate`,
     summary:
-      'Generate the expected documents of a quarter for every active investment and sponsor fund; existing rows are kept',
+      'Follow a quarter from before the book was kept here; the later ones are followed by themselves',
     tags: ['documents'],
     roles: ['operations'],
     auth: true,
@@ -755,5 +818,31 @@ export const ROUTES: readonly RouteDefinition[] = [
   ...DISCLOSURE_ROUTES,
   ...STATISTIC_ROUTES,
   ...DISTRIBUTION_ROUTES,
+  ...NOTE_ROUTES,
   ...BOOK_ROUTES,
+  ...LABEL_ROUTES,
+  ...LIST_ROUTES,
+  ...WORK_ROUTES,
+  ...SCHEDULE_ROUTES,
+  ...SECURITIES_ROUTES,
 ];
+
+type Method = RouteDefinition['method'];
+
+const routeAt = (method: string, path: string): RouteDefinition | undefined =>
+  ROUTES.find((r) => r.method === method && r.path === `${API_PREFIX}${path}`);
+
+/** The roles a route admits, `{param}` for a parameter of its path; none when it is open to every role. */
+export const routeRoles = (method: string, path: string): readonly string[] =>
+  routeAt(method, path)?.roles ?? [];
+
+/** True when the signed-in roles may use a route; an empty role list means any signed-in user. */
+export const mayUse = (roles: readonly string[], allowed: readonly string[]): boolean =>
+  allowed.length === 0 || roles.some((role) => allowed.includes(role));
+
+/** Whether one of a person's roles may call a route the contract has; one it does not have is a mistake of the caller. */
+export function mayCall(roles: readonly string[], method: Method, path: string): boolean {
+  if (routeAt(method, path) === undefined)
+    throw new Error(`the contract has no route ${method} ${path}`);
+  return mayUse(roles, routeRoles(method, path));
+}

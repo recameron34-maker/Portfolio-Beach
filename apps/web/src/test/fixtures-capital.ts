@@ -11,6 +11,7 @@ import type {
   WireInstructionPage,
   WireInstructionRow,
 } from '@pb/contracts';
+import { NO_FUND_TERMS } from '@pb/contracts';
 import { AS_OF, ID, markBehind, noticeFixture } from './fixtures.js';
 import { USER_ID } from './fixtures-valuations.js';
 
@@ -346,6 +347,7 @@ export function noticePageFixture(
     attention: items.filter((n) => n.state !== 'Reconciled'),
     toConfirm: [],
     otherAmounts: [],
+    toCheck: [],
     alertDaysBeforeDue: 3,
   };
 }
@@ -372,6 +374,8 @@ export function noticeDetailFixture(
     ticket: ticketFixture(),
     activeWireInstruction: wireRowFixture(),
     alerts: ['wire_changed', 'urgency_language', 'due_within_two_business_days'],
+    checks: [],
+    review: null,
     ...overrides,
   };
 }
@@ -400,6 +404,8 @@ export function settledDetailFixture(): CapitalNoticeDetail {
     ticket: ticketRows()[2] ?? null,
     activeWireInstruction: wireRows()[3] ?? null,
     alerts: [],
+    checks: [],
+    review: null,
   };
 }
 
@@ -419,6 +425,7 @@ function commitment(overrides: Partial<FundCommitmentRow>): FundCommitmentRow {
     sponsorFundName: 'Kelpwood Fund I',
     vintage: 2015,
     strategy: 'strategy.buyout',
+    terms: NO_FUND_TERMS,
     clientName: null,
     amount: '25000000.00',
     called: '22775000',

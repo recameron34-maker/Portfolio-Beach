@@ -1,0 +1,876 @@
+import { describe, expect, it } from 'vitest';
+import { addDays } from '@pb/calc';
+import {
+  caseWork,
+  changeRequestWork,
+  closingWork,
+  diligenceWork,
+  disclosureWork,
+  documentWork,
+  exceptionWork,
+  fileWork,
+  labelWork,
+  lateWork,
+  mentionWork,
+  nextStepWork,
+  noticePayment,
+  noticeWork,
+  packageWork,
+  runWork,
+  statisticWork,
+  suggestionWork,
+  taskWork,
+  valuationWork,
+  valuesToPropose,
+  wireWork,
+  readersDay,
+  weekEnd,
+  WORK_GROUPS,
+  WORK_KINDS,
+  WORK_STEPS,
+  workGroup,
+  workList,
+  workShown,
+} from './controls-work.js';
+import type { WaitingRows, WorkDesk, WorkItem } from './controls-work.js';
+import {
+  capitalNoticeMachine,
+  dealChangeRequestMachine,
+  exceptionMachine,
+  nextStepMachine,
+  reportingPackageMachine,
+  valuationMachine,
+  valuationSuggestionMachine,
+} from './machines.js';
+import type { CapitalNoticeState } from './machines.js';
+
+/* Made-up people and records: what each kind of line asks, of whom, and by when. */
+
+const ANA = { id: 'ana', name: 'Ana Field' };
+const BEN = { id: 'ben', name: 'Ben Moss' };
+const COMPANY = { id: 'pos-1', name: 'Trial Cedar Holdings' };
+const TODAY = '2025-08-20'; // a Wednesday
+const DESK: WorkDesk = { tradeTickets: true, recordPayment: ['operations', 'deal_team'] };
+const PRIVATE_DESK: WorkDesk = { ...DESK, tradeTickets: false };
+const DAYS = { days: 75, toleranceDays: 7, roles: ['operations'] };
+
+const reader = (roles: string[], id = 'ana') => ({ is: [id], roles });
+type Item = WorkItem<{ id: string; name: string }>;
+const listFor = (items: readonly (Item | null)[], roles: string[], id = 'ana', today = TODAY) =>
+  workList(
+    items.filter((item) => item !== null),
+    reader(roles, id),
+    today,
+  );
+
+const REPORT_DAYS = { quarter: 90, yearEnd: 120 };
+const notice = (state: CapitalNoticeState, over: object = {}) => ({
+  id: 'n-1',
+  about: COMPANY,
+  state,
+  noticeType: 'notice_type.capital_call',
+  issueDate: '2025-08-04',
+  dueDate: '2025-08-18',
+  amount: '1250000',
+  currency: 'USD',
+  payment: null,
+  standsOut: 0,
+  rowVersion: 1,
+  ...over,
+});
+const valuation = (over: object = {}) => ({
+  id: 'v-1',
+  about: COMPANY,
+  state: 'OpsPrepared' as const,
+  quarterEnd: '2025-06-30',
+  version: 1,
+  fairValue: '4200000',
+  currency: 'USD',
+  preparedBy: BEN.id,
+  sourceReviewers: [] as string[],
+  since: '2025-08-12',
+  rowVersion: 3,
+  ...over,
+});
+
+describe('the week and the day a line is judged by', () => {
+  it('ends the week on its Sunday, and on a weekend with the week that comes', () => {
+    expect(weekEnd('2025-08-18')).toBe('2025-08-24'); // Monday
+    expect(weekEnd('2025-08-22')).toBe('2025-08-24'); // Friday
+    expect(weekEnd('2025-08-23')).toBe('2025-08-31'); // Saturday
+    expect(weekEnd('2025-08-24')).toBe('2025-08-31'); // Sunday
+    expect(weekEnd('2025-12-31')).toBe('2026-01-04'); // over the end of a year
+  });
+
+  it('is overdue only once the day has passed, whatever the hour', () => {
+    expect(workGroup('2025-08-19', TODAY)).toBe('overdue');
+    expect(workGroup(TODAY, TODAY)).toBe('this_week');
+    expect(workGroup('2025-08-24', TODAY)).toBe('this_week');
+    expect(workGroup('2025-08-25', TODAY)).toBe('later');
+    expect(workGroup(null, TODAY)).toBe('no_date');
+    // Friday evening and Saturday morning: what is due on Monday comes into the week to come.
+    expect(workGroup('2025-08-25', '2025-08-22')).toBe('later');
+    expect(workGroup('2025-08-25', '2025-08-23')).toBe('this_week');
+  });
+
+  it("takes the reader's own day while it can be one, and else the clock's", () => {
+    expect(readersDay(undefined, TODAY)).toBe(TODAY);
+    // A quarter to midnight in New York is the next day by the clock, and noon in Auckland the day before.
+    expect(readersDay('2025-08-19', TODAY)).toBe('2025-08-19');
+    expect(readersDay('2025-08-21', TODAY)).toBe('2025-08-21');
+    expect(readersDay('2025-08-22', TODAY)).toBe(TODAY);
+    expect(readersDay('2024-08-20', TODAY)).toBe(TODAY);
+  });
+});
+
+describe('a capital notice', () => {
+  const step = (state: CapitalNoticeState, desk = DESK, over: object = {}) => {
+    const item = noticeWork(notice(state, over), desk);
+    return item === null ? null : [item.step, [...item.with.roles]];
+  };
+
+  it('asks for the next step of its ticket, from whoever takes it', () => {
+    expect(step('Extracted')).toEqual(['review_notice', ['operations']]);
+    expect(step('Reviewed')).toEqual(['draft_ticket', ['operations']]);
+    expect(step('TicketDrafted')).toEqual(['approve_ticket', ['approver', 'operations']]);
+    expect(step('TicketApproved')).toEqual(['confirm_funding', ['operations']]);
+    expect(step('Funded')).toEqual(['reconcile_notice', ['operations']]);
+    expect(step('Received')).toEqual(['wait', []]);
+    expect(step('Reconciled')).toBeNull();
+  });
+
+  it('asks whether a payment on record is its own first', () => {
+    for (const state of ['Extracted', 'Reviewed', 'TicketDrafted'] as const)
+      expect(step(state, DESK, { payment: 'to_confirm' })).toEqual([
+        'settle_notice',
+        ['operations'],
+      ]);
+    // From the approval of its ticket on, our own release is under way.
+    expect(step('TicketApproved', DESK, { payment: 'to_confirm' })).toEqual([
+      'confirm_funding',
+      ['operations'],
+    ]);
+  });
+
+  it('waits for its payment once it was reviewed where no ticket is drafted', () => {
+    expect(step('Extracted', PRIVATE_DESK)).toEqual(['review_notice', ['operations']]);
+    for (const state of ['Reviewed', 'TicketDrafted', 'TicketApproved'] as const)
+      expect(step(state, PRIVATE_DESK)).toEqual(['record_payment', ['operations', 'deal_team']]);
+    for (const state of ['Funded', 'Reconciled'] as const)
+      expect(step(state, PRIVATE_DESK)).toBeNull();
+  });
+
+  it('gives every state of the table a step or none, never one the list does not know', () => {
+    for (const desk of [DESK, PRIVATE_DESK])
+      for (const state of capitalNoticeMachine.states) {
+        const item = noticeWork(notice(state), desk);
+        if (item !== null) expect(WORK_STEPS).toContain(item.step);
+      }
+  });
+
+  it('says of its payment only what is on record beside it', () => {
+    const known = (over: object = {}, beside: object = {}) =>
+      noticePayment(
+        { id: 'n-1', state: 'Extracted', settledAmount: null, daysToDue: 3, ...over },
+        { toConfirm: [], otherAmounts: [], ...beside },
+      );
+    expect(known()).toBeNull();
+    expect(known({ daysToDue: -1 })).toBe('none');
+    expect(known({}, { toConfirm: ['n-1'] })).toBe('to_confirm');
+    expect(known({ daysToDue: -1 }, { otherAmounts: ['n-1'] })).toBe('other_amount');
+    for (const over of [{ settledAmount: '5' }, { state: 'Funded' as const }])
+      expect(known({ daysToDue: -1, ...over }, { toConfirm: ['n-1'] })).toBeNull();
+  });
+
+  it('says when it came, when it is due and what it asks for', () => {
+    expect(noticeWork(notice('Extracted'), DESK)).toMatchObject({
+      key: 'notice:n-1',
+      kind: 'notice',
+      about: COMPANY,
+      since: '2025-08-04',
+      due: '2025-08-18',
+      facts: { code: 'notice_type.capital_call', amount: '1250000', currency: 'USD', count: null },
+    });
+  });
+
+  it('says how many things stand out about it, and nothing where none does', () => {
+    expect(noticeWork(notice('Extracted', { standsOut: 2 }), DESK)?.facts.count).toBe(2);
+    expect(noticeWork(notice('Extracted'), DESK)?.facts.count).toBeNull();
+  });
+});
+
+describe('a value', () => {
+  it('is prepared, approved and locked by the people the table names', () => {
+    const steps = valuationMachine.states.map((state) => {
+      const item = valuationWork(valuation({ state }), DAYS.days);
+      return [state, item?.step ?? null, item?.with.roles ?? []];
+    });
+    expect(steps).toEqual([
+      ['Draft', 'prepare_value', ['operations']],
+      ['OpsPrepared', 'approve_value', ['deal_team']],
+      ['DealTeamApproved', 'lock_value', ['approver']],
+      ['Locked', null, []],
+      ['Reopened', null, []],
+    ]);
+  });
+
+  it('is due the days a value may take after its quarter ends', () => {
+    expect(valuationWork(valuation(), 75)?.due).toBe('2025-09-13');
+  });
+
+  it('waits for a second person where the reader prepared it or read a figure behind it', () => {
+    const mine = (item: Item | null) => listFor([item], ['deal_team', 'approver']).lines[0];
+    expect(mine(valuationWork(valuation(), 75))).toMatchObject({ mine: 'role', barred: false });
+    expect(mine(valuationWork(valuation({ preparedBy: 'ana' }), 75))).toMatchObject({
+      mine: null,
+      barred: true,
+    });
+    expect(
+      mine(
+        valuationWork(
+          valuation({ sourceReviewers: ['zoe', 'ana'], state: 'DealTeamApproved' }),
+          75,
+        ),
+      ),
+    ).toMatchObject({ mine: null, barred: true });
+    // Preparing a Draft bars nobody, and a role that takes no step is not barred from one.
+    expect(
+      listFor([valuationWork(valuation({ state: 'Draft', preparedBy: 'ana' }), 75)], ['operations'])
+        .lines[0],
+    ).toMatchObject({ mine: 'role', barred: false });
+    expect(
+      listFor([valuationWork(valuation({ preparedBy: 'ana' }), 75)], ['operations']).lines[0],
+    ).toMatchObject({ mine: null, barred: false });
+  });
+
+  describe('that nobody has begun', () => {
+    const position = (over: object = {}) => ({
+      id: 'pos-1',
+      about: COMPANY,
+      dealType: 'deal_type.co_invest_equity',
+      entryDate: '2023-02-01',
+      newest: '2025-03-31',
+      suggested: [] as string[],
+      ...over,
+    });
+    const asked = (over: object = {}, today = TODAY) =>
+      valuesToPropose([position(over)], today, DAYS).map((i) => [i.facts.periodEnd, i.due]);
+
+    it('is asked for the quarter that is due and each that has ended since', () => {
+      expect(asked()).toEqual([['2025-06-30', '2025-09-13']]);
+      expect(asked({ newest: '2024-12-31' })).toEqual([
+        ['2025-03-31', '2025-06-14'],
+        ['2025-06-30', '2025-09-13'],
+      ]);
+      expect(asked({ newest: null })).toEqual([
+        ['2025-03-31', '2025-06-14'],
+        ['2025-06-30', '2025-09-13'],
+      ]);
+      // The value of June 27 is the value of that quarter.
+      expect(asked({ newest: '2025-06-27' })).toEqual([]);
+    });
+
+    it('is asked for from the day after the quarter ends, never on its last day', () => {
+      expect(asked({}, '2025-06-30')).toEqual([]);
+      expect(asked({}, '2025-07-01')).toEqual([['2025-06-30', '2025-09-13']]);
+    });
+
+    it('is not asked for a quarter the position was not held on, nor beside a suggestion for it', () => {
+      expect(asked({ newest: null, entryDate: '2025-05-02' })).toEqual([
+        ['2025-06-30', '2025-09-13'],
+      ]);
+      expect(asked({ newest: null, entryDate: '2025-07-02' })).toEqual([]);
+      expect(asked({ suggested: ['2025-06-30'] })).toEqual([]);
+    });
+
+    it('is one line for each quarter', () => {
+      const items = valuesToPropose([position({ newest: null })], TODAY, DAYS);
+      expect(items.map((i) => i.key)).toEqual([
+        'value_to_propose:pos-1:2025-03-31',
+        'value_to_propose:pos-1:2025-06-30',
+      ]);
+      expect(items[0]).toMatchObject({ step: 'propose_value', since: '2025-03-31' });
+    });
+  });
+});
+
+describe('what else waits', () => {
+  const at = { since: '2025-08-01', about: COMPANY };
+
+  it('is a suggestion, a file, a document, figures read and an exception', () => {
+    const suggestion = { ...at, id: 's-1', quarterEnd: '2025-06-30', value: null, currency: 'USD' };
+    expect(suggestionWork({ ...suggestion, state: 'Open', rowVersion: 1 })).toMatchObject({
+      step: 'decide_suggestion',
+      with: { person: null, roles: ['operations'] },
+    });
+    expect(suggestionWork({ ...suggestion, state: 'Accepted', rowVersion: 2 })).toBeNull();
+
+    const file = {
+      id: 'f-1',
+      fileName: 'Positions.xlsx',
+      source: 'book',
+      since: '2025-08-01',
+      rowVersion: 1,
+    };
+    const deciders = ['operations', 'deal_team', 'approver'];
+    const asked = (rows: Partial<WaitingRows>, by: readonly string[] | null = deciders) => {
+      const item = fileWork(
+        { ...file, rows: { toAdd: 0, forApprover: 0, toSettle: 0, ...rows } },
+        by,
+      );
+      return item === null ? null : [item.step, item.facts.count, item.with.roles];
+    };
+    expect(asked({ toAdd: 4 })).toEqual(['approve_rows', 4, deciders]);
+    // What can be added is added first; then a row is put right, which is for operations.
+    expect(asked({ toAdd: 4, toSettle: 1 })).toEqual(['approve_rows', 4, deciders]);
+    expect(asked({ toSettle: 1 })).toEqual(['settle_rows', 1, ['operations']]);
+    // A row that changes a locked value is left for an approver, whoever added the others.
+    expect(asked({ toAdd: 2, forApprover: 2 })).toEqual(['approve_rows', 2, ['approver']]);
+    expect(asked({ toAdd: 1, forApprover: 1, toSettle: 3 })).toEqual([
+      'settle_rows',
+      3,
+      ['operations', 'approver'],
+    ]);
+    // An export of the accounting system is decided on by fewer than the table lets.
+    expect(asked({ toAdd: 4 }, ['operations', 'deal_team'])).toEqual([
+      'approve_rows',
+      4,
+      ['operations', 'deal_team'],
+    ]);
+    // Rows that are on record already wait for nobody, and neither does a look-through run, which
+    // is decided on through what it found.
+    expect(asked({})).toBeNull();
+    expect(asked({ toAdd: 4 }, null)).toBeNull();
+    expect(
+      fileWork({ ...file, rows: { toAdd: 1, forApprover: 0, toSettle: 0 } }, deciders),
+    ).toMatchObject({
+      about: null,
+      facts: { text: 'Positions.xlsx', code: 'book' },
+      since: '2025-08-01',
+    });
+
+    expect(
+      documentWork({
+        ...at,
+        id: 'd-1',
+        title: 'Q2 report',
+        docType: null,
+        reviewStatus: 'NeedsReview',
+      }),
+    ).toMatchObject({ step: 'classify_document', with: { roles: ['deal_team', 'operations'] } });
+    expect(
+      documentWork({
+        ...at,
+        id: 'd-1',
+        title: 'Q2 report',
+        docType: null,
+        reviewStatus: 'Classified',
+      }),
+    ).toBeNull();
+
+    const run = { ...at, id: 'r-1', title: 'Q2 report', periodEnd: '2025-06-30', rowVersion: 1 };
+    const reviewers = ['deal_team', 'operations'];
+    expect(runWork({ ...run, state: 'Succeeded', approved: false }, reviewers)).toMatchObject({
+      step: 'review_figures',
+      with: { roles: reviewers },
+    });
+    expect(runWork({ ...run, state: 'Succeeded', approved: true }, reviewers)).toBeNull();
+    // A run that failed has opened an exception, which is the line.
+    expect(runWork({ ...run, state: 'Failed', approved: false }, reviewers)).toBeNull();
+
+    const exception = {
+      ...at,
+      id: 'x-1',
+      ruleId: 'LAYOUT-05',
+      fileName: 'Positions.xlsx',
+      rowVersion: 1,
+    };
+    for (const state of ['open', 'acknowledged'] as const)
+      expect(exceptionWork({ ...exception, state })).toMatchObject({
+        step: 'settle_exception',
+        with: { roles: ['operations'] },
+        facts: { code: 'LAYOUT-05', text: 'Positions.xlsx' },
+      });
+    for (const state of ['resolved', 'wont_fix'] as const)
+      expect(exceptionWork({ ...exception, state })).toBeNull();
+  });
+
+  it('is a change of a deal, with whoever it was routed to, before its quarter ends', () => {
+    const request = {
+      ...at,
+      id: 'c-1',
+      changeType: 'change_type.add_on_acquisition',
+      summary: 'An add-on',
+      effectiveDate: '2025-08-05',
+      rowVersion: 1,
+    };
+    const of = (
+      state: 'Submitted' | 'Routed' | 'InProgress' | 'Applied',
+      owner = null as typeof BEN | null,
+    ) => changeRequestWork({ ...request, state, owner });
+    expect(of('Submitted')).toMatchObject({
+      step: 'route_request',
+      with: { person: null, roles: ['deal_team'] },
+      due: '2025-09-30',
+    });
+    expect(of('Routed', BEN)).toMatchObject({
+      step: 'start_request',
+      with: { person: BEN, roles: ['operations'] },
+    });
+    expect(of('InProgress', BEN)?.step).toBe('apply_request');
+    expect(of('Applied', BEN)).toBeNull();
+    // It is Ben's alone, though Ana has the role; his absence is what "everyone's" is for.
+    expect(listFor([of('Routed', BEN)], ['operations']).lines[0]?.mine).toBeNull();
+    expect(listFor([of('Routed', BEN)], ['operations'], 'ben').lines[0]?.mine).toBe('owner');
+  });
+
+  it('is each paper a closing waits for, and then its confirmation', () => {
+    const closing = {
+      ...at,
+      id: 'k-1',
+      dealStage: 'Closing',
+      closeDate: '2025-08-29',
+      state: 'Open' as const,
+      tiedOut: true,
+      items: [
+        { id: 'i-1', label: 'Signed agreement', required: true, status: 'open' as const },
+        { id: 'i-2', label: 'Side letter', required: false, status: 'open' as const },
+        { id: 'i-3', label: 'Tax form', required: true, status: 'received' as const },
+      ],
+    };
+    const roles = { papers: ['operations', 'deal_team'], allocations: ['deal_team'] };
+    const steps = (over: object) =>
+      closingWork({ ...closing, ...over }, roles).map((i) => [i.key, i.step, i.due]);
+    expect(steps({})).toEqual([['closing:i-1', 'receive_paper', '2025-08-29']]);
+    const done = closing.items.map((i) => ({ ...i, status: 'waived' as const }));
+    expect(steps({ items: done })).toEqual([['closing:k-1', 'confirm_closing', '2025-08-29']]);
+    expect(steps({ items: done, tiedOut: false })).toEqual([
+      ['closing:k-1', 'settle_allocations', '2025-08-29'],
+    ]);
+    expect(steps({ state: 'OpsConfirmed' })).toEqual([]);
+    expect(steps({ dealStage: null })).toHaveLength(1);
+    // A deal that was passed, or that began again at an earlier stage, is not closing.
+    for (const dealStage of ['Passed', 'Screening']) expect(steps({ dealStage })).toEqual([]);
+  });
+
+  it('is a client package, never for who prepared it when it is to be approved', () => {
+    const pack = {
+      ...at,
+      id: 'p-1',
+      periodEnd: '2025-06-30',
+      version: 1,
+      failed: 2,
+      preparers: ['ana'],
+      submittedBy: 'cal',
+      rowVersion: 1,
+    };
+    const steps = reportingPackageMachine.states.map((state) => {
+      const item = packageWork({ ...pack, state }, REPORT_DAYS);
+      return [state, item?.step ?? null, item?.with.roles ?? []];
+    });
+    expect(steps).toEqual([
+      ['Draft', 'generate_package', ['investor_relations']],
+      ['Generated', 'wait', []],
+      ['QAFailed', 'correct_package', ['investor_relations']],
+      ['QAPassed', 'submit_package', ['investor_relations']],
+      ['InReview', 'approve_package', ['approver']],
+      ['Approved', 'release_package', ['investor_relations', 'operations']],
+      ['Released', null, []],
+    ]);
+    const seen = (id: string) =>
+      listFor([packageWork({ ...pack, state: 'InReview' }, REPORT_DAYS)], ['approver'], id)
+        .lines[0];
+    expect(seen('ana')).toMatchObject({ mine: null, barred: true });
+    expect(seen('cal')).toMatchObject({ mine: null, barred: true });
+    expect(seen('dee')).toMatchObject({ mine: 'role', barred: false });
+    // Due the day the calendar says the reports of its quarter are, the last quarter of a year later.
+    const failed = (periodEnd: string) =>
+      packageWork({ ...pack, state: 'QAFailed', periodEnd }, REPORT_DAYS);
+    expect(failed('2025-06-30')).toMatchObject({ facts: { count: 2 }, due: '2025-09-28' });
+    expect(failed('2025-12-31')?.due).toBe('2026-04-30');
+  });
+
+  it('is a base case, a wording, a statistic and an instruction, each for a second person', () => {
+    const base = { ...at, id: 'b-1', version: 2, hasSource: true, enteredBy: 'ana', rowVersion: 1 };
+    expect(caseWork({ ...base, state: 'Draft' })).toMatchObject({
+      step: 'confirm_case',
+      with: { roles: ['deal_team', 'approver'] },
+    });
+    // Nobody can confirm one that names no source: whoever may change it says where it is from.
+    expect(caseWork({ ...base, state: 'Draft', hasSource: false })).toMatchObject({
+      step: 'name_source',
+      with: { roles: ['deal_team'] },
+    });
+    expect(caseWork({ ...base, state: 'Confirmed' })).toBeNull();
+    const words = {
+      ...at,
+      id: 'w-1',
+      version: 2,
+      code: 'net_returns',
+      effectiveFrom: '2025-09-01',
+    };
+    const wording = disclosureWork({ ...words, state: 'Draft', writtenBy: 'ana', rowVersion: 1 });
+    expect(wording).toMatchObject({ step: 'approve_wording', due: '2025-09-01' });
+    const count = { ...at, id: 't-1', name: 'Deals closed', asOf: '2025-06-30', rowVersion: 1 };
+    const statistic = (expiresAt: string) =>
+      statisticWork({ ...count, state: 'Proposed', proposedBy: 'ana', expiresAt }, TODAY);
+    expect(statistic('2025-12-31')).toMatchObject({ step: 'approve_statistic', due: '2025-12-31' });
+    // Past its expiry it cannot be approved any more, by anybody.
+    expect(statistic('2025-08-19')).toMatchObject({ step: 'withdraw_statistic', bars: [] });
+    const wire = wireWork({
+      ...at,
+      id: 'y-1',
+      name: 'Example Growth Partners III',
+      state: 'Proposed',
+      proposedBy: 'ana',
+      since: '2025-08-01',
+      rowVersion: 1,
+    });
+    expect(wire).toMatchObject({
+      step: 'verify_wire',
+      with: { roles: ['operations', 'approver'] },
+    });
+    const lines = listFor(
+      [caseWork({ ...base, state: 'Draft' }), wording, statistic('2025-12-31'), wire],
+      ['deal_team', 'approver', 'operations'],
+    ).lines;
+    expect(lines.map((l) => [l.mine, l.barred])).toEqual(lines.map(() => [null, true]));
+  });
+
+  it('is a label of a manager\u2019s papers, for an approver alone and until one has decided', () => {
+    const label = {
+      ...at,
+      ...{ id: 'l-1', label: 'Your share of the fund', tried: 4, rowVersion: 1 },
+      since: '2025-08-01',
+    };
+    const line = labelWork({ ...label, state: 'proposed' });
+    expect(line).toMatchObject({
+      ...{ key: 'label:l-1', step: 'approve_label', since: '2025-08-01', due: null, bars: [] },
+      facts: { text: 'Your share of the fund', count: 4 },
+      with: { person: null, roles: ['approver'] },
+    });
+    // Whoever proposed it takes it back on its page: it is not asked of them.
+    expect(listFor([line], ['operations', 'deal_team']).lines[0]).toMatchObject({ mine: null });
+    expect(listFor([line], ['approver']).lines[0]).toMatchObject({ mine: 'role', barred: false });
+    for (const state of ['in_use', 'off'] as const)
+      expect(labelWork({ ...label, state })).toBeNull();
+  });
+
+  it('is a manager to ask, until it is asked, and again some days after', () => {
+    const items = [
+      { dueDate: '2025-05-15', reminded: null },
+      { dueDate: '2025-02-14', reminded: null },
+    ];
+    const line = (rows: typeof items | { dueDate: string; reminded: { on: string } | null }[]) =>
+      lateWork({ about: { id: 'm-1', name: 'Kelpwood Capital Partners' }, items: rows }, 14, [
+        'operations',
+      ]);
+    expect(line(items)).toMatchObject({
+      key: 'late_documents:m-1',
+      step: 'ask_manager',
+      since: '2025-02-14',
+      due: '2025-02-14',
+      facts: { count: 2, on: null },
+    });
+    // One of the two was asked for: the other still waits to be.
+    expect(
+      line([items[0]!, { dueDate: '2025-02-14', reminded: { on: '2025-08-18' } }]),
+    ).toMatchObject({
+      due: '2025-02-14',
+      facts: { on: null },
+    });
+    expect(
+      line([
+        { dueDate: '2025-05-15', reminded: { on: '2025-08-11' } },
+        { dueDate: '2025-02-14', reminded: { on: '2025-08-18' } },
+      ]),
+    ).toMatchObject({ since: '2025-02-14', due: '2025-08-25', facts: { on: '2025-08-11' } });
+  });
+});
+
+describe('what people give each other', () => {
+  const task = (over: object = {}) => ({
+    id: 't-1',
+    title: 'Ask for the signed copy',
+    about: COMPANY,
+    owner: ANA as typeof ANA | null,
+    dueDate: '2025-08-22' as string | null,
+    createdOn: '2025-08-11',
+    state: 'open' as const,
+    question: null as { askedBy: string; askedOn: string } | null,
+    rowVersion: 1,
+    ...over,
+  });
+
+  it('is a task for whoever it was given to, and a question of a client by its own name', () => {
+    expect(taskWork(task())).toMatchObject({
+      kind: 'task',
+      step: 'finish_task',
+      with: { person: ANA },
+      since: '2025-08-11',
+      due: '2025-08-22',
+    });
+    expect(
+      taskWork(task({ question: { askedBy: 'Lee Park', askedOn: '2025-08-09' } })),
+    ).toMatchObject({ kind: 'question', step: 'answer_client', since: '2025-08-09' });
+    expect(taskWork(task({ state: 'done' }))).toBeNull();
+  });
+
+  it('is nobody’s until somebody takes it', () => {
+    const free = taskWork(task({ owner: null }));
+    const seen = listFor([free], ['operations', 'deal_team', 'approver']);
+    expect(seen.lines[0]).toMatchObject({ mine: null, barred: false });
+    expect(seen.counts).toEqual({ mine: 0, everyone: 1, secondPerson: 0, nobody: 1 });
+  });
+
+  it('is nobody’s again once whoever has it cannot open it any more, and says who that was', () => {
+    const left = { ...ANA, gone: true };
+    const given = [
+      taskWork(task({ owner: left })),
+      diligenceWork({
+        id: 'd-1',
+        about: COMPANY,
+        dealStage: 'Diligence',
+        title: 'Read the lease',
+        owner: left,
+        dueDate: null,
+        since: null,
+      }),
+      taskWork(task({ id: 't-2', owner: BEN })),
+    ];
+    const seen = listFor(given, ['operations'], BEN.id);
+    expect(seen.lines.map(({ key, mine, with: { person } }) => [key, mine, person])).toEqual([
+      ['task:t-1', null, left],
+      ['task:t-2', 'owner', BEN],
+      ['diligence:d-1', null, left],
+    ]);
+    expect(seen.counts).toEqual({ mine: 1, everyone: 3, secondPerson: 0, nobody: 2 });
+    expect(seen.kinds).toEqual([
+      { kind: 'diligence', mine: 0, everyone: 1, nobody: 1 },
+      { kind: 'task', mine: 1, everyone: 2, nobody: 1 },
+    ]);
+    // They can be asked for by themselves, so that somebody takes them.
+    const shown = (kind?: 'task') => workShown(seen, { who: 'nobody', kind }, 100).lines;
+    expect(shown().map(({ key }) => key)).toEqual(['task:t-1', 'diligence:d-1']);
+    expect(shown('task').map(({ key }) => key)).toEqual(['task:t-1']);
+    // What a role may take as well waits for that role, as if nobody had been named.
+    const request = changeRequestWork({
+      id: 'c-1',
+      about: COMPANY,
+      state: 'Routed',
+      changeType: 'change_type.other',
+      summary: 'A new share',
+      owner: left,
+      effectiveDate: '2025-08-05',
+      since: null,
+      rowVersion: 1,
+    });
+    expect(listFor([request], ['operations'], BEN.id)).toMatchObject({
+      lines: [{ mine: 'role', with: { person: left, roles: ['operations'] } }],
+      counts: { mine: 1, nobody: 0 },
+    });
+  });
+
+  it('is the next step of a note, for the one it was given to', () => {
+    const step = {
+      id: 's-1',
+      about: COMPANY,
+      title: 'Send the questions',
+      state: 'open' as const,
+      owner: ANA,
+      dueDate: '2025-08-22',
+      since: '2025-08-19',
+      note: { type: 'call', on: '2025-08-18' },
+    };
+    const work = nextStepWork(step);
+    expect(work).toMatchObject({
+      key: 'next_step:s-1',
+      step: 'finish_step',
+      with: { person: ANA },
+      due: '2025-08-22',
+      facts: { text: 'Send the questions', code: 'call', on: '2025-08-18' },
+    });
+    expect(listFor([work], ['viewer']).lines[0]?.mine).toBe('owner');
+    for (const state of nextStepMachine.states.filter((s) => s !== 'open'))
+      expect(nextStepWork({ ...step, state }), state).toBeNull();
+  });
+
+  it('is a diligence task of a deal, and a comment that names the reader', () => {
+    const task = {
+      id: 'g-1',
+      about: { id: 'o-1', name: 'Project Heron' },
+      dealStage: 'Closed',
+      title: 'Review the lease',
+      owner: BEN,
+      dueDate: null,
+      since: '2025-08-02',
+    };
+    // A condition of an approval is still to be met after the deal closed, and not once it was passed.
+    const work = diligenceWork(task);
+    expect(diligenceWork({ ...task, dealStage: 'Passed' })).toBeNull();
+    expect(work).toMatchObject({
+      key: 'diligence:g-1',
+      step: 'finish_task',
+      with: { person: BEN },
+    });
+    const mention = mentionWork({
+      id: 'q-1',
+      about: COMPANY,
+      body: 'Can you look at the multiple?',
+      by: BEN,
+      on: '2025-08-19',
+      reader: ANA,
+    });
+    expect(mention).toMatchObject({
+      key: 'mention:q-1',
+      step: 'open_comment',
+      with: { person: ANA },
+      facts: { text: 'Can you look at the multiple?', by: BEN.name },
+    });
+    expect(listFor([work, mention], []).lines.map((l) => l.mine)).toEqual([null, 'owner']);
+  });
+
+  it('shows the beginning of a long comment, cut between words and on one line', () => {
+    const textOf = (body: string) =>
+      mentionWork({ id: 'q-1', about: COMPANY, body, by: BEN, on: '2025-08-19', reader: ANA }).facts
+        .text ?? '';
+    expect(textOf('One line\nand another.')).toBe('One line and another.');
+    const long = textOf('word '.repeat(80));
+    expect(long.length).toBeLessThanOrEqual(163);
+    expect(long).toMatch(/ word\.\.\.$/);
+    expect(textOf('x'.repeat(400))).toHaveLength(163);
+  });
+});
+
+describe('the list', () => {
+  const many: Item[] = [
+    noticeWork(notice('Extracted', { id: 'late', dueDate: '2025-08-01' }), DESK),
+    noticeWork(notice('Extracted', { id: 'soon', dueDate: '2025-08-22' }), DESK),
+    noticeWork(notice('Extracted', { id: 'far', dueDate: '2025-10-01' }), DESK),
+    noticeWork(notice('Extracted', { id: 'today', dueDate: TODAY }), DESK),
+    valuationWork(valuation(), 75),
+    exceptionWork({
+      id: 'old',
+      about: null,
+      ruleId: 'LAYOUT-05',
+      fileName: null,
+      state: 'open',
+      since: '2025-06-01',
+      rowVersion: 1,
+    }),
+    exceptionWork({
+      id: 'new',
+      about: null,
+      ruleId: 'LAYOUT-05',
+      fileName: null,
+      state: 'open',
+      since: '2025-08-01',
+      rowVersion: 1,
+    }),
+  ].filter((item) => item !== null);
+
+  it('comes in its groups, the earliest day first, and without a day the longest wait first', () => {
+    const { lines } = listFor(many, ['operations']);
+    expect(lines.map((l) => [l.when, l.key])).toEqual([
+      ['overdue', 'notice:late'],
+      ['this_week', 'notice:today'],
+      ['this_week', 'notice:soon'],
+      ['later', 'valuation:v-1'],
+      ['later', 'notice:far'],
+      ['no_date', 'exception:old'],
+      ['no_date', 'exception:new'],
+    ]);
+    // The order the records are read in changes nothing.
+    expect(listFor(many.toReversed(), ['operations']).lines).toEqual(lines);
+  });
+
+  it('counts what is mine, everyone’s and by kind', () => {
+    const list = listFor(many, ['operations']);
+    expect(list.counts).toEqual({ mine: 6, everyone: 7, secondPerson: 0, nobody: 0 });
+    expect(list.kinds).toEqual([
+      { kind: 'notice', mine: 4, everyone: 4, nobody: 0 },
+      { kind: 'valuation', mine: 0, everyone: 1, nobody: 0 },
+      { kind: 'exception', mine: 2, everyone: 2, nobody: 0 },
+    ]);
+    expect(listFor(many, ['viewer']).counts.mine).toBe(0);
+  });
+
+  it('shows the lines asked for, and says how many it leaves out', () => {
+    const list = listFor(many, ['operations']);
+    const keys = (asked: Parameters<typeof workShown>[1], most = 100) => {
+      const { lines, more } = workShown(list, asked, most);
+      return [lines.map((l) => l.key), more];
+    };
+    expect(keys({ who: 'mine', kind: 'exception' })).toEqual([
+      ['exception:old', 'exception:new'],
+      0,
+    ]);
+    expect(keys({ who: 'mine', kind: 'valuation' })).toEqual([[], 0]);
+    expect(keys({ who: 'everyone', kind: 'valuation' })).toEqual([['valuation:v-1'], 0]);
+    expect(keys({ who: 'everyone' }, 2)).toEqual([['notice:late', 'notice:today'], 5]);
+  });
+
+  it('never holds one record twice', () => {
+    const [first] = many;
+    expect(() => listFor([first!, first!], ['operations'])).toThrow(/notice:late/);
+  });
+
+  it('names a step wherever a person has one, in every state of every table', () => {
+    const at = { id: 'r', about: COMPANY, since: null, rowVersion: 1 };
+    const money = { currency: 'USD', quarterEnd: '2025-06-30', version: 1 };
+    const everyState: (Item | null)[] = [
+      ...capitalNoticeMachine.states.flatMap((state) =>
+        ['to_confirm', null].flatMap((payment) =>
+          [DESK, PRIVATE_DESK].map((desk) => noticeWork(notice(state, { payment }), desk)),
+        ),
+      ),
+      ...valuationMachine.states.map((state) => valuationWork(valuation({ state }), 75)),
+      ...valuationSuggestionMachine.states.map((state) =>
+        suggestionWork({ ...at, ...money, state, value: '1' }),
+      ),
+      fileWork(
+        { ...at, fileName: 'f', source: 'book', rows: { toAdd: 1, forApprover: 0, toSettle: 1 } },
+        ['operations'],
+      ),
+      ...exceptionMachine.states.map((state) =>
+        exceptionWork({ ...at, state, ruleId: 'A', fileName: null }),
+      ),
+      ...dealChangeRequestMachine.states.map((state) =>
+        changeRequestWork({
+          ...at,
+          state,
+          changeType: 'change_type.other',
+          summary: 's',
+          owner: null,
+          effectiveDate: '2025-08-05',
+        }),
+      ),
+      ...reportingPackageMachine.states.map((state) =>
+        packageWork(
+          {
+            ...at,
+            state,
+            periodEnd: '2025-06-30',
+            version: 1,
+            failed: 0,
+            preparers: [],
+            submittedBy: null,
+          },
+          REPORT_DAYS,
+        ),
+      ),
+    ];
+    expect(everyState.length).toBeGreaterThan(50);
+    for (const item of everyState)
+      if (item !== null)
+        expect([item.key, item.step === 'wait']).toEqual([item.key, item.with.roles.length === 0]);
+  });
+
+  it('knows its own words', () => {
+    expect(new Set(WORK_KINDS).size).toBe(WORK_KINDS.length);
+    expect(new Set(WORK_STEPS).size).toBe(WORK_STEPS.length);
+    expect(WORK_GROUPS).toEqual(['overdue', 'this_week', 'later', 'no_date']);
+    // A value is due 75 days after June 30, which is a Saturday: the week it falls in counts.
+    expect(workGroup(addDays('2025-06-30', 75), '2025-09-12')).toBe('this_week');
+  });
+});

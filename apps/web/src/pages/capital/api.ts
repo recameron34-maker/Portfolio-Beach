@@ -12,7 +12,7 @@ import type {
   WireInstructionProposeBody,
   WireInstructionState,
 } from '@pb/contracts';
-import { api } from '../../api/client.js';
+import { api, withFilters } from '../../api/client.js';
 import { LIST_LIMIT } from '../../app/queries.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 
@@ -32,10 +32,12 @@ import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 const AUDITED_READ_STALE_MS = 60_000;
 
 /** Every visible ticket with its release blockers, latest funding date first (GET /trade-tickets). */
+export const tradeTicketsPage = (cursor?: string) =>
+  api(withFilters('/api/v1/trade-tickets', { limit: String(LIST_LIMIT), cursor }), tradeTicketPage);
 export function tradeTicketsQuery() {
   return queryOptions({
     queryKey: ['trade-tickets', {}],
-    queryFn: () => api(`/api/v1/trade-tickets?limit=${LIST_LIMIT}`, tradeTicketPage),
+    queryFn: () => tradeTicketsPage(),
     retry: retryUnlessUnavailable,
   });
 }
@@ -57,15 +59,24 @@ export interface WireInstructionFilters {
 }
 
 /** The register, newest proposal first, masked (GET /wire-instructions; 403 outside the register's roles). */
+export const wireInstructionsPage = (
+  { investmentId, sponsorFundId, state }: WireInstructionFilters,
+  cursor?: string,
+) =>
+  api(
+    withFilters('/api/v1/wire-instructions', {
+      limit: String(LIST_LIMIT),
+      investmentId,
+      sponsorFundId,
+      state,
+      cursor,
+    }),
+    wireInstructionPage,
+  );
 export function wireInstructionsQuery(filters: WireInstructionFilters = {}) {
-  const params = new URLSearchParams();
-  params.set('limit', String(LIST_LIMIT));
-  if (filters.investmentId) params.set('investmentId', filters.investmentId);
-  if (filters.sponsorFundId) params.set('sponsorFundId', filters.sponsorFundId);
-  if (filters.state) params.set('state', filters.state);
   return queryOptions({
     queryKey: ['wire-instructions', filters],
-    queryFn: () => api(`/api/v1/wire-instructions?${params.toString()}`, wireInstructionPage),
+    queryFn: () => wireInstructionsPage(filters),
     retry: retryUnlessUnavailable,
   });
 }

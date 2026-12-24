@@ -5,6 +5,7 @@ import type {
   BookCommandBody,
   BookCounts,
   BookEffect,
+  BookFile,
   BookFinding,
   BookKind,
   BookLink,
@@ -16,7 +17,7 @@ import type {
   BookSheet,
   IntakeCounts,
 } from '@pb/contracts';
-import { DECIMAL_PATTERN } from '@pb/contracts';
+import { DECIMAL_PATTERN, mayRecordKind } from '@pb/contracts';
 import { D } from '@pb/calc';
 import {
   BOOK_KIND_ORDER,
@@ -24,10 +25,15 @@ import {
   SECOND_WAY,
   bookField,
   bookFieldsOf,
+  countryNameOf,
   countsOf,
+  isLaidOut,
+  valueKindOf,
+  pageOfRow,
 } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import type { Tone } from '../../components/ui.js';
+import { dayOf } from '../../lib/day.js';
 import {
   formatDate,
   formatUsdExact,
@@ -36,9 +42,12 @@ import {
   labelOf,
   lowerFirst,
   MISSING,
+  upperFirst,
 } from '../../lib/format.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { mayUse, routeRoles } from '../pipeline/pipeline.js';
-import { answersTo, listAsked, mayBeEmpty } from './answers.js';
+import { answersTo, isAboutTotals, listAsked, mayBeEmpty } from './answers.js';
+import { asTyped } from './form-values.js';
 
 /*
  * What the pages of the team's own files and records say, worked out from the answers of the API
@@ -64,6 +73,8 @@ export const BOOK_ROLES = {
   list: rolesOf('GET', '/intake/files', ['operations', 'deal_team', 'approver', 'auditor']),
   /** Add the rows of a file taken in to the book, or turn them down. */
   decide: rolesOf('POST', '/book/files/{id}/commands', ['operations', 'deal_team', 'approver']),
+  /** Say what totals of a file taken in should be. */
+  total: rolesOf('POST', '/book/files/{id}/totals', ['operations', 'deal_team', 'approver']),
   /** Add or change one record in a form. */
   enter: rolesOf('POST', '/book/entries', ['operations', 'deal_team', 'approver']),
   /** See what is on record. */
@@ -82,6 +93,10 @@ export const BOOK_ROLES = {
 export const canUse = (roles: readonly string[], what: keyof typeof BOOK_ROLES): boolean =>
   mayUse(roles, BOOK_ROLES[what]);
 
+/** Whether a form for a record of the kind is there for these roles: a base case is the deal team's. */
+export const mayEnterKind = (roles: readonly string[], kind: BookKind): boolean =>
+  canUse(roles, 'enter') && mayRecordKind(kind, roles);
+
 /* ---- Words ---- */
 
 export { lowerFirst };
@@ -97,11 +112,26 @@ export function sentence(text: string): string {
 
 /** "1 row", "2,000 rows". */
 export const rowsText = (n: number): string => `${count(n)} ${n === 1 ? 'row' : 'rows'}`;
+export const paymentsText = (n: number): string =>
+  `${count(n)} ${n === 1 ? 'payment' : 'payments'}`;
+
+/**
+ * A payment that an answer about a sheet's totals made (decision 0041, D23). It has the sheet and
+ * the row of its holding, and no line of its own in the file.
+ */
+export const isFromAnswer = ({ kind, findings }: Pick<BookRow, 'kind' | 'findings'>): boolean =>
+  kind === 'cash_flow' && findings.some(({ code }) => code === 'from_answer');
+
+/** What the records of a kind are counted as, where that is not what the kind is called. */
+const COUNTED: Partial<Record<BookKind, readonly [string, string]>> = {
+  commitment_plan: ['planned year', 'planned years'],
+};
 
 /** "1 holding", "3 fund commitments", in the middle of a sentence. */
 export function countOf(kind: BookKind, n: number): string {
   const { label, plural: many } = BOOK_KIND_SPECS[kind];
-  return `${count(n)} ${lowerFirst(n === 1 ? label : many)}`;
+  const [one, several] = COUNTED[kind] ?? [lowerFirst(label), lowerFirst(many)];
+  return `${count(n)} ${n === 1 ? one : several}`;
 }
 
 /** What a file of one kind is called; a kind not listed is called by its plural. */
@@ -127,6 +157,20 @@ export const fileWord = (kind: BookKind): string =>
 export const isPaper = ({ fileName }: Pick<BookReading, 'fileName'>): boolean =>
   /\.pdf$/i.test(fileName);
 
+/**
+ * Whether a sheet was read by the words beside its figures, as a paper is: one of a PDF, or one of
+ * a workbook that is laid out as a page (decision 0041, D41). Its figures go by what they are
+ * called, and each stands in a place of its own.
+ */
+export const isReadByWords = (paper: boolean, sheet: BookSheet | undefined): boolean =>
+  paper || (sheet !== undefined && isLaidOut(sheet));
+
+/** Whether all a file gives was read so: a PDF, or a workbook of statements laid out as pages. */
+export const givesPapers = (file: Pick<BookReading, 'fileName' | 'sheets'>): boolean => {
+  const read = file.sheets.filter((sheet) => sheet.use && sheet.rowCount > 0);
+  return isPaper(file) || (read.length > 0 && read.every(isLaidOut));
+};
+
 /** What a paper can be, one and several, in the words such a document goes by. */
 const PAPER_WORDS: Partial<Record<BookKind, readonly [string, string]>> = {
   statement: ['Capital account statement', 'capital account statements'],
@@ -141,6 +185,9 @@ export const PAPER_KINDS: readonly BookKind[] = BOOK_KIND_ORDER.filter(
 );
 export const paperWord = (kind: BookKind): string =>
   PAPER_WORDS[kind]?.[0] ?? BOOK_KIND_SPECS[kind].label;
+/** Several of them, as a heading says it: "Capital account statements". */
+export const papersWord = (kind: BookKind): string =>
+  upperFirst(PAPER_WORDS[kind]?.[1] ?? BOOK_KIND_SPECS[kind].plural);
 
 /** The records a row can name, one and several. */
 const PARTY_WORDS: Readonly<Record<BookParty, readonly [string, string]>> = {
@@ -237,11 +284,17 @@ export function whatItIs(sheets: readonly BookSheet[]): string {
     : joinList([...named.slice(0, 2), `${named.length - 2} more kinds`]);
 }
 
-/** "Capital account statement", or "2 capital account statements": what the papers of a PDF are. */
+/** "Capital account statement", or "2 capital account statements": what the papers of a file are. */
 function whatPapersAre(sheets: readonly BookSheet[]): string {
   const kinds = kindsIn(sheets);
-  const papersOf = (kind: BookKind): number =>
-    sheets.filter((sheet) => sheet.use && sheet.kind === kind && sheet.rowCount > 0).length;
+  const read = sheets.filter((sheet) => sheet.use && sheet.rowCount > 0);
+  // The accounts of a paper are readings of one paper.
+  const papersOf = (kind: BookKind): number => {
+    const of = read
+      .filter((sheet) => sheet.kind === kind)
+      .map(({ account }) => account?.of ?? null);
+    return of.filter((paper) => paper === null).length + new Set(of.filter(Boolean)).size;
+  };
   const [only, ...more] = kinds;
   if (only === undefined) return 'Nothing to add';
   if (more.length === 0 && papersOf(only) === 1) return paperWord(only);
@@ -254,24 +307,32 @@ function whatPapersAre(sheets: readonly BookSheet[]): string {
   );
 }
 
-/** Why a file gave no row at all, when the reading says so: the page's own sentence then. */
+/**
+ * Why a file gave no row at all, when the reading says so: the page's own sentence then. Rows that
+ * are read and kept from this reader are such a reason too, and no fault of the file.
+ */
 export const whyNoRows = (
   reading: Pick<BookReading, 'rows' | 'findings'>,
 ): BookFinding | undefined =>
   reading.rows.length > 0
     ? undefined
-    : reading.findings.find((finding) => finding.severity === 'error');
+    : (reading.findings.find((finding) => finding.severity === 'error') ??
+      reading.findings.find((finding) => finding.code === 'rows_not_shown'));
 
 /** "Holdings schedule, 42 rows", or "Capital account statement": what a file is and what it holds. */
-export function whatAndHowMany(
-  file: Pick<BookReading, 'fileName' | 'sheets'> & { rows: readonly unknown[] },
-): string {
+export function whatAndHowMany(file: Pick<BookReading, 'fileName' | 'sheets' | 'rows'>): string {
   const { sheets, rows } = file;
-  if (!isPaper(file)) return `${whatItIs(sheets)}, ${rowsText(rows.length)}`;
-  const papers = sheets.filter((sheet) => sheet.use && sheet.rowCount > 0).length;
+  if (!givesPapers(file)) {
+    const made = rows.filter(isFromAnswer).length;
+    const besides = made === 0 ? '' : ` and ${paymentsText(made)} from an answer`;
+    return `${whatItIs(sheets)}, ${rowsText(rows.length - made)}${besides}`;
+  }
+  const read = sheets.filter((sheet) => sheet.use && sheet.rowCount > 0);
+  const accounts = read.filter((sheet) => sheet.account !== undefined).length;
+  const whose = accounts > 1 ? ` for ${count(accounts)} accounts` : '';
   // A paper is one record, unless it lists several: its rows are said only then.
-  const many = rows.length === papers ? '' : `, ${rowsText(rows.length)}`;
-  return `${whatPapersAre(sheets)}${many}`;
+  const many = rows.length === read.length ? '' : `, ${rowsText(rows.length)}`;
+  return `${whatPapersAre(sheets)}${whose}${many}`;
 }
 
 /** "Holdings schedule, 42 rows: 38 new, 3 changed, 1 to settle.", "Capital account statement: 1 new." */
@@ -326,6 +387,16 @@ export function takenWords(rows: readonly Pick<BookRow, 'status' | 'effect'>[]):
   return parts.length === 0 ? 'No rows' : parts.join(', ');
 }
 
+/** "Holdings schedule, 42 rows: 41 added, 1 to settle. Taken in Dec 21, 2026 by Operations One." */
+export function fileSentence(file: BookFile): string {
+  const day = formatDate(dayOf(file.receivedAt));
+  const by = `${day}${file.receivedBy === null ? '' : ` by ${file.receivedBy}`}`;
+  const [first] = file.rows;
+  if (file.source === 'entry')
+    return `${first === undefined ? 'A record' : BOOK_KIND_SPECS[first.kind].label} entered in a form ${by}.`;
+  return `${whatAndHowMany(file)}: ${takenWords(file.rows)}. Taken in ${by}.`;
+}
+
 /** How many rows a file taken in has, and how many stand where. */
 export interface FileStanding {
   rowCount: number;
@@ -345,18 +416,18 @@ const undecided = (counts: IntakeCounts): number => counts.new + counts.validate
  * record already from one that waits or one that was added, so no number is said for either.
  */
 export function leftWords(counts: IntakeCounts): { words: string; tone: Tone } {
-  const isPartly = counts.promoted > 0;
-  const open = [
-    undecided(counts) === 0 ? '' : isPartly ? 'Partly added' : 'Not added yet',
-    counts.flagged > 0 ? `${count(counts.flagged)} to settle` : '',
-  ].filter((part) => part !== '');
-  if (open.length > 0) return { words: open.join(', '), tone: 'watch' };
-  if (isPartly)
-    return {
-      words: counts.rejected > 0 ? `Added, ${count(counts.rejected)} turned down` : 'Added',
-      tone: 'good',
-    };
-  return { words: counts.rejected > 0 ? 'Turned down' : 'No rows', tone: 'neutral' };
+  const { flagged, promoted, rejected } = counts;
+  const waits = undecided(counts) > 0;
+  const added = promoted > 0 ? (waits ? 'Partly added' : 'Added') : waits ? 'Not added yet' : '';
+  if (waits || flagged > 0) {
+    const toSettle = flagged > 0 ? `${count(flagged)} to settle` : '';
+    return { words: [added, toSettle].filter((part) => part !== '').join(', '), tone: 'watch' };
+  }
+  if (promoted === 0) return { words: rejected > 0 ? 'Turned down' : 'No rows', tone: 'neutral' };
+  return {
+    words: rejected > 0 ? `${added}, ${count(rejected)} turned down` : added,
+    tone: 'good',
+  };
 }
 
 /** Said of a file with rows that wait for someone to add them, or null when it has none. */
@@ -381,7 +452,10 @@ export function amountText(value: string, currency: string | null, cents = false
   return text.replace('$', currency === null ? '' : `${currency} `);
 }
 
-const isAmount = (field: Pick<BookField, 'type'> | undefined): boolean =>
+/** A field as far as its values are worded by it. */
+type Worded = Pick<BookField, 'type' | 'counts'>;
+
+const isAmount = (field: Worded | undefined): boolean =>
   field?.type === 'amount' || field?.type === 'signed';
 
 /** At least `places` decimals, and every further digit the figure has. */
@@ -392,7 +466,7 @@ function withPlaces(value: string, places: number): string {
 
 /** One value as a person reads it. Text that is not what its field holds is shown as it came. */
 export function valueText(
-  field: Pick<BookField, 'type'> | undefined,
+  field: Worded | undefined,
   value: string | null | undefined,
   currency: string | null,
 ): string {
@@ -407,6 +481,12 @@ export function valueText(
         : value;
     case 'multiple':
       return DECIMAL_PATTERN.test(value) ? `${withPlaces(value, 2)}x` : value;
+    case 'quantity': {
+      if (!DECIMAL_PATTERN.test(value)) return value;
+      const text = asTyped(field, value);
+      if (field.counts !== 'price' || currency === null) return text;
+      return currency === 'USD' ? `$${text}` : `${currency} ${text}`;
+    }
     case 'date':
     case 'quarter_end': {
       const date = formatDate(value);
@@ -414,6 +494,8 @@ export function valueText(
     }
     case 'term':
       return labelOf(value);
+    case 'country':
+      return countryNameOf(value);
     case 'flag':
       return value === 'true' ? 'Yes' : value === 'false' ? 'No' : value;
     case 'text':
@@ -473,15 +555,20 @@ export const TOLD_BY: Readonly<Record<BookKind, readonly string[]>> = {
   mark: ['asOf', 'value', 'method'],
   statement: ['asOf', 'paidIn', 'distributions', 'value'],
   notice: ['noticeType', 'dueDate', 'amount'],
-  vehicle: ['vehicleType', 'vintage'],
+  vehicle: ['vehicleType', 'vintage', 'termEnd'],
   sponsor: ['tier', 'geography'],
-  fund: ['sponsor', 'vintage', 'strategy'],
-  company: ['sector', 'geography'],
+  fund: ['sponsor', 'vintage', 'strategy', 'managementFee', 'termEnd'],
+  company: ['sector', 'geography', 'headOfficeCity'],
   client: [],
   client_commitment: ['committed', 'commitmentDate'],
   contact: ['title', 'sponsor', 'email'],
-  deal: ['sponsor', 'dealType', 'targetCommitment'],
-  fund_holding: ['fund', 'sector'],
+  deal: ['sponsor', 'dealType', 'stage', 'targetCommitment'],
+  fund_holding: ['fund', 'sector', 'asOf', 'cost', 'value', 'ownership'],
+  base_case: ['caseDate', 'plannedExit', 'exitMultiple', 'moic', 'irr'],
+  base_case_year: ['periodEnd', 'revenueLtm', 'ebitdaLtm', 'netDebt', 'caseDate'],
+  commitment_plan: ['year', 'planned'],
+  security: ['securityClass', 'securityType', 'sharesHeld', 'cost', 'costPerShare'],
+  security_right: ['securityClass', 'rightType', 'summary'],
 };
 
 /** The columns of a list of a kind: what the kind is told by, each only where something stands in it. */
@@ -491,9 +578,34 @@ export const toldColumns = (kind: BookKind, hasOne: (key: string) => boolean): B
     return field === undefined ? [] : [field];
   });
 
+/** The columns of a list of a kind as a file has them, with the currency beside the amounts. */
+export function recordColumns(
+  kind: BookKind,
+  records: readonly BookRecord[],
+): FileColumn<BookRecord>[] {
+  const isUsed = (key: string): boolean =>
+    records.some(({ values }) => typeof values[key] === 'string');
+  return [
+    [BOOK_KIND_SPECS[kind].label, 'text', (record) => record.title],
+    ...(isUsed('currency')
+      ? [['Currency', 'text', (record: BookRecord) => record.values.currency] as const]
+      : []),
+    ...toldColumns(kind, isUsed)
+      .filter(({ key }) => key !== 'currency')
+      .map((field): FileColumn<BookRecord> => {
+        const as = valueKindOf(field);
+        return as === 'text'
+          ? [field.label, as, ({ values }) => valueText(field, values[field.key], null)]
+          : [field.label, as, ({ values }) => values[field.key]];
+      }),
+    ['Came from', 'text', (record) => record.source],
+    ['Last changed', 'day', ({ updatedAt }) => updatedAt && dayOf(updatedAt)],
+  ];
+}
+
 /** A figure, which stands at the right of its column. */
 export const isFigure = (field: Pick<BookField, 'type'>): boolean =>
-  ['amount', 'signed', 'percent', 'multiple', 'count'].includes(field.type);
+  ['amount', 'signed', 'percent', 'multiple', 'quantity', 'count'].includes(field.type);
 
 /**
  * The fields a form, a list or a sheet of these records has a place for. The second way to write a
@@ -509,24 +621,6 @@ export const fieldsUsed = (
       records.some(({ values }) => (values[key] ?? null) !== null),
   );
 
-export interface ToldFact {
-  field: string;
-  label: string;
-  text: string;
-}
-
-/** The few facts a row is told by; one the row does not give is left out, not shown as a gap. */
-export function toldBy(row: Pick<BookRow, 'kind' | 'values'>): ToldFact[] {
-  const currency = currencyOf(row);
-  return TOLD_BY[row.kind].flatMap((key) => {
-    const field = bookField(row.kind, key);
-    const value = row.values[key];
-    return field === undefined || value === undefined || value === null
-      ? []
-      : [{ field: key, label: field.label, text: valueText(field, value, currency) }];
-  });
-}
-
 /* ---- Where a value stands in the file ---- */
 
 export const sheetOf = (
@@ -537,14 +631,19 @@ export const sheetOf = (
 export const columnOf = (sheet: BookSheet | undefined, field: string): BookColumn | undefined =>
   sheet?.columns.find((column) => column.field === field);
 
-/** "F12", or null for a value given once for the whole sheet or typed in a form. */
+/**
+ * "F12": the cell the row names for the value, or the one under its column in the row's own line.
+ * Null for a value given once for the whole sheet or typed in a form.
+ */
 export function cellOf(
   sheet: BookSheet | undefined,
-  row: Pick<BookRow, 'row'>,
+  row: Pick<BookRow, 'row' | 'cells'>,
   field: string,
 ): string | null {
+  const own = row.cells?.[field]?.cell;
+  if (typeof own === 'string') return own;
   const column = columnOf(sheet, field);
-  return column === undefined ? null : `${column.letter}${row.row}`;
+  return column === undefined ? null : (column.cell ?? `${column.letter}${row.row}`);
 }
 
 /** The words of a paper a value was read from, or null for one that stands in no figure. */
@@ -554,6 +653,37 @@ export function wordsOnPaper(sheet: BookSheet | undefined, field: string): strin
   // Two figures of one field are added up: a person checks the sum against both.
   return figures.map(({ heading, samples }) => samples[0] ?? heading.trim()).join('; ');
 }
+
+/** How a value came from a page by a person's hand, or null for one that was read there. */
+export const byHand = (pointed: boolean | undefined, words: string | null): string | null =>
+  pointed !== true ? null : words === null ? 'Typed from the page' : 'Pointed at on the page';
+
+/**
+ * The words a value of a row was read from on its paper, and the page they stand on; or, where a
+ * person gave it from the page, how (decision 0041, D41).
+ */
+export function placeOnPaper(
+  sheet: BookSheet | undefined,
+  row: Pick<BookRow, 'cells'>,
+  field: string,
+): { page: number | null; words: string | null; hand: string | null } {
+  const own = row.cells?.[field];
+  const page = own?.page ?? columnOf(sheet, field)?.page ?? null;
+  const hand = byHand(own?.pointed, own?.words ?? null);
+  // What was typed has no words on the paper: the page alone says where to look.
+  if (hand !== null) return { page, words: own?.words ?? hand, hand };
+  return { page, words: own?.words ?? wordsOnPaper(sheet, field) ?? own?.column ?? null, hand };
+}
+
+/** The page of a paper that the figures of a row stand on; null for a row of a sheet. */
+export const pageOfFigures = ({
+  kind,
+  cells = {},
+}: Pick<BookRow, 'kind' | 'cells'>): number | null =>
+  pageOfRow(
+    kind,
+    Object.entries(cells).map(([field, { page }]) => [field, page] as const),
+  );
 
 /** What a paper gives besides, which the book has no field for, in the reader's own words. */
 export const isUnplaced = ({ code }: Pick<BookFinding, 'code'>): boolean => code === 'no_field';
@@ -577,9 +707,24 @@ export function fixedFrom(sheet: BookSheet | undefined, field: string): string |
   return from.charAt(0).toUpperCase() + from.slice(1);
 }
 
+/**
+ * What a column goes by for a person: its letter, or the cell of a figure on a sheet that is laid
+ * out as a page. What is said of it still goes by its letter.
+ */
+export const columnName = ({ letter, cell }: Pick<BookColumn, 'letter' | 'cell'>): string =>
+  cell ?? letter;
+
+/** On a page that has a label and its value on each row, the place of a label is its own cell: "A7". */
+const isLabelCell = (letter: string): boolean => /\d$/.test(letter);
+
+/** The words for the place of a column: "column B", or "cell A7" for a label on a page of labels. */
+export const columnPlace = (letter: string): string =>
+  `${isLabelCell(letter) ? 'cell' : 'column'} ${letter}`;
+
 /** What the reader says of a column: findings on the cell of its heading ("H4"), not on a figure under it. */
 export const columnFindings = (sheet: BookSheet, letter: string): BookFinding[] =>
   sheet.findings.filter(({ cell }) => {
+    if (isLabelCell(letter)) return cell === letter;
     const row = cell?.startsWith(letter) === true ? cell.slice(letter.length) : '';
     return /^\d+$/.test(row) && Number(row) <= (sheet.headerRow ?? 0);
   });
@@ -598,7 +743,7 @@ export const totalFinding = (sheet: BookSheet, total: StatedTotal): BookFinding 
 /** What the reader says of a sheet that is not about one of its columns or totals. */
 export const sheetFindings = (sheet: BookSheet): BookFinding[] => {
   const elsewhere = new Set([
-    ...sheet.columns.flatMap((column) => columnFindings(sheet, column.letter)),
+    ...sheet.columns.flatMap((column) => columnFindings(sheet, columnName(column))),
     ...sheet.totals.map((total) => totalFinding(sheet, total)),
   ]);
   return sheet.findings.filter((finding) => !elsewhere.has(finding));
@@ -651,6 +796,8 @@ export interface NeedItem {
   column?: string;
   /** What the rows that do give it say, when that is one thing: the others may share it. */
   same?: string;
+  /** The rows it is about, when it is not about all of them. */
+  rows?: number[] | undefined;
 }
 
 /** What a sheet needs of the person: what the reading asks, and what these pages ask of a column. */
@@ -685,16 +832,19 @@ export function withMisreadColumns(reading: BookReading): BookReading {
   const misfits = new Map<string, { first: string; cells: Set<string> }>();
   const keyOf = (sheet: string, letter: string): string => `${letter}|${sheet}`;
   for (const { sheet, findings } of reading.rows)
-    for (const { severity, field, cell, message } of findings) {
+    for (const { code, severity, field, cell, message } of findings) {
       const letter = letterOf(cell);
       if (severity !== 'error' || field === null || cell === null || letter === undefined) continue;
+      // A cell that can be read two ways waits for the question about that, which the sheet has.
+      if (code === 'asked') continue;
       const known = misfits.get(keyOf(sheet, letter)) ?? { first: message, cells: new Set() };
       known.cells.add(cell);
       misfits.set(keyOf(sheet, letter), known);
     }
   if (misfits.size === 0) return reading;
   const asks = (sheet: BookSheet): SheetNeed[] =>
-    sheet.columns.flatMap(({ letter, field, heading }): SheetNeed[] => {
+    // On a page each figure stands by itself: none was misread with others under one heading.
+    (isLaidOut(sheet) ? [] : sheet.columns).flatMap(({ letter, field, heading }): SheetNeed[] => {
       const misfit = misfits.get(keyOf(sheet.name, letter));
       if (misfit === undefined || field === null || misfit.cells.size < MISREAD_FROM) return [];
       const fits = reading.rows.filter(
@@ -753,13 +903,35 @@ export const nameKey = (party: BookParty, name: string): string => `name|${party
 export const isNearInFile = ({ code }: Pick<BookFinding, 'code'>): boolean =>
   code === 'near_in_file';
 
+/** What one account of a paper has for itself: who holds it, and its figures. */
+const OF_ONE: ReadonlySet<string> = new Set(['investmentNumber', 'vehicle', 'client']);
+
+/**
+ * Whether a paper that gives several accounts says something once for all of them: a day, a
+ * currency, or how it writes its amounts.
+ */
+export function isOfThePaper({ kind, account }: BookSheet, field: string): boolean {
+  if (account === undefined || kind === null || OF_ONE.has(field)) return false;
+  const known = bookField(kind, field);
+  return field === 'scale' || (known !== undefined && !isFigure(known));
+}
+
 /**
  * What a reading asks: what the rows of a sheet are and each fact a sheet needs, sheet by sheet,
- * then each name that is close to another, once.
+ * then each name that is close to another, once. What several accounts of a paper lack alike is
+ * asked of the first of them, and the answer is said of each (accounts.ts).
  */
 export function askedBy(reading: Pick<BookReading, 'sheets' | 'rows'>): SettleItem[] {
   const items: SettleItem[] = [];
   const seen = new Set<string>();
+  const ofPapers = new Set<string>();
+  const isAskedBefore = (sheet: BookSheet, { field, reason }: SheetNeed): boolean => {
+    if (!isOfThePaper(sheet, field)) return false;
+    const alike = JSON.stringify([sheet.account?.of, field, reason]);
+    const before = ofPapers.has(alike);
+    ofPapers.add(alike);
+    return before;
+  };
   const ask = (item: Omit<NameItem, 'is' | 'key'>): void => {
     const key = nameKey(item.party, item.name);
     if (!seen.has(key)) items.push({ is: 'name', key, ...item });
@@ -769,6 +941,7 @@ export function askedBy(reading: Pick<BookReading, 'sheets' | 'rows'>): SettleIt
     if (isUnknown(sheet)) items.push({ is: 'kind', key: `kind|${sheet.name}`, sheet: sheet.name });
     else if (sheet.use)
       for (const need of sheet.needs) {
+        if (isAskedBefore(sheet, need)) continue;
         const same = sharedValue(reading.rows, sheet.name, need.field);
         items.push({
           is: 'need',
@@ -901,20 +1074,27 @@ export const isSheetLeftOut = (choices: BookChoices, sheet: string): boolean =>
 const stillAsked = (reading: BookReading, choices: BookChoices): SettleItem[] =>
   askedBy(reading).filter((item) => item.is !== 'kind' || !isSheetLeftOut(choices, item.sheet));
 
+/** A paper that gives several accounts, none of a name on record: a person says which are ours (D41). */
+export const asksWhose = ({ findings }: Pick<BookReading, 'findings'>): boolean =>
+  findings.some(({ code }) => code === 'whose_accounts');
+
 /** How many things a file still needs of the person, as its line says it: "2 things to settle". */
 export function thingsToSettle(reading: BookReading, choices: BookChoices): number {
   const rows = reading.rows.filter((row) => hasOwnProblem(row, reading.sheets)).length;
-  return stillAsked(reading, choices).length + (rows > 0 ? 1 : 0);
+  return stillAsked(reading, choices).length + (rows > 0 ? 1 : 0) + (asksWhose(reading) ? 1 : 0);
 }
 
 /**
- * How many open questions hold no row back: a sheet nobody has said the rows of is not read, two
- * new names that are close are opened as two, and a word that is in no list is left empty.
+ * How many open questions hold no row back: a sheet nobody has said the rows of is not read, nor a
+ * paper whose accounts nobody has chosen from, two new names that are close are opened as two, a
+ * word that is in no list is left empty, and a holding is added without what its totals leave open.
  */
 export const openAnyway = (reading: BookReading, choices: BookChoices): number =>
+  (asksWhose(reading) ? 1 : 0) +
   stillAsked(reading, choices).filter((item) => {
     if (item.is === 'kind') return true;
     if (item.is === 'name') return item.candidates.length === 0;
+    if (isAboutTotals(item.field)) return true;
     const list = listAsked(item.field);
     return list !== null && mayBeEmpty(list);
   }).length;
@@ -937,10 +1117,9 @@ const MOST_NAMED = 3;
 
 /**
  * Said over the reason locked values change for: each, with what it is and was, so that nobody
- * gives a reason for a change they have not seen. None is named where the API is the first to say
- * that a value is locked.
+ * gives a reason for a change they have not seen.
  */
-export function lockedSubject(rows: readonly BookRow[]): string {
+export function lockedWords(rows: readonly BookRow[]): string {
   const locked = rows.filter(changesLocked);
   const n = locked.length;
   const named = locked.slice(0, MOST_NAMED).map((row) => {
@@ -951,20 +1130,22 @@ export function lockedSubject(rows: readonly BookRow[]): string {
     return `${row.title}: ${changes.join('; ')}.`;
   });
   return [
-    n === 0
-      ? 'A value that is locked would change.'
-      : `${rowsText(n)} ${n === 1 ? 'changes a value that is locked' : 'change values that are locked'}.`,
+    `${rowsText(n)} ${n === 1 ? 'changes a value that is locked' : 'change values that are locked'}.`,
     ...named,
     ...(n > MOST_NAMED ? [`And ${count(n - MOST_NAMED)} more.`] : []),
-    'Your reason is kept with the change.',
   ].join(' ');
 }
+
+export const lockedSubject = (rows: readonly BookRow[]): string =>
+  `${lockedWords(rows)} Your reason is kept with the change.`;
 
 export interface Addable {
   /** The rows that would be added now, by someone with these roles. */
   rows: BookRow[];
   /** Rows left for an approver: they change a locked value. */
   forApprover: BookRow[];
+  /** Rows left for the deal team, which alone records base cases. */
+  forDealTeam: BookRow[];
   /** Rows on record already: nothing to add, and nothing to wait for. */
   unchanged: BookRow[];
   /** Rows left waiting until something is settled. */
@@ -973,16 +1154,27 @@ export interface Addable {
 
 /** Sorts the rows of a reading, or of a file taken in, by what the person can do with them now. */
 export function addable(rows: readonly BookRow[], roles: readonly string[]): Addable {
-  const out: Addable = { rows: [], forApprover: [], unchanged: [], toSettle: [] };
+  const out: Addable = {
+    rows: [],
+    forApprover: [],
+    forDealTeam: [],
+    unchanged: [],
+    toSettle: [],
+  };
   const mayUnlock = canUse(roles, 'unlock');
   for (const row of rows) {
     if (row.effect === 'problem') out.toSettle.push(row);
     else if (row.effect === 'unchanged') out.unchanged.push(row);
+    else if (!mayRecordKind(row.kind, roles)) out.forDealTeam.push(row);
     else if (changesLocked(row) && !mayUnlock) out.forApprover.push(row);
     else out.rows.push(row);
   }
   return out;
 }
+
+/** How many rows can be added as they are, by this person or by those they are left for. */
+export const readyRows = ({ rows, forApprover, forDealTeam }: Addable): number =>
+  rows.length + forApprover.length + forDealTeam.length;
 
 /** A row of a file taken in that nobody has decided on yet and that can be added as it is. */
 export const isWaiting = (row: Pick<BookRow, 'status'>): boolean =>
@@ -991,10 +1183,12 @@ export const isWaiting = (row: Pick<BookRow, 'status'>): boolean =>
 /**
  * What adds every waiting row of a file taken in that this person may add. The rows are not named:
  * the API leaves one that changes a locked value for an approver, and closes one that is on record
- * already with the others.
+ * already with the others. Of a file with several papers in it the rows are named: the ones of the
+ * papers that were checked (checked.ts).
  */
-export const approveBody = (reason?: string): BookCommandBody => ({
+export const approveBody = (reason?: string, rows?: readonly BookRow[]): BookCommandBody => ({
   command: 'approve',
+  ...(rows === undefined ? {} : { rowIds: rows.flatMap(({ id }) => (id === null ? [] : [id])) }),
   ...(reason === undefined ? {} : { reason }),
 });
 
@@ -1028,8 +1222,6 @@ export function openedByParty(
 }
 
 /* ---- Rows as the list filters and finds them ---- */
-
-export type RowFilter = 'all' | BookEffect;
 
 export function matchesText(row: BookRow, search: string): boolean {
   const needle = search.trim().toLowerCase();

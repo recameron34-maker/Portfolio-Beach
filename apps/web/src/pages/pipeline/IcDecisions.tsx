@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
+import { Link } from '@tanstack/react-router';
 import {
   Button,
   Dropdown,
@@ -11,11 +12,16 @@ import {
 import { icDecisionOutcome } from '@pb/contracts';
 import type { DealStage, IcDecision } from '@pb/contracts';
 import { describeActionError } from '../../app/mutations.js';
-import { Badge, Card, EmptyState, NumCell, SectionHeader, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, Card, EmptyState, NumCell, SectionHeader } from '../../components/ui.js';
 import { formatDate, formatMoneyM, plural } from '../../lib/format.js';
 import { humanizeState } from '../../lib/states.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { blockedTitle, resultSuffix } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
+import { DocumentField } from '../documents/DocumentField.js';
+import type { ChosenDocument } from '../documents/DocumentField.js';
 import { useRecordIcDecision } from './api.js';
 import {
   conditionsFromText,
@@ -36,6 +42,9 @@ function isOutcome(value: string): value is Outcome {
 
 const NOT_AT_IC = 'IC decisions are recorded while the deal is at IC';
 
+/** What the paper a committee decides on is filed as, when it is added here. */
+const COMMITTEE_PAPER = 'doc_type.investment_memo';
+
 function DecisionForm({
   opportunityId,
   stage,
@@ -52,6 +61,8 @@ function DecisionForm({
   const [decision, setDecision] = useState<Outcome | ''>('');
   const [amount, setAmount] = useState('');
   const [conditions, setConditions] = useState('');
+  const [memo, setMemo] = useState<ChosenDocument | null>(null);
+  const [isAdding, setIsAdding] = useState(false);
   const [touched, setTouched] = useState(false);
   const reasonId = useId();
   const amountText = amount.trim();
@@ -73,6 +84,7 @@ function DecisionForm({
           decision,
           ...(amountText === '' ? {} : { amount: amountText }),
           conditions: conditionsFromText(conditions),
+          ...(memo === null ? {} : { memoDocumentId: memo.id }),
         },
       },
       {
@@ -82,6 +94,7 @@ function DecisionForm({
             `IC decision recorded: ${humanizeState(decision)} on ${formatDate(decisionDate)} ${resultSuffix()}`,
           );
           setConditions('');
+          setMemo(null);
           setAmount('');
           setDecision('');
           setDecisionDate('');
@@ -95,7 +108,7 @@ function DecisionForm({
     <Button
       appearance="secondary"
       type="submit"
-      disabled={blocked !== null || record.isPending}
+      disabled={blocked !== null || isAdding || record.isPending}
       {...(blocked === null ? {} : { title: blocked, 'aria-describedby': reasonId })}
     >
       Record decision
@@ -186,6 +199,17 @@ function DecisionForm({
           onChange={(_e, d) => setConditions(d.value)}
         />
       </FluentField>
+      <div className="pb-pipe-span-2">
+        <DocumentField
+          label="Committee paper"
+          hint="Optional: the paper the committee decided on."
+          value={memo}
+          onChange={setMemo}
+          onAdding={setIsAdding}
+          opportunityId={opportunityId}
+          fileType={COMMITTEE_PAPER}
+        />
+      </div>
       <div className="pb-actions pb-pipe-form-end">
         {button}
         {reason}
@@ -193,6 +217,14 @@ function DecisionForm({
     </form>
   );
 }
+
+const DECISIONS: readonly FileColumn<IcDecision>[] = [
+  ['Date', 'day', (d) => d.decisionDate],
+  ['Decision', 'text', (d) => humanizeState(d.decision)],
+  ['Amount', 'money', (d) => d.amount],
+  ['Conditions', 'text', (d) => (d.conditions.length === 0 ? 'None' : d.conditions.join('; '))],
+  ['Recorded by', 'text', (d) => d.recordedBy.name],
+];
 
 /**
  * IC decisions (docs/18 section 4): a new row supersedes; the latest approved one clears the gate
@@ -228,7 +260,7 @@ export function IcDecisionsCard({
           testId="ic-decisions-empty"
         />
       ) : (
-        <TableWrap label="IC decisions">
+        <TableWrap label="IC decisions" file={tableFile('opportunity.decisions', DECISIONS, rows)}>
           <table className="pb-table" aria-label="IC decisions">
             <thead>
               <tr>
@@ -245,6 +277,13 @@ export function IcDecisionsCard({
                   <td className="pb-nowrap">{formatDate(d.decisionDate)}</td>
                   <td>
                     <Badge tone={decisionTone(d.decision)}>{humanizeState(d.decision)}</Badge>
+                    {d.memoDocumentId === null ? null : (
+                      <span className="pb-cell-sub">
+                        <Link to="/documents/$id" params={{ id: d.memoDocumentId }}>
+                          Committee paper
+                        </Link>
+                      </span>
+                    )}
                   </td>
                   <NumCell>{formatMoneyM(d.amount)}</NumCell>
                   <td>

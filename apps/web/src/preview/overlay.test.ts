@@ -276,6 +276,7 @@ describe('capital notice overlays', () => {
     attention: [extracted],
     toConfirm: [],
     otherAmounts: [],
+    toCheck: [{ id: extracted.id, count: 2 }],
     alertDaysBeforeDue: 3,
   };
 
@@ -295,6 +296,8 @@ describe('capital notice overlays', () => {
     );
     expect(filtered.items).toEqual([]);
     expect(filtered.attention[0]?.state).toBe('Reviewed');
+    // What stood out about it is not asked of the list once somebody has reviewed it.
+    expect(filtered.toCheck).toEqual([]);
     expect(overlayCapitalNoticePage(notices, [{ ...reviewed, changed: false }], {}, none)).toBe(
       notices,
     );

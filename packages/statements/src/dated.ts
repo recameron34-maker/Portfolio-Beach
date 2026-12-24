@@ -2,6 +2,7 @@ import { compareIso } from '@pb/calc';
 import type { IsoDate } from '@pb/calc';
 import { datesIn, periodIn, withoutDates } from './dates.js';
 import type { DayOrder, FoundDate, FoundPeriod } from './dates.js';
+import { labelKey } from './labels.js';
 import type { Manner, Piece, ReadLine } from './lines.js';
 import { plainWords } from './words.js';
 
@@ -174,9 +175,11 @@ export interface DatedLabel {
 /** "As of date" has no plain word but "date", which by itself is the day of the paper. */
 const AS_OF = /^\W*as[\s-]+(?:of|at)(?:[\s-]+date)?\W*$/i;
 /** "As of" is a label though it has no plain words; "(" is none. */
-function nameOf(label: string): DateName | null {
-  if (AS_OF.test(label)) return 'period_end';
-  return /[a-z]/i.test(label) ? (KNOWN.get(plainWords(label).join(' ')) ?? null) : null;
+function nameOf(label: string, { order, called }: Manner): DateName | null {
+  const meant = called.size === 0 ? undefined : called.get(labelKey(label, order));
+  if (meant === undefined && AS_OF.test(label)) return 'period_end';
+  const words = meant ?? label;
+  return /[a-z]/i.test(words) ? (KNOWN.get(plainWords(words).join(' ')) ?? null) : null;
 }
 
 export function datedLabels(lines: readonly ReadLine[], manner: Manner): DatedLabel[] {
@@ -192,10 +195,11 @@ export function datedLabels(lines: readonly ReadLine[], manner: Manner): DatedLa
       const start = Math.min(first.from, period?.from ?? first.from);
       const opens = period?.first ?? null;
       const own = piece.text.slice(0, start).trim();
-      const answer = own === '' || own.endsWith(':') || nameOf(withoutDates(own, [])) !== null;
+      const isLabel = (): boolean => nameOf(withoutDates(own, []), manner) !== null;
+      const answer = own === '' || own.endsWith(':') || isLabel();
       if (!answer) return;
       const label = labelBefore(lines, index, place, own);
-      const name = label === null ? null : nameOf(label.text);
+      const name = label === null ? null : nameOf(label.text, manner);
       if (label === null || name === null) return;
       if (name.startsWith('period') && !isOwnTime(piece, label, manner.order)) return;
       found.push({
@@ -210,10 +214,39 @@ export function datedLabels(lines: readonly ReadLine[], manner: Manner): DatedLa
         first: opens && { from: piece.from + opens.from, end: piece.from + opens.end },
         heading: isOverFigures(lines, index, label.place ?? piece),
       });
+      if (name === 'due' && label.at !== line.at)
+        found.push(...dueUnder(lines, index, piece, manner));
     });
   });
   return found;
 }
+
+/** The other days down the column under "Due date", where the money is due on more than one. */
+const dueUnder = (
+  lines: readonly ReadLine[],
+  index: number,
+  first: Piece,
+  manner: Manner,
+): DatedLabel[] =>
+  linesUnder(lines, index, first).flatMap(({ at, time }) => {
+    const [date] = datesIn(time.text, manner.order);
+    if (date === undefined) return [];
+    const [from, end] = [time.from + date.from, time.from + date.end];
+    return [
+      {
+        name: 'due',
+        label: '',
+        date,
+        period: null,
+        words: [],
+        at,
+        from,
+        end,
+        first: null,
+        heading: false,
+      },
+    ];
+  });
 
 /** Whether a piece holds a date and no words: "June 30, 2026", "Q2'26". */
 function isDate(piece: Piece | undefined): boolean {
@@ -294,13 +327,39 @@ function labelBefore(
   const beside = line.pieces.filter(
     (other) => other !== piece && isDate(other) && [over, undefined].includes(labelOf(other)),
   );
-  return { at: above.at, text: over.text, from: over.from, beside };
+  const listed = timesUnder(lines, index, piece);
+  return { at: above.at, text: over.text, from: over.from, beside: [...beside, ...listed] };
+}
+
+/** "Q2 2026" and "Q3 2026" under the "Q1 2026" that names a row of figures. */
+const timesUnder = (lines: readonly ReadLine[], index: number, first: Piece): Piece[] =>
+  linesUnder(lines, index, first).map(({ time }) => time);
+
+/** The times down a column from the first one, on the rows of figures they name. */
+function linesUnder(
+  lines: readonly ReadLine[],
+  index: number,
+  first: Piece,
+): { at: number; time: Piece }[] {
+  const out: { at: number; time: Piece }[] = [];
+  const page = lines[index]?.line.page;
+  for (const { at, line, figures, pieces } of lines.slice(index)) {
+    const time = pieces.find(
+      (piece) => overlaps(piece, first) && datesIn(piece.text, null).length > 0,
+    );
+    if (time === undefined || !figures || line.page !== page) break;
+    if (time !== first) out.push({ at, time });
+  }
+  return out;
 }
 
 /** Words that ask for a time. "Valuation" before several dates is the name of their table. */
 const ASKS = /\b(?:ended|ending|end|as (?:of|at)|start|date|period|quarter)\b/i;
 
-/** "Quarter ended | June 30, 2026 | March 31, 2026": the paper's own time is the latest of them. */
+/**
+ * "Quarter ended | June 30, 2026 | March 31, 2026": the paper's own time is the latest of them. So
+ * it is of the times down a column under "Period", where the last has another one over it.
+ */
 function isOwnTime(piece: Piece, { text, beside }: Label, order: DayOrder | null): boolean {
   if (beside.length === 0) return true;
   const end = ({ text }: Piece): string => periodIn(text, order)?.end ?? '';
@@ -308,7 +367,7 @@ function isOwnTime(piece: Piece, { text, beside }: Label, order: DayOrder | null
 }
 
 /** A label without the colon or the dash that leads to its answer. */
-function withoutTail(text: string): string {
+export function withoutTail(text: string): string {
   let end = text.length;
   while (end > 0 && ' :-'.includes(text[end - 1] ?? '')) end -= 1;
   return text.slice(0, end);

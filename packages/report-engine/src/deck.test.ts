@@ -328,12 +328,14 @@ describe('version 2 of the summary deck: a realization box on each row of the po
         vehicleName: 'Harbor Co-Invest Fund I',
         sponsorName: 'Tidewater Capital',
         entryDate: '2022-01-15',
+        entryDateKnown: true,
         exitDate: null,
         valuations: [
           { periodEnd: '2025-03-31', state: 'Locked', fairValue: '100' },
           { periodEnd: '2025-06-30', state: 'Locked', fairValue: '120' },
         ],
-        flows: [],
+        flows: [{ date: '2022-01-15', flowType: 'flow_type.contribution', amount: '-60' }],
+        statements: [],
         outlook,
       }) satisfies PositionSource;
     const source: SnapshotSource = {

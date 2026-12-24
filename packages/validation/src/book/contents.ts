@@ -3,9 +3,11 @@ import { foldAccents } from '../linking.js';
 import type { BookField } from './kinds.js';
 import type { BookCell } from './reading.js';
 import type { GridTable } from './table.js';
+import { countryIn } from './cities.js';
+import { countryOf } from './countries.js';
 import { termOf, wordsOfList } from './terms.js';
 import type { TermLists } from './terms.js';
-import { dateParts, dayOfNoYear, isGap, numberParts } from './values.js';
+import { dateParts, dayOfNoYear, isGap, letteredPeriod, numberParts } from './values.js';
 
 /*
  * What the cells under a heading are, from the first rows of a table: names, amounts, dates or
@@ -76,7 +78,8 @@ export const isNumber = (cell: BookCell | undefined): boolean =>
 const LONGEST_DAY = 24;
 const isDayText = (text: string): boolean =>
   /\d/.test(text) &&
-  (dateParts(text) !== null || (text.length <= LONGEST_DAY && dayOfNoYear(text) !== null));
+  (dateParts(text) !== null ||
+    (text.length <= LONGEST_DAY && (dayOfNoYear(text) ?? letteredPeriod(text)) !== null));
 
 /** Whether a cell is a day or a period: a date, one typed as text, or the number a spreadsheet keeps for a day. */
 export function isDay(cell: BookCell | undefined): boolean {
@@ -150,6 +153,9 @@ export function fits(
     case 'percent':
     case 'multiple':
       return most(numbers);
+    case 'quantity':
+      // "2:1" is no number by itself, and stands under few headings that mean anything else.
+      return most(numbers) || (certain && field.counts === 'ratio' && !most(dates));
     case 'year':
       return most(numbers) || most(dates);
     case 'date':
@@ -158,6 +164,11 @@ export function fits(
       return most(dates) || (most(years) && isOfFigures(field));
     case 'currency':
       return most(currencies);
+    case 'country': {
+      // "Country" over regions is the region, and "HQ" over cities is the city where one is kept.
+      const isOne = field.ofPlace === true ? countryIn : countryOf;
+      return [...texts].filter((text) => isOne(text) !== null).length * 2 >= texts.size;
+    }
     case 'email':
       return most(emails);
     case 'term':
@@ -192,7 +203,7 @@ export function isFundLike(name: string): boolean {
 }
 
 const VEHICLE_FORM =
-  /\b(?:funds?|co-?\s?invest(?:ments?)?|vehicle|spv|cv|continuation|sma|managed account|separate account|feeder|parallel|program(?:me)?|sidecar|l\.?p\.?|fof)\b/;
+  /\b(?:funds?|co-?\s?invest(?:ments?)?|vehicle|spv|cv|continuation|sma|managed account|separate account|feeder|parallel|program(?:me)?|primaries|sidecar|l\.?p\.?|fof)\b/;
 
 /** Whether a name has the form of one of our own vehicles: "Sample Beach Co-Invest I", "Trial SMA". */
 export function isVehicleLike(name: string): boolean {
@@ -200,10 +211,27 @@ export function isVehicleLike(name: string): boolean {
   return VEHICLE_FORM.test(plain) && /\p{L}{3}/u.test(plain.replace(VEHICLE_FORM, ''));
 }
 
+/** "Beach I", "Trial 2": the name of one of a row of vehicles or funds, and of no company. */
+export const isNumbered = (name: string): boolean => /\s(?:[ivx]{1,5}|\d{1,2})$/i.test(name);
+
 const OUR_FORM =
-  /\b(?:co-?\s?invest(?:ments?)?|vehicle|spv|cv|sma|managed account|separate account|sidecar|fund of funds|fof|program(?:me)?)\b/;
+  /\b(?:co-?\s?invest(?:ments?)?|vehicle|spv|cv|sma|managed account|separate account|sidecar|fund of funds|fof|program(?:me)?|primaries)\b/;
 /** Whether a name can be one of our vehicles and hardly a sponsor's fund: "Sample Beach Co-Invest I, L.P." */
 export const isOurs = (name: string): boolean => OUR_FORM.test(foldAccents(name));
+
+const LEGAL_END = /,?\s(?:l\.?p\.?|llc|ltd|limited|scsp|slp|sarl)$/;
+/** "Co-Invest I", "Co-Invest 2", "Co-Invest I-A", "Vehicle B". */
+const ONE_OF_A_ROW = /\s(?:[ivx]{1,5}|\d{1,2}|[a-h])(?:-?[a-d])?$/;
+const FOR_ONE = /\b(?:spv|cv|continuation|sma|feeder|parallel|sidecar)\b/;
+/**
+ * Whether a name tells one vehicle from its sisters, and from the team that runs them all: "Sample
+ * Beach Co-Invest I" and "Trial Cedar CV, L.P." do, "Sample Beach Partners LP" does not.
+ */
+export function isOneVehicle(name: string): boolean {
+  const plain = foldAccents(name).trim();
+  const bare = plain.replace(LEGAL_END, '');
+  return ONE_OF_A_ROW.test(bare) || FOR_ONE.test(plain) || (bare !== plain && isOurs(name));
+}
 
 /** Whether most of some names have a form. */
 export function mostAre(names: Iterable<string>, form: (name: string) => boolean): boolean {

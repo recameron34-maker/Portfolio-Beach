@@ -2,6 +2,7 @@ import { DEFAULT_PAGE_WIDTH, measureText, readPdf, writePdf } from '@pb/pdf';
 import type { PageItem, PdfDocument, StandardFont } from '@pb/pdf';
 import { nodeInflate } from '@pb/pdf/node';
 import type { BookCell, BookGrid } from '@pb/validation';
+import { cellReference } from '@pb/xlsx';
 
 /*
  * Made-up papers for the tests, laid out with the PDF writer: text at a place, rows of cells at
@@ -21,6 +22,8 @@ export interface Style {
   font?: StandardFont;
   /** How far down the next line starts, in points. */
   leading?: number;
+  /** How far every letter is set from the one before it, in points, as headings are for looks. */
+  apart?: number;
 }
 
 export interface Page {
@@ -58,7 +61,7 @@ export interface PaperPage {
 export function page(draw: (page: Page) => void, options: PageOptions = {}): PaperPage {
   const width = options.width ?? DEFAULT_PAGE_WIDTH;
   const height = options.height ?? 792;
-  const base: Required<Style> = {
+  const base: Required<Omit<Style, 'apart'>> = {
     size: options.size ?? 10,
     font: options.font ?? 'Helvetica',
     leading: options.leading ?? 15,
@@ -70,10 +73,19 @@ export function page(draw: (page: Page) => void, options: PageOptions = {}): Pap
   const place = (text: string, stop: Stop, at: number, over: Style = {}): void => {
     const size = over.size ?? base.size;
     const font = over.font ?? base.font;
-    const wide = measureText(text, font, size);
+    const apart = over.apart ?? 0;
+    const wide = measureText(text, font, size) + apart * (text.length - 1);
     const x =
       stop.align === 'left' ? stop.x : stop.align === 'right' ? stop.x - wide : stop.x - wide / 2;
-    items.push({ kind: 'text', x, y: at, size, font, text });
+    const add = (piece: string, from: number): void => {
+      items.push({ kind: 'text', x: from, y: at, size, font, text: piece });
+    };
+    if (apart === 0) add(text, x);
+    else
+      [...text].forEach((letter, index) => {
+        if (letter !== ' ')
+          add(letter, x + measureText(text.slice(0, index), font, size) + apart * index);
+      });
   };
   const down = (over: Style = {}): void => {
     y -= over.leading ?? base.leading;
@@ -136,15 +148,55 @@ export async function pdfAfter(operators: string, ...pages: PaperPage[]): Promis
   );
 }
 
-/** A sheet from plain values: text as typed, a number given as `#1234.5`, a share as `%0.125`, a date as `@2026-06-30`. */
+/** What a format shows beside or instead of a value: "$", thousands, a month without its day. */
+const FORMATS: Readonly<Record<string, BookCell['shown']>> = {
+  $: { currency: '$' },
+  '€': { currency: '€' },
+  '£': { currency: '£' },
+  k: { dividedBy: '1000' },
+  m: { dividedBy: '1000000' },
+  $k: { currency: '$', dividedBy: '1000' },
+  month: { monthOnly: true },
+};
+
+/**
+ * A sheet from plain values: text as typed, a number given as `#1234.5`, a share as `%0.125`, a
+ * date as `@2026-06-30`, each with what its format shows behind a bar: `#1234500|$k`. `<` stands
+ * for a cell that is merged with the one before it.
+ */
 export function gridOf(name: string, rows: readonly (readonly string[])[]): BookGrid {
   const cell = (value: string): BookCell => {
-    const text = value.slice(1);
-    if (value === '') return { text: '', kind: 'empty', percent: false };
-    if (value.startsWith('#')) return { text, kind: 'number', percent: false };
-    if (value.startsWith('%')) return { text, kind: 'number', percent: true };
-    if (value.startsWith('@')) return { text, kind: 'date', percent: false };
+    if (value === '' || value === '<') return { text: '', kind: 'empty', percent: false };
+    const [text = '', format] = value.slice(1).split('|');
+    const shown = format === undefined ? undefined : FORMATS[format];
+    const set = (kind: BookCell['kind'], percent = false): BookCell => ({
+      ...{ text, kind, percent },
+      ...(shown === undefined ? {} : { shown }),
+    });
+    if (value.startsWith('#')) return set('number');
+    if (value.startsWith('%')) return set('number', true);
+    if (value.startsWith('@')) return set('date');
     return { text: value, kind: 'text', percent: false };
   };
-  return { name, rows: rows.map((row) => row.map(cell)) };
+  const merged = rows.flatMap((cells, row) =>
+    cells.flatMap((value, column) => {
+      let end = column;
+      while (value !== '<' && cells[end + 1] === '<') end += 1;
+      const [first, last] = [cellReference({ row, column }), cellReference({ row, column: end })];
+      return first === last ? [] : [`${first}:${last}`];
+    }),
+  );
+  const grid: BookGrid = { name, rows: rows.map((row) => row.map(cell)) };
+  return merged.length === 0 ? grid : { ...grid, merged };
+}
+
+/** A text over lines of at most `wide` letters. */
+export function wrapped(text: string, wide: number): string[] {
+  const lines = [''];
+  for (const word of text.split(' ')) {
+    const last = lines.pop() ?? '';
+    const longer = last === '' ? word : `${last} ${word}`;
+    lines.push(...(last !== '' && longer.length > wide ? [last, word] : [longer]));
+  }
+  return lines;
 }

@@ -5,7 +5,8 @@ import { Button, Dropdown, Input, Option } from '@fluentui/react-components';
 import type { AllocationRow, AllocationTotals, ClosingSummary } from '@pb/contracts';
 import { describeActionError } from '../../app/mutations.js';
 import { clientsQuery, vehiclesQuery } from '../../app/queries.js';
-import { Badge, Card, EmptyState, SectionHeader, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, Card, EmptyState, SectionHeader } from '../../components/ui.js';
 import { formatMoneyM, MISSING, plural } from '../../lib/format.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 import { blockedTitle, resultSuffix } from '../../lib/workflow.js';
@@ -146,7 +147,7 @@ function Editor({
           testId="allocations-empty"
         />
       ) : (
-        <TableWrap label="Allocations">
+        <TableWrap label="Allocations" file={{ none: 'a form' }}>
           <table className="pb-table pb-pipe-allocations" aria-label="Allocations">
             <thead>
               <tr>

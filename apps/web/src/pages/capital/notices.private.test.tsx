@@ -4,20 +4,15 @@ import userEvent from '@testing-library/user-event';
 import type { CapitalNoticePage, Principal } from '@pb/contracts';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import type { MockRoutes } from '../../test/api-mock.js';
-import {
-  analyticsFixture,
-  dataHealthFixture,
-  noticeFixture,
-  watchlistFixture,
-} from '../../test/fixtures.js';
+import { analyticsFixture, dataHealthFixture, watchlistFixture } from '../../test/fixtures.js';
 import { NOTICE_ID, noticePageFixture } from '../../test/fixtures-capital.js';
-import { DEAL_PATHS, dealDetailFixture, valuationPageFixture } from '../../test/fixtures-deal.js';
-import { suggestionPageFixture } from '../../test/fixtures-suggestions.js';
-import { changeRequestPageFixture, rolePrincipal } from '../../test/fixtures-valuations.js';
+import { DEAL_PATHS, dealDetailFixture } from '../../test/fixtures-deal.js';
+import { rolePrincipal } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { CapitalTab } from '../deal/CapitalTab.js';
 import { TasksTab } from '../deal/TasksTab.js';
 import { HomePage } from '../Home.js';
+import { workLine, workPage } from '../work/fixtures.js';
 import { CapitalActivityPage } from './CapitalActivity.js';
 
 // A notice of the private portal is received, reviewed and paid (decision 0041, D11), in the same
@@ -37,12 +32,9 @@ const routes = (page: CapitalNoticePage, roles = EDITOR): MockRoutes => ({
   [PAGE]: ok(page),
   [DEAL_PATHS.notices]: ok(page),
   [DEAL_PATHS.detail]: ok({ ...dealDetailFixture(), opportunityId: null }),
-  [DEAL_PATHS.valuations]: ok(valuationPageFixture([])),
   '/api/v1/analytics/summary': ok(analyticsFixture()),
   '/api/v1/monitoring/watchlist': ok(watchlistFixture()),
   '/api/v1/data-health': ok(dataHealthFixture()),
-  '/api/v1/valuation-suggestions': ok(suggestionPageFixture([])),
-  '/api/v1/change-requests': ok(changeRequestPageFixture([])),
   '/api/v1/book': failing(501, '/api/v1/book'),
 });
 
@@ -120,31 +112,29 @@ describe('capital notices in the private portal', () => {
   });
 
   it('stay open work until they are paid, with whoever can put the payment on record', async () => {
-    const page = noticePageFixture([
-      noticeFixture({ id: NOTICE_ID.reviewed, state: 'Reviewed' }),
-      noticeFixture({ id: NOTICE_ID.reconciled, state: 'Reconciled' }),
-    ]);
-    mockApi(routes(page));
+    const waiting = workLine({
+      kind: 'notice',
+      step: 'record_payment',
+      id: NOTICE_ID.reviewed,
+      facts: {
+        code: 'cashflow_type.call_for_investment',
+        amount: '2500000.00',
+        currency: 'USD',
+        payment: 'none',
+      },
+      with: { person: null, roles: ['operations', 'deal_team', 'approver'] },
+      due: '2025-06-28',
+      when: 'overdue',
+    });
+    mockApi({ ...routes(noticePageFixture()), '/api/v1/work': ok(workPage([waiting])) });
     renderWithQuery(<TasksTab />);
-    const table = await screen.findByRole('table', { name: 'Open work on this position' });
-    const rows = within(table).getAllByRole('row').slice(1);
-    expect(
-      rows.map((row) =>
-        within(row)
-          .getAllByRole('cell')
-          .map((c) => c.textContent),
-      ),
-    ).toEqual([
-      [
-        'Capital call of $2.5M',
-        'Capital notice',
-        'Jun 28, 2025Overdue by 2 daysNo payment on record',
-        'Reviewed',
-        'Operations or deal team or approver (your role)',
-      ],
-    ]);
-    const card = screen.getByTestId('deal-tasks');
-    expect(card).toHaveTextContent('capital notices not yet shown as paid');
-    saysNothingOfTickets(card);
+    const line = await screen.findByTestId('work-line');
+    expect(line).toHaveTextContent('Call for investment of $2.5M');
+    expect(line).toHaveTextContent('No payment on record');
+    expect(line).toHaveTextContent('Overdue by 2 days');
+    expect(line).toHaveTextContent('Operations or deal team or approver (your role)');
+    expect(within(line).getAllByRole('link').at(-1)).toHaveTextContent('Record the payment');
+    saysNothingOfTickets(line);
+    saysNothingOfTickets(screen.getByTestId('deal-tasks'));
   });
 });

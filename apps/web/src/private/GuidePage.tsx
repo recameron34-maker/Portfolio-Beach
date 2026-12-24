@@ -1,0 +1,473 @@
+import type { ReactNode } from 'react';
+import { Link } from '@tanstack/react-router';
+import { EVERYTHING } from '@pb/contracts';
+import { Card, PageHeader, SectionHeader } from '../components/ui.js';
+import { MISSING } from '../lib/format.js';
+import '../pages/book/book.css';
+import './private.css';
+
+interface Part {
+  title: string;
+  /** When it is done, or what it is for, beside the title. */
+  aside: string;
+  /** Whether the steps are done one after the other: only then are they numbered. */
+  inOrder: boolean;
+  steps: readonly { name: string; does: ReactNode }[];
+}
+
+/**
+ * What to do when, in the words of the pages it leads to (decision 0041). A part that changes how
+ * something is done changes its line here; the test holds the names of the buttons to their pages.
+ */
+const PARTS: readonly Part[] = [
+  {
+    title: 'Fill the portal',
+    aside: 'Once, and again whenever a file is ready',
+    inOrder: true,
+    steps: [
+      {
+        name: 'Say who you are',
+        does: (
+          <>
+            The owner gives a name under <Link to="/team">Versions and team</Link>. The audit trail
+            and the approvals show it, where they would only say Owner. The firm&apos;s logo is
+            given there too, and stands at the top of every page.
+          </>
+        ),
+      },
+      {
+        name: 'Add what you have',
+        does: (
+          <>
+            Under <Link to="/data/add">Add files</Link>: the entry workbook once it is filled in,
+            the workbooks your team keeps, and statements, notices and reports as they came, in PDF
+            or in Excel. You see what was read before anything is added.
+          </>
+        ),
+      },
+      {
+        name: 'Settle what it asks',
+        does: 'A name that could be two, or a column that could be read two ways, is asked about once. The portal does not guess.',
+      },
+      {
+        name: 'A figure it did not find',
+        does: (
+          <>
+            On the page of a paper choose <b>Point at figures</b>: the page stands beside the
+            fields, and the figure you press goes to the field in hand, with its page and its words
+            as the source. A scan is a picture, and no word on it can be read: choose{' '}
+            <b>Type its figures</b> and type them beside it. The page is kept with them.
+          </>
+        ),
+      },
+      {
+        name: 'A paper for several accounts',
+        does: 'A pack of statements, or a notice that lists every partner of a fund, is read for each of your vehicles and clients it names. Hold the figures of each against its page and tick it: what you ticked is added, and the rest waits.',
+      },
+      {
+        name: 'Add it to the book',
+        does: (
+          <>
+            Choose <b>Add to the book</b>, or <b>Send for review</b>: the file then waits on the
+            same page, under <b>Taken in before</b>, until somebody opens it and adds its rows.
+          </>
+        ),
+      },
+      {
+        name: 'Close the gaps',
+        does: (
+          <>
+            <Link to="/data/missing">What is missing</Link> lists what keeps a figure from being
+            worked out. Add it there one at a time, or download the list as a workbook, fill it in
+            and add it like any other file.
+          </>
+        ),
+      },
+      {
+        name: 'Compare the totals',
+        does: (
+          <>
+            Set what <Link to="/analytics/performance">Performance</Link> shows for all investments,
+            and what the page of each <Link to="/portfolio/vehicles">vehicle</Link> shows, beside
+            your own totals. They are as of today; the chart NAV by quarter has the NAV at each
+            quarter&apos;s end. Where they differ, <Link to="/data/records">Records</Link> says
+            where each record came from.
+          </>
+        ),
+      },
+    ],
+  },
+  {
+    title: 'As things happen',
+    aside: 'Day by day',
+    inOrder: false,
+    steps: [
+      {
+        name: 'What waits for you',
+        does: (
+          <>
+            Open <Link to="/work">My work</Link> first: it lists what waits for you over the whole
+            book, by day, and each line leads to the page where it is done. Add your own with{' '}
+            <b>Add a task</b>, for yourself or for a colleague, about any record or none. What
+            nobody has yet, or somebody had who left, stands under <b>Nobody&apos;s</b>.
+          </>
+        ),
+      },
+      {
+        name: 'What is due',
+        does: (
+          <>
+            <Link to="/schedule">Team schedule</Link> shows the days the book names, by week, by
+            month or as a list, for one person or for everyone. <b>Calendar file</b> takes them
+            along to your own calendar as they stand that day: a date that moves later does not move
+            there.
+          </>
+        ),
+      },
+      {
+        name: 'Who is where',
+        does: (
+          <>
+            Meetings, trips and time away are yours to add there, with <b>Add to the schedule</b>:
+            for one person, for several or for the whole team, once or every week. A schedule you
+            keep in Excel comes over with <b>Paste from Excel</b>. Everybody you invited can be
+            named from the start. Time away needs no reason, and whoever plans a meeting is told who
+            is away that day.
+          </>
+        ),
+      },
+      {
+        name: 'A call or distribution',
+        does: (
+          <>
+            Add its notice under <Link to="/data/add">Add files</Link>.{' '}
+            <Link to="/capital-activity">Capital activity</Link> shows what is due, and the page of
+            the notice what stands out about it: more than may still be called, another share than
+            your other vehicle in the fund was asked for, the same notice twice, too few days to
+            pay. Whoever reviews it says why it is right. For a call, check where to pay with the
+            manager, on a phone number you already have, and pay the way you always do: the portal
+            sends no money.
+          </>
+        ),
+      },
+      {
+        name: 'Its payment',
+        does: (
+          <>
+            Add your cash flow file, or choose <b>Record the payment</b> on the notice. Once its
+            whole amount is on record the notice is shown as paid. Where the portal cannot tell
+            which payment it was, the page of the notice asks.
+          </>
+        ),
+      },
+      {
+        name: 'A new deal',
+        does: (
+          <>
+            Choose <b>New opportunity</b> in the <Link to="/pipeline">Pipeline</Link>. When the deal
+            closes, its position is opened in each vehicle that takes part, and the page of the deal
+            offers to add its payment and its first value.
+          </>
+        ),
+      },
+      {
+        name: 'A sale',
+        does: (
+          <>
+            On the page of the investment choose <b>Edit</b> and give its exit date, then add the
+            payment when it comes. Until then, for up to 90 days, its last value stands for what is
+            still owed. After that its figures stay open until the payment is on record.
+          </>
+        ),
+      },
+      {
+        name: 'A single record',
+        does: (
+          <>
+            Add or correct it under <Link to="/data/records">Records</Link>, or on the page of the
+            investment with <b>Edit</b>, <b>Add value</b>, <b>Add cash flow</b> and{' '}
+            <b>Add quarter</b>.
+          </>
+        ),
+      },
+      {
+        name: 'A look each week',
+        does: (
+          <>
+            The <Link to="/portfolio/watchlist">Watchlist</Link> says which positions need a look,
+            and why. The <Link to="/reporting">Weekly report</Link> is ready to print.
+          </>
+        ),
+      },
+    ],
+  },
+  {
+    title: 'Each quarter',
+    aside: 'After the quarter has ended',
+    inOrder: true,
+    steps: [
+      {
+        name: 'Statements and reports',
+        does: (
+          <>
+            The day after a quarter ends, <Link to="/documents/expected">Expected documents</Link>{' '}
+            lists what it waits for: you do not open it. Add the statements and reports as they
+            come, as PDF or as a statement in Excel, and each line is marked as received, late or
+            missing. Figures from a list in a workbook answer the line of a report too, and then
+            there is no document to open: file the report on the page of the investment, under
+            Documents, with <b>Add a document</b>.{' '}
+            <Link to="/portfolio/monitoring">Monitoring</Link> also shows whether the figures of an
+            investment are approved.
+          </>
+        ),
+      },
+      {
+        name: 'A figure you give by hand each time',
+        does: (
+          <>
+            Some managers have words of their own for a line. Once a paper is added, its page lists
+            what you gave by hand: choose <b>Read it here next time</b>. The words beside the figure
+            are tried on the papers of that manager you have on record, and are refused, with the
+            paper named, where they would read one of them otherwise. An approver puts them in use.{' '}
+            <Link to="/data/labels">Papers by manager</Link> shows whose papers need a hand most and
+            every label that is remembered: choose <b>Switch it off</b> as soon as a manager means
+            something else by it.
+          </>
+        ),
+      },
+      {
+        name: 'Each statement against your record',
+        does: (
+          <>
+            <Link to="/data/statements">Statement against record</Link> sets every line of the
+            latest statement of each account beside what your own payments, notices and values give.
+            Each line that differs is named, with the amount and what it is compared with. Add the
+            payment that is missing, correct a statement that was read wrongly, or ask whoever sent
+            it: nothing is corrected by itself.
+          </>
+        ),
+      },
+      {
+        name: 'What your funds hold',
+        does: (
+          <>
+            The report of a fund lists its companies, as a schedule of investments. Add it as PDF or
+            as a workbook: each company is matched with one on record by its name, and one that is
+            only close is asked about. The page of the manager, under{' '}
+            <Link to="/sponsors">Sponsors</Link>, then shows what each fund paid for a company, what
+            it is worth and since when the fund has it. These are the figures of the whole fund, not
+            your part of them.
+          </>
+        ),
+      },
+      {
+        name: 'What is late',
+        does: (
+          <>
+            <Link to="/documents/expected">Expected documents</Link> lists it by manager. Choose{' '}
+            <b>Write a reminder</b>, copy the text or open it in your own mail program, and send it
+            there: the portal sends nothing. Then choose <b>Record that you sent it</b>, so that
+            your colleagues see it was asked for. Documents you had before you began this book stand
+            there too, until you add them.
+          </>
+        ),
+      },
+      {
+        name: 'Values',
+        does: (
+          <>
+            Add the quarter&apos;s values by file, or prepare them on the{' '}
+            <Link to="/valuations">valuation board</Link>. A value from a file is Locked as soon as
+            it is added; one prepared on the board is Locked after its two approvals. Reports read
+            Locked values only.
+          </>
+        ),
+      },
+      {
+        name: 'What changed',
+        does: (
+          <>
+            The <Link to="/reporting">Weekly report</Link> lists the values that moved over the
+            quarter. <Link to="/analytics/performance">Performance</Link> has the returns to date
+            and the cash of each year, and{' '}
+            <Link to="/analytics/value-creation">Value creation</Link> where our gain came from
+            since entry.
+          </>
+        ),
+      },
+      {
+        name: 'Client packages',
+        does: (
+          <>
+            Under <Link to="/reporting/packages">Packages</Link>, <b>Start package</b> for a client
+            and a quarter (choose gross figures: net ones have no file yet), then <b>Generate</b>:
+            the figures are read and every check is run. <b>Submit</b> it, have it approved, then{' '}
+            <b>Release</b> it. A figure that cannot be worked out fails a check, which says what is
+            missing. The package goes no further until it is on record, or an approver accepts it
+            with a reason.
+          </>
+        ),
+      },
+    ],
+  },
+  {
+    title: 'Find it and take it with you',
+    aside: 'On every page',
+    inOrder: false,
+    steps: [
+      {
+        name: 'Anything by its name',
+        does: (
+          <>
+            Choose <b>Search</b> at the top of the page, or press / or Ctrl K, and type how the name
+            begins: of a vehicle, an investment, a manager, a client, a deal, a person, a task. A
+            document is found by the beginning of its text too, and a note by all it says.
+          </>
+        ),
+      },
+      {
+        name: 'The same rows again',
+        does: (
+          <>
+            The search, the filters and the order of a list stand in the address of its page, so a
+            link shows a colleague the same rows. <b>Keep this view</b> gives them a name, for you
+            or for the team, and the page can open on it. A viewer opens the views the team shares
+            and keeps none.
+          </>
+        ),
+      },
+      {
+        name: 'A list in Excel',
+        does: (
+          <>
+            <b>Download</b>, over a list or under a table, gives every row under its filters with
+            each figure in full. The first sheet says what the file is, of which day and who made
+            it. The book keeps who took which list, so a download makes a saved version. What a
+            viewer takes is not kept, because a viewer saves nothing.
+          </>
+        ),
+      },
+      {
+        name: 'Your own models',
+        does: (
+          <>
+            <b>{EVERYTHING.title}</b>, on the page{' '}
+            <Link to="/data/dictionary">Data dictionary</Link>, is one file of every record and what
+            the portal works out from it, as a workbook or for Power BI. {EVERYTHING.without} Its
+            sheets and columns keep their names, so a model linked to one file works with the next.
+          </>
+        ),
+      },
+    ],
+  },
+  {
+    title: 'Where a figure comes from',
+    aside: 'On every page',
+    inOrder: false,
+    steps: [
+      {
+        name: 'One day',
+        does: 'A figure is worked out for one day, today unless the page says otherwise, from the payments and the approved values dated up to that day. Most pages name the day at the top.',
+      },
+      {
+        name: 'No guesses',
+        does: `Where something is missing the page shows "${MISSING}" and says why, never a 0 or a guess. A NAV rests on the last approved value, and the page of the investment says of which day.`,
+      },
+      {
+        name: 'Its source',
+        does: (
+          <>
+            <Link to="/data/records">Records</Link> names the file and row, the page of a document
+            or the form that a record came from. What was made in the portal itself, such as a value
+            from the valuation board or the position of a deal that closed, has no source there. The{' '}
+            <Link to="/admin/audit">Audit trail</Link> says who did what, and when: narrow it by
+            person, action, record and dates, and take it away as evidence.
+          </>
+        ),
+      },
+      {
+        name: 'Its meaning',
+        does: (
+          <>
+            The <Link to="/data/dictionary">Data dictionary</Link> says how each figure is worked
+            out.
+          </>
+        ),
+      },
+    ],
+  },
+  {
+    title: 'Working together',
+    aside: 'With the people you invite',
+    inOrder: false,
+    steps: [
+      {
+        name: 'Who does what',
+        does: 'An editor adds files and records, and prepares values and packages. A reviewer approves what others prepared. A viewer reads the portfolio, its values and its payments, and is not shown Records, the clients, their packages or the audit trail. The owner may do all of it. The whole book is opened in the browser of each of them, so invite only people who may see all of it.',
+      },
+      {
+        name: 'Inviting somebody',
+        does: (
+          <>
+            Under <Link to="/team">Versions and team</Link> the owner gives a name and a role and
+            chooses <b>Invite</b>. The page then shows an address and a code, once: pass both on.
+            Each person pairs an authenticator app of their own. Access ends after 30 days unless
+            the owner extends it there.
+          </>
+        ),
+      },
+      {
+        name: 'A second look',
+        does: (
+          <>
+            Whoever prepares a value on the board or a package does not approve it: a reviewer or
+            the owner does. An owner who works alone chooses <b>Take a second look</b> at the top of
+            the page (on a phone, in the menu), and the audit trail says so.
+          </>
+        ),
+      },
+      {
+        name: 'Saving',
+        does: 'Every change is saved by itself. While the top of the page says Not connected or Not saved, keep the tab open. If two of you change things at the same time, both are kept where they fit together, and the portal names what it could not keep.',
+      },
+      {
+        name: 'Going back',
+        does: (
+          <>
+            The owner can bring back an earlier version. <b>Download a copy</b>, under{' '}
+            <Link to="/team">Versions and team</Link>, keeps every record with its history in a file
+            of your own. The documents are not in it.
+          </>
+        ),
+      },
+    ],
+  },
+];
+
+/** The guide of the private portal, for the people the owner invites. */
+export default function GuidePage(): ReactNode {
+  return (
+    <>
+      <PageHeader title="Guide" meta="What to do when, and where it is" />
+      {PARTS.map(({ title, aside, inOrder, steps }) => {
+        const List = inOrder ? 'ol' : 'ul';
+        return (
+          <Card key={title}>
+            <SectionHeader aside={aside}>{title}</SectionHeader>
+            <List
+              className={`pb-start-list pb-guide${inOrder ? '' : ' pb-guide-loose'}`}
+              aria-label={title}
+            >
+              {steps.map(({ name, does }) => (
+                <li key={name}>
+                  <span className="pb-start-name">{name}</span>
+                  <span className="pb-start-gives">{does}</span>
+                </li>
+              ))}
+            </List>
+          </Card>
+        );
+      })}
+    </>
+  );
+}

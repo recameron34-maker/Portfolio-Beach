@@ -13,7 +13,7 @@ import { listed } from './say.js';
 
 /** A paper with some of its pages only. */
 function withPages(paper: Paper, isOwn: (page: number) => boolean): Paper {
-  const { sideways, recognized } = paper;
+  const { sideways, recognized, lost, remembered } = paper;
   const own = (pages: readonly number[] = []): number[] => pages.filter(isOwn);
   return {
     pages: paper.pages,
@@ -21,6 +21,8 @@ function withPages(paper: Paper, isOwn: (page: number) => boolean): Paper {
     blankPages: own(paper.blankPages),
     ...(own(sideways).length > 0 ? { sideways: own(sideways) } : {}),
     ...(own(recognized).length > 0 ? { recognized: own(recognized) } : {}),
+    ...(own(lost).length > 0 ? { lost: own(lost) } : {}),
+    ...(remembered === undefined ? {} : { remembered }),
   };
 }
 

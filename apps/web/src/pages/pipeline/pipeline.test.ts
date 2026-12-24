@@ -11,6 +11,7 @@ import {
 import {
   advanceBlocker,
   agingHint,
+  broughtInHint,
   agingTone,
   allocatedTotal,
   allocationsBody,
@@ -21,8 +22,8 @@ import {
   closingLock,
   conditionsFromText,
   daysInStageLabel,
+  daysWords,
   fitFlagText,
-  PASS_LOG_EMPTY,
   passLogOptions,
   passLogSearch,
   dealTypeOptions,
@@ -82,6 +83,19 @@ describe('stages and aging', () => {
     expect(agingTone('Diligence', 90)).toBe('neutral');
     expect(agingHint('IC', 15)).toBe('Over the 14-day guide for IC');
     expect(agingHint('IC', 14)).toBeNull();
+    // Brought in at its stage, it had been there for a time nobody gave.
+    const brought = {
+      stage: 'Diligence' as const,
+      stageEnteredOn: '2025-05-06',
+      daysInStage: 5,
+      broughtIn: true,
+    };
+    expect(daysWords(brought)).toBe('5+ days');
+    expect(broughtInHint(brought)).toBe(
+      'Already at Diligence when it was recorded here on May 6, 2025',
+    );
+    expect(daysWords({ ...brought, broughtIn: false })).toBe('5 days');
+    expect(broughtInHint({ ...brought, broughtIn: false })).toBeNull();
     expect(daysInStageLabel(1)).toBe('1 day in stage');
     expect(daysInStageLabel(40)).toBe('40 days in stage');
   });
@@ -130,22 +144,14 @@ describe('the fund-fit flag in words', () => {
 });
 
 describe('the pass log search', () => {
-  it('sends only what is set: trimmed text, and a date once it is a whole day', () => {
-    expect(passLogSearch(PASS_LOG_EMPTY)).toEqual({});
-    expect(
-      passLogSearch({
-        q: '  dusk ',
-        sponsorId: 's',
-        reason: 'pass_reason.other',
-        from: '',
-        to: '',
-      }),
-    ).toEqual({ q: 'dusk', sponsorId: 's', passReasonCode: 'pass_reason.other' });
-    expect(
-      passLogSearch({ ...PASS_LOG_EMPTY, q: '   ', from: '2025-0', to: '2025-04-30' }),
-    ).toEqual({
-      enteredTo: '2025-04-30',
+  it('asks for what the address says, under the names of the route', () => {
+    expect(passLogSearch({})).toEqual({});
+    expect(passLogSearch({ passed: 'dusk', sponsor: 's', reason: 'pass_reason.other' })).toEqual({
+      q: 'dusk',
+      sponsorId: 's',
+      passReasonCode: 'pass_reason.other',
     });
+    expect(passLogSearch({ to: '2025-04-30' })).toEqual({ enteredTo: '2025-04-30' });
   });
 
   it('offers the sponsors and reasons on record among the passed deals, once each', () => {
@@ -179,14 +185,12 @@ describe('board grouping and filters', () => {
 
   it('filters by owner and by deal type, and offers each once', () => {
     const rows = opportunityRows();
-    expect(filterOpportunities(rows, { ownerId: '', dealType: '' })).toHaveLength(rows.length);
-    const owned = filterOpportunities(rows, { ownerId: rows[1]!.owner!.id, dealType: '' });
+    expect(filterOpportunities(rows, {})).toHaveLength(rows.length);
+    const owned = filterOpportunities(rows, { lead: rows[1]!.owner!.id });
     expect(owned.every((r) => r.owner !== null)).toBe(true);
     expect(owned).toHaveLength(rows.length - 1);
     expect(
-      filterOpportunities(rows, { ownerId: '', dealType: 'deal_type.private_credit' }).map(
-        (r) => r.id,
-      ),
+      filterOpportunities(rows, { dealType: 'deal_type.private_credit' }).map((r) => r.id),
     ).toEqual([OPP_ID.screening]);
     expect(ownerOptions(rows)).toEqual([rows[1]!.owner]);
     expect(dealTypeOptions(rows)).toEqual([

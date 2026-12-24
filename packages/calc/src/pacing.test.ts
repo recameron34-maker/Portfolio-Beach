@@ -34,13 +34,14 @@ const plan: fc.Arbitrary<PacingInput['plan']> = fc.option(
   { nil: null },
 );
 
-const line: fc.Arbitrary<{ amount: string | null }> = fc.record({
+const line: fc.Arbitrary<Pick<ExposureLineInput, 'amount' | 'unplaced'>> = fc.record({
   amount: fc.option(cents(900_000_000_000), { nil: null, freq: 8 }),
+  unplaced: fc.constantFrom(false, false, false, true),
 });
 
 const lines: fc.Arbitrary<ExposureLineInput[]> = fc
   .array(line, { maxLength: 9 })
-  .map((rows) => rows.map((row, i) => ({ key: `bucket.${String(i)}`, amount: row.amount })));
+  .map((rows) => rows.map((row, i) => ({ key: `bucket.${String(i)}`, ...row })));
 
 const share: fc.Arbitrary<string> = fc
   .integer({ min: 0, max: 10_000 })
@@ -207,17 +208,31 @@ describe('exposure against target ranges (docs/08 rule 14.2)', () => {
     fc.assert(
       fc.property(lines, ranges, (rows, bounds) => {
         const answer = exposureAgainstRanges(rows, bounds);
+        const free = rows
+          .filter((row) => row.unplaced)
+          .reduce((sum, { amount }) => sum.plus(amount ?? '0'), D('0'));
         let outside = 0;
         for (const l of answer.lines) {
-          const ranged = l.low !== null || l.high !== null;
-          expect(l.status === null).toBe(l.share === null || !ranged);
-          expect(l.reason === null).toBe(l.status !== null);
-          if (l.status === null) continue;
-          const s = D(l.share!);
-          const below = l.low !== null && s.lt(l.low);
-          const above = l.high !== null && s.gt(l.high);
-          expect(l.status).toBe(below ? 'below' : above ? 'above' : 'within');
-          if (l.status !== 'within') outside += 1;
+          if (l.share === null || (l.low === null && l.high === null)) {
+            expect(l.status).toBeNull();
+            expect(l.reason).not.toBeNull();
+            continue;
+          }
+          const against = (share: string): string => {
+            if (l.low !== null && D(share).lt(l.low)) return 'below';
+            return l.high !== null && D(share).gt(l.high) ? 'above' : 'within';
+          };
+          // What has no bucket on record may be in any other: none of it, all of it or a part.
+          const own = rows.some((row) => row.key === l.key && row.unplaced);
+          const most = D(l.amount!)
+            .plus(own ? '0' : free)
+            .div(answer.base!)
+            .toDecimalPlaces(10);
+          const status = against(l.share);
+          const known = against(most.toString()) === status;
+          expect(l.status).toBe(known ? status : null);
+          expect(l.reason).toBe(known ? null : 'unplaced');
+          if (known && status !== 'within') outside += 1;
         }
         expect(answer.outOfRange).toBe(outside);
         const keys = answer.lines.map((l) => l.key);

@@ -146,10 +146,6 @@ export function batchStateWord(state: ExtractionBatchState): string {
 /** docs/18 section 7, from the contract's enum: Queued, Running, Succeeded, Failed, NeedsRetry. */
 export const RUN_STATES: readonly ExtractionRunState[] = extractionRunState.options;
 
-export function isRunState(value: string): value is ExtractionRunState {
-  return (RUN_STATES as readonly string[]).includes(value);
-}
-
 const VALIDATION_TONES: Readonly<Record<ExtractionValidationState, Tone>> = {
   clean: 'good',
   flagged: 'watch',

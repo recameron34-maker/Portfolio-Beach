@@ -1,11 +1,16 @@
-import { D, navRollForward, statementTieTolerance } from '@pb/calc';
+import { D, linesThatDiffer, navRollForward, statementTieTolerance } from '@pb/calc';
+import type { StatementLine } from '@pb/calc';
+import { FIELD_OF_LINE } from '@pb/contracts';
 import type { BookKind, BookValues } from '@pb/contracts';
+import { checkLines, unitOf } from '../against-record/lines.js';
+import { lineInFull } from '../against-record/words.js';
 import { fmtDate } from '../common/dates.js';
 import { fmtAmount, joinList } from '../common/format.js';
+import { accountsIn, linesIn } from './held-account.js';
 import { linkFigure } from './holders.js';
-import { NAMING, factNow, finding, holderName, isHolder } from './model.js';
+import { NAMING, factNow, finding, hasError, holderName, isHolder } from './model.js';
 import type { DraftRow, Holder } from './model.js';
-import { afterItEnded, beforeItBegan, isWorthMore } from './plan-positions.js';
+import { afterItEnded, beforeItBegan } from './plan-positions.js';
 import type { KindPlanner, Plan } from './plan.js';
 import { compareStated } from './stated.js';
 
@@ -17,7 +22,7 @@ import { compareStated } from './stated.js';
 
 export const STATED_PLANNERS = {
   mark: { link: linkStated, compare: compareMark },
-  statement: { link: linkStated, compare: compareStatement },
+  statement: { link: linkStated, compare: compareStatement, settle: settleStatements },
 } satisfies Partial<Record<BookKind, KindPlanner>>;
 
 function linkStated(plan: Plan, row: DraftRow): void {
@@ -45,7 +50,7 @@ function ownPlace(
     .find((figure) => figure.id === row.recordId);
   if (!sameRecord(plan, row, { what, date: asOf, field: 'asOf', held: held?.asOf })) return null;
   beforeItBegan(row, holder, asOf, 'asOf');
-  if (isWorthMore(row)) afterItEnded(row, holder, asOf, 'asOf');
+  afterItEnded(row, holder, { date: asOf, field: 'asOf', what: 'value' });
   return { holder, asOf };
 }
 
@@ -206,12 +211,6 @@ function periodSigns(plan: Plan, row: DraftRow): void {
     );
 }
 
-/** The coarsest unit every line is whole in: a statement in thousands rounds each of its lines. */
-function unitOf(lines: readonly string[]): string {
-  const whole = (unit: string): boolean => lines.every((line) => D(line).mod(unit).isZero());
-  return whole('1000000') ? 'USD_M' : whole('1000') ? 'USD_K' : 'USD';
-}
-
 /** What a statement carries its opening balance to (docs/08 section 7), beside the closing balance it states. */
 interface Carried {
   passed: boolean;
@@ -294,4 +293,35 @@ function otherCommitment(row: DraftRow, holder: Holder): void {
     `The statement says ${fmtAmount(stated)} was committed, and the record says ${fmtAmount(kept)}. The statement is kept as it is and the record is not changed: correct the commitment in its own form if the statement is right.`,
     'committed',
   );
+}
+
+/* ---- A statement against the record ---- */
+
+/** The commitment is asked about by `otherCommitment`, and the value by the version it would lock. */
+const ASKED_ELSEWHERE: ReadonlySet<StatementLine> = new Set(['committed', 'closing']);
+
+/**
+ * Each line of a statement that is not what our record gives for its account, once every row of
+ * the file is known: a payment may stand on another sheet of it (docs/08 section 28, D41).
+ */
+function settleStatements(plan: Plan): void {
+  const accountOf = accountsIn(plan);
+  for (const row of plan.rows) {
+    if (row.kind !== 'statement' || row.done || hasError(row)) continue;
+    for (const write of row.writes) {
+      if (write.what !== 'statement') continue;
+      const said = linesIn(write);
+      for (const check of linesThatDiffer(
+        checkLines(said, accountOf(write.holder), plan.input.tie),
+      ))
+        if (!ASKED_ELSEWHERE.has(check.line))
+          finding(
+            row,
+            'warning',
+            'record_differs',
+            lineInFull(check, said.source),
+            FIELD_OF_LINE[check.line],
+          );
+    }
+  }
 }

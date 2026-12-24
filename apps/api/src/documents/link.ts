@@ -85,8 +85,23 @@ export interface DocumentLinks {
   candidates: { reason: string }[];
 }
 
-/** The records a document belongs to. */
-export type RecordLinks = Pick<DocumentLinks, 'investmentId' | 'sponsorFundId' | 'sponsorId'>;
+/**
+ * The records a document belongs to: a position with its fund, or a fund, or a deal alone
+ * (migration 0064). A deal is named by a person and never read from a file name.
+ */
+export interface RecordLinks extends Pick<
+  DocumentLinks,
+  'investmentId' | 'sponsorFundId' | 'sponsorId'
+> {
+  opportunityId: string | null;
+}
+
+export const UNLINKED: RecordLinks = {
+  investmentId: null,
+  sponsorFundId: null,
+  sponsorId: null,
+  opportunityId: null,
+};
 
 /** The fund named, matched exactly (after normalization) on its name, canonical name or an alias. */
 function linkFund(

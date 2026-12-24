@@ -1,2 +1,7 @@
-/** The private portal's own page: saved versions, who has access, and what they did. */
+/** What to do when, and where a figure comes from: for the people the owner invites. */
+export const GUIDE_LINK = { label: 'Guide', to: '/guide', href: '/guide' } as const;
+/** Saved versions, who has access, and what they did. */
 export const TEAM_LINK = { label: 'Versions and team', to: '/team', href: '/team' } as const;
+
+/** The pages only the private portal has (decision 0041), as its menu lists them. */
+export const PRIVATE_LINKS = [GUIDE_LINK, TEAM_LINK] as const;

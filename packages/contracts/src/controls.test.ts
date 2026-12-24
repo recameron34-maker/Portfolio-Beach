@@ -17,6 +17,7 @@ import {
   closingItemCommandBody,
   diligenceTaskCommandBody,
   diligenceTaskCreateBody,
+  fairValueRefusal,
   icDecisionBody,
   legalTermCommandBody,
   legalTermCreateBody,
@@ -336,9 +337,14 @@ describe('valuation bodies', () => {
     expect(parses(valuationCreateBody, { ...body, extra: 1 })).not.toBe(true);
   });
 
-  it('takes a fair value as the database stores it: above zero, 18 digits and two decimals at most (VAL-3)', () => {
+  it('takes a fair value as the database stores it: 18 digits and two decimals at most (VAL-3)', () => {
     const body = { investmentId: INV, periodEnd: '2025-06-30', method: 'DCF' };
     const eighteen = '9'.repeat(18);
+    // Zero passes here: whether a position may be worth it is fairValueRefusal's to say.
+    for (const zero of ['0', '0.00']) {
+      expect(parses(positiveMoney, zero), zero).not.toBe(true);
+      expect(parses(valuationCreateBody, { ...body, fairValue: zero }), zero).toBe(true);
+    }
     for (const fairValue of ['1', '10', '10.5', '10.50', '0.01', eighteen, `${eighteen}.99`]) {
       expect(parses(positiveMoney, fairValue), fairValue).toBe(true);
       expect(parses(valuationCreateBody, { ...body, fairValue }), fairValue).toBe(true);
@@ -349,9 +355,8 @@ describe('valuation bodies', () => {
       '0.001',
       `1${eighteen}`,
       `1${eighteen}.00`,
-      '0',
-      '0.00',
       '-5.00',
+      '-0.00',
       '1e3',
       '1,000.00',
       ' 10.00',
@@ -364,6 +369,23 @@ describe('valuation bodies', () => {
       expect(parses(valuationCreateBody, { ...body, fairValue }), fairValue).toEqual([
         expect.stringMatching(/^fairValue: /),
       ]);
+    }
+  });
+
+  it('lets a mark be zero from the day the position was sold on, and never while it is held', () => {
+    const sold = { periodEnd: '2023-09-30', exitDate: '2023-09-28' };
+    for (const zero of ['0', '0.00']) {
+      expect(fairValueRefusal(zero, sold), zero).toBeNull();
+      expect(fairValueRefusal(zero, { ...sold, periodEnd: '2023-09-28' }), zero).toBeNull();
+      for (const held of [
+        { ...sold, periodEnd: '2023-09-27' },
+        { ...sold, exitDate: null },
+      ])
+        expect(fairValueRefusal(zero, held), zero).toBe('Must be above zero');
+    }
+    for (const at of [sold, { ...sold, exitDate: null }]) {
+      expect(fairValueRefusal('0.01', at)).toBeNull();
+      expect(fairValueRefusal('-0.01', at)).toBe('Must be above zero');
     }
   });
 
@@ -381,7 +403,8 @@ describe('valuation bodies', () => {
     ).toBe(true);
     expect(parses(valuationEditBody, {})).not.toBe(true);
     expect(parses(valuationEditBody, { fairValue: '10.005' })).not.toBe(true);
-    expect(parses(valuationEditBody, { fairValue: '0' })).not.toBe(true);
+    expect(parses(valuationEditBody, { fairValue: '-1.00' })).not.toBe(true);
+    expect(parses(valuationEditBody, { fairValue: '0' })).toBe(true);
     expect(parses(valuationEditBody, { method: '' })).not.toBe(true);
     expect(parses(valuationEditBody, { inputs: { flag: true } })).not.toBe(true);
     expect(parses(valuationEditBody, { fairValue: '10.00', state: 'Locked' })).not.toBe(true);
@@ -633,8 +656,17 @@ describe('capital notice bodies', () => {
       ticket,
       activeWireInstruction: wire,
       alerts: ['wire_changed', 'urgency_language', 'due_within_two_business_days'],
+      checks: [{ rule: 'may_be_called', answer: 'fits', says: 'It fits the commitment.' }],
+      review: { by: opsOne, at: AT, reason: null },
     };
     expect(parses(capitalNoticeControlDetail, detail)).toBe(true);
+    expect(parses(capitalNoticeControlDetail, { ...detail, checks: [], review: null })).toBe(true);
+    // A check is one of the rules with one of three answers, and carries nothing else.
+    const [check] = detail.checks;
+    for (const wrong of [{ rule: 'bank_details' }, { answer: 'wrong' }, { accountId: ID }])
+      expect(
+        parses(capitalNoticeControlDetail, { ...detail, checks: [{ ...check, ...wrong }] }),
+      ).not.toBe(true);
     expect(parses(capitalNoticeControlDetail, base)).not.toBe(true);
     expect(
       parses(capitalNoticeControlDetail, { ...detail, alerts: ['look_alike_domain'] }),
@@ -649,7 +681,14 @@ describe('capital notice bodies', () => {
         release: { allowed: false, blockers: ['same_person', 'verifier_within_hold'] },
       }),
     ).toBe(true);
-    for (const left of ['clientName', 'positionId', 'payments', 'otherAmounts'] as const)
+    for (const left of [
+      'clientName',
+      'positionId',
+      'payments',
+      'otherAmounts',
+      'checks',
+      'review',
+    ] as const)
       expect(parses(capitalNoticeControlDetail, { ...detail, [left]: undefined })).not.toBe(true);
     // A payment that could answer the notice names the flows it is made of, one or more, and says
     // whether it came back; one of another amount says by how much.
@@ -893,7 +932,7 @@ describe('change request bodies', () => {
 });
 
 describe('opportunity bodies', () => {
-  it('creates at Sourced with taxonomy codes and a positive target', () => {
+  it('creates with taxonomy codes, a positive target and, when it is under way, its stage', () => {
     const body = {
       name: 'Project Dune',
       companyName: 'Dunegrass Software',
@@ -914,7 +953,12 @@ describe('opportunity bodies', () => {
     ).toBe(true);
     expect(parses(opportunityCreateBody, { ...body, dealType: 'co_invest_equity' })).not.toBe(true);
     expect(parses(opportunityCreateBody, { ...body, targetCommitment: '0' })).not.toBe(true);
-    expect(parses(opportunityCreateBody, { ...body, stage: 'Closed' })).not.toBe(true);
+    expect(parses(opportunityCreateBody, { ...body, stage: 'Diligence', note: 'Since May' })).toBe(
+      true,
+    );
+    // Which stage a new deal may start at is the API's to say, in words that say what to do instead.
+    expect(parses(opportunityCreateBody, { ...body, stage: 'Closed' })).toBe(true);
+    expect(parses(opportunityCreateBody, { ...body, stage: 'Won' })).not.toBe(true);
   });
 
   it('advances with the close date and commitment together, passes with a reason code, reopens with a reason', () => {
@@ -1060,6 +1104,7 @@ describe('opportunity bodies', () => {
           requiredForIc: true,
           evidenceDocumentId: null,
           waivedReason: null,
+          comments: 0,
         },
       ],
       icDecisions: [

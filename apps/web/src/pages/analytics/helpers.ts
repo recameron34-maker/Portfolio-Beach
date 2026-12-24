@@ -33,12 +33,14 @@ export interface VehicleDealTypeStack {
  * The API's NAV per vehicle and deal type as stacked bars. The API sums every figure as a Decimal
  * and orders the vehicles and their segments (docs/08); here Number is for bar geometry only and
  * every label is the formatted API figure. The legend lists the deal types that appear, in the
- * order of the deal type buckets (the contract keys every segment by one of them); the excluded
- * count compares position counts, never money.
+ * order of the deal type buckets (the contract keys every segment by one of them); what a bar comes
+ * to is the vehicle's own bucket, which its segments sum to; the excluded count compares position
+ * counts, never money.
  */
 export function vehicleDealTypeStack(
   rows: readonly VehicleDealTypeRow[],
   dealTypes: readonly ExposureBucket[],
+  vehicles: readonly ExposureBucket[],
   activeInvestments: number,
 ): VehicleDealTypeStack {
   const present = new Set(rows.flatMap((r) => r.segments.map((s) => s.key)));
@@ -52,6 +54,7 @@ export function vehicleDealTypeStack(
         value: Number(s.nav ?? '0'),
         display: formatMoneyM(s.nav),
       })),
+      total: formatMoneyM(vehicles.find((v) => v.key === r.key)?.nav ?? null),
     })),
     segmentNames,
     excluded: Math.max(0, activeInvestments - included),

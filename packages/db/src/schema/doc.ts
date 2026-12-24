@@ -30,7 +30,7 @@ export const document = doc.table('document', {
   id: uuid('id').primaryKey().defaultRandom(),
   /** The store the item lives in ('local_folder' in the prototype). */
   sourceSystem: text('source_system').notNull(),
-  /** The store's own id: the path relative to the root. Unique with sourceSystem. */
+  /** The store's own id: the path relative to the root. Unique with sourceSystem and the deal. */
   sourceItemId: text('source_item_id').notNull(),
   fileName: text('file_name').notNull(),
   folder: text('folder').notNull(),
@@ -40,6 +40,11 @@ export const document = doc.table('document', {
   sponsorId: uuid('sponsor_id'),
   sponsorFundId: uuid('sponsor_fund_id'),
   investmentId: uuid('investment_id'),
+  /**
+   * The deal the paper belongs to, whose wall is then the document's (migration 0064). A document
+   * of a deal names no position and no fund: each position finds the papers of its deal.
+   */
+  opportunityId: uuid('opportunity_id'),
   periodEnd: date('period_end'),
   confidentiality: text('confidentiality').notNull().default('confidential'),
   /** SHA-256 of the bytes, hex: finds duplicates. */
@@ -64,19 +69,42 @@ export const document = doc.table('document', {
 });
 
 /**
- * A document the firm expects for a period from an investment or a sponsor fund (one or the other).
- * Its status (expected, received, late, missing) is derived at read time from the clock and
- * config/definitions.json documents.*, never stored.
+ * A document asked for a period: of an investment, of a commitment of ours, or of a fund, for one
+ * of our vehicles where it is a tax form (exactly one of the three). What a quarter waits for is
+ * worked out when it is read (docs/18 section 6); a stored row opens a quarter from before the
+ * book was kept here. The status is derived at read time, never stored.
  */
 export const expectedDocument = doc.table('expected_document', {
   id: uuid('id').primaryKey().defaultRandom(),
   investmentId: uuid('investment_id'),
   sponsorFundId: uuid('sponsor_fund_id'),
+  commitmentId: uuid('commitment_id'),
+  vehicleId: uuid('vehicle_id'),
   periodEnd: date('period_end').notNull(),
   docType: text('doc_type').notNull(),
   dueDate: date('due_date').notNull(),
   receivedDocumentId: uuid('received_document_id'),
   ...standardColumns,
+});
+
+/**
+ * That a person reminded a manager of a document (migration 0096): one row for each document one
+ * text asked for, under one sending. The app sends nothing and keeps no text.
+ */
+export const expectedReminder = doc.table('expected_reminder', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  sendingId: uuid('sending_id').notNull(),
+  sponsorId: uuid('sponsor_id').notNull(),
+  contactId: uuid('contact_id'),
+  investmentId: uuid('investment_id'),
+  sponsorFundId: uuid('sponsor_fund_id'),
+  commitmentId: uuid('commitment_id'),
+  vehicleId: uuid('vehicle_id'),
+  periodEnd: date('period_end').notNull(),
+  docType: text('doc_type').notNull(),
+  sentOn: date('sent_on').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  createdBy: uuid('created_by').notNull(),
 });
 
 /**
@@ -111,5 +139,42 @@ export const extractionRun = doc.table('extraction_run', {
   approvedAt: timestamp('approved_at', { withTimezone: true }),
   /** The mon.quarterly_performance row the approved values were promoted into. */
   promotedRecordId: uuid('promoted_record_id'),
+  ...standardColumns,
+});
+
+/** The kinds of paper a figure is read from by its label (packages/statements/src/figures.ts). */
+const PAPER_KINDS = [
+  'capital_account',
+  'capital_call',
+  'distribution',
+  'company_report',
+  'fund_report',
+] as const;
+
+/**
+ * What the papers of a manager call a figure, by the words the reader has for it (migration 0104,
+ * decision 0041 D41, docs/18 section 29). `trial` says what came of trying it on the papers of the
+ * manager that are on record: it names a paper by its id and says no figure.
+ */
+export const rememberedLabel = doc.table('remembered_label', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  sponsorId: uuid('sponsor_id').notNull(),
+  paperKind: text('paper_kind', { enum: PAPER_KINDS }).notNull(),
+  /** As the page prints it, and what it is found by on another page. */
+  label: text('label').notNull(),
+  labelWords: text('label_words').notNull(),
+  readsAs: text('reads_as').notNull(),
+  field: text('field').notNull(),
+  documentId: uuid('document_id'),
+  page: integer('page'),
+  state: text('state', { enum: ['proposed', 'in_use', 'off'] })
+    .notNull()
+    .default('proposed'),
+  trial: jsonb('trial').notNull(),
+  proposedBy: uuid('proposed_by').notNull(),
+  proposedAt: timestamp('proposed_at', { withTimezone: true }).notNull(),
+  decidedBy: uuid('decided_by'),
+  decidedAt: timestamp('decided_at', { withTimezone: true }),
+  decisionReason: text('decision_reason'),
   ...standardColumns,
 });

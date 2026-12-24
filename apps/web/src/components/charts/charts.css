@@ -190,15 +190,6 @@ h2.pb-chart-title {
   fill: var(--pb-text);
   font-variant-numeric: tabular-nums;
 }
-/* A value inside a stacked segment: a page-coloured plate, text colour on it (always 4.5:1 or better). */
-.pb-chart-inlabel-plate {
-  fill: var(--pb-bg);
-}
-.pb-chart-inlabel-text {
-  font-size: var(--pb-text-xs);
-  fill: var(--pb-text);
-  font-variant-numeric: tabular-nums;
-}
 /* A line under a chart about how it is drawn (a mark held at the axis edge). */
 .pb-chart-note {
   margin: var(--pb-space-1) 0 0;

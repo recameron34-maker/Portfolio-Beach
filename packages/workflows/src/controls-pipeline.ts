@@ -1,5 +1,8 @@
 import { D } from '@pb/calc';
 import { FUND_COMMITMENT_DEAL_TYPE } from './controls-suggestion.js';
+import { DEAL_ENTRY_STAGES } from './machines.js';
+import type { DealEntryStage, DealStage } from './machines.js';
+import { namesHold } from './words.js';
 
 /*
  * Rules of the pipeline that the API and the web preview both follow (docs/04 M5 and M7,
@@ -16,6 +19,36 @@ const SETTLED_STAGES: readonly string[] = ['Closed', 'Passed'];
 /** Whether a deal at this stage is live: in flight, neither closed nor passed. */
 export function isLiveStage(stage: string): boolean {
   return !SETTLED_STAGES.includes(stage);
+}
+
+const ENTRIES: readonly DealStage[] = DEAL_ENTRY_STAGES;
+
+/**
+ * Whether a new deal may start at a stage (docs/18 section 4). From Approved on a deal rests on a decision of the
+ * committee, and then on the record of its closing: neither can be brought in from outside.
+ */
+export const isDealEntryStage = (stage: DealStage): stage is DealEntryStage =>
+  ENTRIES.includes(stage);
+
+/** Why it may not start at any other, with what to do instead. */
+export const dealEntryRefusal = (stage: DealStage): string =>
+  `A new deal cannot start at ${stage}, because its approval is recorded here. Bring it in at IC and approve it here, or, if it has been bought, record the holding itself.`;
+
+/** The term a stage goes by in a file and in a form (the list `deal_stage`). */
+export const dealStageCode = (stage: DealStage): string => `deal_stage.${stage.toLowerCase()}`;
+
+/** What a passed deal says of itself when nobody wrote down why. */
+const PASSED_BEFORE = 'Passed before it was recorded here';
+
+/** What the first step of a new deal's history says, and what a passed one is kept with. */
+export function dealEntry(
+  stage: DealEntryStage,
+  note: string | null,
+): { reason: string | null; passReasonCode: string | null; passNote: string | null } {
+  const said = note === null || note.trim() === '' ? null : note.trim();
+  if (stage !== 'Passed') return { reason: said, passReasonCode: null, passNote: null };
+  const why = said ?? PASSED_BEFORE;
+  return { reason: why, passReasonCode: 'pass_reason.other', passNote: why };
 }
 
 /**
@@ -51,7 +84,7 @@ export function fundFitFlags<K extends string>(
 
 /** What the pipeline list may be searched by (the pass log): every one optional, all must hold. */
 export interface OpportunitySearch {
-  /** Text found anywhere in the deal name or the company name, whatever the case. */
+  /** Words that each begin a word of the deal name or the company name, whatever the case (words.ts). */
   q?: string | undefined;
   sponsorId?: string | undefined;
   passReasonCode?: string | undefined;
@@ -61,9 +94,9 @@ export interface OpportunitySearch {
 }
 
 /**
- * Whether a row of the pipeline list answers a search. The text is read as text (a wildcard
- * character is a character) against the deal's own two names only: never against a sponsor's
- * name, which a reader outside a wall is not given, so a search cannot be used to guess one. The
+ * Whether a row of the pipeline list answers a search. The words are looked for as in every list
+ * (namesHold), in the deal's own two names only: never in a sponsor's name, which a reader
+ * outside a wall is not given, so a search cannot be used to guess one. The
  * sponsor and the reason are matched exactly, and the dates are ISO days compared as text. The
  * API asks the database the same question (apps/api/src/pipeline/rows.ts) and its test holds the
  * two answers together.
@@ -78,11 +111,7 @@ export function opportunityMatches(
   },
   search: OpportunitySearch,
 ): boolean {
-  if (search.q !== undefined) {
-    const text = search.q.toLowerCase();
-    if (!row.name.toLowerCase().includes(text) && !row.companyName.toLowerCase().includes(text))
-      return false;
-  }
+  if (search.q !== undefined && !namesHold([row.name, row.companyName], search.q)) return false;
   if (search.sponsorId !== undefined && row.sponsor.id !== search.sponsorId) return false;
   if (search.passReasonCode !== undefined && row.passReasonCode !== search.passReasonCode)
     return false;

@@ -1,5 +1,8 @@
+import { isStrongAmount } from './amounts.js';
+import { runsOn, SENTENCE } from './lines.js';
 import type { Paper, PaperLine } from './paper.js';
-import { plainWords, withPlainQuotes } from './words.js';
+import { besideTimes } from './title-times.js';
+import { plainWords, together, withPlainQuotes } from './words.js';
 
 /*
  * What kind of paper it is. Its title says so, and a title is a short line of its own at the top:
@@ -47,7 +50,7 @@ const PHRASES: readonly { kind: TitleKind; words: RegExp; own: RegExp }[] = [
   {
     kind: 'report',
     words:
-      /\b(?:quarterly|annual|semi-?annual|half-?year(?:ly)?|interim|monthly) (?:(?:investor|financial|fund|performance|portfolio|company|partner|management|business|valuation|investment) )?(?:report|update|review|letter|financials|results|summary)\b|\b(?:fund|investor|investors'?|limited partner|lp|portfolio company|company|portfolio|performance|financial|monitoring|investment|management|trading|board|valuation) (?:report|update|review|letter|performance|summary|overview)\b|\b(?:report|letter) to (?:the |our )?(?:limited partners|investors|partners|shareholders|members)\b|\b(?:q[1-4]|[1-4]q|h[12]|[12]h|(?:first|second) half|(?:first|second|third|fourth) quarter)\b[\w ,'/-]{0,24}\b(?:report|update|review|letter|results|performance|financials|summary)\b/i,
+      /\b(?:quarterly|annual|semi-?annual|half-?year(?:ly)?|interim|monthly) (?:(?:investor|financial|fund|performance|portfolio|company|partner|management|business|valuation|investment) )?(?:report|update|review|letter|financials|results|summary)\b|\b(?:fund|investor|investors'?|limited partner|lp|portfolio company|company|portfolio|performance|financial|monitoring|investment|management|trading|board|valuation) (?:report|update|review|letter|performance|summary|overview)\b|\b(?:report|letter) to (?:the |our )?(?:limited partners|investors|partners|shareholders|members)\b|\b(?:q[1-4]|[1-4]q|h[12]|[12]h|(?:first|second) half|(?:first|second|third|fourth) quarter)\b[\w ,'/-]{0,24}\b(?:report|update|review|letter|results|performance|financials|summary)\b|\b(?:schedule|summary|statement|list|overview) of (?:the )?(?:(?:portfolio|partnership|fund|current|active|unrealized|realized) ){0,2}(?:investments|holdings|companies)\b|\b(?:investment|portfolio) (?:schedule|holdings|investments|companies|valuations?)\b|\btrack record\b/i,
     own: /\b(?:report|letter|update|review)\b/i,
   },
 ];
@@ -70,6 +73,24 @@ export function titlesOf(paper: Paper): Title[] {
   });
 }
 
+/** The lines further down a sheet that have its title again, as far as it says what the sheet is. */
+export function repeatsOf({ lines }: Paper, title: Title): number[] {
+  const words = ({ text, phrase }: Title): string =>
+    plainWords(text.slice(0, phrase.end)).join(' ');
+  const own = lines[title.at]?.cells[0];
+  return lines.flatMap((line, at) => {
+    if (at <= title.at || line.cells[0]?.left !== own?.left) return [];
+    // "Capital call" beside an amount is the name of a figure.
+    if (line.cells.some(({ text }) => isStrongAmount(text))) return [];
+    const other = titleIn(line, at, lines[at + 1]);
+    return other !== null && words(other) === words(title) ? [at] : [];
+  });
+}
+
+/** What the name of a sheet or a file says it is: "PCAP_Q2_2026", "Capital call notice 7". */
+export const kindInName = (name: string): TitleKind | null =>
+  phraseIn(name.replace(/[_-]+/g, ' ').trim())?.kind ?? null;
+
 function titleIn(line: PaperLine, at: number, next: PaperLine | undefined): Title | null {
   // "Capital account statement ........ 12" is a line of a list of contents.
   const last = line.cells[line.cells.length - 1]?.text ?? '';
@@ -84,7 +105,7 @@ function titleIn(line: PaperLine, at: number, next: PaperLine | undefined): Titl
   if (only === undefined || under === undefined || next?.page !== line.page) return null;
   if (line.cells.length + next.cells.length > 2) return null;
   if (![only, under].every((cell) => isTitle(cell.text) && isShort(cell.text))) return null;
-  const text = `${only.text} ${under.text}`;
+  const text = together([only.text, under.text]);
   const read = phraseIn(text);
   const breaks =
     read !== null && read.phrase.from < only.text.length && read.phrase.end > only.text.length;
@@ -98,7 +119,13 @@ function isTitle(text: string): boolean {
   if (SUBJECT.test(text)) return true;
   if (!/^["\u201c(]?[\p{Lu}\d]/u.test(text) || /[.;,:!?]$/.test(text.replace(/\bL\.P\.$/, '')))
     return false;
-  return joined(text).split(' ').length <= TITLE_WORDS;
+  const count = (words: string): number =>
+    words.split(' ').filter((word) => /[\p{L}\d]/u.test(word)).length;
+  const whole = joined(text);
+  if (count(whole) <= TITLE_WORDS) return true;
+  // The time it is of makes no sentence of a title: "... for the quarter ended September 30, 2026".
+  const isSentence = SENTENCE.test(text) || runsOn(text, '');
+  return !isSentence && count(besideTimes(whole, null).join(' ')) <= TITLE_WORDS;
 }
 
 /** "C A P I T A L  C A L L" set letter by letter, as the words it is. */

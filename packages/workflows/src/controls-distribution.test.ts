@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { distributionRefusal, mayRecordDistribution, releaseDay } from './controls-distribution.js';
+import { distributionRefusal, mayRecordDistribution } from './controls-distribution.js';
 import type { DistributionFacts } from './controls-distribution.js';
 
 const CLIENT_A = '20000000-0000-4000-8000-000000000001';
@@ -8,7 +8,7 @@ const CLIENT_B = '20000000-0000-4000-8000-000000000002';
 /** A Released package whose file the record names, released on 12 May 2025; the clock reads 30 June 2025. */
 const FACTS: DistributionFacts = {
   state: 'Released',
-  releasedAt: '2025-05-12T15:00:00.000Z',
+  releasedOn: '2025-05-12',
   fileServed: true,
   sentOn: '2025-05-15',
   today: '2025-06-30',
@@ -28,11 +28,6 @@ describe('the distribution log, as the API and the preview judge a record (decis
       expect(mayRecordDistribution([role], [CLIENT_A], CLIENT_A), role).toBe(false);
   });
 
-  it('counts the release day in UTC, as the API clock counts days', () => {
-    expect(releaseDay('2025-05-12T15:00:00.000Z')).toBe('2025-05-12');
-    expect(releaseDay('2025-05-12T23:30:00-04:00')).toBe('2025-05-13');
-  });
-
   it('accepts the served file of a Released package sent from its release day to today', () => {
     expect(refused({})).toBeNull();
     expect(refused({ sentOn: '2025-05-12' })).toBeNull();
@@ -41,7 +36,7 @@ describe('the distribution log, as the API and the preview judge a record (decis
 
   it('refuses a record unless the package is Released and the file is the one served', () => {
     for (const state of ['Draft', 'Generated', 'QAFailed', 'QAPassed', 'InReview', 'Approved'])
-      expect(refused({ state, releasedAt: null }), state).toBe(
+      expect(refused({ state, releasedOn: null }), state).toBe(
         'A distribution is recorded only for a Released package, and this package is not released yet.',
       );
     expect(refused({ fileServed: false })).toBe(

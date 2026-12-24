@@ -2,7 +2,7 @@ import { D, ZERO, dateWords } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
 import { alsoSays, choose, figureOf, sameFigure } from './answers.js';
 import type { Candidate } from './answers.js';
-import { doubt, isUnread, note } from './draft.js';
+import { check, doubt, isUnread, note } from './draft.js';
 import type { Draft } from './draft.js';
 import { roomFor, saysTime, wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
@@ -50,6 +50,8 @@ export function readBalances(
   const rank = (strip: TimedStrip): number[] => [
     strip.owner === 'whole' ? 2 : strip.owner === 'unknown' && owned ? 1 : 0,
     rankOfTime(strip, period),
+    // "Local Currency" and "Tax Basis" come after a column whose words are all known.
+    strip.facts.some(({ aside }) => aside !== null) ? 1 : 0,
     strip.roll.check === null ? 1 : 0,
     // All of the vehicle before its limited partners alone, and one account before several together.
     strip.owner === 'whole' ? Number(isOfPartners(strip)) : Number(strip.total),
@@ -89,9 +91,8 @@ export function readBalances(
   if (roll.opening === null && ![...roll.adds.keys()].some(saysTime))
     doubt(draft, MOVEMENTS, NO_TIME);
   if (roll.check !== null) {
-    draft.checks.push({ name: 'Opening to closing balance', ...roll.check });
-    if (!roll.check.agrees)
-      doubt(draft, BALANCE_KEYS, 'The lines between the two balances do not add up.');
+    const why = 'The lines between the two balances do not add up.';
+    check(draft, { name: OPENING_TO_CLOSING, ...roll.check }, BALANCE_KEYS, why);
   }
   if (best.mixed) doubt(draft, BALANCE_KEYS, MIXED);
   sayRival(best, equals, draft);
@@ -100,6 +101,8 @@ export function readBalances(
   sayTime(best, period, draft);
 }
 
+/** What the check of an account is called: whether the lines between its two balances add up. */
+export const OPENING_TO_CLOSING = 'Opening to closing balance';
 export const NO_TIME = 'The paper does not say whether it is for the period or since inception.';
 
 const isOfPartners = ({ facts }: Strip): boolean => facts[0]?.scope === 'partners';
@@ -206,13 +209,14 @@ export const nameOn = ({ label, heading, across }: Fact): string => {
   return text.endsWith(':') ? text.slice(0, -1).trim() : text;
 };
 
+export const BEFORE_ITS_COSTS = 'This is before what the paper lists beside it: ';
 function gainOf({ gain, beside, adds, check }: Roll): ReadFigure {
   const add: Adds = (fact) => adds.get(fact);
   const [only] = gain;
   if (only === undefined || gain.length > 1) return whole(gain, add, 'gain');
   const why =
     beside.length > 0
-      ? `This is before what the paper lists beside it: ${partsOf([only, ...beside], add)}.`
+      ? `${BEFORE_ITS_COSTS}${partsOf([only, ...beside], add)}.`
       : only.name.concept === 'gain' || check?.agrees === true
         ? null
         : `The paper calls it "${nameOn(only)}" and gives no net gain.`;
@@ -240,6 +244,7 @@ const MOVEMENTS: readonly string[] = [
 
 /** "Net investment loss", "Net operating income (expense)": income less what the fund spent. */
 const AFTER_COSTS = /\b(?:net|operating)\b/i;
+export const AFTER_ITS_COSTS = 'The paper gives it after fees and costs.';
 
 function readParts(facts: readonly Fact[], roll: Roll, draft: Draft): void {
   const from = roll.opening === null ? -1 : facts.indexOf(roll.opening);
@@ -267,7 +272,7 @@ function readParts(facts: readonly Fact[], roll: Roll, draft: Draft): void {
     draft.figures[key] = !found.every((fact) => sameFigure(fact, first))
       ? gap(`The paper has several lines for it: ${partsOf(found, adds)}.`)
       : concept === 'income' && AFTER_COSTS.test(first.label.text)
-        ? { ...figure, sure: false, why: figure.why ?? 'The paper gives it after fees and costs.' }
+        ? { ...figure, sure: false, why: figure.why ?? AFTER_ITS_COSTS }
         : figure;
   }
   const fees = between.filter(
@@ -386,20 +391,16 @@ function checkClosings(best: TimedStrip, strips: readonly TimedStrip[], draft: D
   if (columns.size < 2) return;
   const { show, unit } = shownFor([closing, ...closings]);
   const other = odd === undefined ? null : wholeUnits(odd);
-  draft.checks.push({
-    name: 'One closing balance in every column',
-    agrees: odd === undefined,
-    says:
-      other === null
-        ? `The ${String(columns.size)} columns that end on this day all close on ${show(value)}${unit}.`
-        : `One column closes on ${show(value)} and another on ${show(other)}: ${show(other.minus(value).abs())} apart${unit}.`,
-  });
-  if (odd !== undefined)
-    doubt(
-      draft,
-      ['ending_capital_balance'],
-      'Another column for the same day closes on another balance.',
-    );
+  const says =
+    other === null
+      ? `The ${String(columns.size)} columns that end on this day all close on ${show(value)}${unit}.`
+      : `One column closes on ${show(value)} and another on ${show(other)}: ${show(other.minus(value).abs())} apart${unit}.`;
+  check(
+    draft,
+    { name: 'One closing balance in every column', agrees: odd === undefined, says },
+    ['ending_capital_balance'],
+    'Another column for the same day closes on another balance.',
+  );
 }
 
 const sharesIn = (strips: readonly Strip[]): Fact[] =>
@@ -440,15 +441,15 @@ function checkShare(closing: Fact | null, strips: readonly Strip[], draft: Draft
     .lte(room.plus(roomFor([closing, own])));
   const { show, unit } = shownFor([closing, own]);
   const sum = `${said(part.times('100'), share.places)}% of ${show(whole)} = ${show(made)}`;
-  draft.checks.push({
-    name: 'Our share of the balance',
-    agrees,
-    says: agrees
-      ? `${sum}, as the paper says${unit}.`
-      : `${sum}, and the paper says ${show(ours)}: ${show(made.minus(ours).abs())} apart${unit}. Fees and carried interest that are not the same for every investor can explain it.`,
-  });
-  if (!agrees)
-    doubt(draft, ['ending_capital_balance'], 'Our share of the whole balance is another figure.');
+  const says = agrees
+    ? `${sum}, as the paper says${unit}.`
+    : `${sum}, and the paper says ${show(ours)}: ${show(made.minus(ours).abs())} apart${unit}. Fees and carried interest that are not the same for every investor can explain it.`;
+  check(
+    draft,
+    { name: 'Our share of the balance', agrees, says },
+    ['ending_capital_balance'],
+    'Our share of the whole balance is another figure.',
+  );
 }
 
 function noteShare(strips: readonly Strip[], draft: Draft): void {

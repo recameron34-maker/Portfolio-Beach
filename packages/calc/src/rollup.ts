@@ -33,16 +33,14 @@ export interface RollupGainParts {
 
 /** What the roll-up reads of one position row of the value creation response. */
 export interface RollupPosition {
-  /** Held on the as-of date; a realized position holds no NAV. */
-  isActive: boolean;
   /** How the payments behind the row's figures are known (docs/08 section 18). */
   payments: PaymentsBasis;
   invested: string | null;
-  /** The value of a held position on the as-of date (null while it has no Locked mark); "0" once realized. */
+  /** The value on the as-of date, of a sold position what is still owed; null with no Locked mark to go by. */
   nav: string | null;
   /**
    * The mark behind that value and what moved since (docs/08 section 2), which is where the row's
-   * IRR ends; null once realized and while unmarked.
+   * IRR ends; null while unmarked and once nothing is owed after a sale.
    */
   reported: ReportedFacts | null;
   distributions: string | null;
@@ -151,18 +149,20 @@ function receivedBy(row: RollupPosition): Decimal | null {
   }, ZERO);
 }
 
-/** What a row paid in: nothing where no flow is on record, and unknown where a payment is missing. */
+/**
+ * What a row paid in: nothing where no flow is on record, and unknown where a payment into it is
+ * missing. Where only the money of its sale is, the row still says what was paid in.
+ */
 const paidBy = (row: RollupPosition): Decimal | null =>
-  row.payments === 'missing' ? null : D(row.invested ?? '0');
+  row.invested === null ? (row.payments === 'missing' ? null : ZERO) : D(row.invested);
 
 /**
  * The positions of one band pooled by the one pooled rule (docs/08 sections 2 and 3). The rows
  * carry what the pool sums: invested capital (contributions), the signed flows (what was received
- * is every positive one, and an IRR runs over those up to the value it ends in) and the NAV of the
- * positions still held, which is not calculable while one of them has no Locked mark.
+ * is every positive one, and an IRR runs over those up to the value it ends in) and the NAV, which
+ * is not calculable while one position has no Locked mark to go by.
  */
 function cohortOf(band: CohortBand, members: readonly RollupPosition[]): RollupCohort {
-  const held = members.filter((p) => p.isActive);
   const weighted = members.flatMap((p) =>
     p.invested === null || p.growth.ebitdaGrowth === null
       ? []
@@ -178,7 +178,7 @@ function cohortOf(band: CohortBand, members: readonly RollupPosition[]): RollupC
         count: members.length,
         contributions: sumOfAll(members.map(paidBy)),
         distributions: sumOfAll(members.map(receivedBy)),
-        nav: held.some((p) => p.nav === null) ? null : sumOf(held, (p) => p.nav),
+        nav: sumOfAll(members.map((p) => (p.nav === null ? null : D(p.nav)))),
         flows: members.flatMap((p) => returnFlows(p.flows, p.reported)),
         payments: leastKnown(members.map((p) => p.payments)),
       }),

@@ -287,6 +287,7 @@ export const auditPageFixture = (over: Partial<AuditPage> = {}): AuditPage => ({
       entityId: null,
       record: null,
       changes: [],
+      taken: null,
       reason: 'Enable the assistant for the demo',
       requestId: 'req-0042',
     },
@@ -300,11 +301,13 @@ export const auditPageFixture = (over: Partial<AuditPage> = {}): AuditPage => ({
       entityId: uuid(31),
       record: null,
       changes: [],
+      taken: null,
       reason: null,
       requestId: null,
     },
   ],
   nextCursor: null,
+  previousCursor: null,
   ...over,
 });
 
@@ -532,6 +535,7 @@ export const capitalNoticesFixture = (
   attention: [notice()],
   toConfirm: [],
   otherAmounts: [],
+  toCheck: [],
   alertDaysBeforeDue: 3,
   ...over,
 });

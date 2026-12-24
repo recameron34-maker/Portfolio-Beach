@@ -1,12 +1,15 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { EVERYTHING } from '@pb/contracts';
 import type { BookKind } from '@pb/contracts';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
 import { previewMode } from '../../app/env.js';
 import { meQuery } from '../../app/queries.js';
-import { EmptyLine, PageHeader, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { EmptyLine, PageHeader } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
+import { tableFile } from '../../lib/table-file.js';
 import { useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from './AddFilesLine.js';
@@ -14,7 +17,7 @@ import { recordCountsQuery } from './api.js';
 import { canUse, count } from './book.js';
 import { CouldNotLoad, UntilKnown } from './CouldNotLoad.js';
 import { DownloadButton } from './DownloadButton.js';
-import { downloadEverything } from './downloads.js';
+import { everythingOnRecord } from './downloads.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import { RecordButton } from './RecordButton.js';
 import './book.css';
@@ -84,7 +87,7 @@ function Kinds({ log }: { log: ActionLog }): ReactNode {
           isEmpty ? undefined : (
             <DownloadButton
               label="Download everything as Excel"
-              make={() => downloadEverything(queryClient)}
+              file={everythingOnRecord(queryClient)}
               onSaid={log.record}
             />
           )
@@ -100,7 +103,19 @@ function Kinds({ log }: { log: ActionLog }): ReactNode {
       {counts.isError ? (
         <CouldNotLoad query={counts} subject="The number of records" inline />
       ) : null}
-      <TableWrap label="Kinds of record" busy={counts.isPending}>
+      <TableWrap
+        label="Kinds of record"
+        busy={counts.isPending}
+        file={tableFile(
+          'record_kinds',
+          [
+            ['Kind', 'text', (kind) => BOOK_KIND_SPECS[kind].plural],
+            ['What it holds', 'text', (kind) => BOOK_KIND_SPECS[kind].says],
+            ['On record', 'count', (kind) => onRecord.get(kind)],
+          ],
+          BOOK_KIND_ORDER,
+        )}
+      >
         <table className="pb-table" aria-label="Kinds of record">
           <thead>
             <tr>
@@ -126,6 +141,13 @@ function Kinds({ log }: { log: ActionLog }): ReactNode {
           </tbody>
         </table>
       </TableWrap>
+      {isEmpty ? null : (
+        <p className="pb-note">
+          For a model or a dashboard of your own there is another file, with what the portal works
+          out beside the records and with names that stay the same:{' '}
+          <Link to="/data/dictionary">{EVERYTHING.title}</Link>.
+        </p>
+      )}
     </>
   );
 }

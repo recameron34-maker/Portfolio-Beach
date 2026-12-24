@@ -54,7 +54,8 @@ export function stripsOf({ facts: all }: Sheet): Strip[] {
   return [...groupedBy(facts, ({ table }) => table).values()].flatMap((table) => {
     const names = new Set(table.flatMap((fact) => nameOver(fact) ?? []));
     const scoped = new Set(table.flatMap(({ heading }) => heading.scope ?? []));
-    const listed = names.size > 1 && scoped.size === 0;
+    // Two of our own may stand between "General Partner" and "Total": each is an account by name.
+    const listed = names.size > 1;
     const accountOf = (fact: Fact): string | null =>
       fact.account ?? (listed ? nameOver(fact) : null);
     const groups = groupedBy(table, (fact) =>

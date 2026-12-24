@@ -17,6 +17,7 @@ import type {
   BookValues,
 } from '@pb/contracts';
 import type { BookFileReading } from '@pb/validation';
+import { bookFileReader } from '../book/file-reader.js';
 import type { BookFileReader } from '../book/reader.js';
 import type { Harness } from './harness.js';
 
@@ -43,6 +44,7 @@ interface GivenFile {
 const FIRST_ROW = 2;
 
 export const rowsReader: BookFileReader = {
+  ...bookFileReader,
   read: ({ bytes }): Promise<BookFileReading> => {
     const given = JSON.parse(Buffer.from(bytes).toString('utf8')) as GivenFile;
     const next = new Map<string, number>();
@@ -85,6 +87,13 @@ export const rowsReader: BookFileReader = {
       findings: given.findings ?? [],
     });
   },
+};
+
+const isJson = (bytes: Uint8Array): boolean => bytes[0] === '{'.charCodeAt(0);
+/** Real files go through the reader the API runs with, and the rows of a book as they are given. */
+export const papersReader: BookFileReader = {
+  ...bookFileReader,
+  read: (file) => (isJson(file.bytes) ? rowsReader : bookFileReader).read(file),
 };
 
 export const fileOf = (given: Given): string =>
@@ -279,6 +288,22 @@ export const eventsOf = (h: Harness, entityId: string | undefined): Promise<Audi
     'select action, entity, actor_id, reason, details from audit.event where entity_id = $1 order by id',
     [entityId ?? ''],
   );
+
+/** Confirms every base case that waits, as the second person it waits for. */
+export async function confirmCases(h: Harness, who: string): Promise<void> {
+  const drafts = await h.runtime.db.query<{ id: string; row_version: number }>(
+    "select id, row_version from mon.underwriting_case where state = 'Draft' order by id",
+  );
+  for (const { id, row_version: version } of drafts)
+    await h
+      .http()
+      .post(`/api/v1/underwriting-cases/${id}/commands`)
+      .set('authorization', h.as(who))
+      .set('idempotency-key', randomUUID())
+      .set('if-match', `"${version}"`)
+      .send({ command: 'confirm' })
+      .expect(200);
+}
 
 /** How many rows a table holds, to say that nothing was written. */
 export const countOf = async (h: Harness, table: string): Promise<number> =>

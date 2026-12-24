@@ -26,7 +26,9 @@ describe('workflow specification card', () => {
     // Seven advances, the seven pass steps folded into one row, and the reopen: nine rows.
     expect(within(table).getAllByRole('row', { hidden: true })).toHaveLength(1 + 9);
     expect(table).toHaveTextContent('An IC decision record is required.');
-    expect(card).toHaveTextContent('Starts at Sourced; anything not listed is refused.');
+    expect(card).toHaveTextContent(
+      'Starts at Sourced, or where it stands when it is brought in (Screening, Prescreen, Diligence, IC, Passed); anything not listed is refused.',
+    );
     // A note that points at the guide's section for a step is shown without the pointer.
     expect(table).toHaveTextContent(
       'Opens the closing record with the close date and commitment given.',
@@ -48,6 +50,9 @@ describe('workflow specification card', () => {
       hidden: true,
     });
     expect(within(table).getAllByText('None')).toHaveLength(2);
+    expect(screen.getByTestId(`workflow-${documentClassificationMachine.name}`)).toHaveTextContent(
+      /Starts at [A-Za-z ]+; anything not listed is refused\./,
+    );
     expect(table).toHaveTextContent('Classifier confidence is below the threshold.');
   });
 });

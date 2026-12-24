@@ -1,15 +1,25 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import { keepPreviousData, queryOptions, useQuery } from '@tanstack/react-query';
-import type { BookChoices, BookFile, BookReading } from '@pb/contracts';
-import definitions from '../../../../../config/definitions.json';
+import type {
+  BookChoices,
+  BookFile,
+  BookKeepAs,
+  BookPages,
+  BookReading,
+  BookTotalGiven,
+  DocumentAddResult,
+} from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
 import { privateMode } from '../../app/env.js';
 import { describeActionError } from '../../app/mutations.js';
 import { getCredential } from '../../app/session.js';
-import { bytesOf } from '../../lib/file-bytes.js';
+import { bytesFrom, bytesOf } from '../../lib/file-bytes.js';
+import { nameToSend } from '../../lib/file-name.js';
+import { LARGEST_FILE_BYTES, sizeWords } from '../../lib/file-size.js';
+import { usePaused } from '../../lib/paused.js';
 import { base64Of, EMPTY_FILE_PROBLEM } from '../intake/intake.js';
 import { withSubjects } from './about-paper.js';
-import { ASKED_AT_ONCE, readBook } from './api.js';
+import { ASKED_AT_ONCE, drawPages, readBook } from './api.js';
 import {
   askedBy,
   isPaper,
@@ -20,6 +30,9 @@ import {
 } from './book.js';
 import type { FileStanding, SettleItem } from './book.js';
 import { withOtherNames } from './other-names.js';
+import { firstPageAsked } from './pointing.js';
+import { withTotals } from './totals.js';
+import type { TotalsSaid } from './totals.js';
 
 /*
  * The files added on the page, held until they are taken in or removed. They live in the memory
@@ -43,18 +56,34 @@ export const TAKING_WORDS: Readonly<Record<Taking, string>> = {
   review: 'It is being sent for review.',
 };
 
+/** What a document can be kept with: a deal, an investment or a sponsor's fund. */
+export type Home = NonNullable<BookKeepAs['about']>;
+
+/** What a person says a file is, to keep it as a document. What is left out is as it was told. */
+export interface SaidAs {
+  docType?: string;
+  /** Null when it is about none of the records; said of several at once, when nothing was. */
+  home?: Home | null;
+  periodEnd?: string;
+}
+
 export interface HeldFile {
   key: string;
   name: string;
   /**
    * opening: its bytes are being read. held: the API reads it. same: a second copy of a file
-   * already held. refused: not sent, and `problem` says why. taken: taken in.
+   * already held. refused: not sent, and `problem` says why. taken: taken in. kept: it has no
+   * figures and is kept as a document.
    */
-  status: 'opening' | 'held' | 'same' | 'refused' | 'taken';
+  status: 'opening' | 'held' | 'same' | 'refused' | 'taken' | 'kept';
   problem: string | null;
   choices: BookChoices;
+  /** What its totals should be. They change nothing of how it is read, and are kept once it is in. */
+  expected: readonly BookTotalGiven[];
   /** Everything the file has asked, in the order it did, so an answered question keeps its place. */
   asked: readonly SettleItem[];
+  /** The papers of a pack that were checked, each as it was seen then (checked.ts). */
+  checked: readonly string[];
   /** The last reading, shown while the file is read again. */
   reading: BookReading | null;
   /** Set while it is being taken in, which goes on when the person leaves the page. */
@@ -63,6 +92,18 @@ export interface HeldFile {
   notTaken: string | null;
   /** Set on a file still held as well, when it was taken in with rows left to settle. */
   taken: TakenIn | null;
+  /** What the person said of this file, to keep it as a document (decision 0041, D24). */
+  saidAs: SaidAs;
+  /** What was said once for all the files that were waiting to be kept, this one among them. */
+  saidForAll: SaidAs;
+  /** A workbook or a text file the person keeps as it is: its rows could still be read. */
+  asDocument: boolean;
+  /** It is being kept, which goes on when the person leaves the page. */
+  isKeeping: boolean;
+  /** Why it was not kept when that was last tried. */
+  notKept: string | null;
+  /** The document it is now, as the API answered. */
+  kept: DocumentAddResult | null;
 }
 
 interface Entry extends HeldFile {
@@ -99,20 +140,12 @@ const change = (key: string, to: Partial<HeldFile>): void =>
 /** One person has the whole private portal, whichever of their seats they are in. */
 const personHere = (): string | null => (privateMode ? 'this page' : getCredential());
 
-/** The documents' own limit, by either name it goes by in the settings. */
-const LIMITS: { maxFileBytes?: number; maxPdfBytes: number } = definitions.documents;
-
-/** The largest file the API takes. The page refuses a larger one before it is sent. */
-export const LARGEST_FILE_BYTES: number = LIMITS.maxFileBytes ?? LIMITS.maxPdfBytes;
-
-/** A size as "20 MB", rounded up to a tenth: a file over the limit never reads as the limit itself. */
-export const sizeWords = (bytes: number): string =>
-  `${Math.ceil((bytes / 1024 ** 2) * 10) / 10} MB`;
-
 /** How a file that is too large is made smaller, by what sort of file it is. */
 function howToCut(name: string): string {
   if (isPaper({ fileName: name }))
     return 'Print the pages you need to a PDF of their own, and add that.';
+  if (/\.(?:doc|dot|ppt|pps|pot)[xm]?$/i.test(name))
+    return 'Save the part you need as a file of its own, and add that.';
   return /\.(?:csv|tsv|txt)$/i.test(name)
     ? 'Split it into smaller files, and add those.'
     : 'Save the sheets you need as a workbook of their own, and add that.';
@@ -125,13 +158,6 @@ function sizeProblem({ name, size }: File): string | null {
   if (size <= LARGEST_FILE_BYTES) return null;
   return `This file is ${sizeWords(size)}; the limit is ${sizeWords(LARGEST_FILE_BYTES)}. ${howToCut(name)}`;
 }
-
-/** The longest file name the API takes. */
-const LONGEST_NAME = 200;
-
-/** A longer name cut in its middle: its start and its ending say what the file is. */
-const nameToSend = (name: string): string =>
-  name.length <= LONGEST_NAME ? name : `${name.slice(0, 150)}...${name.slice(153 - LONGEST_NAME)}`;
 
 /** Lets go of the held files; tests start from none. */
 export function forgetHeldFiles(): void {
@@ -149,11 +175,19 @@ async function hold(file: File): Promise<void> {
     status: 'opening',
     problem: null,
     choices: {},
+    expected: [],
     asked: [],
+    checked: [],
     reading: null,
     taking: null,
     notTaken: null,
     taken: null,
+    saidAs: {},
+    saidForAll: {},
+    asDocument: false,
+    isKeeping: false,
+    notKept: null,
+    kept: null,
   };
   const problem = sizeProblem(file);
   if (problem !== null) {
@@ -200,9 +234,21 @@ export function say(key: string, next: (choices: BookChoices) => BookChoices): v
   if (entry !== undefined) change(key, { choices: next(entry.choices), notTaken: null });
 }
 
+/** Holds what totals of a file should be. They stay when the file is read another way. */
+export function sayTotals(key: string, said: TotalsSaid): void {
+  const entry = entries.find((one) => one.key === key);
+  if (entry !== undefined)
+    change(key, { expected: withTotals(entry.expected, said), notTaken: null });
+}
+
+/** Holds which papers of a file were checked. How it is read stays as it is. */
+export function sayChecked(key: string, checked: readonly string[]): void {
+  change(key, { checked, notTaken: null });
+}
+
 /** Takes back everything said about a file, when it can no longer be read with it. */
 export function startAgain(key: string): void {
-  change(key, { choices: {}, asked: [], notTaken: null });
+  change(key, { choices: {}, asked: [], checked: [], notTaken: null });
 }
 
 /*
@@ -226,22 +272,80 @@ export function failTaking(key: string, why: string): void {
 export function markTaken(key: string, { id, rows }: Pick<BookFile, 'id' | 'rows'>): void {
   const taken = { fileId: id, words: takenWords(rows), ...standingOfFile(rows) };
   if (taken.counts.flagged > 0) {
-    change(key, { taking: null, taken });
+    // What was checked is in the book now, or waits with the file itself.
+    change(key, { taking: null, taken, checked: [] });
     return;
   }
   contents.delete(key);
   change(key, { status: 'taken', taking: null, taken, reading: null, asked: [] });
 }
 
-/** What the API is sent for a held file, or null once its content has been let go. */
+/* A file without figures is kept as a document (keep-as.ts). That outlasts the page as well. */
+
+/** Keeps what the person says a file is. */
+export function sayAs(key: string, said: SaidAs): void {
+  const entry = entries.find((one) => one.key === key);
+  if (entry !== undefined) change(key, { saidAs: { ...entry.saidAs, ...said }, notKept: null });
+}
+
+/** Keeps what is said once for several files. What was said of one of them itself stands. */
+export function sayForAll(keys: readonly string[], said: SaidAs): void {
+  publish(
+    entries.map((entry) =>
+      keys.includes(entry.key)
+        ? { ...entry, saidForAll: { ...entry.saidForAll, ...said }, notKept: null }
+        : entry,
+    ),
+  );
+}
+
+/** Puts a workbook or a text file among the files to keep, or back among those to add. */
+export function treatAsDocument(key: string, asDocument: boolean): void {
+  change(key, { asDocument, notKept: null });
+}
+
+/** From now until each is answered, they are not kept a second time and not removed. */
+export function startKeeping(keys: readonly string[]): void {
+  publish(
+    entries.map((entry) =>
+      keys.includes(entry.key) ? { ...entry, isKeeping: true, notKept: null } : entry,
+    ),
+  );
+}
+
+export function failKeeping(key: string, why: string): void {
+  change(key, { isKeeping: false, notKept: why });
+}
+
+/** The file is a document now. Its line stays with a link to it, and its content is let go. */
+export function markKept(key: string, kept: DocumentAddResult): void {
+  contents.delete(key);
+  change(key, { status: 'kept', isKeeping: false, kept, reading: null, asked: [] });
+}
+
+/** A held file as the API takes one, or null once its content has been let go. */
+export function contentOf(
+  file: Pick<HeldFile, 'key' | 'name'>,
+): { fileName: string; contentBase64: string } | null {
+  const contentBase64 = contents.get(file.key);
+  return contentBase64 === undefined ? null : { fileName: nameToSend(file.name), contentBase64 };
+}
+
+/** A held file as it was chosen, for the person to look at. */
+export function originalOf(file: Pick<HeldFile, 'key'>): Promise<Blob> {
+  const content = contents.get(file.key);
+  return content === undefined
+    ? Promise.reject(new Error('This file is no longer on the page.'))
+    : Promise.resolve(new Blob([bytesFrom(content) as BlobPart]));
+}
+
+/** What the API is sent to read a held file, or null once its content has been let go. */
 export function bodyOf(
   file: Pick<HeldFile, 'key' | 'name'>,
   choices: BookChoices,
 ): { fileName: string; contentBase64: string; choices: BookChoices } | null {
-  const contentBase64 = contents.get(file.key);
-  return contentBase64 === undefined
-    ? null
-    : { fileName: nameToSend(file.name), contentBase64, choices };
+  const content = contentOf(file);
+  return content === null ? null : { ...content, choices };
 }
 
 /** Keeps the newest reading of a file, and adds what it asks to what was asked before. */
@@ -259,6 +363,26 @@ function keepReading(key: string, request: number, reading: BookReading): void {
       ...entry.asked.map((item) => now.get(item.key) ?? item),
       ...asks.filter((item) => !known.has(item.key)),
     ],
+  });
+}
+
+/**
+ * The page of a held paper as it is drawn to be pointed at, with the few after it. They are kept
+ * while the paper is looked at: what a person says about a file changes nothing of its pages.
+ */
+export function pagesQuery(file: Pick<HeldFile, 'key' | 'name'>, page: number) {
+  const from = firstPageAsked(page);
+  return queryOptions({
+    ...ASKED_AT_ONCE,
+    queryKey: ['book-pages', file.key, from],
+    queryFn: (): Promise<BookPages> => {
+      const content = contentOf(file);
+      return content === null
+        ? Promise.reject(new Error('This file is no longer on the page.'))
+        : drawPages({ ...content, from });
+    },
+    staleTime: Infinity,
+    retry: false,
   });
 }
 
@@ -281,8 +405,8 @@ function readingQuery(file: HeldFile, choices: BookChoices) {
       keepReading(file.key, request, reading);
       return reading;
     },
-    // While it is taken in, the page keeps what the person pressed Add under.
-    enabled: file.status === 'held' && file.taking === null,
+    // While it is taken in or kept, the page keeps what the person pressed the button under.
+    enabled: file.status === 'held' && file.taking === null && !file.isKeeping,
     staleTime: Infinity,
     // The last reading is kept with the file; the ones before it are large and not looked at again.
     gcTime: 30_000,
@@ -291,18 +415,7 @@ function readingQuery(file: HeldFile, choices: BookChoices) {
 }
 
 /** Long enough to take several answers given in a row as one, short enough not to be waited for. */
-export const PAUSE_MS = 450;
-
-/** A value once it has stood still for a moment. */
-export function usePaused<T>(value: T, ms: number): T {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    if (settled === value) return undefined;
-    const timer = setTimeout(() => setSettled(value), ms);
-    return () => clearTimeout(timer);
-  }, [settled, value, ms]);
-  return settled;
-}
+const PAUSE_MS = 450;
 
 /** Why a file could not be read, in words that say what to do. */
 export interface NotRead {

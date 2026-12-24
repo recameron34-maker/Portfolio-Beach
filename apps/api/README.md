@@ -22,7 +22,7 @@ pnpm openapi:generate                                     # writes apps/api/open
 Records the caller cannot see return 404, never 403 (docs/17 section 3).
 
 ## Startup guard
-`buildRuntime` wires the adapters and calls `assertProductionSafe` before the database opens. With `NODE_ENV=production` and any mock adapter or `PB_MOCK_IDENTITY=true`, the process refuses to start (SEC-17.6).
+`buildRuntime` wires the adapters and calls `assertProductionSafe` before the database opens. With `NODE_ENV=production` and any mock adapter or `PB_MOCK_IDENTITY=true`, the process refuses to start (SEC-17.6). It refuses too, once the database is open, when the database does not know the time zone the server counts its days in (`PB_TIME_ZONE`).
 
 ## Configuration
 | Variable | Default | Purpose |
@@ -33,6 +33,7 @@ Records the caller cannot see return 404, never 403 (docs/17 section 3).
 | `PB_MOCK_IDENTITY` | `true` | Prototype sign-in; refused in production |
 | `PB_MOCK_USERS` | `.synthetic/dataset.json` | Where the mock identity reads its users |
 | `PB_CONFIG_DIR` | `config` | `definitions.json` for the Data Dictionary and calculation settings |
+| `PB_TIME_ZONE` | `UTC` | The time zone the server counts its days in, by its name (`America/Chicago`), never an offset or letters alone (`CST`). Moments are kept in UTC whatever it says; the day of one is the day it was there (decision 0041, D47). A name the server or its database does not know stops the start |
 | `PB_LOG_LEVEL` | `info` | pino level; logs are structured and content-free (docs/17 section 7) |
 
 No secrets are read by the API in the prototype; production credentials come from Key Vault through managed identity (SEC-4.6).

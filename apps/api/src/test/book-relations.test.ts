@@ -88,6 +88,8 @@ describe('a deal', () => {
       targetCommitment: null,
       currency: 'USD',
       source: 'Sponsor call',
+      stage: 'deal_stage.sourced',
+      note: null,
     });
     expect(effectsOf((await ops.read(rows)).rows)).toEqual(['unchanged']);
   });

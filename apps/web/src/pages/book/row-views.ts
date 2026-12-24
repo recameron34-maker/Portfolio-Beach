@@ -8,6 +8,7 @@ import {
   EFFECT_WORDS,
   isAskedAbove,
   isAskedBy,
+  isFromAnswer,
   isWordAsked,
   rowsText,
   STANDING_WORDS,
@@ -36,6 +37,15 @@ export const EFFECT_VIEWS: readonly RowView[] = [
   { key: 'unchanged', label: EFFECT_WORDS.unchanged, of: (row) => row.effect === 'unchanged' },
 ];
 
+/** The payments an answer made, which stand in no line of the file. */
+export const FROM_ANSWER = 'from-answer';
+
+/** The ways to look at a file that was read: by what adding a row would do, or what an answer made. */
+export const READING_VIEWS: readonly RowView[] = [
+  ...EFFECT_VIEWS,
+  { key: FROM_ANSWER, label: 'From your answer', of: isFromAnswer },
+];
+
 const STANDINGS: readonly Standing[] = [
   'waiting',
   'to_settle',
@@ -53,9 +63,14 @@ export const STANDING_VIEWS: readonly RowView[] = STANDINGS.map((standing) => ({
 
 /**
  * The ways to look at a file taken in: by what has become of each row and, whatever has, the rows
- * that change what was on record, which are the ones to look at before they are added.
+ * that change what was on record and the payments somebody's answer made, which are the ones to
+ * look at before they are added.
  */
-export const FILE_VIEWS: readonly RowView[] = [...STANDING_VIEWS, CHANGED];
+export const FILE_VIEWS: readonly RowView[] = [
+  ...STANDING_VIEWS,
+  CHANGED,
+  { key: FROM_ANSWER, label: 'From an answer', of: isFromAnswer },
+];
 
 /** What a row waits for that is asked once over the rows: "As of and Currency"; null when nothing is. */
 export function waitsFor(
@@ -92,14 +107,22 @@ export interface SaidOnce {
 }
 
 /**
- * What is true of many rows of a sheet at once: a fact they all wait for, or what the reading
+ * What is true of many rows of a table at once: a fact they all wait for, or what the reading
  * warns of on each, such as a column it does not have. Said once over the rows; each row's panel
  * still says it of that row. What only one row has is beside that row, however many have one.
+ * `needsOf` is what the sheet of a row needs. Papers have no rows to be named by.
  */
-export function saidOnce(rows: readonly BookRow[], needs: BookSheet['needs'] = []): SaidOnce[] {
+export function saidOnce(
+  rows: readonly BookRow[],
+  needsOf: (row: BookRow) => BookSheet['needs'] = () => [],
+  isPapers = false,
+): SaidOnce[] {
   const waits = new Map<string, number>();
   const seen = new Map<string, { first: BookRow; words: string; alike: boolean; rows: number }>();
+  const these = (n: number): string => (isPapers ? `${count(n)} of them` : rowsText(n));
+  const named = (row: BookRow): string => (isPapers ? row.sheet : `Row ${count(row.row)}`);
   for (const row of rows) {
+    const needs = needsOf(row);
     const wait = waitsFor(row, needs);
     if (wait !== null) waits.set(wait, (waits.get(wait) ?? 0) + 1);
     for (const finding of row.findings) {
@@ -118,15 +141,15 @@ export function saidOnce(rows: readonly BookRow[], needs: BookSheet['needs'] = [
       about,
       tone: 'bad' as const,
       n,
-      words: `${rowsText(n)} wait for ${about}, asked above.`,
+      words: `${these(n)} wait for ${about}, asked above.`,
     })),
     ...[...seen].map(([about, { first, words, alike, rows: n }]) => ({
       about,
       tone: 'watch' as const,
       n,
       words: alike
-        ? `${rowsText(n)}: ${words}`
-        : `Row ${count(first.row)}, and ${count(n - 1)} more like it: ${words}`,
+        ? `${these(n)}: ${words}`
+        : `${named(first)}, and ${count(n - 1)} more like it: ${words}`,
     })),
   ]
     .filter(({ n }) => n >= SAID_ONCE_FROM)

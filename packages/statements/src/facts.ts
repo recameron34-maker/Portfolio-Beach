@@ -1,12 +1,23 @@
-import { D, ZERO, addDays, addYears, parseIso, toDollars } from '@pb/calc';
+import { D, ZERO, addYears, parseIso, toDollars } from '@pb/calc';
 import type { DecimalValue, IsoDate, MoneyUnit } from '@pb/calc';
 import type { Amount, Scale } from './amounts.js';
-import { dayBefore, periodIn } from './dates.js';
-import { feesNamed, feesOf, isPart, kindsOf, scopeOf } from './headings.js';
+import { datesIn, dayBefore, isMonthEnd, periodIn, withoutDates } from './dates.js';
+import {
+  feesNamed,
+  feesOf,
+  isName,
+  isPart,
+  kindsOf,
+  saysActual,
+  scopeOf,
+  strangersIn,
+} from './headings.js';
 import type { Basis, Fees, Heading, Scope } from './headings.js';
 import { readPhrase } from './labels.js';
 import type { Label, When } from './labels.js';
 import type { Manner, ReadLine } from './lines.js';
+import { ownYearOf } from './own-year.js';
+import type { OwnYear } from './own-year.js';
 import type { Paper } from './paper.js';
 import { foundAt } from './reading.js';
 import type { Found } from './reading.js';
@@ -15,6 +26,7 @@ import type { MoneyNote } from './scale.js';
 import type { Figure, Row, Section, Table } from './tables.js';
 import { canBe } from './vocabulary.js';
 import type { Concept, Name } from './vocabulary.js';
+import { plainWords } from './words.js';
 
 /*
  * Each figure of a paper with all that is known about it. A label may say when ("Contributions to
@@ -38,6 +50,8 @@ export interface Fact {
   /** How many decimals were printed. */
   places: number;
   scale: Scale | null;
+  /** Its unit is printed with it, as in "$25.0 million", and says nothing of the amounts beside it. */
+  ownUnit: boolean;
   /** Why it is taken for whole units where the paper names none: for its size, or for a currency that stands alone. */
   assumed: Assumed | null;
   /** An ISO code, or null when the paper names no currency. */
@@ -50,7 +64,11 @@ export interface Fact {
   months: number | null;
   /** Of an earlier period or year than the paper's own, or of a later day. */
   prior: 'period' | 'year' | 'later' | null;
+  /** The year or quarter of the company's own that its time is read from. */
+  ownYear: OwnYear | null;
   basis: Basis | null;
+  /** All that stands over its column, where some of the words are not known here: "LTM Dec-26 Covenant". */
+  aside: string | null;
   scope: Scope | null;
   /** A return before the fund's costs or after them, when its name leaves that to the words around it. */
   fees: Fees | null;
@@ -85,18 +103,23 @@ export function wholeUnits(fact: Pick<Fact, 'value' | 'scale'>): DecimalValue | 
   return toDollars(fact.value, UNITS[fact.scale]);
 }
 
-/** Half of the last printed place of every line, and never less than one unit. */
-export function roomFor(facts: readonly Fact[]): DecimalValue {
-  const half = facts.reduce((total, { scale, places }) => {
-    const unit = wholeUnits({ value: '1', scale: scale ?? 'ones' }) ?? ZERO;
-    return total.plus(unit.div(D('10').pow(places)).div('2'));
-  }, ZERO);
-  return half.gt('1') ? half : D('1');
+/** Half of the last printed place of a figure, which is as far as it may be from what it rounds. */
+export function halfPlaceOf({ scale, places }: Fact): DecimalValue {
+  const unit = wholeUnits({ value: '1', scale: scale ?? 'ones' }) ?? ZERO;
+  return unit.div(D('10').pow(places)).div('2');
 }
+
+/** What the roundings of some figures may come to, and never less than one unit. */
+export function roomFor(facts: readonly Fact[]): DecimalValue {
+  return roomOf(facts.reduce((total, fact) => total.plus(halfPlaceOf(fact)), ZERO));
+}
+export const roomOf = (halves: DecimalValue): DecimalValue => (halves.gt('1') ? halves : D('1'));
 
 export interface Clock {
   start: IsoDate | null;
   end: IsoDate | null;
+  /** The month a year such as "FY26" ends in, where the paper says or shows another than December. */
+  lastMonth?: number | null;
 }
 
 /** What a row is that its own words do not name: "Total" under the parts of a call, for one. */
@@ -118,54 +141,68 @@ export function factsOf({ paper, lines, tables, manner, clock, unnamed }: FactsI
       table.headings.flatMap(({ name }) => (name === null ? [] : [name.concept])),
     );
     const listed = table.rows.filter((row) => isDay(row.label));
-    const periods = listed.length > 0 && listed.every((row) => isMonthEnd(row.label.asOf));
+    const periods =
+      listed.length > 0 &&
+      listed.every(({ label }) => label.asOf !== null && isMonthEnd(label.asOf));
     const timed = table.headings.filter((heading) => kindsOf(heading).includes('time')).length > 1;
-    return table.rows.flatMap((row, place) =>
-      row.figures.flatMap((figure): Fact[] => {
-        const named = nameOf(row, figure, across.size > 1) ?? byKind(row, unnamed);
-        if (named === null || (timed && isSilent(figure.heading))) return [];
-        const { name, under, part, account, across: beside } = named;
-        const { amount, column } = figure;
-        const heading = withYear(figure.heading, clock);
-        const day = isDay(row.label);
-        const single = part || (day ? !periods : isPayment(row.label, name.concept, clock));
-        const time = timeOf(row, heading, name.concept, clock, { listed: day && periods, single });
-        const { value, kind } = valueOf(amount, name, row.label.percent || heading.percent);
-        const unit = units.of(index, figure, row);
-        return [
-          {
-            name,
-            under,
-            across: beside,
-            value,
-            kind,
-            places: amount.places,
-            scale: kind === 'plain' ? unit.scale : null,
-            assumed: kind === 'plain' ? unit.assumed : null,
-            currency: kind === 'plain' ? unit.currency : null,
-            ...time,
-            basis: heading.basis,
-            scope: whoseOf(row, heading, name.concept),
-            fees:
-              feesOf(row.label.text) ??
-              feesNamed(heading.named) ??
-              heading.fees ??
-              row.section.fees,
-            account,
-            total: row.label.total || heading.total,
+    // "Budget comparison" over "Actual | Budget | Variance": its columns say it of themselves.
+    const told = table.headings.some(({ basis, text }) => basis !== null || saysActual(text));
+    const ends = endsOf(table);
+    return table.rows
+      .map((row) => rowInYear(row, clock))
+      .flatMap((row, place) =>
+        row.figures.flatMap((figure): Fact[] => {
+          const named =
+            nameOf(row, figure, across.size > 1) ?? ends(row, figure) ?? byKind(row, unnamed);
+          if (named === null || (timed && isSilent(figure.heading))) return [];
+          const { name, under, part, account, across: beside } = named;
+          const { amount, column } = figure;
+          const heading = withYear(figure.heading, clock);
+          const day = isDay(row.label);
+          const single = part || (day ? !periods : isPayment(row.label, name.concept, clock));
+          const time = timeOf(row, heading, name.concept, clock, {
+            listed: day && periods,
             single,
-            label: row.label,
-            heading,
-            section: row.section,
-            table: index,
-            row: place,
-            column,
-            at: row.at,
-            found: foundAt(paper.lines, row.parts, row.at, figure),
-          },
-        ];
-      }),
-    );
+          });
+          const { value, kind } = valueOf(amount, name, row.label.percent || heading.percent);
+          const unit = units.of(index, figure, row);
+          return [
+            {
+              name,
+              under,
+              across: beside,
+              value,
+              kind,
+              places: amount.places,
+              scale: kind === 'plain' ? unit.scale : null,
+              ownUnit: amount.scale !== null,
+              assumed: kind === 'plain' ? unit.assumed : null,
+              currency: kind === 'plain' ? unit.currency : null,
+              ...time,
+              ownYear: row.ownYear ?? ownYearOf(figure.heading, clock.lastMonth ?? null),
+              basis: heading.basis ?? (told ? null : basisOf(row.section)),
+              aside: asideOver(heading),
+              scope: whoseOf(row, heading, name.concept),
+              fees:
+                feesOf(row.label.text) ??
+                feesNamed(heading.named) ??
+                heading.fees ??
+                row.section.fees,
+              account,
+              total: row.label.total || heading.total,
+              single,
+              label: row.label,
+              heading,
+              section: row.section,
+              table: index,
+              row: place,
+              column,
+              at: row.at,
+              found: foundAt(paper.lines, row.parts, row.at, figure),
+            },
+          ];
+        }),
+      );
   });
 }
 
@@ -184,6 +221,19 @@ function whoseOf(
   if (own === null) return scope ?? section.scope;
   const over = new Set(figures.map((figure) => figure.heading.scope));
   return over.size < 2 ? own : (scope ?? (over.has(own) ? null : own));
+}
+
+const basisOf = ({ basis }: Section): Basis | null => (basis === 'actual' ? null : basis);
+
+/**
+ * What stands over a column where it leaves open what the figures are: words that are not known and
+ * are nobody's name (those are told apart elsewhere), beside a name or alone, or a balance before
+ * carried interest.
+ */
+function asideOver({ name, named, aside, text }: Heading): string | null {
+  if (aside !== null) return named;
+  const isStrange = name === null && strangersIn(text).length > 0 && !isName(text);
+  return isStrange || readPhrase(text)?.carry === 'gross' ? text : null;
 }
 
 /** No word over a column where others have their times: its figures are of no time that can be told. */
@@ -219,13 +269,19 @@ function nameOf(row: Row, { heading, amount }: Figure, across: boolean): Named |
   if (
     own !== null &&
     !each &&
-    (over === null || !across || misfit || over.concept === own.concept || isAmount(over))
+    (over === null ||
+      !across ||
+      misfit ||
+      over.concept === own.concept ||
+      isAmount(over) ||
+      saysBefore(heading))
   ) {
     const under = section.name?.concept === own.concept ? null : section.name;
     return { name: own, under, across: false, part: false, account: section.account };
   }
   if (over !== null) {
-    const words = label.text;
+    // The figures may stand between the two lines of a name, and have no words on their own.
+    const words = label.text === '' ? (row.who ?? '') : label.text;
     const plain =
       own !== null ||
       isDay(label) ||
@@ -249,6 +305,59 @@ function nameOf(row: Row, { heading, amount }: Figure, across: boolean): Named |
   return null;
 }
 
+/** Words that name the balances at the two ends of an account, where its movements stand beside them. */
+const ENDS: ReadonlySet<string> = new Set(
+  [
+    'opening',
+    'beginning',
+    'starting',
+    'brought forward',
+    'b/f',
+    'closing',
+    'ending',
+    'carried forward',
+    'c/f',
+  ].map((words) => plainWords(words).join(' ')),
+);
+export const isEnd = (text: string): boolean =>
+  ENDS.has(plainWords(withoutDates(text, datesIn(text, null))).join(' '));
+/** "Investor: Sample Beach Co-Invest I, L.P." over "Beginning": a field of the paper says nothing of the column. */
+function isEndUnderField(text: string): boolean {
+  const words = text.split(' ');
+  return [1, 2].some(
+    (count) =>
+      isEnd(words.slice(-count).join(' ')) && /: ?\S/.test(words.slice(0, -count).join(' ')),
+  );
+}
+const BALANCE: Name = { concept: 'balance', loss: false, bare: true };
+const MOVES: ReadonlySet<Concept> = new Set<Concept>(['contributions', 'distributions', 'gain']);
+
+/** What else opens and closes with contributions between: a commitment, the cost, the units held. */
+const OF_ANOTHER =
+  /\b(?:commit\w*|unfunded|uncalled|undrawn|remaining|(?:re)?call\w*|cost|basis|units|shares|loans?|debt|carry|carried interest|fees?|expenses?|tax|invest(?:ed|ments?))\b/i;
+
+/** Whether some names are of an account: its movements, and no other thing that opens and closes with them. */
+function areOfAccount(named: readonly Pick<Label, 'name' | 'when'>[]): boolean {
+  const others = named.some(
+    ({ name, when }) =>
+      (when === 'opening' || when === 'closing') && name !== null && name.concept !== 'balance',
+  );
+  return !others && named.some(({ name }) => name !== null && MOVES.has(name.concept));
+}
+
+/** "Opening | Contributions | Distributions | Closing", down the page or across it: the balances the lines lead between. */
+function endsOf({ headings, rows }: Table): (row: Row, figure: Figure) => Named | null {
+  const down = areOfAccount(rows.map(({ label }) => label));
+  const over = areOfAccount(headings);
+  return ({ label, section: { account, texts } }, { heading }) => {
+    const { name, text } = heading;
+    const across = over && name === null && (isEnd(text) || isEndUnderField(text));
+    const own = down && label.name === null && isEnd(label.text);
+    if ((!across && !own) || OF_ANOTHER.test([...texts, text].join(' '))) return null;
+    return { name: BALANCE, under: null, across, part: false, account };
+  };
+}
+
 /** A row without a name, where the kind of paper says what such a row is. */
 function byKind({ label, section }: Row, unnamed: Unnamed | undefined): Named | null {
   const name = unnamed?.(label) ?? null;
@@ -258,6 +367,10 @@ function byKind({ label, section }: Row, unnamed: Unnamed | undefined): Named | 
 
 /** "Amount due" over a column says that amounts stand in it, and not which. */
 const isAmount = (name: Name): boolean => name.concept === 'amount' || name.bare;
+
+/** "Previously called" beside "This call": what stood before, of each line, and no field of its own. */
+const saysBefore = ({ name, when }: Heading): boolean =>
+  when === 'opening' && (name?.concept === 'contributions' || name?.concept === 'distributions');
 
 function valueOf(
   amount: Amount,
@@ -306,9 +419,6 @@ function monthsOf(start: IsoDate, end: IsoDate): number | null {
   return (to.year - from.year) * 12 + to.month - from.month + 1;
 }
 
-const isMonthEnd = (iso: IsoDate | null): boolean =>
-  iso !== null && parseIso(addDays(iso, 1)).day === 1;
-
 /** Which stretch of time some words name, by their own word or by the days they print. */
 function spanOf(said: Timed): Pick<Fact, 'span' | 'months'> {
   const { when, asOf, start } = said;
@@ -344,8 +454,23 @@ function priorOf(said: Timed, end: IsoDate | null): Fact['prior'] {
   return year === own ? null : year < own ? 'year' : 'later';
 }
 
+/** A row whose label, or the words over its group, name a year of the company's own, by that year. */
+function rowInYear(row: Row, { lastMonth = null }: Clock): Row & { ownYear: OwnYear | null } {
+  const { label, section } = row;
+  const own = ownYearOf(label, lastMonth);
+  const over = ownYearOf({ ...section, text: section.texts.join(' ') }, lastMonth);
+  return {
+    ...row,
+    label: own === null ? label : { ...label, start: own.start, asOf: own.end },
+    section: over === null ? section : { ...section, start: over.start, asOf: over.end },
+    ownYear: own ?? over,
+  };
+}
+
 /** "June 30" or "Q1" over a column, and no year anywhere: the last one that is not after the paper's own time. */
-function withYear(heading: Heading, { end }: Clock): Heading {
+function withYear(heading: Heading, { end, lastMonth = null }: Clock): Heading {
+  const own = ownYearOf(heading, lastMonth);
+  if (own !== null) return { ...heading, start: own.start, asOf: own.end, year: null };
   if (heading.open === null || heading.asOf !== null || end === null) return heading;
   const { year } = parseIso(end);
   for (const one of [year, year - 1]) {
@@ -433,11 +558,15 @@ const ABOUT_FIGURES =
   /\b(?:amounts?|figures?|values?|balances?|dollars|stated|expressed|presented|shown|reported|denominated|unless)\b/i;
 
 /** The scale and the currency of every figure: its own, its label's, its column's, its group's, the page's. */
-function unitsOf(
+export function unitsOf(
   lines: readonly ReadLine[],
   tables: readonly Table[],
   manner: Manner,
-): { of: (table: number, figure: Figure, row: Row) => Unit } {
+): {
+  of: (table: number, figure: Figure, row: Row) => Unit;
+  /** The unit of an amount that stands in no table: what is written with it, or what its page says. */
+  loose: (amount: Amount, at: { page: number; line: number }) => Unit;
+} {
   const notes = notesIn(lines);
   const named = (code: string | null | undefined): string | null =>
     code === '$' ? manner.dollar : (code ?? null);
@@ -468,6 +597,16 @@ function unitsOf(
       const assumed = said || page?.currency ? 'currency' : 'size';
       return { scale: 'ones', currency, assumed };
     },
+    loose: (amount, { page, line }) => {
+      const place = { page, rows: [{ at: line }] };
+      const currency =
+        named(amount.currency) ?? named(nearest(notes, place, (note) => note.currency)) ?? paper;
+      const scale = amount.scale ?? nearest(notes, place, (note) => note.scale);
+      if (scale !== null) return { scale, currency, assumed: null };
+      return isWhole([amount])
+        ? { scale: 'ones', currency, assumed: 'size' }
+        : { scale: null, currency, assumed: null };
+    },
   };
 }
 
@@ -486,7 +625,7 @@ function notesIn(lines: readonly ReadLine[]): PlacedNote[] {
 /** What the notes of a paper say for one table: the nearest above on its page, then below, then what all the others agree on. */
 function nearest<T>(
   notes: readonly PlacedNote[],
-  table: Table,
+  table: { page: number; rows: readonly Pick<Row, 'at'>[] },
   of: (note: MoneyNote) => T | null,
 ): T | null {
   const first = table.rows[0]?.at ?? 0;
@@ -526,12 +665,11 @@ function paperCurrency(
 
 /** Amounts this large, or printed with cents, are whole units where no scale is named. */
 const LARGE = 6;
-function areWholeUnits(table: Table): boolean {
-  const amounts = table.rows.flatMap(({ figures }) =>
-    figures
-      .map(({ amount }) => amount)
-      .filter(({ kind, value }) => kind === 'plain' && value !== null),
-  );
+const areWholeUnits = (table: Table): boolean =>
+  isWhole(table.rows.flatMap(({ figures }) => figures.map(({ amount }) => amount)));
+
+function isWhole(all: readonly Amount[]): boolean {
+  const amounts = all.filter(({ kind, value }) => kind === 'plain' && value !== null);
   const digits = amounts.map(
     ({ value }) => (value ?? '').replace('-', '').split('.')[0]?.length ?? 0,
   );

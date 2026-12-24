@@ -1,8 +1,40 @@
-import type { ReactNode } from 'react';
-import { vi } from 'vitest';
+import { useSyncExternalStore } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
+import { afterEach, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
 export const navigate: Mock = vi.fn();
+
+type Search = Record<string, unknown>;
+
+/** Where the page is: its path, and what the address says after its question mark. */
+interface Place {
+  pathname: string;
+  search: Search;
+}
+const START: Place = { pathname: '/', search: {} };
+let place = START;
+const readers = new Set<() => void>();
+export function setPlace(next: Partial<Place>): void {
+  place = { ...place, ...next };
+  for (const read of readers) read();
+}
+/** A page that keeps its filters in the address reads them there. */
+export const setSearch = (search: Search): void => setPlace({ search });
+export const searchNow = (): Search => place.search;
+afterEach(() => setPlace(START));
+
+const watch = (read: () => void): (() => void) => {
+  readers.add(read);
+  return () => readers.delete(read);
+};
+
+/** Records where a page goes; to the page it is on, it changes the address as the router would. */
+const go = (options: { to?: string; search?: Search | ((was: Search) => Search) }): unknown => {
+  if (options.to === '.' && options.search !== undefined)
+    setSearch(typeof options.search === 'function' ? options.search(place.search) : options.search);
+  return navigate(options);
+};
 
 function hrefOf(to: string, params: Record<string, string> | undefined): string {
   return to.replace(/\$(\w+)/g, (_match, key: string) => params?.[key] ?? '');
@@ -14,8 +46,10 @@ function hrefOf(to: string, params: Record<string, string> | undefined): string 
  */
 export function routerMock(): Record<string, unknown> {
   return {
-    useNavigate: () => navigate,
+    useNavigate: () => go,
     useParams: () => ({}),
+    useSearch: () => useSyncExternalStore(watch, searchNow),
+    useLocation: () => useSyncExternalStore(watch, () => place),
     Outlet: () => null,
     Link: ({
       to,
@@ -40,19 +74,23 @@ export function routerMockWithSearch(): Record<string, unknown> {
       to,
       params,
       search,
+      activeOptions: _options,
+      activeProps: _props,
+      resetScroll: _scroll,
       children,
-      'aria-label': label,
-    }: {
+      ...rest
+    }: ComponentProps<'a'> & {
       to: string;
       params?: Record<string, string>;
       search?: Record<string, string>;
-      children?: ReactNode;
-      'aria-label'?: string;
+      activeOptions?: unknown;
+      activeProps?: unknown;
+      resetScroll?: unknown;
     }) => {
       const query = new URLSearchParams(search ?? {}).toString();
       const path = hrefOf(to, params);
       return (
-        <a href={query === '' ? path : `${path}?${query}`} aria-label={label}>
+        <a {...rest} href={query === '' ? path : `${path}?${query}`}>
           {children}
         </a>
       );

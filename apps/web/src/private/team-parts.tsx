@@ -12,7 +12,8 @@ import {
   useRestoreFocusTarget,
 } from '@fluentui/react-components';
 import { dialogSurfaceMotion, useReducedMotion } from '../components/motion.js';
-import { EmptyLine, Notice, RowsSkeleton, TableWrap } from '../components/ui.js';
+import { TableWrap } from '../components/TableWrap.js';
+import { EmptyLine, Notice, RowsSkeleton } from '../components/ui.js';
 import type { SavedBook } from './server.js';
 import { momentOf, sizeOf, wordsOf } from './words.js';
 import './private.css';
@@ -107,7 +108,7 @@ export function VersionTable({
   const opener = useRestoreFocusTarget();
   return (
     <>
-      <TableWrap label="Saved versions">
+      <TableWrap label="Saved versions" file={{ none: 'kept by the site and not by the book' }}>
         <table className="pb-table" aria-label="Saved versions">
           <thead>
             <tr>

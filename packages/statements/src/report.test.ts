@@ -3,7 +3,7 @@ import { paperOfPdf } from './paper.js';
 import { readPaper } from './read.js';
 import type { ReadOptions } from './read.js';
 import type { PaperReading } from './reading.js';
-import { left, page, pdfOf, right, slipOf } from './test/papers.js';
+import { center, left, page, pdfOf, right, slipOf } from './test/papers.js';
 import type { PaperPage } from './test/papers.js';
 import { REPORTS } from './test/reports.js';
 import { tell } from './test/telling.js';
@@ -80,6 +80,28 @@ describe('a quarterly report on a company', () => {
       ],
       notes: [],
     });
+  });
+
+  it('takes its day from the columns when nothing else says one, and never from a plan', async () => {
+    const said = await told([
+      page((p) => {
+        p.text('Trial Birch Foods, LLC');
+        p.text('Consolidated Statement of Operations (USD in thousands)');
+        p.stops([left(54), center(280), center(440)]);
+        p.row('', 'Three Months Ended September 30,', 'Twelve Months Ended September 30,');
+        p.stops([left(54), right(270), right(340), right(430), right(500), right(560)]);
+        p.row('', '2026', '2025', '2026', '2025', '2027B');
+        p.row('Net sales', '47,100', '41,000', '184,200', '160,100', '199,000');
+        p.row('EBITDA', '9,600', '7,900', '36,900', '30,200', '41,000');
+      }),
+    ]);
+    expect(said.figures).toEqual([
+      'period_end = 2026-09-30 DATE, p1 "Three Months Ended September 30,"',
+      'revenue_ltm = 184200 USD_K, p1 "Net sales 47,100 41,000 184,200"',
+      'ebitda_ltm = 36900 USD_K, p1 "EBITDA 9,600 7,900 36,900"',
+      'revenue_ltm_prior_year = 160100 USD_K, p1 "Net sales 47,100 41,000 184,200 160,100"',
+      'ebitda_ltm_prior_year = 30200 USD_K, p1 "EBITDA 9,600 7,900 36,900 30,200"',
+    ]);
   });
 
   it('leaves twelve months a gap when the paper has the quarter only', async () => {
@@ -327,7 +349,13 @@ describe('a quarterly report on a fund', () => {
     ]);
   });
 
-  it('says that a schedule was seen when its rows do not make its total', async () => {
+  it('says by how much the rows of a schedule miss its total', async () => {
+    const why =
+      '"Total" on page 1 does not add up: the 3 rows over it come to 75,000 of cost, 3,000 less than the 78,000 it says, and to 91,500 of value, 4,000 less than the 95,500 it says (in thousands).';
+    const row = (company: string, cost: string, value: string): string => {
+      const [first, both] = [`${company} ${cost},000`, `${company} ${cost},000 ${value}`];
+      return `${company}: cost ?= ${cost}000 USD_K, p1 "${first}". ${why}; value ?= ${value.replace(',', '')} USD_K, p1 "${both}". ${why}`;
+    };
     expect(await told(REPORTS.fundOff())).toEqual({
       kind: 'fund_report in USD: Fund Report: Second Quarter 2026 | Committed capital | Paid-in capital | Cumulative distributions',
       names: [
@@ -341,14 +369,16 @@ describe('a quarterly report on a fund', () => {
         'distributed_to_date = 12000 USD_K, p1 "Cumulative distributions 12,000"',
         'net_irr = 0.097 PCT, p1 "Net IRR 9.7%"',
         'tvpi = 1.32, p1 "Net TVPI 1.32x"',
+        row('Example Birch Labs', '30', '41,000'),
+        row('Sample Tide Energy', '25', '22,500'),
+        row('Trial Quill Media', '20', '28,000'),
       ],
       missing: 'unfunded gross_irr dpi rvpi',
       checks: [
         'yes Multiples from the amounts: 1.32 distributed and left for each 1 called, and the paper says TVPI 1.32.',
+        `NO Schedule of investments: ${why}`,
       ],
-      notes: [
-        'The paper has a schedule of investments on page 1 that was seen and not read: its rows do not add up to its total.',
-      ],
+      notes: [],
     });
   });
 });

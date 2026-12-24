@@ -16,9 +16,11 @@ import {
   documentPages,
   documentSummary,
   expectedDocument,
+  REMINDER_LINES_MAX,
   expectedDocumentGenerateBody,
   expectedDocumentGenerateResult,
   expectedDocumentListQuery,
+  expectedReminderBody,
   extractedValue,
   extractionBatch,
   extractionBatchBody,
@@ -131,12 +133,21 @@ const expected = {
   companyName: 'Saltmarsh Holdings',
   sponsorFundId: null,
   sponsorFundName: null,
+  commitmentId: null,
+  vehicleId: null,
+  vehicleName: null,
+  sponsorId: SPONSOR,
+  sponsorName: 'Harborlight Partners',
   periodEnd: '2024-06-30',
   docType: 'doc_type.quarterly_financials',
   dueDate: '2024-08-14',
   receivedDocumentId: DOC,
+  receivedOn: '2024-08-10',
+  fundOnly: false,
   status: 'received',
   ageDays: -4,
+  usualOn: null,
+  reminded: null,
 };
 
 const boardRow = {
@@ -411,10 +422,16 @@ describe('expected documents', () => {
         companyName: null,
         sponsorFundId: FUND,
         sponsorFundName: 'Harborlight Fund IV',
+        commitmentId: RUN,
+        vehicleId: INV,
+        vehicleName: 'Beach Primary Program',
         docType: 'doc_type.capital_account_statement',
         receivedDocumentId: null,
+        receivedOn: null,
         status: 'missing',
         ageDays: 80,
+        usualOn: '2024-08-02',
+        reminded: { on: '2024-09-01', by: 'Avery Castellanos' },
       }).success,
     ).toBe(true);
     expect(expectedDocument.safeParse({ ...expected, status: 'overdue' }).success).toBe(false);
@@ -422,6 +439,22 @@ describe('expected documents', () => {
     expect(expectedDocument.safeParse({ ...expected, dueDate: '2024-08-32' }).success).toBe(false);
     const { ageDays: _age, ...withoutAge } = expected;
     expect(expectedDocument.safeParse(withoutAge).success).toBe(false);
+  });
+
+  it('takes a reminder of at least one paper of a manager, to one of its contacts or to nobody by name', () => {
+    const body = { sponsorId: SPONSOR, contactId: DOC, lines: [expected.id], sentOn: '2024-09-01' };
+    expect(expectedReminderBody.safeParse(body).success).toBe(true);
+    expect(expectedReminderBody.safeParse({ ...body, contactId: null }).success).toBe(true);
+    expect(expectedReminderBody.safeParse({ ...body, lines: [] }).success).toBe(false);
+    expect(
+      expectedReminderBody.safeParse({
+        ...body,
+        lines: Array.from({ length: REMINDER_LINES_MAX + 1 }, () => expected.id),
+      }).success,
+    ).toBe(false);
+    // The text and the address stay with the person who sends it: neither is ever taken.
+    expect(expectedReminderBody.safeParse({ ...body, text: 'Hello' }).success).toBe(false);
+    expect(expectedReminderBody.safeParse({ ...body, email: 'a@example.com' }).success).toBe(false);
   });
 
   it('lists by period, status, links and the as-of day, and generates for a quarter end only', () => {

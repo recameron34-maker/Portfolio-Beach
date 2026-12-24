@@ -18,10 +18,12 @@ import { previewMode } from '../../app/env.js';
 import { SUGGESTIONS_PATH } from '../../app/nav.js';
 import { useValuationCommand } from '../../app/mutations.js';
 import { meQuery } from '../../app/queries.js';
+import { TablesOf } from '../../components/DownloadTable.js';
 import { LockedSeal } from '../../components/marks/Seal.js';
 import { plainWords } from '../../components/plain-words.js';
 import { StepStrip } from '../../components/StepStrip.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Breadcrumbs,
@@ -35,7 +37,6 @@ import {
   SimulatedBadge,
   StatTile,
   Subhead,
-  TableWrap,
 } from '../../components/ui.js';
 import {
   ActionLogCard,
@@ -60,6 +61,8 @@ import {
   valuationTone,
 } from '../../lib/states.js';
 import type { CommandOption } from '../../lib/states.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { blockedTitle, resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
@@ -82,6 +85,7 @@ import {
   VARIANCE_TITLE,
   versionLabel,
 } from './board.js';
+import type { SignOff } from './board.js';
 import { EditValuationDialog } from './EditValuation.js';
 import { suggestionsQuery } from './suggestions-api.js';
 import {
@@ -92,6 +96,7 @@ import {
   suggestionFacts,
   suggestionOnDraft,
 } from './suggestions.js';
+import { RecordComments } from '../work/Comments.js';
 import './valuations.css';
 
 type ValuationOption = CommandOption<ValuationState, ValuationCommand>;
@@ -365,6 +370,12 @@ function inputValue(value: unknown): ReactNode {
   return /^-?\$\d/.test(text) ? <span className="pb-val-money">{text}</span> : text;
 }
 
+/** What a file or a form of the book writes beside a value, as the page names it. */
+const BOOK_INPUTS: ReadonlyMap<string, string> = new Map([
+  ['note', 'Note'],
+  ['source', 'Source'],
+]);
+
 /**
  * The method inputs of the version (mon.valuation.inputs): what the value rests on. They are
  * shown in every state, since the lock covers them: whoever approves reads what will be locked,
@@ -396,7 +407,10 @@ function InputsCard({ detail }: { detail: ValuationDetail }): ReactNode {
             <KeyValueTable
               label="Method inputs"
               columns={1}
-              rows={rows.map(([name, value]) => ({ label: name, value: inputValue(value) }))}
+              rows={rows.map(([name, value]) => ({
+                label: BOOK_INPUTS.get(name) ?? name,
+                value: inputValue(value),
+              }))}
             />
           )}
           {facts.length === 0 ? null : (
@@ -475,6 +489,21 @@ function LockCard({
   );
 }
 
+const DECISIONS: readonly FileColumn<ValuationApproval>[] = [
+  ['Step', 'text', (a) => STEP_WORDS[a.step]],
+  ['Decision', 'text', (a) => DECISION_WORDS[a.decision]],
+  ['By', 'text', (a) => a.actorName],
+  ['When', 'moment', (a) => a.at],
+  ['Reason', 'text', (a) => a.reason],
+];
+const SIGN_OFFS: readonly FileColumn<SignOff>[] = [
+  ['Step', 'text', (s) => STEP_WORDS[s.step]],
+  ['Decision', 'text', () => DECISION_WORDS.approve],
+  ['By', 'text', (s) => s.by],
+  ['When', 'moment', (s) => s.at],
+  ['Reason', 'text', () => null],
+];
+
 /**
  * The approval trail (mon.valuation_approval). A version that holds no decision rows but names
  * its preparer and approvers (one loaded with its sign-offs, such as the seeded history) shows
@@ -499,7 +528,7 @@ function ApprovalsCard({ detail }: { detail: ValuationDetail }): ReactNode {
       </SectionHeader>
       {approvals.length === 0 && signOffs.length > 0 ? (
         <>
-          <TableWrap label="Approvals">
+          <TableWrap label="Approvals" file={tableFile('valuation.approvals', SIGN_OFFS, signOffs)}>
             <table className="pb-table" aria-label="Approvals">
               <thead>
                 <tr>
@@ -535,7 +564,7 @@ function ApprovalsCard({ detail }: { detail: ValuationDetail }): ReactNode {
           detail="Each prepare, approval, send back, lock and reopen is recorded here with who decided and why."
         />
       ) : (
-        <TableWrap label="Approvals">
+        <TableWrap label="Approvals" file={tableFile('valuation.approvals', DECISIONS, approvals)}>
           <table className="pb-table" aria-label="Approvals">
             <thead>
               <tr>
@@ -566,6 +595,15 @@ function ApprovalsCard({ detail }: { detail: ValuationDetail }): ReactNode {
   );
 }
 
+type OpenChange = ValuationDetail['openChangeRequests'][number];
+const OPEN_CHANGES: readonly FileColumn<OpenChange>[] = [
+  ['Change', 'text', (r) => labelOf(r.changeType)],
+  ['Effective', 'day', (r) => r.effectiveDate],
+  ['Summary', 'text', (r) => r.summary],
+  ['Owner', 'text', (r) => r.owner?.name],
+  ['State', 'text', (r) => humanizeState(r.state)],
+];
+
 /** The open change requests of the version's investment (M11): what may still move the mark. */
 function OpenChangesCard({ detail }: { detail: ValuationDetail }): ReactNode {
   const rows = detail.openChangeRequests;
@@ -580,7 +618,10 @@ function OpenChangesCard({ detail }: { detail: ValuationDetail }): ReactNode {
           detail="Every change request on this position is applied or rejected."
         />
       ) : (
-        <TableWrap label="Open change requests">
+        <TableWrap
+          label="Open change requests"
+          file={tableFile('valuation.changes', OPEN_CHANGES, rows)}
+        >
           <table className="pb-table" aria-label="Open change requests">
             <thead>
               <tr>
@@ -653,7 +694,11 @@ function SuggestionNotes({
               </>
             ) : (
               <>
-                <Link to="/documents/$id" params={{ id: started.documentId }}>
+                <Link
+                  to="/documents/$id"
+                  params={{ id: started.documentId }}
+                  search={{ page: started.page }}
+                >
                   Source document
                 </Link>
                 {`, page ${started.page}.`}{' '}
@@ -699,49 +744,53 @@ function DetailBody({
     setLockedHere(null);
   }
   return (
-    <div data-testid="valuation-detail">
-      <PageHeader
-        testId="valuation-banner"
-        crumbs={TRAIL}
-        title={
-          <>
-            {detail.companyName}
-            {/* The version is part of the heading; the colon is heard, a gap and a dot are seen. */}
-            <span className="pb-visually-hidden">:</span>{' '}
-            <span className="pb-title-suffix">
-              {formatDate(detail.periodEnd)}{' '}
-              <span className="pb-title-part">v{detail.version}</span>
+    <TablesOf id={detail.id} name={versionLabel(detail)}>
+      <div data-testid="valuation-detail">
+        <PageHeader
+          testId="valuation-banner"
+          crumbs={TRAIL}
+          title={
+            <>
+              {detail.companyName}
+              {/* The version is part of the heading; the colon is heard, a gap and a dot are seen. */}
+              <span className="pb-visually-hidden">:</span>{' '}
+              <span className="pb-title-suffix">
+                {formatDate(detail.periodEnd)}{' '}
+                <span className="pb-title-part">v{detail.version}</span>
+              </span>
+            </>
+          }
+          titleAside={
+            <Badge tone={valuationTone(detail.state)}>{humanizeState(detail.state)}</Badge>
+          }
+          meta={
+            <span className="pb-meta-list">
+              <span>
+                <Link to="/portfolio/$id" params={{ id: detail.investmentId }}>
+                  {detail.investmentNumber}
+                </Link>
+              </span>
+              <span>{detail.vehicleName}</span>
+              <span>{labelOf(detail.dealType)}</span>
+              <span>Quarter {formatDate(detail.quarterEnd)}</span>
             </span>
-          </>
-        }
-        titleAside={<Badge tone={valuationTone(detail.state)}>{humanizeState(detail.state)}</Badge>}
-        meta={
-          <span className="pb-meta-list">
-            <span>
-              <Link to="/portfolio/$id" params={{ id: detail.investmentId }}>
-                {detail.investmentNumber}
-              </Link>
-            </span>
-            <span>{detail.vehicleName}</span>
-            <span>{labelOf(detail.dealType)}</span>
-            <span>Quarter {formatDate(detail.quarterEnd)}</span>
-          </span>
-        }
-      />
-      <CommandBlock detail={detail} roles={roles} log={log} onLocked={setLockedHere} />
-      <ProgressStrip state={detail.state} />
-      <Tiles detail={detail} />
-      <SuggestionNotes detail={detail} roles={roles} />
-      <div className="pb-two-col">
-        <InputsCard detail={detail} />
-        <LockCard detail={detail} justLocked={lockedHere === detail.id} />
+          }
+        />
+        <CommandBlock detail={detail} roles={roles} log={log} onLocked={setLockedHere} />
+        <ProgressStrip state={detail.state} />
+        <Tiles detail={detail} />
+        <SuggestionNotes detail={detail} roles={roles} />
+        <div className="pb-two-col">
+          <InputsCard detail={detail} />
+          <LockCard detail={detail} justLocked={lockedHere === detail.id} />
+        </div>
+        <div className="pb-two-col">
+          <ApprovalsCard detail={detail} />
+          <OpenChangesCard detail={detail} />
+        </div>
+        <ActionLogCard entries={log.entries} />
       </div>
-      <div className="pb-two-col">
-        <ApprovalsCard detail={detail} />
-        <OpenChangesCard detail={detail} />
-      </div>
-      <ActionLogCard entries={log.entries} />
-    </div>
+    </TablesOf>
   );
 }
 
@@ -779,5 +828,10 @@ export function ValuationDetailPage(): ReactNode {
       </>
     );
   }
-  return <DetailBody detail={q.data} roles={me.data?.roles ?? []} />;
+  return (
+    <>
+      <DetailBody detail={q.data} roles={me.data?.roles ?? []} />
+      <RecordComments about={{ entity: 'mon.valuation', id }} />
+    </>
+  );
 }

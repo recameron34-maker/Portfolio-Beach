@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { sponsorContactList, sponsorInteractionPage } from '@pb/contracts';
 import type { SponsorContactList, SponsorInteractionPage } from '@pb/contracts';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
-import { ID } from '../../test/fixtures.js';
+import { ID, principalFixture } from '../../test/fixtures.js';
+import { noteFixture, pageOfNotes, standInNotes, theirNote } from '../../test/notes-api.js';
 import { renderWithQuery } from '../../test/render.js';
 import { RELATIONSHIPS_LATER, SponsorRelationships } from './Relationships.js';
 
@@ -28,6 +30,7 @@ function contactsFixture(): SponsorContactList {
         email: 'ines.halloran@kelpwood.example',
         interactions: 4,
         lastInteractionAt: '2025-06-12T14:00:00.000Z',
+        lastInteractionOn: '2025-06-12',
       },
       {
         id: uuid(2),
@@ -36,6 +39,7 @@ function contactsFixture(): SponsorContactList {
         email: 'tomas.verhoeven@kelpwood.example',
         interactions: 1,
         lastInteractionAt: '2025-03-03T09:00:00.000Z',
+        lastInteractionOn: '2025-03-03',
       },
       {
         id: uuid(3),
@@ -44,6 +48,7 @@ function contactsFixture(): SponsorContactList {
         email: 'wren.adeyemi@kelpwood.example',
         interactions: 0,
         lastInteractionAt: null,
+        lastInteractionOn: null,
       },
     ],
   };
@@ -55,6 +60,7 @@ function interactionsFixture(): SponsorInteractionPage {
     id: uuid(10 + n),
     type: 'email' as const,
     occurredAt,
+    occurredOn: occurredAt.slice(0, 10),
     aiSummary,
     contacts: [
       { id: uuid(1), fullName: 'Ines Halloran' },
@@ -62,16 +68,19 @@ function interactionsFixture(): SponsorInteractionPage {
     ],
     colleagues: n === 1 ? ['Dana Whitlock', 'Sam Okafor'] : ['Dana Whitlock'],
     capturedBy: 'Dana Whitlock',
+    // What a captured message never has: it is nobody's note (decision 0041, D24).
+    note: null,
+    about: null,
+    isYours: false,
+    correctedAt: null,
+    nextStep: null,
   });
-  return {
-    items: [
-      one(1, '2025-06-12T14:00:00.000Z', 'The sponsor confirmed the timing of the fund close.'),
-      one(2, '2025-05-20T10:00:00.000Z', 'The sponsor sent the agenda for the annual meeting.'),
-      one(3, '2025-04-02T16:00:00.000Z', null),
-      one(4, '2025-03-03T09:00:00.000Z', 'The sponsor asked for the co-investment allocation.'),
-    ],
-    nextCursor: null,
-  };
+  return pageOfNotes([
+    one(1, '2025-06-12T14:00:00.000Z', 'The sponsor confirmed the timing of the fund close.'),
+    one(2, '2025-05-20T10:00:00.000Z', 'The sponsor sent the agenda for the annual meeting.'),
+    one(3, '2025-04-02T16:00:00.000Z', null),
+    one(4, '2025-03-03T09:00:00.000Z', 'The sponsor asked for the co-investment allocation.'),
+  ]);
 }
 
 describe('contacts and interactions of a sponsor', () => {
@@ -94,7 +103,7 @@ describe('contacts and interactions of a sponsor', () => {
       within(table)
         .getAllByRole('columnheader')
         .map((h) => h.textContent),
-    ).toEqual(['Name', 'Title', 'Email', 'Interactions', 'Last interaction']);
+    ).toEqual(['Name', 'Title', 'Email', 'Interactions', 'Last contact']);
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows.map((r) => r.textContent)).toEqual([
       'Ines HalloranManaging Partnerines.halloran@kelpwood.example4Jun 12, 2025',
@@ -146,17 +155,50 @@ describe('contacts and interactions of a sponsor', () => {
   it('says so plainly when a sponsor has no contact and no interaction on record', async () => {
     mockApi({
       [CONTACTS]: ok({ items: [] }),
-      [INTERACTIONS]: ok({ items: [], nextCursor: null }),
+      [INTERACTIONS]: ok(pageOfNotes([])),
     });
     renderWithQuery(<SponsorRelationships sponsor={{ id: SPONSOR, name: 'Trial Sponsor' }} />);
     expect(await screen.findByTestId('sponsor-contacts-empty')).toHaveTextContent(
       'No contacts on record',
     );
     expect(await screen.findByTestId('sponsor-interactions-empty')).toHaveTextContent(
-      'No interactions captured. A message with one of the contacts above appears here once a colleague who opted in captures it.',
+      'No interactions on record. A call, a meeting or a note appears here once somebody writes it down, and a message with one of the contacts once a colleague who opted in captures it.',
     );
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.getByText(RELATIONSHIPS_LATER)).toBeInTheDocument();
+  });
+
+  it('lists what people wrote down beside what was captured, and takes a note about one contact', async () => {
+    const notes = standInNotes([
+      noteFixture(1, { note: 'They raised the first half.' }),
+      ...interactionsFixture().items,
+      theirNote(2, { type: 'meeting', occurredAt: '2025-01-15T12:00:00.000Z' }),
+    ]);
+    mockApi(
+      { '/api/v1/auth/me': ok(principalFixture()), [CONTACTS]: ok(contactsFixture()) },
+      notes.answer,
+    );
+    renderWithQuery(<SponsorRelationships sponsor={{ id: SPONSOR, name: 'Trial Sponsor' }} />);
+    const timeline = await screen.findByRole('list', { name: 'Interactions' });
+    const entries = within(timeline).getAllByRole('listitem');
+    expect(entries).toHaveLength(6);
+    expect(entries[0]).toHaveTextContent('They raised the first half.');
+    expect(entries[0]).toHaveTextContent('Written by you');
+    expect(entries[1]).toHaveTextContent("From Dana Whitlock's mailbox");
+    expect(entries[5]).toHaveTextContent('Written by Dana Whitlock');
+    // From the row of the person it was with: they are ticked already.
+    await userEvent.click(screen.getByRole('button', { name: 'Add a note, Ines Halloran' }));
+    const form = await screen.findByRole('dialog');
+    expect(await within(form).findByLabelText('Ines Halloran, Managing Partner')).toBeChecked();
+    expect(within(form).getByLabelText('Wren Adeyemi')).not.toBeChecked();
+    await userEvent.type(within(form).getByLabelText(/^What was said/), 'She moves to New York.');
+    await userEvent.click(within(form).getByRole('button', { name: 'Add a note' }));
+    await waitFor(() => expect(within(timeline).getAllByRole('listitem')).toHaveLength(7));
+    expect(notes.sent[0]?.[1]).toMatchObject({ contactIds: [uuid(1)] });
+    // Said where it was pressed, in the card of the contacts.
+    expect(within(screen.getByTestId('sponsor-contacts')).getByRole('status')).toHaveTextContent(
+      /^Note of .+ added\.$/,
+    );
   });
 
   it('tells a role that reads no personal data who does, once, with no list', async () => {
@@ -196,7 +238,7 @@ describe('contacts and interactions of a sponsor', () => {
       within(table)
         .getAllByRole('columnheader')
         .map((h) => h.textContent),
-    ).toEqual(['Name', 'Title', 'Last interaction']);
+    ).toEqual(['Name', 'Title', 'Last contact']);
     expect(section.textContent).not.toContain('@');
     const timeline = await within(section).findByRole('list', { name: 'Latest interactions' });
     expect(within(timeline).getAllByRole('listitem')).toHaveLength(3);

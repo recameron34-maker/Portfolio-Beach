@@ -1,6 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { analyticsSummary, commitmentList, investmentDetail, problemDetails } from '@pb/contracts';
-import type { BookEntryBody, BookRecord, BookRow, BookValues } from '@pb/contracts';
+import {
+  analyticsSummary,
+  commitmentList,
+  investmentDetail,
+  problemDetails,
+  workPage,
+} from '@pb/contracts';
+import type { BookEntryBody, BookFile, BookRecord, BookRow, BookValues } from '@pb/contracts';
 import {
   CLIENT,
   CLIENT_FUND,
@@ -173,6 +179,39 @@ describe('a ledger with a type for each amount', () => {
     expect(effectsOf(again.rows)).toEqual(['unchanged', 'unchanged', 'unchanged', 'new']);
     await takeAndApprove(ops, ledger, { sheets: [{ sheet: 'Sheet 1', use: true }] });
     expect(await countOf(h, 'mon.cash_flow')).toBe(3);
+  });
+
+  it('waits in My work for the rows it would add, never for those on record already', async () => {
+    const waiting = async () =>
+      workPage.parse(
+        (
+          await h
+            .http()
+            .get('/api/v1/work?who=everyone&kind=file')
+            .set('authorization', h.as('ops.one'))
+            .expect(200)
+        ).body,
+      ).lines;
+    // Not the whole ledger: the same file sent twice is one file, approved long ago.
+    const known = await ops.take(ledger.slice(0, 2), undefined, 'a part of the ledger.xlsx');
+    expect(effectsOf(known.rows)).toEqual(['unchanged', 'unchanged']);
+    expect(await waiting()).toEqual([]);
+    const later = flow({ ...ledger[2]?.values, date: '2025-01-15' });
+    const more = await ops.take([...ledger, later], undefined, 'the next ledger.xlsx');
+    expect(await waiting()).toMatchObject([
+      {
+        id: more.id,
+        step: 'approve_rows',
+        about: null,
+        facts: { text: 'the next ledger.xlsx', code: 'book', count: 1 },
+        with: { person: null, roles: ['operations', 'deal_team', 'approver'] },
+        mine: 'role',
+        due: null,
+      },
+    ]);
+    for (const { id } of [known, more])
+      await ops.command(id, { command: 'reject', reason: 'Only a test of what waits' });
+    expect(await waiting()).toEqual([]);
   });
 
   it('has an audit event for each flow: the amount, the file, the sheet and the row', async () => {
@@ -529,12 +568,16 @@ describe('which investment or fund a flow belongs to', () => {
     ).toEqual([
       `Sheet 1 2: No commitment to ${FUND_FOUR} for ${CLIENT} through ${PROGRAM} is on record. Add it as a fund commitment first, or put it in the same file.`,
     ]);
-    // A name close to a fund's is asked about as the fund, in whichever column it stands.
+    // A name close to a fund's is asked about as the fund, in whichever column it stands. One that
+    // differs only by its legal form is that fund.
+    expect(
+      await wrong({ ...some, company: 'Example Growth Partner IV', vehicle: PROGRAM }),
+    ).toEqual([
+      `Sheet 1 2: "Example Growth Partner IV" is close to ${FUND_FOUR}. Say whether it is the same fund or a new one.`,
+    ]);
     expect(
       await wrong({ ...some, company: 'Example Growth Partners IV, L.P.', vehicle: PROGRAM }),
-    ).toEqual([
-      `Sheet 1 2: "Example Growth Partners IV, L.P." is close to ${FUND_FOUR}. Say whether it is the same fund or a new one.`,
-    ]);
+    ).toEqual([]);
     // None of these opened anything on the way.
     expect(await countOf(h, 'core.portfolio_company')).toBe(5);
   });
@@ -672,7 +715,7 @@ describe('the form of a cash flow', () => {
       },
     });
     expect(saved.rows[0]).toMatchObject({ status: 'promoted', effect: 'new' });
-    expect(saysOf(saved.rows[0], 'note_not_kept')).toBeDefined();
+    expect(saved.rows[0]?.findings).toEqual([]);
     const [listed] = (await flowsListed(FUND_FOUR)).slice(-1);
     expect(saved.rows[0]?.recordId).toBe(listed?.id);
     expect(listed).toMatchObject({
@@ -687,9 +730,53 @@ describe('the form of a cash flow', () => {
         flowType: OUT,
         amount: '1250000.50',
         currency: 'USD',
+        note: 'Second call',
       },
     });
     expect((await eventsOf(h, listed?.id))[0]?.details).toMatchObject({ note: 'Second call' });
+  });
+
+  it('shows the note of the row it came from, and changes it by the row of its form', async () => {
+    await takeAndApprove(ops, [
+      flow({
+        date: '2025-06-10',
+        investmentNumber: 'SB-001',
+        contribution: '40000.00',
+        fee: '500.00',
+        note: 'Ledger.xlsx, row 212',
+      }),
+    ]);
+    const ofDay = async (): Promise<BookRecord[]> =>
+      (await flowsListed('SB-001'))
+        .filter(({ values }) => values.date === '2025-06-10')
+        .sort((a, b) => (a.values.flowType ?? '').localeCompare(b.values.flowType ?? ''));
+    // One row of the ledger gave both, and both show what it says.
+    expect((await ofDay()).map(({ values }) => [values.flowType, values.note])).toEqual([
+      [OUT, 'Ledger.xlsx, row 212'],
+      [FEE, 'Ledger.xlsx, row 212'],
+    ]);
+    const [paid] = await ofDay();
+    const from = paid?.source;
+    const edit = (values: BookValues): Promise<BookFile> =>
+      ops.enter({ kind: 'cash_flow', recordId: paid?.id ?? '', values });
+    const noted = await edit({ note: 'Call 3' });
+    expect(changesOf(noted.rows[0])).toEqual(['Note: Ledger.xlsx, row 212 to Call 3']);
+    expect(effectsOf(noted.rows)).toEqual(['changed']);
+    // The figure still says where it came from: only its note was given anew.
+    expect((await ofDay()).map(({ values, source }) => [values.note, source])).toEqual([
+      ['Call 3', from],
+      ['Ledger.xlsx, row 212', from],
+    ]);
+    expect((await eventsOf(h, paid?.id)).at(-1)).toMatchObject({
+      action: 'cash_flow.update',
+      details: { note: { before: 'Ledger.xlsx, row 212', after: 'Call 3' } },
+    });
+    // A correction of something else keeps it, and a form that empties it takes it off.
+    await edit({ amount: '41000.00' });
+    expect((await ofDay())[0]?.values).toMatchObject({ amount: '41000.00', note: 'Call 3' });
+    await edit({ note: null });
+    expect((await ofDay())[0]?.values.note).toBeNull();
+    expect(effectsOf((await edit({ note: null })).rows)).toEqual(['unchanged']);
   });
 
   it('says beside each field what a new flow lacks', async () => {

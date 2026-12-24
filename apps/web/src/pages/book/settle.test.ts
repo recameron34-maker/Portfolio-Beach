@@ -2,8 +2,17 @@ import { describe, expect, it } from 'vitest';
 import type { BookChoices, BookFinding, BookReading } from '@pb/contracts';
 import { bookReading } from '@pb/contracts';
 import { askedBy, ownProblems, withMisreadColumns } from './book.js';
-import { sayColumn, sayFact, sayName, sayScale, saySheetKind, saySheetUsed } from './choices.js';
-import { problemReasons, questionsNow, rowsWithProblems } from './settle.js';
+import {
+  sayColumn,
+  sayExcept,
+  sayFact,
+  sayName,
+  sayPointed,
+  sayScale,
+  saySheetKind,
+  saySheetUsed,
+} from './choices.js';
+import { givenBy, problemReasons, questionsNow, rowsAbout, rowsWithProblems } from './settle.js';
 import { standInBook, STAND_IN_FILES } from './test-api.js';
 
 const book = standInBook();
@@ -75,6 +84,14 @@ describe('what a file still asks', () => {
   it('takes a column as the answer to what a sheet lacks', () => {
     const choices = sayColumn({}, sheet('Commitments'), 'J', 'asOf');
     expect(now(choices, first, {})[0]).toBe('need|Commitments|asOf, settled');
+  });
+
+  it('takes what was pointed at on the page as the answer to what a paper lacks', () => {
+    const pointed = { field: 'asOf', page: 1, typed: '30 Sep 2026' };
+    const choices = sayPointed({}, sheet('Commitments'), pointed);
+    expect(now(choices, first, {})[0]).toBe('need|Commitments|asOf, settled');
+    // Read with it and asked still: it did not settle it.
+    expect(now(choices, first)[0]).toBe('need|Commitments|asOf');
   });
 
   it('drops what a sheet needed once the sheet is left out', () => {
@@ -182,6 +199,15 @@ describe('a column that was read as what it is not', () => {
     expect(withMisreadColumns({ ...raw, rows: [bad, other, good, good] }).sheets).toEqual(
       raw.sheets,
     );
+  });
+
+  it('is not asked about when its cells only wait for how the file is written', () => {
+    // "0.05" is that many percent or that share of one: the sheet is asked which, once.
+    const rows = raw.rows.map((row) => ({
+      ...row,
+      findings: row.findings.map((said) => ({ ...said, code: 'asked' })),
+    }));
+    expect(withMisreadColumns({ ...raw, rows }).sheets).toEqual(raw.sheets);
   });
 });
 
@@ -327,6 +353,50 @@ describe('an answer the reading does not take', () => {
     expect(of(choices)).toMatchObject({ answered: false, notTaken: kept });
     // Until it is read again the answer counts, and nothing is said against it.
     expect(of({})).toEqual({ item: expect.anything(), answered: true });
+  });
+});
+
+describe('what a file asks about its totals', () => {
+  const readOnce = (choices: BookChoices = {}): BookReading =>
+    bookReading.parse(
+      book.answer('POST', '/api/v1/book/readings', {
+        fileName: STAND_IN_FILES.once,
+        contentBase64: 'AAAA',
+        choices,
+      })?.body,
+    );
+  const [holdings] = readOnce().sheets;
+  if (holdings === undefined) throw new Error('the file has a sheet');
+  const ALL = [4, 5, 6, 7, 8, 9, 10];
+  const numbers = (rows: readonly { row: number }[]): number[] => rows.map(({ row }) => row);
+  const about = (question: 'noneReceived' | 'paidOnce', rows: number[], choices: BookChoices) =>
+    numbers(rowsAbout(question, { sheet: 'Holdings', rows }, readOnce(choices).rows));
+
+  it('is about the rows it names, and holds none of them', () => {
+    const reading = readOnce();
+    expect(askedBy(reading)).toMatchObject([
+      { key: 'need|Holdings|noneReceived', field: 'noneReceived', rows: ALL },
+    ]);
+    expect(reading.rows.every((row) => ownProblems(row, reading.sheets).length === 0)).toBe(true);
+    expect(about('noneReceived', ALL, {})).toEqual(ALL);
+    expect(givenBy('noneReceived', 'Holdings', reading.rows)).toEqual([]);
+  });
+
+  it('is about what the answer reached as well, once another answer brought more rows to it', () => {
+    const none = sayFact({}, holdings, 'noneReceived', 'yes');
+    const some = sayExcept(none, holdings, 'noneReceived', 6, true);
+    const once = sayFact(some, holdings, 'paidOnce', 'yes');
+    // Asked while row 6 was apart: it is not among the rows the question named.
+    const named = ALL.filter((row) => row !== 6);
+    expect(about('paidOnce', named, once)).toEqual(named);
+    const back = sayExcept(once, holdings, 'noneReceived', 6, false);
+    expect(about('paidOnce', named, back)).toEqual(ALL);
+    expect(numbers(givenBy('paidOnce', 'Holdings', readOnce(back).rows))).toEqual(ALL);
+    // One taken out of the answer is still one of those it is about.
+    const apart = sayExcept(back, holdings, 'paidOnce', 6, true);
+    expect(about('paidOnce', named, apart)).toEqual(ALL);
+    expect(numbers(givenBy('paidOnce', 'Holdings', readOnce(apart).rows))).toEqual(named);
+    expect(givenBy('paidOnce', 'Another sheet', readOnce(apart).rows)).toEqual([]);
   });
 });
 

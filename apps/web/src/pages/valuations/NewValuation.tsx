@@ -12,6 +12,7 @@ import {
   Field as FluentField,
   Input,
   Option,
+  OptionGroup,
 } from '@fluentui/react-components';
 import { useQuery } from '@tanstack/react-query';
 import type { InvestmentSummary } from '@pb/contracts';
@@ -21,17 +22,20 @@ import { formatDate, formatMoneyM, labelOf } from '../../lib/format.js';
 import { fairValueProblem, methodChoices } from './board.js';
 import { dialogSurfaceMotion, useReducedMotion } from '../../components/motion.js';
 
-const positionLabel = (p: InvestmentSummary): string => `${p.investmentNumber} ${p.companyName}`;
+const positionLabel = (p: InvestmentSummary): string =>
+  `${p.investmentNumber} ${p.companyName}${p.exitDate === null ? '' : `, sold ${formatDate(p.exitDate)}`}`;
 
 /**
- * Starts a Draft version for one active position and the selected period (docs/18 section 1:
- * operations, investment active). The fair value is validated against the contract's
- * positiveMoney before anything is sent (above zero, at most 18 digits before the decimal point
- * and two after: what the column stores exactly as sent), and a refused value is told why in
- * the contract's own words.
+ * Starts a Draft version for one position and the selected period (docs/18 section 1: operations,
+ * a position entered by then). The fair value is validated against the contract's positiveMoney
+ * before anything is sent (above zero, at most 18 digits before the decimal point and two after:
+ * what the column stores exactly as sent), and a refused value is told why in the contract's own
+ * words. For a position sold by the period end the value is what is still owed for it, and zero
+ * is one (docs/08 section 2, "After a sale").
  */
 export function NewValuationDialog({
   positions,
+  sold,
   period,
   methodFor,
   initialInvestmentId,
@@ -39,6 +43,8 @@ export function NewValuationDialog({
   onSubmit,
 }: {
   positions: readonly InvestmentSummary[];
+  /** The positions sold since, offered below those held. */
+  sold: readonly InvestmentSummary[];
   period: string;
   /** The method the position was last marked with, offered as the default. */
   methodFor: (investmentId: string) => string | null;
@@ -54,9 +60,11 @@ export function NewValuationDialog({
   const [touched, setTouched] = useState(false);
   const taxonomy = useQuery(taxonomyQuery);
   const methods = methodChoices(taxonomy.data?.domains ?? [], method === '' ? null : method);
-  const position = positions.find((p) => p.id === investmentId);
+  const position = [...positions, ...sold].find((p) => p.id === investmentId);
+  const exitDate = position?.exitDate ?? null;
+  const soldByThen = exitDate !== null && exitDate <= period;
   const valueText = fairValue.trim();
-  const valueProblem = fairValueProblem(valueText);
+  const valueProblem = fairValueProblem(valueText, { orZero: soldByThen });
   const valueOk = valueProblem === null;
   const ready = position !== undefined && method !== '' && valueOk;
   const showValueError = touched && valueText !== '' && !valueOk;
@@ -90,7 +98,7 @@ export function NewValuationDialog({
               </p>
               <FluentField label="Investment" required>
                 <Dropdown
-                  placeholder="Choose an active position"
+                  placeholder="Choose a position"
                   value={position === undefined ? '' : positionLabel(position)}
                   selectedOptions={investmentId === '' ? [] : [investmentId]}
                   onOptionSelect={(_e, d) => {
@@ -105,6 +113,15 @@ export function NewValuationDialog({
                       {positionLabel(p)}
                     </Option>
                   ))}
+                  {sold.length === 0 ? null : (
+                    <OptionGroup label="Sold">
+                      {sold.map((p) => (
+                        <Option key={p.id} value={p.id} text={positionLabel(p)}>
+                          {positionLabel(p)}
+                        </Option>
+                      ))}
+                    </OptionGroup>
+                  )}
                 </Dropdown>
               </FluentField>
               <FluentField label="Period end" hint="The period selected on the board.">
@@ -132,7 +149,9 @@ export function NewValuationDialog({
                   : {
                       hint: valueOk
                         ? `Reads as ${formatMoneyM(valueText)}.`
-                        : 'Digits with up to two decimals, for example 12500000.00.',
+                        : soldByThen
+                          ? 'What is still owed for the sale on that day, or 0 when nothing is.'
+                          : 'Digits with up to two decimals, for example 12500000.00.',
                     })}
               >
                 <Input

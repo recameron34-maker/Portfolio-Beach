@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { block, drawnSheet, linesOf, readSheets, saidLines, sheetOf } from './fixtures.js';
+import { sheetNotes } from './read-table.js';
 
 /*
  * What programs other than Excel leave in a workbook they write (decision 0041, D7). A person
@@ -88,6 +89,36 @@ describe('the row numbers a program writes beside its table', () => {
         'note A1: Column A is not read: it only counts the rows.',
       ]);
     }
+  });
+});
+
+describe('a sheet that is read as a page and not as a table', () => {
+  const drawn = drawnSheet(
+    'PCAP Q2 2026',
+    `
+    Capital account statement |
+    Opening balance           | 4000000
+    Contributions             | =B9
+    Net gain                  | 150000
+    Closing balance           | =SUM(B2:B4)
+    `,
+  );
+  const sheet = { ...drawn, hidden: { sheet: true, rows: [3], columns: ['B'] } };
+  const told = (...rows: [number, number] | []): string[] =>
+    sheetNotes(sheet, ...rows).map(({ severity, message }) => `${severity}: ${message}`);
+
+  it('says what it hides and which of its formulas were never worked out', () => {
+    expect(told()).toEqual([
+      'note: The workbook hides this sheet. It is read like the others.',
+      'note: The workbook hides column B. It is read like the others.',
+      'note: The workbook hides row 3. It is read like the others.',
+      'warning: 2 cells hold formulas whose results were never saved (B3 and B5), so nothing is read from them. Open the file in Excel, save it and add it again.',
+    ]);
+  });
+
+  it('says it of the rows alone that are read', () => {
+    expect(told(3, 5).filter((one) => one.includes('B3') || one.includes('row 3'))).toEqual([]);
+    expect(told(3, 5).join(' ')).toContain('(B5)');
   });
 });
 

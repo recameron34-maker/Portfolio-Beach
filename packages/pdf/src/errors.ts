@@ -26,3 +26,15 @@ export class PdfError extends Error {
     this.name = 'PdfError';
   }
 }
+
+const DAMAGED = 'This PDF is damaged, or saved in a way that cannot be read here.';
+
+/** Why the text of a file is not shown, in words for the person who opened it. */
+export const WHY_UNREAD: Readonly<Record<PdfErrorCode, string>> = {
+  not_pdf: 'The name of this file ends in .pdf, but its content is something else.',
+  encrypted: 'This PDF is locked, so its text cannot be shown here.',
+  unsupported: 'This PDF is saved in a way that cannot be read here.',
+  corrupt: DAMAGED,
+  too_large: 'This PDF is longer than one whose text can be shown here.',
+  invalid_input: DAMAGED,
+};

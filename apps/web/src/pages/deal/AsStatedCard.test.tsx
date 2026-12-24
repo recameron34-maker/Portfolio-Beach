@@ -1,7 +1,13 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import type { StatementBeside } from '@pb/contracts';
+import { TablesOf } from '../../components/DownloadTable.js';
+import { mockApi } from '../../test/api-mock.js';
+import { downloadOf, exportRoute, shownTable } from '../../test/downloads.js';
 import { statedFixture } from '../../test/fixtures-deal.js';
+import { ID } from '../../test/fixtures.js';
+import { renderWithQuery } from '../../test/render.js';
+import { differences } from '../../test/same-table.js';
 import { AsStatedCard } from './AsStatedCard.js';
 
 /*
@@ -10,7 +16,13 @@ import { AsStatedCard } from './AsStatedCard.js';
  * shown as theirs with its source, never in the place of ours.
  */
 
+vi.mock('@tanstack/react-router', async () =>
+  (await import('../../test/router-mock.js')).routerMockWithSearch(),
+);
+
 afterEach(cleanup);
+
+const POSITION = '00000000-0000-4000-8000-000000000711';
 
 /** The rows of the block of a date, each cell's text. */
 const linesOf = (name: string): (string | null)[][] =>
@@ -22,7 +34,7 @@ const ON_ITS_DATE = { heldOn: '2025-03-31' };
 
 describe('the card "As stated"', () => {
   it('sets what a source states over our record on its date, and says what sets them apart', () => {
-    render(<AsStatedCard statements={[statedFixture()]} />);
+    renderWithQuery(<AsStatedCard investmentId={POSITION} statements={[statedFixture()]} />);
     expect(screen.getByRole('heading', { level: 2, name: /^As stated/ })).toBeInTheDocument();
     expect(
       screen.getByRole('heading', { level: 3, name: 'Mar 31, 2025, holdings schedule' }),
@@ -45,13 +57,20 @@ describe('the card "As stated"', () => {
   });
 
   it('says nothing under two lines that agree', () => {
-    render(<AsStatedCard statements={[statedFixture({ ...HELD, ours: { paidIn: '8000000' } })]} />);
+    renderWithQuery(
+      <AsStatedCard
+        investmentId={POSITION}
+        statements={[statedFixture({ ...HELD, ours: { paidIn: '8000000' } })]}
+      />,
+    );
     expect(screen.queryByTestId('beside-2025-03-31-schedule')).not.toBeInTheDocument();
   });
 
   it('names every other way the two can be apart', () => {
     const words = (over: Partial<StatementBeside>): string | null => {
-      render(<AsStatedCard statements={[statedFixture({ ...HELD, ...over })]} />);
+      renderWithQuery(
+        <AsStatedCard investmentId={POSITION} statements={[statedFixture({ ...HELD, ...over })]} />,
+      );
       const { textContent } = screen.getByTestId('beside-2025-03-31-schedule');
       cleanup();
       return textContent;
@@ -83,7 +102,9 @@ describe('the card "As stated"', () => {
 
   it('says why our multiple is open: nothing paid in yet, or what was received not known', () => {
     const why = (over: Parameters<typeof statedFixture>[0]): string | null | undefined => {
-      render(<AsStatedCard statements={[statedFixture({ ...HELD, ...over })]} />);
+      renderWithQuery(
+        <AsStatedCard investmentId={POSITION} statements={[statedFixture({ ...HELD, ...over })]} />,
+      );
       const record = linesOf('Stated for Mar 31, 2025, holdings schedule').at(-1);
       cleanup();
       return record?.[4];
@@ -96,9 +117,28 @@ describe('the card "As stated"', () => {
     expect(why({ ours: { ...open, value: null } })).toBe('- No Locked valuation by then');
   });
 
-  it('shows what may still be called of a fund, and what else the source states', () => {
-    render(
+  it('says of a deal nobody made a commitment to that it has none, not that payments are missing', () => {
+    // Every payment is on record: a direct investment is paid for, and nothing more can be called.
+    renderWithQuery(
       <AsStatedCard
+        investmentId={POSITION}
+        statements={[
+          statedFixture({ ...HELD, stated: { unfunded: '0' }, ours: { committed: null } }),
+        ]}
+      />,
+    );
+    const [heads, stated, record] = linesOf('Stated for Mar 31, 2025, holdings schedule');
+    expect([heads?.[6], stated?.[6], record?.[6]]).toEqual([
+      'Unfunded',
+      '$0.0M',
+      '- No commitment on record',
+    ]);
+  });
+
+  it('shows what may still be called of a fund, and what else the source states', () => {
+    renderWithQuery(
+      <AsStatedCard
+        investmentId={POSITION}
         statements={[
           statedFixture({
             ...HELD,
@@ -144,17 +184,89 @@ describe('the card "As stated"', () => {
     );
   });
 
+  it('draws no table under a date on which there is nothing to compare', () => {
+    // A schedule that gives a commitment alone, from before anything else was on record.
+    const nothing = { paidIn: null, distributions: null, value: null, multiple: null, irr: null };
+    renderWithQuery(
+      <AsStatedCard
+        investmentId={POSITION}
+        statements={[
+          statedFixture({
+            ...HELD,
+            stated: { ...nothing, committed: '12000000' },
+            ours: { ...nothing, committed: null },
+          }),
+        ]}
+      />,
+    );
+    expect(
+      screen.getByRole('heading', { level: 3, name: 'Mar 31, 2025, holdings schedule' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.getByTestId('also-2025-03-31-schedule')).toHaveTextContent(
+      /^It states a commitment of \$12\.0M\.$/,
+    );
+  });
+
   it('keeps the latest three dates in view and folds the earlier ones', () => {
     const days = ['2025-03-31', '2024-12-31', '2024-09-30', '2024-06-30', '2024-03-31'];
-    render(<AsStatedCard statements={days.map((asOf) => statedFixture({ ...HELD, asOf }))} />);
+    renderWithQuery(
+      <AsStatedCard
+        investmentId={POSITION}
+        statements={days.map((asOf) => statedFixture({ ...HELD, asOf }))}
+      />,
+    );
     const folded = screen.getByText('2 earlier statements').closest('details');
     expect(folded).not.toHaveAttribute('open');
     expect(within(folded!).getAllByRole('heading', { level: 3, hidden: true })).toHaveLength(2);
     expect(screen.getAllByRole('table', { hidden: true })).toHaveLength(5);
   });
 
+  it('leads to every line of each of its statements beside our record', () => {
+    renderWithQuery(<AsStatedCard investmentId={POSITION} statements={[statedFixture()]} />);
+    expect(screen.getByRole('link', { name: 'Line by line' })).toHaveAttribute(
+      'href',
+      `/data/statements?account=${POSITION}`,
+    );
+  });
+
+  it('gives every statement in one file, with its date, its source and the two lines it stands on', async () => {
+    mockApi({ '/api/v1/exports': exportRoute });
+    const { stated } = statedFixture();
+    const said = [
+      statedFixture(),
+      statedFixture({
+        asOf: '2024-12-31',
+        source: 'capital_account',
+        stated: { ...stated, value: '7250000.41', multiple: null, irr: '-0.0325' },
+        ours: { value: '7000000.40', multiple: null, irr: null, irrFlag: 'short_period' },
+      }),
+    ];
+    renderWithQuery(
+      <TablesOf id={ID.inv1} name="INV-0001 Meridian Data Partners">
+        <AsStatedCard investmentId={POSITION} statements={said} />
+      </TablesOf>,
+    );
+    const { file } = await downloadOf('As stated');
+    expect(file.rows.map((row) => row.slice(0, 3).map(({ text }) => text))).toEqual([
+      ['2025-03-31', 'holdings schedule', 'Stated'],
+      ['2025-03-31', 'holdings schedule', 'Our record'],
+      ['2024-12-31', 'capital account statement', 'Stated'],
+      ['2024-12-31', 'capital account statement', 'Our record'],
+    ]);
+    const blocks = screen.getAllByRole('table').map((table) => table.getAttribute('aria-label'));
+    expect(
+      blocks.flatMap((name, i) =>
+        differences(shownTable(name ?? ''), {
+          headings: file.headings,
+          rows: file.rows.slice(2 * i, 2 * i + 2),
+        }),
+      ),
+    ).toEqual([]);
+  });
+
   it('is not there for a position nobody stated anything of', () => {
-    const { container } = render(<AsStatedCard statements={[]} />);
+    const { container } = render(<AsStatedCard investmentId={POSITION} statements={[]} />);
     expect(container).toBeEmptyDOMElement();
   });
 });

@@ -1,7 +1,7 @@
 import { ROUTES } from '@pb/contracts';
 import type { BookChange } from '@pb/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BookDesk, CHECK_MS, LONGEST_WAIT_MS, PAUSE_MS, SEEN_MS } from './desk.js';
+import { BookDesk, CHECK_MS, LONGEST_WAIT_MS, NAMES_WAIT_MS, PAUSE_MS, SEEN_MS } from './desk.js';
 import type { Engine, EngineRequest, EngineResponse } from './engine.js';
 import { jsonOf, withNewIds } from './replay.js';
 import { RefusedError, UnreachableError } from './server.js';
@@ -121,11 +121,12 @@ describe('saving', () => {
       kept.saveAs('Robin Sample', [{ id: ID(1), name: 'one' }]);
     });
     await desk.request(ask('POST', '/api/v1/book/readings', { trial: true }));
+    await desk.request(ask('POST', '/api/v1/book/pages', { trial: true }));
     expect(desk.view.unsaved).toBe(0);
     store.saveAs('Robin Sample', [{ id: ID(1), name: 'one, corrected' }]);
     await desk.check();
     expect(desk.view.news).toMatchObject({ kept: 0, lost: [] });
-    expect(engines[0]!.requests).toHaveLength(1);
+    expect(engines[0]!.requests).toHaveLength(2);
     expect(engines[0]!.copies).toBe(0);
   });
 
@@ -387,6 +388,59 @@ describe('two people at once', () => {
     const answer = await desk.request(ask('PATCH', `${API}/${mine}`, { name: 'mine, corrected' }));
     expect(answer.status).toBe(200);
     expect(names(engines[0]!)).toEqual(['theirs again', 'mine, corrected']);
+  });
+
+  it("shows the firm's logo as it is now, whoever changed it", async () => {
+    const { store, desk } = await opened();
+    expect(desk.view.logo).toBeNull();
+    // The owner gives one from another computer: this page hears of it when it next asks.
+    await store.changeLogo(new File(['png'], 'first.png'));
+    await desk.check();
+    expect(desk.view.logo?.sha).toBe('of first.png');
+    await desk.changeLogo(new File(['png'], 'second.png'));
+    expect(desk.view.logo?.sha).toBe('of second.png');
+    await desk.changeLogo(null);
+    expect(desk.view.logo).toBeNull();
+  });
+
+  it('does not go back to the logo before when an answer from then arrives late', async () => {
+    const { store, desk } = await opened();
+    let arrive = (): void => undefined;
+    const then = await store.state();
+    vi.spyOn(store, 'state').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          arrive = () => {
+            resolve(then);
+          };
+        }),
+    );
+    const asked = desk.check();
+    await desk.changeLogo(new File(['png'], 'new.png'));
+    arrive();
+    await asked;
+    expect(desk.view.logo?.sha).toBe('of new.png');
+  });
+
+  it('does not bring back a logo that was taken away while an answer was on its way', async () => {
+    const { store, desk } = await opened();
+    let arrive = (): void => undefined;
+    vi.spyOn(store, 'state').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          arrive = () => {
+            resolve(between);
+          };
+        }),
+    );
+    const asked = desk.check();
+    // There was none when this was asked, and there is none now: in between there was one.
+    await desk.changeLogo(new File(['png'], 'wrong.png'));
+    const between = await store.state();
+    await desk.changeLogo(null);
+    arrive();
+    await asked;
+    expect(desk.view.logo).toBeNull();
   });
 
   it('opens a newer version by itself when nothing is unsaved', async () => {
@@ -948,6 +1002,95 @@ describe('when the engine stops', () => {
   });
 });
 
+describe('the team by name', () => {
+  const me = { id: 'seat-1', name: 'Alex Example' };
+  const kim = { id: 'seat-kim', name: 'Kim Trial' };
+  const withKim = (store: SmallStore): void => {
+    store.team = [me, kim];
+  };
+
+  it('goes in with the book, asked for after it, and is nothing to save by itself', async () => {
+    const { desk, store, engines } = await opened((kept) => {
+      kept.saveAs('Robin Sample', [{ id: ID(1), name: 'one' }]);
+      withKim(kept);
+    });
+    // Names from before the book could be without somebody it holds.
+    expect(store.asked).toEqual(['book', 'names']);
+    expect(engines[0]!.started?.team).toEqual({ names: [me, kim], current: true });
+    await vi.advanceTimersByTimeAsync(LONGEST_WAIT_MS);
+    await desk.saveNow();
+    expect(store.saves).toBe(0);
+    expect(desk.view).toMatchObject({ unsaved: 0, book: { version: 1 } });
+  });
+
+  it('does not keep the book from opening when the store does not say it', async () => {
+    const { desk, engines } = await opened((kept) => {
+      kept.saveAs('Robin Sample', [{ id: ID(1), name: 'one' }]);
+      kept.team = null;
+    });
+    expect(engines[0]!.started?.team).toBeNull();
+    expect(names(engines[0]!)).toEqual(['one']);
+    expect(desk.view.trouble).toBeNull();
+  });
+
+  it('is not waited for without end', async () => {
+    let done = false;
+    const opening = opened((kept) => {
+      vi.spyOn(kept, 'names').mockReturnValue(new Promise(() => undefined));
+    }).then((portal) => {
+      done = true;
+      return portal;
+    });
+    await vi.advanceTimersByTimeAsync(NAMES_WAIT_MS - 1);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await opening).engines[0]!.started?.team).toBeNull();
+  });
+
+  it("goes in with a colleague's version too, before what is not saved is put on it", async () => {
+    const { desk, store, engines } = await opened(withKim);
+    await add(desk, 'for Kim');
+    const pat = { id: 'seat-pat', name: 'Pat Sample' };
+    store.team = [me, kim, pat];
+    store.saveAs('Robin Sample', [{ id: ID(1), name: 'theirs' }]);
+    store.asked = [];
+    await vi.advanceTimersByTimeAsync(PAUSE_MS);
+    expect(names(engines[0]!)).toEqual(['theirs', 'for Kim']);
+    expect(store.asked).toEqual(['book', 'names']);
+    expect(engines[0]!.teams.at(-1)).toEqual({ names: [me, kim, pat], current: true });
+
+    // The store does not say it now: whom it named last can still be named, and nobody is gone.
+    store.team = null;
+    store.saveAs('Robin Sample', [{ id: ID(1), name: 'theirs again' }]);
+    await desk.check();
+    expect(engines[0]!.teams.at(-1)).toEqual({ names: [me, kim, pat], current: false });
+  });
+
+  it('is told to the open book when it changed here, and to an engine that starts again', async () => {
+    const { desk, store, engines } = await opened();
+    withKim(store);
+    await desk.teamChanged();
+    expect(engines[0]!.teams).toEqual([
+      { names: [me], current: true },
+      { names: [me, kim], current: true },
+    ]);
+    await vi.advanceTimersByTimeAsync(LONGEST_WAIT_MS);
+    expect(store.saves).toBe(0);
+    // What the store does not say changes nobody, and is no trouble of the page.
+    store.team = null;
+    await desk.teamChanged();
+    expect(engines[0]!.teams.at(-1)).toEqual({ names: [me, kim], current: false });
+    expect(desk.view.trouble).toBeNull();
+
+    withKim(store);
+    engines[0]!.dead = true;
+    await desk.teamChanged();
+    expect(engines).toHaveLength(2);
+    expect(engines[1]!.started?.team).toEqual({ names: [me, kim], current: true });
+    expect(desk.view.trouble).toBeNull();
+  });
+});
+
 describe('versions and copies', () => {
   it('goes back to an earlier version, saving what was not saved first', async () => {
     const { desk, store, engines } = await opened((kept) => {
@@ -1111,6 +1254,12 @@ describe('the words for a change', () => {
       .map((route) => `${route.method} ${route.path}`);
     expect(unnamed).toEqual([]);
     expect(subjectOf('/api/v1/book/files/1/commands?x=1')).toBe('Files and records');
+    // A note is a note, whichever record it was written on.
+    for (const record of ['sponsors/1', 'opportunities/1', 'investments/1'])
+      expect(subjectOf(`/api/v1/${record}/interactions`), record).toBe('Calls, meetings and notes');
+    expect(subjectOf('/api/v1/interactions/1')).toBe('Calls, meetings and notes');
+    expect(subjectOf('/api/v1/next-steps/1/commands')).toBe('Next steps');
+    expect(subjectOf('/api/v1/schedule-entries/1/commands')).toBe('Team schedule');
     expect(noteOf(['Pipeline', 'Valuations', 'Pipeline'])).toBe('Pipeline (2), Valuations');
   });
 

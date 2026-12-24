@@ -77,6 +77,19 @@ export function noticeSteps(state: CapitalNoticeState, ticket: TradeTicketState 
   }));
 }
 
+/** How many things stand out about a notice before it is paid (docs/18 section 3). */
+export const standsOutWords = (count: number): string =>
+  count === 1 ? '1 thing stands out' : `${String(count)} things stand out`;
+
+/** What a list says of a notice nobody has reviewed yet and that something stands out about. */
+export function checkNote(
+  id: string,
+  { toCheck }: Pick<CapitalNoticePage, 'toCheck'>,
+): string | null {
+  const count = toCheck.find((one) => one.id === id)?.count;
+  return count === undefined ? null : standsOutWords(count);
+}
+
 /** What a list of notices says of the payments on record beside them. */
 export type PaymentsBeside = Pick<CapitalNoticePage, 'toConfirm' | 'otherAmounts'>;
 

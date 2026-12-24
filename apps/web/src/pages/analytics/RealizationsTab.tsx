@@ -2,10 +2,11 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { InvestmentPage, InvestmentSummary, PooledMetrics } from '@pb/contracts';
-import { analyticsQuery, investmentsQuery } from '../../app/queries.js';
+import { analyticsQuery, everyInvestmentQuery } from '../../app/queries.js';
 import { CoverageNote } from '../../components/CoverageNote.js';
 import { EntryCell } from '../../components/FigureCells.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Card,
   EmptyState,
@@ -13,7 +14,6 @@ import {
   PageSkeleton,
   ReasonCell,
   StatTile,
-  TableWrap,
 } from '../../components/ui.js';
 import {
   formatDate,
@@ -24,11 +24,13 @@ import {
   labelOf,
 } from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
+import { tableFile } from '../../lib/table-file.js';
+import { openReasons, owedOn, saleBasis, stillOwed } from '../../lib/value-words.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
+import { realizedColumns, somethingOwed } from './analytics-files.js';
 import { REALIZED_POSITIONS } from './constants.js';
 import { balanceTiles } from '../../lib/tiles.js';
-import { openReasons } from '../../lib/value-words.js';
 
 function RealizedTiles({ realized, count }: { realized: PooledMetrics; count: number }): ReactNode {
   return (
@@ -37,6 +39,13 @@ function RealizedTiles({ realized, count }: { realized: PooledMetrics; count: nu
         <StatTile label="Realized positions" value={String(count)} />
         <StatTile label="Invested" value={formatMoneyM(realized.invested)} />
         <StatTile label="Distributions" value={formatMoneyM(realized.distributions)} />
+        {stillOwed(realized.nav) === null ? null : (
+          <StatTile
+            label="Still owed"
+            value={formatMoneyM(realized.nav)}
+            hint="Counted in the gross MOIC"
+          />
+        )}
         <StatTile label="DPI" value={formatMoic(realized.dpi)} hint="Distributions / invested" />
         <StatTile label="Gross MOIC" value={formatMoic(realized.grossMoic)} />
         <StatTile
@@ -50,23 +59,27 @@ function RealizedTiles({ realized, count }: { realized: PooledMetrics; count: nu
   );
 }
 
-/** A sold position's figures, without a NAV: it holds nothing any more. */
-function RealizedFigures({ of }: { of: InvestmentSummary }): ReactNode {
-  const why = openReasons(of);
+/**
+ * The figures of a sale, one cell a column. One that is not known shows the placeholder with its
+ * reason, and so does what is still owed where nobody says what the sale brought.
+ */
+function SaleFigures({ sale, owed }: { sale: InvestmentSummary; owed: boolean }): ReactNode {
+  const why = openReasons(sale);
   return (
     <>
       <ReasonCell
-        text={formatYears(of.holdingPeriodYears)}
+        text={formatYears(sale.holdingPeriodYears)}
         why={
-          of.payments === 'dated'
+          sale.payments === 'dated'
             ? why.invested
             : 'Not all payments are on record, and no investment date was given'
         }
       />
-      <ReasonCell text={formatMoneyM(of.invested)} why={why.invested} />
-      <ReasonCell text={formatMoneyM(of.distributions)} why={why.distributions} />
-      <ReasonCell text={formatMoic(of.grossMoic)} why={why.grossMoic} />
-      <ReasonCell text={irrDisplay(of)} why={why.grossIrr} />
+      <ReasonCell text={formatMoneyM(sale.invested)} why={why.invested} />
+      <ReasonCell text={formatMoneyM(sale.distributions)} why={why.distributions} />
+      {owed ? <ReasonCell text={formatMoneyM(owedOn(sale))} why={saleBasis(sale)} /> : null}
+      <ReasonCell text={formatMoic(sale.grossMoic)} why={why.grossMoic} />
+      <ReasonCell text={irrDisplay(sale)} why={why.grossIrr} />
     </>
   );
 }
@@ -83,9 +96,16 @@ function RealizedTable({ page }: { page: InvestmentPage }): ReactNode {
       </>
     );
   }
+  const owed = somethingOwed(page.items);
   return (
-    <TableWrap label="Realized positions">
-      <table className="pb-table" aria-label="Realized positions">
+    <TableWrap
+      label="Realized positions"
+      file={tableFile('realized', realizedColumns, page.items, { asOf: page.asOf })}
+    >
+      <table
+        className={owed ? 'pb-table pb-analytics-dense' : 'pb-table'}
+        aria-label="Realized positions"
+      >
         <thead>
           <tr>
             <th>Inv #</th>
@@ -97,6 +117,7 @@ function RealizedTable({ page }: { page: InvestmentPage }): ReactNode {
             <th className="num">Holding period</th>
             <th className="num">Invested</th>
             <th className="num">Distributions</th>
+            {owed ? <th className="num">Still owed</th> : null}
             <th className="num">Gross MOIC</th>
             <th className="num">Gross IRR</th>
           </tr>
@@ -116,7 +137,7 @@ function RealizedTable({ page }: { page: InvestmentPage }): ReactNode {
               <td className="pb-col-text">{labelOf(i.dealType)}</td>
               <EntryCell of={i} />
               <td className="pb-nowrap">{formatDate(i.exitDate)}</td>
-              <RealizedFigures of={i} />
+              <SaleFigures sale={i} owed={owed} />
             </tr>
           ))}
         </tbody>
@@ -128,7 +149,7 @@ function RealizedTable({ page }: { page: InvestmentPage }): ReactNode {
 export function RealizationsTab(): ReactNode {
   const analytics = useQuery({ ...analyticsQuery, placeholderData: keepPreviousData });
   const realized = useQuery({
-    ...investmentsQuery(REALIZED_POSITIONS),
+    ...everyInvestmentQuery(REALIZED_POSITIONS),
     placeholderData: keepPreviousData,
   });
   if (analytics.isPending || realized.isPending) return <PageSkeleton tiles={6} rows={4} />;

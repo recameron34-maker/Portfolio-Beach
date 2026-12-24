@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { UseQueryResult } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button, Field, Input, Select, useRestoreFocusTarget } from '@fluentui/react-components';
+import { TableWrap } from '../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -11,15 +11,16 @@ import {
   Notice,
   PageHeader,
   SectionHeader,
-  TableWrap,
 } from '../components/ui.js';
 import { downloadBytes } from '../lib/download.js';
 import { plural } from '../lib/format.js';
 import { useDesk, useDeskView } from './desk-context.js';
-import { SignedOutError } from './server.js';
-import type { ActivityEvent, Member, PrivateServer } from './server.js';
+import { FirmMark } from './PrivateBar.js';
+import { RefusedError, SignedOutError } from './server.js';
+import type { ActivityEvent, Member } from './server.js';
 import { Ask, Said, Unread, VersionTable } from './team-parts.js';
 import type { Outcome } from './team-parts.js';
+import { useStore } from './use-store.js';
 import { BOOK_FILE, bookFileName, downloadVersion } from './version-file.js';
 import {
   activityDetail,
@@ -34,29 +35,6 @@ import './private.css';
 
 /** The versions a page shows before "Show all". */
 const FIRST_VERSIONS = 12;
-
-/** A read of the private store. An ended sign-in locks the page, as it does while saving. */
-function useStore<T>(
-  key: readonly unknown[],
-  read: (server: PrivateServer) => Promise<T>,
-  enabled = true,
-): UseQueryResult<T> {
-  const desk = useDesk();
-  return useQuery({
-    queryKey: ['private', ...key],
-    enabled,
-    // The list stays, and the keyboard with it, until the next one is there.
-    placeholderData: keepPreviousData,
-    queryFn: async () => {
-      try {
-        return await read(desk.server);
-      } catch (error) {
-        if (error instanceof SignedOutError) void desk.check();
-        throw error;
-      }
-    },
-  });
-}
 
 type Say = (said: Outcome | null) => void;
 
@@ -85,6 +63,15 @@ function useAction<A, R>(
   return { run: action.mutate, busy: action.isPending };
 }
 
+/** The open book is told who is on the team, and its pages ask again for whom they can name. */
+function useTeamAgain(): () => void {
+  const desk = useDesk();
+  const queryClient = useQueryClient();
+  return () => {
+    void desk.teamChanged().then(() => queryClient.invalidateQueries());
+  };
+}
+
 function Now(): ReactNode {
   const desk = useDesk();
   const view = useDeskView();
@@ -102,7 +89,7 @@ function Now(): ReactNode {
       );
     },
     () =>
-      'The copy is on its way to your downloads. It holds everything: keep it where only you can open it.',
+      'The copy is on its way to your downloads. It holds every record with its history, and not the documents. Keep it where only you can open it.',
   );
   const maySave = view.seat.role !== 'reader';
   return (
@@ -313,6 +300,7 @@ function People(): ReactNode {
   const [removing, setRemoving] = useState<Member | null>(null);
   const [said, say] = useState<Outcome | null>(null);
   const opener = useRestoreFocusTarget();
+  const teamAgain = useTeamAgain();
   const invite = useAction(
     say,
     async (input: { alias: string; role: Member['role'] }) => {
@@ -320,6 +308,7 @@ function People(): ReactNode {
       setGiven({ name: input.alias, ...answer });
       setCopied(false);
       setName('');
+      teamAgain();
     },
     (_result, input) => `${input.alias} can sign in with the code below.`,
   );
@@ -330,7 +319,10 @@ function People(): ReactNode {
   );
   const remove = useAction(
     say,
-    (member: Member) => desk.server.revoke(member.id),
+    async (member: Member) => {
+      await desk.server.revoke(member.id);
+      teamAgain();
+    },
     (_result, member) => `${member.alias} no longer has access.`,
   );
   const members = list.data ?? [];
@@ -353,7 +345,10 @@ function People(): ReactNode {
       </Notice>
       <Unread query={list} what="the people with access" />
       {members.length === 0 ? null : (
-        <TableWrap label="People with access">
+        <TableWrap
+          label="People with access"
+          file={{ none: 'kept by the site and not by the book' }}
+        >
           <table className="pb-table" aria-label="People with access">
             <thead>
               <tr>
@@ -505,7 +500,7 @@ function People(): ReactNode {
             setRemoving(null);
           }}
         >
-          <p>{`${removing.alias} is signed out at once and cannot sign in again. What they recorded and approved stays, under their name.`}</p>
+          <p>{`${removing.alias} is signed out at once and cannot sign in again. What they recorded and approved stays, under their name, and nothing new can be given to them.`}</p>
         </Ask>
       )}
     </Card>
@@ -517,11 +512,15 @@ function YourName(): ReactNode {
   const { seat } = useDeskView();
   const [name, setName] = useState(seat.name === 'Owner' ? '' : seat.name);
   const [said, say] = useState<Outcome | null>(null);
+  const teamAgain = useTeamAgain();
   const rename = useAction(
     say,
-    (alias: string) => desk.server.rename(alias),
+    async (alias: string) => {
+      await desk.server.rename(alias);
+      teamAgain();
+    },
     (_result, alias) =>
-      `Your name is ${alias} from your next visit on. What is on record already keeps the name it was recorded under.`,
+      `Your name is ${alias} now, on what you did before as well. Until your next visit this page still shows the old one, and the versions saved so far keep it.`,
   );
   return (
     <Card>
@@ -558,9 +557,110 @@ function YourName(): ReactNode {
   );
 }
 
+/** What the store takes for a logo (apps/site/src/private/book-shelf.ts looks at the bytes). */
+const PICTURES = 'image/png,image/jpeg,image/webp';
+/** The most pixels on a side: a logo is shown small, and every page has it open at its own size. */
+const MOST_PIXELS = 4000;
+
+/**
+ * Opens a picture here before it takes the place of the logo there is. The store knows one by its
+ * first bytes, and a file that was cut off on its way has those too: the logo would be gone, and
+ * nobody would see another.
+ */
+async function openedHere(picture: File): Promise<File> {
+  const seen = await createImageBitmap(picture).catch(() => null);
+  if (seen === null)
+    throw new RefusedError(
+      `${picture.name} does not open as a picture, so nothing was changed. Use a PNG, JPEG or WebP file. If it is one, save it again where it was made.`,
+    );
+  const { width, height } = seen;
+  seen.close();
+  if (Math.max(width, height) > MOST_PIXELS)
+    throw new RefusedError(
+      `${picture.name} is ${width.toLocaleString('en-US')} by ${height.toLocaleString('en-US')} pixels, which is more than a page can open quickly, so nothing was changed. Save it 1,000 pixels wide, and use that.`,
+    );
+  return picture;
+}
+
+/** The firm's own logo (decision 0041, D46): the owner gives it, and who is signed in sees it. */
+function FirmLogo(): ReactNode {
+  const desk = useDesk();
+  const { logo } = useDeskView();
+  const [said, say] = useState<Outcome | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const change = useAction(
+    say,
+    async (picture: File | null) =>
+      desk.changeLogo(picture === null ? null : await openedHere(picture)),
+    (_result, picture) =>
+      picture === null
+        ? 'The logo is gone. The portal shows the name in its place.'
+        : `${picture.name} is the logo now. Everyone who is signed in sees it within a minute.`,
+  );
+  return (
+    <Card>
+      <SectionHeader
+        actions={
+          logo === null ? null : (
+            <Button
+              size="small"
+              disabledFocusable={change.busy}
+              onClick={() => {
+                // The button goes with the logo, so the keyboard goes on to where one is given.
+                input.current?.focus();
+                change.run(null);
+              }}
+            >
+              Take the logo away
+            </Button>
+          )
+        }
+      >
+        Your firm&apos;s logo
+      </SectionHeader>
+      <p className="pb-meta">
+        It stands at the top of every page, on a phone in the menu. Only people who are signed in
+        see it: the sign-in page does not have it. The private store keeps it.
+      </p>
+      {logo === null ? null : (
+        <div className="pb-team-logo">
+          <FirmMark />
+          <span className="pb-meta">{`Added by ${logo.by}, ${momentOf(logo.at)}`}</span>
+        </div>
+      )}
+      <Field
+        className="pb-team-file"
+        label={logo === null ? 'Add the logo' : 'Replace the logo'}
+        hint="A PNG, JPEG or WebP picture of up to 1 MB. Take the version made for a light background."
+      >
+        {(control) => (
+          <input
+            {...control}
+            ref={input}
+            type="file"
+            accept={PICTURES}
+            // Switched off for real, the browser would take the keyboard off it.
+            aria-disabled={change.busy}
+            onClick={(event) => {
+              if (change.busy) event.preventDefault();
+            }}
+            onChange={(event) => {
+              const picture = event.target.files?.[0];
+              // The same file can be chosen again after a refusal.
+              event.target.value = '';
+              if (picture !== undefined) change.run(picture);
+            }}
+          />
+        )}
+      </Field>
+      <Said said={said} />
+    </Card>
+  );
+}
+
 function ActivityList({ events }: { events: readonly ActivityEvent[] }): ReactNode {
   return (
-    <TableWrap label="Activity" tall>
+    <TableWrap label="Activity" tall file={{ none: 'kept by the site and not by the book' }}>
       <table className="pb-table" aria-label="Activity">
         <thead>
           <tr>
@@ -625,6 +725,7 @@ export default function TeamPage(): ReactNode {
         <>
           <People />
           <YourName />
+          <FirmLogo />
         </>
       ) : null}
       {seat.role === 'reader' ? null : <Activity />}

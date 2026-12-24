@@ -31,6 +31,8 @@ const bookInvestment = z.object({
   geography: z.string().nullable(),
   /** The position's parents (core.investment), which a classified document inherits and the monitoring board names. */
   sponsorId: z.string().min(1),
+  /** The manager to ask for what is late. */
+  sponsorName: z.string(),
   sponsorFundId: z.string().nullable(),
   vehicleId: z.string().min(1),
   vehicleName: z.string(),
@@ -45,14 +47,6 @@ const bookSponsorFund = z.object({
   aliases: z.array(z.string()),
   /** The fund's strategy, which a fund commitment's position answers as its own (fundStrategy). */
   strategy: z.string().nullable(),
-});
-
-/** What the expected-document generation reads beside the investments (apps/api/src/documents/expected.service.ts). */
-const bookExpectedDocumentDefaults = z.object({
-  /** The deal types whose sponsors report quarterly figures (QUARTERLY_REPORTING_DEAL_TYPES). */
-  reportingDealTypes: z.array(z.string()),
-  /** The sponsor funds the firm has a commitment to, each with its earliest commitment date. */
-  fundCommitments: z.array(z.object({ sponsorFundId: z.string().min(1), commitmentDate: isoDate })),
 });
 
 const unit = z.enum(['USD', 'USD_K', 'USD_M', 'USD_B', 'PCT', 'COUNT', 'DATE']);
@@ -139,7 +133,11 @@ const bookQuarter = z.object({
   ev: money,
   netDebt: money,
   isEntrySnapshot: z.boolean(),
+  approvedAt: z.string().nullable(),
 });
+
+/** An approved quarter of a direct loan: the monitoring board asks only whether it is there. */
+const loanQuarter = z.object({ periodEnd: isoDate, approvedAt: z.string().nullable() });
 
 /** Only Locked marks are in the book; the state travels so @pb/calc's lockedNear reads them. */
 const bookMark = z.object({ state: z.literal('Locked'), periodEnd: isoDate, fairValue: decimal });
@@ -220,10 +218,10 @@ export const previewBook = z.object({
   asOf: isoDate,
   investments: z.array(bookInvestment),
   sponsorFunds: z.array(bookSponsorFund),
-  expectedDocumentDefaults: bookExpectedDocumentDefaults,
   matchGuards: z.array(z.object({ nameA: z.string(), nameB: z.string() })),
   /** Approved quarters per investment id, oldest first, as the API reads them. */
   quarters: z.record(z.string(), z.array(bookQuarter)),
+  loanQuarters: z.record(z.string(), z.array(loanQuarter)),
   /** Locked marks per investment id, the highest version first within a period end. */
   lockedMarks: z.record(z.string(), z.array(bookMark)),
   /**

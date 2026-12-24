@@ -132,17 +132,51 @@ export function plainWords(text: string): string[] {
     .filter((word) => word !== '')
     .map((word) => singular(SPELLINGS[word] ?? word))
     .filter((word) => !SMALL.has(word));
-  // A number or a letter in front counts the lines ("1.", "b)", "iv."), and names nothing.
-  while (words.length > 1 && /^(?:\d{1,2}|[a-z]|i{2,3}|iv|vi{1,3}|ix)$/.test(words[0] ?? ''))
+  // A number or a letter in front counts the lines ("1.", "b)", "iv."), and names nothing. The one
+  // in "3 months ended" says how long the time is.
+  while (
+    words.length > 1 &&
+    words[1] !== 'month' &&
+    /^(?:\d{1,2}|[a-z]|i{2,3}|iv|vi{1,3}|ix)$/.test(words[0] ?? '')
+  )
     words.shift();
   return oneOfPair(words);
 }
+
+/** What ends a line inside a word, "re-" over "maining": as it is typed, or set by the printer. */
+const HYPHENS = ['-', '\u2010', '\u00ad'];
+/** What has a hyphen wherever it stands. */
+const HYPHENED =
+  /^(?:paid-in|(?:follow|add)-ons?|(?:true|catch|start|set)-ups?|in-kind|pro-rata|year-(?:end|to)|(?:year-to|inception-to|to)-date|half-year(?:ly)?|semi-annual(?:ly)?|(?:short|long)-term|non-.+)$/i;
+
+/**
+ * The end of a line that goes on in the next one, as it is read before it: with a space, or with
+ * neither space nor hyphen where the two stand in one word. `by` is what the page has there more.
+ */
+export function joint(above: string, below: string): { upTo: string; by: string } {
+  const hyphen = HYPHENS.find((sign) => above.endsWith(sign));
+  const rest = /^\p{L}+/u.exec(below)?.[0] ?? '';
+  // "pre- and post-money": the word ends with its hyphen.
+  if (hyphen === undefined || !/\p{L}.$/u.test(above) || /^(?:and|or|)$/.test(rest))
+    return { upTo: `${above} `, by: '' };
+  const word = above.slice(above.lastIndexOf(' ') + 1) + rest;
+  const isOwn = hyphen === '-' && (/^\p{Lu}/u.test(rest) || HYPHENED.test(word));
+  return isOwn ? { upTo: above, by: ' ' } : { upTo: above.slice(0, -1), by: `${hyphen} ` };
+}
+
+/** The lines of one text as it is read. */
+export const together = ([first = '', ...more]: readonly string[]): string =>
+  more.reduce((above, below) => joint(above, below).upTo + below, first);
 
 /** Whether words go on from the line above: they start small, or with a bracket or a joining word. */
 export const goesOn = (text: string): boolean =>
   /^(?:[a-z(&/]|And\b|Or\b|Of\b|From\b|In\b|To\b)/.test(text);
 /** Whether words ask for the next line: "Fair value of", or "Adjusted" over "EBITDA". */
 export const unfinished = (text: string): boolean =>
-  /(?:[,/&(-]|\b(?:and|or|of|on|in|from|to|for|the|adjusted|(?:un)?reali[sz]ed|remaining|carried|incentive|enterprise|management|partnership))$/i.test(
+  /(?:[,/&(\u2010\u00ad-]|\b(?:and|or|of|on|in|from|to|for|the|adjusted|(?:un)?reali[sz]ed|remaining|carried|incentive|enterprise|management|partnership))$/i.test(
     text,
   );
+
+/** Where the last of some words stands in a text, or -1. The expression has to be a global one. */
+export const lastOf = (text: string, words: RegExp): number =>
+  [...text.matchAll(words)].at(-1)?.index ?? -1;

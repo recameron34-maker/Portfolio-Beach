@@ -11,21 +11,20 @@ import {
 } from '../../test/fixtures-lookthrough.js';
 import { POSITION_ID } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
+import { setSearch } from '../../test/router-mock.js';
 import { LookthroughRunPage } from './LookthroughRun.js';
 
-const route = vi.hoisted(() => ({ id: '', duplicate: undefined as boolean | undefined }));
+const route = vi.hoisted(() => ({ id: '' }));
 
 vi.mock('@tanstack/react-router', async () => ({
   ...(await import('../../test/router-mock.js')).routerMock(),
   useParams: () => ({ id: route.id }),
-  useSearch: () => ({ duplicate: route.duplicate }),
 }));
 
 const runPath = (id: string): string => `/api/v1/intake/lookthrough/runs/${id}`;
 
 function routes(overrides: MockRoutes = {}): MockRoutes {
   route.id = RUN_ID.defects;
-  route.duplicate = undefined;
   return { [runPath(RUN_ID.defects)]: ok(lookthroughRunDetailFixture()), ...overrides };
 }
 
@@ -234,7 +233,7 @@ describe('a reconcile run', () => {
     mockApi(
       routes({ [runPath(RUN_ID.defects)]: ok(lookthroughRunDetailFixture({ hiddenRows: 2 })) }),
     );
-    route.duplicate = true;
+    setSearch({ duplicate: true });
     renderWithQuery(<LookthroughRunPage />);
     expect(await screen.findByTestId('lookthrough-hidden-rows')).toHaveTextContent(
       '2 rows are linked to positions you cannot see',

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { BookValues } from '@pb/contracts';
 import type { Commitment, DraftRow, Entity, Holder, Party, PartyKind, Position } from './model.js';
-import { filingOf, notKept, pageOf } from './paper.js';
+import { NAME_AT_HEAD } from '@pb/statements';
+import type { BookSheet } from '@pb/contracts';
+import { filingOf, notKept, pageOf, withKnownNames } from './paper.js';
 
 const party = (kind: PartyKind, name: string, sponsor: Party | null = null): Party => ({
   kind,
@@ -95,10 +97,12 @@ describe('what a paper is filed as', () => {
 describe('where a paper belongs', () => {
   const linksOf = (rows: Parameters<typeof filingOf>[0], walls = NONE) =>
     filingOf(rows, walls, there)?.links ?? null;
-  const NOWHERE = { investmentId: null, sponsorFundId: null, sponsorId: null };
+  // Its rows are about what is on record: a deal's own papers are filed by hand (D24).
+  const NOWHERE = { investmentId: null, sponsorFundId: null, sponsorId: null, opportunityId: null };
 
   it('is the position its rows are about, with its fund and its sponsor', () => {
     expect(linksOf([statement(position('SB-001'))])).toEqual({
+      ...NOWHERE,
       investmentId: 'SB-001',
       sponsorFundId: FUND.id,
       sponsorId: SPONSOR.id,
@@ -107,7 +111,7 @@ describe('where a paper belongs', () => {
 
   it('is the fund alone for our account in a fund, which no position stands for', () => {
     expect(linksOf([statement(commitment(FUND))])).toEqual({
-      investmentId: null,
+      ...NOWHERE,
       sponsorFundId: FUND.id,
       sponsorId: SPONSOR.id,
     });
@@ -116,6 +120,7 @@ describe('where a paper belongs', () => {
       id: 'line 1',
       fund: FUND,
       company: COMPANY,
+      dated: [],
       onRecord: false,
       facts: {},
       said: new Map(),
@@ -150,9 +155,8 @@ describe('where a paper belongs', () => {
     expect(linksOf([statement(position('SB-001', COMPANY, { onRecord: false }))])).toEqual(NOWHERE);
     expect(linksOf([statement(commitment(fund))])).toEqual(NOWHERE);
     expect(linksOf([statement(position('SB-001', COMPANY, { fund, sponsor: null }))])).toEqual({
+      ...NOWHERE,
       investmentId: 'SB-001',
-      sponsorFundId: null,
-      sponsorId: null,
     });
   });
 
@@ -207,13 +211,60 @@ describe('the page a row stands on', () => {
     ).toBe(3);
   });
 
-  it('is the first of two that hold as many, and of its names when it has no figure', () => {
+  it('is the first of two that hold as many', () => {
     expect(pageOf('statement', { value: 'page 12', committed: 'page 2' })).toBe(2);
-    expect(pageOf('fund_holding', { fund: 'page 1', company: 'page 7' })).toBe(1);
+  });
+
+  it('is the line of the list for a company a report only names, not the first page of the report', () => {
+    expect(pageOf('fund_holding', { fund: 'page 1', company: 'page 7' })).toBe(7);
   });
 
   it('is none for a row of a workbook', () => {
     expect(pageOf('statement', { value: 'F12', committed: 'G12' })).toBeNull();
     expect(pageOf('statement', {})).toBeNull();
+  });
+});
+
+describe('a name that only stands at the head of a paper', () => {
+  const at = (field: string, code = NAME_AT_HEAD) => ({
+    code,
+    severity: 'warning' as const,
+    message: `${field}: whose name it is`,
+    field,
+    cell: 'page 1',
+  });
+  const sheet: BookSheet = {
+    name: 'Fund II Q2',
+    use: true,
+    kind: 'fund_holding',
+    confidence: 'sure',
+    headerRow: null,
+    scale: '1',
+    columns: [],
+    fixed: [],
+    needs: [],
+    skipped: [],
+    totals: [],
+    findings: [at('fund'), at('sponsor'), at('fund', 'unsure')],
+    rowCount: 2,
+  };
+  const naming = (fund: Party, on = sheet.name) => ({
+    sheet: on,
+    named: new Map([['fund', fund]]),
+  });
+  const left = (rows: Parameters<typeof withKnownNames>[1]) =>
+    withKnownNames([sheet], rows).flatMap(({ findings }) =>
+      findings.map(({ field, code }) => [field, code]),
+    );
+
+  it('is said of the sheet until every row of it is linked to one on record', () => {
+    expect(left([naming(FUND), naming(FUND)])).toEqual([
+      ['sponsor', NAME_AT_HEAD],
+      ['fund', 'unsure'],
+    ]);
+    const all = sheet.findings.map(({ field, code }) => [field, code]);
+    expect(left([naming(FUND), naming({ ...OTHER_FUND, onRecord: false })])).toEqual(all);
+    expect(left([naming(FUND, 'Another paper')])).toEqual(all);
+    expect(left([])).toEqual(all);
   });
 });

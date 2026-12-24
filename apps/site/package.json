@@ -14,6 +14,7 @@
     "media:brochures": "node scripts/make-brochures.mjs",
     "check": "node scripts/check-site.mjs",
     "check:artifact": "node scripts/check-site.mjs --artifact",
+    "check:private": "node scripts/check-private-store.mjs && node scripts/check-private-app.mjs",
     "shots": "node scripts/shoot-site.mjs",
     "serve": "node scripts/serve-dist.mjs",
     "typecheck": "tsc -b",

@@ -32,7 +32,7 @@
     "maturityWithinMonths": 12
   },
   "capitalActivity": {
-    "_note": "Capital activity (docs/04 M16, docs/18 section 3, SEC-12). alertDaysBeforeDue are the reminder days before a due date; wireChangeHoldDays is how long after a wire instruction change a ticket needs a second approval (SEC-12.3); urgencyPhrases are matched case-insensitively in the notice text to raise the urgency alert (SEC-12.4); dueSoonBusinessDays is the due-date alert window in business days (SEC-12.4). A notice is settled by a payment on record (docs/18 section 3): settlementDaysAfterDue is how many days after its due date a payment may still be the one that answers it, and settlementClearDays is how many days nearer to the due date it has to be than every other that could, or than to every other notice it could answer; anything closer is left to a person.",
+    "_note": "Capital activity (docs/04 M16, docs/18 section 3, SEC-12). alertDaysBeforeDue are the reminder days before a due date; wireChangeHoldDays is how long after a wire instruction change a ticket needs a second approval (SEC-12.3); urgencyPhrases are matched case-insensitively in the notice text to raise the urgency alert (SEC-12.4); dueSoonBusinessDays is the due-date alert window in business days (SEC-12.4). A notice is settled by a payment on record (docs/18 section 3): settlementDaysAfterDue is how many days after its due date a payment may still be the one that answers it, and settlementClearDays is how many days nearer to the due date it has to be than every other that could, or than to every other notice it could answer; anything closer is left to a person. A notice is held against our record before it is paid (docs/18 section 3): sameCallDays is how many days apart the due dates of two notices may be and still be one call, and noticeShareTolerance is how far apart the shares of the commitment that two of our accounts are asked for may be and still be the same (0.0005 is 0.05%).",
     "alertDaysBeforeDue": [3, 1, 0],
     "wireChangeHoldDays": 30,
     "urgencyPhrases": [
@@ -45,7 +45,9 @@
     ],
     "dueSoonBusinessDays": 2,
     "settlementDaysAfterDue": 45,
-    "settlementClearDays": 7
+    "settlementClearDays": 7,
+    "sameCallDays": 10,
+    "noticeShareTolerance": 0.0005
   },
   "dealFit": {
     "_note": "Deal fit measures on an opportunity (docs/08 section 8, decision 0018): a draft set, with every threshold here and none in code. tierScores is the score, 0 to 100, of each sponsor tier; a tier left out has no score. trackRecord is the pooled MOIC of our positions with the sponsor that scores 0 and the one that scores 100. fundRelationship is the score when the firm has a commitment to the deal's own sponsor fund, only to another fund of the sponsor, or to none. caps are the shares of held NAV at which a sector, a sponsor or a geography has no room left. size: a target commitment from low to high times the median held position of the deal's type scores 100, and 0 at nothing and at limit. flagAtOrBelow has its own note.",
@@ -136,6 +138,7 @@
     "staleValuationFootnote": "Carried at the latest Locked valuation of {lockedPeriodEnd}, with the cash paid in and received since; no Locked mark for {periodEnd}.",
     "noValuationFootnote": "No Locked valuation on record; NAV is not calculable this quarter.",
     "packageQuarterChoices": 8,
+    "clientReportDueDays": { "quarter": 90, "yearEnd": 120 },
     "fileMaxBytes": 5000000,
     "statisticExpiryDays": 365
   },
@@ -169,16 +172,34 @@
     "workbookMaxPartBytes": 16777216
   },
   "book": {
-    "_note": "The team's own files and forms (decision 0041). currency is the one currency the book holds for now: a row in another is held as a problem and says so. maxRowsPerFile is how many rows one file may hold; how large a file may be is documents.maxFileBytes. sameFlowDays is how many days apart two cash flows of one position, type and amount may be and still be asked about, and how far each of the two dates of a notice may have moved: a ledger that comes back with a date put right would otherwise count the money twice.",
+    "_note": "The team's own files and forms (decision 0041). currency is the one currency the book holds for now: a row in another is held as a problem and says so. maxRowsPerFile is how many rows one file may hold; how large a file may be is documents.maxFileBytes. sameFlowDays is how many days apart two cash flows of one position, type and amount may be and still be asked about, and how far each of the two dates of a notice may have moved: a ledger that comes back with a date put right would otherwise count the money twice. askAboutTermsAbove is the share from which each term of a sponsor's fund is asked about, since it is then more often a slip, or two columns changed over, than what the fund charges.",
     "currency": "USD",
     "sameFlowDays": 7,
-    "maxRowsPerFile": 10000
+    "maxRowsPerFile": 10000,
+    "askAboutTermsAbove": {
+      "managementFee": "0.03",
+      "carriedInterest": "0.35",
+      "preferredReturn": "0.15"
+    }
+  },
+  "exports": {
+    "_note": "Taking a list away as a file (SEC-5.5, decision 0041 D31). A file of more rows than reasonAboveRows needs a reason, which the audit trail keeps with it. classification is the line every such file carries (SEC-2.2); it cannot be left out.",
+    "reasonAboveRows": 2000,
+    "classification": "Highly Confidential: internal data, for the investment team only."
   },
   "documents": {
-    "_note": "Document hub (docs/04 M3, decision 0012). expectedDueDaysAfterQuarterEnd is when a quarter's report is due; lateAfterDays and missingAfterDays count from the due date and give the expected-document status (expected, received, late, missing), derived when read and never stored; searchPageSize is the hub's page; maxFileBytes is the largest file a person may add; maxPdfBytes and maxPages are the limits the PDF reader works to.",
+    "_note": "Document hub (docs/04 M3, decision 0012). expectedDueDaysAfterQuarterEnd is when the report of a company or a borrower is due; fundReportDueDays is when the papers of a fund are, after a quarter and after the last quarter of a year (the statement, the audited accounts and the tax form), later for a fund that holds funds, which its strategy says (decision 0041, D32); lateAfterDays and missingAfterDays count from the due date and give the expected-document status (expected, received, late, missing), derived when read and never stored; usualArrival is how many of a manager's last papers of a kind say when it usually sends, and how many it takes to say so; askAgainAfterDays is how many days a manager that was asked for its late papers has to answer before My work asks for them again; labelTrials is on how many papers of a manager and kind, the newest on record, a label is tried before it is remembered (docs/18 section 29); searchPageSize is the hub's page; maxFileBytes is the largest file a person may add; maxPdfBytes and maxPages are the limits the PDF reader works to.",
     "expectedDueDaysAfterQuarterEnd": 45,
+    "fundReportDueDays": {
+      "fund": { "quarter": 60, "yearEnd": 120 },
+      "fundOfFunds": { "quarter": 120, "yearEnd": 180 },
+      "fundOfFundsStrategies": ["strategy.fund_of_funds", "strategy.secondaries"]
+    },
     "lateAfterDays": 15,
     "missingAfterDays": 75,
+    "usualArrival": { "ofLast": 8, "atLeast": 3 },
+    "askAgainAfterDays": 14,
+    "labelTrials": 24,
     "searchPageSize": 50,
     "maxFileBytes": 20971520,
     "maxPdfBytes": 20971520,

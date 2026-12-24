@@ -174,8 +174,8 @@ export interface CommitmentAccountInput {
   /** The marks of the commitment's position, in any state; null when it has no position. */
   marks: readonly FundMark[] | null;
   /**
-   * The day the commitment's position was realized; null while it is held. A position realized
-   * on or before `asOf` holds nothing (section 2). Not read for a commitment with no position.
+   * The day the commitment's position was sold; null while it is held. From that day it is worth
+   * what is still owed (section 2, "After a sale"). Not read for a commitment with no position.
    */
   exitDate: IsoDate | null;
 }
@@ -203,14 +203,14 @@ export interface CommitmentAccount {
   notSplitToDate: string | null;
   /**
    * The position's value on the date (docs/08 section 2): its latest Locked mark, plus what was
-   * called and less what was distributed since; 0 for a position realized by the date; null with
-   * `markReason`.
+   * called and less what was distributed since; for a position sold by the date what is still
+   * owed; null with `markReason`.
    */
   nav: string | null;
-  /** The period end of that mark; null with no mark, and for a realized position. */
+  /** The period end of that mark; null with no mark, and once nothing is owed after a sale. */
   navDate: IsoDate | null;
   markReason: CommitmentMarkReason | null;
-  /** The mark behind the NAV and what moved since; null with no mark, and for a realized position. */
+  /** The mark behind the NAV and what moved since; null where `navDate` is. */
   reported: ReportedFacts | null;
   dpi: string | null;
   rvpi: string | null;
@@ -247,13 +247,13 @@ function openSince(
  * open, what the statement in force says may still be called counts, brought to the date; without
  * that it is worked out from what is known.
  */
-function openOn(
+export function openOnDate(
   commitment: DecimalInput,
   record: PaymentRecord,
-  held: PositionOnDate,
+  isReceivedKnown = true,
 ): Decimal | null {
   const { paidIn, recallable, statement, heldUpTo, addedAfter } = paymentsOnDate(record);
-  const isWhole = addedAfter === null && held.totals.distributions !== null;
+  const isWhole = addedAfter === null && isReceivedKnown;
   // A payment it counted ahead is in what it says may still be called, as in its totals.
   if (!isWhole && statement !== null && statement.unfunded !== null)
     return openSince(statement.unfunded, record, heldUpTo ?? statement.asOf);
@@ -287,9 +287,9 @@ function openAsLastStated(
  *
  * With no approved flow and no statement every figure of the flows is null, never 0 (decision
  * 0008). With no position, or no Locked mark, the NAV, RVPI, TVPI and IRR are null with the
- * reason. A position realized on or before the date holds nothing, as every realized position
- * (section 2): the NAV is 0 with no date and no reason, never its last mark, and the IRR is over
- * the cash alone. Unfunded is answered as it comes out, also below zero; nothing is floored. A
+ * reason. A position sold on or before the date is worth what is still owed, as every sold
+ * position (section 2): once nothing is, the NAV is 0 with no date and no reason, and the IRR is
+ * over the cash alone. Unfunded is answered as it comes out, also below zero; nothing is floored. A
  * flow whose character is not one of the four codes is refused.
  */
 export function commitmentAccount(input: CommitmentAccountInput): CommitmentAccount {
@@ -299,9 +299,9 @@ export function commitmentAccount(input: CommitmentAccountInput): CommitmentAcco
   const record: PaymentRecord = { flows: input.flows, statements: input.statements ?? [], asOf };
   const held = positionOnDate({
     ...record,
-    // A commitment with no position is one with no mark, never a realized one.
+    // A commitment with no position is one with no mark, never a sold one.
     marks: input.marks ?? [],
-    isActive: input.marks === null || input.exitDate === null || input.exitDate > asOf,
+    exitDate: input.marks === null ? null : input.exitDate,
   });
   const { nav, reported, payments, stated, addedAfter, totals } = held;
   // Nothing is on record and nobody states anything: no figure of the flows, never a zero.
@@ -327,9 +327,10 @@ export function commitmentAccount(input: CommitmentAccountInput): CommitmentAcco
     distributed: travels(distributed),
     recallable: nothing ? null : travels(totals.recallable),
     unfunded: travels(
-      nothing || payments === 'missing'
+      // What a sale brought changes nothing of what may still be called.
+      nothing || totals.contributions === null
         ? openAsLastStated(record, held)
-        : openOn(input.commitment, record, held),
+        : openOnDate(input.commitment, record, totals.distributions !== null),
     ),
     incomeToDate: sumOf('income'),
     returnOfCapitalToDate: sumOf('return_of_capital'),
@@ -611,6 +612,33 @@ export interface AccountChecks {
 }
 
 /**
+ * A figure of a statement, at our share, against the same figure of our record: the two tests of
+ * (b) and (c) below, for any total to its date.
+ */
+export function recordCheck(
+  theirs: Decimal,
+  ours: Decimal,
+  { tieToleranceUsd, contributionsTolerancePct }: StatementTolerances,
+): RecordCheck {
+  const tie = notNegative(tieToleranceUsd, 'the tie tolerance');
+  const share = notNegative(contributionsTolerancePct, 'the tolerance against the record');
+  const difference = theirs.minus(ours);
+  // The existing rule divides by our figure as signed; over its size the answer keeps the
+  // sign of the difference when our figure is below zero.
+  const change = valueChange(theirs, ours);
+  const pct =
+    change === null ? null : heldAsItTravels(ours.isNegative() ? change.negated() : change);
+  const withinPct = pct === null ? false : pct.abs().lte(share);
+  return {
+    statement: travels(theirs),
+    record: travels(ours),
+    difference: travels(difference),
+    differencePct: travels(pct),
+    agrees: withinPct || difference.abs().lte(tie),
+  };
+}
+
+/**
  * Rule 13.5: an approved capital account statement against our record of the commitment, beside
  * the two checks of rule 12.1 and changing nothing of that rule's answer. Every figure of the
  * statement is first taken at our share, to the cent; with a share not above 0 or above 1 nothing
@@ -634,10 +662,7 @@ export function accountChecks(
   tolerances: StatementTolerances,
 ): AccountChecks {
   const tie = notNegative(tolerances.tieToleranceUsd, 'the tie tolerance');
-  const pctTolerance = notNegative(
-    tolerances.contributionsTolerancePct,
-    'the tolerance against the record',
-  );
+  notNegative(tolerances.contributionsTolerancePct, 'the tolerance against the record');
   const paidIn = notNegative(record.paidIn, 'the contributions on record');
   const distributed = notNegative(record.distributed, 'the distributions on record');
   const recallable = notNegative(record.recallable, 'the recallable amount on record');
@@ -658,21 +683,7 @@ export function accountChecks(
 
   const against = (line: DecimalInput | null, ours: Decimal): RecordCheck | null => {
     const theirs = ourPart(line);
-    if (theirs === null) return null;
-    const difference = theirs.minus(ours);
-    // The existing rule divides by our figure as signed; over its size the answer keeps the
-    // sign of the difference when our figure is below zero.
-    const change = valueChange(theirs, ours);
-    const pct =
-      change === null ? null : heldAsItTravels(ours.isNegative() ? change.negated() : change);
-    const withinPct = pct === null ? false : pct.abs().lte(pctTolerance);
-    return {
-      statement: travels(theirs),
-      record: travels(ours),
-      difference: travels(difference),
-      differencePct: travels(pct),
-      agrees: withinPct || difference.abs().lte(tie),
-    };
+    return theirs === null ? null : recordCheck(theirs, ours, tolerances);
   };
 
   const begins = ourPart(statement.beginningBalance);

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FixedClock } from '@pb/adapters';
-import { dataHealth, watchlist } from '@pb/contracts';
+import { dataHealth, valuationPage, watchlist } from '@pb/contracts';
 import type { BookValues, DataHealth, Watchlist } from '@pb/contracts';
 import { bookAs, rowsReader, takeAndApprove } from './book-kit.js';
 import type { GivenRow } from './book-kit.js';
@@ -195,5 +195,38 @@ describe('a book that leaves something open', () => {
     expect(withoutFigures(list)).toEqual(['Trial Birch Clinics', 'Trial Alder Dental']);
     expect(list.counts).toEqual({ watch: 2, bad: 0, clear: 4, unknown: 2 });
     expect((await healthOn()).staleInvestments).toBe(4);
+  });
+});
+
+/*
+ * A deal bought after the quarter, on record at its cost on the day it was bought. That day is no
+ * quarter end: the quarter the pages count is still September's, with every mark of it.
+ */
+describe('a book with a deal bought and valued after the quarter', () => {
+  it('counts the September marks on Data health, in the quarter the valuation board names first', async () => {
+    const before = await healthOn();
+    // Four positions and the fund, then the three added above; one of them is dated Sep 27.
+    expect(before).toMatchObject({
+      latestValuationQuarter: '2026-09-30',
+      lockedValuationsLatestQuarter: 8,
+      activeInvestments: 8,
+    });
+    await takeAndApprove(bookAs(h, 'ops.one'), [
+      holding('DU-201', {
+        company: 'Trial Rowan Optics',
+        entryDate: '2026-10-15',
+        asOf: '2026-10-15',
+        value: '10000000.00',
+      }),
+    ]);
+    expect(await healthOn()).toMatchObject({
+      latestValuationQuarter: '2026-09-30',
+      lockedValuationsLatestQuarter: 8,
+      activeInvestments: 9,
+    });
+    // The board has both periods, and the day of the purchase holds the one mark.
+    const board = valuationPage.parse(await get('valuations?limit=200'));
+    expect(board.periods).toEqual(['2026-10-15', '2026-09-30']);
+    expect(board.items.filter((r) => r.quarterEnd === '2026-09-30')).toHaveLength(8);
   });
 });

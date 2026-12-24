@@ -3,6 +3,7 @@ import type { Locator, Page } from '@playwright/test';
 import { closingDetail, documentPage, opportunityDetail, problemDetails } from '@pb/contracts';
 import type { ClosingDetail, OpportunityDetail } from '@pb/contracts';
 import { generateDataset } from '@pb/synthetic';
+import { expectFilesOf } from './downloads.js';
 import { apiCall, indexDocuments, loadDataset, signInAs, switchTo } from './fixtures.js';
 
 /**
@@ -126,7 +127,12 @@ test('a deal moves from Sourced to Closed through the diligence gate and the clo
     'ops.one',
     documentPage,
   );
-  const { id: documentId, title: documentTitle } = idOf(documents.items[0], 'document in the hub');
+  // The newest that is no copy, as a form offers the document a copy repeats in its place. One scan
+  // gives all of them one time, so chance decides which stands first.
+  const { id: documentId, title: documentTitle } = idOf(
+    documents.items.find((doc) => doc.reviewStatus !== 'Duplicate'),
+    'document in the hub',
+  );
 
   // The board: the sourced deal sits in the Sourced column; its card opens the opportunity.
   await page.goto('/pipeline');
@@ -485,12 +491,19 @@ test('a deal moves from Sourced to Closed through the diligence gate and the clo
   await expect(inVehicle(vehicleA.name).locator(`a[href="/portfolio/${investmentId}"]`)).toHaveText(
     /^INV-\d+$/,
   );
+  await expectFilesOf(page, [
+    'Positions',
+    'Diligence tasks',
+    'IC decisions',
+    'Allocations',
+    'Stage history',
+  ]);
 
   // The new positions: in the grid by their company name, and the workspace of one carries the
   // close date on the Closing tab and the tasks and decision on the Diligence tab, read only.
   await page.goto('/portfolio');
   await expect(page.getByTestId('portfolio-grid')).toBeVisible();
-  await page.getByLabel('Search').fill(deal.companyName);
+  await page.getByRole('main').getByRole('searchbox', { name: 'Search' }).fill(deal.companyName);
   await expect(page.getByTestId('portfolio-count')).toHaveText(/^2 of \d+ positions shown$/);
   await expect(page.getByTestId('portfolio-grid')).toContainText(deal.companyName);
   await page.goto(`/portfolio/${investmentId}/closing`);

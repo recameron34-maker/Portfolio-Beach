@@ -59,6 +59,16 @@ export const DOC_TYPE_SIGNATURES: readonly DocTypeSignature[] = [
     docType: 'doc_type.agm_materials',
     phrases: ['agm materials', 'annual meeting', 'annual general meeting'],
   },
+  {
+    docType: 'doc_type.investment_memo',
+    phrases: [
+      'investment memo',
+      'investment memorandum',
+      'investment committee memo',
+      'investment committee paper',
+      'ic memo',
+    ],
+  },
 ];
 
 /** The confidence answered per evidence tier, as decimal text (definitions.classifierConfidenceThreshold decides review). */
@@ -85,6 +95,22 @@ function distinctEvidence(phrases: readonly string[]): string[] {
 }
 
 const TIER_RANK: Record<EvidenceTier, number> = { title: 3, body: 2, fileName: 1, none: 0 };
+
+/** A letter or a digit: next to a phrase it makes another word of it. */
+const IN_A_WORD = /[\p{L}\p{N}]/u;
+
+/** Whether a text says a phrase, or several of them: "cim" is no part of "decimal" or "Cimarron". */
+function says(text: string, phrase: string): boolean {
+  for (let at = text.indexOf(phrase); at !== -1; at = text.indexOf(phrase, at + 1)) {
+    const after = at + phrase.length;
+    const end = text[after] === 's' ? after + 1 : after;
+    if (!IN_A_WORD.test(text[at - 1] ?? '') && !IN_A_WORD.test(text[end] ?? '')) return true;
+  }
+  return false;
+}
+
+/** A file name often has a stroke where a title has a space. */
+const spaced = (name: string): string => name.replace(/[-_]/g, ' ');
 
 export interface DocumentFileName {
   periodEnd: string;
@@ -132,19 +158,23 @@ function periodEndFrom(pageOne: string, fileName: string): string | null {
   return fromName?.periodEnd ?? null;
 }
 
+/** What the rules read of a file: its name and the words of its first page. */
+export interface FileWords {
+  fileName: string;
+  pageOne: string;
+}
+
 /**
- * Classifies a model input built by buildInput. Evidence is looked for in the title block, then
- * the rest of page 1, then the file name; the best tier of each signature competes, the table
- * order breaks ties, and a document with no evidence is doc_type.other at the lowest confidence.
+ * What a document is by the words it goes by. Evidence is looked for in the title block, then the
+ * rest of page 1, then the file name; the best tier of each signature competes, the table order
+ * breaks ties, and a document with no evidence is doc_type.other at the lowest confidence. These
+ * are rules and no model: they suggest a type wherever a person confirms it (decision 0041, D24).
  */
-export function keywordClassifier(input: string): ClassifierOutput {
-  const { metadata, pages } = parseInput(input);
-  const fileName = metadata.file_name ?? '';
-  const pageOne = pages[0] ?? '';
+export function classifyByWords({ fileName, pageOne }: FileWords): ClassifierOutput {
   const lines = pageOne.split('\n').filter((line) => line.trim() !== '');
   const title = lines.slice(0, TITLE_LINES).join('\n').toLowerCase();
   const body = lines.slice(TITLE_LINES).join('\n').toLowerCase();
-  const name = fileName.toLowerCase();
+  const name = spaced(fileName.toLowerCase());
 
   let best: { docType: DocTypeCode; tier: EvidenceTier; evidence: string[] } | null = null;
   for (const signature of DOC_TYPE_SIGNATURES) {
@@ -153,9 +183,9 @@ export function keywordClassifier(input: string): ClassifierOutput {
     for (const phrase of signature.phrases) {
       const key = phrase.toLowerCase();
       let found: EvidenceTier = 'none';
-      if (title.includes(key)) found = 'title';
-      else if (body.includes(key)) found = 'body';
-      else if (name.includes(key)) found = 'fileName';
+      if (says(title, key)) found = 'title';
+      else if (says(body, key)) found = 'body';
+      else if (says(name, spaced(key))) found = 'fileName';
       if (found === 'none') continue;
       evidence.push(phrase);
       if (TIER_RANK[found] > TIER_RANK[tier]) tier = found;
@@ -177,4 +207,10 @@ export function keywordClassifier(input: string): ClassifierOutput {
   const fromName = parseDocumentFileName(fileName);
   if (fromName !== null) output.sponsorFundName = fromName.sponsorFundName;
   return classifierOutputSchema.parse(output);
+}
+
+/** The prototype model: the same rules, over a model input built by buildInput. */
+export function keywordClassifier(input: string): ClassifierOutput {
+  const { metadata, pages } = parseInput(input);
+  return classifyByWords({ fileName: metadata.file_name ?? '', pageOne: pages[0] ?? '' });
 }

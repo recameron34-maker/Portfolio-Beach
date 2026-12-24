@@ -1,10 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, gte, inArray, lte, max } from 'drizzle-orm';
 import type { AdapterSet, Principal } from '@pb/adapters';
-import { D, addDays, alignedQuarterEnd, isQuarterEnd } from '@pb/calc';
+import { addDays, alignedQuarterEnd, isQuarterEnd } from '@pb/calc';
 import {
   API_PREFIX,
   ROUTES,
+  fairValueRefusal,
   valuationApprovalDecision,
   valuationApprovalStep,
   valuationLockText,
@@ -162,6 +163,18 @@ export interface DraftOrigin {
   suggestionId: string;
 }
 
+/** The amount a version may carry for its position: above zero, or zero from the day it was sold on. */
+function requireFairValue(
+  fairValue: string,
+  at: { periodEnd: string; exitDate: string | null },
+): void {
+  const refusal = fairValueRefusal(fairValue, at);
+  if (refusal !== null)
+    throw new ProblemError(400, 'validation', 'Invalid body', [
+      { path: 'fairValue', message: refusal },
+    ]);
+}
+
 /** A valuation_method code by its shape; whether the taxonomy carries it is checked in the transaction. */
 function requireMethodCode(method: string): void {
   if (!METHOD_CODE.test(method))
@@ -180,14 +193,16 @@ export class ValuationWorkflowService {
   ) {}
 
   /**
-   * The "(new) to Draft" row of docs/18 section 1. The investment must be visible and active
-   * (404 otherwise, never a hint that it exists), the period end a quarter end or within the
+   * The "(new) to Draft" row of docs/18 section 1. The investment must be visible (404 otherwise,
+   * never a hint that it exists), sold since or not; the period end a quarter end or within the
    * tolerance of one (the quarter the version reports for, alignedQuarterEnd), on or after the
-   * entry date; the fair value above zero and the method a valuation_method code on the taxonomy.
+   * entry date; the fair value above zero, or zero from the day the investment was sold on, when a
+   * mark says what is still owed for it (docs/08 section 2); and the method a valuation_method
+   * code on the taxonomy.
    * One chain per investment and quarter: a Locked version must be reopened first and a version
    * in progress continued. The version number follows the period end's highest; when another
    * writer takes that number first the unique key refuses the insert and the answer is 409, never
-   * a 500. The fair value is one the column stores exactly as sent (the contract's positiveMoney),
+   * a 500. The fair value is one the column stores exactly as sent (the contract's fairValueMoney),
    * and the audit event records the method and the value read back from the row written. Nobody
    * has prepared the Draft yet (prepared_by stays null until the prepare command), so whoever
    * starts it on the board may still be the one who prepares it.
@@ -204,7 +219,7 @@ export class ValuationWorkflowService {
     );
   }
 
-  /** What a create is refused for before anything is read: the period end, the value and the method's shape. */
+  /** What a create is refused for before anything is read: the period end and the method's shape. */
   private requireCreatable(body: ValuationCreateBody): { quarterEnd: string; tolerance: number } {
     const tolerance = this.board.tolerance();
     const quarterEnd = alignedQuarterEnd(body.periodEnd, tolerance);
@@ -212,10 +227,6 @@ export class ValuationWorkflowService {
       throw precondition(
         `valuation: the period end must be a quarter end or within ${tolerance} days of one`,
       );
-    if (!D(body.fairValue).gt(0))
-      throw new ProblemError(400, 'validation', 'Invalid body', [
-        { path: 'fairValue', message: 'Must be above zero' },
-      ]);
     requireMethodCode(body.method);
     return { quarterEnd, tolerance };
   }
@@ -239,14 +250,15 @@ export class ValuationWorkflowService {
         .select({
           id: schema.investment.id,
           investmentNumber: schema.investment.investmentNumber,
-          isActive: schema.investment.isActive,
           entryDate: schema.investment.entryDate,
+          exitDate: schema.investment.exitDate,
           entryDateBasis: schema.investment.entryDateBasis,
         })
         .from(schema.investment)
         .where(eq(schema.investment.id, body.investmentId))
     )[0];
-    if (!position?.isActive) throw new ProblemError(404, 'not-found', 'Investment not found');
+    if (position === undefined) throw new ProblemError(404, 'not-found', 'Investment not found');
+    requireFairValue(body.fairValue, { periodEnd: body.periodEnd, exitDate: position.exitDate });
     await this.requireMethod(tx, body.method);
     if (body.periodEnd < position.entryDate)
       throw precondition(
@@ -369,14 +381,13 @@ export class ValuationWorkflowService {
         'workflow-transition',
         `valuation: edit is not allowed from ${from}; only a Draft can be edited`,
       );
-    const position = (
-      await tx
-        .select({ investmentNumber: schema.investment.investmentNumber })
-        .from(schema.investment)
-        .where(eq(schema.investment.id, locked.investmentId))
-    )[0];
-    if (position === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
+    const position = await this.positionOf(tx, locked);
     const patch = change(this.storedInputs(locked.inputs));
+    if (patch.fairValue !== undefined)
+      requireFairValue(patch.fairValue, {
+        periodEnd: locked.periodEnd,
+        exitDate: position.exitDate,
+      });
     if (patch.method !== undefined) await this.requireMethod(tx, patch.method);
 
     const written = await this.claim(tx, locked, from, patch);
@@ -484,13 +495,7 @@ export class ValuationWorkflowService {
       if (locked === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
       requireFreshRow(ifMatch, locked.rowVersion, 'valuation');
       const from = this.stateOf(locked);
-      const position = (
-        await tx
-          .select({ investmentNumber: schema.investment.investmentNumber })
-          .from(schema.investment)
-          .where(eq(schema.investment.id, locked.investmentId))
-      )[0];
-      if (position === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
+      const position = await this.positionOf(tx, locked);
 
       // The hash the lock would write, computed before the machine is asked so its precondition
       // sees it; every other command carries the hash the row holds.
@@ -501,7 +506,11 @@ export class ValuationWorkflowService {
         ...(body.reason !== undefined ? { reason: body.reason } : {}),
         record: {
           inputsComplete: locked.method.length > 0 && locked.fairValue.length > 0,
-          validationPassed: D(locked.fairValue).gt(0),
+          validationPassed:
+            fairValueRefusal(locked.fairValue, {
+              periodEnd: locked.periodEnd,
+              exitDate: position.exitDate,
+            }) === null,
           preparedBy: locked.preparedBy,
           lockHash,
           // Read for the two approvals that ask for it: no list bars nobody.
@@ -752,6 +761,20 @@ export class ValuationWorkflowService {
       if (isUniqueViolationOn(error, VERSION_KEY)) throw versionTaken();
       throw error;
     }
+  }
+
+  /** The position of a version, for its number and the day it was sold; 404 when it cannot be seen. */
+  private async positionOf(
+    tx: Tx,
+    version: Pick<LockedVersion, 'investmentId'>,
+  ): Promise<{ investmentNumber: string; exitDate: string | null }> {
+    const { investmentNumber, exitDate, id } = schema.investment;
+    const [position] = await tx
+      .select({ investmentNumber, exitDate })
+      .from(schema.investment)
+      .where(eq(id, version.investmentId));
+    if (position === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
+    return position;
   }
 
   /** 400 on the method field unless the taxonomy carries the code as an active valuation method. */

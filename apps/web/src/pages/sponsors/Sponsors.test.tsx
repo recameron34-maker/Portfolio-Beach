@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { sponsorDetail, sponsorPage } from '@pb/contracts';
-import { failing, mockApi, ok } from '../../test/api-mock.js';
+import { NO_FUND_TERMS, sponsorDetail, sponsorPage } from '@pb/contracts';
+import { namesHold } from '@pb/workflows';
+import { failing, mockApi, narrowing, ok } from '../../test/api-mock.js';
+import { downloadOf, exportRoute, shownTable } from '../../test/downloads.js';
 import {
   COVERAGE_LINE,
   ID,
@@ -17,7 +19,11 @@ import {
   sponsorPageFixture,
   VS_ID,
 } from '../../test/fixtures-vehicles-sponsors.js';
+import { sentPosts } from '../../test/fixtures-valuations.js';
+import { pageOfNotes } from '../../test/notes-api.js';
 import { renderWithQuery } from '../../test/render.js';
+import { searchNow, setSearch } from '../../test/router-mock.js';
+import { differences } from '../../test/same-table.js';
 import { SponsorDetailPage, SponsorsPage } from './Sponsors.js';
 
 const params = vi.hoisted(() => ({ id: '' }));
@@ -28,6 +34,9 @@ vi.mock('@tanstack/react-router', async () => ({
 }));
 
 const SPONSORS = '/api/v1/sponsors?limit=200';
+const bySearch = narrowing((items) => sponsorPageFixture(items), sponsorPageFixture().items, {
+  q: (sponsor, words) => namesHold([sponsor.name], words),
+});
 const sponsorPath = (id: string): string => `/api/v1/sponsors/${id}`;
 const EM_DASH = String.fromCharCode(0x2014);
 
@@ -77,14 +86,13 @@ describe('sponsors directory', () => {
     expect(within(cliffside).getByText('Watch')).toHaveClass('pb-badge-watch');
     expect(screen.getByTestId('sponsors-count')).toHaveTextContent('3 sponsors');
     expect(screen.getByRole('heading', { name: 'Sponsors' })).toBeInTheDocument();
-    // The count is the header's meta and the search its action; the table follows the header
-    // with no section title of its own.
+    // The count is the header's meta; what narrows the table and takes it away stands over it,
+    // and the table has no section title of its own.
     const header = screen
       .getByRole('heading', { level: 1, name: 'Sponsors' })
       .closest('.pb-banner');
     expect(header).toContainElement(screen.getByTestId('sponsors-count'));
-    expect(header).toContainElement(screen.getByRole('textbox', { name: 'Search' }));
-    expect(screen.getByRole('textbox', { name: 'Search' })).toHaveAttribute(
+    expect(screen.getByRole('searchbox', { name: 'Search' })).toHaveAttribute(
       'placeholder',
       'Search sponsors',
     );
@@ -93,40 +101,64 @@ describe('sponsors directory', () => {
     expect(document.body.textContent).not.toContain(EM_DASH);
   });
 
-  it('filters by name as the user types and says when nothing matches', async () => {
-    mockApi({ [SPONSORS]: ok(sponsorPageFixture()) });
+  it('asks the API for the words once typing stops, keeps them in the address and says when nothing matches', async () => {
+    mockApi({ '/api/v1/sponsors': bySearch });
     renderWithQuery(<SponsorsPage />);
-    const search = await screen.findByRole('textbox', { name: 'Search' });
+    const search = await screen.findByRole('searchbox', { name: 'Search' });
     await userEvent.type(search, 'KELP');
+    await waitFor(() =>
+      expect(screen.getByTestId('sponsors-count')).toHaveTextContent('1 of 3 sponsors'),
+    );
+    expect(searchNow()).toEqual({ q: 'KELP' });
     const table = screen.getByRole('table', { name: 'Sponsors' });
     expect(within(table).getAllByRole('row')).toHaveLength(2);
-    expect(screen.getByTestId('sponsors-count')).toHaveTextContent('1 of 3 sponsors');
     await userEvent.clear(search);
     await userEvent.type(search, 'harbour');
-    expect(screen.getByTestId('sponsors-no-match')).toHaveTextContent(
+    expect(await screen.findByTestId('sponsors-no-match')).toHaveTextContent(
       'No sponsor matches "harbour"',
     );
     expect(screen.queryByRole('table', { name: 'Sponsors' })).not.toBeInTheDocument();
     expect(screen.getByTestId('sponsors-count')).toHaveTextContent('0 of 3 sponsors');
+    expect(screen.queryByRole('button', { name: 'Download: Sponsors' })).toBeNull();
     await userEvent.clear(search);
-    expect(
-      within(screen.getByRole('table', { name: 'Sponsors' })).getAllByRole('row'),
-    ).toHaveLength(4);
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('table', { name: 'Sponsors' })).getAllByRole('row'),
+      ).toHaveLength(4),
+    );
+    expect(searchNow()).toEqual({});
   });
 
-  it('says when more sponsors exist than one page holds', async () => {
-    mockApi({ [SPONSORS]: ok(sponsorPageFixture(undefined, 'next-page')) });
+  it('takes away the sponsors the search leaves, as the table shows them', async () => {
+    setSearch({ q: 'equity' });
+    mockApi({ '/api/v1/sponsors': bySearch, '/api/v1/exports': exportRoute });
     renderWithQuery(<SponsorsPage />);
-    expect(await screen.findByTestId('sponsors-count')).toHaveTextContent(
-      '3 sponsors. Only the first 3 are listed; more sponsors exist.',
-    );
+    await screen.findByRole('table', { name: 'Sponsors' });
+    const { name, file } = await downloadOf('Sponsors');
+    expect(name).toBe('sponsors-2025-08-15.xlsx');
+    expect(differences(shownTable('Sponsors'), file)).toEqual([]);
+    expect(file.rows).toHaveLength(2);
+    expect(file.about.get('Filter: Search')).toBe('equity');
+    expect(sentPosts()).toEqual([
+      ['/api/v1/exports', { list: 'sponsors', filters: { q: 'equity' }, rows: 2 }],
+    ]);
+  });
+
+  it('lists every sponsor, however many pages of them there are', async () => {
+    const [first, ...rest] = sponsorPageFixture().items;
+    mockApi({
+      [SPONSORS]: ok(sponsorPageFixture([first!], 'next-page')),
+      [`${SPONSORS}&cursor=next-page`]: ok(sponsorPageFixture(rest)),
+    });
+    renderWithQuery(<SponsorsPage />);
+    expect((await screen.findByTestId('sponsors-count')).textContent).toBe('3 sponsors');
   });
 
   it('says no sponsor is visible when the directory is empty', async () => {
     mockApi({ [SPONSORS]: ok(sponsorPageFixture([])) });
     renderWithQuery(<SponsorsPage />);
     expect(await screen.findByTestId('sponsors-empty')).toHaveTextContent('No sponsors visible');
-    expect(screen.queryByRole('textbox', { name: 'Search' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('searchbox', { name: 'Search' })).not.toBeInTheDocument();
   });
 
   it('degrades a 403 or a 501 to an empty state that names the reason', async () => {
@@ -158,7 +190,7 @@ describe('sponsor 360', () => {
     mockApi({
       [sponsorPath(VS_ID.sponsorKelpwood)]: ok(sponsorDetailFixture()),
       [`${sponsorPath(VS_ID.sponsorKelpwood)}/contacts`]: ok({ items: [] }),
-      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok({ items: [], nextCursor: null }),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok(pageOfNotes([])),
     });
     renderWithQuery(<SponsorDetailPage />);
     const banner = await screen.findByTestId('sponsor-banner');
@@ -208,6 +240,14 @@ describe('sponsor 360', () => {
     expect(within(fundThree).getByText('-')).toHaveClass('is-missing');
     expect(within(fundThree).getByText('None')).toBeInTheDocument();
     expect(within(fundThree).getByText('Growth')).toBeInTheDocument();
+    // What each fund charges, to the last decimal, and when it stops investing and ends.
+    for (const text of [
+      '1.75% fee, 20% carry, 8% preferred return',
+      'Investment period ended Mar 31, 2020',
+      'Term ends Nov 30, 2025, in 5 months',
+    ])
+      expect(within(fundOne).getByText(text)).toBeInTheDocument();
+    expect(within(fundThree).getByText('2% fee')).toBeInTheDocument();
 
     const positions = screen.getByRole('table', { name: 'Our positions' });
     expect(within(positions).getByRole('link', { name: 'Meridian Data Partners' })).toHaveAttribute(
@@ -270,12 +310,41 @@ describe('sponsor 360', () => {
     expect(screen.getByTestId('sponsor-calc-version')).toHaveTextContent(
       'Figures use calculation rules version 0.1.0.',
     );
-    // Funds first, then our positions and the NAV of each, the commitments and the contacts.
+    // Funds first, then our positions and the NAV of each, the commitments, what the funds hold and
+    // the contacts.
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((h) => h.firstChild?.textContent),
-    ).toEqual(['Funds', 'Our positions', 'Exposure', 'Commitments', 'Contacts', 'Interactions']);
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    ).toEqual([
+      'Funds',
+      'Our positions',
+      'Exposure',
+      'Commitments',
+      'What its funds hold',
+      'Contacts',
+      'Interactions',
+    ]);
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
     expect(document.body.textContent).not.toContain(EM_DASH);
+  });
+
+  it('shows the placeholder where nobody has given the terms of a fund', async () => {
+    params.id = VS_ID.sponsorKelpwood;
+    const sponsor = sponsorDetailFixture();
+    mockApi({
+      [sponsorPath(VS_ID.sponsorKelpwood)]: ok({
+        ...sponsor,
+        funds: sponsor.funds.map((f) => ({ ...f, terms: NO_FUND_TERMS })),
+      }),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/contacts`]: ok({ items: [] }),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok({ items: [], nextCursor: null }),
+    });
+    renderWithQuery(<SponsorDetailPage />);
+    const funds = await screen.findByRole('table', { name: 'Funds' });
+    const heads = within(funds).getAllByRole('columnheader');
+    const at = heads.findIndex((head) => head.textContent === 'Terms');
+    const cell = within(rowWith(funds, 'Kelpwood Fund I')).getAllByRole('cell')[at];
+    expect(cell).toHaveTextContent(/^-$/);
+    expect(cell).toHaveClass('is-missing');
   });
 
   it('shows a sponsor with no positions as counts and commitments, without blank figures', async () => {
@@ -348,6 +417,32 @@ describe('sponsor 360', () => {
     expect(document.body.textContent).not.toMatch(/no (recorded )?cash flow/);
   });
 
+  it('counts what is still owed on a sale in the NAV and its bars, and calls it no active position', async () => {
+    params.id = VS_ID.sponsorKelpwood;
+    const fixture = sponsorDetailFixture();
+    mockApi({
+      [sponsorPath(VS_ID.sponsorKelpwood)]: ok({
+        ...fixture,
+        metrics: { ...fixture.metrics, nav: '10146412.16' },
+        positions: fixture.positions.map((p) => (p.isActive ? p : { ...p, nav: '1400000.00' })),
+      }),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/contacts`]: ok({ items: [] }),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok({ items: [], nextCursor: null }),
+    });
+    renderWithQuery(<SponsorDetailPage />);
+    const tiles = await screen.findByTestId('sponsor-tiles');
+    expect(within(tiles).getByRole('group', { name: 'NAV' })).toHaveTextContent(
+      '$10.1MIncludes $1.4M still owed on sales',
+    );
+    const exposure = screen
+      .getByRole('group', { name: 'NAV by position' })
+      .closest<HTMLElement>('.pb-card')!;
+    expect(exposure).toHaveTextContent('Active positions, and sales with money still owed');
+    expect(exposure).toHaveTextContent(
+      'NAV by position across 2 positions, 1 of them sold; the largest is Meridian Data Partners at $8.7M.',
+    );
+  });
+
   it('says which positions leave the figures open, and what the others come to', async () => {
     params.id = VS_ID.sponsorKelpwood;
     mockApi({
@@ -355,7 +450,7 @@ describe('sponsor 360', () => {
         sponsorDetailFixture({ metrics: openPooledFixture() }),
       ),
       [`${sponsorPath(VS_ID.sponsorKelpwood)}/contacts`]: ok({ items: [] }),
-      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok({ items: [], nextCursor: null }),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok(pageOfNotes([])),
     });
     renderWithQuery(<SponsorDetailPage />);
     expect(await screen.findByTestId('coverage-note')).toHaveTextContent(COVERAGE_LINE);
@@ -368,7 +463,7 @@ describe('sponsor 360', () => {
         sponsorDetailFixture({ positions: openPositions(), metrics: openPooledFixture() }),
       ),
       [`${sponsorPath(VS_ID.sponsorKelpwood)}/contacts`]: ok({ items: [] }),
-      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok({ items: [], nextCursor: null }),
+      [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok(pageOfNotes([])),
     });
     renderWithQuery(<SponsorDetailPage />);
     const table = await screen.findByRole('table', { name: 'Our positions' });

@@ -2,14 +2,18 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, gt } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { Principal } from '@pb/adapters';
-import type { InvestmentDetail, InvestmentPage } from '@pb/contracts';
-import { schema } from '@pb/db';
+import type { InvestmentDetail, InvestmentPage, sponsorListQuery } from '@pb/contracts';
+import { loadPositionSecurities, schema } from '@pb/db';
+import { EQUITY_DEAL_TYPES } from '@pb/workflows';
+import type { z } from 'zod';
 import { decodeCursor, encodeCursor } from '../common/cursor.js';
 import { configInteger } from '../common/definitions.js';
+import { found } from '../common/names.js';
 import { DEFINITIONS } from '../common/tokens.js';
 import { ProblemError } from '../common/problem.js';
 import { DbService } from '../db/db.service.js';
 import { loadDealOf } from '../pipeline/deal-positions.js';
+import { classesHeld, readsClasses } from '../securities/records.js';
 import {
   asOfStatus,
   enteredBy,
@@ -32,6 +36,7 @@ import {
 export interface ListOptions {
   limit: number;
   cursor?: string | undefined;
+  q?: string | undefined;
   vehicleId?: string | undefined;
   dealType?: string | undefined;
   active?: 'true' | 'false' | undefined;
@@ -63,6 +68,7 @@ export class PortfolioService {
         const [after = ''] = decodeCursor(opts.cursor, INVESTMENT_CURSOR);
         conditions.push(gt(schema.investment.investmentNumber, after));
       }
+      if (opts.q !== undefined) conditions.push(found('investment', opts.q));
       if (opts.vehicleId !== undefined)
         conditions.push(eq(schema.investment.vehicleId, opts.vehicleId));
       if (opts.dealType !== undefined)
@@ -191,6 +197,10 @@ export class PortfolioService {
                 .where(eq(schema.commitment.id, row.commitmentId))
                 .limit(1)
             )[0];
+      const heldAs =
+        readsClasses(principal) && EQUITY_DEAL_TYPES.includes(row.dealType)
+          ? classesHeld(await loadPositionSecurities(tx, row.id), asOf)
+          : null;
       await audit({ action: 'investment.read', entity: 'core.investment', entityId: row.id });
       const latestPeriodEnd = credit?.latest?.periodEnd ?? operating?.periodEnd ?? null;
       return {
@@ -222,6 +232,7 @@ export class PortfolioService {
           commitment?.amount ?? null,
           asOf,
         ),
+        heldAs,
       };
     });
   }
@@ -229,8 +240,7 @@ export class PortfolioService {
   async sponsors(
     principal: Principal,
     requestId: string,
-    limit: number,
-    cursor: string | undefined,
+    { limit, cursor, q }: z.infer<typeof sponsorListQuery>,
   ): Promise<{
     items: {
       id: string;
@@ -254,7 +264,12 @@ export class PortfolioService {
           activeInvestments: sponsorActiveInvestments,
         })
         .from(schema.sponsor)
-        .where(after === null ? undefined : gt(schema.sponsor.name, after))
+        .where(
+          and(
+            q === undefined ? undefined : found('sponsor', q),
+            after === null ? undefined : gt(schema.sponsor.name, after),
+          ),
+        )
         .orderBy(asc(schema.sponsor.name))
         .limit(limit + 1);
       const page = rows.slice(0, limit);
@@ -269,6 +284,7 @@ export class PortfolioService {
   async vehicles(
     principal: Principal,
     requestId: string,
+    q?: string,
   ): Promise<{
     items: {
       id: string;
@@ -290,6 +306,7 @@ export class PortfolioService {
           lpCommitmentsTotal: vehicleLpCommitmentTotal,
         })
         .from(schema.vehicle)
+        .where(q === undefined ? undefined : found('vehicle', q))
         .orderBy(desc(schema.vehicle.vintage), asc(schema.vehicle.name));
       return { items: rows };
     });

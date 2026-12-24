@@ -30,8 +30,14 @@ describe('the rows that close the gaps', () => {
   });
 
   it('leave out what no record of the book closes', () => {
-    expect(linesOf('base_case')).toEqual([]);
-    expect(linesOf('value')).toHaveLength(2);
+    const items = missingFixture(['value']).gaps.flatMap((gap) => gap.items);
+    const closed = items.filter(({ record }) => record !== null);
+    expect(closed.length).toBeLessThan(items.length);
+    expect(linesOf('value')).toHaveLength(closed.length);
+  });
+
+  it('leave out what is useful and not needed: a row nobody fills in comes back as a problem', () => {
+    expect(linesOf('securities', 'fund_terms', 'base_case')).toEqual([]);
   });
 
   it('are one for a company that two positions hold', () => {
@@ -69,7 +75,7 @@ describe('the rows that close the gaps', () => {
     ]);
   });
 
-  it('ask on the row of an investment for the value it lacks too, since that row needs one', () => {
+  it('ask on the row of an investment for the value it lacks too, since that row has a place for it', () => {
     // Nothing else of the value is asked for: the two would be the same figure.
     expect(linesOf('value', 'entry_date')).toEqual([
       'holding MI-002: entryDate',
@@ -107,6 +113,16 @@ describe('the form that closes a gap', () => {
       vehicle: 'Sample Harvest Account',
       client: 'Example Pension Plan',
     });
+  });
+
+  it('asks for the name of a class, which is no name on record yet', () => {
+    const { fixed, begin } = formOf(recordOf('securities', LACKING.alder));
+    expect(fixed).toEqual({
+      investmentNumber: 'MI-001',
+      company: 'Trial Alder Systems',
+      vehicle: 'Sample Beach Co-Invest I',
+    });
+    expect(begin).toEqual({ currency: 'USD' });
   });
 
   it('starts with what is on record as somebody would type it, and sends it as it is kept', () => {

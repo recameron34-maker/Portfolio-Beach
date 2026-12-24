@@ -7,9 +7,11 @@ import {
   IF_MATCH_CASES,
   ROUTES,
   disclosureLibrary,
+  papersByManager,
   problemDetails,
   rowVersionEtag,
   statisticRegister,
+  taskPage,
 } from '@pb/contracts';
 import type { RouteDefinition } from '@pb/contracts';
 import type { AppRole } from '@pb/db';
@@ -114,6 +116,9 @@ const VALID_BODY: Readonly<Record<string, object>> = {
     reason: 'The buyer walked away from the sale',
   },
   'POST /api/v1/approved-statistics/{id}/commands': { command: 'approve' },
+  'POST /api/v1/tasks/{id}/commands': { command: 'done' },
+  'POST /api/v1/schedule-entries/{id}/commands': { command: 'cancel' },
+  'POST /api/v1/remembered-labels/{id}/commands': { command: 'approve' },
 };
 
 /**
@@ -186,6 +191,36 @@ describe('the routes the contract marks ifMatch', () => {
         `{${reviewer.id}}`,
       ],
     );
+    // And no task and nothing the team wrote on its schedule: a person adds one of each.
+    await h
+      .http()
+      .post('/api/v1/tasks')
+      .set('authorization', h.as('operations'))
+      .set('idempotency-key', 'row-version-test-task')
+      .send({ title: 'Ask for the budget' })
+      .expect(201);
+    await h
+      .http()
+      .post('/api/v1/schedule-entries')
+      .set('authorization', h.as('operations'))
+      .set('idempotency-key', 'row-version-test-entry')
+      .send({
+        kind: 'meeting',
+        title: 'Weekly call',
+        firstDay: h.dataset.asOf,
+        lastDay: h.dataset.asOf,
+      })
+      .expect(201);
+    // Nor a label that is remembered: one is proposed for the manager of that position.
+    const trial = {
+      ...{ at: h.dataset.asOf, tried: 0, silent: 0, right: 0, same: 0, more: [] },
+      ...{ unread: 0, beyond: 0 },
+    };
+    await h.runtime.db.query(
+      `insert into doc.remembered_label (sponsor_id, paper_kind, label, label_words, reads_as, field, trial, proposed_by, proposed_at)
+       values ($1, 'capital_account', 'Trial closing line', 'trial closing line', 'Ending capital balance', 'value', $2::jsonb, $3, now())`,
+      [position.sponsorId, JSON.stringify(trial), reviewer.id],
+    );
   });
   afterAll(async () => {
     await h.close();
@@ -193,9 +228,9 @@ describe('the routes the contract marks ifMatch', () => {
 
   const guarded = ROUTES.filter((route) => route.ifMatch !== undefined);
   const call = (route: RouteDefinition, ifMatch: string) => {
-    const role = route.roles.find((r) =>
-      h.dataset.users.some((u) => u.roles.includes(r as AppRole)),
-    );
+    // A route open to everybody signed in (the commands of a task) is asked by whom may do least.
+    const asked = route.roles.length === 0 ? ['viewer'] : route.roles;
+    const role = asked.find((r) => h.dataset.users.some((u) => u.roles.includes(r as AppRole)));
     if (role === undefined) throw new Error(`no synthetic user for ${route.path}`);
     const body = VALID_BODY[`${route.method} ${route.path}`];
     if (body === undefined) throw new Error(`no body for ${route.method} ${route.path}`);
@@ -237,7 +272,8 @@ describe('the routes the contract marks ifMatch', () => {
    * Where each guarded record kind is read, and the table a seeded one comes from. A base case is
    * read with the other versions of its position, so its read is found by the position
    * (`parent`) and answers the versions in a list (`list`), each with its own row version; a
-   * version of the disclosure library is read in the library (`rows` finds every version in it).
+   * version of the disclosure library is read in the library, a task in the list of tasks and a
+   * label with the papers of its manager (`rows` finds every version in it).
    */
   const READS: Readonly<
     Record<
@@ -277,6 +313,17 @@ describe('the routes the contract marks ifMatch', () => {
       path: '/api/v1/approved-statistics',
       table: 'rpt.approved_statistic',
       rows: (body) => statisticRegister.parse(body).statistics,
+    },
+    task: {
+      path: '/api/v1/tasks',
+      table: 'ops.task',
+      rows: (body) => taskPage.parse(body).items,
+    },
+    schedule_entry: { path: '/api/v1/schedule-entries/{id}', table: 'ops.schedule_entry' },
+    label: {
+      path: '/api/v1/data/labels',
+      table: 'doc.remembered_label',
+      rows: (body) => papersByManager.parse(body).labels,
     },
   };
 
@@ -335,7 +382,7 @@ describe('the routes the contract marks ifMatch', () => {
       const text = readFileSync(`${src}/${file}`, 'utf8');
       if (!text.includes('ifMatchVersions(')) continue;
       const answers = text.match(
-        /\): Promise<(ValuationRow|ValuationDetail|CapitalNoticeControlDetail|TradeTicketRow|WireInstructionDetail|ChangeRequestRow|ChangeRequestDetail|OpportunityDetail|ClosingDetail|ReportPackageDetail|UnderwritingCaseVersion|ValuationSuggestionRow|DisclosureVersion|ApprovedStatistic)> \{/g,
+        /\): Promise<(ValuationRow|ValuationDetail|CapitalNoticeControlDetail|TradeTicketRow|WireInstructionDetail|ChangeRequestRow|ChangeRequestDetail|OpportunityDetail|ClosingDetail|ReportPackageDetail|UnderwritingCaseVersion|ValuationSuggestionRow|DisclosureVersion|ApprovedStatistic|TaskRow|ScheduleEntryRow|RememberedLabel)> \{/g,
       );
       expect(text.split('withEtag(').length - 1, file).toBe(answers?.length ?? 0);
     }

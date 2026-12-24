@@ -1,4 +1,5 @@
 import { D, isCalendarDate, isQuarterEnd } from '@pb/calc';
+import { countryNameOf, countryOf, placesOfQuantity, tooManyFor } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { z } from 'zod';
 import { groupThousands } from '../../lib/format.js';
@@ -13,10 +14,15 @@ import { groupThousands } from '../../lib/format.js';
 /** A field's value as it travels, null for a gap; or what is wrong with what was typed. */
 export type TypedValue = { value: string | null } | { problem: string };
 
-type FieldType = Pick<BookField, 'type'>;
+type FieldType = Pick<BookField, 'type' | 'counts'>;
 
 /** Texts that take more than a line, by field. */
-export const LONG_TEXTS: ReadonlySet<string> = new Set(['note', 'description', 'commentary']);
+export const LONG_TEXTS: ReadonlySet<string> = new Set([
+  'note',
+  'description',
+  'commentary',
+  'summary',
+]);
 
 const MAX_TEXT = 4000;
 const MAX_NAME = 300;
@@ -88,10 +94,34 @@ function readMultiple(typed: string): TypedValue {
   return { value: D(value).toFixed() };
 }
 
+const QUANTITY_HINT = {
+  shares: 'Type the number in digits, without a currency sign, such as 1,250,000.',
+  price: 'Type what one share costs, such as 10.00.',
+  ratio: 'Type a ratio, such as 2:1.',
+} as const;
+
+/** Shares, what one costs ("$10.00") or how many it becomes ("2:1", and 2 alone means the same). */
+function readQuantity(field: FieldType, typed: string): TypedValue {
+  const refused = { problem: QUANTITY_HINT[field.counts ?? 'shares'] };
+  const text = typed.replace(SPACES, ' ').trim();
+  const sides = field.counts === 'ratio' ? text.split(':') : [text];
+  const [many = null, one = '1', ...more] = sides.map((side) =>
+    plainNumber((field.counts === 'price' ? side.replace(/^\$/, '') : side).trim()),
+  );
+  if (many === null || one === null || more.length > 0 || D(one).isZero()) return refused;
+  const places = placesOfQuantity(field);
+  if (D(many).decimalPlaces() > places)
+    return { problem: `This goes to ${places} decimals at most.` };
+  const value = D(many).div(one).toDecimalPlaces(places);
+  return value.gte(tooManyFor(field))
+    ? { problem: 'This number is too large.' }
+    : { value: value.toFixed() };
+}
+
 /** A year no record of ours carries is a slip of the keyboard: a date field takes the year 0026. */
 const plausibleYear = (iso: string): boolean => iso >= '1900-01-01' && iso < '2200-01-01';
 
-function readDate(typed: string, quarterEnd: boolean): TypedValue {
+export function readDate(typed: string, quarterEnd = false): TypedValue {
   const text = typed.trim();
   if (!isCalendarDate(text)) return { problem: 'Give the whole date.' };
   if (!plausibleYear(text)) return { problem: 'Check the year of this date.' };
@@ -119,6 +149,8 @@ export function readTyped(field: FieldType, typed: string): TypedValue {
       return readPercent(typed);
     case 'multiple':
       return readMultiple(typed);
+    case 'quantity':
+      return readQuantity(field, typed);
     case 'count': {
       const value = plainNumber(typed.trim());
       return value === null || !/^\d{1,9}$/.test(value)
@@ -130,13 +162,19 @@ export function readTyped(field: FieldType, typed: string): TypedValue {
         ? { value: typed.trim() }
         : { problem: 'Type a year, such as 2024.' };
     case 'date':
-      return readDate(typed, false);
+      return readDate(typed);
     case 'quarter_end':
       return readDate(typed, true);
     case 'currency':
       return /^[A-Za-z]{3}$/.test(typed.trim())
         ? { value: typed.trim().toUpperCase() }
         : { problem: 'Type the three-letter code, such as USD.' };
+    case 'country': {
+      const code = countryOf(typed);
+      return code === null
+        ? { problem: 'Type a country by its name or its two-letter code, such as Germany or DE.' }
+        : { value: code };
+    }
     case 'email':
       return z.email().safeParse(typed.trim()).success
         ? { value: typed.trim() }
@@ -170,6 +208,14 @@ export function asTyped(field: FieldType, value: string | null): string {
       return D(value).times(100).toFixed();
     case 'multiple':
       return D(value).toFixed();
+    case 'country':
+      return countryNameOf(value);
+    case 'quantity': {
+      const figure = D(value);
+      if (field.counts === 'ratio') return `${figure.toFixed()}:1`;
+      const least = field.counts === 'price' ? 2 : 0;
+      return withSeparators(figure.toFixed(Math.max(least, figure.decimalPlaces())));
+    }
     case 'text':
     case 'name':
     case 'count':

@@ -1,15 +1,22 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { failing, mockApi, ok } from '../../test/api-mock.js';
+import { namesHold } from '@pb/workflows';
+import { failing, mockApi, narrowing, ok } from '../../test/api-mock.js';
+import { downloadOf, exportRoute, shownTable } from '../../test/downloads.js';
 import {
   commitmentListFixture,
   NOTICE_ID,
   noticePageFixture,
+  noticeRows,
 } from '../../test/fixtures-capital.js';
-import { sentRequests } from '../../test/fixtures-valuations.js';
+import { sentPosts, sentRequests } from '../../test/fixtures-valuations.js';
+import { vehicleListFixture } from '../../test/fixtures-vehicles-sponsors.js';
 import { renderWithQuery } from '../../test/render.js';
+import { searchNow, setSearch } from '../../test/router-mock.js';
+import { differences } from '../../test/same-table.js';
 import { CapitalActivityPage, CommitmentsPage } from './CapitalActivity.js';
+import { noticeCounts, noticeSubject } from './notices.js';
 
 vi.mock('@tanstack/react-router', async () =>
   (await import('../../test/router-mock.js')).routerMock(),
@@ -19,6 +26,14 @@ vi.mock('@tanstack/react-router', async () =>
 
 const NOTICES = '/api/v1/capital-notices?limit=200';
 const COMMITMENTS = '/api/v1/commitments';
+const byFilters = narrowing((items) => noticePageFixture(items), noticeRows(), {
+  state: (n, state) => n.state === state,
+  noticeType: (n, type) => n.noticeType === type,
+  vehicleId: (n, vehicle) => n.vehicleId === vehicle,
+  q: (n, words) => namesHold([noticeSubject(n), n.vehicleName], words),
+});
+const creditVehicle =
+  noticeRows().find((n) => n.vehicleName === 'Beach Credit Partners I')?.vehicleId ?? 'none';
 
 async function pick(combobox: string, option: string): Promise<void> {
   await userEvent.click(screen.getByRole('combobox', { name: combobox }));
@@ -115,25 +130,81 @@ describe('capital activity board', () => {
     for (const words of said) expect(words).toHaveClass('pb-meta');
   });
 
-  it('filters the one unfiltered list in the browser', { timeout: 15_000 }, async () => {
-    mockApi({ [NOTICES]: ok(noticePageFixture()) });
+  it('says under where a notice stands that something stands out about it, in both lists', async () => {
+    const page = noticePageFixture();
+    const toCheck = [{ id: NOTICE_ID.extracted, count: 2 }];
+    mockApi({ [NOTICES]: ok({ ...page, toCheck }), '/api/v1/exports': exportRoute });
+    renderWithQuery(<CapitalActivityPage />);
+    for (const name of ['Capital notices', 'Notices in flight or due soon']) {
+      const table = await screen.findByRole('table', { name });
+      const words = within(table).getByText('2 things stand out');
+      expect(words.closest('td')).toHaveTextContent('Extracted2 things stand out');
+      // The state is a word of its own in the file, which a filter of a workbook goes by.
+      const { file } = await downloadOf(name);
+      expect(differences(shownTable(name), file)).toEqual([]);
+      expect(file.headings.at(-1)).toBe('Stands out');
+      expect(file.rows.map((row) => row.at(-1)?.text).filter((said) => said !== '')).toEqual([
+        '2 things stand out',
+      ]);
+    }
+  });
+
+  it(
+    'keeps its filters in the address and asks the API for what they leave',
+    { timeout: 15_000 },
+    async () => {
+      mockApi({ '/api/v1/capital-notices': byFilters });
+      renderWithQuery(<CapitalActivityPage />);
+      await screen.findByRole('table', { name: 'Capital notices' });
+      const firstCells = (): string[] =>
+        firstColumn(screen.getByRole('table', { name: 'Capital notices' }));
+      await userEvent.click(screen.getByRole('switch', { name: 'Include reconciled' }));
+      expect(screen.getByTestId('notice-count')).toHaveTextContent('5 notices shown');
+      await pick('Type', 'Capital call');
+      expect(firstCells()).toHaveLength(2);
+      await pick('Vehicle', 'Beach Credit Partners I');
+      expect(firstCells()).toEqual(['Jul 2, 2025Due in 2 days']);
+      await pick('State', 'Reviewed');
+      expect(screen.getByText('No notices match these filters')).toBeInTheDocument();
+      expect(screen.getByTestId('notice-count')).toHaveTextContent('0 notices shown');
+      expect(searchNow()).toEqual({
+        settled: 'no',
+        type: 'notice_type.capital_call',
+        vehicle: creditVehicle,
+        state: 'Reviewed',
+      });
+      // Asked of the API, a filter counts past the first page of the register.
+      await waitFor(() =>
+        expect(sentRequests().map(([url]) => url)).toContain(
+          `${NOTICES}&state=Reviewed&vehicleId=${creditVehicle}&noticeType=notice_type.capital_call`,
+        ),
+      );
+    },
+  );
+
+  it('takes away the notices its filters leave, those behind the page on screen included', async () => {
+    setSearch({ vehicle: creditVehicle, settled: 'no' });
+    mockApi({ '/api/v1/capital-notices': byFilters, '/api/v1/exports': exportRoute });
     renderWithQuery(<CapitalActivityPage />);
     await screen.findByRole('table', { name: 'Capital notices' });
-    const firstCells = (): string[] =>
-      firstColumn(screen.getByRole('table', { name: 'Capital notices' }));
-    await userEvent.click(screen.getByRole('switch', { name: 'Include reconciled' }));
-    expect(screen.getByTestId('notice-count')).toHaveTextContent('5 notices shown');
-    await pick('Type', 'Capital call');
-    expect(firstCells()).toHaveLength(2);
-    await pick('Vehicle', 'Beach Credit Partners I');
-    expect(firstCells()).toEqual(['Jul 2, 2025Due in 2 days']);
-    await pick('State', 'Reviewed');
-    expect(screen.getByText('No notices match these filters')).toBeInTheDocument();
-    expect(screen.getByTestId('notice-count')).toHaveTextContent('0 notices shown');
-
-    // The whole list, and who is signed in, whose role says what the header offers: nothing else.
-    const urls = sentRequests().map(([url]) => url);
-    expect([...new Set(urls)].sort()).toEqual(['/api/v1/auth/me', NOTICES]);
+    const { file } = await downloadOf('Capital notices');
+    expect(differences(shownTable('Capital notices'), file)).toEqual([]);
+    expect(file.rows.length).toBeGreaterThan(0);
+    expect(file.about.get('Filter: Vehicle')).toBe('Beach Credit Partners I');
+    expect(file.about.get('Filter: Settled notices')).toBe('Left out');
+    expect(file.about.get('As of')).toBe('2025-06-30');
+    expect(sentPosts()).toEqual([
+      [
+        '/api/v1/exports',
+        {
+          list: 'notices',
+          filters: { vehicle: creditVehicle, settled: 'no' },
+          rows: file.rows.length,
+        },
+      ],
+    ]);
+    const attention = await downloadOf('Notices in flight or due soon');
+    expect(differences(shownTable('Notices in flight or due soon'), attention.file)).toEqual([]);
   });
 
   it('pages a long register 25 notices at a time and starts again when a filter changes', async () => {
@@ -162,22 +233,65 @@ describe('capital activity board', () => {
     expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument();
   });
 
-  it('says only the first 200 are shown when more exist, and counts nothing from a partial page', async () => {
-    mockApi({ [NOTICES]: ok(noticePageFixture(undefined, 'next-page')) });
+  it('says only the first 200 are shown when more exist, and counts what waits all the same', async () => {
+    // Every notice that waits comes with each page of the register, however long that is.
+    const { items } = noticePageFixture();
+    const waiting = items.filter((n) => n.state !== 'Reconciled');
+    const paid = items.filter((n) => n.state === 'Reconciled');
+    mockApi({ [NOTICES]: ok({ ...noticePageFixture(paid, 'next-page'), attention: waiting }) });
     renderWithQuery(<CapitalActivityPage />);
     expect(await screen.findByTestId('notice-count')).toHaveTextContent(
-      '6 notices shown. Showing the first 200; more exist.',
+      `${paid.length} notice shown. Showing the first 200; more exist.`,
     );
-    for (const label of ['Overdue', 'Due soon', 'In flight', 'Reconciled']) {
-      expect(within(tile('notice-tiles', label)).getByText('-'), label).toBeInTheDocument();
-      expect(
-        within(tile('notice-tiles', label)).getByText(
-          'Not calculable: more rows than one page holds',
-        ),
-        label,
-      ).toBeInTheDocument();
-      expect(tile('notice-tiles', label), label).not.toHaveAttribute('data-tone');
-    }
+    const counted = noticeCounts(waiting, 3);
+    expect(tile('notice-tiles', 'Overdue')).toHaveTextContent(String(counted.overdue));
+    expect(tile('notice-tiles', 'Overdue')).toHaveAttribute('data-tone', 'bad');
+    expect(tile('notice-tiles', 'Due soon')).toHaveTextContent(String(counted.dueSoon));
+    expect(tile('notice-tiles', 'In flight')).toHaveTextContent(String(waiting.length));
+    // The paid ones are on the pages that are not here: their count is not guessed.
+    const label = 'Reconciled';
+    expect(within(tile('notice-tiles', label)).getByText('-')).toBeInTheDocument();
+    expect(
+      within(tile('notice-tiles', label)).getByText(
+        'Not calculable: more rows than one page holds',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('offers a vehicle and a type whose notices are older than what is read, and asks for theirs', async () => {
+    const { items } = noticePageFixture();
+    const older = { ...vehicleListFixture().items[2]!, name: 'Sample Beach Direct I' };
+    mockApi({
+      [NOTICES]: ok(noticePageFixture(items, 'next-page')),
+      '/api/v1/capital-notices': ok(noticePageFixture([])),
+      '/api/v1/vehicles': ok(vehicleListFixture([older])),
+      '/api/v1/taxonomy': ok({
+        domains: [
+          {
+            domain: 'notice_type',
+            terms: [
+              {
+                code: 'notice_type.fee_notice',
+                label: 'Fee notice',
+                parentCode: null,
+                active: true,
+                sortOrder: 1,
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    renderWithQuery(<CapitalActivityPage />);
+    await screen.findByRole('table', { name: 'Capital notices' });
+    await waitFor(() => expect(sentRequests().map(([url]) => url)).toContain('/api/v1/taxonomy'));
+    await pick('Vehicle', older.name);
+    await pick('Type', 'Fee notice');
+    await waitFor(() =>
+      expect(sentRequests().at(-1)?.[0]).toBe(
+        `${NOTICES}&vehicleId=${older.id}&noticeType=notice_type.fee_notice`,
+      ),
+    );
   });
 
   it('says when nothing needs attention', async () => {
@@ -374,6 +488,41 @@ describe('commitments and unfunded', () => {
     const table = await screen.findByRole('table', { name: 'Commitments' });
     const row = within(table).getByText('Oysterbed Credit Fund I').closest('tr')!;
     expect(within(row).getAllByRole('cell')[6]).toHaveTextContent(/^\$0\.0MRealized$/);
+  });
+
+  it('keeps what was called on a commitment whose position was sold, and says that what came back is not on record', async () => {
+    // As the API answers one sold for over 90 days with no payment for the sale (docs/08 rule 18.4).
+    const list = commitmentListFixture();
+    list.items = list.items.map((row) =>
+      row.sponsorFundName === 'Oysterbed Credit Fund I'
+        ? {
+            ...row,
+            payments: 'missing' as const,
+            called: '32427000',
+            distributed: null,
+            recallable: null,
+            unfunded: null,
+            nav: '0',
+            navDate: null,
+            reported: null,
+            markReason: null,
+            irrFlag: 'payments_missing' as const,
+          }
+        : row,
+    );
+    mockApi({ [COMMITMENTS]: ok(list) });
+    renderWithQuery(<CommitmentsPage />);
+    const table = await screen.findByRole('table', { name: 'Commitments' });
+    const cells = within(
+      within(table).getByText('Oysterbed Credit Fund I').closest('tr')!,
+    ).getAllByRole('cell');
+    expect(cells[3]).toHaveTextContent(/^\$32\.4M$/);
+    expect(cells[4]).toHaveTextContent(/^- What was received is not on record$/);
+    // What may be called again came back first, so what is left to call is open for the same reason.
+    expect(cells[5]).toHaveTextContent(/^- What was received is not on record$/);
+    expect(cells[6]).toHaveTextContent(/^\$0\.0MRealized$/);
+    expect(cells[7]).toHaveTextContent(/^- What was received is not on record$/);
+    expect(cells[8]).toHaveTextContent('Not calculable: payments are missing from the record');
   });
 
   it('shows what each commitment has returned: the multiple with what came back under it, and the IRR', async () => {
@@ -598,6 +747,28 @@ describe('commitments and unfunded', () => {
       /^\$31\.0MNo commitment date on record$/,
     );
     expect(committed('Kelpwood Fund I')).toHaveTextContent(/^\$25\.0MMar 31, 2015$/);
+  });
+
+  it('says under each fund what it charges and when it ends, and nothing where that is not on record', async () => {
+    const list = commitmentListFixture();
+    const [first, second] = list.items;
+    if (first === undefined || second === undefined) throw new Error('fixture has no commitments');
+    list.items[0] = {
+      ...first,
+      terms: { ...first.terms, managementFee: '0.0175', investmentPeriodEnd: '2024-12-31' },
+    };
+    mockApi({ [COMMITMENTS]: ok(list) });
+    renderWithQuery(<CommitmentsPage />);
+    const table = await screen.findByRole('table', { name: 'Commitments' });
+    const lines = (name: string): (string | null)[] =>
+      [...within(table).getByText(name).closest('td')!.querySelectorAll('.pb-cell-sub')]
+        .slice(1)
+        .map((line) => line.textContent);
+    expect(lines(first.sponsorFundName)).toEqual([
+      '1.75% fee',
+      'Investment period ended Dec 31, 2024',
+    ]);
+    expect(lines(second.sponsorFundName)).toEqual([]);
   });
 
   it('filters by vehicle, dropping the client column and the all-vehicle total', async () => {

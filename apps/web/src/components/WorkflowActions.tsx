@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   Button,
@@ -15,6 +15,7 @@ import {
 } from '@fluentui/react-components';
 import { dialogSurfaceMotion, useReducedMotion } from './motion.js';
 import { Badge, Card, SectionHeader } from './ui.js';
+import { useFocusBack } from '../lib/focus-back.js';
 import { commandLabel } from '../lib/states.js';
 import type { CommandOption } from '../lib/states.js';
 import { blockedTitle, isReason, MIN_REASON_LENGTH } from '../lib/workflow.js';
@@ -167,15 +168,7 @@ export function ReasonDialog({
   const unchosen = choice !== undefined && chosen === null;
   const valid = isReason(reason) && !unchosen;
   const motion = dialogSurfaceMotion(useReducedMotion());
-  // It has no trigger of its own: once it has gone, and holds the focus inside itself no longer,
-  // focus goes back to what it was opened from.
-  const [opener] = useState(() => document.activeElement);
-  useEffect(
-    () => () => {
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
-    },
-    [opener],
-  );
+  useFocusBack();
   return (
     <Dialog
       open
@@ -256,7 +249,8 @@ export function ReasonDialog({
 }
 
 /**
- * The page's one status region: the latest action result, good or refused (AdminFlags pattern).
+ * The one status region of a page, or of a part of one that takes its own actions (its tasks, its
+ * comments): the latest action result, good or refused (AdminFlags pattern).
  * With an `id` it can take focus from a script (never on the way through the page with Tab): a
  * page moves focus here when a command leaves the person no button to land on.
  */

@@ -1,7 +1,8 @@
 import { D } from '@pb/calc';
 import { readAccount } from './account.js';
-import { doubted, mayBeInFull } from './answers.js';
+import { doubted, mayBeInFull, mayBeInThousands } from './answers.js';
 import { bankLines } from './bank.js';
+import { sameName } from './companies.js';
 import { doubt } from './draft.js';
 import type { Draft } from './draft.js';
 import type { Assumed, Fact } from './facts.js';
@@ -11,14 +12,21 @@ import type { Account } from './file.js';
 import { readHoldings } from './holdings.js';
 import { partsOf, titlesOf } from './kind.js';
 import type { PaperPart, Title, TitleKind } from './kind.js';
-import { namesOf } from './names.js';
-import type { PaperNames } from './names.js';
+import type { Called } from './labels.js';
+import { accountKey, accountsListed } from './listed.js';
+import type { Listed } from './listed.js';
+import { nameFigure, namesOf, severalNames } from './names.js';
+import type { NamesInput, PaperNames } from './names.js';
 import { mainHalf, readNotice } from './notice.js';
 import type { Paper } from './paper.js';
+import { asPrinted, pageOf } from './quotes.js';
 import { gap } from './reading.js';
-import type { PaperReading, ReadFigure } from './reading.js';
+import type { PaperAccount, PaperReading, ReadFigure } from './reading.js';
+import { calledIn } from './remembered.js';
+import type { RememberedLabel } from './remembered.js';
 import { readCompany, readFund } from './report.js';
-import { grouped, listed } from './say.js';
+import { grouped, listed, pagesSaid } from './say.js';
+import { listsOf } from './schedules.js';
 import { sheetOf } from './sheet.js';
 import type { Sheet } from './sheet.js';
 import { noticeSheet } from './stated.js';
@@ -30,6 +38,15 @@ import { accountSheet, withOwners } from './whose.js';
 export interface ReadOptions {
   /** The kind a person says it is, when they know better than its title. */
   as?: PaperKind;
+  /** What its manager calls lines the lists have under other names (D41). */
+  remembered?: readonly RememberedLabel[];
+}
+
+/** A paper that was read, and what it gives for each account it lists by name. */
+export interface OpenPaper {
+  reading: PaperReading;
+  /** The paper read for one of `reading.accounts` alone; null for a name that is none of them. */
+  readFor: (account: string) => PaperReading | null;
 }
 
 /**
@@ -37,18 +54,45 @@ export interface ReadOptions {
  * its words. A file with several papers in it is read as the first, or as the first of the kind
  * asked for, and a note says what else it holds: `papersIn` gives each to be read by itself.
  */
-export function readPaper(paper: Paper, options: ReadOptions = {}): PaperReading {
-  if (paper.lines.length === 0) return unread([NOTHING_TO_READ]);
+export const readPaper = (paper: Paper, options: ReadOptions = {}): PaperReading =>
+  openPaper(paper, options).reading;
+
+export function openPaper(given: Paper, options: ReadOptions = {}): OpenPaper {
+  const { remembered = [] } = options;
+  const paper = remembered.length === 0 ? given : { ...given, remembered };
+  // What a person says it is stands, and every figure of it is theirs to give from its page.
+  if (paper.lines.length === 0)
+    return {
+      reading: { ...unread([NOTHING_TO_READ]), kind: options.as ?? null },
+      readFor: () => null,
+    };
   const parts = partsOf(paper, titlesOf(paper));
   const part = partFor(parts, options.as);
   const as = options.as ?? null;
-  if (part === undefined) return withPages(paper, readOne(paper, null, as), []);
+  if (part === undefined) return withAccounts(paper, openOne(paper, null, as), []);
   const accounts = accountsOf(paper, parts, part.title, as);
   const own = accounts[0]?.paper ?? paper;
-  return withPages(paper, readOne(own, titleOn(own, paper, part.title), as), [
+  return withAccounts(paper, openOne(own, titleOn(own, paper, part.title), as), [
     ...otherKinds(parts, part.title.kind),
     ...otherAccounts(accounts, part.title.kind),
   ]);
+}
+
+/** One paper with the accounts it lists, each to be read when it is asked for. */
+function withAccounts(paper: Paper, one: OpenOne, others: readonly string[]): OpenPaper {
+  const listed = one.accounts();
+  const accounts = listed.map(({ name, page, quote, amount }) => ({ name, page, quote, amount }));
+  const finish = (reading: PaperReading): PaperReading =>
+    withPages(paper, { ...reading, accounts }, others);
+  const isSaid = listed.some(({ given }) => given !== undefined);
+  const own = isSaid ? withoutMoney(one.reading) : one.reading;
+  return {
+    reading: finish(accounts.length === 0 ? own : { ...own, investor: investorOf(own, accounts) }),
+    readFor: (name) => {
+      const account = listed.find((other) => accountKey(other.name) === accountKey(name));
+      return account === undefined ? null : finish(one.readFor(account));
+    },
+  };
 }
 
 /** The papers a file holds, in its order, each with its own pages: a statement for each of our vehicles, say. */
@@ -81,27 +125,103 @@ function accountsOf(
 function withPages(paper: Paper, reading: PaperReading, others: readonly string[]): PaperReading {
   const { kind, notes } = reading;
   if (kind === null) return { ...reading, notes: [...blankNotes(paper), ...notes] };
-  return withScans(paper, {
+  return besideItsPage(paper, {
     ...reading,
-    notes: [...blankNotes(paper), ...scanNotes(paper), ...others, ...notes],
+    notes: [
+      ...blankNotes(paper),
+      ...scanNotes(paper),
+      ...others,
+      ...notes,
+      ...rememberedNotes(paper),
+    ],
   });
 }
 
-/** One paper under one title. */
-function readOne(paper: Paper, title: Title | null, as: PaperKind | null): PaperReading {
+/** Whom a paper with several accounts is for: a name that only begins like them is no more than their first line. */
+function investorOf({ investor }: PaperReading, accounts: readonly PaperAccount[]): ReadFigure {
+  const own = accountKey(investor.value ?? '');
+  const keys = accounts.map(({ name }) => accountKey(name));
+  const isPart = !keys.includes(own) && keys.some((key) => key.startsWith(own));
+  return isPart ? severalNames(accounts.map(({ name }) => name)) : investor;
+}
+
+/** A letter that gives several accounts an amount each: no figure of money in it is of all of them. */
+function withoutMoney(
+  reading: PaperReading,
+  amount: ReadFigure = gap(OF_ONE_OF_THEM),
+): PaperReading {
+  const figures = Object.entries(reading.figures).map(([key, figure]): [string, ReadFigure] => [
+    key,
+    figure.amount === null ? figure : gap(OF_ONE_OF_THEM),
+  ]);
+  return { ...reading, figures: { ...Object.fromEntries(figures), amount }, checks: [] };
+}
+const OF_ONE_OF_THEM =
+  'The paper gives several accounts an amount each in its sentences, and does not say whose this is.';
+
+/** One paper under one title, with the accounts it lists. */
+interface OpenOne {
+  reading: PaperReading;
+  accounts: () => Listed[];
+  readFor: (account: Listed) => PaperReading;
+}
+
+const readOne = (paper: Paper, title: Title | null, as: PaperKind | null): PaperReading =>
+  openOne(paper, title, as).reading;
+
+function openOne(paper: Paper, title: Title | null, as: PaperKind | null): OpenOne {
   const sheets = sheetsOf(paper);
   const { kind, evidence, why } = settle(as, title, sheets);
-  if (kind === null) return unread(why === null ? [] : [why]);
+  if (kind === null) {
+    const reading = unread(why === null ? [] : [why]);
+    return { reading, accounts: () => [], readFor: () => reading };
+  }
+  const sheet = sheets[kind]();
+  const input: NamesInput = {
+    ...{ sheet, strips: stripsOf(sheet), title, kind },
+    bank: bankLines(sheet.lines),
+  };
+  const names = namesOf(input);
+  const read = (whose: PaperNames): PaperReading =>
+    readNamed({ kind, evidence, sheets, input }, whose);
+  const readPart = (part: Paper): PaperReading =>
+    readOne(part, titlesOf(part).find((one) => one.kind === title?.kind) ?? null, kind);
+  return {
+    reading: read(names),
+    accounts: () => accountsListed(input, names, readPart),
+    readFor: ({ name, page, quote, part, given }) => {
+      const investor = nameFigure(name, { page, quote });
+      if (given !== undefined) return withoutMoney(read({ ...names, investor }), given);
+      if (part === null) return read({ ...names, investor });
+      const own = openOne(
+        part,
+        titlesOf(part).find((one) => one.kind === title?.kind) ?? null,
+        kind,
+      );
+      return { ...own.readFor({ name, page, quote, amount: null, part: null }), evidence };
+    },
+  };
+}
+
+/** What a paper says of the investor its names give. */
+function readNamed(
+  {
+    kind,
+    evidence,
+    sheets,
+    input: { title, bank },
+  }: { kind: PaperKind; evidence: string[]; sheets: Sheets; input: NamesInput },
+  names: PaperNames,
+): PaperReading {
   const sheet = sheets[kind];
-  const bank = bankLines(sheet().lines);
-  const names = namesOf({ sheet: sheet(), strips: stripsOf(sheet()), title, kind, bank });
   const ofAll = OF_ALL.test(title?.text ?? '');
   const draft = draftFor(kind, sheets, names);
+  if (TAKEN_BACK.test(title?.text ?? '')) doubt(draft, Object.keys(draft.figures), IS_TAKEN_BACK);
   if (kind === 'capital_account' && !names.investor.sure && (ofAll || title === null))
     doubt(draft, amountsIn(draft), ofAll ? OF_ALL_PARTNERS : UNTITLED);
   doubtScale(draft, kind);
   doubtFullAmounts(draft, kind, sheet().facts);
-  const { currency, notes } = currencyOf(draft, sheet().facts);
+  const { currency, notes } = currencyOf(draft, [...sheet().facts, ...draft.said]);
   return {
     kind,
     evidence,
@@ -116,9 +236,15 @@ function readOne(paper: Paper, title: Title | null, as: PaperKind | null): Paper
       ...(bank.size > 0 ? [PAYMENT_DETAILS] : []),
     ],
     holdings: draft.holdings,
+    totals: draft.totals,
+    accounts: [],
   };
 }
 
+/** "Cancellation of Capital Call Notice No. 7". */
+const TAKEN_BACK =
+  /\b(?:cancel(?:s|l?ed|l?ing|lation)?|void(?:ed)?|withdraw(?:n|al)|resci(?:nded|ssion)|revoked|superseded)\b/i;
+const IS_TAKEN_BACK = 'The title says that the paper is taken back.';
 /** "Statement of Changes in Partners' Capital": the account of all of them together. */
 const OF_ALL =
   /\b(?:partners|members|shareholders|investors)['\u2019] (?:capital|equity)\b|\bnet assets\b/i;
@@ -129,8 +255,8 @@ const UNTITLED =
 const amountsIn = ({ figures }: Draft): string[] =>
   Object.entries(figures).flatMap(([key, { amount }]) => (amount === null ? [] : [key]));
 
-const NOTHING_TO_READ =
-  'No page of this paper has text on it that can be read: it is a scan or a picture, or its letters are stored in a way that cannot be told. Ask the sender for the original file, or enter the figures by hand.';
+export const NOTHING_TO_READ =
+  'No page of this paper has text on it that can be read: it is a scan or a picture, or its letters are stored in a way that cannot be told. Ask the sender for the original file, or say what the paper is and type its figures with the page beside them.';
 const PAYMENT_DETAILS =
   'The paper says where to pay. Those lines are left out here: check them with the manager by phone before any money moves.';
 
@@ -148,11 +274,13 @@ function unread(notes: readonly string[]): PaperReading {
     checks: [],
     notes: [...notes],
     holdings: [],
+    totals: [],
+    accounts: [],
   };
 }
 
-/** What a page has that was not read: a picture, or amounts turned another way than the rest. */
-export function blankNotes({ blankPages, sideways = [], lines }: Paper): string[] {
+/** What a page has that was not read: a picture, amounts turned another way than the rest, or signs nobody can tell. */
+export function blankNotes({ blankPages, sideways = [], lost = [], lines }: Paper): string[] {
   if (lines.length === 0) return [];
   return [
     ...ofPages(
@@ -165,10 +293,15 @@ export function blankNotes({ blankPages, sideways = [], lines }: Paper): string[
       'has amounts printed another way round than the rest of it, and they were not read. Look at them yourself.',
       'have amounts printed another way round than the rest of them, and they were not read. Look at them yourself.',
     ),
+    ...ofPages(
+      lost,
+      'has letters or digits that the file does not name, and the words and figures they stand in were left out. Look at them yourself.',
+      'have letters or digits that the file does not name, and the words and figures they stand in were left out. Look at them yourself.',
+    ),
   ];
 }
 const ofPages = (pages: readonly number[], one: string, several: string): string[] => {
-  const named = listed(pages.map(String));
+  const named = pagesSaid(pages);
   if (pages.length === 0) return [];
   return [pages.length === 1 ? `Page ${named} ${one}` : `Pages ${named} ${several}`];
 };
@@ -179,14 +312,44 @@ const scanNotes = ({ recognized = [] }: Paper): string[] =>
     'is a picture, and a machine recognized its words. Compare every figure with the page before you accept it.',
     'are pictures, and a machine recognized their words. Compare every figure with the page before you accept it.',
   );
+/** What of a paper is read by words that are its manager's own. */
+const rememberedNotes = ({ remembered = [] }: Paper): string[] =>
+  remembered.map(
+    ({ label, readsAs }) =>
+      `"${label}" is read as "${readsAs}" here, as it was remembered for papers of this manager.`,
+  );
 const RECOGNIZED =
   'The page is a picture, and a machine recognized its words: a digit may be wrong. Compare it with the page.';
+const LETTERS_LOST =
+  'The file does not say what some of the letters or digits on this page are, so the figure may be another one\u2019s. Compare it with the page.';
 
-/** Nothing on a scan is sure, whatever its label: the digits themselves are a machine's reading. */
-function withScans({ recognized = [] }: Paper, reading: PaperReading): PaperReading {
-  if (recognized.length === 0) return reading;
-  const look = (figure: ReadFigure): ReadFigure =>
-    figure.page !== null && recognized.includes(figure.page) ? doubted(figure, RECOGNIZED) : figure;
+/**
+ * How a figure is held against its page: its words as they are printed there, and never sure on a
+ * scan, whatever its label, for the digits themselves are a machine's reading. Nor is it beside
+ * what cannot be read: the figure under our own name may be the one that is lost.
+ */
+export function besidePage({
+  recognized = [],
+  lost = [],
+  lines,
+}: Paper): (figure: ReadFigure) => ReadFigure {
+  const texts = new Map<number, string>();
+  const textOf = (page: number): string => {
+    const text = texts.get(page) ?? pageOf(lines.filter((line) => line.page === page));
+    texts.set(page, text);
+    return text;
+  };
+  return (figure) => {
+    const { page, quote } = figure;
+    if (page === null || quote === null) return figure;
+    const found = { ...figure, quote: asPrinted(quote, textOf(page)) };
+    if (recognized.includes(page)) return doubted(found, RECOGNIZED);
+    return lost.includes(page) ? doubted(found, LETTERS_LOST) : found;
+  };
+}
+
+function besideItsPage(paper: Paper, reading: PaperReading): PaperReading {
+  const look = besidePage(paper);
   const { fund, investor, manager, company, figures, holdings } = reading;
   return {
     ...reading,
@@ -210,8 +373,10 @@ const MOST: Readonly<Record<PaperKind, string>> = {
 
 /** "(In thousands)" left standing over amounts that are printed in full. */
 function doubtScale(draft: Draft, kind: PaperKind): void {
-  const scaled = Object.entries(draft.figures).flatMap(([key, { value, amount }]) =>
-    value === null || amount === null || D(value).eq(D(amount)) ? [] : [{ key, amount: D(amount) }],
+  const scaled = Object.entries(draft.figures).flatMap(([key, { value, amount, ownUnit }]) =>
+    value === null || amount === null || ownUnit === true || D(value).eq(D(amount))
+      ? []
+      : [{ key, amount: D(amount) }],
   );
   const beyond = scaled.find(({ amount }) => amount.abs().gt(MOST[kind]));
   if (beyond === undefined) return;
@@ -235,21 +400,22 @@ const LEAST: Readonly<Partial<Record<PaperKind, Readonly<Record<Assumed, string>
 /** "Total commitments $1,250,000" of a whole fund, on a paper that never says what unit it prints. */
 function doubtFullAmounts(draft: Draft, kind: PaperKind, facts: readonly Fact[]): void {
   const plain = facts.filter(
-    ({ kind: one, value, name }) => one === 'plain' && value !== null && isMoney(name.concept),
+    ({ kind: one, value, ownUnit, name }) =>
+      one === 'plain' && value !== null && !ownUnit && isMoney(name.concept),
   );
   const assumed = new Set(plain.flatMap(({ assumed }) => assumed ?? []));
   const named = plain.some(({ assumed, scale }) => assumed === null && scale !== null);
   const least = LEAST[kind]?.[assumed.has('currency') ? 'currency' : 'size'];
   if (least === undefined || assumed.size === 0 || named) return;
-  const money = Object.entries(draft.figures).flatMap(([key, { amount }]) =>
-    amount === null ? [] : [{ key, amount: D(amount).abs() }],
+  const money = Object.entries(draft.figures).flatMap(([key, { amount, ownUnit }]) =>
+    amount === null || ownUnit === true ? [] : [{ key, amount: D(amount).abs() }],
   );
   const [largest] = money.toSorted((a, b) => b.amount.cmp(a.amount));
   if (largest === undefined || largest.amount.gte(least)) return;
   doubt(
     draft,
     money.map(({ key }) => key),
-    `The paper does not name the unit of its amounts, and in whole units the largest would be only ${grouped(largest.amount.toFixed())}: they may be in thousands.`,
+    mayBeInThousands(grouped(largest.amount.toFixed())),
   );
 }
 
@@ -275,13 +441,17 @@ function sheetsOf(paper: Paper): Sheets {
     let made: Sheet | null = null;
     return () => (made ??= make());
   };
-  const account = once(() => accountSheet(paper));
+  const { remembered } = paper;
+  const called = (kind: PaperKind): Called => calledIn(remembered, kind);
+  const account = once(() => accountSheet(paper, called('capital_account')));
   return {
     capital_account: account,
-    fund_report: account,
-    company_report: once(() => sheetOf(paper, COMPANY_WORDS)),
-    capital_call: once(() => noticeSheet(paper, false)),
-    distribution: once(() => noticeSheet(paper, true)),
+    // The two are one sheet unless something is remembered of either.
+    fund_report:
+      remembered === undefined ? account : once(() => accountSheet(paper, called('fund_report'))),
+    company_report: once(() => sheetOf(paper, COMPANY_WORDS, { called: called('company_report') })),
+    capital_call: once(() => noticeSheet(paper, false, called('capital_call'))),
+    distribution: once(() => noticeSheet(paper, true, called('distribution'))),
   };
 }
 
@@ -358,6 +528,9 @@ function reportKind(sheets: Sheets, title: Title | null): Settled {
     .flatMap((strip) => strip.facts);
   const kind = namedIn(ofFund, FUND_FIGURES).length === 0 ? 'capital_account' : 'fund_report';
   if (fund.length >= 3) return { kind, evidence: fund.slice(0, 3), why: null };
+  const held = companiesHeld(sheets);
+  if (held > 1 || (held === 1 && OF_COMPANIES.test(title?.text ?? '')))
+    return { kind: 'fund_report', evidence: [costAndValue(held)], why: null };
   const company = namedIn(sheets.company_report().facts, COMPANY_FIGURES);
   if (company.length >= 2)
     return { kind: 'company_report', evidence: company.slice(0, 3), why: null };
@@ -371,6 +544,18 @@ function reportKind(sheets: Sheets, title: Title | null): Settled {
     return { kind: 'company_report', evidence: company, why: null };
   return { kind: null, evidence: [], why: null };
 }
+
+/** How many companies a paper gives a cost and a value for, in a list of what a fund holds. */
+function companiesHeld(sheets: Sheets): number {
+  const lists = listsOf(sheets.company_report(), null).filter(({ why }) => why === null);
+  const names = lists.flatMap((list) => list.names.map(sameName));
+  return new Set(names).size;
+}
+const OF_COMPANIES = /\b(?:investments|holdings|companies|track record)\b/i;
+const costAndValue = (count: number): string =>
+  count === 1
+    ? 'what one company cost and what it is worth'
+    : `what each of ${String(count)} companies cost and what it is worth`;
 
 const NO_KIND =
   'Nothing on this paper says that it is a capital account statement, a capital call, a distribution or a quarterly report, so no figure was read. Choose what it is, or enter its figures by hand.';
@@ -404,7 +589,7 @@ const NOTICE_WORDS = {
 
 // Its figures.
 
-function draftFor(kind: PaperKind, sheets: Sheets, { fund, investor }: PaperNames): Draft {
+function draftFor(kind: PaperKind, sheets: Sheets, { fund, investor, company }: PaperNames): Draft {
   const sheet = sheets[kind]();
   switch (kind) {
     case 'capital_account':
@@ -414,10 +599,10 @@ function draftFor(kind: PaperKind, sheets: Sheets, { fund, investor }: PaperName
     case 'distribution':
       return readNotice(sheet, true, investor.value);
     case 'company_report':
-      return readCompany(sheet);
+      return readCompany(sheet, company.value);
     case 'fund_report': {
       const draft = readFund(sheet, fund.value, investor.value);
-      readHoldings(sheets.company_report(), draft);
+      readHoldings(sheets.company_report(), draft, fund.value);
       return draft;
     }
   }

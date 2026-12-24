@@ -625,6 +625,22 @@ describe('buildWeeklyPipeline: the pipeline section of the weekly report', () =>
     );
   });
 
+  it('lists a deal brought in as passed only when it came to us in those days too', () => {
+    const broughtIn = (n: number, receivedDate: string): PipelineRecord<Stage> =>
+      deal(n, {
+        stage: 'Passed',
+        receivedDate,
+        passReasonLabel: 'Other',
+        moves: [move('2025-08-06', null, 'Passed')],
+      });
+    // Received before the window: when it was passed nobody said, so no week is told it was then.
+    const section = pipelineOf([broughtIn(1, '2025-08-01'), broughtIn(2, '2025-08-04')]);
+    expect(section.moves.map((m) => [m.name, m.fromStage, m.movedOn])).toEqual([
+      ['Project 02', null, '2025-08-06'],
+    ]);
+    expect(section.opportunities).toEqual([]);
+  });
+
   it('names a sponsor its reader reads, by id, and none for one they may not read', () => {
     const hidden = { sponsorName: 'Not visible', sponsorId: null };
     const passed = deal(2, {

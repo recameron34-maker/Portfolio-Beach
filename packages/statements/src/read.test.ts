@@ -1,11 +1,13 @@
+import { measureText } from '@pb/pdf';
 import { describe, expect, it } from 'vitest';
 import { paperOfGrid, paperOfPdf } from './paper.js';
+import type { Paper } from './paper.js';
 import { readPaper } from './read.js';
 import type { ReadOptions } from './read.js';
 import type { PaperReading } from './reading.js';
 import { NOTICES } from './test/notices.js';
-import { gridOf, page, pdfAfter, pdfOf } from './test/papers.js';
-import type { PaperPage } from './test/papers.js';
+import { gridOf, left, page, pdfAfter, pdfOf, right, slipOf } from './test/papers.js';
+import type { Page, PaperPage } from './test/papers.js';
 import { REPORTS } from './test/reports.js';
 import { STATEMENTS } from './test/statements.js';
 import { tell } from './test/telling.js';
@@ -27,7 +29,9 @@ describe('a paper printed sideways', () => {
   it('is read as the upright one', async () => {
     const papers = [STATEMENTS, NOTICES, REPORTS].flatMap((made) => Object.values(made));
     for (const pages of papers.map((make) => make())) {
-      const sideways = paperOfPdf(await pdfAfter('0 1 -1 0 792 0 cm', ...pages));
+      const turn = `0 1 -1 0 ${pages[0]?.height ?? 0} 0 cm`;
+      const sheets = pages.map((one) => ({ ...one, width: one.height, height: one.width }));
+      const sideways = paperOfPdf(await pdfAfter(turn, ...sheets));
       expect(tell(readPaper(sideways))).toEqual(tell(await read(pages)));
     }
   }, 60_000);
@@ -84,12 +88,54 @@ describe('a scan with the words a machine recognized in it', () => {
   });
 });
 
+describe('a paper with letters or digits that the file does not name', () => {
+  const WHY =
+    'The file does not say what some of the letters or digits on this page are, so the figure may be another one\u2019s. Compare it with the page.';
+  /** The pages set letter by letter, with one sign of them that nothing says how to read. */
+  const without = async (sign: string, ...pages: PaperPage[]): Promise<PaperReading> => {
+    const pdf = await pdfOf(...pages);
+    const letters = pdf.pages.map((one) => {
+      const runs = one.runs.flatMap((run) => {
+        let x = run.x;
+        return [...run.text].map((text) => {
+          const width = measureText(text, 'Helvetica', run.size);
+          const letter = { ...run, text, x, width };
+          x += width;
+          return text === sign ? { ...letter, text: '', undecodable: true as const } : letter;
+        });
+      });
+      return { ...one, runs };
+    });
+    return readPaper(paperOfPdf({ ...pdf, pages: letters }));
+  };
+
+  it('is read, says so, and is sure of nothing on that page', async () => {
+    const reading = await without('4', ...STATEMENTS.oneColumn());
+    const { figures, notes } = tell(reading);
+    expect(figures.filter((one) => one.includes(' = '))).toEqual([]);
+    expect(figures).toContain(
+      `ending_capital_balance ?= 20050000 USD, p1 "Ending capital account balance, June 30, 2026 $20,050,000". ${WHY}`,
+    );
+    expect(notes).toContain(
+      'Page 1 has letters or digits that the file does not name, and the words and figures they stand in were left out. Look at them yourself.',
+    );
+  });
+
+  it('takes no figure of a sentence for the one that is left without them', async () => {
+    const letter = slipOf(
+      ['Capital Call Notice', 'Your share of this capital call is $2,450,000, due July 15, 2026.'],
+      [],
+    );
+    expect(tell(await without('4', letter)).figures).toEqual([]);
+  });
+});
+
 describe('a paper that cannot be read', () => {
   it('is said to be a scan when no page has text', async () => {
     const reading = await read(REPORTS.scan());
     expect(tell(reading)).toEqual(
       nothing(
-        'No page of this paper has text on it that can be read: it is a scan or a picture, or its letters are stored in a way that cannot be told. Ask the sender for the original file, or enter the figures by hand.',
+        'No page of this paper has text on it that can be read: it is a scan or a picture, or its letters are stored in a way that cannot be told. Ask the sender for the original file, or say what the paper is and type its figures with the page beside them.',
       ),
     );
     expect(reading.fund).toEqual({
@@ -222,15 +268,15 @@ describe('a statement kept as a sheet', () => {
       ],
       figures: [
         'period_end = 2026-06-30 DATE, p1 "Period end 2026-06-30"',
-        'total_commitment = 25000000 USD, p1 "Total commitment 25000000"',
-        'contributions_to_date = 19500000 USD, p1 "Contributions 1750000 3000000 19500000"',
-        'distributions_to_date = 4300000 USD, p1 "Distributions -800000 -1200000 -4300000"',
-        'unfunded_commitment = 5500000 USD, p1 "Unfunded commitment 5500000"',
-        'beginning_capital_balance = 18250000 USD, p1 "Opening balance 18250000"',
-        'contributions_in_period = 1750000 USD, p1 "Contributions 1750000"',
-        'distributions_in_period = 800000 USD, p1 "Distributions -800000"',
-        'net_gain_loss = 850000 USD, p1 "Net income 850000"',
-        'ending_capital_balance = 20050000 USD, p1 "Closing balance 20050000"',
+        'total_commitment = 25000000 USD, p1 "Total commitment 25,000,000"',
+        'contributions_to_date = 19500000 USD, p1 "Contributions 1,750,000 3,000,000 19,500,000"',
+        'distributions_to_date = 4300000 USD, p1 "Distributions -800,000 -1,200,000 -4,300,000"',
+        'unfunded_commitment = 5500000 USD, p1 "Unfunded commitment 5,500,000"',
+        'beginning_capital_balance = 18250000 USD, p1 "Opening balance 18,250,000"',
+        'contributions_in_period = 1750000 USD, p1 "Contributions 1,750,000"',
+        'distributions_in_period = 800000 USD, p1 "Distributions -800,000"',
+        'net_gain_loss = 850000 USD, p1 "Net income 850,000"',
+        'ending_capital_balance = 20050000 USD, p1 "Closing balance 20,050,000"',
         `investor_share_pct: none. ${SHARE}`,
       ],
       missing:
@@ -264,16 +310,88 @@ describe('a long report', () => {
     const reading = readPaper(paper);
     expect(reading.kind).toBe('fund_report');
     expect(reading.figures.net_asset_value?.value).toBe('401.0');
-    // About a fifth of a second here. The processor's own time counts, and of three the shortest:
-    // on a machine that others use at the same time the clock tells how busy they are.
-    const times = [1, 2, 3].map(() => {
-      const before = process.cpuUsage();
-      readPaper(paper);
-      const { user, system } = process.cpuUsage(before);
-      return (user + system) / 1000;
-    });
-    const taken = Math.min(...times);
-    expect(taken).toBeLessThan(1000);
+    // About a fifth of a second here.
+    expect(timeOf(paper)).toBeLessThan(1000);
     // Drawing the pages and reading them four times takes longer than that on a busy machine.
   }, 60_000);
+
+  // The first took minutes, and the second seconds, while each amount was held against every other.
+  it.each<[string, (p: Page, sheet: number) => void]>([
+    [
+      'with a list of what 400 partners were asked for so far',
+      (p, sheet) => {
+        p.stops([left(72), right(330), right(420), right(510)]);
+        p.row('Partner', 'Previously called', 'This call', 'Total called');
+        for (let at = 1; at <= 40; at += 1) {
+          const own = 1000 + sheet * 40 + at;
+          const cells = [own * 14, own, own * 15].map((amount) => `${String(amount)},000`);
+          p.row(`Trial Pension Trust ${String(own)}`, ...cells);
+        }
+      },
+    ],
+    [
+      'with 400 sentences that have an amount in them',
+      (p, sheet) => {
+        for (let at = 1; at <= 40; at += 1) {
+          const own = String(1000 + sheet * 40 + at);
+          p.text(`Each partner pays its share of $${own},000 when it is called for costs.`);
+        }
+      },
+    ],
+  ])(
+    'is a notice %s, and takes no longer for it',
+    async (_name, draw) => {
+      const first = page((p) => {
+        p.text('Example Harbor Growth Fund II, L.P.');
+        p.text('Capital Call Notice');
+        p.text('Prepared for: Sample Beach Co-Invest I, L.P.');
+        p.text('Amounts in US dollars');
+        p.stops([left(72), right(510)]);
+        p.row('Your share of this capital call', '1,000,000');
+      });
+      const rest = Array.from({ length: 10 }, (_none, sheet) => page((p) => draw(p, sheet)));
+      const paper = paperOfPdf(await pdfOf(first, ...rest));
+      expect(readPaper(paper).figures.amount).toMatchObject({ value: '1000000', sure: true });
+      expect(timeOf(paper)).toBeLessThan(2000);
+    },
+    60_000,
+  );
+
+  it('is read as nothing it knows, and takes no longer for the many totals in its tables', async () => {
+    // A board paper: no title says what it is, so it is held against each kind, a notice among them.
+    const boardPaper = async (last: string): Promise<Paper> => {
+      const rows = ['Sales by region', 'Personnel costs', 'Working capital', last];
+      const sheets = Array.from({ length: 30 }, (_none, sheet) =>
+        page((p) => {
+          p.text('Trial Cedar Holdings, board of directors');
+          p.stops([left(72), right(300), right(370), right(440), right(510)]);
+          for (let at = 0; at < 44; at += 1) {
+            const own = 1000 + sheet * 44 + at;
+            const cells = [own, own * 2, own * 3, own * 4].map((amount) => `${String(amount)},000`);
+            p.row(rows[at % rows.length] ?? '', ...cells);
+          }
+        }),
+      );
+      return paperOfPdf(await pdfOf(...sheets));
+    };
+    const paper = await boardPaper('Total');
+    expect(readPaper(paper).kind).toBeNull();
+    // It took more than seven times as long while each total was held against every figure of the
+    // paper. The same paper with no totals is the measure: a slow machine is slow with both.
+    expect(timeOf(paper) / timeOf(await boardPaper('Other costs'))).toBeLessThan(4);
+  }, 120_000);
 });
+
+/**
+ * How many milliseconds it takes to read a paper. The processor's own time counts, and of three the
+ * shortest: on a machine that others use at the same time the clock tells how busy they are.
+ */
+function timeOf(paper: Paper): number {
+  const times = [1, 2, 3].map(() => {
+    const before = process.cpuUsage();
+    readPaper(paper);
+    const { user, system } = process.cpuUsage(before);
+    return (user + system) / 1000;
+  });
+  return Math.min(...times);
+}

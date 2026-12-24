@@ -78,10 +78,10 @@ describe('a document of the private portal', () => {
     expect(facts[5]?.[1]).toBe('Robin Sample, Jul 1, 2025');
   });
 
-  it('asks a person what it is when its text does not say', async () => {
+  it('asks a person what it is while nobody has said, as no model reads it there', async () => {
     await factsOf(added({ reviewStatus: 'NeedsReview', docType: null, classifiedAt: null }));
     const form = screen.getByTestId('document-classify');
-    expect(form).toHaveTextContent('Its text does not say for certain what it is.');
+    expect(form).toHaveTextContent('Nobody has said yet what it is.');
     expect(form).toHaveTextContent('a link left blank keeps the one it has now');
     expect(form).not.toHaveTextContent(/classifier/i);
   });

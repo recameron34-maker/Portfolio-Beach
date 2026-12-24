@@ -48,7 +48,12 @@ describe('a paper about something that is not on record', () => {
     expect(two.sheets.map((sheet) => sheet.needs.length)).toEqual([1, 1]);
   });
 
-  it('asks nothing of a workbook, of the companies of one report, or for another reason', () => {
+  it('asks it of a sheet that is laid out as a paper', () => {
+    const two = withSubjects(paperSaying(STAND_IN_FILES.laidOut, lacking));
+    expect(two.sheets.map((sheet) => sheet.needs.length)).toEqual([1, 1]);
+  });
+
+  it('asks nothing of a list, of the companies of one report, or for another reason', () => {
     for (const [name, finding] of [
       [STAND_IN_FILES.holdings, lacking],
       [STAND_IN_FILES.report, lacking],

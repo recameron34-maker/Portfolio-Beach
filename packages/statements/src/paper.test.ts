@@ -61,7 +61,9 @@ describe('paperOfPdf', () => {
         { text: 'ca', after: 3.5 },
         { text: 'lls', after: 0.2 },
         { text: '1,2', at: 300 },
-        { text: '34,' },
+        // A piece with nothing in it is no space.
+        { text: '', after: 0.5 },
+        { text: '34,', after: 0.5 },
         { text: '567' },
       ),
     );
@@ -116,6 +118,14 @@ describe('paperOfPdf', () => {
     expect(paper.blankPages).toEqual([]);
   });
 
+  it('drops the space a printer draws at the end of a line', async () => {
+    const paper = paperOfPdf(await pieces({ text: 'Your share is ' }, { text: ' ' }));
+    expect(paper.lines[0]).toMatchObject({
+      text: 'Your share is',
+      cells: [{ text: 'Your share is' }],
+    });
+  });
+
   it('parts two amounts that stand close, and keeps an amount grouped with spaces whole', async () => {
     const close = await pieces(
       { text: 'Contributions' },
@@ -125,6 +135,63 @@ describe('paperOfPdf', () => {
     expect(texts(paperOfPdf(close))).toEqual([['Contributions', '1,234,567', '2,345,678']]);
     const grouped = await pieces({ text: 'Contributions' }, { text: '1 234 567,00', at: 200 });
     expect(texts(paperOfPdf(grouped))).toEqual([['Contributions', '1 234 567,00']]);
+  });
+
+  it('keeps a line together whose words are spread to both margins, and no line of headings', async () => {
+    const spread = (gap: number, ...words: string[]): Piece[] =>
+      words.map((text) => ({ text, after: gap }));
+    const all = [
+      spread(21, 'your', 'share', 'of', '$40,000,000', 'is'),
+      // A sentence in the column beside another one, each with spaces of its own.
+      [
+        ...spread(12, 'Your', 'share', 'is'),
+        { text: 'Total', after: 44 },
+        ...spread(30, 'of', 'the', 'call'),
+        { text: '$40,000,000', after: 9 },
+      ],
+      // Headings as wide as their columns stand just as far apart.
+      spread(21, 'Contributions', 'Distributions', 'Fees', 'Balance'),
+      spread(21, 'Date', 'From', 'To', 'Amount'),
+      spread(21, '1,000', '2,000', '3,000'),
+      // Only a space, and a figure or an aside behind it.
+      spread(3, '1,000,000', '(250,000)'),
+      spread(3, '1,000,000', '(2.5%', 'of', '40,000,000)'),
+      spread(3, '1,000,000', '(about', '1,170,000)'),
+    ];
+    expect(
+      await Promise.all(all.map(async (set) => texts(paperOfPdf(await pieces(...set)))[0])),
+    ).toEqual([
+      ['your share of $40,000,000 is'],
+      ['Your share is', 'Total of the call', '$40,000,000'],
+      ['Contributions', 'Distributions', 'Fees', 'Balance'],
+      ['Date', 'From', 'To', 'Amount'],
+      ['1,000', '2,000', '3,000'],
+      ['1,000,000', '(250,000)'],
+      ['1,000,000 (2.5% of 40,000,000)'],
+      ['1,000,000 (about 1,170,000)'],
+    ]);
+  });
+
+  it('keeps a line without a small word together where it fills the width of the text beside it', async () => {
+    const under = (words: string[], left: number, right: number): Promise<PdfDocument> => {
+      const wide = words.map((word) => measureText(word, 'Helvetica', 10));
+      const gap = (right - left - wide.reduce((a, b) => a + b, 0)) / (words.length - 1);
+      return pdfOf(
+        page((p) => {
+          p.put(72, 700, 'you will have funded a part of your total commitment', { size: 10 });
+          let x = left;
+          words.forEach((word, index) => {
+            p.put(x, 686, word, { size: 10 });
+            x += (wide[index] ?? 0) + gap;
+          });
+        }),
+      );
+    };
+    const edge =
+      72 + measureText('you will have funded a part of your total commitment', 'Helvetica', 10);
+    const words = ['$25,000,000', 'commitment,', 'leaving', '$9,500,000'];
+    expect(texts(paperOfPdf(await under(words, 72, edge)))[1]).toEqual([words.join(' ')]);
+    expect(texts(paperOfPdf(await under(words, 72, edge + 40)))[1]).toEqual(words);
   });
 
   it('parts two headings that all but touch where the columns under them end', async () => {
@@ -336,6 +403,49 @@ describe('paperOfPdf', () => {
     expect(texts(paper)).toEqual([['Gross', 'Net'], ['Commitment', '1,500'], ['Logistics']]);
   });
 
+  it('puts the letters of a heading together that are set apart for looks', async () => {
+    const paper = paperOfPdf(
+      await pdfOf(
+        page((p) => {
+          p.text('CAPITAL ACCOUNT', { size: 14, apart: 4 });
+          p.rowAt(
+            [left(72), right(380), right(520)],
+            ['U.S. DOLLARS', 'THIS QUARTER', 'SINCE INCEPTION'],
+            { size: 8, apart: 2 },
+          );
+          // Letters and figures that stand in columns of their own are no word.
+          p.rowAt(
+            [left(72), left(110), left(148), left(186), left(224)],
+            ['A', 'B', 'C', 'D', 'E'],
+          );
+          p.rowAt([left(72), left(92), left(112), left(132), left(152)], ['1', '2', '3', '4', '5']);
+        }),
+      ),
+    );
+    expect(texts(paper)).toEqual([
+      ['CAPITAL ACCOUNT'],
+      ['U.S. DOLLARS', 'THIS QUARTER', 'SINCE INCEPTION'],
+      ['A', 'B', 'C', 'D', 'E'],
+      ['1', '2', '3', '4', '5'],
+    ]);
+    // Two letters that a printer sets closer than the rest: "V," and "P.".
+    const [first = '', ...more] = 'IV, L.P.';
+    const close = await pieces(
+      { text: first },
+      ...more.map((text) => ({ text, after: /[,.]/.test(text) ? 0.8 : 2.4 })),
+    );
+    expect(texts(paperOfPdf(close))).toEqual([['IV, L.P.']]);
+    // Set apart by as much as a space is wide at the least, so that some gaps pass for one.
+    const edge = await pieces(
+      ...[...'JUNIPER GROWTH'].map((text, at) => ({ text, after: at % 3 === 0 ? 2.02 : 1.98 })),
+    );
+    expect(texts(paperOfPdf(edge))).toEqual([['JUNIPER GROWTH']]);
+    expect(paper.lines[0]).toMatchObject({
+      text: 'CAPITAL ACCOUNT',
+      printed: 'C A P I T A L A C C O U N T',
+    });
+  });
+
   it('keeps a figure that stands between the two lines of its label', async () => {
     const paper = paperOfPdf(
       await pieces(
@@ -511,6 +621,60 @@ describe('paperOfPdf', () => {
     expect(paper.lines).toEqual([]);
   });
 
+  describe('text whose letters the file does not name', () => {
+    /** The page with what `isLost` picks shown by signs that nothing says how to read. */
+    const without = (
+      pdf: PdfDocument,
+      isLost: (text: string, index: number) => boolean,
+      font?: string,
+    ): PdfDocument => ({
+      ...pdf,
+      pages: pdf.pages.map((one) => ({
+        ...one,
+        runs: one.runs.map((run, index) =>
+          isLost(run.text, index)
+            ? { ...run, text: '', undecodable: true, font: font ?? run.font }
+            : run,
+        ),
+      })),
+    });
+
+    it('keeps its place, so that no figure closes up to another', async () => {
+      const set = [...'2,450,000'].map((text, at) => ({ text, ...(at === 0 ? { at: 300 } : {}) }));
+      const drawn = await pieces({ text: 'Unfunded commitment' }, ...set);
+      const paper = paperOfPdf(without(drawn, (text) => text === '4' || text === '5'));
+      expect(texts(paper)).toEqual([['Unfunded commitment', '\uFFFD']]);
+      expect(paper.lines[0]?.text).toBe('Unfunded commitment \uFFFD');
+      expect(paper.lost).toEqual([1]);
+    });
+
+    it('is left out where it is a sign beside the words: a bullet, a tick, a raised mark', async () => {
+      const drawn = await pieces(
+        { text: 'l ' },
+        { text: 'Contributions' },
+        { text: 'b', size: 6, up: 4 },
+        { text: '1,250,000', at: 300 },
+        { text: 'n', at: 400 },
+      );
+      const isSign = (text: string): boolean => /^[bln] ?$/.test(text);
+      const paper = paperOfPdf(without(drawn, isSign, 'Signs'));
+      expect(texts(paper)).toEqual([['Contributions', '1,250,000']]);
+      expect(paper).not.toHaveProperty('lost');
+    });
+
+    it('is no sign where it touches a figure or stands for several letters', async () => {
+      const drawn = await pieces(
+        { text: 'Amount due' },
+        { text: 'A', at: 300 },
+        { text: '1,250,000' },
+        { text: 'your share', at: 400 },
+      );
+      const lost = paperOfPdf(without(drawn, (_text, at) => at === 1 || at === 3, 'Signs'));
+      expect(texts(lost)).toEqual([['Amount due', '\uFFFD', '\uFFFD']]);
+      expect(lost.lost).toEqual([1]);
+    });
+  });
+
   it('keeps two tables side by side in cells of their own', async () => {
     const paper = paperOfPdf(
       await pdfOf(
@@ -527,7 +691,7 @@ describe('paperOfPdf', () => {
 });
 
 describe('paperOfGrid', () => {
-  it('sets a sheet out as lines of cells in columns, with shares as they are shown', () => {
+  it('sets a sheet out as lines of cells in columns, each as a person sees it', () => {
     const paper = paperOfGrid(
       gridOf('Statement', [
         ['Capital account statement', '', ''],
@@ -541,17 +705,68 @@ describe('paperOfGrid', () => {
     expect(texts(paper)).toEqual([
       ['Capital account statement'],
       ['Quarter', 'To date'],
-      ['Contributions', '1234.5', '20000'],
+      ['Contributions', '1,234.5', '20,000'],
       ['Ownership', '12.50%'],
       ['As of', '2026-06-30'],
     ]);
     expect(paper.lines.map((l) => l.line)).toEqual([1, 3, 4, 5, 6]);
-    expect(paper.lines[2]!.text).toBe('Contributions 1234.5 20000');
+    expect(paper.lines[2]!.text).toBe('Contributions 1,234.5 20,000');
     expect(paper.lines[2]!.cells[2]!.left).toBe(paper.lines[3]!.cells[1]!.left);
-    expect(paper).toMatchObject({ pages: 1, blankPages: [] });
+    expect(paper.lines[2]!.cells.map(({ cell }) => cell)).toEqual(['A4', 'B4', 'C4']);
+    expect(paper).toMatchObject({ pages: 1, blankPages: [], isSheet: true });
+  });
+
+  it('shows a value as its format does, and says what a format leaves out', () => {
+    const paper = paperOfGrid(
+      gridOf('Statement', [
+        ['Closing balance', '#6435000|$k', '#6435000|€', '#6400000|m', '#-1250000'],
+        ['Vintage', '#2019', '#2019.5', '#12019'],
+        ['Period', '@2026-06-01|month', '@2026-06-30|month'],
+      ]),
+    );
+    expect(texts(paper)).toEqual([
+      ['Closing balance', '$ 6,435 thousand', '€ 6,435,000', '6.4 million', '-1,250,000'],
+      ['Vintage', '2019', '2,019.5', '12,019'],
+      ['Period', 'June 2026', '2026-06-30'],
+    ]);
+  });
+
+  it('has a heading that is merged over columns stand over all of them, and a title over none', () => {
+    const paper = paperOfGrid(
+      gridOf('Statement', [
+        ['Example Growth Partners III, L.P.', '<', '<', '<'],
+        ['', 'Quarter to date', '<', 'Since inception'],
+        ['Contributions', '#100', '#200', '#300'],
+      ]),
+    );
+    const [title, headings, row] = paper.lines.map(({ cells }) => cells);
+    expect(title![0]!.right).toBeLessThan(row![1]!.left);
+    expect(headings![0]!.left).toBe(row![1]!.left);
+    expect(headings![0]!.right).toBe(row![2]!.right);
+    expect(headings![1]!.left).toBe(row![3]!.left);
+  });
+
+  it('takes the lines of a cell that is alone in its row apart, and joins them beside another', () => {
+    const paper = paperOfGrid(
+      gridOf('Statement', [
+        ['Example Growth Partners III, L.P.\nCapital Account Statement'],
+        ['Investor\nname', 'Sample Beach Co-Invest I, L.P.'],
+      ]),
+    );
+    expect(texts(paper)).toEqual([
+      ['Example Growth Partners III, L.P.'],
+      ['Capital Account Statement'],
+      ['Investor name', 'Sample Beach Co-Invest I, L.P.'],
+    ]);
+    expect(paper.lines.map(({ line }) => line)).toEqual([1, 1, 2]);
   });
 
   it('says an empty sheet holds nothing', () => {
-    expect(paperOfGrid(gridOf('Empty', []))).toEqual({ pages: 1, lines: [], blankPages: [1] });
+    expect(paperOfGrid(gridOf('Empty', []))).toEqual({
+      pages: 1,
+      lines: [],
+      blankPages: [1],
+      isSheet: true,
+    });
   });
 });

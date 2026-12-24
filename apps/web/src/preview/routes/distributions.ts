@@ -1,6 +1,7 @@
 import { reportDistributionBody } from '@pb/contracts';
 import type { ReportPackageDistribution } from '@pb/contracts';
-import { distributionRefusal, mayRecordDistribution, releaseDay } from '@pb/workflows';
+import { distributionRefusal, mayRecordDistribution } from '@pb/workflows';
+import { dayOf } from '../../lib/day.js';
 import { jsonResponse, problem } from '../problems.js';
 import { byText, defineSimRoute, personOf, recordActivity } from './common.js';
 import { notFound, openReporting, visibleTo } from './reportPackages.js';
@@ -11,9 +12,9 @@ import { notFound, openReporting, visibleTo } from './reportPackages.js';
  * API's DistributionsService. The product sends nothing. Operations, or investor relations
  * entitled to the package's client, record in their own name, and anyone else who reads the
  * package finds it not found; the rules of @pb/workflows judge the record on the day of the
- * session's clock, the clock that stamped the release. The record keeps the package's version
- * and the file's hash, and is listed on the package in the order the files were sent; its
- * event names the package and the file, never the recipient (decision 5).
+ * session's clock, the clock that stamped the release, where the visitor is. The record keeps
+ * the package's version and the file's hash, and is listed on the package in the order the files
+ * were sent; its event names the package and the file, never the recipient (decision 5).
  */
 export const recordDistributionRoute = defineSimRoute({
   method: 'POST',
@@ -39,10 +40,10 @@ export const recordDistributionRoute = defineSimRoute({
     const now = ctx.env.now();
     const refusal = distributionRefusal({
       state: sim.state,
-      releasedAt: sim.releasedAt,
+      releasedOn: sim.releasedAt === null ? null : dayOf(sim.releasedAt),
       fileServed: served !== undefined,
       sentOn: body.sentOn,
-      today: releaseDay(now),
+      today: dayOf(now),
     });
     if (refusal !== null)
       return problem(422, 'workflow-precondition', refusal, { instance, simulated: true });

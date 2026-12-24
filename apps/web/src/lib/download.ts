@@ -34,25 +34,27 @@ export function downloadStartedWords(fileName: string): string {
 /**
  * A new tab for a file that still has to be fetched, saying which one it waits for. It is asked
  * for in the click itself: a browser refuses a tab that a page asks for once an answer has come.
- * Null when it was refused all the same (a blocker, or a frame that may not open one).
+ * Null when it was refused all the same (a blocker, or a frame that may not open one). The tab
+ * itself is called Document: a browser keeps the names of its tabs, and a file's name says whose
+ * file it is (decision 0041 D45).
  */
 export function tabFor(fileName: string): Window | null {
   const tab = window.open('', '_blank');
   if (tab === null) return null;
   // What the tab shows cannot reach back into the portal.
   tab.opener = null;
-  tab.document.title = fileName;
+  tab.document.title = 'Document';
   tab.document.body.textContent = `Opening ${fileName}`;
   return tab;
 }
 
 /**
- * Shows a PDF in a tab of `tabFor`, with the browser's own reader. Only a PDF: any other kind in
- * a tab could be a page that runs as part of the portal. The address is the portal page's memory
- * and is let go with that page, not before: the reader's own save button reads it again.
+ * Shows a PDF in a tab of `tabFor`, with the browser's own reader, at a page of it when one is
+ * given. Only a PDF: any other kind in a tab could be a page that runs as part of the portal. The
+ * address is the portal page's memory and is let go with that page, not before: the reader's own
+ * save button reads it again.
  */
-export function showPdf(tab: Window, bytes: Uint8Array): void {
-  tab.location.replace(
-    URL.createObjectURL(new Blob([bytes as BlobPart], { type: PDF_MEDIA_TYPE })),
-  );
+export function showPdf(tab: Window, bytes: Uint8Array, page: number | null = null): void {
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: PDF_MEDIA_TYPE }));
+  tab.location.replace(page === null ? url : `${url}#page=${page}`);
 }

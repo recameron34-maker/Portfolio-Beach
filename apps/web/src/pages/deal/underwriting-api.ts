@@ -1,7 +1,15 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { QueryClient, QueryKey, UseMutationResult } from '@tanstack/react-query';
-import { rowVersionEtag, underwritingCaseVersion, underwritingRead } from '@pb/contracts';
+import {
+  rowVersionEtag,
+  underwritingBatchResult,
+  underwritingCaseVersion,
+  underwritingRead,
+  underwritingWaiting,
+} from '@pb/contracts';
 import type {
+  UnderwritingBatchBody,
+  UnderwritingBatchResult,
   UnderwritingCaseBody,
   UnderwritingCaseVersion,
   UnderwritingCommandBody,
@@ -85,9 +93,19 @@ export function postUnderwritingCommand(
 export const isStaleCase = (error: unknown): boolean =>
   error instanceof ApiError && error.status === 412;
 
-/** A write to a base case changes every read of its position's base case, what is missing, and the audit trail. */
-function refresh(queryClient: QueryClient, investmentId: string): void {
-  invalidate(queryClient, [readKey(investmentId), ['missing'], ['audit']]);
+const WAITING_KEY: QueryKey = ['underwriting-waiting'];
+
+/** GET /underwriting-cases/waiting: the Drafts the reader may see, each with what keeps them from confirming it. */
+export const waitingCasesQuery = () =>
+  queryOptions({
+    queryKey: WAITING_KEY,
+    queryFn: () => api('/api/v1/underwriting-cases/waiting', underwritingWaiting),
+    retry: false,
+  });
+
+/** A write to a base case changes every read of its position's base case, the list of those that wait, what is missing, and the audit trail. */
+function refresh(queryClient: QueryClient, position: QueryKey): void {
+  invalidate(queryClient, [position, WAITING_KEY, ['missing'], ['audit']]);
 }
 
 export interface SaveCaseVariables {
@@ -109,7 +127,36 @@ export function useSaveUnderwritingCase(
       draft === undefined
         ? postUnderwritingCase(investmentId, body)
         : patchUnderwritingCase(draft.id, body, draft.rowVersion),
-    onSettled: () => refresh(queryClient, investmentId),
+    onSettled: () => refresh(queryClient, readKey(investmentId)),
+  });
+}
+
+/**
+ * Confirms each case named, as the version the reader was shown: all of them or none. What is
+ * confirmed leaves the list at once, so that no button stays on a case that no longer waits. The
+ * list is read again either way: what refuses it is most often what somebody else did meanwhile.
+ */
+export function useConfirmCases(): UseMutationResult<
+  UnderwritingBatchResult,
+  Error,
+  UnderwritingBatchBody['cases']
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (cases: UnderwritingBatchBody['cases']) =>
+      post('/api/v1/underwriting-cases/batch-commands', underwritingBatchResult, {
+        command: 'confirm',
+        cases,
+      }),
+    onSuccess: ({ confirmed }) => {
+      const gone = new Set(confirmed.map(({ id }) => id));
+      queryClient.setQueryData(waitingCasesQuery().queryKey, (list) =>
+        list === undefined
+          ? undefined
+          : { items: list.items.filter((one) => !gone.has(one.case.id)) },
+      );
+    },
+    onSettled: () => refresh(queryClient, ['investment-performance']),
   });
 }
 
@@ -127,6 +174,6 @@ export function useUnderwritingCommand(
   return useMutation({
     mutationFn: ({ id, rowVersion, body }: CaseCommandVariables) =>
       postUnderwritingCommand(id, body, rowVersion),
-    onSettled: () => refresh(queryClient, investmentId),
+    onSettled: () => refresh(queryClient, readKey(investmentId)),
   });
 }

@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event';
 import type { ClosingDetail } from '@pb/contracts';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import type { MockResponse, MockRoutes } from '../../test/api-mock.js';
+import { downloadOf, exportRoute, shownTable } from '../../test/downloads.js';
+import { differences } from '../../test/same-table.js';
 import { dealDocumentPageFixture, DEAL_DOCUMENT_ID } from '../../test/fixtures-deal.js';
 import {
   closingDetailFixture,
@@ -36,7 +38,7 @@ vi.mock('@tanstack/react-router', async () => ({
 }));
 
 const TIMEOUT = { timeout: 15_000 };
-const HUB = '/api/v1/documents?limit=200';
+const HUB = '/api/v1/documents';
 
 /**
  * The record the GET answers; a command replaces it, so the page shows the API's answer after the
@@ -360,6 +362,21 @@ describe('closing page', () => {
     );
   });
 
+  it('is taken away table by table, each a file of the deal it closes', async () => {
+    open(['viewer'], closingDetailFixture(), { '/api/v1/exports': exportRoute });
+    await screen.findByTestId('closing-panel');
+    for (const title of ['Allocations', 'Closing checklist', 'Legal terms']) {
+      const { file } = await downloadOf(title);
+      expect(differences(shownTable(title), file), title).toEqual([]);
+      expect(file.about.get('Record')).toBe('Project Cove: Cove Health Partners');
+    }
+    expect(sentPosts().map(([, body]) => body)).toEqual([
+      { list: 'opportunity.allocations', record: OPP_ID.closing, filters: {}, rows: 3 },
+      { list: 'opportunity.checklist', record: OPP_ID.closing, filters: {}, rows: 7 },
+      { list: 'opportunity.terms', record: OPP_ID.closing, filters: {}, rows: 2 },
+    ]);
+  });
+
   it("tells a reader with lines not shown how many, under the deal's own tie-out, and counts no line in the blockers", async () => {
     // As the API answers a viewer: the vehicle line alone, the tie-out of every line.
     open(
@@ -532,6 +549,8 @@ describe('closing page', () => {
     await userEvent.click(button('Change close date'));
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Now Aug 15, 2025.');
+    // It begins with a date, so it opens on its title (title-focus.ts).
+    expect(within(dialog).getByRole('heading', { name: 'Change close date' })).toHaveFocus();
     const submit = within(dialog).getByRole('button', { name: 'Change close date' });
     expect(submit).toBeDisabled();
     await userEvent.type(within(dialog).getByLabelText(/Reason/), 'Signing slipped a week');

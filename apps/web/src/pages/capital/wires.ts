@@ -14,7 +14,10 @@ import type {
   WireInstructionRow,
   WireInstructionState,
 } from '@pb/contracts';
+import { dayOf } from '../../lib/day.js';
 import { MISSING } from '../../lib/format.js';
+import { humanizeState } from '../../lib/states.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { isReason } from '../../lib/workflow.js';
 
 /*
@@ -25,10 +28,6 @@ import { isReason } from '../../lib/workflow.js';
 
 /** The four states in the order of docs/18 section 11. */
 export const WIRE_STATES: readonly WireInstructionState[] = wireInstructionState.options;
-
-export function isWireState(value: string): value is WireInstructionState {
-  return (WIRE_STATES as readonly string[]).includes(value);
-}
 
 export const NUMBER_SOURCES: readonly CallbackNumberSource[] = callbackNumberSource.options;
 
@@ -61,10 +60,8 @@ export function callbackWords(callback: WireCallback | null): string {
   return `${callback.by.name}: ${RESULT_WORDS[callback.result].toLowerCase()} (${NUMBER_SOURCE_WORDS[callback.numberSource].toLowerCase()})`;
 }
 
-/** The calendar day of an ISO timestamp ("2025-07-10T09:00:00.000Z" to "2025-07-10"). */
-export function dayOf(iso: string): string {
-  return iso.slice(0, 10);
-}
+/** The day instructions were proposed on is that of a moment, as on every other page. */
+export { dayOf } from '../../lib/day.js';
 
 /** "Sponsor fund" or "Investment": the kind of counterparty an instruction belongs to. */
 export function kindLabel(kind: WireCounterparty['kind']): string {
@@ -263,3 +260,16 @@ export function callbackBody(form: CallbackForm): WireInstructionCommandBody | n
 export function withdrawBody(reason: string): WireInstructionCommandBody {
   return { command: 'reject', reason: reason.trim() };
 }
+
+/** The register as a file: the bank details as masked as they stand on the page (SEC-12.2). */
+export const WIRES: readonly FileColumn<WireInstructionRow>[] = [
+  ['Counterparty', 'text', (w) => w.counterparty.name],
+  ['Kind', 'text', (w) => kindLabel(w.counterparty.kind)],
+  ['Version', 'text', (w) => `Version ${w.version}`],
+  ['State', 'text', (w) => humanizeState(w.state)],
+  ['Bank details', 'text', (w) => w.bankDetailsMasked],
+  ['Proposed', 'day', (w) => dayOf(w.proposedAt)],
+  ['Proposed by', 'text', (w) => w.proposedBy.name],
+  ['Callback', 'text', (w) => callbackWords(w.callback)],
+  ['Active', 'text', (w) => (w.active ? 'Active' : 'No')],
+];

@@ -193,9 +193,16 @@ describe('the pacing view (GET /analytics/pacing)', () => {
     ...answer,
     years: answer.years.map((year) => ({ ...year, ahead: false })),
   };
-  const cut = exposureAgainstRanges([{ key: 'sector.software', amount: '5.00' }], {
-    'sector.software': { low: '0.10', high: null },
-  });
+  const cut = exposureAgainstRanges(
+    [
+      { key: 'sector.software', amount: '5.00' },
+      { key: 'unknown', amount: '1.00', unplaced: true },
+    ],
+    {
+      'sector.software': { low: '0.10', high: null },
+      'sector.healthcare': { low: null, high: '0.10' },
+    },
+  );
   const view = {
     asOf: '2025-06-30',
     vehicles: [vehicle],
@@ -225,6 +232,12 @@ describe('the pacing view (GET /analytics/pacing)', () => {
 
   it('takes what both rules answer as they answer it, with money and shares as decimal strings', () => {
     expect(pacingView.safeParse(view).success).toBe(true);
+    // One line of each kind: a share that could be another, one that stands, one with no range.
+    expect(cut.lines.map((line) => line.status ?? line.reason)).toEqual([
+      'unplaced',
+      'within',
+      'no_range',
+    ]);
     const refused = (change: (copy: typeof view) => unknown): boolean =>
       !pacingView.safeParse(change(structuredClone(view))).success;
     expect(refused((v) => Object.assign(v.vehicles[0]!, { committedAllYears: 12.5 }))).toBe(true);

@@ -1,5 +1,5 @@
 {
-  "_note": "The private portal's pacing plans and exposure targets (the format is that of config/pacing.json): none. A team's book starts empty, so there is no vehicle to plan for and no range anyone has set; the pacing view shows what was committed, beside no plan.",
+  "_note": "The private portal's pacing plans and exposure targets (the format is that of config/pacing.json): none. A team keeps its commitment plan in its book, from the sheet \"Commitment plan\" or the form on the vehicle's card (decision 0041 D22), and nobody has set a range; the pacing view shows a vehicle with no plan on record beside none.",
   "plans": [],
   "exposure": { "base": "held_nav", "ranges": { "sector": {}, "geography": {} } }
 }

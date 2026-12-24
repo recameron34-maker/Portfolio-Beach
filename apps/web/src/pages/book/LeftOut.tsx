@@ -5,11 +5,14 @@ import type { BookChoices, BookRow, BookSheet } from '@pb/contracts';
 import { D } from '@pb/calc';
 import { bookField } from '@pb/validation';
 import { Badge, Card, EmptyLine, Notice, SectionHeader, Subhead } from '../../components/ui.js';
+import { withoutOtherAccounts } from './accounts.js';
 import {
   amountText,
   columnFindings,
+  columnPlace,
   count,
   isApart,
+  isReadByWords,
   isSheetLeftOut,
   isUnknown,
   isUnplaced,
@@ -79,6 +82,10 @@ function totalOf(sheet: BookSheet, { label, field }: BookSheet['totals'][number]
   return words === '' || words === column ? column : `${words}, ${lowerFirst(column)}`;
 }
 
+/** A total of a paper has a page. The lines of a page have no numbers a person could count by. */
+const whereItStands = ({ row, page }: BookSheet['totals'][number]): string =>
+  page === undefined ? `row ${count(row)}` : `page ${count(page)}`;
+
 /** A stated total beside what its rows add up to, and by how much the two differ. */
 function TotalLine({
   where,
@@ -97,7 +104,10 @@ function TotalLine({
     <li className="pb-book-left">
       <span className="pb-book-left-where">{where}</span>
       <span>
-        {totalOf(sheet, total)}: the file says {stated}, the rows read from it add up to {added}.
+        {totalOf(sheet, total)}: the {total.page === undefined ? 'file' : 'paper'} says {stated}
+        {mixed
+          ? '. Its rows are in more than one currency, so there is no one sum to hold it against.'
+          : `, the rows read from it add up to ${added}.`}
       </span>
       {total.agrees ? (
         <Badge tone="good">They agree</Badge>
@@ -105,7 +115,7 @@ function TotalLine({
         <Badge tone="watch">{apart} apart</Badge>
       ) : (
         <Badge tone="neutral">
-          {mixed ? 'Its rows are in more than one currency' : `${apart} apart, by rounding`}
+          {mixed ? 'Not compared' : `${apart} apart, which rounding can explain`}
         </Badge>
       )}
     </li>
@@ -157,8 +167,28 @@ function skippedTogether(
   return lines;
 }
 
+/** The accounts of a paper that are not read: they are counted here, and named in the list of them. */
+function accountsLeft(
+  sheets: readonly BookSheet[],
+  { named, paper }: { named: boolean; paper: boolean },
+): Left[] {
+  const whole = paper ? 'paper' : 'sheet';
+  const papers = new Map<string, number>();
+  for (const { use, account } of sheets)
+    if (!use && account !== undefined) papers.set(account.of, (papers.get(account.of) ?? 0) + 1);
+  return [...papers].map(([paper, n]) => ({
+    key: `accounts|${paper}`,
+    where: named && papers.size > 1 ? paper : 'Other accounts',
+    why: `${n === 1 ? `1 account of the ${whole} is` : `${count(n)} accounts of the ${whole} are`} not read. The list above names ${n === 1 ? 'it' : 'them'}.`,
+  }));
+}
+
 /** What a paper says besides: figures the book has no field for, and lines left for a person. */
-function leftOnPaper(sheet: BookSheet, rows: readonly BookRow[], named: boolean): Left[] {
+function leftOnPaper(
+  sheet: BookSheet,
+  rows: readonly BookRow[],
+  { named, paper }: { named: boolean; paper: boolean },
+): Left[] {
   const own = rows.filter((row) => row.sheet === sheet.name).flatMap((row) => row.findings);
   const where = (what: string): string => (named ? sheet.name : what);
   return [
@@ -167,7 +197,10 @@ function leftOnPaper(sheet: BookSheet, rows: readonly BookRow[], named: boolean)
       .map(({ message }) => ({ where: where('Other figures'), why: message })),
     ...sheet.findings
       .filter(({ code }) => code === 'paper_note')
-      .map(({ message }) => ({ where: where('On the paper'), why: message })),
+      .map(({ message }) => ({
+        where: where(paper ? 'On the paper' : 'On the sheet'),
+        why: message,
+      })),
   ].map((left, at) => ({ key: `paper|${sheet.name}|${at}`, ...left }));
 }
 
@@ -185,7 +218,7 @@ export function LeftOutSection({
 }: {
   sheets: readonly BookSheet[];
   rows: readonly BookRow[];
-  /** The file is a PDF: what is left of it is said by its reader and not column by column. */
+  /** The file is a PDF. What is left of a paper is said by its reader and not column by column. */
   paper: boolean;
   choices: BookChoices;
   /** Set where what was left out can still be read. */
@@ -195,8 +228,10 @@ export function LeftOutSection({
   const at = (sheet: BookSheet, place: string): string =>
     named ? `${sheet.name}, ${place}` : place.charAt(0).toUpperCase() + place.slice(1);
   const read = sheets.filter((sheet) => sheet.use);
+  const byWords = read.filter((sheet) => isReadByWords(paper, sheet));
+  const inColumns = read.filter((sheet) => !isReadByWords(paper, sheet));
   const left: Left[] = [
-    ...sheets
+    ...withoutOtherAccounts(sheets)
       .filter((sheet) => !sheet.use)
       .map((sheet) => ({
         key: `sheet|${sheet.name}`,
@@ -211,13 +246,14 @@ export function LeftOutSection({
                   .map((finding) => finding.message)
                   .join(' '),
       })),
-    ...(paper ? read : []).flatMap((sheet) => leftOnPaper(sheet, rows, named)),
-    ...(paper ? [] : read).flatMap((sheet) =>
+    ...accountsLeft(sheets, { named, paper }),
+    ...byWords.flatMap((sheet) => leftOnPaper(sheet, rows, { named, paper })),
+    ...inColumns.flatMap((sheet) =>
       sheet.columns
         .filter((column) => column.field === null && column.samples.length > 0)
         .map((column) => ({
           key: `column|${sheet.name}|${column.letter}`,
-          where: at(sheet, `column ${column.letter}`),
+          where: at(sheet, columnPlace(column.letter)),
           why:
             columnFindings(sheet, column.letter)
               .map((finding) => finding.message)
@@ -265,7 +301,7 @@ export function LeftOutSection({
     ({ sheet, total }) => (
       <TotalLine
         key={`${sheet.name}|${total.row}|${total.field}`}
-        where={at(sheet, `row ${count(total.row)}`)}
+        where={at(sheet, whereItStands(total))}
         sheet={sheet}
         total={total}
       />
@@ -277,7 +313,7 @@ export function LeftOutSection({
       {left.length === 0 ? (
         <EmptyLine
           title={
-            paper
+            byWords.length > 0
               ? 'Nothing: every figure found on it has its place'
               : 'Nothing: everything in the file was read'
           }

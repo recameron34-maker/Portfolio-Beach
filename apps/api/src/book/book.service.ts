@@ -2,18 +2,22 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { AdapterSet, DocumentRef, Principal } from '@pb/adapters';
-import { base64Chars, canonicalJson, documentFileEnding } from '@pb/contracts';
+import { base64Chars, canonicalJson, documentFileEnding, mayRecordKind } from '@pb/contracts';
 import type {
   BookCommandBody,
   BookEntryBody,
   BookFile,
   BookFinding,
   BookKind,
+  BookPages,
+  BookPagesBody,
   BookReading,
   BookRecordCounts,
   BookRecordList,
   BookSheet,
+  BookTotalsBody,
   BookUploadBody,
+  DiligenceTemplates,
   IntakeFile,
   StagingState,
 } from '@pb/contracts';
@@ -24,13 +28,13 @@ import { attempt, stagingMachine } from '@pb/workflows';
 import { updateEach } from '../common/batch.js';
 import { ProblemError } from '../common/problem.js';
 import { systemStep } from '../common/system-step.js';
-import { ADAPTERS, BOOK_READER, DEFINITIONS } from '../common/tokens.js';
+import { ADAPTERS, BOOK_READER, DEFINITIONS, DILIGENCE_TEMPLATES } from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
 import type { AuditWriter } from '../db/db.service.js';
 import { DocumentsService } from '../documents/documents.service.js';
 import type { PaperFiling } from '../documents/documents.service.js';
-import { looksLikePdf } from '../documents/receive.js';
+import { looksLikePdf, whyNotKept } from '../documents/receive.js';
 import type { ReceivedFile } from '../documents/receive.js';
 import { documentSettingsOf } from '../documents/settings.js';
 import {
@@ -42,24 +46,29 @@ import {
 } from '../intake/stage.js';
 import { SuggestionDerivationService } from '../suggestions/derivation.service.js';
 import { ComparedAgain, approveRows, choicesOf, inputOf, stillSpeaks } from './approve.js';
-import { WAITING, refreshStatus, rejectRows, rowsFor } from './commands.js';
+import { WAITING, refreshStatus, rejectRows, requirePapersNamed, rowsFor } from './commands.js';
 import { compareRows } from './compare.js';
 import type { Against } from './compare.js';
 import type { Planned } from './finish.js';
 import { requireAsShown, rowOfForm, toCorrect } from './form.js';
+import { keepWithFile } from './keep.js';
 import { lockBook } from './lock.js';
 import type { PlannedRow } from './model.js';
-import { filingOf, notKept } from './paper.js';
+import { ownNames } from './own-names.js';
+import { filingOf, filingOnRecord, isPaperWorkbook, notKept, withKnownNames } from './paper.js';
 import type { RowInput } from './plan.js';
-import { BookFileRefusal, fileProblem } from './reader.js';
+import { BookFileRefusal, NOT_READ, fileProblem } from './reader.js';
 import type { BookFileReader } from './reader.js';
 import { loadLists, readsAll, whatReaderSees } from './record.js';
 import type { ReaderSees } from './record.js';
 import { countRecords, loadRecordOf, loadRecords } from './records.js';
 import type { RecordPage } from './records.js';
+import { labelsInUse } from './remembered.js';
 import { bookSettingsOf } from './settings.js';
 import type { BookDefinitions, BookSettings } from './settings.js';
 import {
+  asStaged,
+  cellsIn,
   countEffects,
   formName,
   intakeFindingsOf,
@@ -71,6 +80,9 @@ import {
   statusOf,
 } from './staged.js';
 import type { LoadedBookFile, StagedBookRow } from './staged.js';
+import { keepFigures, movesFigures, standingsOn } from './standing.js';
+import { giveTotals, holdTotals, requireNumbers } from './totals.js';
+import type { HeldTotals } from './totals.js';
 import type { Approval } from './work.js';
 import { checkValues, legible, missingFrom } from './values.js';
 
@@ -85,12 +97,16 @@ import { checkValues, legible, missingFrom } from './values.js';
 interface Known {
   sees: ReaderSees;
   lists: BookLists;
+  whose: Awaited<ReturnType<typeof ownNames>>;
+  labels: Awaited<ReturnType<typeof labelsInUse>>;
 }
 
 interface ReadFile {
   rows: RowInput[];
   sheets: BookSheet[];
   findings: BookFinding[];
+  /** The words of a paper, page by page. */
+  pages: readonly string[];
 }
 
 /** A compared row as the staging counts it. */
@@ -106,6 +122,7 @@ export class BookService {
     @Inject(ADAPTERS) private readonly adapters: AdapterSet,
     @Inject(DEFINITIONS) private readonly definitions: BookDefinitions,
     @Inject(BOOK_READER) private readonly reader: BookFileReader,
+    @Inject(DILIGENCE_TEMPLATES) private readonly templates: DiligenceTemplates,
     private readonly suggestions: SuggestionDerivationService,
     private readonly documents: DocumentsService,
   ) {}
@@ -121,15 +138,30 @@ export class BookService {
 
   /** What every comparison is made with, beside the rows. */
   private against(sees: ReaderSees): Against {
-    const { currency, quarterTolerance, sameFlowDays, tie, sanity } = this.settings();
-    const today = this.adapters.clock.today();
-    return { sees, currency, quarterTolerance, sameFlowDays, tie, sanity, today };
+    // Only what rows are compared with: the settings hold what a file may be too.
+    const settings = this.settings();
+    return {
+      sees,
+      currency: settings.currency,
+      quarterTolerance: settings.quarterTolerance,
+      sameFlowDays: settings.sameFlowDays,
+      tie: settings.tie,
+      settlement: settings.settlement,
+      noticeChecks: settings.noticeChecks,
+      sanity: settings.sanity,
+      unusualTerms: settings.unusualTerms,
+      revenueBounds: settings.revenueBounds,
+      irrTolerance: settings.irrTolerance,
+      today: this.adapters.clock.today(),
+    };
   }
 
   private known(principal: Principal, requestId: string): Promise<Known> {
     return this.db.run(principal, requestId, async (tx) => ({
       sees: await whatReaderSees(tx),
       lists: await loadLists(tx),
+      whose: await ownNames(tx),
+      labels: await labelsInUse(tx),
     }));
   }
 
@@ -143,6 +175,8 @@ export class BookService {
         bytes,
         choices: body.choices,
         lists: known.lists,
+        whose: known.whose,
+        remembered: known.labels?.(body.choices?.names ?? []),
         bookCurrency: currency,
         limits: { maxRows, maxPdfBytes, maxPages },
       });
@@ -156,20 +190,31 @@ export class BookService {
           kind: row.kind,
           values: checked.values,
           cells: row.cells,
+          words: row.words,
+          places: row.places,
+          pointed: row.pointed,
+          byHand: row.byHand,
           findings: [...said, ...missingFrom(row.kind, checked.values, said)],
         };
       });
       const findings = [...reading.findings];
       if (rows.length === 0 && !findings.some((f) => f.severity === 'error'))
         findings.push(NO_ROWS);
-      return legible({ rows, sheets: reading.sheets, findings });
+      return {
+        ...legible({ rows, sheets: reading.sheets, findings }),
+        pages: reading.pages ?? [],
+      };
     } catch (error) {
       if (error instanceof BookFileRefusal) throw fileProblem(error);
       throw error;
     }
   }
 
-  /** Reads a file with what the person said about it. Nothing is written. */
+  /**
+   * Reads a file with what the person said about it. Nothing is written. One without a row is a
+   * paper all the same, and comes back with what it can be kept as (D24). So does a paper that has
+   * nothing to add, which is kept with no figures.
+   */
   async reading(
     principal: Principal,
     requestId: string,
@@ -178,20 +223,23 @@ export class BookService {
     const known = await this.known(principal, requestId);
     const bytes = Buffer.from(body.contentBase64, 'base64');
     const read = await this.readFile(body, bytes, known);
-    return this.db.run(principal, requestId, async (tx) => {
+    const contentHash = contentHashOf(bytes);
+    const { fileName } = body;
+    const { answer, filing } = await this.db.run(principal, requestId, async (tx) => {
       const { sees } = known;
       const planned = await compareRows(tx, {
         rows: read.rows,
         names: body.choices?.names ?? [],
+        sheets: body.choices?.sheets ?? [],
         ...this.against(sees),
       });
       const shown = inFileOrder(planned.rows).filter((row) => readsAll(row.about, sees));
-      const contentHash = contentHashOf(bytes);
-      return {
-        fileName: body.fileName,
+      const cellsOf = cellsIn(read.sheets);
+      const answer: BookReading = {
+        fileName,
         contentHash,
         fileId: await takenInBefore(tx, contentHash),
-        sheets: read.sheets,
+        sheets: withQuestions(withKnownNames(read.sheets, shown), planned.asks),
         rows: shown.map((row) => ({
           id: null,
           sheet: row.sheet,
@@ -199,6 +247,7 @@ export class BookService {
           kind: row.kind,
           title: row.title,
           values: row.values,
+          ...cellsOf(row),
           links: row.links,
           effect: row.effect,
           changes: row.changes,
@@ -213,25 +262,53 @@ export class BookService {
           ...rowsNotShown(planned.rows.length - shown.length),
         ],
       };
+      const isPaper = read.pages.length > 0 || isPaperWorkbook(read.sheets);
+      return { answer, filing: isPaper ? filingOnRecord(planned.rows, planned.behindWalls) : null };
     });
+    if (read.rows.length > 0 && filing === null) return answer;
+    const file = { fileName, bytes, contentHash, pages: read.pages };
+    const keepAs = await this.documents.keepAs(principal, requestId, file, filing);
+    return keepAs === null ? answer : { ...answer, keepAs };
+  }
+
+  /** Some pages of a paper as they are drawn to be pointed at (D41). Nothing is written, and nothing of the record is said. */
+  async pages({ contentBase64, from }: BookPagesBody): Promise<BookPages> {
+    const { maxPdfBytes, maxPages } = documentSettingsOf(this.definitions);
+    try {
+      return await this.reader.pages({
+        bytes: Buffer.from(contentBase64, 'base64'),
+        from,
+        limits: { maxPdfBytes, maxPages },
+      });
+    } catch (error) {
+      if (error instanceof BookFileRefusal) throw fileProblem(error);
+      throw error;
+    }
   }
 
   /**
-   * Takes a file in: read as above and staged for approval, once for the same content and the same
-   * choices (stage.ts). The same file with other choices is another taking in, because its rows
-   * read otherwise. Added again as it was, its rows with a problem are compared again: what they
-   * lacked may be on record by now. A paper that gave rows is kept as the document it is, from the
-   * day it is taken in: whoever approves its figures can open it (paper.ts).
+   * Takes a file in: read as above and staged for approval, once for the same content, the same
+   * choices and the same reading (stage.ts). The same file with other choices is another taking in,
+   * because its rows read otherwise, and so is one that a later version reads better. Added again as
+   * it was, its rows with a problem are compared again: what they lacked may be on record by now. A paper that gave rows is kept as the document it is, from the
+   * day it is taken in: whoever approves its figures can open it (paper.ts). What its totals should
+   * be is kept beside it, also when the file is there already (totals.ts).
    */
   async take(principal: Principal, requestId: string, body: BookUploadBody): Promise<BookFile> {
+    const { expected = [] } = body;
+    requireNumbers(expected, 'expected');
     const known = await this.known(principal, requestId);
     const bytes = Buffer.from(body.contentBase64, 'base64');
     const fileHash = contentHashOf(bytes);
     const names = body.choices?.names ?? [];
-    const isPaper = looksLikePdf(bytes);
+    const read = await this.readFile(body, bytes, known);
+    const isPaper =
+      looksLikePdf(bytes) ||
+      (isPaperWorkbook(read.sheets) && (await whyNotKept(body.fileName, bytes)) === null);
     let planned: Planned = NOTHING_PLANNED;
     let filing: PaperFiling | null = null;
     let kept: { file: ReceivedFile; ref: DocumentRef; filing: PaperFiling } | null = null;
+    let staged: StagedBookRow[] = [];
     const received = await receiveFile<Prepared, IntakeFile & { book: BookFile }>(
       this.db,
       principal,
@@ -239,10 +316,12 @@ export class BookService {
       {
         source: 'book',
         fileName: body.fileName,
-        contentHash: contentHashOf(`${fileHash}\n${canonicalJson(body.choices ?? {})}`),
+        contentHash: takingOf(fileHash, body.choices, read.rows),
         action: 'intake.import',
-        read: async () => {
-          const read = await this.readFile(body, bytes, known);
+        read: () => {
+          // A Word file, or a PDF that was not read, has nothing to take in: it is kept instead.
+          const unread = read.findings.find((finding) => finding.code === NOT_READ);
+          if (unread !== undefined) throw fileProblem(new BookFileRefusal(unread.message));
           return {
             fileFindings: intakeFindingsOf(read.findings),
             templateSignature: null,
@@ -250,6 +329,7 @@ export class BookService {
               planned = await compareRows(tx, {
                 rows: read.rows,
                 names,
+                sheets: body.choices?.sheets ?? [],
                 ...this.against(known.sees),
               });
               if (isPaper) filing = filingOf(planned.rows, planned.behindWalls, isThere);
@@ -258,7 +338,10 @@ export class BookService {
             reading: () =>
               readingToKeep(
                 fileHash,
-                read.sheets,
+                // Everyone who opens the file reads this: a row behind a wall settles nothing in it.
+                planned.behindWalls.size > 0
+                  ? read.sheets
+                  : withKnownNames(read.sheets, planned.rows),
                 [
                   ...read.findings,
                   ...planned.findings,
@@ -280,6 +363,7 @@ export class BookService {
             names,
           );
           await writeStaged(tx, schema.intakeRow, rows, []);
+          staged = rows.map(asStaged);
           if (kept !== null)
             await this.documents.filePaper(tx, audit, principal, {
               ...kept,
@@ -288,14 +372,36 @@ export class BookService {
           return {};
         },
         load: async (tx, fileId) => {
-          const loaded = await loadBookFile(tx, fileId);
+          const loaded = await loadBookFile(tx, fileId, staged);
           return loaded === null ? null : { ...loaded.header.file, book: loaded.book };
         },
       },
     );
-    const { book, duplicate, counts } = received;
-    if (!duplicate || counts.flagged === 0) return { ...book, duplicate };
-    return { ...(await this.compareAgain(principal, requestId, book.id)), duplicate };
+    const { duplicate, counts } = received;
+    let { book } = received;
+    // Given by whoever sees every row, or not at all: the page offers it to nobody else.
+    if (expected.length > 0 && book.rows.length === received.rowCount)
+      book = await this.totals(principal, requestId, book.id, { totals: expected });
+    if (duplicate && counts.flagged > 0)
+      book = await this.compareAgain(principal, requestId, book.id);
+    return { ...book, duplicate };
+  }
+
+  /** Keeps what totals of a file should be, for everyone who opens it. */
+  async totals(
+    principal: Principal,
+    requestId: string,
+    fileId: string,
+    { totals }: BookTotalsBody,
+  ): Promise<BookFile> {
+    requireUuid(fileId, NOT_FOUND);
+    return this.db.run(principal, requestId, async (tx, audit) => {
+      await lockBook(tx);
+      const loaded = await mustLoad(tx, fileId);
+      const at = new Date(this.adapters.clock.now());
+      await giveTotals(tx, audit, principal, loaded, totals, at);
+      return (await mustLoad(tx, fileId, loaded.rows)).book;
+    });
   }
 
   /** A file taken in, with every row the caller may read. */
@@ -325,19 +431,19 @@ export class BookService {
         await lockBook(tx);
         const loaded = await mustLoad(tx, fileId);
         const at = new Date(this.adapters.clock.now());
-        const rows =
+        const { rows, details = {} } =
           body.command === 'approve'
             ? await this.approve(tx, audit, principal, loaded, body, at)
-            : await rejectRows(tx, principal, loaded.rows, body, at);
+            : { rows: await rejectRows(tx, principal, loaded.rows, body, at) };
         if (rows > 0) await refreshStatus(tx, principal, fileId);
         await audit({
           action: `intake.${body.command}`,
           entity: 'stg.intake_file',
           entityId: fileId,
           ...(body.reason === undefined ? {} : { reason: body.reason }),
-          details: { fileName: loaded.book.fileName, rows },
+          details: { fileName: loaded.book.fileName, rows, ...details },
         });
-        return (await mustLoad(tx, fileId)).book;
+        return (await mustLoad(tx, fileId, loaded.rows)).book;
       });
     } catch (error) {
       if (error instanceof ComparedAgain) await this.compareAgain(principal, requestId, fileId);
@@ -352,20 +458,32 @@ export class BookService {
     loaded: LoadedBookFile,
     body: BookCommandBody,
     at: Date,
-  ): Promise<number> {
+  ): Promise<{ rows: number; details?: HeldTotals['details'] }> {
     const approver = principal.roles.includes('approver');
+    requirePapersNamed(loaded.rows, loaded.book.sheets, body.rowIds);
     const taking = rowsFor(
       loaded.rows,
       body.rowIds,
       (row) =>
-        // "All" is every row that waits for this person: a locked value waits for an approver.
-        row.status === 'validated' && (approver || !row.payload.needsApprover),
+        // "All" is every row that waits for this person: a locked value waits for an approver, and
+        // a base case for the deal team.
+        row.status === 'validated' &&
+        (approver || !row.payload.needsApprover) &&
+        mayRecordKind(row.payload.kind, principal.roles),
     );
-    if (taking.length === 0) return 0;
+    if (taking.length === 0) return { rows: 0 };
+    const held = holdTotals(loaded, body.reason, principal, at);
     const { fileHash } = loaded;
     const documentId = fileHash === null ? null : await this.documents.holding(tx, fileHash);
     const file = { ...loaded.header.file, documentId };
-    const every = await loadEveryRow(tx, file.id);
+    const against = this.against(await whatReaderSees(tx));
+    const { today: asOf } = against;
+    // A form shows its one record as it is now; what a file did to the book is kept with the file.
+    const before =
+      loaded.source === 'book' && movesFigures(taking.map((row) => row.payload.kind))
+        ? await standingsOn(tx, asOf)
+        : null;
+    const every = await loadEveryRow(tx, loaded);
     const taken = await approveRows(tx, audit, {
       principal,
       file,
@@ -376,17 +494,28 @@ export class BookService {
       at,
       suggestions: this.suggestions,
       settlement: this.settings().settlement,
-      against: this.against(await whatReaderSees(tx)),
+      templates: this.templates,
+      against,
     });
-    // A paper may be for a position its own rows open: it belongs to that one from now on.
-    if (fileHash !== null && documentId !== null && taking.length === every.length) {
+    // A paper may be for a position its own rows open: it belongs to that one from now on, once each
+    // of them is in the book, whether they were added together or one paper of the file at a time.
+    const added = new Set(taking.map((row) => row.id));
+    const isAllAdded = every.every((row) => row.status === 'promoted' || added.has(row.id));
+    if (fileHash !== null && documentId !== null && isAllAdded) {
       const filing = filingOf(taken.rows, taken.behindWalls, () => true);
       if (filing !== null)
         await this.documents.linkPaper(tx, audit, fileHash, filing.links, {
           intakeFileId: file.id,
         });
     }
-    return taking.length;
+    const keep = (part: 'expected' | 'figures', value: object): Promise<void> =>
+      keepWithFile(tx, principal, file.id, part, value);
+    if (held.totals !== null) await keep('expected', held.totals);
+    if (before !== null) {
+      const now = { at: at.toISOString(), asOf };
+      await keep('figures', keepFigures(loaded.figures, before, await standingsOn(tx, asOf), now));
+    }
+    return { rows: taking.length, details: held.details };
   }
 
   /**
@@ -401,9 +530,9 @@ export class BookService {
   ): Promise<BookFile> {
     return this.db.run(principal, requestId, async (tx, audit) => {
       await lockBook(tx);
-      const { book, rows } = await mustLoad(tx, fileId);
-      const theirs = new Set(rows.map((row) => row.id));
-      const every = (await loadEveryRow(tx, fileId)).filter(stillSpeaks);
+      const loaded = await mustLoad(tx, fileId);
+      const theirs = new Set(loaded.rows.map((row) => row.id));
+      const every = (await loadEveryRow(tx, loaded)).filter(stillSpeaks);
       const names = choicesOf(every);
       const planned = await compareRows(tx, {
         rows: every.map(inputOf),
@@ -444,10 +573,12 @@ export class BookService {
           action: 'intake.revalidate',
           entity: 'stg.intake_file',
           entityId: fileId,
-          details: { fileName: book.fileName, rows: settled },
+          details: { fileName: loaded.book.fileName, rows: settled },
         });
       }
-      return (await mustLoad(tx, fileId)).book;
+      const changed = new Set(items.map(({ id }) => id));
+      const asTheyWere = loaded.rows.filter(({ id }) => !changed.has(id));
+      return (await mustLoad(tx, fileId, asTheyWere)).book;
     });
   }
 
@@ -477,6 +608,7 @@ export class BookService {
           },
         ],
         names,
+        isForm: true,
         ...against,
       });
       const row = planned.rows[0];
@@ -498,6 +630,7 @@ export class BookService {
           at: new Date(this.adapters.clock.now()),
           suggestions: this.suggestions,
           settlement: this.settings().settlement,
+          templates: this.templates,
           planned,
           against,
         });
@@ -510,7 +643,7 @@ export class BookService {
         ...(body.reason === undefined ? {} : { reason: body.reason }),
         details: { fileName, kind },
       });
-      return (await mustLoad(tx, id)).book;
+      return (await mustLoad(tx, id, [staged.row])).book;
     });
   }
 
@@ -541,10 +674,7 @@ export class BookService {
       });
       await writeStaged(tx, schema.intakeRow, [staged], []);
     });
-    const every = await loadEveryRow(tx, id);
-    const only = every[0];
-    if (only === undefined) throw new Error('the form was not staged');
-    return { file: { id, source: 'entry', fileName, documentId: null }, row: only };
+    return { file: { id, source: 'entry', fileName, documentId: null }, row: asStaged(staged) };
   }
 
   /** How many records of each kind are on record. */
@@ -576,26 +706,74 @@ const NO_ROWS: BookFinding = {
   cell: null,
 };
 
-const NOTHING_PLANNED: Planned = { rows: [], opens: [], findings: [], behindWalls: new Map() };
+const NOTHING_PLANNED: Planned = {
+  rows: [],
+  opens: [],
+  findings: [],
+  asks: [],
+  behindWalls: new Map(),
+};
+
+/**
+ * What the comparison asks about each sheet, after what the reader asks. It is asked while the file
+ * is read and not kept with it: left open, it is asked with the next file.
+ */
+const withQuestions = (sheets: readonly BookSheet[], asks: Planned['asks']): BookSheet[] =>
+  sheets.map((sheet) => ({
+    ...sheet,
+    needs: [
+      ...sheet.needs,
+      ...asks.flatMap(({ sheet: name, ...need }) => (name === sheet.name ? [need] : [])),
+    ],
+  }));
 
 const isThere = (record: { onRecord: boolean }): boolean => record.onRecord;
 
-/** A PDF under the name it was added with. One whose name says something else is still a PDF. */
-const paperFile = (name: string, bytes: Uint8Array, contentHash: string): ReceivedFile => ({
-  name: documentFileEnding(name) === 'pdf' ? name : `${name}.pdf`,
-  ending: 'pdf',
-  bytes,
-  contentHash,
-});
+/** A paper under the name it was added with. A PDF whose name says something else is still a PDF. */
+function paperFile(name: string, bytes: Uint8Array, contentHash: string): ReceivedFile {
+  const ending = documentFileEnding(name);
+  const isNamed = ending !== null && looksLikePdf(bytes) === (ending === 'pdf');
+  return isNamed
+    ? { name, ending, bytes, contentHash }
+    : { name: `${name}.pdf`, ending: 'pdf', bytes, contentHash };
+}
 
 const inFileOrder = (rows: readonly PlannedRow[]): PlannedRow[] =>
   [...rows].sort((a, b) => a.no - b.no);
 
-async function mustLoad(tx: Tx, fileId: string): Promise<LoadedBookFile> {
-  const loaded = await loadBookFile(tx, fileId);
+async function mustLoad(
+  tx: Tx,
+  fileId: string,
+  known: readonly StagedBookRow[] = [],
+): Promise<LoadedBookFile> {
+  const loaded = await loadBookFile(tx, fileId, known);
   if (loaded === null) throw new ProblemError(404, 'not-found', NOT_FOUND);
   return loaded;
 }
+
+/**
+ * What makes a taking in the same one: the file, what the person said about it, and what was read
+ * of it. A version that reads a paper better finds other figures in the same bytes, and those are
+ * not in the book: by the file alone it would be answered as taken in before, with the old ones.
+ */
+const takingOf = (
+  fileHash: string,
+  choices: BookUploadBody['choices'],
+  rows: readonly RowInput[],
+): string =>
+  contentHashOf(
+    canonicalJson([
+      fileHash,
+      choices ?? {},
+      rows.map(({ sheet, row, kind, values, findings = [] }) => [
+        sheet,
+        row,
+        kind,
+        Object.fromEntries(Object.entries(values).filter(([, value]) => (value ?? null) !== null)),
+        findings.map(({ code, field }) => [code, field]),
+      ]),
+    ]),
+  );
 
 /** The newest taking in of the same file, whatever was said about it then. */
 async function takenInBefore(tx: Tx, fileHash: string): Promise<string | null> {

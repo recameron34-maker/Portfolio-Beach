@@ -3,7 +3,7 @@
  * runtime module, so it bundles for the browser as it is; the inflater is injected
  * (`@pb/pdf/node` provides the zlib one).
  */
-export { PdfError, type PdfErrorCode } from './errors.js';
+export { PdfError, WHY_UNREAD, type PdfErrorCode } from './errors.js';
 export {
   readPdf,
   READ_LIMITS,

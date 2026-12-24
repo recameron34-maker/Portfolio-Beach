@@ -9,6 +9,7 @@ import { z } from 'zod';
 import {
   BOOK_RECORDS_AT_ONCE,
   bookFile,
+  bookPages,
   bookReading,
   bookRecordCounts,
   bookRecordList,
@@ -19,11 +20,13 @@ import type {
   BookEntryBody,
   BookFile,
   BookKind,
+  BookPages,
   BookReading,
   BookRecord,
+  BookTotalsBody,
   BookUploadBody,
 } from '@pb/contracts';
-import { api, ApiError } from '../../api/client.js';
+import { api, ApiError, withFilters } from '../../api/client.js';
 import { describeActionError, post } from '../../app/mutations.js';
 import { LIST_LIMIT } from '../../app/queries.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
@@ -37,11 +40,22 @@ import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 export const readBook = (body: BookUploadBody): Promise<BookReading> =>
   post('/api/v1/book/readings', bookReading, body);
 
+/** Some pages of a paper as they are drawn to be pointed at, from one on. It writes nothing. */
+export const drawPages = (body: {
+  fileName: string;
+  contentBase64: string;
+  from: number;
+}): Promise<BookPages> => post('/api/v1/book/pages', bookPages, body);
+
 export const takeBook = (body: BookUploadBody): Promise<BookFile> =>
   post('/api/v1/book/files', bookFile, body);
 
 export const commandBook = (id: string, body: BookCommandBody): Promise<BookFile> =>
   post(`/api/v1/book/files/${encodeURIComponent(id)}/commands`, bookFile, body);
+
+/** Keeps with a file what totals of it should be. Lines that are not named stay as they are. */
+export const giveTotals = (id: string, body: BookTotalsBody): Promise<BookFile> =>
+  post(`/api/v1/book/files/${encodeURIComponent(id)}/totals`, bookFile, body);
 
 export const enterRecord = (body: BookEntryBody): Promise<BookFile> =>
   post('/api/v1/book/entries', bookFile, body);
@@ -118,10 +132,15 @@ const takenInPage = z.object({
 });
 export type TakenInFile = z.infer<typeof takenInPage>['items'][number];
 
+export const takenInFiles = (cursor?: string): Promise<z.infer<typeof takenInPage>> =>
+  api(
+    withFilters('/api/v1/intake/files', { limit: String(LIST_LIMIT), source: 'book', cursor }),
+    takenInPage,
+  );
 export const takenInQuery = queryOptions({
   ...ASKED_AT_ONCE,
   queryKey: ['intake-files', 'book'],
-  queryFn: () => api(`/api/v1/intake/files?limit=${LIST_LIMIT}&source=book`, takenInPage),
+  queryFn: () => takenInFiles(),
   retry: retryUnlessUnavailable,
 });
 
@@ -138,12 +157,15 @@ const recordsPath = (kind: BookKind, q: string, cursor: string | null, limit: nu
 /** How many records of a list are shown at first, and with each "Show more". */
 export const RECORDS_SHOWN = 100;
 
+/** A page of what is on record of a kind, by name. */
+export const recordsPage = (kind: BookKind, q: string, cursor: string | null) =>
+  api(recordsPath(kind, q, cursor, RECORDS_SHOWN), bookRecordList);
 /** What is on record of a kind, by name, page by page. */
 export function recordsQuery(kind: BookKind, q: string) {
   return infiniteQueryOptions({
     ...ASKED_AT_ONCE,
     queryKey: ['book-records', kind, 'list', q],
-    queryFn: ({ pageParam }) => api(recordsPath(kind, q, pageParam, RECORDS_SHOWN), bookRecordList),
+    queryFn: ({ pageParam }) => recordsPage(kind, q, pageParam),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.nextCursor,
     retry: retryUnlessUnavailable,
@@ -213,7 +235,9 @@ export function oneRecordQuery(kind: BookKind, id: string, name: string) {
 
 /**
  * A change of the book is a change of every figure in the portal, and of what the files still
- * waiting on Add files are compared with, so everything on screen is asked for again.
+ * waiting on Add files are compared with, so everything on screen is asked for again. What the
+ * pages that are not on screen were told before is forgotten: opened next, they would show it
+ * first, and say for a moment that nothing is there of what was only just added.
  */
 export function useBookWrite<V, R>(
   write: (value: V) => Promise<R>,
@@ -225,10 +249,12 @@ export function useBookWrite<V, R>(
     // Not awaited: the result is said at once, and the lists follow. When nothing answers they
     // would fail as well, and take down the page with the form on it and all that was typed: they
     // are asked for the next time they are looked at.
-    onSettled: (_result, error) =>
+    onSettled: (_result, error) => {
+      if (error === null) queryClient.removeQueries({ type: 'inactive' });
       void queryClient.invalidateQueries({
         refetchType: error === null || isRefused(error) ? 'active' : 'none',
-      }),
+      });
+    },
   });
 }
 
@@ -242,21 +268,43 @@ export const useEnterRecord = (): UseMutationResult<BookFile, Error, BookEntryBo
     }
   });
 
-/** Whether a write was refused only because it did not say why: a value that is locked would change. */
-export const wantsReason = (error: unknown): boolean =>
-  error instanceof ApiError && (error.problem?.errors ?? []).some((one) => one.path === 'reason');
+/**
+ * What a write was refused with when it only did not say why, in the portal's own words: a value
+ * that is locked would change, or a total differs. Null for any other refusal.
+ */
+export const reasonWanted = (error: unknown): string | null =>
+  error instanceof ApiError && (error.problem.errors ?? []).some(({ path }) => path === 'reason')
+    ? error.message
+    : null;
 
 export interface FileCommand {
   /** The file as the person sees it. */
   file: Pick<BookFile, 'id' | 'rows'>;
   body: BookCommandBody;
+  /** What has to be kept before it: a total typed a moment ago. */
+  after?: Promise<void> | undefined;
 }
 /** The answer is the file as it now stands, so its page shows it at once and offers nothing twice. */
 export function useFileCommand(): UseMutationResult<BookFile, Error, FileCommand> {
   const queryClient = useQueryClient();
-  return useBookWrite(async ({ file, body }: FileCommand) => {
+  return useBookWrite(async ({ file, body, after }: FileCommand) => {
+    await after;
     const now = await commandFile(file, body);
     queryClient.setQueryData(bookFileQuery(file.id).queryKey, now);
     return now;
+  });
+}
+
+/**
+ * Keeps totals given on the page of a file. The book stays as it is, so nothing else is asked for
+ * again. One after the other: the answer of an older one never takes the place of a newer one's.
+ */
+export function useGiveTotals(id: string): UseMutationResult<BookFile, Error, BookTotalsBody> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    networkMode: 'always',
+    scope: { id: `totals-${id}` },
+    mutationFn: (body: BookTotalsBody) => giveTotals(id, body),
+    onSuccess: (file) => queryClient.setQueryData(bookFileQuery(id).queryKey, file),
   });
 }

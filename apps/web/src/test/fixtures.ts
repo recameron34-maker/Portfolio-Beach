@@ -123,16 +123,24 @@ export function investmentFixture(overrides: Partial<InvestmentSummary> = {}): I
   const row: Omit<InvestmentSummary, 'reported'> = {
     id: ID.inv1,
     investmentNumber: 'INV-0001',
+    companyId: null,
     companyName: 'Meridian Data Partners',
     sponsorId: ID.sponsor1,
     sponsorName: 'Kelpwood Capital Partners',
+    sponsorFundId: null,
     sponsorFundName: 'Kelpwood Fund IV',
     vehicleId: ID.vehicle1,
     vehicleName: 'Beach Co-Invest Fund I',
     dealType: 'deal_type.co_invest_equity',
     sector: 'sector.software',
     geography: 'geography.north_america',
-    hq: { city: 'Austin', country: 'US', latitude: 30.2672, longitude: -97.7431 },
+    hq: {
+      city: 'Austin',
+      country: 'US',
+      latitude: 30.2672,
+      longitude: -97.7431,
+      unplaced: null,
+    },
     vintage: 2018,
     entryDate: '2018-11-15',
     entryDateKnown: true,
@@ -253,6 +261,17 @@ export const CREDIT_BUCKET = bucket(
   '18837699.89',
   '0.04',
 );
+
+/** The same summary with 1.4M still owed on its one sale: the NAV of all counts it. */
+export function owedOnASaleFixture(overrides: Partial<AnalyticsSummary> = {}): AnalyticsSummary {
+  const settled = analyticsFixture();
+  return {
+    ...settled,
+    totals: { ...settled.totals, nav: '465722597.06' },
+    realized: { ...settled.realized, nav: '1400000', grossMoic: '1.8890458525' },
+    ...overrides,
+  };
+}
 
 export function analyticsFixture(overrides: Partial<AnalyticsSummary> = {}): AnalyticsSummary {
   return {
@@ -502,6 +521,7 @@ export function capitalNoticePageFixture(attention: CapitalNoticeRow[]): Capital
     attention,
     toConfirm: [],
     otherAmounts: [],
+    toCheck: [],
     alertDaysBeforeDue: 3,
   };
 }

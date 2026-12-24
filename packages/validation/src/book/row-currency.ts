@@ -1,5 +1,5 @@
 import type { BookFinding } from '@pb/contracts';
-import { bookCurrencyOf, isDollar } from './currencies.js';
+import { bookCurrencyOf, isDollar, isSameCurrency as agree } from './currencies.js';
 import { counted, listed, say, upper } from './say.js';
 import type { Fact } from './sheet-facts.js';
 
@@ -94,8 +94,6 @@ interface Statement {
 
 export const BOOK_CURRENCY = 'the currency of the book, because the file names none';
 
-const agree = (a: string, b: string): boolean =>
-  a === b || (a === '$' && isDollar(b)) || (b === '$' && isDollar(a));
 /** What a cell shows until someone changes it: no sign, or a dollar's. Any other was chosen. */
 const isPlain = (shown: string | null): boolean => shown === null || shown === '$';
 const saysSo = ({ named, where }: Statement): string => `${where} says ${named}`;

@@ -17,12 +17,15 @@ import {
 } from '@pb/ai';
 import { schema } from '@pb/db';
 import type { AppRole } from '@pb/db';
+import { nextStepMachine } from '@pb/workflows';
 import type { Logger } from '../common/logging.js';
 import { ProblemError } from '../common/problem.js';
 import { ADAPTERS, DEFINITIONS, LOGGER } from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
 import { FlagsService } from '../flags/flags.service.js';
+import { NOTE_ENTITY } from './interactions.js';
+import { moveStep } from './next-steps.service.js';
 import { captureSettingsOf } from './settings.js';
 
 /*
@@ -74,7 +77,7 @@ interface Candidate {
   modelId: string;
 }
 
-const { contact, captureOptin, interaction, interactionAttendee } = schema;
+const { contact, captureOptin, interaction, interactionAttendee, task } = schema;
 const sha256 = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
 const notOptedIn = (): ProblemError =>
   new ProblemError(409, 'not-opted-in', 'Mail capture is opt-in: opt in before capturing');
@@ -132,16 +135,17 @@ export class CaptureService {
   }
 
   /**
-   * Removes an interaction the person captured (SEC-13.2): the summary and the subject hash are
-   * blanked and the attendees deleted; the message id stays, so the message is never captured
-   * again. Somebody else's interaction, and one that does not exist, are the same 404.
+   * Removes an interaction the person captured (SEC-13.2), or a note they wrote by hand: the
+   * summary, the subject hash and the words are blanked and the attendees deleted; the message id
+   * stays, so the message is never captured again. A next step of a note that is still open is
+   * dropped with it. Somebody else's interaction, and one that does not exist, are the same 404.
    */
   async remove(principal: Principal, requestId: string, interactionId: string): Promise<void> {
     const missing = 'Unknown interaction';
     requireUuid(interactionId, missing);
     await this.db.run(principal, requestId, async (tx, audit) => {
       const own = await tx
-        .select({ id: interaction.id })
+        .select({ messageId: interaction.sourceMessageId })
         .from(interaction)
         .where(
           and(
@@ -149,20 +153,49 @@ export class CaptureService {
             eq(interaction.capturedBy, principal.userId),
             isNull(interaction.removedAt),
           ),
-        );
-      if (own.length === 0) throw new ProblemError(404, 'not-found', missing);
+        )
+        .for('update');
+      const [held] = own;
+      if (held === undefined) throw new ProblemError(404, 'not-found', missing);
       await tx
         .delete(interactionAttendee)
         .where(eq(interactionAttendee.interactionId, interactionId));
       await tx
         .update(interaction)
-        .set({ removedAt: new Date(this.adapters.clock.now()), aiSummary: null, subjectHash: null })
+        .set({
+          removedAt: new Date(this.adapters.clock.now()),
+          aiSummary: null,
+          subjectHash: null,
+          note: null,
+        })
         .where(eq(interaction.id, interactionId));
-      await audit({
-        action: 'relationships.remove_interaction',
-        entity: 'rel.interaction',
-        entityId: interactionId,
-      });
+      await audit(
+        held.messageId === null
+          ? { action: 'note.remove', entity: NOTE_ENTITY, entityId: interactionId }
+          : {
+              action: 'relationships.remove_interaction',
+              entity: NOTE_ENTITY,
+              entityId: interactionId,
+            },
+      );
+      const steps = await tx
+        .select()
+        .from(task)
+        .where(
+          and(
+            eq(task.regardingEntity, NOTE_ENTITY),
+            eq(task.regardingId, interactionId),
+            eq(task.state, nextStepMachine.initial),
+          ),
+        );
+      for (const step of steps)
+        await moveStep(
+          tx,
+          audit,
+          principal,
+          { ...step, noteId: interactionId, writerId: principal.userId },
+          'cancel',
+        );
     });
   }
 
@@ -489,7 +522,7 @@ export class CaptureService {
         ...people,
       ];
       return {
-        captured: captured.map((r) => r.id),
+        captured: captured.flatMap((r) => r.id ?? []),
         contacts,
         walledNames: names
           .map((w) => ({ ...w, name: w.name.trim().toLowerCase() }))

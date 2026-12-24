@@ -26,9 +26,11 @@ import {
   CLOSING_REENTERED_REASON,
   attempt,
   closingMachine,
+  dealEntryRefusal,
   dealStageMachine,
   fitFlagApplies,
   fundFitFlags,
+  isDealEntryStage,
   totalsForReader,
 } from '@pb/workflows';
 import type { ClosingState } from '@pb/workflows';
@@ -72,7 +74,7 @@ import {
   stageOf,
   toOpportunityRow,
 } from './rows.js';
-import type { LockedOpportunity } from './rows.js';
+import type { LoadedOpportunity, LockedOpportunity } from './rows.js';
 
 /*
  * The pipeline (docs/04 M5 skeleton, docs/18 section 4, decision 0013): opportunities with their
@@ -124,11 +126,12 @@ export class PipelineService {
     requestId: string,
     opts: OpportunityListOptions,
   ): Promise<OpportunityPage> {
+    const { zone } = this.adapters.clock;
     const today = this.adapters.clock.today();
     const conditions: (SQL | undefined)[] = [];
     if (opts.stage !== undefined) conditions.push(eq(opp.stage, opts.stage));
     if (opts.ownerId !== undefined) conditions.push(eq(opp.ownerId, opts.ownerId));
-    conditions.push(...searchConditions(opts));
+    conditions.push(...searchConditions(opts, zone));
     if (opts.cursor !== undefined) {
       const [receivedDate = '', id = ''] = decodeCursor(opts.cursor, CURSOR, [1]);
       const date = sql`${receivedDate}::date`;
@@ -143,6 +146,7 @@ export class PipelineService {
     const floors = fitFlagFloorsOf(this.definitions);
     return this.db.run(principal, requestId, async (tx) => {
       const rows = await loadOpportunities(tx, {
+        zone,
         where: and(...conditions),
         orderBy: [desc(opp.receivedDate), desc(opp.id)],
         limit: opts.limit + 1,
@@ -190,21 +194,23 @@ export class PipelineService {
     const thresholds = fitThresholdsOf(this.definitions);
     const at = asOf ?? this.adapters.clock.today();
     return this.db.run(principal, requestId, async (tx, audit) => {
-      const row = (await loadOpportunities(tx, { where: eq(opp.id, id), limit: 1 }))[0];
-      if (row === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
+      const row = await this.loadOne(tx, id);
       const fit = await loadOpportunityFit(tx, row, at, thresholds);
       await audit({ action: 'opportunity.fit.read', entity: ENTITY, entityId: id });
       return fit;
     });
   }
 
-  /** A new deal at Sourced, led by the creator, with its first stage history row. */
+  /** A new deal at the stage it stands at, led by the creator, with its first stage history row. */
   async create(
     principal: Principal,
     requestId: string,
     body: OpportunityCreateBody,
   ): Promise<OpportunityDetail> {
     requireMoney(body.targetCommitment, 'targetCommitment');
+    const stage = body.stage ?? 'Sourced';
+    if (!isDealEntryStage(stage))
+      throw new ProblemError(422, 'workflow-precondition', dealEntryRefusal(stage));
     return this.db.run(principal, requestId, async (tx, audit) => {
       await requireTaxonomyCodes(tx, [
         { code: body.dealType, path: 'dealType' },
@@ -248,9 +254,12 @@ export class PipelineService {
             targetCommitment: body.targetCommitment ?? null,
             currency: 'USD',
             source: body.source ?? null,
+            stage,
+            note: body.note ?? null,
           },
         ],
         principal.userId,
+        this.templates,
       );
       return this.loadDetail(tx, id);
     });
@@ -442,6 +451,14 @@ export class PipelineService {
     });
   }
 
+  /** One deal as the caller sees it; 404 when they cannot. */
+  private async loadOne(tx: Tx, id: string): Promise<LoadedOpportunity> {
+    const { zone } = this.adapters.clock;
+    const [row] = await loadOpportunities(tx, { zone, where: eq(opp.id, id), limit: 1 });
+    if (row === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
+    return row;
+  }
+
   /**
    * The detail from the rows the caller can see; the gates are computed from the same rows the
    * machine reads. The allocation lines are the ones the caller is shown (a client line follows
@@ -450,8 +467,7 @@ export class PipelineService {
    * totals from the one read the closing's tie-out is built from, so the two cannot disagree.
    */
   private async loadDetail(tx: Tx, id: string): Promise<OpportunityDetail> {
-    const row = (await loadOpportunities(tx, { where: eq(opp.id, id), limit: 1 }))[0];
-    if (row === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
+    const row = await this.loadOne(tx, id);
     const stageHistory = await loadStageHistory(tx, id);
     const diligenceTasks = await loadTasks(tx, id);
     const icDecisions = await loadIcDecisions(tx, id);

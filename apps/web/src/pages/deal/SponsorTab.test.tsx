@@ -3,8 +3,16 @@ import { cleanup, screen, within } from '@testing-library/react';
 import type { SponsorContactList, SponsorInteractionPage } from '@pb/contracts';
 import { ID, openPooledFixture } from '../../test/fixtures.js';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
-import { DEAL_PATHS, dealDetailFixture, sponsorDetailFixture } from '../../test/fixtures-deal.js';
+import { downloadOf, exportRoute } from '../../test/downloads.js';
+import {
+  DEAL_ID,
+  DEAL_PATHS,
+  dealDetailFixture,
+  sponsorDetailFixture,
+} from '../../test/fixtures-deal.js';
+import { pageOfNotes, theirNote } from '../../test/notes-api.js';
 import { renderWithQuery } from '../../test/render.js';
+import { TablesOf } from '../../components/DownloadTable.js';
 import { RELATIONSHIPS_LATER } from '../sponsors/Relationships.js';
 import { SponsorTab } from './SponsorTab.js';
 
@@ -26,23 +34,20 @@ const CONTACTS: SponsorContactList = {
       email: 'ines.halloran@kelpwood.example',
       interactions: 1,
       lastInteractionAt: '2025-06-12T14:00:00.000Z',
+      lastInteractionOn: '2025-06-12',
     },
   ],
 };
-const INTERACTIONS: SponsorInteractionPage = {
-  items: [
-    {
-      id: '7e1a0000-0000-4000-8000-000000000011',
-      type: 'email',
-      occurredAt: '2025-06-12T14:00:00.000Z',
-      aiSummary: 'The sponsor confirmed the timing of the fund close.',
-      contacts: [{ id: '7e1a0000-0000-4000-8000-000000000001', fullName: 'Ines Halloran' }],
-      colleagues: ['Dana Whitlock'],
-      capturedBy: 'Dana Whitlock',
-    },
-  ],
-  nextCursor: null,
-};
+const INTERACTIONS: SponsorInteractionPage = pageOfNotes([
+  theirNote(1, {
+    type: 'email',
+    occurredAt: '2025-06-12T14:00:00.000Z',
+    note: null,
+    aiSummary: 'The sponsor confirmed the timing of the fund close.',
+    contacts: [{ id: '7e1a0000-0000-4000-8000-000000000001', fullName: 'Ines Halloran' }],
+    colleagues: ['Dana Whitlock'],
+  }),
+]);
 
 describe('sponsor and contacts tab', () => {
   afterEach(() => {
@@ -124,8 +129,48 @@ describe('sponsor and contacts tab', () => {
       relationship.compareDocumentPosition(funds) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(document.body.textContent).not.toContain('not built yet');
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
     expect(document.body.textContent).not.toContain(EM_DASH);
+  });
+
+  it('says which currency the size of a fund is in, on the page and in its file', async () => {
+    const [first, ...others] = sponsorDetailFixture().funds;
+    mockApi({
+      [DEAL_PATHS.detail]: ok(dealDetailFixture()),
+      [DEAL_PATHS.sponsor]: ok(
+        sponsorDetailFixture({ funds: [{ ...first!, currency: 'EUR' }, ...others] }),
+      ),
+      '/api/v1/exports': exportRoute,
+    });
+    renderWithQuery(
+      <TablesOf id={DEAL_ID} name="INV-0001 Trial Cedar Holdings">
+        <SponsorTab />
+      </TablesOf>,
+    );
+    const funds = await screen.findByRole('table', { name: 'Sponsor funds' });
+    expect(within(funds).getAllByRole('row')[1]).toHaveTextContent('EUR 500.0M target');
+    const { file } = await downloadOf('Sponsor funds');
+    const [currency, size] = ['Fund currency', 'Size'].map((name) => file.headings.indexOf(name));
+    expect(file.rows.map((row) => [row[currency!]?.text, row[size!]?.text])).toEqual([
+      ['EUR', '500000000.00'],
+      ['USD', '3916747832.95'],
+    ]);
+  });
+
+  it('says beside the NAV how much of it is still owed on sales', async () => {
+    const sponsor = sponsorDetailFixture();
+    mockApi({
+      [DEAL_PATHS.detail]: ok(dealDetailFixture()),
+      [DEAL_PATHS.sponsor]: ok({
+        ...sponsor,
+        positions: sponsor.positions.map((p) => (p.isActive ? p : { ...p, nav: '1400000.00' })),
+      }),
+    });
+    renderWithQuery(<SponsorTab />);
+    const metrics = await screen.findByTestId('deal-sponsor-metrics');
+    expect(within(metrics).getByRole('group', { name: 'NAV' })).toHaveTextContent(
+      'Includes $1.4M still owed on sales',
+    );
   });
 
   it('says which positions leave the figures open, without the IRR the card does not show', async () => {

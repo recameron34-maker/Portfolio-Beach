@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { partsOf, titlesOf } from './kind.js';
-import { paperOfPdf } from './paper.js';
-import { left, page, pdfOf, right } from './test/papers.js';
+import { kindInName, partsOf, repeatsOf, titlesOf } from './kind.js';
+import { paperOfGrid, paperOfPdf } from './paper.js';
+import { gridOf, left, page, pdfOf, right } from './test/papers.js';
 
 /** The kind each line would title a paper as, or null. */
 async function kindsOf(...lines: string[]): Promise<(string | null)[]> {
@@ -151,6 +151,19 @@ describe('the kind of a paper from its title', () => {
     expect(titlesOf(contents)).toEqual([]);
   });
 
+  it('counts no time and no dash among the words of a title, and takes no sentence for one', async () => {
+    const quarter = 'for the quarter ended September 30, 2026';
+    expect(
+      await kindsOf(
+        `Capital Account Statement for Sample Beach Co-Invest I, L.P. ${quarter}`,
+        'Example Growth Partners III, L.P. - Capital Account Statement - Sample Beach Co-Invest I, L.P. - September 30, 2026',
+        `Please find enclosed the capital account statement of the Fund ${quarter} with the notes`,
+        `The capital account statement of the Fund ${quarter} together with the`,
+        `You received the capital account statement of the Fund ${quarter}, and a letter`,
+      ),
+    ).toEqual(['capital_account', 'capital_account', null, null, null]);
+  });
+
   it('reads a title broken over two lines and one set letter by letter', async () => {
     expect(await partsIn(["Statement of Partners'", 'Capital Account'])).toEqual([
       'capital_account 1-1 "Statement of Partners\' Capital Account"',
@@ -184,5 +197,37 @@ describe('the kind of a paper from its title', () => {
     expect(
       await partsIn(['Quarterly Report', 'June 30, 2026', 'Capital Account Statement']),
     ).toEqual(['capital_account 1-1 "Capital Account Statement"']);
+  });
+});
+
+describe('the title of a sheet', () => {
+  it('is found again further down, in its own column and beside no amount', () => {
+    const paper = paperOfGrid(
+      gridOf('Q2', [
+        ['Capital account statement as of June 30, 2026'],
+        ['Capital account statement', '#2140000'],
+        ['', 'Capital account statement'],
+        ['Closing balance', '#2140000'],
+        ['CAPITAL ACCOUNT STATEMENT AS OF MARCH 31, 2026'],
+        ['Capital call notice'],
+        ['Capital account statement'],
+      ]),
+    );
+    const [title] = titlesOf(paper);
+    expect(title).toMatchObject({ kind: 'capital_account', at: 0 });
+    expect(repeatsOf(paper, title!)).toEqual([4, 6]);
+  });
+
+  it.each([
+    ['PCAP_Q2_2026', 'capital_account'],
+    ['Capital account statement', 'capital_account'],
+    ['Capital-call-notice-7', 'capital_call'],
+    ['Distribution notice', 'distribution'],
+    ['Quarterly report', 'report'],
+    ['Sheet1', null],
+    ['Holdings', null],
+    ['Commitments 2026', null],
+  ])('is in the name of its tab or its file where it has none: %s', (name, kind) => {
+    expect(kindInName(name)).toBe(kind);
   });
 });

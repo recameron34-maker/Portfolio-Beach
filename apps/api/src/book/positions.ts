@@ -100,6 +100,11 @@ export class PositionLinks {
     return (this.byFund.get(fund.id) ?? []).filter((c) => c.vehicle === vehicle);
   }
 
+  /** Every account of ours in a fund, those the file opens among them. */
+  inFund(fund: Party): readonly Commitment[] {
+    return this.byFund.get(fund.id) ?? [];
+  }
+
   /** The accounts on record that only a client named, or not named, tells from this one. */
   beside({ fund, vehicle, client }: Commitment): readonly Commitment[] {
     return this.accounts(fund, vehicle).filter(

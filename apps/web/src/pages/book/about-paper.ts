@@ -8,7 +8,7 @@ import type {
 } from '@pb/contracts';
 import { bookField, bookFieldsOf } from '@pb/validation';
 import type { BookAnswer } from './answers.js';
-import { INVESTMENT_NUMBER, isPaper, RECORD_LACKED, withNeeds } from './book.js';
+import { INVESTMENT_NUMBER, isPaper, isReadByWords, RECORD_LACKED, withNeeds } from './book.js';
 import type { SheetNeed } from './book.js';
 import type { Typed } from './record-entry.js';
 
@@ -30,8 +30,8 @@ function lackOf(row: BookRow): { kind: LackedRecord; message: string } | null {
 
 /** Asks of each paper in a file what it is about, when what it names is not on record. */
 export function withSubjects(reading: BookReading): BookReading {
-  if (!isPaper(reading)) return reading;
   return withNeeds(reading, (sheet: BookSheet): SheetNeed[] => {
+    if (!isReadByWords(isPaper(reading), sheet)) return [];
     const [row, ...others] = reading.rows.filter((one) => one.sheet === sheet.name);
     // The companies of one report are what it says of a fund: it is about none of them.
     if (row === undefined || others.length > 0) return [];

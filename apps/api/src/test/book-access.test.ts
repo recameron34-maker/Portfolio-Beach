@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appRole, commitmentList, investmentPage, problemDetails } from '@pb/contracts';
 import type { AppRole, BookKind, BookRecord, BookRecordList, BookValues } from '@pb/contracts';
+import { writePdf } from '@pb/pdf';
 import { BOOK_KIND_ORDER } from '@pb/validation';
 import {
   CLIENT_FUND,
@@ -40,6 +41,23 @@ const INSIDER_ID = randomUUID();
 
 const CEDAR = 'Trial Cedar Holdings';
 const FERN = 'Trial Fern Logistics';
+
+/** A made-up paper of one line, to be drawn. */
+const PAPER = {
+  fileName: 'Trial notice.pdf',
+  contentBase64: Buffer.from(
+    writePdf({
+      pages: [
+        {
+          items: [
+            { kind: 'text', text: 'Trial notice', x: 72, y: 720, size: 10, font: 'Helvetica' },
+          ],
+        },
+      ],
+    }),
+  ).toString('base64'),
+  from: 1,
+};
 
 beforeAll(async () => {
   h = await startHarness({
@@ -102,6 +120,11 @@ describe('each route by each role', () => {
       ok: 200,
       call: async (who) => (await who.post('readings', who.upload([...upload()]))).status,
     },
+    'POST /book/pages': {
+      roles: ['operations', 'deal_team'],
+      ok: 200,
+      call: async (who) => (await who.post('pages', PAPER)).status,
+    },
     'POST /book/files': {
       roles: ['operations'],
       ok: 201,
@@ -116,6 +139,16 @@ describe('each route by each role', () => {
             .http()
             .get(`/api/v1/book/files/${await waiting()}`)
             .set('authorization', h.as(only(role)))
+        ).status,
+    },
+    'POST /book/files/:id/totals': {
+      roles: ['operations', 'deal_team', 'approver'],
+      ok: 200,
+      call: async (who) =>
+        (
+          await who.post(`files/${await waiting()}/totals`, {
+            totals: [{ sheet: 'Sheet 1', measure: 'rows', given: '1' }],
+          })
         ).status,
     },
     'POST /book/files/:id/commands, turning rows down': {
@@ -324,6 +357,12 @@ describe('a wall around investments', () => {
     silent({ ...told, rows: told.rows.map(({ values: _own, title: _title, ...row }) => row) });
     const asked = await inside.read([holding(near)]);
     expect(asked.rows[0]?.findings.map((f) => f.code)).toContain('near_name');
+    // Nor by one that is the same but for its legal form, which is settled by rule for the others.
+    const form = await outside.read([holding(`${CEDAR}, Inc.`)]);
+    expect(form.rows[0]?.effect).toBe('new');
+    expect(form.rows[0]?.findings.map((f) => f.code)).not.toContain('legal_form');
+    const known = await inside.read([holding(`${CEDAR}, Inc.`)]);
+    expect(known.rows[0]?.findings.map((f) => f.code)).toContain('legal_form');
   });
 
   it('is not given away by a name that is taken: it says no more than that it cannot be used', async () => {

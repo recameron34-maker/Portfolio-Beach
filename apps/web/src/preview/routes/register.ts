@@ -18,6 +18,7 @@ import type {
 import {
   holdUntil,
   isSettled,
+  isToBePaid,
   maySettle,
   noticeAlerts,
   paymentOf,
@@ -26,10 +27,10 @@ import {
   recentVerifiedChange,
   registerViewOf,
   releaseOf,
-  utcDateOf,
 } from '@pb/workflows';
 import type { CounterpartyKeys, RegisterView as RegisterViewOf } from '@pb/workflows';
 import { z } from 'zod';
+import { dayOf } from '../../lib/day.js';
 import type { Recordings } from '../fixtures.js';
 import { ensureNotices, ensureTickets, ensureWires, readAny } from '../state.js';
 import type {
@@ -213,7 +214,8 @@ export function ticketOfNotice(
  * A recorded notice detail, read leniently: the three control fields are what the API serves
  * since Phase 3 wave 2 and the client, the position and the payments since decision 0041 D14, and
  * a detail recorded before them still reads (as no ticket, no active instruction, no alerts, no
- * client of its own, no position's page to go to and no payment on record).
+ * client of its own, no position's page to go to and no payment on record). What it was checked for
+ * before it is paid came with D41.
  */
 export const recordedNoticeDetail = capitalNoticeDetail.extend({
   clientName: z.string().nullable().default(null),
@@ -223,6 +225,8 @@ export const recordedNoticeDetail = capitalNoticeDetail.extend({
   ticket: tradeTicketRow.nullable().default(null),
   activeWireInstruction: wireInstructionRow.nullable().default(null),
   alerts: z.array(capitalNoticeAlert).default([]),
+  checks: capitalNoticeDetail.shape.checks.default([]),
+  review: capitalNoticeDetail.shape.review.default(null),
 });
 export type RecordedNoticeDetail = z.infer<typeof recordedNoticeDetail>;
 
@@ -289,7 +293,7 @@ export const fmtDate = (iso: string): string =>
  * from the register (SEC-12.3) and its note, the note of a funded amount that differs from the
  * notice, the ticket judged for the reader, the counterparty's active instruction (masked, for a
  * reader of the register only) and the SEC-12.4 alerts, which tell every reader whether a
- * Verified instruction is on file.
+ * Verified instruction is on file. What it was checked for stands as recorded until it is paid.
  */
 export function controlDetailOf(
   ctx: ControlContext,
@@ -303,7 +307,6 @@ export function controlDetailOf(
   const keys = counterpartyOfNotice(ctx.recordings, recorded);
   const register = registerOf(wires.values(), keys);
   const pending = pendingChange(register, asOf, HOLD_DAYS);
-  const changedOn = pending === null ? null : utcDateOf(pending.proposedAt);
   const wireChangeHold =
     pending === null
       ? null
@@ -318,9 +321,9 @@ export function controlDetailOf(
       ? null
       : settled.abs().toFixed(2);
   const notes: string[] = [];
-  if (wireChangeHold !== null && changedOn !== null && !isSettled(sim.row.state))
+  if (pending !== null && wireChangeHold !== null && !isSettled(sim.row.state))
     notes.push(
-      `Wire instructions changed on ${fmtDate(changedOn)}; release is held until ${fmtDate(wireChangeHold.until)} (SEC-12.3).`,
+      `Wire instructions changed on ${fmtDate(dayOf(pending.proposedAt))}; release is held until ${fmtDate(wireChangeHold.until)} (SEC-12.3).`,
     );
   if (settledAmount === null)
     notes.push(
@@ -356,6 +359,8 @@ export function controlDetailOf(
       dueSoonBusinessDays: DUE_SOON_BUSINESS_DAYS,
       wireVerified: register.active !== null,
     }),
+    checks: isToBePaid(sim.row.state) && settledAmount === null ? recorded.checks : [],
+    review: sim.review === undefined ? recorded.review : sim.review,
   };
 }
 

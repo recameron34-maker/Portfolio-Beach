@@ -78,10 +78,6 @@ import type { CommandOption } from '../../../lib/states.js';
 /** The seven states in the order of docs/18 section 5. */
 export const PACKAGE_STATES: readonly ReportPackageState[] = REPORT_PACKAGE_STATES;
 
-export function isPackageState(value: string): value is ReportPackageState {
-  return (PACKAGE_STATES as readonly string[]).includes(value);
-}
-
 /* ---- The quarters a package may be started for ---- */
 
 /** How many of the latest quarter ends the start form offers (config/definitions.json reporting). */
@@ -321,6 +317,7 @@ export interface FigureCell {
 export const NEW_THIS_QUARTER = 'New this quarter';
 export const NO_START_MARK = 'Not calculable: no locked mark at the start of the quarter';
 export const NO_END_MARK = 'Not calculable: no locked mark on or before the end of the quarter';
+export const NO_PAYMENTS = 'Not calculable: payments of the quarter are not on record';
 const NO_MARK_QUARTER = 'The quarter of the mark is not recorded';
 
 const money = (value: string): FigureCell => ({ text: formatMoneyM(value) });
@@ -343,10 +340,16 @@ export function endNavCell(line: ReportPackageLine): FigureCell {
   return line.endNav === null ? missing(NO_END_MARK) : money(line.endNav);
 }
 
-/** The gain or loss of a line, or which of its two ends is missing when there is none. */
+/** What was paid in or received over the quarter; unknown is never zero. */
+export function cashCell(amount: string | null): FigureCell {
+  return amount === null ? missing(NO_PAYMENTS) : money(amount);
+}
+
+/** The gain or loss of a line, or what is missing when there is none: one of its ends, or its payments. */
 export function gainLossCell(line: ReportPackageLine): FigureCell {
   if (line.gainLoss !== null) return money(line.gainLoss);
-  return missing(line.endNav === null ? NO_END_MARK : NO_START_MARK);
+  if (line.endNav === null) return missing(NO_END_MARK);
+  return missing(line.beginNav === null && !line.enteredInPeriod ? NO_START_MARK : NO_PAYMENTS);
 }
 
 /**
@@ -360,7 +363,7 @@ export function gainLossCell(line: ReportPackageLine): FigureCell {
 export function markCell(line: ReportPackageLine, periodEnd: string): FigureCell {
   if (line.endNav === null) return missing(NO_END_MARK);
   if (line.endNavPeriodEnd === null) return missing(NO_MARK_QUARTER);
-  // No mark stands behind the zero of a position exited in the quarter: its date is the quarter's.
+  // No mark stands behind the zero of a sale that is settled: its date is the quarter's.
   const dated = line.endNavMarkDate ?? line.endNavPeriodEnd;
   if (line.endNavPeriodEnd < periodEnd) return { text: `Rolled forward from ${formatDate(dated)}` };
   return { text: dated === periodEnd ? 'Quarter end' : `Quarter mark dated ${formatDate(dated)}` };
@@ -728,6 +731,8 @@ export function overrideResultWords(
 /** One override set or withdrawn, as the change log lists it. */
 export interface OverrideLogRow {
   at: string;
+  /** The same moment as the record has it. */
+  iso: string;
   by: string;
   /** The position the override is on, by number. */
   ref: string;
@@ -763,6 +768,7 @@ export function overrideLogRows(
       const words = overrideValueWords(entry.elementId, entry.value);
       return {
         at: formatDateTime(entry.at),
+        iso: entry.at,
         by: entry.by.name,
         ref: overrideElementOf(entry.elementId)?.ref ?? '',
         change: entry.override === 'set' ? `Set to ${words}` : `Withdrew ${words}`,

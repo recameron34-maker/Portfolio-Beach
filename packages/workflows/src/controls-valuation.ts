@@ -1,4 +1,4 @@
-import { alignedQuarterEnd } from '@pb/calc';
+import { alignedQuarterEnd, isQuarterEnd } from '@pb/calc';
 
 /*
  * The Locked marks of the latest quarter, written once for the Data health check of the API and
@@ -7,12 +7,12 @@ import { alignedQuarterEnd } from '@pb/calc';
  * `priorYearPeriodEndToleranceDays`), so a sponsor that closes its books a few days off the
  * quarter end counts in its quarter on every page.
  *
- * The valuation board reads the same alignment by its own path and does not call this function:
- * the API gives each row of the board the quarter its period end reports for
- * (`alignedQuarterEnd`), and the page opens on the latest of them and counts it (`latestFirst`
- * and `periodCounts` of the board). Two tests hold the two paths to one answer: the board's
- * functions against this one on the same versions (apps/web, the board's tests), and the API's
- * two answers for three readers of the seeded book (apps/api, the data pages' tests).
+ * The valuation board counts by its own path: the API gives each row of the board the quarter its
+ * period end reports for (`alignedQuarterEnd`), and the page opens on the latest quarter of them
+ * (`latestQuarterOf`, the rule both share) and counts it (`periodCounts` of the board). Two tests
+ * hold the two paths to one answer: the board's functions against this one on the same versions
+ * (apps/web, the board's tests), and the API's two answers for three readers of the seeded book
+ * (apps/api, the data pages' tests).
  */
 
 /** A valuation version as the count reads it: its period end (YYYY-MM-DD) and its state. */
@@ -23,8 +23,9 @@ export interface DatedVersion {
 
 export interface LatestQuarterMarks {
   /**
-   * The latest quarter end a version dated on or before the as-of date reports for, which is the
-   * period the valuation board opens on; null when there is no such version.
+   * The latest quarter end a version dated on or before the as-of date reports for
+   * (`latestQuarterOf`), which is the period the valuation board opens on; null when there is no
+   * such version.
    */
   quarterEnd: string | null;
   /** The versions that report for that quarter, in any state. */
@@ -36,28 +37,37 @@ export interface LatestQuarterMarks {
 const LOCKED = 'Locked';
 
 /**
+ * The period a page opens on, of those the marks report for: the latest quarter end. A mark dated
+ * off every quarter end is a period of its own, a deal valued on the day it was bought for one.
+ * It speaks for its own position and no other, so it is the period only where no mark reports for
+ * a quarter end: otherwise one new deal leaves the whole quarter before it out of the count, and
+ * every other position without a mark. ISO dates order as text.
+ */
+export function latestQuarterOf(periods: readonly string[]): string | null {
+  const ends = periods.filter(isQuarterEnd);
+  return (ends.length > 0 ? ends : [...periods]).sort().at(-1) ?? null;
+}
+
+/**
  * The latest quarter among the versions a reader reads and the Locked marks in it. A version
- * dated after the as-of date is not read: it is not known yet. ISO dates order as text.
+ * dated after the as-of date is not read: it is not known yet.
  */
 export function latestQuarterMarks(
   versions: readonly DatedVersion[],
   asOf: string,
   toleranceDays: number,
 ): LatestQuarterMarks {
-  let quarterEnd: string | null = null;
-  let count = 0;
-  let locked = 0;
-  for (const version of versions) {
-    if (version.periodEnd > asOf) continue;
-    const reportsFor = alignedQuarterEnd(version.periodEnd, toleranceDays);
-    if (quarterEnd === null || reportsFor > quarterEnd) {
-      quarterEnd = reportsFor;
-      count = 0;
-      locked = 0;
-    }
-    if (reportsFor !== quarterEnd) continue;
-    count += 1;
-    if (version.state === LOCKED) locked += 1;
-  }
-  return { quarterEnd, versions: count, locked };
+  const read = versions
+    .filter(({ periodEnd }) => periodEnd <= asOf)
+    .map(({ periodEnd, state }) => ({
+      state,
+      reportsFor: alignedQuarterEnd(periodEnd, toleranceDays),
+    }));
+  const quarterEnd = latestQuarterOf(read.map(({ reportsFor }) => reportsFor));
+  const ofQuarter = read.filter(({ reportsFor }) => reportsFor === quarterEnd);
+  return {
+    quarterEnd,
+    versions: ofQuarter.length,
+    locked: ofQuarter.filter(({ state }) => state === LOCKED).length,
+  };
 }

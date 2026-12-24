@@ -195,6 +195,8 @@ describe('a row of cards between two rows of names', () => {
       'total_commitments = 1250000000 USD, p1 "$1,250,000,000"',
       second[1],
       'tvpi = 1.20, p1 "1.20x"',
+      expect.stringMatching(/^Trial Cedar: cost \?= 7000000 USD.*value \?= 9000000 USD/),
+      expect.stringMatching(/^Sample Elm: cost \?= 5000000 USD.*value \?= 6000000 USD/),
     ]);
   });
 
@@ -282,6 +284,8 @@ describe('a row of cards between two rows of names', () => {
     expect(table.slice(1)).toEqual([
       ...figuresOver,
       'called_to_date = 1158734096 USD, p1 "$1,158,734,096"',
+      expect.stringMatching(/^Trial Cedar Holdings: cost \?= 7000000 USD.*value \?= 9000000 USD/),
+      expect.stringMatching(/^Sample Elm Foods: cost \?= 5000000 USD.*value \?= 6000000 USD/),
     ]);
   });
 });

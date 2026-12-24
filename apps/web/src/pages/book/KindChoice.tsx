@@ -3,7 +3,7 @@ import { Dropdown, Field as FluentField, Option } from '@fluentui/react-componen
 import type { BookChoices, BookKind, BookSheet } from '@pb/contracts';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
 import { isBookKind, isSheetLeftOut, PAPER_KINDS, paperWord } from './book.js';
-import { saidKind, saySheetKind, saySheetUsed } from './choices.js';
+import { saidKind, sayOfEach, saySheetKind, saySheetUsed } from './choices.js';
 
 const LEAVE_OUT = 'leave out';
 const LEAVE_OUT_WORDS = 'Nothing to add: leave it out';
@@ -11,11 +11,14 @@ const LEAVE_OUT_WORDS = 'Nothing to add: leave it out';
 /** What the rows of a sheet are, or what a paper is; or that it is left out. */
 export function KindChoice({
   sheet,
+  others = [],
   paper,
   choices,
   onSay,
 }: {
   sheet: BookSheet;
+  /** The other accounts of the paper: they are of the same kind. */
+  others?: readonly BookSheet[];
   /** The sheet is a paper of a PDF, which is read as one of a few documents. */
   paper: boolean;
   choices: BookChoices;
@@ -42,7 +45,10 @@ export function KindChoice({
           const chosen = data.optionValue ?? '';
           if (chosen === value) return;
           if (chosen === LEAVE_OUT) onSay((c) => saySheetUsed(c, sheet, false));
-          else if (isBookKind(chosen)) onSay((c) => saySheetKind(c, sheet, chosen));
+          else if (isBookKind(chosen))
+            onSay((c) =>
+              sayOfEach(c, [sheet, ...others], (now, one) => saySheetKind(now, one, chosen)),
+            );
         }}
       >
         <Option value={LEAVE_OUT}>{LEAVE_OUT_WORDS}</Option>

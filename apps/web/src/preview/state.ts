@@ -19,6 +19,7 @@ import type {
   ClassifierEvidence,
   ClosingItem,
   ClosingState,
+  CommentRow,
   DataExceptionState,
   DealPosition,
   DiligenceTask,
@@ -45,14 +46,17 @@ import type {
   Person,
   QuarterSource,
   RealizationOutlookCode,
+  RecordKey,
   ReportPackageDetail,
   ReportFile,
   ReportPackageFile,
+  ScheduleEntryRow,
   StageHistoryEntry,
   StagingState,
   SuggestionBasis,
   SuggestionReason,
   SuggestionSupersededReason,
+  TaskRow,
   TradeTicketState,
   UnderwritingCaseVersion,
   ValuationApproval,
@@ -64,6 +68,7 @@ import type {
   WeeklyPriorSource,
   WireInstructionRow,
 } from '@pb/contracts';
+import type { PdfErrorCode } from '@pb/pdf';
 import type { AllocationTotals, WorkingInput } from '@pb/workflows';
 import type { z } from 'zod';
 import { LIST_LIMIT } from '../app/queries.js';
@@ -128,6 +133,8 @@ export interface SimNotice {
    * null while that is as recorded. It was on record before, so it is no new money (`cashFlows` is).
    */
   payment: CapitalNoticeDetail['cashFlows'] | null;
+  /** Who reviewed it this session, null once it was opened again; left out while that is as recorded. */
+  review?: CapitalNoticeDetail['review'];
   /** Who confirmed funding, once a simulated confirmFunding did. */
   fundedBy: string | null;
 }
@@ -230,6 +237,17 @@ export function seedEventOrder(
     (detail?.icDecisions ?? []).map((d) => [d.id, inRound ? after : before]),
   );
   return { count: history.length + 1, history, tasks, decisions };
+}
+
+/** A view somebody keeps of a page's list (ops.kept_view), with everybody whose page opens on it. */
+export interface SimView {
+  id: string;
+  owner: Pick<SimActor, 'userId' | 'displayName'>;
+  page: string;
+  name: string;
+  filters: Record<string, string>;
+  shared: boolean;
+  firstFor: Set<string>;
 }
 
 /** An opportunity (deal.opportunity) with the child rows its detail shows. */
@@ -452,6 +470,7 @@ export interface SimAuditEvent {
     | 'data_exception'
     | 'document'
     | 'expected_document'
+    | 'expected_reminder'
     | 'extraction_batch'
     | 'extraction_run'
     | 'extracted_value'
@@ -472,7 +491,12 @@ export interface SimAuditEvent {
     | 'weekly_issue'
     | 'disclosure'
     | 'approved_statistic'
-    | 'distribution_log';
+    | 'distribution_log'
+    | 'list'
+    | 'kept_view'
+    | 'task'
+    | 'schedule_entry'
+    | 'comment';
   entityId: string;
   reason: string | null;
   from: string | null;
@@ -509,6 +533,8 @@ export interface SimDocument {
   sponsorId: string | null;
   sponsorFundId: string | null;
   investmentId: string | null;
+  /** The deal it belongs to; it then names no position and no fund (decision 0041, D24). */
+  opportunityId: string | null;
   periodEnd: string | null;
   contentHash: string;
   sizeBytes: number;
@@ -527,21 +553,30 @@ export interface SimDocument {
   /** The pages as read; null for an item the reader refused. */
   pages: SimDocumentPage[] | null;
   /** The reader's refusal code for an unreadable item (PdfErrorCode), else null. */
-  unreadableCode: string | null;
+  unreadableCode: PdfErrorCode | null;
   rowVersion: number;
 }
 
-/** One expected document of a quarter (doc.expected_document); status and age are derived when read. */
-export interface SimExpectedDocument {
-  id: string;
-  investmentId: string | null;
-  sponsorFundId: string | null;
-  periodEnd: string;
-  docType: string;
-  dueDate: string;
-  receivedDocumentId: string | null;
+/** That a person asked a manager for one paper (doc.expected_reminder), by the id of its line. */
+export interface SimReminder {
+  sendingId: string;
+  lineId: string;
+  sentOn: string;
+  by: string;
   createdAt: string;
 }
+
+/** A task (ops.task) with what it is about by its key: the name is the reader's to be told or not. */
+export type SimTask = Omit<TaskRow, 'about'> & { about: RecordKey | null };
+
+/** What the team wrote on its schedule (ops.schedule_entry), with what it is about by its key. */
+export type SimScheduleEntry = Omit<ScheduleEntryRow, 'about'> & { about: RecordKey | null };
+
+/** A comment on a record (ops.comment), with the people it names who have had the record open since. */
+export type SimComment = Omit<CommentRow, 'waitsForYou'> & {
+  about: RecordKey;
+  openedBy: Set<string>;
+};
 
 /** An extraction batch (ops.job of type extraction_batch). */
 export interface SimBatch {
@@ -728,7 +763,7 @@ export type SimWeeklyIssue = Omit<WeeklyIssueSummary, 'files' | 'positionsReadab
  */
 export type SimReportPackage = Omit<
   ReportPackageDetail,
-  'qa' | 'files' | 'fileRefusal' | 'reviewCopies' | 'plannedFiles'
+  'qa' | 'releasedOn' | 'files' | 'fileRefusal' | 'reviewCopies' | 'plannedFiles'
 > & {
   submittedBy: string | null;
   files: SimPackageFile[];
@@ -775,8 +810,19 @@ export interface PreviewState {
   exceptions: Map<string, SimException>;
   /** Documents the simulated index wrote this session, by id (insertion order is index order). */
   documents: Map<string, SimDocument>;
-  /** Expected documents generated this session, by id. */
-  expectedDocuments: Map<string, SimExpectedDocument>;
+  /**
+   * The quarters somebody opened this session, from before those that are followed by themselves:
+   * their lines are worked out like any other's, so the quarter is all there is to keep.
+   */
+  openedQuarters: Set<string>;
+  /** The reminders recorded this session, in the order they were. */
+  reminders: SimReminder[];
+  /** Tasks by id: those of the made-up book, laid in when the demo opens, and those added since. */
+  tasks: Map<string, SimTask>;
+  /** The team's own entries on its schedule by id, as the tasks are. */
+  scheduleEntries: Map<string, SimScheduleEntry>;
+  /** What was said about records this session, in the order it was. */
+  comments: SimComment[];
   /** Extraction batches started this session, by id. */
   batches: Map<string, SimBatch>;
   /** Extraction runs queued this session, by id. */
@@ -843,6 +889,8 @@ export interface PreviewState {
    * session; null until then and again after a reset.
    */
   statistics: Map<string, ApprovedStatistic> | null;
+  /** The views that are kept of a page's list in this session, by id (ops.kept_view, decision 0041 D31). */
+  views: Map<string, SimView>;
   audit: SimAuditEvent[];
   idempotency: Map<string, StoredResponse>;
 }
@@ -882,7 +930,11 @@ export function createPreviewState(): PreviewState {
     lookthroughRuns: new Map(),
     exceptions: new Map(),
     documents: new Map(),
-    expectedDocuments: new Map(),
+    openedQuarters: new Set(),
+    reminders: [],
+    tasks: new Map(),
+    scheduleEntries: new Map(),
+    comments: [],
     batches: new Map(),
     runs: new Map(),
     values: new Map(),
@@ -902,6 +954,7 @@ export function createPreviewState(): PreviewState {
     openingIssue: null,
     disclosures: null,
     statistics: null,
+    views: new Map(),
     audit: [],
     idempotency: new Map(),
   };
@@ -917,7 +970,11 @@ export function resetPreviewState(state: PreviewState): void {
   state.lookthroughRuns.clear();
   state.exceptions.clear();
   state.documents.clear();
-  state.expectedDocuments.clear();
+  state.openedQuarters.clear();
+  state.reminders.length = 0;
+  state.tasks.clear();
+  state.scheduleEntries.clear();
+  state.comments.length = 0;
   state.batches.clear();
   state.runs.clear();
   state.values.clear();
@@ -937,6 +994,7 @@ export function resetPreviewState(state: PreviewState): void {
   state.openingIssue = null;
   state.disclosures = null;
   state.statistics = null;
+  state.views.clear();
   state.audit.length = 0;
   state.idempotency.clear();
 }

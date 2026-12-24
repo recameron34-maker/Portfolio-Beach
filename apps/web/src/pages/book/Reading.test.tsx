@@ -26,7 +26,9 @@ let api: BookApi;
 async function open(name: string): Promise<void> {
   act(() => holdFiles([fileNamed(name)]));
   renderWithQuery(<ReadingPage />);
-  await screen.findByTestId('add-bar');
+  // A paper without figures has nothing to add, and is offered to be kept instead; one with all of
+  // its figures on record has both.
+  await screen.findAllByTestId(/^(?:add-bar|keep-as-document)$/);
 }
 const bar = (): HTMLElement => screen.getByTestId('add-bar');
 const card = (id: string): HTMLElement => screen.getByTestId(id);
@@ -34,6 +36,8 @@ const lastReading = (): BookUploadBody =>
   sentPosts()
     .filter(([path]) => path.endsWith('/book/readings'))
     .at(-1)?.[1] as BookUploadBody;
+/** What was sent to an address that ends so, the first time. */
+const sentTo = (end: string): unknown => sentPosts().find(([path]) => path.endsWith(end))?.[1];
 /** Has a file read as the stand-in reads it, but for one change. */
 function readAs(name: string, change: (reading: BookReading) => BookReading): void {
   const body = { fileName: name, contentBase64: 'AAAA' };
@@ -48,6 +52,12 @@ const wrong = (code: string, message: string): BookFinding => ({
   field: null,
   cell: null,
 });
+/** Says in the box of a currency that the amounts are in euro. */
+async function inEuro(currency: HTMLElement): Promise<void> {
+  await userEvent.clear(currency);
+  await userEvent.type(currency, 'eur');
+  await userEvent.tab();
+}
 /** The reading that holds the last answer is on the page. */
 const settled = (): Promise<void> =>
   waitFor(() => expect(bar()).not.toHaveTextContent('Reading the file again'), { timeout: 3000 });
@@ -63,6 +73,7 @@ afterEach(() => {
   navigate.mockReset();
   window.sessionStorage.clear();
   Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+  Reflect.deleteProperty(navigator, 'pdfViewerEnabled');
 });
 
 describe('What was read', () => {
@@ -458,6 +469,18 @@ describe('What was read', () => {
     );
   });
 
+  it('says of the type and the amount of a cash flow what a file has to say', async () => {
+    await open(STAND_IN_FILES.flows);
+    const how = card('how-read');
+    fireEvent.click(within(how).getByText(/^Read as cash flows/));
+    await waitFor(() =>
+      expect(how).toHaveTextContent(
+        'With a type, the sign is not needed. Without one, money out is negative.',
+      ),
+    );
+    expect(how).toHaveTextContent('Needed when one column holds every amount.');
+  });
+
   it('reads the file again with a column that holds something else', async () => {
     await open(STAND_IN_FILES.tracker);
     const column = screen.getByRole('combobox', { name: 'What column F, Comment, holds' });
@@ -566,6 +589,50 @@ describe('What was read', () => {
     });
   });
 
+  it('holds the file against a total that is typed, and asks why before it adds rows that differ', async () => {
+    await open(STAND_IN_FILES.holdings);
+    const total = within(card('control-totals')).getByRole('textbox', {
+      name: 'Holdings, Cost, USD should be',
+    });
+    await userEvent.type(total, '855.75m{Enter}');
+    expect(card('control-totals')).toHaveTextContent('$27,500,000 less here');
+    expect(bar()).toHaveTextContent('1 total differs: you are asked why before anything is added.');
+    // What is typed is held against the file here: nothing is read again for it.
+    expect(sentPosts().filter(([path]) => path.endsWith('/book/readings'))).toHaveLength(1);
+    await userEvent.click(within(bar()).getByRole('button', { name: 'Add 41 rows' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(
+      'A total differs from what it should be. Holdings, Cost, USD should be 855.75m and is $828,250,000. Your reason is kept with the total and with what you add.',
+    );
+    await userEvent.type(within(dialog).getByRole('textbox'), 'One fund is settled later');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add 41 rows' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect((sentTo('/book/files') as BookUploadBody).expected).toEqual([
+      { sheet: 'Holdings', measure: 'cost', currency: 'USD', given: '855.75m' },
+    ]);
+    expect(sentTo('/commands')).toEqual({
+      command: 'approve',
+      reason: 'One fund is settled later',
+    });
+  });
+
+  it('asks for no reason while every total agrees', async () => {
+    await open(STAND_IN_FILES.holdings);
+    await userEvent.type(
+      within(card('control-totals')).getByRole('textbox', { name: 'Holdings, Rows should be' }),
+      '41{Enter}',
+    );
+    expect(bar()).not.toHaveTextContent('differs');
+    await userEvent.click(within(bar()).getByRole('button', { name: 'Add 41 rows' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(sentTo('/commands')).toEqual({ command: 'approve' });
+  });
+
+  it('adds up no paper: it shows its figures one by one', async () => {
+    await open(STAND_IN_FILES.statement);
+    expect(screen.queryByTestId('control-totals')).toBeNull();
+  });
+
   it('lets the deal team see what a file holds, and says who can add it', async () => {
     api.signIn(['deal_team']);
     await open(STAND_IN_FILES.holdings);
@@ -573,6 +640,158 @@ describe('What was read', () => {
     expect(add).toHaveAttribute('aria-disabled', 'true');
     expect(bar()).toHaveTextContent('Needs operations');
     expect(within(bar()).queryByRole('button', { name: 'Send for review' })).toBeNull();
+  });
+
+  describe('asked about the totals of its holdings', () => {
+    const question = (words: RegExp): HTMLElement => {
+      const item = within(card('to-settle')).getByText(words).closest('li');
+      if (item === null) throw new Error('the question stands in the list');
+      return item;
+    };
+    const lines = (of: HTMLElement): string[] =>
+      within(within(of).getByRole('list', { name: 'What it is asked about' }))
+        .getAllByRole('listitem')
+        .map((line) => line.textContent ?? '');
+    const answer = async (name: string): Promise<void> => {
+      await userEvent.click(within(card('to-settle')).getByRole('button', { name }));
+      await settled();
+    };
+    const NONE = /no distribution for any of them/;
+    const ONCE = /no payment with a date/;
+
+    it('asks whether nothing came back, then whether each was paid in once, and shows what a yes makes', async () => {
+      const scrolled = vi.fn();
+      Element.prototype.scrollIntoView = scrolled;
+      await open(STAND_IN_FILES.once);
+      expect(lines(question(NONE))).toEqual([
+        'Sample Atrium Bakery in Sample Beach Co-Invest I $4,000,000 paid in by Sep 30, 2026',
+        'Trial Beacon Optics in Example Shore Income Fund $4,500,000 paid in by Sep 30, 2026',
+        'Example Canal Freight in Sample Beach Co-Invest I $5,000,000 paid in by Sep 30, 2026',
+        'Sample Delta Clinics in Example Shore Income Fund $5,500,000 paid in by Sep 30, 2026',
+        'Trial Ember Kitchens in Sample Beach Co-Invest I $6,000,000 paid in by Sep 30, 2026',
+      ]);
+      await userEvent.click(within(question(NONE)).getByRole('button', { name: 'Show all 7' }));
+      expect(lines(question(NONE))).toHaveLength(7);
+      expect(within(card('to-settle')).queryByText(ONCE)).toBeNull();
+      await answer('There were none so far');
+      expect(question(NONE)).toHaveTextContent('7 are read with nothing received.');
+      expect(lines(question(ONCE))[1]).toBe(
+        'Trial Beacon Optics in Example Shore Income Fund $4,500,000 on Feb 15, 2022',
+      );
+      await answer('Yes, each in one payment');
+      expect(question(ONCE)).toHaveTextContent(
+        '7 payments are made from it, among the rows below.',
+      );
+      expect(
+        screen.getByText('Holdings schedule, 7 rows and 7 payments from an answer: 14 new.'),
+      ).toBeInTheDocument();
+      expect(card('control-totals')).toHaveTextContent(
+        '7 payments made from an answer are not in these sums: the file does not hold them.',
+      );
+      const rows = card('rows');
+      expect(within(rows).getByRole('table', { name: 'Holdings: holdings' })).toBeInTheDocument();
+      await userEvent.click(within(question(ONCE)).getByRole('button', { name: 'Show them' }));
+      await waitFor(() => expect(scrolled).toHaveBeenCalledWith({ block: 'start' }));
+      expect(within(rows).getByRole('button', { name: 'From your answer 7' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      const made = within(rows).getByRole('table', { name: 'Payments from your answer: Holdings' });
+      expect(within(rows).getAllByRole('table')).toEqual([made]);
+      expect(within(made).getAllByRole('row')[1]).toHaveTextContent(
+        /^4Sample Atrium Bakery in Sample Beach Co-Invest I, Jan 15, 2021.*\$4,000,000.*New$/,
+      );
+      await userEvent.click(within(bar()).getByRole('button', { name: 'Add to the book' }));
+      await waitFor(() => expect(navigate).toHaveBeenCalled());
+      expect((sentTo('/book/files') as BookUploadBody).choices?.sheets).toEqual([
+        { sheet: 'Holdings', use: true, fixed: { noneReceived: 'yes', paidOnce: 'yes' } },
+      ]);
+    });
+
+    it('takes a yes back for one holding, beside the question or from its payment', async () => {
+      await open(STAND_IN_FILES.once);
+      await answer('There were none so far');
+      await answer('Yes, each in one payment');
+      const box = (name: RegExp): HTMLElement =>
+        within(question(ONCE)).getByRole('checkbox', { name });
+      expect(box(/^Trial Beacon Optics/)).toBeChecked();
+      await userEvent.click(box(/^Trial Beacon Optics/));
+      await settled();
+      expect(box(/^Trial Beacon Optics/)).not.toBeChecked();
+      expect(question(ONCE)).toHaveTextContent(
+        '6 payments are made from it, among the rows below. The other stays without an IRR until its payments are on record.',
+      );
+      await userEvent.click(
+        screen.getByRole('button', {
+          name: 'Sample Atrium Bakery in Sample Beach Co-Invest I, Jan 15, 2021',
+        }),
+      );
+      const panel = await screen.findByRole('dialog');
+      expect(panel).toHaveTextContent('Cash flow, from row 4 of Holdings');
+      expect(panel).toHaveTextContent('From the answer given for this sheet.');
+      const value = (name: RegExp): HTMLElement => within(panel).getByRole('row', { name });
+      // Each value with the cell of the holding it is from, or the answer that gave it.
+      expect(value(/^Date/)).toHaveTextContent('Jan 15, 2021D4');
+      expect(value(/^Amount/)).toHaveTextContent('$4,000,000E4');
+      expect(value(/^Type/)).toHaveTextContent('ContributionYour answer');
+      expect(value(/^Currency/)).toHaveTextContent('USDThe title in A1');
+      expect(value(/^Note/)).toHaveTextContent(/for the file\.Your answer$/);
+      expect(panel).not.toHaveTextContent('Nothing in the file for');
+      await userEvent.click(within(panel).getByRole('button', { name: 'Leave this payment out' }));
+      await settled();
+      expect(box(/^Sample Atrium Bakery/)).not.toBeChecked();
+      expect(lastReading().choices?.sheets?.[0]).toMatchObject({
+        except: { paidOnce: [5, 4] },
+      });
+      // Its holding is added all the same.
+      expect(
+        screen.getByText('Holdings schedule, 7 rows and 5 payments from an answer: 12 new.'),
+      ).toBeInTheDocument();
+    });
+
+    it('speaks of one holding as one, and makes its payment again after it was left out', async () => {
+      await open(STAND_IN_FILES.once);
+      await userEvent.click(within(question(NONE)).getByRole('button', { name: 'Show all 7' }));
+      for (const box of within(question(NONE)).getAllByRole('checkbox').slice(1))
+        await userEvent.click(box);
+      await answer('There were none so far');
+      expect(question(NONE)).toHaveTextContent(
+        '1 is read with nothing received. The others stay without a multiple until their distributions are on record.',
+      );
+      await answer('Yes, each in one payment');
+      expect(question(ONCE)).toHaveTextContent('1 payment is made from it, among the rows below.');
+      // Nothing to choose from: a yes or a no is about the one there is.
+      expect(within(question(ONCE)).queryByRole('checkbox')).toBeNull();
+      await userEvent.click(
+        screen.getByRole('button', {
+          name: 'Sample Atrium Bakery in Sample Beach Co-Invest I, Jan 15, 2021',
+        }),
+      );
+      const panel = await screen.findByRole('dialog');
+      await userEvent.click(within(panel).getByRole('button', { name: 'Leave this payment out' }));
+      await settled();
+      expect(question(ONCE)).toHaveTextContent(
+        'No payment is made from it. It stays without an IRR until its payments are on record.',
+      );
+      const box = within(question(ONCE)).getByRole('checkbox', { name: /^Sample Atrium Bakery/ });
+      expect(box).not.toBeChecked();
+      await userEvent.click(box);
+      await settled();
+      expect(question(ONCE)).toHaveTextContent('1 payment is made from it, among the rows below.');
+    });
+
+    it('leaves them as they are after a no, and says what they lack', async () => {
+      await open(STAND_IN_FILES.once);
+      await answer('There were none so far');
+      expect(bar()).toHaveTextContent('1 question below is still open.');
+      await answer('No, leave them as they are');
+      expect(question(ONCE)).toHaveTextContent(
+        'They stay without an IRR until their payments are on record. Once they are added, this is not asked about them again.',
+      );
+      expect(within(question(ONCE)).queryByRole('checkbox')).toBeNull();
+      expect(card('to-settle')).toHaveTextContent('All settled');
+      expect(screen.getByText('Holdings schedule, 7 rows: 7 new.')).toBeInTheDocument();
+    });
   });
 
   it('offers to start over when the answers cannot be read', async () => {
@@ -722,10 +941,29 @@ describe('What was read', () => {
     );
   });
 
-  it('does not call a file without a row on record', async () => {
+  it('has nothing to add of a file without a row, and offers to keep it as a document', async () => {
     await open(STAND_IN_FILES.charts);
-    expect(bar()).toHaveTextContent('There is nothing in it to add.');
-    expect(within(bar()).queryByRole('button')).toBeNull();
+    expect(screen.queryByTestId('add-bar')).toBeNull();
+    const offer = card('keep-as-document');
+    const button = within(offer).getByRole('button', { name: 'Keep as a document' });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(within(offer).getByRole('combobox', { name: 'What it is' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Closing set' }));
+    await userEvent.click(button);
+    expect(await screen.findByTestId('file-gone')).toHaveTextContent(
+      'This file is kept as a document',
+    );
+    expect(sentPosts().at(-1)).toEqual([
+      '/api/v1/documents',
+      expect.objectContaining({
+        fileName: STAND_IN_FILES.charts,
+        filedAs: { docType: 'doc_type.closing_set' },
+      }),
+    ]);
+    expect(screen.getByRole('link', { name: 'Open it' })).toHaveAttribute(
+      'href',
+      expect.stringMatching(/^\/documents\//),
+    );
   });
 
   it('says so when the file is no longer on the page, and leads back', async () => {
@@ -737,6 +975,82 @@ describe('What was read', () => {
       'href',
       '/data/add',
     );
+  });
+});
+
+describe('What was read of a workbook that is laid out as papers', () => {
+  const nameOfFirst = /^Sample Ridge Capital IV/;
+  const opened = async (): Promise<HTMLElement> => {
+    const [first] = within(card('rows')).getAllByRole('button', { name: nameOfFirst });
+    if (first === undefined) throw new Error('the workbook has two statements');
+    await userEvent.click(first);
+    return screen.findByRole('dialog');
+  };
+
+  it('is said as its papers are, each figure with its cell', async () => {
+    await open(STAND_IN_FILES.laidOut);
+    expect(screen.getByText('2 capital account statements: 2 new.')).toBeInTheDocument();
+    // Its figures are looked at in the workbook: no page of it is drawn, and none can be pointed at.
+    expect(screen.queryByTestId('paper')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Point at/ })).toBeNull();
+    // Two papers are no list: there is nothing to add up.
+    expect(screen.queryByTestId('totals')).toBeNull();
+    const panel = await opened();
+    expect(panel).toHaveTextContent('Capital account statement of Q2 2026');
+    expect(within(panel).getByRole('columnheader', { name: 'Cell' })).toBeInTheDocument();
+    const closing = within(panel).getByRole('row', { name: /^Closing balance/ });
+    expect(closing).toHaveTextContent('$20,050,000B7');
+  });
+
+  it('says how each figure was read by its name and its cell, and puts one elsewhere', async () => {
+    await open(STAND_IN_FILES.laidOut);
+    const how = card('how-read');
+    expect(how).toHaveTextContent('Read as a capital account statement');
+    await userEvent.click(within(how).getByText('Q2 2026'));
+    const table = within(how).getByRole('table', { name: 'Figures of Q2 2026' });
+    const fees = within(table).getByRole('row', { name: /Management fees in the period/ });
+    expect(fees).toHaveTextContent('B10');
+    // The letter an answer goes by is of the reader's own making: nobody is shown it.
+    expect(fees).not.toHaveTextContent(/\bJ\b/);
+    expect(within(how).getByLabelText('Headings are in row')).toHaveAccessibleDescription(
+      'None: each figure has its words beside it',
+    );
+    await userEvent.click(
+      within(fees).getByRole('combobox', { name: 'Where Management fees in the period goes' }),
+    );
+    await userEvent.click(
+      await screen.findByRole('option', { name: 'Fees and expenses in the period' }),
+    );
+    await settled();
+    await waitFor(
+      () =>
+        expect(lastReading().choices?.sheets).toEqual([
+          { sheet: 'Q2 2026', use: true, columns: { J: 'feesInPeriod' } },
+        ]),
+      { timeout: 3000 },
+    );
+  });
+
+  it('adds the sheets that were checked, and leaves the others waiting', async () => {
+    await open(STAND_IN_FILES.laidOut);
+    expect(bar()).toHaveTextContent('Check the figures of each sheet against the workbook');
+    const rows = within(card('rows')).getByRole('table', { name: 'Capital account statements' });
+    const [first] = within(rows).getAllByRole('checkbox', { name: /^Checked: / });
+    if (first === undefined) throw new Error('each sheet has a tick');
+    await userEvent.click(first);
+    expect(bar()).toHaveTextContent('1 sheet is not checked yet and stays waiting.');
+    await userEvent.click(within(bar()).getByRole('button', { name: 'Add the one you checked' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(api.records('statement').map(({ values }) => values.asOf)).toEqual(['2026-06-30']);
+  });
+
+  it('leaves one of its sheets out as a whole', async () => {
+    await open(STAND_IN_FILES.laidOut);
+    const panel = await opened();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Leave this sheet out' }));
+    await screen.findByText('Capital account statement: 1 new.', {}, { timeout: 3000 });
+    expect(card('left-out')).toHaveTextContent('Q2 2026You left it out.');
+    expect(lastReading().choices?.sheets).toEqual([{ sheet: 'Q2 2026', use: false }]);
   });
 });
 
@@ -764,6 +1078,55 @@ describe('What was read of a PDF', () => {
     );
   });
 
+  it('stands beside what was read from it, at the page of the figure in hand', async () => {
+    Object.defineProperty(navigator, 'pdfViewerEnabled', { value: true, configurable: true });
+    const kept: Blob[] = [];
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      kept.push(blob as Blob);
+      return 'blob:paper';
+    });
+    vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
+    await open(STAND_IN_FILES.statement);
+    const frame = (): HTMLElement | null => card('paper').querySelector('iframe');
+    await waitFor(() =>
+      expect(frame()).toHaveAttribute('src', 'blob:paper#page=1&view=FitH&navpanes=0'),
+    );
+    // The file as it was chosen: nothing is asked of the API for it.
+    expect(await kept[0]?.text()).toBe(await fileNamed(STAND_IN_FILES.statement).text());
+    const paidIn = figure(/^Contributions to date/);
+    await userEvent.click(within(paidIn).getByRole('button', { name: /^Page 2/ }));
+    expect(frame()).toHaveAttribute('src', 'blob:paper#page=2&view=FitH&navpanes=0');
+    expect(card('paper')).toHaveTextContent('Look for: Contributions since inception 19,500,000');
+    // How it was read leads there too.
+    const how = card('how-read');
+    await userEvent.click(within(how).getByText('statement-q2'));
+    const balance = within(how).getByRole('row', { name: /^Ending capital balance/ });
+    await userEvent.click(within(balance).getByRole('button', { name: /^Page 1/ }));
+    expect(frame()).toHaveAttribute('src', 'blob:paper#page=1&view=FitH&navpanes=0');
+  });
+
+  it('keeps the paper in sight while a row of it is looked at', async () => {
+    Object.defineProperty(navigator, 'pdfViewerEnabled', { value: true, configurable: true });
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:paper');
+    vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
+    await open(STAND_IN_FILES.report);
+    await waitFor(() => expect(card('paper').querySelector('iframe')).not.toBeNull());
+    await userEvent.click(within(card('rows')).getByRole('button', { name: /Trial Harbor/ }));
+    const panel = await screen.findByRole('dialog');
+    // Not modal: the paper is read and turned while the row is open.
+    expect(panel).not.toHaveAttribute('aria-modal', 'true');
+    expect(document.querySelector('.pb-dialog-backdrop')).toBeNull();
+    expect(card('paper').querySelector('iframe')).toHaveAttribute(
+      'src',
+      'blob:paper#page=2&view=FitH&navpanes=0',
+    );
+  });
+
+  it('has no paper beside it when it is a workbook', async () => {
+    await open(STAND_IN_FILES.holdings);
+    expect(screen.queryByTestId('paper')).toBeNull();
+  });
+
   it('says how it was read as a paper is read: by its figures, without letters or headings', async () => {
     await open(STAND_IN_FILES.statement);
     const how = card('how-read');
@@ -789,6 +1152,37 @@ describe('What was read of a PDF', () => {
         ]),
       { timeout: 3000 },
     );
+  });
+
+  it('offers to keep a paper whose figures are all on record, and adds nothing of it', async () => {
+    readAs(STAND_IN_FILES.statement, (reading) => ({
+      ...reading,
+      rows: reading.rows.map((row) => ({ ...row, effect: 'unchanged', changes: [], findings: [] })),
+      sheets: reading.sheets.map((sheet) => ({ ...sheet, needs: [], findings: [] })),
+      counts: { new: 0, changed: 0, unchanged: reading.rows.length, problem: 0 },
+      opens: [],
+      keepAs: {
+        docType: 'doc_type.capital_account_statement',
+        sure: true,
+        periodEnd: '2026-06-30',
+        about: null,
+        document: null,
+      },
+    }));
+    await open(STAND_IN_FILES.statement);
+    expect(bar()).toHaveTextContent('Everything in it is on record already.');
+    const offer = card('keep-as-document');
+    expect(offer).toHaveTextContent(
+      'Its figures are on record already. It is then found under Documents, and with what it is about.',
+    );
+    await userEvent.click(within(offer).getByRole('button', { name: 'Keep as a document' }));
+    await waitFor(() =>
+      expect(sentTo('/api/v1/documents')).toMatchObject({
+        fileName: STAND_IN_FILES.statement,
+        filedAs: { docType: 'doc_type.capital_account_statement', periodEnd: '2026-06-30' },
+      }),
+    );
+    expect(sentTo('/book/files')).toBeUndefined();
   });
 
   it('asks whether figures that contradict each other stand, then for the record it lacks', async () => {
@@ -1001,7 +1395,11 @@ describe('What was read of a PDF', () => {
     await open(STAND_IN_FILES.letter);
     const asked = card('to-settle');
     expect(asked).toHaveTextContent('What is letter? Nothing on this paper says');
-    expect(bar()).toHaveTextContent('Settle what is below first.');
+    // Until it is said to hold figures it is a paper to keep, and nothing has to be settled first.
+    expect(screen.queryByTestId('add-bar')).toBeNull();
+    expect(
+      within(card('keep-as-document')).getByRole('button', { name: 'Keep as a document' }),
+    ).toBeInTheDocument();
     // Said with the question, and not over the page as well.
     expect(screen.getAllByText(/Nothing on this paper says/)).toHaveLength(1);
     expect(
@@ -1018,6 +1416,7 @@ describe('What was read of a PDF', () => {
     ]);
     await userEvent.click(screen.getByRole('option', { name: 'Capital account statement' }));
     await waitFor(() => expect(asked).toHaveTextContent('Closing balance'), { timeout: 3000 });
+    expect(bar()).toHaveTextContent('Settle what is below first.');
     expect(asked).toHaveTextContent('Closing balance. It was not found on the paper.');
     // Nothing was read of it: no table of headings over nothing.
     expect(card('rows')).toHaveTextContent('Nothing on the paper for');
@@ -1092,6 +1491,155 @@ describe('What was read of a PDF', () => {
     expect(card('left-out')).toHaveTextContent('two-statements, page 1You left it out.');
   });
 
+  it('adds the papers of a pack that were checked, and leaves the others waiting', async () => {
+    await open(STAND_IN_FILES.bundle);
+    const [add] = within(bar()).getAllByRole('button');
+    expect(add).toHaveTextContent('Add to the book');
+    expect(add).toHaveAttribute('aria-disabled', 'true');
+    expect(bar()).toHaveTextContent('Check the figures of each paper against its page');
+    // One table for both, with a tick for each.
+    const rows = within(card('rows')).getByRole('table', { name: 'Capital account statements' });
+    const [first, second] = within(rows).getAllByRole('checkbox', { name: /^Checked: / });
+    if (first === undefined || second === undefined) throw new Error('each paper has a tick');
+    await userEvent.click(second);
+    expect(bar()).toHaveTextContent('1 paper is not checked yet and stays waiting.');
+    await userEvent.click(within(bar()).getByRole('button', { name: 'Add the one you checked' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    const taken = [...sentPosts()].filter(([path]) => path.endsWith('/commands'));
+    expect(taken).toEqual([
+      [expect.anything(), { command: 'approve', rowIds: [expect.any(String)] }],
+    ]);
+    expect(api.records('statement').map(({ values }) => values.asOf)).toEqual(['2026-03-31']);
+  });
+
+  it('is ticked from the panel of a paper too, and loses its tick when it is read otherwise', async () => {
+    await open(STAND_IN_FILES.bundle);
+    const [first] = within(card('rows')).getAllByRole('button', {
+      name: /^Sample Ridge Capital IV/,
+    });
+    if (first === undefined) throw new Error('the file has two papers');
+    await userEvent.click(first);
+    const panel = await screen.findByRole('dialog');
+    await userEvent.click(within(panel).getByRole('checkbox', { name: /^Checked: / }));
+    expect(bar()).toHaveTextContent('1 paper is not checked yet and stays waiting.');
+    // Its amounts are in another currency than the ones that were looked at.
+    const how = card('how-read');
+    await userEvent.click(within(how).getByText('two-statements, page 1'));
+    const [currency] = within(how).getAllByRole('combobox', { name: 'Currency' });
+    if (currency === undefined) throw new Error('its currency can be said');
+    await inEuro(currency);
+    await settled();
+    expect(bar()).toHaveTextContent('Check the figures of each paper against its page');
+  });
+
+  it('has no tick for somebody who only sends it for review', async () => {
+    api.signIn(['deal_team']);
+    await open(STAND_IN_FILES.bundle);
+    expect(within(card('rows')).queryByRole('checkbox')).toBeNull();
+  });
+
+  it('reads the accounts of a paper that are ours, and another when it is ticked', async () => {
+    await open(STAND_IN_FILES.list);
+    expect(
+      screen.getByText('Capital call or distribution notice for 2 accounts: 2 new.'),
+    ).toBeInTheDocument();
+    const accounts = card('accounts');
+    expect(accounts).toHaveTextContent('The other 2 are left out.');
+    const ticked = (): [string | null, boolean][] =>
+      within(within(accounts).getByRole('list', { name: 'Accounts to read' }))
+        .getAllByRole<HTMLInputElement>('checkbox')
+        .map((box) => [box.getAttribute('aria-label'), box.checked]);
+    expect(ticked()).toEqual([
+      ['Sample Beach Co-Invest I, L.P., on record as Sample Beach Co-Invest I', true],
+      ['Trial Primary Program 2021, on record', true],
+      ['Trial Pension Trust', false],
+      ['Placeholder Endowment', false],
+    ]);
+    // What was left out is named in one place only.
+    expect(card('left-out')).toHaveTextContent(
+      '2 accounts of the paper are not read. The list above names them.',
+    );
+    expect(card('how-read')).not.toHaveTextContent('Trial Pension Trust');
+    await userEvent.click(within(accounts).getByRole('checkbox', { name: 'Trial Pension Trust' }));
+    await screen.findByText(/ for 3 accounts: 3 new\.$/, {}, { timeout: 3000 });
+    expect(lastReading().choices?.sheets).toEqual([
+      { sheet: 'capital-call-list, Trial Pension Trust', use: true },
+    ]);
+  });
+
+  it('asks whose the accounts are when none is on record, and reads the paper as one when told', async () => {
+    await open(STAND_IN_FILES.strangers);
+    expect(bar()).toHaveTextContent('Choose the accounts that are yours first.');
+    const accounts = card('accounts');
+    expect(accounts).toHaveTextContent('Tick the ones that are yours');
+    await userEvent.click(within(accounts).getByRole('button', { name: 'Read the paper as one' }));
+    const asOne = [{ sheet: 'capital-call-strangers', use: true }];
+    await waitFor(() => expect(lastReading().choices?.sheets).toEqual(asOne), { timeout: 3000 });
+    await waitFor(() => expect(accounts).toHaveTextContent('The paper is read as one.'), {
+      timeout: 3000,
+    });
+    const back = await within(accounts).findByRole('button', {
+      name: 'Read each account by itself',
+    });
+    await userEvent.click(back);
+    await within(accounts).findByRole('button', { name: 'Read the paper as one' });
+    await waitFor(() => expect(lastReading().choices?.sheets).toEqual([]), { timeout: 3000 });
+  });
+
+  it('says the currency of a paper of each of its accounts, wherever it is said', async () => {
+    await open(STAND_IN_FILES.list);
+    // The doubt is the same of both, so only the first opens with it.
+    const opened = within(card('how-read')).getAllByRole('combobox', { name: 'Currency' });
+    expect(opened).toHaveLength(1);
+    await inEuro(opened[0] ?? card('how-read'));
+    await settled();
+    expect(lastReading().choices?.sheets).toEqual([
+      {
+        sheet: 'capital-call-list, Sample Beach Co-Invest I, L.P.',
+        use: true,
+        fixed: { currency: 'EUR' },
+      },
+      {
+        sheet: 'capital-call-list, Trial Primary Program 2021',
+        use: true,
+        fixed: { currency: 'EUR' },
+      },
+    ]);
+  });
+
+  it('asks once for a day that the paper gives for none of its accounts', async () => {
+    readAs(STAND_IN_FILES.list, (reading) => ({
+      ...reading,
+      sheets: reading.sheets.map((sheet) =>
+        sheet.use
+          ? {
+              ...sheet,
+              needs: [
+                { field: 'dueDate', label: 'Due date', reason: 'It was not found on the paper.' },
+              ],
+            }
+          : sheet,
+      ),
+    }));
+    await open(STAND_IN_FILES.list);
+    const asked = within(card('to-settle')).getAllByRole('listitem');
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toHaveTextContent(
+      'For Sample Beach Co-Invest I, L.P. and Trial Primary Program 2021',
+    );
+    const day = within(card('to-settle')).getByLabelText(/^Due date/, { selector: 'input' });
+    await userEvent.type(day, '2026-10-01');
+    fireEvent.blur(day);
+    await waitFor(
+      () =>
+        expect(lastReading().choices?.sheets?.map(({ fixed }) => fixed)).toEqual([
+          { dueDate: '2026-10-01' },
+          { dueDate: '2026-10-01' },
+        ]),
+      { timeout: 3000 },
+    );
+  });
+
   it('takes the companies of a fund together, and says where each stands', async () => {
     await open(STAND_IN_FILES.report);
     expect(screen.getByText('Quarterly report of a fund, 4 rows: 4 new.')).toBeInTheDocument();
@@ -1099,8 +1647,9 @@ describe('What was read of a PDF', () => {
       within(card('rows')).getByRole('button', { name: /^Sample Juniper Foods/ }),
     );
     const panel = await screen.findByRole('dialog');
+    // A company of its list names its own line and page, like any other figure.
     expect(within(panel).getByRole('row', { name: /^Company/ })).toHaveTextContent(
-      'In its list of companies',
+      /Sample Juniper Foods 10\.0 Page 2$/,
     );
     expect(within(panel).getByRole('row', { name: /^Sponsor Example/ })).toHaveTextContent(
       'General Partner: Example Growth Partners',

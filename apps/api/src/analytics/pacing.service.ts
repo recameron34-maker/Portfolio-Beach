@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { asc, inArray } from 'drizzle-orm';
+import { asc, inArray, or } from 'drizzle-orm';
 import type { Principal } from '@pb/adapters';
 import { CALC_VERSION, exposureAgainstRanges, pacingByVintage } from '@pb/calc';
 import {
@@ -16,12 +16,14 @@ import { compareDecimalDesc, compareText } from '../common/order.js';
 import { LOGGER, PACING_CONFIG } from '../common/tokens.js';
 import { DbService } from '../db/db.service.js';
 import { loadPacingCommitments } from '../portfolio/commitments.js';
-import { loadCompanyExposures } from './analytics.service.js';
+import { loadCompanyExposures, NOT_RECORDED } from './analytics.service.js';
+import { loadPlansOnRecord, sayPlansOffRecord } from './pacing-plans.js';
 
 /**
  * Pacing and exposure targets (docs/04 M17): rules 14.1 and 14.2 of docs/08 over the stored
- * commitments and the held NAV, beside the plans and the ranges of config/pacing.json. Actuals
- * against a plan only; nothing here is a forecast.
+ * commitments and the held NAV, beside the plans on record and the ranges of config/pacing.json.
+ * A vehicle with no plan on record keeps the one the file holds under its name (decision 0041
+ * D22). Actuals against a plan only; nothing here is a forecast.
  */
 @Injectable()
 export class PacingService {
@@ -39,30 +41,35 @@ export class PacingService {
    * entitlement, SEC-5.2, and information walls, SEC-5.3), a vehicle at a time and never across
    * currencies. Nothing is counted past what the caller reads, and nothing in the answer marks
    * that more exists: a wall never reveals that a record is there (decision 0033, item 25).
-   * A vehicle is listed when the caller reads a commitment of it. A plan of config whose vehicle
-   * the caller reads nothing of is listed only for a caller entitled to every client: for anyone
-   * else it could be a client's plan, beside a zero the record does not prove (item 26).
+   * A vehicle is listed when the caller reads a commitment of it. A planned vehicle the caller
+   * reads nothing of is listed only for a caller entitled to every client: for anyone else it
+   * could be a client's plan, beside a zero the record does not prove (item 26).
    * A plan year after the year of the date is listed, compared with nothing and out of the total.
    */
   async view(principal: Principal, requestId: string, asOf: string): Promise<PacingView> {
     return this.db.run(principal, requestId, async (tx, audit) => {
       const own = await loadPacingCommitments(tx, asOf);
-      const planned = seesAllClients(principal.roles)
-        ? this.config.plans.map((plan) => plan.vehicle)
-        : [];
+      const onRecord = await loadPlansOnRecord(tx);
+      const readsAll = seesAllClients(principal.roles);
+      const inConfig = readsAll ? this.config.plans.map((plan) => plan.vehicle) : [];
       const plannedVehicles =
-        planned.length === 0
-          ? []
-          : await tx
+        readsAll && inConfig.length + onRecord.size > 0
+          ? await tx
               .select({
                 vehicleId: schema.vehicle.id,
                 vehicleName: schema.vehicle.name,
                 vehicleCurrency: schema.vehicle.currency,
               })
               .from(schema.vehicle)
-              .where(inArray(schema.vehicle.name, planned))
-              .orderBy(asc(schema.vehicle.name));
-      if (planned.length > 0)
+              .where(
+                or(
+                  inArray(schema.vehicle.name, inConfig),
+                  inArray(schema.vehicle.id, [...onRecord.keys()]),
+                ),
+              )
+              .orderBy(asc(schema.vehicle.name))
+          : [];
+      if (inConfig.length > 0)
         await this.reportPlansOffRecord(
           tx,
           plannedVehicles.map((v) => v.vehicleName),
@@ -83,7 +90,8 @@ export class PacingService {
         )
         .map((vehicle): PacingVehicle => {
           const rows = own.filter((row) => row.vehicleId === vehicle.vehicleId);
-          const plan = pacingPlanFor(this.config, vehicle.vehicleName);
+          const kept = onRecord.get(vehicle.vehicleId);
+          const plan = kept ?? pacingPlanFor(this.config, vehicle.vehicleName);
           const input = { currency: vehicle.currency, commitments: rows };
           const every = pacingByVintage({ ...input, plan });
           // The total is the rule's own, over the plan up to the year of the date: a plan year
@@ -103,6 +111,7 @@ export class PacingService {
           return {
             ...vehicle,
             hasPlan: plan !== null,
+            planOnRecord: kept !== undefined,
             commitments: rows.length,
             ...every,
             // A plan year that has not begun is compared with nothing, for every reader of the
@@ -126,7 +135,7 @@ export class PacingService {
         const buckets = held.cuts[dimension];
         const labelOf = new Map(buckets.map((b) => [b.key, b.label]));
         const answer = exposureAgainstRanges(
-          buckets.map((b) => ({ key: b.key, amount: b.nav })),
+          buckets.map((b) => ({ key: b.key, amount: b.nav, unplaced: b.key === NOT_RECORDED.key })),
           this.config.exposure.ranges[dimension],
         );
         const lines = answer.lines
@@ -135,7 +144,8 @@ export class PacingService {
             label: labelOf.get(line.key) ?? held.labels.get(line.key) ?? line.key,
           }))
           .sort((a, b) => compareDecimalDesc(a.amount, b.amount) || compareText(a.label, b.label));
-        return { dimension, outOfRange: answer.outOfRange, lines };
+        const unplaced = lines.find((line) => line.key === NOT_RECORDED.key)?.share ?? null;
+        return { dimension, outOfRange: answer.outOfRange, unplaced, lines };
       });
 
       await audit({ action: 'analytics.read', entity: 'core.investment' });
@@ -158,11 +168,10 @@ export class PacingService {
   }
 
   /**
-   * The plans whose vehicle is not on record, said once a process at error level by their path
-   * and never by the name (pacingPlansOffRecord). The start refuses such a plan when the record
-   * holds vehicles; a book loaded after the start is checked here, where the view already reads
-   * the vehicles the plans name, and the API keeps serving (decision 0033, item 33). Over a record
-   * with no vehicle at all, no book is loaded to hold the names, and nothing is said.
+   * The plans of config whose vehicle is not on record, said once a process (decision 0033, item
+   * 33). The start says them of the book it finds; a book loaded after it is checked here, where
+   * the view already reads the vehicles the plans name. Over a record with no vehicle at all, no
+   * book is loaded to hold the names, and nothing is said.
    */
   private async reportPlansOffRecord(tx: Tx, found: readonly string[]): Promise<void> {
     const unreported = pacingPlansOffRecord(this.config, new Set(found)).filter(
@@ -173,12 +182,7 @@ export class PacingService {
       const any = await tx.select({ id: schema.vehicle.id }).from(schema.vehicle).limit(1);
       if (any.length === 0) return;
     }
-    for (const problem of unreported) {
-      this.reported.add(problem.path);
-      this.logger.error(
-        { file: 'pacing.json', path: problem.path },
-        'a pacing plan names a vehicle that is not on record: the view shows it beside nothing, and the next start refuses the file',
-      );
-    }
+    for (const { path } of unreported) this.reported.add(path);
+    sayPlansOffRecord(this.logger, unreported);
   }
 }

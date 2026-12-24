@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { InvestmentSummary } from '@pb/contracts';
+import { listAddress } from '@pb/contracts';
+import type { CompanyHq, InvestmentSummary } from '@pb/contracts';
 import { investmentFixture } from '../../../test/fixtures.js';
 import {
   DEFAULT_FILTERS,
@@ -8,9 +9,10 @@ import {
   WORLD_VIEW,
   clampView,
   clusterSites,
-  countryName,
+  dealTypeOf,
   filterPositions,
   fitPoints,
+  mapFilters,
   markerLabel,
   markerRadius,
   panBy,
@@ -24,10 +26,23 @@ import {
 } from './map-model.js';
 import { MAP_HEIGHT, MAP_WIDTH, project } from './projection.js';
 
-const AUSTIN = { city: 'Austin', country: 'US', latitude: 30.2672, longitude: -97.7431 };
-const DALLAS = { city: 'Dallas', country: 'US', latitude: 32.7767, longitude: -96.797 };
-const LONDON = { city: 'London', country: 'GB', latitude: 51.5074, longitude: -0.1278 };
-const SYDNEY = { city: 'Sydney', country: 'AU', latitude: -33.8688, longitude: 151.2093 };
+const drawn = (city: string, country: string, latitude: number, longitude: number) => ({
+  city,
+  country,
+  latitude,
+  longitude,
+  unplaced: null,
+});
+const AUSTIN = drawn('Austin', 'US', 30.2672, -97.7431);
+const DALLAS = drawn('Dallas', 'US', 32.7767, -96.797);
+const LONDON = drawn('London', 'GB', 51.5074, -0.1278);
+const SYDNEY = drawn('Sydney', 'AU', -33.8688, 151.2093);
+/** A head office the map cannot show. */
+const nowhere = (
+  city: string | null,
+  country: string | null,
+  unplaced: CompanyHq['unplaced'],
+): CompanyHq => ({ city, country, latitude: null, longitude: null, unplaced });
 
 let n = 0;
 const position = (overrides: Partial<InvestmentSummary>): InvestmentSummary => {
@@ -41,6 +56,7 @@ const position = (overrides: Partial<InvestmentSummary>): InvestmentSummary => {
 };
 
 describe('which positions the map shows', () => {
+  const OTHER_VEHICLE = '00000000-0000-4000-8000-0000000000fe';
   const coInvest = position({ companyName: 'Alder', hq: AUSTIN });
   const cv = position({ companyName: 'Birch', dealType: 'deal_type.cv_single_asset', hq: LONDON });
   const credit = position({ companyName: 'Cedar', dealType: 'deal_type.private_credit' });
@@ -48,6 +64,7 @@ describe('which positions the map shows', () => {
   const realized = position({ companyName: 'Elm', isActive: false, exitDate: '2024-03-31' });
   const other = position({
     companyName: 'Fir',
+    vehicleId: OTHER_VEHICLE,
     vehicleName: 'Beach CV Opportunities I',
     sector: 'sector.healthcare',
   });
@@ -67,10 +84,24 @@ describe('which positions the map shows', () => {
     expect(names({ dealTypes: [] })).toEqual([]);
     expect(names({ status: 'realized' })).toEqual(['Elm']);
     expect(names({ status: 'all' })).toEqual(['Alder', 'Birch', 'Elm', 'Fir']);
-    expect(names({ vehicle: 'Beach CV Opportunities I' })).toEqual(['Fir']);
+    expect(names({ vehicle: OTHER_VEHICLE })).toEqual(['Fir']);
     expect(names({ sector: 'sector.healthcare' })).toEqual(['Fir']);
     // The deal types on offer are the two the map is for; another never slips in.
     expect(names({ dealTypes: ['deal_type.private_credit'] })).toEqual([]);
+  });
+  it('reads its filters from the address, which says nothing for what it opens on', () => {
+    expect(mapFilters({})).toEqual(DEFAULT_FILTERS);
+    expect(DEFAULT_FILTERS.dealTypes).toHaveLength(2);
+    for (const shown of [[], ...DEFAULT_FILTERS.dealTypes.map((type) => [type])]) {
+      const said = dealTypeOf(shown);
+      expect(mapFilters(listAddress('map', { dealType: said })).dealTypes).toEqual(shown);
+    }
+    expect(dealTypeOf(DEFAULT_FILTERS.dealTypes)).toBe('');
+    expect(mapFilters({ status: 'all', sector: 'sector.healthcare' })).toEqual({
+      ...DEFAULT_FILTERS,
+      status: 'all',
+      sector: 'sector.healthcare',
+    });
   });
 });
 
@@ -88,7 +119,23 @@ describe('placing positions', () => {
     expect(unplaced.map((p) => p.companyName)).toEqual(['Nowhere']);
     const austin = sites[0]!;
     expect({ x: austin.x, y: austin.y }).toEqual(project(AUSTIN.longitude, AUSTIN.latitude));
-    expect(austin.key).toBe('US|Austin|30.2672|-97.7431');
+    expect(austin.key).toBe('US|30.2672|-97.7431');
+  });
+
+  it('takes one city written two ways for one', () => {
+    const a = position({ companyName: 'Zephyr', hq: { ...AUSTIN, city: 'Austin, TX' } });
+    const b = position({ companyName: 'Anchor', hq: AUSTIN });
+    const { sites } = placePositions([a, b]);
+    expect(sites.map((s) => [s.city, s.positions.length])).toEqual([['Austin', 2]]);
+  });
+
+  it('never places a head office the list of cities does not place', () => {
+    const { sites, unplaced } = placePositions([
+      position({ companyName: 'Birch', hq: nowhere('Columbus', 'US', 'several_cities') }),
+      position({ companyName: 'Alder', hq: nowhere(null, 'DE', 'no_city') }),
+    ]);
+    expect(sites).toEqual([]);
+    expect(unplaced.map((p) => p.companyName)).toEqual(['Alder', 'Birch']);
   });
 });
 
@@ -149,10 +196,6 @@ describe('markers', () => {
     const [texas, london] = clusterSites(sites, 1);
     expect(markerLabel(texas!)).toBe('2 cities, 3 positions');
     expect(markerLabel(london!)).toBe('London, United Kingdom: 1 position');
-    expect(countryName('US')).toBe('United States');
-    // A code the browser has no name for, or that is no code at all, is shown as it is.
-    expect(countryName('QQ')).toBe('QQ');
-    expect(countryName('not a code')).toBe('not a code');
   });
 
   it('tours the markers from west to east', () => {

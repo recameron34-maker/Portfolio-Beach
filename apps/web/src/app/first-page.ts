@@ -1,0 +1,25 @@
+import { isNarrowScreen } from '../lib/media.js';
+import { previewMode } from './env.js';
+
+/*
+ * What the portal opens on (decision 0041 D32). A phone is looked at between two meetings, so it
+ * opens on what waits for the person holding it; a desk opens on Home. The demo opens on Home
+ * everywhere: it is there to show the portfolio, and nothing waits for its visitor.
+ */
+
+type FirstPage = '/' | '/work';
+
+/** The page a person lands on after they sign in. */
+export const firstPage = (): FirstPage => (!previewMode && isNarrowScreen() ? '/work' : '/');
+
+let opened = false;
+
+/**
+ * Whether the app was just loaded at the address of Home and opens on another page instead. Asked
+ * at every page, and yes at most for the first: from then on Home is where its link says it is.
+ */
+export function opensElsewhere(pathname: string): boolean {
+  if (opened) return false;
+  opened = true;
+  return pathname === '/' && firstPage() !== '/';
+}

@@ -1,6 +1,7 @@
 import { isQuarterEnd } from '@pb/calc';
 import type { BookFinding, BookKind, BookSheet } from '@pb/contracts';
 import { cellReference } from '@pb/xlsx';
+import { areTheirs, namesAcross, onItsSide } from './across.js';
 import { withDifferences } from './by-group.js';
 import { placeOf } from './columns.js';
 import { isFundLike, isOurs, isVehicleLike, mostAre } from './contents.js';
@@ -9,11 +10,15 @@ import type { Length } from './covers.js';
 import { GIVES_NAME, figureRows, isSomebody, sentence } from './figure-rows.js';
 import type { FigureRows, OverRows } from './figure-rows.js';
 import { OVER_A_YEAR, figureOf, saysLtm, wordsAround } from './figures.js';
+import type { Words } from './figures.js';
 import { ONE_QUARTER } from './heading-words.js';
-import { readHeading, wordsBeside } from './headings.js';
+import { isOtherDay, readHeading, wordsBeside } from './headings.js';
+import { shortOfAYear } from './how-long.js';
+import type { Short } from './how-long.js';
 import { bookField } from './kinds.js';
 import { fieldOfLabel } from './labels.js';
 import type { FileNames } from './names.js';
+import { noAccount } from './no-account.js';
 import {
   NO_FIGURE_AT_ALL,
   cellsHeld,
@@ -27,13 +32,16 @@ import { recognize } from './recognize.js';
 import type { Asked, ColumnUse, Recognition, SheetContext } from './recognize.js';
 import { REASONS, rowText } from './rows.js';
 import { say, spans, upper } from './say.js';
-import { DAY_OF, IDENTITY } from './sections.js';
+import { DAY_OF, IDENTITY, askNames } from './sections.js';
 import { factsAround, isSaidIn } from './sheet-facts.js';
 import type { Fact, SheetFacts } from './sheet-facts.js';
-import { NOT_EVERY_GROUP } from './columns.js';
+import { areAddedUp, areSumsOfPeriods, byDay, isSoFar, saysOtherwise } from './sums-by-period.js';
+import { NOT_EVERY_GROUP, isMoney } from './columns.js';
 import type { GridTable, Place, TableColumn } from './table.js';
 import { labelOf } from './table-facts.js';
+import { wordsOfList } from './terms.js';
 import type { Time } from './times.js';
+import { hasLineForEachPayment } from './types-by-cells.js';
 import { isValue, unfold } from './unfold.js';
 import type { Unfolded, Unit } from './unfold.js';
 import {
@@ -100,6 +108,8 @@ class ByFigure {
   /** The rows a person left out that give one figure of a record, and not the row it stands on. */
   readonly linesLeftOut = new Set<number>();
   private readonly notes: BookFinding[] = [];
+  /** What says that the figures cover less than twelve months. */
+  private short: Short | null = null;
 
   constructor(
     private readonly table: GridTable,
@@ -131,12 +141,62 @@ class ByFigure {
       recognize(together, { ...context, dates: true, ofFunds: this.areOfFunds() }),
     );
     const { kind, use } = found;
+    const read = found.columns.map(({ field }) => field);
+    const another = noAccount(table, context, kind, read);
+    if (another !== null) return { recognition: notRead(table, null, another), turned: null };
     if (kind === null || DAY_OF[kind] === undefined) return null;
     if (!use) {
       const own = table.columns.map((column) => unread(column, ''));
       return { recognition: { ...found, columns: own }, turned: null };
     }
-    return this.readAs(kind, found);
+    const whose = [names, ...kept.values()].flatMap((column) => column?.index ?? []);
+    const rest =
+      day === null ? found : this.withoutSums(together, found, { whose, day: day.index });
+    return rest === null
+      ? { recognition: movedByPeriod(table, 'cash flows'), turned: null }
+      : this.readAs(kind, rest);
+  }
+
+  /**
+   * What is read once what was called and distributed is left out, where that is of each period
+   * and no total to date. Null when the table gives nothing else.
+   */
+  private withoutSums(
+    together: GridTable,
+    found: Recognition,
+    at: { whose: readonly number[]; day: number },
+  ): Recognition | null {
+    if (saysOtherwise(this.context)) return found;
+    const around = wordsAround(this.table, this.context.fileName, this.context.only);
+    const isTotal = ({ field, strength }: ColumnUse): boolean =>
+      strength !== 'given' && (field === 'paidIn' || field === 'distributions');
+    const series = found.columns
+      .filter(isTotal)
+      .flatMap(({ column: { index } }) => byDay(together, { ...at, amount: index }));
+    const names = around.map(({ text }) => text);
+    if (!areSumsOfPeriods(series, names) && !this.areTotalled(found, isTotal)) return found;
+    const reason = 'each amount is of one period, and no total to date';
+    const columns = found.columns.map((use) =>
+      isTotal(use) ? { ...use, field: null, reason, unknown: true as const } : use,
+    );
+    const isFigure = ({ field }: ColumnUse): boolean => {
+      const own = found.kind === null || field === null ? undefined : bookField(found.kind, field);
+      return own !== undefined && isMoney(own);
+    };
+    return columns.some(isFigure) ? { ...found, columns } : null;
+  }
+
+  /** Whether a column of the sheet, "Total" or "YTD", adds up what the ones of each period give. */
+  private areTotalled(found: Recognition, isTotal: (use: ColumnUse) => boolean): boolean {
+    const on = new Set(
+      found.columns
+        .filter(isTotal)
+        .flatMap(({ column }) => this.side.rowsOf.get(column.index) ?? []),
+    );
+    const parts = this.rows.values.flatMap(({ column }) =>
+      column.heading.period === null || isSoFar(column.heading) ? [] : [column],
+    );
+    return areAddedUp(this.table, parts, (row) => on.has(row));
   }
 
   private readonly isOurVehicle = (name: string): boolean =>
@@ -164,13 +224,16 @@ class ByFigure {
     this.settleDay(kind, uses);
     this.shareFields(uses);
     const { units: fitting, reasons } = this.atQuarterEnds(kind);
+    const over = [...uses.values()].flatMap(({ field }) =>
+      field !== null && OVER_A_YEAR.has(field) ? [field] : [],
+    );
     const left = (finding: BookFinding): ReadByFigure => ({
       recognition: notRead(this.table, kind, finding),
       turned: null,
     });
-    if (fitting.length === 0) return left(noQuarters());
+    if (fitting.length === 0) return left(this.short?.nothingLeft(over) ?? noQuarters());
     const months = this.settleMonths(uses, fitting);
-    if (months === null) return left(singleQuarters());
+    if (months === null) return left(this.short?.nothingLeft(over) ?? singleQuarters());
 
     const read = [...uses.values()].filter(
       ({ field, column: { index } }) =>
@@ -188,7 +251,7 @@ class ByFigure {
     this.sayTwice(uses);
     this.sayRows(kind, uses);
     this.sayColumns(uses, reasons);
-    const asked = months.ask?.(units);
+    const asked = [this.askNames(nameField, units), months.ask?.(units)];
     return {
       recognition: {
         ...found,
@@ -197,7 +260,7 @@ class ByFigure {
         loose: found.loose.filter((key) => !OVER_A_YEAR.has(key) && key !== nameField),
         dated: null,
         notes: this.notes,
-        asked: asked === undefined ? [] : [asked],
+        asked: asked.filter((one) => one !== undefined),
       },
       turned: {
         table,
@@ -224,8 +287,11 @@ class ByFigure {
     const isVehicle = (name: string): boolean =>
       isVehicleLike(name) || this.names.has('vehicle', name);
     const texts = this.side.units.flatMap(({ name }) => name ?? []);
-    let field = this.fieldOfLabels(kind) ?? IDENTITY[kind][0] ?? null;
-    if (IDENTITY[kind].some(isGiven))
+    const told = this.rows.isTold ? answered(this.context, 'sections') : null;
+    let field = told ?? this.fieldOfLabels(kind) ?? IDENTITY[kind][0] ?? null;
+    if (told !== null) {
+      if (isGiven(told)) field = null;
+    } else if (IDENTITY[kind].some(isGiven))
       field = mostAre(texts, isVehicle) && !isGiven('vehicle') ? 'vehicle' : null;
     // Our own vehicles beside each other are whose accounts they are, of the fund a title names.
     else if (field === IDENTITY[kind][0] && mostAre(texts, this.isOurVehicle)) {
@@ -246,6 +312,18 @@ class ByFigure {
       ...either,
     });
     return field;
+  }
+
+  /** The question about names that can be the next company or a part of the last one. */
+  private askNames(field: string | null, records: readonly Kept[]): Asked | undefined {
+    const { open } = this.rows;
+    if (open.length === 0 || field === null) return undefined;
+    return {
+      ...askNames(open),
+      fields: [field],
+      message: 'Nothing says what this name is of, so its figures wait for your answer.',
+      about: (_, { row }) => records[row - 1]?.isOpen === true,
+    };
   }
 
   /** What the labels beside the names say they are of: "Fund: Example Growth Partners III". */
@@ -289,33 +367,48 @@ class ByFigure {
     reasons: ReadonlyMap<TableColumn, string>;
   } {
     const reasons = new Map<TableColumn, string>();
-    if (kind === 'quarter')
-      for (const { column } of this.rows.values)
-        if (column.heading.period !== null && !isQuarterEnd(column.heading.period))
-          reasons.set(column, ENDS_NO_QUARTER);
+    if (kind !== 'quarter') return { units: this.side.units, reasons };
+    const dated = this.rows.values.filter(({ column: { heading } }) => heading.period !== null);
+    this.short = shortOfAYear(this.around(), () => [
+      dated.flatMap(({ column }) => column.heading.period ?? []),
+    ]);
+    // "2026" beside "2025" under "Nine months to September 30": neither of them is a year.
+    const areYears = dated.every(({ column }) => /^\s*\d{4}\s*$/.test(column.heading.text));
+    for (const { column } of dated)
+      if (!isQuarterEnd(column.heading.period ?? '')) reasons.set(column, ENDS_NO_QUARTER);
+      else if (areYears && this.short !== null) reasons.set(column, this.short.reason);
     return { units: this.side.units.filter(({ value }) => !reasons.has(value)), reasons };
   }
 
   /* ---- Twelve months ---- */
+
+  /** The words around the figures, with the ones over their names. */
+  private around(): Words[] {
+    const { table, context, rows } = this;
+    const { text } = rows.label.heading;
+    return [
+      ...wordsAround(table, context.fileName, context.only),
+      { text, from: `the heading in ${rows.label.cell}`, loose: false },
+    ];
+  }
 
   /** Revenue and EBITDA are kept for twelve months: a quarter's own is asked about, or left out. */
   private settleMonths(
     uses: ReadonlyMap<number, ColumnUse>,
     units: readonly Unit[],
   ): { units: readonly Unit[]; ask?: (records: readonly Kept[]) => Asked | undefined } | null {
-    const { table, context, rows } = this;
     const over = [...uses.values()].filter(({ field }) => OVER_A_YEAR.has(field ?? ''));
     for (const use of over) if (use.strength === 'weak') use.strength = 'strong';
-    const around = wordsAround(table, context.fileName, context.only).map(({ text }) => text);
-    if ([...around, rows.label.heading.text].some(saysLtm)) return { units };
+    if (this.around().some(({ text }) => saysLtm(text))) return { units };
     const open = over.filter(({ column }) => !column.heading.key.split(' ').includes('ltm'));
     const isOpen = ({ places, day }: Unit, { column }: ColumnUse): boolean =>
       day?.ofAYear !== true && isValue(this.cellAtPlace(places.get(column.index)));
     if (!units.some((unit) => open.some((use) => isOpen(unit, use)))) return { units };
 
-    const answer = answered(context, 'months');
+    const answer = answered(this.context, 'months');
     if (answer === 'twelve') return { units };
-    if (answer === 'quarter') return this.withoutQuarters(uses, units, open, isOpen);
+    if (answer === 'quarter' || this.short !== null)
+      return this.withoutQuarters(uses, units, open, isOpen);
     return {
       units,
       ask: (records) => {
@@ -372,7 +465,8 @@ class ByFigure {
     const isLeft = ({ places }: Unit): boolean =>
       figures.some((index) => isValue(this.cellAtPlace(places.get(index))));
     if (!kept.some(isLeft)) return null;
-    for (const row of dropped) this.rowReasons.set(row, sentence(ONE_QUARTER));
+    for (const row of dropped)
+      this.rowReasons.set(row, sentence(this.short?.reason ?? ONE_QUARTER));
     const still = [...dropped].filter((row) =>
       kept.some(({ places }) =>
         figures.some((index) => {
@@ -388,7 +482,7 @@ class ByFigure {
         say(
           'one_quarter',
           'note',
-          `${only}: the other figures cover one quarter, as you answered, and the record keeps the last twelve months.`,
+          `${only}: the other figures cover ${this.short === null ? 'one quarter, as you answered' : 'less'}, and the record keeps the last twelve months.`,
         ),
       );
     }
@@ -518,8 +612,25 @@ class ByFigure {
 
   /** A figure that two rows give, each another amount: one of them is not the figure. */
   private sayTwice(uses: ReadonlyMap<number, ColumnUse>): void {
-    for (const { column, reason, differs, field } of uses.values())
-      if (field === null && differs !== undefined && this.side.rowsOf.has(column.index))
+    for (const { column, reason, differs, field, second } of uses.values()) {
+      if (field !== null || differs === undefined || !this.side.rowsOf.has(column.index)) continue;
+      const taken = [...uses.values()].find((use) => use.field === second?.field);
+      // The revenue of the quarter and of the twelve months stand under each other, and both are right.
+      const isShorter =
+        OVER_A_YEAR.has(taken?.field ?? '') &&
+        saysLtm(taken?.column.heading.text ?? '') &&
+        !saysLtm(column.heading.text);
+      if (isShorter)
+        this.notes.push(
+          say(
+            'column_differs',
+            'note',
+            `${upper(placeOf(column))} ("${column.heading.text}") is not read: ${placeOf(taken?.column ?? column)} ("${taken?.column.heading.text ?? ''}") gives the last twelve months, and the record keeps those.`,
+            null,
+            column.cell,
+          ),
+        );
+      else
         this.notes.push(
           say(
             'column_differs',
@@ -529,6 +640,7 @@ class ByFigure {
             column.cell,
           ),
         );
+    }
   }
 
   /** Rows whose figure no field of the kind is for are lost, and said to be. */
@@ -750,8 +862,52 @@ export function recognizeByFigure(
 ): ReadByFigure | null {
   const { kind, given = {} } = context;
   if (kind !== undefined && DAY_OF[kind] === undefined && kind !== 'cash_flow') return null;
-  const rows = figureRows({ table, given, names });
+  const across = namesAcross(table.grid, table);
+  const isOfNames = across.length === 1;
+  const sections = answered(context, 'sections');
+  const rows = figureRows({ table, given, names, sections, isOfNames });
   if (rows === null) return null;
+  // The working of an IRR has "Call 1" and "NAV" in a column, and is a list of payments.
+  const types = wordsOfList(context, bookField('cash_flow', 'flowType')?.domain ?? '');
+  const isOpen = kind === undefined || kind === 'cash_flow';
+  if (isOpen && !('noneLeft' in rows) && hasLineForEachPayment(table, rows, types)) return null;
+  if ('noneLeft' in rows) {
+    const { text, cell, why } = rows.noneLeft;
+    const [code, severity, message] =
+      why === 'answered'
+        ? ([
+            'names_left_out',
+            'note',
+            `All its figures stand under names such as "${text}", which name nothing to record by your answer, so nothing on it is read.`,
+          ] as const)
+        : why === 'planned'
+          ? ([
+              'planned',
+              'warning',
+              `All its figures stand under "${text}". What is planned or expected is not on record, so nothing on it is read.`,
+            ] as const)
+          : ([
+              'not_on_record',
+              'warning',
+              `All its figures stand under "${text}", and nothing on it is read: ${why.reason}.`,
+            ] as const);
+    const finding = say(code, severity, message, null, cell);
+    return { recognition: notRead(table, kind ?? null, finding), turned: null };
+  }
+  if (
+    across.length > 0 &&
+    !areTheirs(
+      across,
+      rows.values.flatMap(({ name }) => name ?? []),
+    )
+  )
+    return { recognition: notRead(table, kind ?? null, onItsSide(across)), turned: null };
+  const { heading, cell } = rows.label;
+  if (isOtherDay(heading) && rows.values.some(({ column }) => column.heading.period !== null)) {
+    const message = `The dates over its figures are those of "${heading.text}", and not the day the figures are of. Nothing says that day, or whose they are, so nothing on it is read.`;
+    const finding = say('not_their_day', 'warning', message, null, cell);
+    return { recognition: notRead(table, kind ?? null, finding), turned: null };
+  }
   const all = new ByFigure(table, context, names, rows);
   const read = all.run();
   const left = all.linesLeftOut;

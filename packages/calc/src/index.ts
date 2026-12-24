@@ -36,6 +36,7 @@ export * from './credit.js';
 export * from './underwriting.js';
 export * from './suggestion.js';
 export * from './fund.js';
+export * from './against-record.js';
 export * from './pacing.js';
 export * from './securities.js';
 export * from './waterfall.js';
@@ -48,3 +49,4 @@ export type {
   FitThresholds,
   FundCommitment,
 } from './fit.js';
+export * from './zones.js';

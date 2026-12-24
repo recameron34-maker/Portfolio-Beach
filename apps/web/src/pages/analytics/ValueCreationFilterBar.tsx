@@ -1,9 +1,9 @@
-import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button, Dropdown, Label, Option } from '@fluentui/react-components';
-import { Filter16Regular } from '@fluentui/react-icons';
-import type { ValueCreationFilters, ValueCreationPosition } from '@pb/contracts';
-import { Field, Toolbar } from '../../components/ui.js';
+import { Button } from '@fluentui/react-components';
+import type { ValueCreationFilters, ValueCreationPosition, ViewPage } from '@pb/contracts';
+import { FilterField, FoldedFilters } from '../../components/FilterFields.js';
+import { KeepView, KeptViews } from '../../components/KeptViews.js';
+import { Toolbar } from '../../components/ui.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { FILTERS, filterOptions, hasFilters, withFilter } from './value-creation-filters.js';
 import { positionsText } from './value-creation.js';
@@ -16,11 +16,14 @@ import './analytics.css';
  * computes nothing.
  */
 export function ValueCreationFilterBar({
+  views,
   positions,
   shown,
   filters,
   onChange,
 }: {
+  /** The page whose views stand over the row. */
+  views: ViewPage;
   positions: readonly ValueCreationPosition[];
   /** How many positions pass the filters. */
   shown: number;
@@ -28,35 +31,20 @@ export function ValueCreationFilterBar({
   onChange: (next: ValueCreationFilters) => void;
 }): ReactNode {
   const narrow = useNarrowScreen();
-  const [open, setOpen] = useState(false);
-  const fieldsId = useId();
   const options = filterOptions(positions);
   const filtered = hasFilters(filters);
-  const set = FILTERS.filter(({ key }) => filters[key] !== undefined).length;
-  const fields = FILTERS.map(({ key, label, all }) => {
-    const selected = filters[key] ?? '';
-    const current = options[key].find((o) => o.value === selected);
-    return (
-      <Field key={key}>
-        <Label htmlFor={`vc-filter-${key}`}>{label}</Label>
-        <Dropdown
-          id={`vc-filter-${key}`}
-          className="pb-analytics-filter"
-          // A value from a shared address that this reader's positions do not hold.
-          value={selected === '' ? all : (current?.label ?? 'Not in this view')}
-          selectedOptions={[selected]}
-          onOptionSelect={(_e, d) => onChange(withFilter(filters, key, d.optionValue ?? ''))}
-        >
-          <Option value="">{all}</Option>
-          {options[key].map((o) => (
-            <Option key={o.value} value={o.value}>
-              {o.label}
-            </Option>
-          ))}
-        </Dropdown>
-      </Field>
-    );
-  });
+  const fields = FILTERS.map(({ key, label, all }) => (
+    <FilterField
+      key={key}
+      id={`vc-filter-${key}`}
+      className="pb-analytics-filter"
+      label={label}
+      all={all}
+      options={options[key]}
+      value={filters[key] ?? ''}
+      onPick={(value) => onChange(withFilter(filters, key, value))}
+    />
+  ));
   const end = (
     <>
       <span className="pb-meta" data-testid="value-creation-filter-count">
@@ -64,6 +52,7 @@ export function ValueCreationFilterBar({
           ? `${shown} of ${positionsText(positions.length)}`
           : positionsText(positions.length)}
       </span>
+      <KeepView page={views} />
       {filtered ? (
         <Button
           appearance="outline"
@@ -77,26 +66,14 @@ export function ValueCreationFilterBar({
   );
   return (
     <div className="pb-vc-filters" data-testid="value-creation-filters">
+      <KeptViews page={views} />
       {narrow ? (
-        // On a phone the six fields fold under one button that says how many are set.
-        <>
-          <div className="pb-vc-filters-bar">
-            <Button
-              icon={<Filter16Regular />}
-              aria-expanded={open}
-              aria-controls={fieldsId}
-              onClick={() => setOpen((was) => !was)}
-            >
-              {set === 0 ? 'Filters' : `Filters, ${set} set`}
-            </Button>
-            <span className="pb-vc-filters-end">{end}</span>
-          </div>
-          {open ? (
-            <div id={fieldsId} className="pb-vc-filters-fields">
-              {fields}
-            </div>
-          ) : null}
-        </>
+        <FoldedFilters
+          set={FILTERS.filter(({ key }) => filters[key] !== undefined).length}
+          beside={end}
+        >
+          {fields}
+        </FoldedFilters>
       ) : (
         <Toolbar end={end}>{fields}</Toolbar>
       )}

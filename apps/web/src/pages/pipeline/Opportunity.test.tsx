@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import type { OpportunityDetail } from '@pb/contracts';
 import { failing, mockApi, ok, problemFixture } from '../../test/api-mock.js';
 import type { MockResponse, MockRoutes } from '../../test/api-mock.js';
+import { downloadOf, exportRoute, shownTable } from '../../test/downloads.js';
 import { ID } from '../../test/fixtures.js';
 import {
   clientListFixture,
@@ -30,6 +31,7 @@ import {
 } from '../../test/fixtures-valuations.js';
 import { VS_ID } from '../../test/fixtures-vehicles-sponsors.js';
 import { renderWithQuery } from '../../test/render.js';
+import { differences } from '../../test/same-table.js';
 import { OpportunityPage } from './Opportunity.js';
 
 const params = vi.hoisted(() => ({ id: '' }));
@@ -72,6 +74,7 @@ function open(
     [PIPE_PATHS.taxonomy]: ok(taxonomyFixture()),
     [PIPE_PATHS.vehicles]: ok(vehicleListFixture()),
     [PIPE_PATHS.clients]: ok(clientListFixture()),
+    '/api/v1/documents': ok(dealDocumentPageFixture([])),
     ...extra,
   });
   renderWithQuery(<OpportunityPage />);
@@ -246,6 +249,18 @@ describe('opportunity page', () => {
     expect(banner).not.toHaveTextContent('not recorded');
   });
 
+  it('says of a deal brought in at its stage that it may have been there longer', async () => {
+    open(
+      ['deal_team'],
+      opportunityDetailFixture({ stage: 'Screening', daysInStage: 3, broughtIn: true }),
+    );
+    const banner = await screen.findByTestId('opportunity-banner');
+    expect(within(banner).getByText('Screening, 3+ days')).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('opportunity-tiles')).getByRole('group', { name: 'Days in stage' }),
+    ).toHaveTextContent('3+Already at Screening when it was recorded here on May 6, 2025');
+  });
+
   it('marks the stage in the watch ink only past its guide, and shows a settled stage alone', async () => {
     open(['deal_team'], opportunityDetailFixture({ stage: 'Sourced', daysInStage: 45 }));
     const banner = await screen.findByTestId('opportunity-banner');
@@ -356,6 +371,7 @@ describe('opportunity page', () => {
           decision: 'approved',
           amount: '20000000.00',
           conditions: [],
+          memoDocumentId: null,
           recordedBy: { id: ID.user, name: 'Harper Lindqvist' },
         },
       ],
@@ -379,7 +395,7 @@ describe('opportunity page', () => {
     await screen.findByTestId('opportunity-detail');
     await userEvent.click(button('Advance to Closing, Project Dune'));
     const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('Open closing');
+    expect(within(dialog).getByRole('heading', { name: 'Open closing' })).toHaveFocus();
     // A first closing: nothing to say about a record the deal already has.
     expect(within(dialog).queryByTestId('closing-reentry-note')).toBeNull();
     // The commitment starts from the approved IC amount.
@@ -406,6 +422,29 @@ describe('opportunity page', () => {
       await within(closing).findByRole('link', { name: 'Open the closing page' }, TIMEOUT),
     ).toHaveAttribute('href', `/pipeline/${OPP_ID.closing}/closing`);
   }, 30_000);
+
+  it('says how much was said about each diligence task, to those who are shown it', async () => {
+    const said = (comments: number | null) =>
+      opportunityDetailFixture({
+        diligenceTasks: opportunityDetailFixture().diligenceTasks.map((t) => ({
+          ...t,
+          comments: t.id === PIPE_ID.taskLegal && comments !== null ? 2 : comments,
+        })),
+      });
+    open(['deal_team'], said(0), { '/api/v1/exports': exportRoute });
+    await screen.findByTestId('opportunity-detail');
+    expect(button('2 comments on Legal due diligence summary')).toBeInTheDocument();
+    expect(button('Comment on Tax structuring memo')).toBeInTheDocument();
+    const told = (await downloadOf('Diligence tasks')).file;
+    expect(differences(shownTable('Diligence tasks'), told)).toEqual([]);
+    cleanup();
+    open(['viewer'], said(null), { '/api/v1/exports': exportRoute });
+    const table = await screen.findByRole('table', { name: 'Diligence tasks' });
+    expect(within(table).queryByRole('columnheader', { name: 'Comments' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /omment/ })).not.toBeInTheDocument();
+    // Their file does not say either that there is something to be shown.
+    expect((await downloadOf('Diligence tasks')).file.headings).not.toContain('Comments');
+  });
 
   it('completes, waives and reopens diligence tasks and adds one', async () => {
     const after = (status: 'done' | 'open' | 'waived', waivedReason: string | null = null) =>
@@ -536,6 +575,7 @@ describe('opportunity page', () => {
                 decision: 'approved',
                 amount: '12000000.00',
                 conditions: ['Key person clause confirmed'],
+                memoDocumentId: null,
                 recordedBy: { id: ID.user, name: 'Harper Lindqvist' },
               },
             ],

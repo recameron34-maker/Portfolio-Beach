@@ -5,6 +5,7 @@ import type { FundMark, StatementSource, TypedCashFlow } from '@pb/calc';
 import type { FundCommitmentRow } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import { FUND_TERMS, fundTermsOf } from './fund-terms.js';
 import { loadPositionFlows, loadPositionStatements } from './loaders.js';
 import { typedFlows } from './metrics.js';
 import type { FlowRow } from './metrics.js';
@@ -25,7 +26,7 @@ const compareClientName = (a: string | null, b: string | null): number => {
  * read (loadPositionFlows), since they show whether a later statement's totals are all on record
  * (docs/08 rule 18.4). Row-level security on mon.cash_flow follows the commitment's visibility.
  */
-async function loadCommitmentFlows(
+export async function loadCommitmentFlows(
   tx: Tx,
   ids: readonly string[],
 ): Promise<Map<string, FlowRow[]>> {
@@ -57,7 +58,7 @@ async function loadCommitmentFlows(
 }
 
 /** The approved statements of a set of commitments that name no position, by commitment. */
-async function loadCommitmentStatements(
+export async function loadCommitmentStatements(
   tx: Tx,
   ids: readonly string[],
 ): Promise<Map<string, StatementRow[]>> {
@@ -119,7 +120,69 @@ export interface LoadedCommitment {
   /** `stated` when somebody gave its date, `first_on_record` when it is only the first date known. */
   dateBasis: string;
   /** What its figures are worked out from; null where that is the record of its position. */
-  own: { flows: TypedCashFlow[]; statements: StatementRow[]; marks: FundMark[] } | null;
+  own: { flows: readonly TypedCashFlow[]; statements: StatementRow[]; marks: FundMark[] } | null;
+}
+
+/** A commitment as it stands on record, with the names of those it is between: no figure of it. */
+export type CommitmentOnRecord = Pick<
+  FundCommitmentRow,
+  | 'id'
+  | 'vehicleId'
+  | 'vehicleName'
+  | 'vehicleType'
+  | 'sponsorId'
+  | 'sponsorName'
+  | 'sponsorFundId'
+  | 'sponsorFundName'
+  | 'vintage'
+  | 'strategy'
+  | 'terms'
+  | 'clientName'
+  | 'amount'
+  | 'commitmentDate'
+  | 'positionId'
+  | 'investmentNumber'
+> & { clientId: string | null; dateBasis: string; positionExitDate: string | null };
+
+/**
+ * The commitments the caller can see that were made on or before a date, before any figure of
+ * theirs is worked out (loadCommitments): the deal pipeline reads the amounts alone.
+ */
+export async function loadCommitmentsOnRecord(
+  tx: Tx,
+  asOf: string,
+  where?: SQL,
+): Promise<CommitmentOnRecord[]> {
+  const c = schema.commitment;
+  return tx
+    .select({
+      id: c.id,
+      vehicleId: c.vehicleId,
+      vehicleName: schema.vehicle.name,
+      vehicleType: schema.vehicle.vehicleType,
+      sponsorId: schema.sponsor.id,
+      sponsorName: schema.sponsor.name,
+      sponsorFundId: schema.sponsorFund.id,
+      sponsorFundName: schema.sponsorFund.name,
+      vintage: schema.sponsorFund.vintage,
+      strategy: schema.sponsorFund.strategy,
+      terms: FUND_TERMS,
+      clientId: c.clientId,
+      clientName: schema.client.name,
+      amount: c.amount,
+      commitmentDate: c.commitmentDate,
+      dateBasis: c.dateBasis,
+      positionId: c.positionId,
+      investmentNumber: schema.investment.investmentNumber,
+      positionExitDate: schema.investment.exitDate,
+    })
+    .from(c)
+    .innerJoin(schema.vehicle, eq(schema.vehicle.id, c.vehicleId))
+    .innerJoin(schema.sponsorFund, eq(schema.sponsorFund.id, c.sponsorFundId))
+    .innerJoin(schema.sponsor, eq(schema.sponsor.id, schema.sponsorFund.sponsorId))
+    .leftJoin(schema.client, eq(schema.client.id, c.clientId))
+    .leftJoin(schema.investment, eq(schema.investment.id, c.positionId))
+    .where(and(lte(c.commitmentDate, asOf), where));
 }
 
 /**
@@ -143,7 +206,7 @@ export interface LoadedCommitment {
  *
  * Our value in the fund (decision 0027: D3) is the latest Locked mark of the commitment's
  * position on or before the as-of date with the cash that moved since, by rule 13.2 of docs/08
- * (commitmentAccount), and 0 once that position is realized. A client's separate account has no
+ * (commitmentAccount), and what is still owed once that position is sold. A client's separate account has no
  * position and no mark of ours (D4): its value is the one its latest approved statement closes
  * on, brought to the date by the same rule. Where there is none the row says why: the commitment
  * has no position yet, it is a client's separate account nobody stated a value of by the date
@@ -155,35 +218,7 @@ export async function loadCommitments(
   asOf: string,
   where?: SQL,
 ): Promise<LoadedCommitment[]> {
-  const c = schema.commitment;
-  const rows = await tx
-    .select({
-      id: c.id,
-      vehicleId: c.vehicleId,
-      vehicleName: schema.vehicle.name,
-      vehicleType: schema.vehicle.vehicleType,
-      sponsorId: schema.sponsor.id,
-      sponsorName: schema.sponsor.name,
-      sponsorFundId: schema.sponsorFund.id,
-      sponsorFundName: schema.sponsorFund.name,
-      vintage: schema.sponsorFund.vintage,
-      strategy: schema.sponsorFund.strategy,
-      clientId: c.clientId,
-      clientName: schema.client.name,
-      amount: c.amount,
-      commitmentDate: c.commitmentDate,
-      dateBasis: c.dateBasis,
-      positionId: c.positionId,
-      investmentNumber: schema.investment.investmentNumber,
-      positionExitDate: schema.investment.exitDate,
-    })
-    .from(c)
-    .innerJoin(schema.vehicle, eq(schema.vehicle.id, c.vehicleId))
-    .innerJoin(schema.sponsorFund, eq(schema.sponsorFund.id, c.sponsorFundId))
-    .innerJoin(schema.sponsor, eq(schema.sponsor.id, schema.sponsorFund.sponsorId))
-    .leftJoin(schema.client, eq(schema.client.id, c.clientId))
-    .leftJoin(schema.investment, eq(schema.investment.id, c.positionId))
-    .where(and(lte(c.commitmentDate, asOf), where));
+  const rows = await loadCommitmentsOnRecord(tx, asOf, where);
   const positions = rows.flatMap((r) => (r.positionId === null ? [] : [r.positionId]));
   const held = await loadPositionFlows(tx, positions);
   const marks = await loadPositionMarks(tx, positions);
@@ -224,6 +259,7 @@ export async function loadCommitments(
       const row: FundCommitmentRow = {
         ...r,
         commitmentDateKnown: dateBasis === 'stated',
+        terms: fundTermsOf(r.terms),
         called: account.paidIn,
         distributed: account.distributed,
         recallable: account.recallable,

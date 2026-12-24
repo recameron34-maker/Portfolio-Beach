@@ -171,7 +171,7 @@ export function pacingByVintage(input: PacingInput): PacingAnswer {
 export type ExposureStatus = 'below' | 'within' | 'above';
 
 /** Why a line has no status; the first that applies. */
-export const EXPOSURE_REASONS = ['no_base', 'no_amount', 'no_range'] as const;
+export const EXPOSURE_REASONS = ['no_base', 'no_amount', 'no_range', 'unplaced'] as const;
 export type ExposureReason = (typeof EXPOSURE_REASONS)[number];
 
 export interface ExposureLineInput {
@@ -179,6 +179,8 @@ export interface ExposureLineInput {
   key: string;
   /** The bucket's part of the base, never below zero; null when it holds no figure. */
   amount: DecimalInput | null;
+  /** What has no bucket on record: any of the others may be where it belongs. */
+  unplaced?: boolean;
 }
 
 /** A target range as shares of the base from 0 to 1; a floor, a ceiling or both. */
@@ -189,12 +191,12 @@ export interface ExposureRange {
 
 export interface ExposureLine {
   key: string;
-  /** Zero for a key with a range and no line: nothing held there is a fact of the record. */
+  /** Zero for a key with a range and no line: nothing on record is held there. */
   amount: string | null;
   share: string | null;
   low: string | null;
   high: string | null;
-  /** On a bound is within. */
+  /** On a bound is within; null as well where what is unplaced could change it. */
   status: ExposureStatus | null;
   reason: ExposureReason | null;
 }
@@ -208,13 +210,24 @@ export interface ExposureAnswer {
   outOfRange: number;
 }
 
+interface Bounds {
+  low: Decimal | null;
+  high: Decimal | null;
+}
+
+/** Where a share stands against its range; on a bound is within. */
+function standing(share: string, { low, high }: Bounds): ExposureStatus {
+  if (low !== null && D(share).lt(low)) return 'below';
+  return high !== null && D(share).gt(high) ? 'above' : 'within';
+}
+
 /** Rule 14.2: the shares of one base by one dimension, beside the target range of each. */
 export function exposureAgainstRanges(
   lines: readonly ExposureLineInput[],
   ranges: Readonly<Record<string, ExposureRange>>,
 ): ExposureAnswer {
   // The ranges are read first and whole, so a bad one is refused whatever the lines.
-  const bounds = new Map<string, { low: Decimal | null; high: Decimal | null }>();
+  const bounds = new Map<string, Bounds>();
   for (const [key, range] of Object.entries(ranges)) {
     const low = range.low === null ? null : D(range.low);
     const high = range.high === null ? null : D(range.high);
@@ -231,15 +244,19 @@ export function exposureAgainstRanges(
   }
 
   const amounts = new Map<string, Decimal | null>();
+  const unplaced = new Set<string>();
   let sum: Decimal | null = null;
+  let free = ZERO;
   for (const line of lines) {
     if (amounts.has(line.key)) throw exposureInput(`${line.key} is listed twice`);
     const amount = line.amount === null ? null : D(line.amount);
     if (amount !== null) {
       if (amount.lt(ZERO)) throw exposureInput(`the amount of ${line.key} is below zero`);
       sum = (sum ?? ZERO).plus(amount);
+      if (line.unplaced === true) free = free.plus(amount);
     }
     amounts.set(line.key, amount);
+    if (line.unplaced === true) unplaced.add(line.key);
   }
   const base = sum?.gt(ZERO) ? sum : null;
 
@@ -251,17 +268,19 @@ export function exposureAgainstRanges(
     const range = bounds.get(key);
     const share = base === null || amount === null ? null : quotient(amount, base);
     let status: ExposureStatus | null = null;
-    if (share !== null && range !== undefined) {
-      const held = D(share);
-      if (range.low !== null && held.lt(range.low)) status = 'below';
-      else if (range.high !== null && held.gt(range.high)) status = 'above';
-      else status = 'within';
-      if (status !== 'within') outOfRange += 1;
-    }
     let reason: ExposureReason | null = null;
     if (base === null) reason = 'no_base';
-    else if (amount === null) reason = 'no_amount';
+    else if (amount === null || share === null) reason = 'no_amount';
     else if (range === undefined) reason = 'no_range';
+    else {
+      // The share lies between what is placed here and that with all that is unplaced: a status
+      // stands where both ends give it.
+      const least = standing(share, range);
+      const most = unplaced.has(key) ? share : quotient(amount.plus(free), base);
+      if (standing(most, range) === least) status = least;
+      else reason = 'unplaced';
+    }
+    if (status === 'below' || status === 'above') outOfRange += 1;
     return {
       key,
       amount: travels(amount),

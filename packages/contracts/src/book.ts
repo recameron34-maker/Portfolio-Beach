@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { fileBase64 } from './schemas.js';
+import { docTypeCode, fileBase64, isoDate, pooledMetrics } from './schemas.js';
 
 /*
  * The book: the team's own records, taken in from the files they keep and from forms (decision
@@ -29,9 +29,22 @@ export const BOOK_KINDS = [
   'contact',
   'deal',
   'fund_holding',
+  'base_case',
+  'base_case_year',
+  'commitment_plan',
+  'security',
+  'security_right',
 ] as const;
 export const bookKind = z.enum(BOOK_KINDS);
 export type BookKind = z.infer<typeof bookKind>;
+
+/**
+ * The kinds that one role alone records: a base case is the deal team's, from a file or a form as
+ * on the page of an investment (docs/18 section 13). Any other is taken in by whoever may approve.
+ */
+const OF_THE_DEAL_TEAM: ReadonlySet<BookKind> = new Set(['base_case', 'base_case_year']);
+export const mayRecordKind = (kind: BookKind, roles: readonly string[]): boolean =>
+  !OF_THE_DEAL_TEAM.has(kind) || roles.includes('deal_team');
 
 /** The records a row can name, and so link to or open. */
 export const BOOK_PARTIES = [
@@ -53,11 +66,90 @@ export type BookScale = z.infer<typeof bookScale>;
 const uuid = z.uuid();
 /** Text a person typed or a file held: bounded, never empty. */
 const words = (max: number): z.ZodString => z.string().trim().min(1).max(max);
-/** A column as a spreadsheet names it: A to XFD. */
-const columnLetters = z.string().regex(/^[A-Z]{1,3}$/);
+/**
+ * A column as a spreadsheet names it, A to XFD, or the cell of a label on a page that has a label
+ * and its value on each row: A7.
+ */
+const columnPlace = z.string().regex(/^[A-Z]{1,3}(?:[1-9]\d{0,6})?$/);
 /** Values by field key: canonical text, or null where the source gives none. Never a zero for a gap. */
 export const bookValues = z.record(z.string().max(60), z.string().max(4000).nullable());
 export type BookValues = z.infer<typeof bookValues>;
+
+/* ---- The page of a paper, and what a person points at on it (decision 0041, D41) ---- */
+
+/** A place on a page, in the page's own units from its lower left corner: its two ends, its line, the size of its letters. */
+export const bookPlace = z.object({
+  left: z.number(),
+  right: z.number(),
+  up: z.number(),
+  size: z.number(),
+});
+export type BookPlace = z.infer<typeof bookPlace>;
+
+/** What one press on a page means: an amount, a date, or words that belong together. */
+export const bookPiece = bookPlace.extend({
+  text: z.string(),
+  kind: z.enum(['amount', 'date', 'words']),
+  /** A comma or a full stop right behind it, which is drawn and is none of it. */
+  sign: z.string().optional(),
+});
+export type BookPiece = z.infer<typeof bookPiece>;
+
+/** A page of a paper as it is drawn to be pointed at. */
+export const bookPage = z.object({
+  page: z.number().int().min(1),
+  width: z.number(),
+  height: z.number(),
+  /** A picture has nothing on it that can be pointed at; the words of a recognized one are a machine's reading. */
+  state: z.enum(['read', 'recognized', 'picture']),
+  pieces: z.array(bookPiece),
+});
+export type BookPage = z.infer<typeof bookPage>;
+
+/** How many pages of a paper are drawn in one answer. */
+export const BOOK_PAGES_AT_ONCE = 5;
+
+/** Some pages of a paper. Nothing is written by drawing them. */
+export const bookPages = z.object({ pageCount: z.number().int(), pages: z.array(bookPage) });
+export type BookPages = z.infer<typeof bookPages>;
+
+/** A paper, and the page to begin at. The limit is config, so the body is built with it. */
+export function bookPagesBody(maxBase64Chars?: number): z.ZodObject<{
+  fileName: z.ZodString;
+  contentBase64: z.ZodString;
+  from: z.ZodNumber;
+}> {
+  return z
+    .object({
+      fileName: words(200),
+      contentBase64: fileBase64(maxBase64Chars),
+      from: z.number().int().min(1),
+    })
+    .strict();
+}
+export type BookPagesBody = z.infer<ReturnType<typeof bookPagesBody>>;
+
+/**
+ * What a person gave one field from a page of the paper: the pieces they pointed at, in the order
+ * they are read, each by its place and its words; or, where there is nothing to point at, what they
+ * typed with that page in sight, an amount in full.
+ */
+export const bookPointed = z
+  .object({
+    field: z.string().max(60),
+    page: z.number().int().min(1),
+    pieces: z
+      .array(z.object({ left: z.number(), up: z.number(), words: words(400) }).strict())
+      .min(1)
+      .max(20)
+      .optional(),
+    typed: words(400).optional(),
+  })
+  .strict()
+  .refine(({ pieces, typed }) => (pieces === undefined) !== (typed === undefined), {
+    message: 'Give what was pointed at, or what was typed.',
+  });
+export type BookPointed = z.infer<typeof bookPointed>;
 
 /* ---- What the person says about a file before it is taken in ---- */
 
@@ -69,13 +161,20 @@ export const bookSheetChoice = z
     kind: bookKind.optional(),
     /** The row that holds the headings, as the spreadsheet counts rows. */
     headerRow: z.number().int().min(1).max(1_048_576).optional(),
-    /** The field each column holds, by column letter; null leaves the column out. */
-    columns: z.record(columnLetters, z.string().max(60).nullable()).optional(),
+    /** The field each column, or each label of a page, holds, by its place; null leaves it out. */
+    columns: z.record(columnPlace, z.string().max(60).nullable()).optional(),
     /** Facts that hold for every row of the sheet, by field key, as typed: a date, a currency, a vehicle. */
     fixed: z.record(z.string().max(60), z.string().max(400)).optional(),
     scale: bookScale.optional(),
     /** Rows to leave out, as the spreadsheet counts rows. */
     leaveOut: z.array(z.number().int().min(1)).max(10_000).optional(),
+    /**
+     * Rows that an answer given once for the sheet does not hold for, by the question: thirty-seven
+     * of forty holdings were paid in once.
+     */
+    except: z.record(z.string().max(60), z.array(z.number().int().min(1)).max(10_000)).optional(),
+    /** Figures and words of a paper that a person pointed at on its page, one for a field. */
+    pointed: z.array(bookPointed).max(60).optional(),
   })
   .strict();
 export type BookSheetChoice = z.infer<typeof bookSheetChoice>;
@@ -100,17 +199,71 @@ export const bookChoices = z
   .strict();
 export type BookChoices = z.infer<typeof bookChoices>;
 
+/**
+ * One line of a file's control totals (decision 0041, D23): a sheet, what is counted or added up,
+ * and the part of it. A part that is left out is not told apart; an empty one is of the rows that
+ * give none.
+ */
+const totalPlace = {
+  /** As the file has it, with a space before or after it too. */
+  sheet: z.string().min(1).max(200),
+  /** "rows", or the amount field that is added up. */
+  measure: words(60),
+  currency: z.string().max(10).optional(),
+  type: z.string().max(100).optional(),
+  /** A day, or the year of a movement. */
+  date: z
+    .string()
+    .regex(/^(?:\d{4}(?:-\d{2}-\d{2})?)?$/)
+    .optional(),
+  vehicle: z.string().max(300).optional(),
+};
+/** What a line should be, from the person's own source, as they typed it: "412m", "412,000,000". */
+export const bookTotalGiven = z.object({ ...totalPlace, given: words(60) }).strict();
+export type BookTotalGiven = z.infer<typeof bookTotalGiven>;
+/** The most lines that are held against something: more than an entry workbook has by date and vehicle. */
+const MOST_TOTALS = 1000;
+export const bookTotalsGiven = z.array(bookTotalGiven).max(MOST_TOTALS);
+
+/** What lines of a file taken in should be. What is not named stays; null takes what was given away. */
+export const bookTotalsBody = z
+  .object({
+    totals: z
+      .array(z.object({ ...totalPlace, given: words(60).nullable() }).strict())
+      .min(1)
+      .max(MOST_TOTALS),
+  })
+  .strict();
+export type BookTotalsBody = z.infer<typeof bookTotalsBody>;
+
+/** What a line should be, as the file keeps it for everyone who opens it. */
+export const bookTotalKept = z.object({
+  ...totalPlace,
+  given: z.string(),
+  /** Who gave it, and when. */
+  by: z.string().nullable(),
+  at: z.string(),
+  /** Why rows were approved although it differs, and the sum it was said of. */
+  reason: z
+    .object({ text: z.string(), by: z.string().nullable(), at: z.string(), inBook: z.string() })
+    .nullable(),
+});
+export type BookTotalKept = z.infer<typeof bookTotalKept>;
+
 /** A file and what the person said about it. The limit is config, so the body is built with it. */
 export function bookUploadBody(maxBase64Chars?: number): z.ZodObject<{
   fileName: z.ZodString;
   contentBase64: z.ZodString;
   choices: z.ZodOptional<typeof bookChoices>;
+  expected: z.ZodOptional<typeof bookTotalsGiven>;
 }> {
   return z
     .object({
       fileName: words(200),
       contentBase64: fileBase64(maxBase64Chars),
       choices: bookChoices.optional(),
+      /** What its totals should be. They are no part of the file: the same file stays the same. */
+      expected: bookTotalsGiven.optional(),
     })
     .strict();
 }
@@ -160,6 +313,23 @@ export type BookChange = z.infer<typeof bookChange>;
 export const bookEffect = z.enum(['new', 'changed', 'unchanged', 'problem']);
 export type BookEffect = z.infer<typeof bookEffect>;
 
+/** Where a value of a row stands in its file, so that a person can look at it there. */
+export const bookCell = z.object({
+  /** What the file calls it: the heading over it, or the name of the figure on the paper. */
+  column: z.string().nullable(),
+  /** The page of a paper; null on a sheet. */
+  page: z.number().int().min(1).nullable(),
+  /** The cell of a sheet ("F12"); null on a paper. */
+  cell: z.string().nullable(),
+  /** The words it was read from; null where the cell alone leads to them. */
+  words: z.string().nullable(),
+  /** Where it stands on its page, when that is known. */
+  place: bookPlace.optional(),
+  /** A person gave it from that page: the reader had not found it, or had found another. */
+  pointed: z.literal(true).optional(),
+});
+export type BookCell = z.infer<typeof bookCell>;
+
 export const bookRow = z.object({
   /** The staged row; null while the file is only being read. */
   id: uuid.nullable(),
@@ -172,6 +342,12 @@ export const bookRow = z.object({
   /** One line that names it: "Example Co in Vehicle A". */
   title: z.string(),
   values: bookValues,
+  /**
+   * The place of each value, by its field: the page of a paper with the words on it, or a cell. A
+   * value that stands under its column in the row's own line is not among them: the columns of the
+   * sheet say where it is, and a book has thousands of rows.
+   */
+  cells: z.record(z.string(), bookCell).optional(),
   links: z.array(bookLink),
   effect: bookEffect,
   changes: z.array(bookChange),
@@ -181,6 +357,7 @@ export const bookRow = z.object({
 export type BookRow = z.infer<typeof bookRow>;
 
 export const bookColumn = z.object({
+  /** "B"; "A7", the cell of the label, on a page that has a label and its value on each row. */
   letter: z.string(),
   heading: z.string(),
   /** The field the column is read as; null when it is left out. */
@@ -188,8 +365,32 @@ export const bookColumn = z.object({
   scale: bookScale,
   /** Up to three cells, as the file shows them, so the person can tell what the column holds. */
   samples: z.array(z.string()),
+  /** The page of a paper the figure stands on. A column of a sheet has none. */
+  page: z.number().int().min(1).optional(),
+  /** "C12": the cell the figure stands in, on a sheet that is read by its labels as a paper is. */
+  cell: z.string().optional(),
+  /** Where it stands on that page, when it is known. */
+  place: bookPlace.optional(),
+  /** A person gave it from that page, by pointing at it there or by typing it. */
+  pointed: z.literal(true).optional(),
 });
 export type BookColumn = z.infer<typeof bookColumn>;
+
+/** An account that a statement or a notice gives figures of its own, beside others. */
+export const bookAccount = z.object({
+  /** The sheet of the paper as one. */
+  of: z.string(),
+  /** As the paper writes it. */
+  name: z.string(),
+  page: z.number().int(),
+  /** What it closes on, or what is called from it or paid to it; null where that stays open. */
+  amount: z.string().nullable(),
+  /** The paper's own, or null where it names none. */
+  currency: z.string().nullable(),
+  /** The vehicle or client of ours that goes by this name, or by one close to it; null when none does. */
+  known: z.object({ as: z.enum(['ours', 'near']), name: z.string() }).nullable(),
+});
+export type BookAccount = z.infer<typeof bookAccount>;
 
 export const bookSheet = z.object({
   name: z.string(),
@@ -204,13 +405,31 @@ export const bookSheet = z.object({
   /** Facts taken for every row, by field key, with where they came from. */
   fixed: z.array(z.object({ field: z.string(), value: z.string(), from: z.string() })),
   /** What the sheet needs and does not say: the person gives it once for the sheet. */
-  needs: z.array(z.object({ field: z.string(), label: z.string(), reason: z.string() })),
+  needs: z.array(
+    z.object({
+      field: z.string(),
+      label: z.string(),
+      reason: z.string(),
+      /** The rows it is about, when it is not about all of them. */
+      rows: z.array(z.number().int()).optional(),
+    }),
+  ),
   /** Rows not read as records, with the reason in plain words. */
-  skipped: z.array(z.object({ row: z.number().int(), reason: z.string(), text: z.string() })),
+  skipped: z.array(
+    z.object({
+      row: z.number().int(),
+      reason: z.string(),
+      text: z.string(),
+      /** Of a record that is left out: its amounts and what they are of, so the sheet's sums hold it. */
+      says: z.array(bookValues).optional(),
+    }),
+  ),
   /** A stated total against the rows it covers. */
   totals: z.array(
     z.object({
+      /** Its row in a workbook; its number among the totals of a paper, which has `page`. */
       row: z.number().int(),
+      page: z.number().int().optional(),
       field: z.string(),
       label: z.string(),
       stated: z.string(),
@@ -220,6 +439,8 @@ export const bookSheet = z.object({
   ),
   findings: z.array(bookFinding),
   rowCount: z.number().int(),
+  /** Of a paper that gives several accounts by name: the one this sheet is read for (D41). */
+  account: bookAccount.optional(),
 });
 export type BookSheet = z.infer<typeof bookSheet>;
 
@@ -230,6 +451,25 @@ export const bookCounts = z.object({
   problem: z.number().int(),
 });
 export type BookCounts = z.infer<typeof bookCounts>;
+
+/**
+ * What a file no row was read from can be kept as instead, a document of the hub (decision 0041,
+ * D24): what its first page and its name say, for the person to confirm. What neither says is
+ * null, and is asked.
+ */
+export const bookKeepAs = z.object({
+  docType: docTypeCode.nullable(),
+  /** Whether its first page says what it is. A name alone does not, and is to be checked. */
+  sure: z.boolean(),
+  periodEnd: isoDate.nullable(),
+  /** The one record it names, of those the reader may open. */
+  about: z
+    .object({ kind: z.enum(['deal', 'position', 'fund']), id: uuid, name: z.string() })
+    .nullable(),
+  /** The document that keeps this content already, when the reader may open it. */
+  document: z.object({ id: uuid, title: z.string() }).nullable(),
+});
+export type BookKeepAs = z.infer<typeof bookKeepAs>;
 
 /** A file read and compared with the record. Nothing is written by reading. */
 export const bookReading = z.object({
@@ -243,10 +483,52 @@ export const bookReading = z.object({
   /** Records that would be opened, by party, so nothing appears that the person did not see first. */
   opens: z.array(z.object({ party: bookParty, name: z.string() })),
   findings: z.array(bookFinding),
+  /** Given for a file without a row, of a kind the hub keeps. */
+  keepAs: bookKeepAs.optional(),
 });
 export type BookReading = z.infer<typeof bookReading>;
 
 /* ---- A file taken in ---- */
+
+/** Positions pooled as every page pools them (docs/08 section 2), at one moment; without an IRR. */
+const bookPool = pooledMetrics
+  .pick({
+    count: true,
+    invested: true,
+    distributions: true,
+    nav: true,
+    grossMoic: true,
+    coverage: true,
+  })
+  .extend({
+    /** Those of the count held on the day: the others have ended. */
+    held: z.number().int(),
+  });
+export type BookPool = z.infer<typeof bookPool>;
+const bookPools = z.object({ before: bookPool, after: bookPool });
+export type BookPools = z.infer<typeof bookPools>;
+/** When rows of the file were added, and the day the figures are as of. */
+const bookMoment = z.object({ at: z.string(), asOf: isoDate });
+
+/**
+ * What the book says once rows of a file are in it (decision 0041, D23), beside what it said
+ * before the first of them: over the positions the reader may see, as their own pages pool them.
+ */
+export const bookFigures = z.object({
+  before: bookMoment,
+  after: bookMoment,
+  /** The book moved between the first and the last of its rows: that is in the difference too. */
+  between: z.boolean(),
+  /** The vehicles in which a figure moved, by name. */
+  vehicles: z.array(bookPools.extend({ id: uuid, name: z.string() })),
+  /** How many other vehicles hold a position. */
+  unchanged: z.number().int(),
+  /** Every position of every vehicle, as Analytics counts them. */
+  all: bookPools,
+  /** Those held on the day, as Home counts them. */
+  held: bookPools,
+});
+export type BookFigures = z.infer<typeof bookFigures>;
 
 export const bookFile = z.object({
   id: uuid,
@@ -262,6 +544,10 @@ export const bookFile = z.object({
   duplicate: z.boolean(),
   /** The document that keeps the file, when it is one the reader may open: a statement, a notice or a report. */
   documentId: uuid.optional(),
+  /** What its totals should be, for a reader of every row of it. */
+  expected: z.array(bookTotalKept).optional(),
+  /** Once rows of it that can move a figure of the vehicles are in the book. */
+  figures: bookFigures.optional(),
 });
 export type BookFile = z.infer<typeof bookFile>;
 
@@ -270,7 +556,7 @@ export const bookCommandBody = z
     command: z.enum(['approve', 'reject']),
     /** The rows it is for; every row that can take the command when left out. */
     rowIds: z.array(uuid).min(1).max(10_000).optional(),
-    /** Required to reject, and to change a figure that is locked. */
+    /** Required to reject, to change a figure that is locked, and while a total given differs. */
     reason: words(500).optional(),
   })
   .strict();
@@ -302,6 +588,11 @@ export const bookRecord = z.object({
   values: bookValues,
   /** Where the values came from: a file and its row, a document and its page, or a form. */
   source: z.string().nullable(),
+  /**
+   * The document they were read from, at the page the figures stand on, where one is kept and the
+   * caller may open it. A sheet has no page.
+   */
+  document: z.object({ id: uuid, page: z.number().int().min(1).nullable() }).optional(),
   updatedAt: z.string().nullable(),
 });
 export type BookRecord = z.infer<typeof bookRecord>;

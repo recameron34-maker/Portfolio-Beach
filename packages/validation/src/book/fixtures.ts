@@ -27,6 +27,10 @@ export const LISTS: BookLists = new Map([
     'co_invest=Co-invest fund|cv=CV fund|primary_program=Primary program (fund of funds)|private_credit=Private credit vehicle|client_sma=Client separately managed account',
   ),
   list('sponsor_tier', 'core=Core relationship|active=Active|watch=Watch|new=New'),
+  list(
+    'deal_stage',
+    'sourced=Sourced|screening=Screening|prescreen=Prescreen|diligence=Diligence|ic=IC|approved=Approved|closing=Closing|closed=Closed|passed=Passed',
+  ),
   list('strategy', 'buyout=Buyout|growth=Growth|credit=Private credit|secondaries=Secondaries'),
   list(
     'sector',
@@ -43,6 +47,37 @@ export const LISTS: BookLists = new Map([
   list(
     'notice_type',
     'capital_call=Capital call|distribution=Distribution|equalization=Equalization|interest_payment=Interest payment|principal_repayment=Principal repayment|fee_notice=Fee notice',
+  ),
+  list(
+    'security_type',
+    'common=Common|preferred=Preferred|shareholder_loan_note=Shareholder loan note|convertible_note=Convertible note|safe=SAFE|warrant=Warrant|option=Option|profits_interest=Profits interest|other=Other',
+  ),
+  list(
+    'preference_base',
+    'issue_price=Issue price|issue_price_and_accrued=Issue price and accrued dividends|stated_amount=Stated amount',
+  ),
+  list(
+    'participation',
+    'none=Non-participating|full=Fully participating|capped=Capped participation',
+  ),
+  list('cap_basis', 'total=Cap on the total|participation_only=Cap on participation only'),
+  list(
+    'dividend_form',
+    'cash=Paid in cash|pik_accrete=Accrues to the preference|pik_shares=Paid in shares|election=Chosen at each payment',
+  ),
+  list(
+    'compounding',
+    'none=Simple|monthly=Monthly|quarterly=Quarterly|semiannual=Semiannual|annual=Annual',
+  ),
+  list('day_count', 'actual_365=Actual/365|actual_360=Actual/360|thirty_360=30/360'),
+  list(
+    'accrued_on_conversion',
+    'forfeited=Given up on conversion|converts=Converts with the shares|paid=Paid on conversion',
+  ),
+  list('anti_dilution', 'none=None|full_ratchet=Full ratchet|weighted_average=Weighted average'),
+  list(
+    'right_type',
+    'redemption=Redemption|mandatory_conversion=Mandatory conversion|pay_to_play=Pay to play|protective_provision=Protective provision|board_seat=Board seat|pre_emptive=Pre-emptive right|first_refusal=Right of first refusal|co_sale=Co-sale|tag_along=Tag-along|drag_along=Drag-along|registration=Registration rights|information=Information rights|deemed_liquidation=Deemed liquidation|most_favored_nation=Most favored nation|management_ratchet=Management ratchet|catch_up=Catch-up|other_economic=Other economic right|other=Other right',
   ),
   list(
     'valuation_method',

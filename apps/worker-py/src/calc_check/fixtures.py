@@ -10,6 +10,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, cast
 
+from calc_check import against_record as ar
 from calc_check import attribution as attr
 from calc_check import bridge as vc
 from calc_check import (
@@ -287,6 +288,10 @@ def _stated_totals(inp: dict[str, Any], exp: dict[str, Any], _tol: str) -> None:
     _fail_on(uw.differences(fund.stated_answers(inp), exp, "stated"))
 
 
+def _after_a_sale(inp: dict[str, Any], exp: dict[str, Any], _tol: str) -> None:
+    _fail_on(uw.differences(fund.after_a_sale_answers(inp), exp, "after a sale"))
+
+
 def _refused(run: Callable[[], object], code: str, what: str) -> None:
     try:
         run()
@@ -482,6 +487,18 @@ def _statement_account_checks(inp: dict[str, Any], exp: dict[str, Any], _tol: st
             },
             "checks": checks,
         }
+        _fail_on(uw.differences(mine, want, f"case {n}"))
+
+
+def _statement_against_record(inp: dict[str, Any], exp: dict[str, Any], _tol: str) -> None:
+    for n, (case, want) in enumerate(zip(inp["cases"], exp["results"], strict=True), start=1):
+        lines = ar.lines_against_record(
+            case["said"],
+            case["record"],
+            case["tieToleranceUsd"],
+            inp["contributionsTolerancePct"],
+        )
+        mine = {"lines": lines, "differ": ar.differing(lines)}
         _fail_on(uw.differences(mine, want, f"case {n}"))
 
 
@@ -686,6 +703,7 @@ HANDLERS: dict[str, Callable[[dict[str, Any], dict[str, Any], str], None]] = {
     "value_creation_rollup": _rollup,
     "position_on_date": _position_on_date,
     "stated_totals": _stated_totals,
+    "after_a_sale": _after_a_sale,
     "entry_bands": _bands,
     "deal_fit": _deal_fit,
     "pacing_and_exposure": _pacing_and_exposure,
@@ -703,6 +721,7 @@ HANDLERS: dict[str, Callable[[dict[str, Any], dict[str, Any], str], None]] = {
     "statement_mark": _statement_mark,
     "fund_commitment_account": _fund_commitment_account,
     "statement_account_checks": _statement_account_checks,
+    "statement_against_record": _statement_against_record,
     "suggested_mark": _suggested_mark,
     "reference_marks": _reference_marks,
     "credit_yield": _credit_yield,

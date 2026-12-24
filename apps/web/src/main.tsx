@@ -1,3 +1,4 @@
+import './app/no-eval.js';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FluentProvider } from '@fluentui/react-components';
@@ -43,11 +44,19 @@ async function bootstrap(): Promise<void> {
         // Used later, loaded now. By then the sign-in may have ended, and the private area gives
         // its files to nobody else; or a new release of the site has other names for them.
         import('./private/PrivateBar.js'),
+        import('./private/GuidePage.js'),
         import('./private/TeamPage.js'),
         import('./private/leave.js'),
+        import('./private/EarlierPortal.js'),
         import('./pages/analytics/value-creation-tabs.js'),
         import('./pages/analytics/map/MapTab.js'),
         import('./pages/book/workbook.js'),
+        import('./components/WorkflowActions.js'),
+        import('./lib/table-workbook.js'),
+        import('./lib/everything-file.js'),
+        import('./pages/book/entry-workbook.js'),
+        import('./pages/book/entry-words.js'),
+        import('./pages/book/totals-workbook.js'),
       ]);
       const start = new PortalStart({
         makeEngine: createEngine,

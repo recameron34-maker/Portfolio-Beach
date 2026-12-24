@@ -25,7 +25,8 @@
     "@pb/calc": "workspace:*",
     "@pb/contracts": "workspace:*",
     "@pb/pdf": "workspace:*",
-    "@pb/validation": "workspace:*"
+    "@pb/validation": "workspace:*",
+    "@pb/xlsx": "workspace:*"
   },
   "devDependencies": {
     "@pb/synthetic": "workspace:*"

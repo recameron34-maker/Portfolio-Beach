@@ -84,6 +84,35 @@ describe('the other types', () => {
     expect(problem('multiple', '-1')).toBe('Type a multiple, such as 1.8.');
   });
 
+  it('takes a number of shares, what one costs and how many it becomes', () => {
+    const shares = { type: 'quantity' } as const;
+    const price = { type: 'quantity', counts: 'price' } as const;
+    const ratio = { type: 'quantity', counts: 'ratio' } as const;
+    expect(readTyped(shares, '1,250,000')).toEqual({ value: '1250000' });
+    expect(readTyped(shares, '1250000.12345678')).toEqual({ value: '1250000.12345678' });
+    expect(readTyped(price, '$10.00')).toEqual({ value: '10' });
+    expect(readTyped(price, '0.0035')).toEqual({ value: '0.0035' });
+    expect(readTyped(ratio, '2:1')).toEqual({ value: '2' });
+    expect(readTyped(ratio, '2')).toEqual({ value: '2' });
+    expect(readTyped(ratio, '4 : 3')).toEqual({ value: '1.3333333333' });
+  });
+
+  it('says what to type where a number of shares, a price or a ratio cannot be read', () => {
+    const problemOf = (field: Parameters<typeof readTyped>[0], typed: string): string => {
+      const answer = readTyped(field, typed);
+      return 'problem' in answer ? answer.problem : `read as ${String(answer.value)}`;
+    };
+    const shares = { type: 'quantity' } as const;
+    // Money is not a number of shares: the cost stands in its own field.
+    expect(problemOf(shares, '$12,500,000')).toContain('without a currency sign');
+    expect(problemOf(shares, '-5')).toContain('Type the number in digits');
+    expect(problemOf(shares, '0.123456789')).toBe('This goes to 8 decimals at most.');
+    expect(problemOf(shares, '99999999999999999999')).toBe('This number is too large.');
+    expect(problemOf({ ...shares, counts: 'price' }, '1,23')).toContain('what one share costs');
+    for (const typed of ['2:0', '2:1:1', 'two', ':'])
+      expect(problemOf({ ...shares, counts: 'ratio' }, typed)).toBe('Type a ratio, such as 2:1.');
+  });
+
   it('takes whole dates only, in a year a record can have', () => {
     expect(value('date', '2026-09-30')).toBe('2026-09-30');
     expect(problem('date', '2026-02-30')).toBe('Give the whole date.');
@@ -99,6 +128,11 @@ describe('the other types', () => {
     expect(problem('count', '3.5')).toBe('Type a whole number, such as 3.');
     expect(value('currency', 'usd')).toBe('USD');
     expect(problem('currency', '$')).toBe('Type the three-letter code, such as USD.');
+    expect(value('country', 'germany')).toBe('DE');
+    expect(value('country', ' us ')).toBe('US');
+    expect(problem('country', 'Texas')).toBe(
+      'Type a country by its name or its two-letter code, such as Germany or DE.',
+    );
     expect(value('email', ' pat@example.test ')).toBe('pat@example.test');
     expect(problem('email', 'pat at example')).toBe('Type a whole email address.');
   });
@@ -124,8 +158,18 @@ describe('a value on record as a field shows it', () => {
     expect(asTyped({ type: 'multiple' }, '1.850000')).toBe('1.85');
   });
 
+  it('shows shares by the thousand, what one costs to the cent at least, and a ratio as one', () => {
+    expect(asTyped({ type: 'quantity' }, '1250000.00000000')).toBe('1,250,000');
+    expect(asTyped({ type: 'quantity' }, '1250000.50000000')).toBe('1,250,000.5');
+    expect(asTyped({ type: 'quantity', counts: 'price' }, '10.0000000000')).toBe('10.00');
+    expect(asTyped({ type: 'quantity', counts: 'price' }, '9.1666666667')).toBe('9.1666666667');
+    expect(asTyped({ type: 'quantity', counts: 'ratio' }, '2.0000000000')).toBe('2:1');
+    expect(asTyped({ type: 'quantity', counts: 'ratio' }, '1.3333333333')).toBe('1.3333333333:1');
+  });
+
   it('reads back to the value it came from, for every type', () => {
     const cases = [
+      ['quantity', '1250000.5'],
       ['amount', '12500000'],
       ['signed', '-1250000.5'],
       ['percent', '0.12345678'],
@@ -135,6 +179,7 @@ describe('a value on record as a field shows it', () => {
       ['year', '2021'],
       ['count', '2'],
       ['currency', 'EUR'],
+      ['country', 'DE'],
       ['email', 'pat@example.test'],
       ['name', 'Trial Cedar Holdings'],
       ['term', 'sector.software'],
@@ -149,5 +194,6 @@ describe('a value on record as a field shows it', () => {
     expect(tidied({ type: 'amount' }, '12.5m')).toBe('12.5m');
     expect(tidied({ type: 'percent' }, '12.50%')).toBe('12.5');
     expect(tidied({ type: 'currency' }, 'usd')).toBe('USD');
+    expect(tidied({ type: 'country' }, 'uk')).toBe('United Kingdom');
   });
 });

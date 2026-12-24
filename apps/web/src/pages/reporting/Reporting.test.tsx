@@ -13,7 +13,8 @@ import {
 import { commitmentFixture } from '../../test/fixtures-capital.js';
 import { ClientsPage, WeeklyReportPage } from './Reporting.js';
 
-vi.mock('@tanstack/react-router', () => ({
+vi.mock('@tanstack/react-router', async () => ({
+  ...(await import('../../test/router-mock.js')).routerMock(),
   Link: ({ children, to }: { children: unknown; to: string }) => (
     <a href={to}>{children as never}</a>
   ),
@@ -88,6 +89,10 @@ describe('weekly report page', () => {
 
     const movers = screen.getByRole('table', { name: 'Movers' });
     expect(movers).toHaveTextContent('12.0%');
+    // A fund that called capital is worth more without a gain: the page says what the change counts.
+    expect(screen.getByRole('heading', { name: /^Movers/ })).toHaveTextContent(
+      'Locked fair value against the prior quarter end, cash paid in or received included',
+    );
     // Up and Down in neutral words after a drawn mark: a fall is reported, not alarmed.
     for (const word of ['Up', 'Down']) {
       const direction = within(movers).getByText(word);
@@ -181,6 +186,22 @@ describe('weekly report page', () => {
     expect(screen.getByText('All current')).toBeVisible();
     expect(screen.getByText('AI draft')).toBeVisible();
     expect(screen.queryByTestId('commentary-source')).toBeNull();
+  });
+
+  it('does not call the values of an empty portfolio current', async () => {
+    const full = weeklyReportFixture();
+    mockApi({
+      '/api/v1/reports/weekly': {
+        body: weeklyReportFixture({
+          summary: { ...full.summary, activeInvestments: 0 },
+          staleValuations: [],
+        }),
+      },
+    });
+    render(withQueries(<WeeklyReportPage />));
+    expect(await screen.findByTestId('stale-none')).toHaveTextContent('No active position');
+    expect(screen.queryByText('All current')).toBeNull();
+    expect(screen.queryByText(/Every active position/)).toBeNull();
   });
 
   it('says how far past due an open notice is, under its date, until the money moves', async () => {
@@ -412,40 +433,35 @@ describe('clients page and client look-through', () => {
     expect(screen.queryByText('Own commitments')).not.toBeInTheDocument();
   });
 
-  it('goes on in the same sentence where the one position of a vehicle leaves a share open', async () => {
+  /** A client with one vehicle, whose figures are open but for its NAV where `nav` is given. */
+  function mockOpenVehicle(
+    nav: string | null,
+    positions: number,
+    open: { withoutValue?: number; withoutPayments?: number },
+  ) {
     const list = clientListFixture();
     const [client] = list.items;
     const [first] = client?.vehicles ?? [];
     if (client === undefined || first === undefined) throw new Error('the fixture has a vehicle');
-    const open = { invested: null, distributions: null, grossMoic: null };
+    const figures = { invested: null, distributions: null, nav, grossMoic: null };
+    const coverage = {
+      withoutValue: 0,
+      withoutPayments: 0,
+      withoutDistributions: 0,
+      withoutDates: 0,
+      multiplesOver: null,
+      irrOver: null,
+      ...open,
+    };
+    const vehicles = [{ ...first, ...figures, positions, coverage }];
+    const totals = { ...client.totals, ...figures };
     mockApi({
-      '/api/v1/clients': {
-        body: {
-          ...list,
-          items: [
-            {
-              ...client,
-              totals: { ...client.totals, ...open, nav: '9930000' },
-              vehicles: [
-                {
-                  ...first,
-                  ...open,
-                  positions: 1,
-                  coverage: {
-                    withoutValue: 0,
-                    withoutPayments: 1,
-                    withoutDistributions: 0,
-                    withoutDates: 0,
-                    multiplesOver: null,
-                    irrOver: null,
-                  },
-                },
-              ],
-            },
-          ],
-        },
-      },
+      '/api/v1/clients': { body: { ...list, items: [{ ...client, totals, vehicles }] } },
     });
+  }
+
+  it('goes on in the same sentence where the one position of a vehicle leaves a share open', async () => {
+    mockOpenVehicle('9930000', 1, { withoutPayments: 1 });
     render(withQueries(<ClientsPage />));
     const card = await screen.findByTestId('client-10000000-0000-4000-8000-000000000051');
     const [, row] = within(card).getAllByRole('row');
@@ -455,6 +471,15 @@ describe('clients page and client look-through', () => {
     // Under the strip the reason begins its own sentence.
     expect(within(card).getByRole('group', { name: 'Invested share' })).toHaveAccessibleDescription(
       'Invested share, distributions share and gross MOIC not calculable. Beach Co-Invest Fund I: The one position has payments missing from the record.',
+    );
+  });
+
+  it('says that no contribution is on record where nobody has paid into a vehicle yet', async () => {
+    mockOpenVehicle(null, 2, { withoutValue: 2 });
+    render(withQueries(<ClientsPage />));
+    const card = await screen.findByTestId('client-10000000-0000-4000-8000-000000000051');
+    expect(within(card).getByRole('group', { name: 'Invested share' })).toHaveAccessibleDescription(
+      'Totals not calculable. Beach Co-Invest Fund I: 2 of 2 positions have no Locked valuation and 2 have no contribution on record.',
     );
   });
 

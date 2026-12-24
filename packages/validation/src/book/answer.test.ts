@@ -33,5 +33,32 @@ describe('a value a person types', () => {
       'not used: It could mean two things. Write a date as 30 Sep 2026.',
     );
     expect(read('statement', 'asOf', 'soon')).toMatch(/^not used: "soon"/);
+    expect(read('statement', 'value', 'n/a')).toBe('not used: It says that there is none.');
+  });
+
+  it('is asked for once where its list has no such value, and then read as the answer says', () => {
+    const from = { lists: LISTS, bookCurrency: 'USD' };
+    const open = typedAnswer('fund_holding', 'sector', 'Aquaculture', from);
+    expect(open).toMatchObject({ value: null, isUnlisted: true });
+    const consumer = { code: 'sector.consumer', label: 'Consumer' };
+    const said = (term: typeof consumer | null): ReturnType<typeof typedAnswer> => {
+      const answers = new Map([['sector:aquaculture', term]]);
+      return typedAnswer('fund_holding', 'sector', 'Aquaculture', { ...from, answers });
+    };
+    expect(said(consumer)).toEqual({ value: 'sector.consumer' });
+    expect(said(null)).toEqual({
+      value: null,
+      why: '"Aquaculture" is left empty, as you said.',
+    });
+  });
+
+  it('is a month for the first investment alone, and its last day for every other day', () => {
+    expect(read('fund_holding', 'firstInvested', 'Mar-22')).toBe('2022-03-31');
+    expect(read('fund_holding', 'firstInvested', 'March 14, 2022')).toBe('2022-03-14');
+    expect(read('fund_holding', 'firstInvested', 'Q2 2022')).toMatch(
+      /^not used: "Q2 2022" names no month, and this needs one\./,
+    );
+    expect(read('fund_holding', 'firstInvested', '2022')).toMatch(/names no month/);
+    expect(read('cash_flow', 'date', 'Mar-22')).toMatch(/names no day/);
   });
 });

@@ -31,6 +31,8 @@ export const taxonomyTerm = core.table('taxonomy_term', {
   parentCode: text('parent_code'),
   active: boolean('active').notNull().default(true),
   sortOrder: integer('sort_order').notNull().default(0),
+  /** What the code means in plain words (migration 0060); null for the domains before it. */
+  plainWords: text('plain_words'),
   ...standardColumns,
 });
 
@@ -55,6 +57,14 @@ export const sponsorFund = core.table('sponsor_fund', {
   sizeHardCap: numeric('size_hard_cap', { precision: 20, scale: 2 }),
   sizeFinal: numeric('size_final', { precision: 20, scale: 2 }),
   currency: char('currency', { length: 3 }).notNull().default('USD'),
+  /** The fund's terms (migration 0057): shares of one, and the two dates without extensions. */
+  managementFee: numeric('management_fee', { precision: 12, scale: 8 }),
+  carriedInterest: numeric('carried_interest', { precision: 12, scale: 8 }),
+  preferredReturn: numeric('preferred_return', { precision: 12, scale: 8 }),
+  investmentPeriodEnd: date('investment_period_end'),
+  termEnd: date('term_end'),
+  /** The business days its agreement gives between the notice of a call and its due date (migration 0104). */
+  noticeDays: integer('notice_days'),
   ...standardColumns,
 });
 
@@ -72,7 +82,10 @@ export const portfolioCompany = core.table('portfolio_company', {
   sector: text('sector'),
   geography: text('geography'),
   description: text('description'),
-  /** Head office (migration 0018): all four recorded or none; the co-investment map draws from them. */
+  /**
+   * Head office (migrations 0018 and 0057): the city and the country as somebody gave them, and
+   * the coordinates of a city the list knows. The co-investment map draws from the four.
+   */
   hqCity: text('hq_city'),
   hqCountry: char('hq_country', { length: 2 }),
   hqLatitude: numeric('hq_latitude', { precision: 8, scale: 5 }),
@@ -105,6 +118,8 @@ export const fundHolding = core.table('fund_holding', {
   id: uuid('id').primaryKey().defaultRandom(),
   sponsorFundId: uuid('sponsor_fund_id').notNull(),
   portfolioCompanyId: uuid('portfolio_company_id').notNull(),
+  /** When the fund first put money into it, as its report states it (migration 0104). */
+  firstInvestedOn: date('first_invested_on'),
   ...standardColumns,
 });
 
@@ -116,6 +131,9 @@ export const vehicle = core.table('vehicle', {
   currency: char('currency', { length: 3 }).notNull().default('USD'),
   closingCount: integer('closing_count').notNull().default(0),
   finalCloseDate: date('final_close_date'),
+  /** The last day it can make new investments, and the day it ends without extensions (migration 0057). */
+  investmentPeriodEnd: date('investment_period_end'),
+  termEnd: date('term_end'),
   ...standardColumns,
 });
 

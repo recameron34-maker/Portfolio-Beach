@@ -25,6 +25,7 @@ export function SidePanel({
   head,
   foot,
   wide = false,
+  beside = false,
   mayClose,
   onClosed,
   onFocusLost,
@@ -38,6 +39,8 @@ export function SidePanel({
   /** The panel's own commands, always in view at its foot. */
   foot?: ReactNode;
   wide?: boolean;
+  /** What stands at the other side of the page is read with it: that stays in sight and in use. */
+  beside?: boolean;
   /** Asked when the person leaves with Escape, beside the panel or with its close button: false keeps it open. */
   mayClose?: (() => boolean) | undefined;
   onClosed: () => void;
@@ -80,9 +83,10 @@ export function SidePanel({
           if (!data.open) leave();
         }}
         position="end"
-        className={wide ? 'pb-drawer pb-book-panel is-wide' : 'pb-drawer pb-book-panel'}
+        modalType={beside ? 'non-modal' : 'modal'}
+        className={`pb-drawer pb-book-panel${wide ? ' is-wide' : ''}${beside ? ' is-beside' : ''}`}
         aria-labelledby={titleId}
-        backdrop={{ className: 'pb-dialog-backdrop' }}
+        {...(beside ? {} : { backdrop: { className: 'pb-dialog-backdrop' } })}
         surfaceMotion={{
           children: (_component, props) => (
             <DrawerSlide

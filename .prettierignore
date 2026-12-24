@@ -21,3 +21,7 @@ infra/**/*.snapshot.json
 # the files the Python readers open are written by packages/report-engine/src/python-samples.test.ts
 # and stay as it wrote them (decision 0031, S26)
 apps/worker-py/tests/samples
+# one saved row to a line, as the generator wrote it: a store of the earlier portal (made up)
+ChatGPT/hosting/fixtures/earlier-portal.json
+# one page to a line, as ChatGPT/hosting/bundles.mjs writes it and needs it when branches meet
+ChatGPT/hosting/bundles.json
