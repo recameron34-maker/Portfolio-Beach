@@ -25,6 +25,7 @@ import type { NamedLine } from './named-totals.js';
 import { isNameAlone } from './names-in-title.js';
 import { outlineRows } from './outline.js';
 import type { Outline, OutlineLine } from './outline.js';
+import { rowOfNobody } from './no-names.js';
 import { NO_PAYMENT, isBroughtForward, valueAtTheEnd } from './no-payment.js';
 import { ONCE_MADE } from './not-made.js';
 import { groupsTold, placesInState, runOver, stateIn, totalsBeside } from './part-totals.js';
@@ -152,6 +153,7 @@ export const REASONS = {
   counts: 'It counts the rows.',
   notInvested: 'It is cash, another asset or the net assets of the vehicle, and no investment.',
   totalOfAll: 'It adds up the rows with the cash and the other assets listed beside them.',
+  totalWithOthers: 'It adds up the rows with the ones beside them that are left out.',
   howFar:
     'It is a heading over the rows under it, and says how far they are, not what they are of.',
   when: 'It is a heading over the rows under it, and says when they are of.',
@@ -507,6 +509,8 @@ class Sorter {
   /** Rows of cash and other assets, which a total can have added in, and how many the last total closed. */
   private readonly beside: number[] = [];
   private besideSince = 0;
+  /** Whether a line that names nobody is among them. */
+  private hasNobody = false;
   /** The columns that say which rows are planned. */
   private readonly plans: readonly ReadonlyMap<number, string>[];
   /** Totals of what is so far beside a total of what is not: each is over a part of the rows. */
@@ -678,6 +682,22 @@ class Sorter {
       text: name === null ? words : `${name} (${words})`,
       label: null,
     };
+  }
+
+  /** A row whose names are none: "Calls expected", "Other investors". A person's choice of the column stands. */
+  private ofNobody(row: number): ReturnType<typeof rowOfNobody> {
+    const names = this.identity.flatMap(({ field: { key, party }, index, use }) => {
+      const text = this.textOf(row, index);
+      const isKnown =
+        use.strength === 'given' ||
+        use.stands !== undefined ||
+        // The first payment for a company stands under it, and is a part of its position.
+        (index === this.mixed && this.company !== null && isSecurity(text)) ||
+        (party !== undefined && this.input.isListed?.(party, text));
+      return text === '' || isGap(text) ? [] : [{ field: key, text, isKnown }];
+    });
+    if (this.input.plain || names.some(({ isKnown }) => isKnown === true)) return null;
+    return rowOfNobody(this.input.kind, names);
   }
 
   /** Why a row is a proposal: its status says so, and nothing was paid on it or is worth anything yet. */
@@ -1117,6 +1137,17 @@ class Sorter {
         since = this.out.records.length;
         continue;
       }
+      const ofNobody = this.ofNobody(row);
+      if (ofNobody !== null) {
+        this.skip(row, ofNobody.reason);
+        // What it gives is in the total of the list all the same.
+        if (!ofNobody.isOfFigures) {
+          this.out.leftOut.push(this.recordAt(row, open, carried.get(row)));
+          this.beside.push(row);
+          this.hasNobody = true;
+        }
+        continue;
+      }
       this.keep(row, open, carried.get(row) ?? NOTHING_CARRIED);
     }
     this.fileAhead();
@@ -1158,6 +1189,11 @@ class Sorter {
       this.out.findings.push(say('list_cut', 'warning', message, null, cellAt(table, row, at)));
       return;
     }
+  }
+
+  /** What a total is that adds up the records with what is listed beside them. */
+  private withOthers(): string {
+    return this.hasNobody ? REASONS.totalWithOthers : REASONS.totalOfAll;
   }
 
   /** Marks where a heading or a total stands among the records, and gives that place. */
@@ -1530,7 +1566,7 @@ class Sorter {
         from === 0 &&
         this.addsUp(row, this.withRows(0, count, this.beside))
       ) {
-        this.skip(row, REASONS.totalOfAll);
+        this.skip(row, this.withOthers());
         continue;
       }
       if (to === undefined && this.apart.length > 0) {
@@ -1618,7 +1654,7 @@ class Sorter {
         this.addsUp(row, this.withRows(since, count, this.beside.slice(this.besideSince))) ||
         this.addsUp(row, this.withRows(0, count, this.beside));
       if (withOthers || beside === true) {
-        this.skip(row, withOthers ? REASONS.totalOfAll : REASONS.notInvested);
+        this.skip(row, withOthers ? this.withOthers() : REASONS.notInvested);
         return 'filed';
       }
       const isTold = sure || named !== undefined || this.isKnownName(rest);

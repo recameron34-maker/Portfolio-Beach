@@ -6,6 +6,7 @@ import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
 import { fieldOfLabel } from './labels.js';
 import type { LineOver } from './line-over.js';
+import { isNoName } from './no-name.js';
 import { canBePlanned, isOfPlans, planOf } from './plan-words.js';
 import type { BookQuestion } from './questions.js';
 import { listed, spans } from './say.js';
@@ -272,7 +273,8 @@ export function whatSectionsGive(
     if (isNobody) return { is: 'nobody' };
     if (isOfSums(name)) return { is: 'sums' };
     const field = byForm(name, i);
-    if (field !== null) return give(field, textOf(line));
+    const isOfParty = field !== null && bookField(kind, field)?.party !== undefined;
+    if (field !== null && !(isOfParty && isNoName(name))) return give(field, textOf(line));
     const other = names.find(({ party }) => party !== inColumn);
     if (other !== undefined) return give(other.party, other.own);
     if (isHowFar(name)) return { is: 'how far' };

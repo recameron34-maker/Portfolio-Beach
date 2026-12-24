@@ -35,12 +35,14 @@ import {
 import type { Measure } from './measures.js';
 import { namesInPart, withoutOthers } from './names-in-title.js';
 import type { NameInTitle } from './names-in-title.js';
+import { isNoName } from './no-name.js';
 import type { BookCell } from './reading.js';
 import { filledIn, titlesOver } from './table.js';
 import type { GridTable, PlacedCell } from './table.js';
 import { WHAT_IT_IS } from './title-words.js';
 import { dayOfNoYear, lastTime } from './values.js';
 import type { Unit } from './values.js';
+import type { SaidElsewhere } from './workbook-facts.js';
 
 /*
  * What a sheet says of all its rows outside its table (decision 0041, D7): the day of the
@@ -120,6 +122,8 @@ export interface SheetFacts {
   figures: readonly Fact[];
   /** The titles of a table that was put together, and has none of its own. */
   titles?: readonly string[];
+  /** What the other pages of the workbook say of all its sheets, for what this one does not say. */
+  elsewhere?: SaidElsewhere | undefined;
 }
 
 /** For a table that says everything itself. */
@@ -513,7 +517,7 @@ const OF_ITS_TERMS =
   /\b(?:(?:re)?invest(?:ment|ing)|commitment|drawdown) period\b|\bterm (?:end|expir)/i;
 
 /** Whether a label says the day beside it is the one of the figures. */
-function labelsDay(kind: BookKind, label: string, heading: Heading): boolean {
+export function labelsDay(kind: BookKind, label: string, heading: Heading): boolean {
   if (heading.key === AS_OF_KEY) return true;
   const strong = (of: BookKind): boolean =>
     fieldsOfHeading(of, heading).some(
@@ -622,7 +626,8 @@ export function factsAround(
         from: line.from,
         ...(whole === undefined ? wholeOf(value, line) : { whole }),
       };
-      (isOfSheet === true ? phrases : names).push(fact);
+      if (isOfSheet === true) phrases.push(fact);
+      else if (!isNoName(value)) names.push(fact);
     }
   }
   joinParts(found, unread);

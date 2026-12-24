@@ -99,3 +99,17 @@ Received | Due | Fund | Vehicle | Type | Amount
     expect(notices.rows[0]).toContain('dueDate 2026-10-15');
   });
 });
+
+describe('"to" after twelve months', () => {
+  it.each(['LTM to', 'Last twelve months to', '12 months to', 'Twelve months ended'])(
+    'is where those months end when "%s" stands over days',
+    (heading) => {
+      const { as, rows } = readList(`
+Company | ${heading} | Revenue | EBITDA
+Example Growth Software Ltd | 2026-06-30 | 60400000 | 16100000
+Trial Cedar Holdings | 2026-09-30 | 62900000 | 17100000`);
+      expect(as).toBe('quarter');
+      expect(rows[1]).toContain('periodEnd 2026-09-30');
+    },
+  );
+});

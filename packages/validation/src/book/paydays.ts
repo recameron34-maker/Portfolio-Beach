@@ -1,6 +1,6 @@
 import type { BookKind } from '@pb/contracts';
 import type { Contents } from './contents.js';
-import { MONEY_MOVED } from './heading-words.js';
+import { MONEY_MOVED, OF_TWELVE_MONTHS } from './heading-words.js';
 import { headingKey } from './heading-key.js';
 import type { HeadingMatch } from './headings.js';
 
@@ -46,6 +46,9 @@ const MOVES: ReadonlySet<string> = new Set([
   'expense',
 ]);
 
+/** Twelve months, over the day each of them ends. */
+const MONTHS_UP_TO: ReadonlySet<string> = new Set(OF_TWELVE_MONTHS.split('|').map(headingKey));
+
 /** Money that came in, which is no day an investment was made on. */
 const CAME_IN = /\b(?:received|receipt|in|credited|credit)\b/;
 
@@ -59,6 +62,9 @@ export function overDays(
   // "Funded" beside each investment is the day it was made.
   if (kind === 'holding' && isPayday(key) && !CAME_IN.test(key) && areDays(contents))
     return [{ field: 'entryDate', strength: 'weak' }];
+  // "LTM to" over days is where those months end, and over figures it is no day.
+  if (kind === 'quarter' && matches.length === 0 && MONTHS_UP_TO.has(key) && areDays(contents))
+    return [{ field: 'periodEnd', strength: 'strong' }];
   if (kind !== 'cash_flow' || !areDays(contents)) return matches;
   const date = matches.find(({ field }) => field === 'date');
   if (date?.strength === 'strong') return matches;

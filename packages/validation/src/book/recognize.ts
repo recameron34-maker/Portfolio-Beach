@@ -57,6 +57,7 @@ import type { FileNames } from './names.js';
 import { countCarry } from './net-of-carry.js';
 import { leaveNextFund } from './next-fund.js';
 import { TICKS, whyNoAmount } from './no-amounts.js';
+import { columnOfNobody } from './no-names.js';
 import { whyNoPlace, withArticle } from './no-place.js';
 import { NUMBERS_THEM, areTicks, numbersThem, readEachOnce } from './one-payment.js';
 import { areNoVintages } from './one-vintage.js';
@@ -557,6 +558,11 @@ class Trial {
         Object.assign(use, { unknown: true, reason: NO_VEHICLES });
         return;
       }
+      const ofNobody = columnOfNobody(kind, first.field, this.table, use.column.index, contents);
+      if (ofNobody !== null) {
+        Object.assign(use, { unknown: true, reason: ofNobody });
+        return;
+      }
       if (kind === 'cash_flow' && FLOWS.has(first.field) && areTicks(contents)) {
         use.reason = TICKS;
         return;
@@ -594,7 +600,10 @@ class Trial {
         const isCount =
           field.type === 'name'
             ? (!fitting && contents.numbers === contents.filled) || areCounted(contents)
-            : kind === 'deal' && field.key === 'name' && isHowMany(heading, contents);
+            : // "% of deal" has the share of each and the name of none.
+              kind === 'deal' &&
+              field.key === 'name' &&
+              (heading.percent || isHowMany(heading, contents));
         if (isCount || (!fitting && !certain)) {
           if (!oneFits)
             use.reason ??= `its cells are not what ${withArticle(kind)} keeps as ${inSentence(field.label)}`;
