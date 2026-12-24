@@ -7,7 +7,7 @@ import { currencyNamed } from './currencies.js';
 import { datesAmong, headingKey, onlyDay, piecesOf, readHeading } from './headings.js';
 import { howFarBy, isLineOfGap } from './how-far.js';
 import type { Unplaced, Verdict } from './how-far.js';
-import { saysHowLikely } from './how-likely.js';
+import { isOfSale, saysHowLikely } from './how-likely.js';
 import { canBeProposed, saysHowFar } from './in-pipeline.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
@@ -565,7 +565,11 @@ class Sorter {
         type === 'name' || type === 'term' || type === 'email' || NAMES_A_ROW.has(key),
     );
     this.isProposed = canBeProposed(kind);
-    this.statuses = uses.flatMap((use) => (kind !== 'deal' && isStatus(use) ? [use.column] : []));
+    const isOfItsSale = ({ column: { heading } }: ColumnUse): boolean =>
+      saysHowLikely(heading) && isOfSale(table, heading, input.context.fileName);
+    this.statuses = uses.flatMap((use) =>
+      kind !== 'deal' && isStatus(use) && !isOfItsSale(use) ? [use.column] : [],
+    );
     this.noClients = kind === 'client' ? underProspects(table) : new Map();
     // On a list of clients any column can say who is only a prospect: "Type", "Relationship".
     const saysIt =

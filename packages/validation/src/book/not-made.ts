@@ -382,12 +382,13 @@ export function isOnlyApproved(text: string, kind: BookKind, isHeading = false):
   if (deed === undefined || kind === 'cash_flow' || makingOf(plain, kind) !== null) return false;
   const words = wordsOf(plain);
   if (isRemark(plain, words.length)) return false;
-  const isNamed = isHeading || words.some(({ word }) => COMMITTEE.has(word));
-  return words.some(
-    ({ word }, at) =>
-      (APPROVED.has(word) && (isNamed || isOfRows({ words, deed }, at, at + 1, true))) ||
-      (word === 'approvals' && (isNamed || words.length === 1)),
-  );
+  const isByCommittee = words.some(({ word }) => COMMITTEE.has(word));
+  return words.some(({ word }, at) => {
+    if (word !== 'approvals' && !APPROVED.has(word)) return false;
+    // "Exits approved at IC" and "Values approved by the committee" are of something else.
+    const isAlone = word === 'approvals' && words.length === 1;
+    return isHeading || isOfRows({ words, deed }, at, at + 1, !isByCommittee && !isAlone);
+  });
 }
 
 /** What a row has once it was made: money that has moved, or a value. */

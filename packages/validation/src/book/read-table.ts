@@ -35,7 +35,7 @@ import { EXCHANGE_RATE } from './heading-words.js';
 import { EITHER_INVESTMENT } from './headings.js';
 import { askHowFar, leavesOut, waitsForAnswer } from './how-far.js';
 import type { Unplaced } from './how-far.js';
-import { saysWhenItCloses } from './how-likely.js';
+import { isOfSale, saysWhenItCloses } from './how-likely.js';
 import { BOOK_KIND_SPECS, bookField, opensAlone, statesFigure } from './kinds.js';
 import type { BookField } from './kinds.js';
 import { isSameVehicle } from './names.js';
@@ -611,6 +611,7 @@ class TableReader {
     for (const { column, field, strength } of recognition.columns) {
       if (field !== null || strength === 'given' || !saysWhenItCloses(column.heading, kind))
         continue;
+      if (isOfSale(table, column.heading, file.fileName)) return null;
       const { kind: is = 'empty', text = '' } = table.grid.rows[record.index]?.[column.index] ?? {};
       const day = is === 'date' && isAhead(text, file.today) ? { day: text } : null;
       const time = is === 'date' ? day : timeAhead(text, file.today);

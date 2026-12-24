@@ -134,6 +134,8 @@ describe('a list that only sounds like it', () => {
     ['Commitments signed, all approved by the committee', COMMITMENTS],
     ['Holdings at 30 September 2026, values approved by the committee', VALUES],
     ['Holdings at 30 September 2026, excluding pro forma adjustments', VALUES],
+    ['Exits approved at IC in December', HOLDINGS],
+    ['Exits 2027', HOLDINGS],
     ['EBITDA pro forma for acquisitions', VALUES],
     ['Commitments 2027', SIGNED],
     ['Commitments through 2027', COMMITMENTS],

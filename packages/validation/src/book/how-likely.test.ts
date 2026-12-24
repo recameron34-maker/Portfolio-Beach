@@ -175,6 +175,28 @@ describe('when each row should be closed', () => {
   });
 });
 
+describe('a list of what is being sold', () => {
+  const sold = (heading: string, value: string): string[] => [
+    `Company | Vehicle | Cost | ${heading}`,
+    `Trial Cedar Holdings | Sample Beach Co-Invest I | 20000000 | ${value}`,
+    `Demo Quartz Coatings | Sample Beach Co-Invest I | 12000000 | ${value}`,
+  ];
+  it.each([
+    ['Exits in progress', sold('Expected closing', '2027-02-26')],
+    ['Exits 2027', sold('Probability', '60%')],
+    ['Sale process', sold('Likelihood of closing', 'High')],
+    ['List', sold('Buyer | Expected closing', 'Example Strategic Inc | 2027-02-26')],
+    ['List', sold('Exit year | Probability', '2028 | 60%')],
+  ])('says it of the sale: %s', (name, lines) => {
+    expect(read(name, lines).rows).toHaveLength(2);
+  });
+
+  it('is none where the closing is of the purchase, whatever is planned for its exit', () => {
+    const reading = read('List', sold('Exit year | Probability of closing', '2031 | 60%'));
+    expect(reading.rows).toEqual([]);
+  });
+});
+
 describe('the words', () => {
   it.each([
     'Probability',
