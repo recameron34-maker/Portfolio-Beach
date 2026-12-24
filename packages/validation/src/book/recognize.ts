@@ -3,6 +3,7 @@ import type { BookFinding, BookKind, BookSheetChoice } from '@pb/contracts';
 import { findOpening, nameMoves } from './account-ends.js';
 import { settleLines } from './account-lines.js';
 import type { CountedAs } from './account-lines.js';
+import { hasBothKinds } from './both-kinds.js';
 import { asApproved } from './as-approved.js';
 import { takeFinal } from './audited-beside.js';
 import { movedAtBank } from './bank-lines.js';
@@ -24,6 +25,7 @@ import {
 import type { Contents } from './contents.js';
 import { areCurrencies } from './corner-units.js';
 import { areCounted, cutOfBook, isHowMany } from './cuts.js';
+import { takeDayOfEach } from './day-of-each.js';
 import { oursAlone } from './deal-amounts.js';
 import { NOT_KEPT_YET } from './entry-workbook.js';
 import type { EntrySheet } from './entry-workbook.js';
@@ -888,6 +890,7 @@ class Trial {
     if (kind === 'fund') leaveNextFund(uses);
     if (kind === 'deal') leaveDayOfStage(this.table, uses, this.context);
     notes.push(...takeOwnMultiple(kind, this.table, uses));
+    takeDayOfEach(kind, uses);
     takeOurShare(kind, this.table, uses);
     takeNewValue(kind, this.table, uses, this.context.fileName);
     this.keepLatest(uses);
@@ -1385,6 +1388,17 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
       return has(holding, 'vehicle') ? 'holding' : 'ask';
     },
   ],
+  // One line can have our position and the figures of the company. What the first reading leaves is
+  // read after it (`second-kind.ts`), so where neither fits better our position is the first.
+  ...(['holding', 'mark'] as const).map((ours): readonly [BookKind, BookKind, Rule] => [
+    ours,
+    'quarter',
+    (position, quarter, { table }) =>
+      Math.abs(position.score - quarter.score) < CLOSE &&
+      hasBothKinds(table, position.columns, quarter.columns)
+        ? ours
+        : null,
+  ]),
   [
     'holding',
     'statement',
