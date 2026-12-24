@@ -46,6 +46,8 @@ export function splitOf(
   const isPaid = isAmount && of('commitmentDate')?.strength === 'weak' && !said.some(isPromise);
   if (isPaid) return 'cash_flow';
   if (isFund) return 'commitment';
-  return isAmount ? null : 'holding';
+  // "Example Granite Foods: closing" over "Vehicle, Amount, %" says of what the amounts are. Under
+  // the name of a deal alone they can still be what a client promised.
+  return isAmount && !isCompanyLike(name.value) ? null : 'holding';
 }
 const isPromise = (text: string): boolean => PROMISED.test(text);

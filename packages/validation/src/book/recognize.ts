@@ -27,6 +27,7 @@ import { areCurrencies } from './corner-units.js';
 import { areCounted, cutOfBook, isHowMany, listsAddedUp } from './cuts.js';
 import { takeDayOfEach } from './day-of-each.js';
 import { oursAlone } from './deal-amounts.js';
+import { notClosed, splitAhead, splitIn, takePartsOfOne, takeSplit } from './deal-split.js';
 import { NOT_KEPT_YET } from './entry-workbook.js';
 import type { EntrySheet } from './entry-workbook.js';
 import { isOnlyEstimated, leaveTimesAhead, sayEstimates } from './estimates.js';
@@ -907,6 +908,7 @@ class Trial {
     notes.push(...takeOwnMultiple(kind, this.table, uses));
     takeDayOfEach(kind, uses);
     takeOurShare(kind, this.table, uses);
+    takeSplit(kind, this.table, uses);
     takeNewValue(kind, this.table, uses, this.context.fileName);
     this.keepLatest(uses);
     leaveTimesAhead(kind, uses, this.context.today);
@@ -1555,7 +1557,11 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
     (other): readonly [BookKind, BookKind, Rule] => [
       'deal',
       other,
-      (deal, held, { trial }) => {
+      (deal, held, { trial, table }) => {
+        // A deal on a line for each vehicle is no list of deals, whatever it is taken for in the end.
+        const split = splitIn(table, deal.columns);
+        if (split !== null && (other === 'holding' || other === 'commitment'))
+          return split.kind === other && !trial.isInPipeline(deal.columns) ? other : 'deal';
         const isHeld = has(held, ...OF_WHAT_IS_HELD);
         if (trial.isInPipeline(deal.columns) && !isHeld) return 'deal';
         // What a vehicle of ours put into each is held, and no sponsor's fund is called like one.
@@ -1922,6 +1928,17 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
   if (stake !== null) return nothing('sure', stake);
   const split =
     choice.kind === 'client_commitment' ? splitOf(table, choice.columns, context) : null;
-  if (split !== null) return taken(trial.of(split));
+  if (split !== null) {
+    const ahead = notClosed(context.titles, context.today);
+    if (ahead !== null) return nothing('sure', ahead);
+    const parts = trial.of(split);
+    if (split === 'holding') takePartsOfOne(table, parts.columns);
+    return taken(parts);
+  }
+  const parts = choice.kind === 'deal' ? splitIn(table, choice.columns) : null;
+  if (parts !== null)
+    return trial.isInPipeline(choice.columns)
+      ? nothing('sure', splitAhead())
+      : taken(trial.of(parts.kind));
   return unlessOpen(choice) ?? taken(choice);
 }
