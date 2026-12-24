@@ -271,6 +271,8 @@ describe('two records that are one (migration 0095)', () => {
       ['ops.comment', ['entity_id']],
       ['ops.data_exception', ['entity_id']],
       ['ops.schedule_entry', ['regarding_id']],
+      ['rel.client_person', ['client_id']],
+      ['rel.client_record', ['client_id']],
       ['rel.interaction_attendee', ['contact_id']],
     ]);
     for (const { table, def } of guarded)
