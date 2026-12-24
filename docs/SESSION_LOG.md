@@ -3293,3 +3293,10 @@ The second reviews of the parts that were live ended while the sales part was be
 **Verified.** The numbers of the last run are in the pull request. Of the same 711 sheets the reader now reads 376 and offers 1,759 records. Four people with fresh eyes go through every one of the files before the second part is released, and their counts stand in that pull request.
 
 **Left open.** Tables with the vehicles, clients, companies, funds, years or days across the top are still left out with words: the second part. The reader has no clock, so a day still to come raises no doubt. Revenue by quarter that does not say how long it covers is still read as twelve months, with a request to check it. A vehicle of ours that is called like any sponsor's fund, with nothing else on the sheet that says it is ours, gets a question it did not get before. Names already on record cannot help the reader yet.
+
+### Session 79 (2026-12-24): issue 86, how investor relations collects its client details
+
+- *Built:* a page in the private portal, **Guide > Investor relations** (`apps/web/src/private/InvestorRelationsPage.tsx`): five prompts to paste into the assistant the firm approved, each copied with one button, and a blank workbook with ten sheets (clients, their people, commitments, meetings and calls, requests, reporting needs, special terms, interest in new vehicles, key dates, questions and answers). The headings, the lists and the prompts come from one place, `investor-relations.ts`, so they cannot differ.
+- *Rules in every prompt:* only what a mail, a meeting or a file says, each row with its source, nothing guessed, no text of mails, no bank or identity details, nothing private about a person.
+- *Verified:* the page's tests, and a filled copy of the workbook read by the portal: the client commitments are taken, every other sheet is named and left out, and nothing on it becomes a wrong record.
+- *Open:* the pages and tables that keep the other nine sheets (`docs/handoff/plan-86/people.md`). They are to read exactly this workbook.
