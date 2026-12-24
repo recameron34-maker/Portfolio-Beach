@@ -298,3 +298,43 @@
   margin: 0 0 var(--pb-space-2);
   padding-left: var(--pb-space-4);
 }
+
+/* The page of logos (decision 0044): a picture with its name, what lists it, and what to do. */
+.pb-logo-count {
+  margin: var(--pb-space-3) 0 0;
+  color: var(--pb-text);
+}
+.pb-logo-found {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pb-space-3);
+  text-align: left;
+}
+.pb-logo-found > .pb-record-logo.is-head {
+  width: 120px;
+}
+.pb-logo-sub {
+  display: block;
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  font-weight: 400;
+  color: var(--pb-muted-strong);
+}
+.pb-table td.pb-logo-do {
+  text-align: right;
+  white-space: nowrap;
+}
+.pb-table td.pb-logo-do > * + * {
+  margin-left: var(--pb-space-2);
+}
+.pb-logo-choice {
+  display: grid;
+  gap: var(--pb-space-1);
+  max-height: 340px;
+  overflow: auto;
+}
+.pb-logo-choice > button {
+  justify-content: flex-start;
+  height: auto;
+  padding: var(--pb-space-2);
+}

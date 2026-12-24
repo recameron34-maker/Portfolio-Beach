@@ -6,6 +6,7 @@ import { Dialog, DialogSurface } from '@fluentui/react-components';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearCredential, getCredential, setCredential } from '../app/session.js';
 import { FocusManagerHost } from '../test/focus-manager.js';
+import { renderWithQuery } from '../test/render.js';
 import { BookDesk } from './desk.js';
 import type { DeskView } from './desk.js';
 import { DeskContext } from './desk-context.js';
@@ -99,7 +100,7 @@ describe('opening the portal', () => {
     const { start, engines } = starting((path) =>
       path === 'book' ? new Response(null, { status: 204 }) : Response.json(state),
     );
-    render(
+    renderWithQuery(
       <PrivatePortal start={start}>
         <p>The pages</p>
       </PrivatePortal>,
@@ -121,7 +122,7 @@ describe('opening the portal', () => {
           ? new Response(null, { status: 204 })
           : Response.json(state),
     );
-    render(
+    renderWithQuery(
       <PrivatePortal start={start}>
         <p>The pages</p>
       </PrivatePortal>,
@@ -165,7 +166,7 @@ describe('opening the portal', () => {
           ? new Response(null, { status: 204 })
           : Response.json(state),
     );
-    render(
+    renderWithQuery(
       <PrivatePortal start={start}>
         <button type="button">One record</button>
       </PrivatePortal>,
@@ -876,6 +877,7 @@ describe('versions and team', () => {
     const { store, desk, user } = await ownersPage();
     const choose = (): Promise<HTMLElement> => screen.findByLabelText(/^(?:Add|Replace) the logo/);
     expect(await choose()).toHaveAccessibleName('Add the logo');
+    expect(screen.getByRole('link', { name: 'Logos' })).toHaveAttribute('href', '/data/logos');
     expect(screen.queryByRole('button', { name: 'Take the logo away' })).toBeNull();
     await user.upload(await choose(), new File(['png'], 'first.png', { type: 'image/png' }));
     expect(

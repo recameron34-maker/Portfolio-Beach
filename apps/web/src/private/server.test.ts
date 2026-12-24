@@ -71,6 +71,60 @@ describe('the private store as the page speaks to it', () => {
     expect(send.mock.lastCall?.[0]).toBe(`${area}logo/remove`);
   });
 
+  it('keeps a file of logos under its own name, and only then says that logos come from it', async () => {
+    const logos = {
+      library: { sha: 'ab', bytes: 3, at: 1_000, by: 'Zoë Sample' },
+      picks: [{ record: 'company:kelp', picture: null, at: 1_000, by: 'Zoë Sample' }],
+      changed: 2,
+    };
+    const { server, send } = answering(() => json(200, logos));
+    expect(await server.logos()).toEqual(logos);
+    const sha = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+    const kept = json(200, { sha, bytes: 3 });
+    send.mockResolvedValueOnce(kept);
+    expect(await server.giveLogos(new TextEncoder().encode('abc'))).toEqual(logos);
+    // Read to its end: a browser ends a request as cut off when nobody reads the answer.
+    expect(kept.bodyUsed).toBe(true);
+    expect(send.mock.calls.map(([url, init]) => [url, init?.method, init?.body])).toEqual([
+      [`${area}logos`, undefined, undefined],
+      [`${area}files/${sha}`, 'PUT', new TextEncoder().encode('abc')],
+      [`${area}logos/library`, 'POST', JSON.stringify({ sha })],
+    ]);
+  });
+
+  it('takes a file for kept only when the store says so, and not a page of a network in between', async () => {
+    const page = new Response('<h1>Uploads are blocked</h1>', {
+      headers: { 'content-type': 'text/html' },
+    });
+    const { server, send } = answering(() => page);
+    await expect(server.giveLogos(new TextEncoder().encode('abc'))).rejects.toThrow(
+      'answered in its place',
+    );
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for pieces of files together, and cuts the answer where each ends', async () => {
+    const sha = 'a'.repeat(64);
+    const pieces = [`${sha}.10.2.l`, `${sha}.90.3.d`];
+    const { server, send } = answering(() => new Response(new Uint8Array([1, 2, 3, 4, 5])));
+    expect(await server.pieces(pieces)).toEqual([
+      new Uint8Array([1, 2]),
+      new Uint8Array([3, 4, 5]),
+    ]);
+    expect(send.mock.lastCall?.[0]).toBe(`${area}logos/pieces`);
+    expect(send.mock.lastCall?.[1]?.body).toBe(JSON.stringify({ pieces }));
+    const cut = answering(() => new Response(new Uint8Array([1, 2, 3])));
+    await expect(cut.server.pieces(pieces)).rejects.toThrow(UnreachableError);
+  });
+
+  it('says of names which logo is theirs', async () => {
+    const { server, send } = answering(() => json(200, { library: null, picks: [], changed: 1 }));
+    const picks = [{ record: 'company:kelp', picture: null }, { record: 'sponsor:marram' }];
+    expect((await server.pickLogos(picks)).changed).toBe(1);
+    expect(send.mock.lastCall?.[0]).toBe(`${area}logos/picks`);
+    expect(send.mock.lastCall?.[1]?.body).toBe(JSON.stringify({ picks }));
+  });
+
   it('takes a book that arrived short for no answer, never for the book', async () => {
     const { server } = answering(
       () =>

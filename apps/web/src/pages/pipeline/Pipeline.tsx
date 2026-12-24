@@ -15,6 +15,7 @@ import { meQuery } from '../../app/queries.js';
 import { FilterField } from '../../components/FilterFields.js';
 import { ListBar } from '../../components/ListBar.js';
 import { ListSearch } from '../../components/ListSearch.js';
+import { RecordLogo } from '../../components/RecordLogo.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { TableWrap } from '../../components/TableWrap.js';
 import {
@@ -137,6 +138,7 @@ function OpportunityCard({ row }: { row: OpportunityBoardRow }): ReactNode {
       data-testid={`opportunity-card-${row.id}`}
       data-tone={agingTone(row.stage, row.daysInStage)}
     >
+      <RecordLogo of="sponsor" name={row.sponsor.name} place="head" />
       <Link className="pb-pipe-card-name" to="/pipeline/$id" params={{ id: row.id }}>
         {row.name}
       </Link>

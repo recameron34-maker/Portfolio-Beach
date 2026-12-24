@@ -13,6 +13,7 @@ const PARTS = [
   'private/GuidePage',
   'private/InvestorRelationsPage',
   'private/RelationsPage',
+  'private/LogosPage',
   'private/TeamPage',
   'private/leave',
   'private/EarlierPortal',

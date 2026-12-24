@@ -10,6 +10,7 @@ import { previewMode } from '../../app/env.js';
 import { meQuery } from '../../app/queries.js';
 import { ListBar } from '../../components/ListBar.js';
 import { ListSearch } from '../../components/ListSearch.js';
+import { RecordLogo } from '../../components/RecordLogo.js';
 import { TableWrap } from '../../components/TableWrap.js';
 import { EmptyLine, KeyValueTable, PageHeader, RowsSkeleton } from '../../components/ui.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
@@ -91,6 +92,14 @@ function FoundBy({ kind, names }: { kind: BookKind; names: readonly string[] }):
   );
 }
 
+/** The logo of a sponsor or a company in its own list; a sponsor's fund has its sponsor's. */
+function ListedLogo({ kind, record }: { kind: BookKind; record: BookRecord }): ReactNode {
+  if (kind !== 'sponsor' && kind !== 'fund' && kind !== 'company') return null;
+  const of = kind === 'company' ? 'company' : 'sponsor';
+  const name = record.values[of];
+  return <RecordLogo of={of} name={typeof name === 'string' ? name : null} />;
+}
+
 /** The records of the list, each with the figures its kind is told by. Its name opens it. */
 export function RecordTable({
   kind,
@@ -146,6 +155,7 @@ export function RecordTable({
           {records.map((record) => (
             <tr key={record.id} className={record.id === open ? 'is-selected' : undefined}>
               <td className="pb-book-row-what">
+                <ListedLogo kind={kind} record={record} />
                 <button
                   type="button"
                   className="pb-book-row-name"

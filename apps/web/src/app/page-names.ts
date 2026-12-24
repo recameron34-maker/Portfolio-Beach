@@ -1,4 +1,4 @@
-import { INVESTORS_LINK, PRIVATE_LINKS } from '../private/nav.js';
+import { INVESTORS_LINK, LOGOS_LINK, PRIVATE_LINKS } from '../private/nav.js';
 import { privateMode } from './env.js';
 import {
   ADMIN_TABS,
@@ -48,7 +48,7 @@ const NAMES: ReadonlyMap<string, string> = new Map<string, string>([
   // After the tabs of Admin, which lists some of them too: their names say enough alone.
   ...links(BOOK_LINKS),
   ...links(DATA_LINKS),
-  ...(privateMode ? links([...PRIVATE_LINKS, INVESTORS_LINK]) : []),
+  ...(privateMode ? links([...PRIVATE_LINKS, INVESTORS_LINK, LOGOS_LINK]) : []),
   ...DEAL_TABS.map(({ path, label }): Named => [
     `/portfolio/$id${path}`,
     path === '' ? 'Investment' : `${label} · Investment`,

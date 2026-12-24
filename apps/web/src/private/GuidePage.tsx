@@ -90,6 +90,19 @@ const PARTS: readonly Part[] = [
           </>
         ),
       },
+      {
+        name: 'Put the logos in',
+        does: (
+          <>
+            Add the file of logos you were given under <Link to="/data/logos">Logos</Link>, once.
+            They then stand beside the names of your sponsors, funds and companies, also of those
+            that come later. Where a match is likely and not certain, that page asks. The names are
+            matched here in the portal, and none is sent anywhere. For a picture of your own, press{' '}
+            <b>Add a logo</b> on the page of an investment or a sponsor; the page Logos takes many
+            at once.
+          </>
+        ),
+      },
     ],
   },
   {

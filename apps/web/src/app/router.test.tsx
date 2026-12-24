@@ -99,6 +99,7 @@ it('has a name for the browser tab of every page', () => {
   const unnamed = Object.keys(router.routesByPath).filter((path) => pageName(path) === undefined);
   // Those of the private portal, which have no page here.
   expect(unnamed.sort()).toEqual([
+    '/data/logos',
     '/guide',
     '/guide/investor-relations',
     '/investor-relations',
@@ -108,7 +109,13 @@ it('has a name for the browser tab of every page', () => {
 
 it('has the pages of the private portal in no other build', async () => {
   openTheApp();
-  for (const own of ['/guide', '/guide/investor-relations', '/investor-relations', '/team']) {
+  for (const own of [
+    '/data/logos',
+    '/guide',
+    '/guide/investor-relations',
+    '/investor-relations',
+    '/team',
+  ]) {
     router.history.push('/data/taxonomy');
     expect(await screen.findByText('The taxonomy')).toBeInTheDocument();
     router.history.push(own);

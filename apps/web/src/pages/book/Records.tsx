@@ -9,9 +9,11 @@ import { meQuery } from '../../app/queries.js';
 import { TableWrap } from '../../components/TableWrap.js';
 import { EmptyLine, PageHeader } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
+import { privateMode } from '../../app/env.js';
 import { joinList } from '../../lib/format.js';
 import { tableFile } from '../../lib/table-file.js';
 import { useActionLog } from '../../lib/workflow.js';
+import { LOGOS_LINK } from '../../private/nav.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from './AddFilesLine.js';
 import { recordCountsQuery } from './api.js';
@@ -197,6 +199,12 @@ function Kinds({ log }: { log: ActionLog }): ReactNode {
           For a model or a dashboard of your own there is another file, with what the portal works
           out beside the records and with names that stay the same:{' '}
           <Link to="/data/dictionary">{EVERYTHING.title}</Link>.
+        </p>
+      )}
+      {isEmpty || !privateMode ? null : (
+        <p className="pb-note">
+          The logos of your sponsors and companies have a page of their own:{' '}
+          <Link to={LOGOS_LINK.to}>{LOGOS_LINK.label}</Link>.
         </p>
       )}
     </>

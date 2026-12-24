@@ -10,6 +10,7 @@ import { TablesOf } from '../../components/DownloadTable.js';
 import { EntryCell, FigureCells } from '../../components/FigureCells.js';
 import { ListBar } from '../../components/ListBar.js';
 import { ListSearch } from '../../components/ListSearch.js';
+import { HeadLogo, RecordLogo } from '../../components/RecordLogo.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { TableWrap } from '../../components/TableWrap.js';
 import {
@@ -105,6 +106,7 @@ function SponsorsTable({ items }: { items: SponsorSummary[] }): ReactNode {
           {items.map((s) => (
             <tr key={s.id}>
               <td className="pb-nowrap">
+                <RecordLogo of="sponsor" name={s.name} />
                 <Link to="/sponsors/$id" params={{ id: s.id }}>
                   {s.name}
                 </Link>
@@ -623,6 +625,7 @@ export function SponsorDetailPage(): ReactNode {
         testId="sponsor-banner"
         crumbs={SPONSOR_TRAIL}
         title={s.name}
+        titleAside={<HeadLogo of="sponsor" name={s.name} />}
         meta={
           <span className="pb-meta-list">
             <span>{labelOf(s.tier)} tier</span>
