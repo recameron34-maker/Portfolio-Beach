@@ -28,7 +28,8 @@ import type { ActorName } from './matrix.js';
  * asks it whether what it is about was taken out of the book (migration 0092).
  * pb.behind_the_wall_of_its_join, which pb.can_see_walled asks about a sponsor, reads the joins of
  * core.book_correction: one that was joined with another stands behind the walls of the one that
- * stays (migration 0095).
+ * stays (migration 0095). pb.closed_sponsor_visible reads them for an issued weekly report, which
+ * names the one that closed.
  */
 describe('walls with a definer owner that is neither superuser nor bypassrls', () => {
   let handle: DbHandle;
@@ -44,6 +45,7 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
       alter table core.book_correction owner to pb_migrator;
       alter function pb.can_see_walled(text, uuid) owner to pb_migrator;
       alter function pb.behind_the_wall_of_its_join(uuid) owner to pb_migrator;
+      alter function pb.closed_sponsor_visible(text) owner to pb_migrator;
       alter function pb.sees_all_walled(text) owner to pb_migrator;
       alter function pb.user_inside_wall(text, uuid, uuid) owner to pb_migrator;
       alter table core.investment owner to pb_migrator;
@@ -76,7 +78,7 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
     }>(
       `select p.proname as name, pg_get_userbyid(p.proowner) as owner, p.prosecdef as secdef, p.proconfig as config
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-       where n.nspname = 'pb' and p.proname in ('can_see_walled', 'behind_the_wall_of_its_join', 'sees_all_walled', 'user_inside_wall', 'client_position_counts', 'company_open', 'book_since', 'taken_out')
+       where n.nspname = 'pb' and p.proname in ('can_see_walled', 'behind_the_wall_of_its_join', 'closed_sponsor_visible', 'sees_all_walled', 'user_inside_wall', 'client_position_counts', 'company_open', 'book_since', 'taken_out')
        order by 1`,
     );
     const definer = {
@@ -89,6 +91,7 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
       { name: 'book_since', ...definer },
       { name: 'can_see_walled', ...definer },
       { name: 'client_position_counts', ...definer },
+      { name: 'closed_sponsor_visible', ...definer },
       { name: 'company_open', ...definer },
       { name: 'sees_all_walled', ...definer },
       { name: 'taken_out', ...definer },
@@ -200,30 +203,41 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
   it('answers for a sponsor that was joined with another one as for the one that stays (migration 0095)', async () => {
     const twin = '95000000-0000-4000-8000-000000000001';
     const join = '95000000-0000-4000-8000-000000000011';
-    const asks = async (name: ActorName): Promise<boolean | undefined> =>
+    /** Whether they may read about it, and a weekly report that was issued with it by its id. */
+    const asks = async (name: ActorName): Promise<{ open: boolean; report: boolean } | undefined> =>
       withUserContext(
         handle.db,
         contextOf(actorByName(name)),
         async (tx) =>
           (
-            await tx.execute<{ open: boolean }>(
-              sql`select pb.can_see_walled('sponsor', ${twin}::uuid) as open`,
+            await tx.execute<{ open: boolean; report: boolean }>(
+              sql`select pb.can_see_walled('sponsor', ${twin}::uuid) as open,
+                pb.content_sponsors_visible(${JSON.stringify({ contentVersion: 2, sponsors: [twin] })}::jsonb) as report`,
             )
-          ).rows[0]?.open,
+          ).rows[0],
       );
+    const [read, shut] = [
+      { open: true, report: true },
+      { open: false, report: false },
+    ];
     await handle.exec(`
       insert into core.sponsor (id, name, canonical_name, tier)
         values ('${twin}', 'Sample Twin Capital', 'sampletwincapital', 'sponsor_tier.core');
       insert into core.book_correction (id, kind, record_kind, stays_id, leaves_id, reason, shown, asked_by, asked_at)
         values ('${join}', 'join', 'sponsor', '${ids.sponsorWalled}', '${twin}', 'One and the same.', 'digest', '${ids.users.operations}', now());`);
     // Asked for, and not yet carried out: they are two, and only the one is behind the wall.
-    expect(await asks('deal_team')).toBe(true);
+    expect(await asks('deal_team')).toEqual(read);
     await handle.exec(`
       update core.book_correction set state = 'Approved', decided_by = '${ids.users.approver}', decided_at = now() where id = '${join}';
+      select set_config('app.user_id', '${ids.users.operations}', false), set_config('app.roles', 'service', false),
+        set_config('app.correction', '${join}', false);
+      update core.sponsor set taken_out_by = '${join}' where id = '${twin}';
+      reset app.user_id; reset app.roles; reset app.correction;
       update core.book_correction set state = 'Done', result = '{}', moved = '{}' where id = '${join}';`);
-    expect(await asks('deal_team')).toBe(false);
-    expect(await asks('wall_member(deal_team)')).toBe(true);
-    expect(await asks('service')).toBe(true);
+    // No rule shows the one that closed, and the report is kept as it was issued.
+    expect(await asks('deal_team')).toEqual(shut);
+    expect(await asks('wall_member(deal_team)')).toEqual(read);
+    expect(await asks('service')).toEqual(read);
   });
 
   it('answers for a whole kind of record at once: yes when no wall of it keeps anything from them (migration 0068)', async () => {
@@ -261,12 +275,14 @@ describe('walls with a definer owner that is neither superuser nor bypassrls', (
     const rows = await handle.query<{ asks: string; public_grants: number; app: boolean }>(
       `select p.proname as asks, (select count(*)::int from aclexplode(p.proacl) a where a.grantee = 0) as public_grants,
               has_function_privilege('pb_app', p.oid, 'execute') as app
-         from pg_proc p where p.oid in ('pb.sees_all_walled(text)'::regprocedure, 'pb.behind_the_wall_of_its_join(uuid)'::regprocedure)
+         from pg_proc p where p.oid in ('pb.sees_all_walled(text)'::regprocedure, 'pb.behind_the_wall_of_its_join(uuid)'::regprocedure,
+          'pb.closed_sponsor_visible(text)'::regprocedure)
         order by 1`,
     );
     expect(rows).toEqual([
       // Asked by pb.can_see_walled alone, as its owner.
       { asks: 'behind_the_wall_of_its_join', public_grants: 0, app: false },
+      { asks: 'closed_sponsor_visible', public_grants: 0, app: true },
       { asks: 'sees_all_walled', public_grants: 0, app: true },
     ]);
   });

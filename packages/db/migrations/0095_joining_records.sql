@@ -29,8 +29,9 @@
 -- history or a request still names the old one, and a wall may be put around the other later.
 --
 -- Rollback note: no join may be in force (core.book_correction of kind 'join' in the state Done that
--- no 'part' undid). Then give pb.can_see_walled the words of 0008, drop
--- pb.behind_the_wall_of_its_join and force row level security on core.book_correction again; drop
+-- no 'part' undid). Then give pb.can_see_walled the words of 0008 and pb.content_sponsors_visible those
+-- of 0033, drop pb.behind_the_wall_of_its_join and pb.closed_sponsor_visible and force row level
+-- security on core.book_correction again; drop
 -- other_emails with its trigger addresses_change_places, and the triggers moved_by_a_correction; on
 -- the tables that did not have them (deal.allocation, mon.capital_event, mon.class_list_statement,
 -- mon.vehicle_interest, rel.interaction, rel.interaction_attendee) the policies "corrected", the
@@ -121,6 +122,34 @@ language sql stable security definer set search_path = pg_catalog, public as $$
         and (entity_name <> 'sponsor' or not pb.behind_the_wall_of_its_join(record_id)))
 $$;
 alter table core.book_correction no force row level security;
+
+-- An issued weekly report names the sponsors of its pipeline by their ids and stays as it was issued
+-- (0033), so it is still read once a join closed one of them: by whoever the walls above let read about
+-- that one. Yes or no, and nothing of the join.
+create function pb.closed_sponsor_visible(named text) returns boolean
+language sql stable security definer set search_path = pg_catalog, public as $$
+  select exists (
+    select 1 from core.book_correction c
+    where c.kind = 'join' and c.record_kind = 'sponsor' and c.state = 'Done' and c.leaves_id::text = named
+      and not exists (select 1 from core.book_correction u where u.undoes = c.id and u.state = 'Done')
+      and pb.can_see_walled('sponsor', c.leaves_id))
+$$;
+revoke execute on function pb.closed_sponsor_visible(text) from public;
+grant execute on function pb.closed_sponsor_visible(text) to pb_app;
+create or replace function pb.content_sponsors_visible(content jsonb) returns boolean
+language sql stable as $$
+  select case
+    when content is null then false
+    when content->'contentVersion' = '1'::jsonb and content->'sponsors' is null then true
+    when jsonb_typeof(content->'sponsors') is distinct from 'array' then false
+    else not exists (
+      select 1
+      from jsonb_array_elements(content->'sponsors') as named
+      where not exists (
+        select 1 from core.sponsor s where s.id::text = named #>> '{}')
+        and not pb.closed_sponsor_visible(named #>> '{}'))
+  end
+$$;
 
 -- A pair is read by whoever reads both: the two sponsors behind their walls, a fund and a person with
 -- their sponsor. The one that closed stands out of the book, so the one that stays is asked for.
