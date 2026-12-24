@@ -39,7 +39,9 @@ import type { Who } from './test/walk.js';
  */
 
 /** What each of these steps brought, by its number: a book saved before it has none of it. */
-const STEPS: Readonly<Record<string, { tables: readonly string[]; columns: readonly string[] }>> = {
+const STEPS: Readonly<
+  Record<string, { tables: readonly string[]; columns: readonly string[]; lists?: RegExp }>
+> = {
   '0092': {
     tables: ['core.book_correction', 'core.book_correction_history'],
     columns: ['taken_out_by', 'set_aside_at', 'set_aside_by', 'replaced_by_file_id'],
@@ -70,6 +72,8 @@ const STEPS: Readonly<Record<string, { tables: readonly string[]; columns: reado
       ...['consultant', 'fiscal_year_end', 'reporting_currency', 'smallest_commitment'],
       ...['largest_commitment', 'invests_in', 'how_they_decide', 'no_marketing', 'note', 'source'],
     ].map((column) => `core.client.${column}`),
+    // The words a form chooses from are rows of a table that was there before.
+    lists: /^(?:client_[a-z_]+|investor_type)\./,
   },
 };
 const ALL = Object.keys(STEPS);
@@ -114,6 +118,10 @@ function savedBefore(book: Uint8Array, steps: readonly string[] = ALL): BookEnve
       });
       if (table.name === 'schema_migration')
         rows = rows.filter((line) => !steps.some((id) => line.split('\t').includes(id)));
+      if (table.name === 'taxonomy_term')
+        rows = rows.filter(
+          (line) => !its.some(({ lists }) => line.split('\t').some((cell) => lists?.test(cell))),
+        );
       const columns = kept.map((at) => table.columns[at] ?? '');
       return { ...table, columns, rows: rows.length, copy: joined(rows) };
     });
@@ -300,7 +308,7 @@ describe('a book saved before anything could be taken back', () => {
       digest: decided,
     });
 
-    const engine = await start(packed(savedBefore(await first.book(), ['0095', '0099'])));
+    const engine = await start(packed(savedBefore(await first.book(), ALL.slice(1))));
     expect(bookFile.parse(await at(engine).get(`files/${form.id}`)).takenBack).toMatchObject({
       reason: 'Entered by mistake',
     });
