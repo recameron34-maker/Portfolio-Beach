@@ -67,6 +67,7 @@ import type { BookCell } from './reading.js';
 import { recognizeTable } from './recognize-table.js';
 import { noRecordsReason } from './recognize.js';
 import type { ColumnUse, Recognition, SheetContext } from './recognize.js';
+import { headingBesideDays, isWithOne, wordsOverDay } from './rows-by-day.js';
 import { columnsRead, REASONS, rowText } from './rows.js';
 import { entryOfSheet } from './sheet-entry.js';
 import { factsAround, titlesOf } from './sheet-facts.js';
@@ -237,7 +238,7 @@ class Across {
       }
       const day = isName ? null : dayOver(heading);
       if (day !== null) {
-        over.add(groups.join('\n'));
+        over.add(wordsOverDay(groups, wordsOfList(this.context, 'flow_type')));
         days.push({ name: day, at, column, heading });
         continue;
       }
@@ -314,6 +315,24 @@ class Across {
     const cells = contents.get(column.index);
     const across = named.map(({ name }) => name);
     return wordOfNames({ column, cells, across, told: isParty(party) ? party : null }, file);
+  }
+
+  /** What the rows beside some days go by, where the cell over them says nothing of them. */
+  private besideDays(): Corner | null {
+    const { table, file, named } = this;
+    const [column] = this.own;
+    if (!this.areDays || column === undefined) return null;
+    const days = named.map((day) => day.column);
+    const said = this.words(true).map(({ text }) => text);
+    const rows = headingBesideDays(table, column, days, { said, file });
+    return rows === null ? null : { column, rows, names: '', isWhole: false, isGuess: false };
+  }
+
+  /** Whether the rows beside some days are our vehicles, all of them with the investment of the title. */
+  private areOursWithOne(): boolean {
+    const [whose, another] = this.areDays ? this.partiesOfRows() : [];
+    const { table, context, file } = this;
+    return whose === 'vehicle' && another === undefined && isWithOne(table, context.fileName, file);
   }
 
   /** A column of the rows with the heading they go by. */
@@ -871,7 +890,7 @@ class Across {
     this.under = rowsUnderNames(table, this.own, this.named, file);
     this.total = totalRow(this.labelled());
     this.settleSums();
-    this.corner = areNames ? this.inTheCorner() : null;
+    this.corner = areNames ? this.inTheCorner() : this.besideDays();
     const { left } = this;
     const names = this.named.map((one) => normalizeName(`${one.name} ${this.holderOf(one)}`));
     // Two payments can be of one day.
@@ -889,6 +908,8 @@ class Across {
     const worth = over === 'day' ? this.settleLastDay() : [];
     const { named } = this;
 
+    const areCalls = over === 'day' && context.kind === undefined && this.areOursWithOne();
+    const asked = areCalls ? { ...context, kind: 'cash_flow' as const } : context;
     const given = {
       ...context.given,
       // "Fund" can be over our own vehicles as well, and here it is settled whose they are.
@@ -898,7 +919,7 @@ class Across {
     const recognized = (under: readonly UnderNames[]): Recognized => {
       const columns = this.madeUp(over, figure, unit, under);
       const together = laidOut(table, columns.all, this.laid(columns, figure));
-      const known = nameByContents(together, recognizeTable(together, { ...context, given }), file);
+      const known = nameByContents(together, recognizeTable(together, { ...asked, given }), file);
       return { columns, together, found: withPlanned(together, known, table) };
     };
     const whole = recognized(this.under);

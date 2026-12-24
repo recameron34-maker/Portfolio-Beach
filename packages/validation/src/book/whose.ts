@@ -77,7 +77,8 @@ function partsOf(text: string): string[] {
   const [, ...behind] = text.replace(DONE_BY, ' ').split(PARTED_BY);
   return behind.map((words) => words.split(ENDS_THEM)[0] ?? '');
 }
-function partiesSaid(text: string): Party[] {
+/** What a line says that its figures are parted by: "Capital calls by vehicle". */
+export function partiesSaid(text: string): Party[] {
   const parted = partsOf(text).map((words) => words.replace(OF_A_PARTY, ''));
   return SAID.flatMap(([party, word]) => (parted.some((by) => word.test(by)) ? [party] : []));
 }
