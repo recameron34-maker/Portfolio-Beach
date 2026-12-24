@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Button } from '@fluentui/react-components';
 import { ArrowDownload16Regular } from '@fluentui/react-icons';
 import { LISTS } from '@pb/contracts';
+import { useAmounts } from '../lib/amounts.js';
 import type { TableFile } from '../lib/table-file.js';
 import { takeAway } from '../lib/take-away.js';
 import type { TableRecord } from '../lib/take-away.js';
@@ -58,7 +59,7 @@ export function DownloadButton<Rows>({
 
 /**
  * Takes a table away as a workbook: every row under its filters, figures as figures, behind a
- * sheet that says what it is (decision 0041, D31).
+ * sheet that says what it is and which currency its amounts are in (decision 0041, D31).
  */
 export function DownloadTable({
   file,
@@ -68,12 +69,13 @@ export function DownloadTable({
   busy?: boolean | undefined;
 }): ReactNode {
   const record = useContext(RecordOfTables);
+  const { currency } = useAmounts();
   return (
     <DownloadButton
       title={file.title ?? LISTS[file.list].title}
       busy={busy}
-      read={file.read}
-      make={(rows, reason) => takeAway(file, rows, record, reason)}
+      read={() => file.read(currency)}
+      make={(rows, reason) => takeAway(file, rows, { record, currency }, reason)}
     />
   );
 }

@@ -87,6 +87,9 @@ test('portfolio fit: the radar chart and the reading of each measure', async ({ 
   const axis = chart.locator(`[data-axis="${scoredKey}"]`);
   await row.hover();
   await expect(axis).toHaveClass(/is-active/);
+  // A card above that arrives late moves the row from under a pointer that rests on it, and the
+  // mark goes with the pointer: it leaves first, so what is seen next is the work of the focus.
+  await page.mouse.move(0, 0);
   await axis.focus();
   await expect(row).toHaveClass(/is-active/);
   await expect(chart.getByRole('tooltip')).toBeVisible();

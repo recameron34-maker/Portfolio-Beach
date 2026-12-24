@@ -1,7 +1,8 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { changeLines, recordAddress, whatWasDone } from './audit-words.js';
+import type { AuditChange } from '@pb/contracts';
+import { changeLines, currencyOfFact, recordAddress, whatWasDone } from './audit-words.js';
 
 const API = join(import.meta.dirname, '../../../../api/src');
 const sources = readdirSync(API, { recursive: true, encoding: 'utf8' })
@@ -42,6 +43,7 @@ describe('what an audit event says was done', () => {
     ['expected_documents.remind', 'Manager asked for documents that are late'],
     ['underwriting_case.edit', 'Base case changed'],
     ['pacing_plan.create', 'Commitment plan added'],
+    ['exchange_rate.create', 'Exchange rate added'],
     ['investment.securities.read', 'Securities of an investment opened'],
     ['security_terms.update', 'Terms of a class changed'],
     ['holding_movement.withdraw', 'Shares held withdrawn'],
@@ -70,7 +72,7 @@ describe('what an audit event says was done', () => {
         ? [...text.matchAll(/^ {2}'([a-z]+\.[a-z_]+)': \{/gm)].map((found) => found[1] ?? '')
         : [],
     );
-    expect(tables).toHaveLength(42);
+    expect(tables).toHaveLength(43);
     const said = tables.map((table) => whatWasDone('record.take_out', table));
     for (const [i, words] of said.entries()) {
       expect(words, tables[i]).toMatch(/^[A-Z][A-Za-z ,-]+ taken out of the book$/);
@@ -212,6 +214,101 @@ describe('what an audit event says of a change', () => {
     ).toEqual(['Planned commitments: $60,000,000, was $50,000,000']);
   });
 
+  it('writes an amount in the currency its record is kept in', () => {
+    expect(
+      changeLines({
+        entity: 'mon.cash_flow',
+        record: { name: 'Trial Alder Works in Vehicle A', date: '2021-03-15', currency: 'EUR' },
+        changes: [{ field: 'amount', before: '-10000000.00', after: '-12500000.00' }],
+      }),
+    ).toEqual(['Amount: EUR 12,500,000, was EUR 10,000,000']);
+  });
+
+  /** The names under which the trail keeps amounts: those of a whole book of which each was changed. */
+  const AMOUNTS: Readonly<Record<string, readonly string[]>> = {
+    'core.commitment': ['committed'],
+    'core.lp_commitment': ['committed'],
+    'core.sponsor_fund': ['sizeTarget', 'sizeHardCap', 'sizeFinal'],
+    'deal.closing': ['commitmentAmount'],
+    'deal.opportunity': ['targetCommitment', 'requested', 'received'],
+    'mon.capital_notice': ['amount', 'ticket.amount'],
+    'mon.cash_flow': ['amount'],
+    'mon.fund_holding_value': ['cost', 'value'],
+    'mon.holding_movement': ['costAdded'],
+    'mon.pacing_plan': ['targetCommitments'],
+    'mon.position_statement': ['committed', 'cost', 'paidIn', 'distributions', 'unfunded', 'value'],
+    'mon.quarterly_performance': ['revenueLtm', 'ebitdaLtm', 'ev', 'netDebt', 'cash'],
+    'mon.security_class_version': ['issuePrice', 'conversionPrice', 'exercisePrice'],
+    'mon.valuation': ['fairValue'],
+  };
+  /** The same as a way back keeps them: by the column each figure left the book in (docs/18 section 28). */
+  const COLUMNS: Readonly<Record<string, readonly string[]>> = {
+    'core.commitment': ['amount'],
+    'core.lp_commitment': ['amount'],
+    'core.sponsor_fund': ['sizeTarget', 'sizeHardCap', 'sizeFinal'],
+    'deal.opportunity': ['targetCommitment'],
+    'mon.capital_notice': ['amount'],
+    'mon.cash_flow': ['amount'],
+    'mon.fund_holding_value': ['cost', 'value'],
+    'mon.holding_movement': ['cost'],
+    'mon.pacing_plan': ['targetCommitments'],
+    'mon.position_statement': [
+      ...['committed', 'cost', 'paidIn', 'distributions', 'recallable', 'unfunded', 'value'],
+      ...['opening', 'contributionsInPeriod', 'distributionsInPeriod', 'feesInPeriod'],
+      'gainInPeriod',
+    ],
+    'mon.quarterly_performance': [
+      'revenueLtm',
+      'ebitdaLtm',
+      'ev',
+      'netDebt',
+      'cash',
+      'totalEquity',
+    ],
+    'mon.security_class_version': [
+      ...['parValue', 'originalIssuePrice', 'preferenceStatedAmount', 'pikIssuePrice'],
+      'conversionPrice',
+    ],
+    'mon.trade_ticket': ['amount'],
+    'mon.underwriting_case_point': ['revenueLtm', 'ebitdaLtm', 'netDebt'],
+    'mon.valuation': ['fairValue'],
+  };
+  const all = [...Object.entries(AMOUNTS), ...Object.entries(COLUMNS)];
+  it.each(all)('says the currency of each amount of %s', (entity, names) => {
+    const changes = names.map((field) => ({ field, before: '1000000.00', after: '2000000.00' }));
+    const kept = { name: 'Trial Alder Works', date: null, currency: 'EUR' };
+    const changed = { entity, changes, record: kept };
+    expect(changes.map((change) => currencyOfFact(changed, change))).toEqual(
+      names.map(() => 'EUR'),
+    );
+    expect(changeLines(changed).filter((line) => !line.includes(': EUR 2,000,000'))).toEqual([]);
+  });
+
+  it('gives a value, and the cost and the share a list of holdings states, as their forms do', () => {
+    expect(
+      lines('mon.valuation', [
+        ['fairValue', '8746412.16', '12345678.90'],
+        ['state', 'Stated', 'Locked'],
+      ]),
+    ).toEqual(['Value: $12,345,678.90, was $8,746,412.16', 'State: Locked, was Stated']);
+    expect(
+      lines('mon.position_statement', [
+        ['cost', '11000000.00', '12000000.00'],
+        ['ownership', '0.11', '0.12'],
+      ]),
+    ).toEqual(['Cost: $12,000,000, was $11,000,000', 'Ownership: 12.0%, was 11.0%']);
+  });
+
+  it('writes a rate as a rate, and not as an amount of anything', () => {
+    expect(
+      changeLines({
+        entity: 'core.exchange_rate',
+        record: { name: 'EUR in US dollars', date: '2021-03-15' },
+        changes: [{ field: 'dollars', before: '1.19000000', after: '1.19240000' }],
+      }),
+    ).toEqual(['US dollars for one unit: 1.1924, was 1.1900']);
+  });
+
   it('says what a person on the team was called before, and that they have no access any more', () => {
     expect(
       changeLines({
@@ -304,13 +401,27 @@ describe('what an event says of a record that is changed in one piece', () => {
 });
 
 describe('what an event says of the size of a fund', () => {
-  it('gives it without a sign, because a fund counts in a currency of its own', () => {
-    expect(
-      lines('core.sponsor_fund', [
-        ['sizeFinal', '500000000.00', '600000000.00'],
-        ['currency', 'EUR', 'GBP'],
-      ]),
-    ).toEqual(['Final size: 600,000,000, was 500,000,000', 'Currency: GBP, was EUR']);
+  const said = (currency: string | undefined, ...more: AuditChange[]): string[] =>
+    changeLines({
+      entity: 'core.sponsor_fund',
+      record: { name: 'Trial Fund', date: null, ...(currency === undefined ? {} : { currency }) },
+      changes: [{ field: 'sizeFinal', before: '500000000.00', after: '600000000.00' }, ...more],
+    });
+
+  it('gives it in the currency the fund counts in', () => {
+    expect(said('EUR')).toEqual(['Final size: EUR 600,000,000, was EUR 500,000,000']);
+    expect(said(undefined)).toEqual(['Final size: $600,000,000, was $500,000,000']);
+  });
+
+  it('gives what stood there before in the currency of before, where the event changed that too', () => {
+    expect(said('GBP', { field: 'currency', before: 'EUR', after: 'GBP' })).toEqual([
+      'Final size: GBP 600,000,000, was EUR 500,000,000',
+      'Currency: GBP, was EUR',
+    ]);
+    expect(said(undefined, { field: 'currency', before: 'EUR', after: 'USD' })).toEqual([
+      'Final size: $600,000,000, was EUR 500,000,000',
+      'Currency: USD, was EUR',
+    ]);
   });
 });
 

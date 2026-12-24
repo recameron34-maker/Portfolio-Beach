@@ -33,7 +33,10 @@
       "Vehicle key",
       "Sponsor key",
       "Sponsor fund key",
-      "Commitment key"
+      "Commitment key",
+      "Currency",
+      "Kept in",
+      "Not converted because"
     ],
     "Vehicle figures": [
       "Key",
@@ -57,7 +60,8 @@
       "RVPI",
       "TVPI",
       "Gross IRR",
-      "Why there is no IRR"
+      "Why there is no IRR",
+      "Not converted because"
     ],
     "Sponsor figures": [
       "Key",
@@ -79,7 +83,9 @@
       "RVPI",
       "TVPI",
       "Gross IRR",
-      "Why there is no IRR"
+      "Why there is no IRR",
+      "Currency",
+      "Not converted because"
     ],
     "Client figures": [
       "Key",
@@ -95,7 +101,10 @@
       "NAV",
       "Gross MOIC",
       "Client key",
-      "Vehicle key"
+      "Vehicle key",
+      "Currency",
+      "Kept in",
+      "Not converted because"
     ],
     "Commitment figures": [
       "Key",
@@ -122,7 +131,10 @@
       "Position key",
       "Vehicle key",
       "Sponsor key",
-      "Sponsor fund key"
+      "Sponsor fund key",
+      "Currency",
+      "Kept in",
+      "Not converted because"
     ],
     "NAV by quarter": [
       "Key",
@@ -132,7 +144,10 @@
       "Vehicle",
       "NAV",
       "Position key",
-      "Vehicle key"
+      "Vehicle key",
+      "Currency",
+      "Kept in",
+      "Not converted because"
     ],
     "Flows with totals": [
       "Key",
@@ -148,7 +163,10 @@
       "Received to date",
       "Fees and expenses to date",
       "Position key",
-      "Commitment key"
+      "Commitment key",
+      "Currency",
+      "Kept in",
+      "Not converted because"
     ],
     "Vehicles": [
       "Key",
@@ -478,6 +496,15 @@
       "Right",
       "Summary",
       "Changes who is paid what",
+      "Note",
+      "Came from",
+      "Last changed (UTC)"
+    ],
+    "Exchange rates": [
+      "Key",
+      "Date",
+      "Currency",
+      "US dollars for one unit",
       "Note",
       "Came from",
       "Last changed (UTC)"

@@ -19,7 +19,10 @@ import {
   StatTile,
   Subhead,
   Toolbar,
+  WithWholeAmounts,
 } from '../../components/ui.js';
+import { AmountsCurrency, amountsIn } from '../../lib/amounts.js';
+import { BOOK_CURRENCY, headedIn } from '../../lib/currency-words.js';
 import {
   formatDate,
   formatMoneyM,
@@ -44,8 +47,19 @@ import {
 import { toNumber } from './data.js';
 import './deal.css';
 
+/** The currency the company reports a quarter in, which is not always the one we hold it in. */
+const reportedIn = (point: ValueCreationPosition['entry']): string =>
+  point?.currency ?? BOOK_CURRENCY;
+
 /** The headline of the card: the change in the company's equity value and the three drivers with their shares. */
-function BridgeTiles({ bridge }: { bridge: ValueCreationBridge }): ReactNode {
+function BridgeTiles({
+  bridge,
+  currency,
+}: {
+  bridge: ValueCreationBridge;
+  currency: string;
+}): ReactNode {
+  const { money, words } = amountsIn(currency);
   const share = (value: string | undefined): string =>
     value === undefined ? 'No share: the total is zero' : `${formatPct(value)} of the change`;
   return (
@@ -56,22 +70,22 @@ function BridgeTiles({ bridge }: { bridge: ValueCreationBridge }): ReactNode {
     >
       <StatTile
         label="Equity value change"
-        value={formatSignedMoneyM(bridge.total)}
-        hint={`${formatMoneyM(bridge.equityAtEntry)} at entry to ${formatMoneyM(bridge.equityCurrent)} now`}
+        value={words(formatSignedMoneyM(bridge.total))}
+        hint={`${money(bridge.equityAtEntry)} at entry to ${money(bridge.equityCurrent)} now`}
       />
       <StatTile
         label="EBITDA growth"
-        value={formatSignedMoneyM(bridge.ebitdaGrowth)}
+        value={words(formatSignedMoneyM(bridge.ebitdaGrowth))}
         hint={share(bridge.shares?.ebitdaGrowth)}
       />
       <StatTile
         label="Multiple expansion"
-        value={formatSignedMoneyM(bridge.multipleExpansion)}
+        value={words(formatSignedMoneyM(bridge.multipleExpansion))}
         hint={share(bridge.shares?.multipleExpansion)}
       />
       <StatTile
         label="Debt paydown"
-        value={formatSignedMoneyM(bridge.debtPaydown)}
+        value={words(formatSignedMoneyM(bridge.debtPaydown))}
         hint={share(bridge.shares?.debtPaydown)}
       />
     </div>
@@ -80,19 +94,25 @@ function BridgeTiles({ bridge }: { bridge: ValueCreationBridge }): ReactNode {
 
 /**
  * Our own gain on the position in one sentence: our share of each company driver at our entry
- * stake, and mark and timing, the rest of the gain.
+ * stake, and mark and timing, the rest of the gain. In the currency the position is kept in, so
+ * that no exchange rate moves any of it.
  */
-function OursLine({ p }: { p: ValueCreationPosition }): ReactNode {
+function OursLine({ p, currency }: { p: ValueCreationPosition; currency: string }): ReactNode {
+  const { words } = amountsIn(currency);
   const g = p.gainByDriver;
   // A gain that is not there lacks a payment or a valuation, whatever its split lacks besides.
   const reason = p.gain === null ? openReasons(p).grossMoic : gainReason(p);
   return (
     <p className="pb-deal-narrative" data-testid="deal-value-creation-ours">
-      {g !== null
-        ? `Our gain on this position is ${formatMoneyM(p.gain)}: at our entry stake of ${formatPct(p.stake)}, ${formatSignedMoneyM(g.ebitdaGrowth)} from EBITDA growth, ${formatSignedMoneyM(g.multipleExpansion)} from multiple expansion and ${formatSignedMoneyM(g.debtPaydown)} from debt paydown, and ${formatSignedMoneyM(g.other)} from mark and timing (our mark against the company's value, fees, the timing of cash flows, follow-on investments and realizations).`
-        : p.gain === null
-          ? `Our gain on this position is not calculable${reason ? `: ${reason}.` : '.'}`
-          : `Our gain on this position is ${formatMoneyM(p.gain)}. It is not split by driver${reason ? `: ${reason}.` : '.'}`}
+      <WithWholeAmounts
+        text={words(
+          g !== null
+            ? `Our gain on this position is ${formatMoneyM(p.gain)}: at our entry stake of ${formatPct(p.stake)}, ${formatSignedMoneyM(g.ebitdaGrowth)} from EBITDA growth, ${formatSignedMoneyM(g.multipleExpansion)} from multiple expansion and ${formatSignedMoneyM(g.debtPaydown)} from debt paydown, and ${formatSignedMoneyM(g.other)} from mark and timing (our mark against the company's value, fees, the timing of cash flows, follow-on investments and realizations).`
+            : p.gain === null
+              ? `Our gain on this position is not calculable${reason ? `: ${reason}.` : '.'}`
+              : `Our gain on this position is ${formatMoneyM(p.gain)}. It is not split by driver${reason ? `: ${reason}.` : '.'}`,
+        )}
+      />
     </p>
   );
 }
@@ -100,6 +120,9 @@ function OursLine({ p }: { p: ValueCreationPosition }): ReactNode {
 function BridgeBlock({ p, company }: { p: ValueCreationPosition; company: string }): ReactNode {
   const [open, setOpen] = useState(false);
   const bridge = p.bridge;
+  // A bridge stands between two quarters in one currency (docs/08 rule 19.7).
+  const currency = reportedIn(p.entry);
+  const { money, words, named } = amountsIn(currency);
   if (bridge === null) {
     return (
       <EmptyState
@@ -111,7 +134,7 @@ function BridgeBlock({ p, company }: { p: ValueCreationPosition; company: string
   }
   return (
     <>
-      <BridgeTiles bridge={bridge} />
+      <BridgeTiles bridge={bridge} currency={currency} />
       <Toolbar>
         <Switch
           checked={open}
@@ -120,14 +143,19 @@ function BridgeBlock({ p, company }: { p: ValueCreationPosition; company: string
           label="Split EBITDA growth into revenue and margin"
         />
       </Toolbar>
-      <BridgeChart
-        title="Value creation bridge"
-        subtitle="The company's equity value, entry to current quarter"
-        steps={companyBridgeSteps(bridge, open)}
-        kind="money"
-        summary={`Equity value of ${company} from ${formatMoneyM(bridge.equityAtEntry)} at entry to ${formatMoneyM(bridge.equityCurrent)} now: EBITDA growth ${formatSignedMoneyM(bridge.ebitdaGrowth)}, multiple expansion ${formatSignedMoneyM(bridge.multipleExpansion)} and debt paydown ${formatSignedMoneyM(bridge.debtPaydown)}.`}
-        testId="deal-value-creation-bridge"
-      />
+      <AmountsCurrency value={currency}>
+        <BridgeChart
+          title="Value creation bridge"
+          subtitle={`The company's equity value, entry to current quarter${named}`}
+          steps={companyBridgeSteps(bridge, open).map((step) => ({
+            ...step,
+            display: words(step.display),
+          }))}
+          kind="money"
+          summary={`Equity value of ${company} from ${money(bridge.equityAtEntry)} at entry to ${money(bridge.equityCurrent)} now: ${words(`EBITDA growth ${formatSignedMoneyM(bridge.ebitdaGrowth)}, multiple expansion ${formatSignedMoneyM(bridge.multipleExpansion)} and debt paydown ${formatSignedMoneyM(bridge.debtPaydown)}`)}.`}
+          testId="deal-value-creation-bridge"
+        />
+      </AmountsCurrency>
     </>
   );
 }
@@ -265,6 +293,9 @@ const ENTRY_LINES: readonly (readonly [
 /** Entry against current: the figures of the two quarters and what changed between them. */
 function EntryCurrentTable({ p }: { p: ValueCreationPosition }): ReactNode {
   const { entry, current, growth } = p;
+  // The company's own figures, each quarter in the currency the company reported it in.
+  const atEntry = amountsIn(reportedIn(entry));
+  const now = amountsIn(reportedIn(current ?? entry));
   const rows = ENTRY_LINES.map(([label, kind, figure, changeKind, change]) => ({
     label,
     kind,
@@ -273,7 +304,10 @@ function EntryCurrentTable({ p }: { p: ValueCreationPosition }): ReactNode {
     changeKind,
     change: growth[change],
   }));
-  const entryHead = entry === null ? 'Entry' : `Entry, ${formatDate(entry.periodEnd)}`;
+  const entryHead =
+    entry === null
+      ? 'Entry'
+      : headedIn(`Entry, ${formatDate(entry.periodEnd)}`, atEntry.currency, now.currency);
   const currentHead = current === null ? 'Current' : `Current, ${formatDate(current.periodEnd)}`;
   const columns: readonly FileColumn<(typeof rows)[number]>[] = [
     ['Metric', 'text', (r) => r.label],
@@ -282,31 +316,33 @@ function EntryCurrentTable({ p }: { p: ValueCreationPosition }): ReactNode {
     ['Change since entry', 'percent', (r) => as(r.changeKind, r.change)],
   ];
   return (
-    <TableWrap
-      label="Entry against current"
-      file={tableFile('deal.since_entry', columns, rows, { asOf: current?.periodEnd })}
-    >
-      <table className="pb-table" aria-label="Entry against current">
-        <thead>
-          <tr>
-            <th>Metric</th>
-            <th className="num">{entryHead}</th>
-            <th className="num">{currentHead}</th>
-            <th className="num">Change since entry</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.label}>
-              <td>{r.label}</td>
-              <NumCell>{SHOWN[r.kind](r.entry)}</NumCell>
-              <NumCell>{SHOWN[r.kind](r.current)}</NumCell>
-              <NumCell>{SHOWN_CHANGE[r.changeKind](r.change)}</NumCell>
+    <AmountsCurrency value={now.currency}>
+      <TableWrap
+        label="Entry against current"
+        file={tableFile('deal.since_entry', columns, rows, { asOf: current?.periodEnd })}
+      >
+        <table className="pb-table" aria-label="Entry against current">
+          <thead>
+            <tr>
+              <th>Metric</th>
+              <th className="num">{entryHead}</th>
+              <th className="num">{currentHead}</th>
+              <th className="num">Change since entry</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </TableWrap>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.label}>
+                <td>{r.label}</td>
+                <NumCell>{atEntry.words(SHOWN[r.kind](r.entry))}</NumCell>
+                <NumCell>{now.words(SHOWN[r.kind](r.current))}</NumCell>
+                <NumCell>{now.words(SHOWN_CHANGE[r.changeKind](r.change))}</NumCell>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
+    </AmountsCurrency>
   );
 }
 
@@ -358,7 +394,7 @@ export function ValueCreationBlock({
       <Subhead>Value creation</Subhead>
       {span === shownSpan ? null : <p className="pb-meta pb-deal-vc-span">{span}</p>}
       <BridgeBlock p={p} company={company} />
-      <OursLine p={p} />
+      <OursLine p={p} currency={q.data.currency ?? BOOK_CURRENCY} />
       <IndexedLines points={q.data.series} p={p} company={company} />
       <EntryCurrentTable p={p} />
     </div>

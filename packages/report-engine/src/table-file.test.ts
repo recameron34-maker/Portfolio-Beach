@@ -61,14 +61,28 @@ describe('the workbook a table is taken away in', () => {
     expect(said.has('Reason')).toBe(false);
   });
 
-  it('names the currency of the file, or says that each amount has its own beside it', async () => {
-    const said = async (heading: string): Promise<string | undefined> => {
-      const { sheets } = await read(FACTS, { columns: [[heading, 'text']], lines: [] });
+  it('names the currency of the file, and says where each amount has its own beside it or some were converted', async () => {
+    const said = async (
+      heading: string,
+      { currency }: Pick<FileFacts, 'currency'> = {},
+    ): Promise<string | undefined> => {
+      const { sheets } = await read(
+        { ...FACTS, currency },
+        { columns: [[heading, 'text']], lines: [] },
+      );
       return sheets[0]?.rows.find(([name]) => name === 'Currency')?.[1];
     };
     for (const heading of ['Company', 'Fund currency'])
       expect(await said(heading)).toBe('USD unless a column says otherwise, amounts in full');
     expect(await said('Currency')).toBe('The one beside each amount, amounts in full');
+    expect(await said('Kept in')).toBe(
+      'USD, amounts in full. What is kept in another currency is converted at the exchange rates on record',
+    );
+    // The page of a vehicle or a position in another currency hands over that one.
+    const page = { currency: 'EUR' };
+    expect(await said('Company', page)).toBe('EUR unless a column says otherwise, amounts in full');
+    expect(await said('Kept in', page)).toMatch(/^EUR, amounts in full\. What is kept in another/);
+    expect(await said('Currency', page)).toBe('The one beside each amount, amounts in full');
   });
 
   it('keeps each figure in full, words as words, and nothing where nothing is on record', async () => {

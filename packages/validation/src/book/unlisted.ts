@@ -1,7 +1,15 @@
 import type { BookSheet, BookSheetChoice } from '@pb/contracts';
+import { hintOf } from './flow-words.js';
 import type { BookField } from './kinds.js';
 import { counted, inSentence, listed, upper } from './say.js';
-import { askedOfList, listQuestion, questionOfOthers, termOf, wordsOfList } from './terms.js';
+import {
+  askedOfList,
+  listQuestion,
+  questionOfOthers,
+  termKey,
+  termOf,
+  wordsOfList,
+} from './terms.js';
 import type { Term, TermLists } from './terms.js';
 import { isGap } from './values.js';
 
@@ -90,6 +98,16 @@ export class Unlisted {
     return [...this.met.values()].some((one) => one.domain === domain && one.rows.has(at));
   }
 
+  /** Forgets what a row says that is read from another sheet, so that nothing is asked for it. */
+  leave(sheet: string, row: number): void {
+    for (const [question, met] of this.met) {
+      if (!met.rows.delete(`${sheet}|${row}`)) continue;
+      if (met.rows.size === 0 && met.title === null) this.met.delete(question);
+      else if (![...met.rows].some((at) => at.startsWith(`${sheet}|`)) && met.title === null)
+        met.sheets.delete(sheet);
+    }
+  }
+
   /** The sheets with their questions: each value once, under the first sheet read that has it. */
   askUnder(sheets: readonly BookSheet[]): BookSheet[] {
     if (this.met.size === 0) return [...sheets];
@@ -120,10 +138,11 @@ export class Unlisted {
     const say = `${who} "${text}" for the ${inSentence(label)}`;
     const refused = this.refusedWords(question);
     const known = refused === '' ? `${say}, and the list has no such value.` : `${refused}${say}.`;
+    const hint = domain === 'flow_type' ? hintOf(termKey(text)) : '';
     return {
       field: question,
       label: `${label} "${text}"`,
-      reason: `${known} Which is it: ${this.choicesOf(domain, 'it')}`,
+      reason: `${[known, hint].filter((part) => part !== '').join(' ')} Which is it: ${this.choicesOf(domain, 'it')}`,
     };
   }
 

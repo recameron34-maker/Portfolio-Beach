@@ -1,7 +1,7 @@
 import type { CommitmentList, FundCommitmentRow } from '@pb/contracts';
 import { labelOf } from '../../lib/format.js';
-import { irrValue } from '../../lib/table-file.js';
-import type { FileColumn } from '../../lib/table-file.js';
+import { inOneCurrency, irrValue } from '../../lib/table-file.js';
+import type { FileColumn, FileColumns } from '../../lib/table-file.js';
 import { termsColumns } from '../../lib/terms.js';
 import { paidInBasis } from '../../lib/value-words.js';
 
@@ -40,30 +40,34 @@ const LEADING = {
 export const commitmentColumns = (
   leading: readonly (keyof typeof LEADING | 'Vintage')[],
   { withTerms = false }: { withTerms?: boolean } = {},
-): FileColumn<CommitmentLine>[] => [
-  ...leading.map((heading, i): FileColumn<CommitmentLine> => {
-    if (heading === 'Vintage') return [heading, 'year', ({ of }) => of?.vintage];
-    return [
-      heading,
-      'text',
-      ({ of }) => (of === null ? (i === 0 ? 'Total' : null) : LEADING[heading](of)),
-    ];
-  }),
-  ...(withTerms ? termsColumns<CommitmentLine>(({ of }) => of?.terms) : []),
-  ['Committed', 'money', ({ of, total }) => (of ?? total)?.amount],
-  [
-    'Committed on',
-    'day',
-    ({ of }) => (of?.commitmentDateKnown === true ? of.commitmentDate : null),
-  ],
-  ['Called', 'money', ({ of, total }) => (of ?? total)?.called],
-  ['Payments', 'text', ({ of }) => of && paidInBasis(of, [of.called, of.distributed])],
-  ['Distributed', 'money', ({ of, total }) => (of ?? total)?.distributed],
-  ['Recallable', 'money', ({ of }) => of?.recallable],
-  ['Unfunded', 'money', ({ of, total }) => (of ?? total)?.unfunded],
-  ['NAV', 'money', ({ of }) => of?.nav],
-  ['Value reported for', 'day', ({ of }) => of?.reported?.date],
-  ['TVPI', 'multiple', ({ of }) => of?.tvpi],
-  ['DPI', 'multiple', ({ of }) => of?.dpi],
-  ['IRR', 'percent', ({ of }) => of && irrValue({ grossIrr: of.irr, irrFlag: of.irrFlag })],
-];
+): FileColumns<CommitmentLine> =>
+  inOneCurrency(
+    [
+      ...leading.map((heading, i): FileColumn<CommitmentLine> => {
+        if (heading === 'Vintage') return [heading, 'year', ({ of }) => of?.vintage];
+        return [
+          heading,
+          'text',
+          ({ of }) => (of === null ? (i === 0 ? 'Total' : null) : LEADING[heading](of)),
+        ];
+      }),
+      ...(withTerms ? termsColumns<CommitmentLine>(({ of }) => of?.terms) : []),
+      ['Committed', 'money', ({ of, total }) => (of ?? total)?.amount],
+      [
+        'Committed on',
+        'day',
+        ({ of }) => (of?.commitmentDateKnown === true ? of.commitmentDate : null),
+      ],
+      ['Called', 'money', ({ of, total }) => (of ?? total)?.called],
+      ['Payments', 'text', ({ of }) => of && paidInBasis(of, [of.called, of.distributed])],
+      ['Distributed', 'money', ({ of, total }) => (of ?? total)?.distributed],
+      ['Recallable', 'money', ({ of }) => of?.recallable],
+      ['Unfunded', 'money', ({ of, total }) => (of ?? total)?.unfunded],
+      ['NAV', 'money', ({ of }) => of?.nav],
+      ['Value reported for', 'day', ({ of }) => of?.reported?.date],
+      ['TVPI', 'multiple', ({ of }) => of?.tvpi],
+      ['DPI', 'multiple', ({ of }) => of?.dpi],
+      ['IRR', 'percent', ({ of }) => of && irrValue({ grossIrr: of.irr, irrFlag: of.irrFlag })],
+    ],
+    ({ of }) => of,
+  );

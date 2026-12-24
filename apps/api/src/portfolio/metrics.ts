@@ -1,5 +1,6 @@
 import {
   CALC_VERSION,
+  CalcError,
   D,
   ZERO,
   alignedQuarterEnd,
@@ -7,8 +8,10 @@ import {
   currentYield,
   ebitdaMargin,
   evToEbitda,
+  exchanged,
   flowKindOf,
   holdingPeriodYears,
+  inCurrency,
   interestCoverage,
   latestPeriod,
   latestQuarterEndOnOrBefore,
@@ -22,6 +25,7 @@ import {
   pooledOnDate,
   positionOnDate,
   positionValue,
+  ratesMissing,
   reportedAsItTravels,
   poolCoverage,
   sameQuarterPriorYear,
@@ -30,16 +34,19 @@ import {
   yoyGrowth,
 } from '@pb/calc';
 import type {
+  Conversion,
   IrrFlag,
+  OpenExchange,
   PaymentsBasis,
   PositionOnDate,
   PositionOnDateInput,
+  RateNeeded,
   ReportedFacts,
   StatedFacts,
   StatedTotals,
   TypedCashFlow,
 } from '@pb/calc';
-import type { PooledMetrics, SeriesPoint } from '@pb/contracts';
+import type { Converted, ConvertedFigure, PooledMetrics, SeriesPoint } from '@pb/contracts';
 
 export interface FlowRow {
   flowDate: string;
@@ -55,8 +62,8 @@ export interface ValuationRow {
   method: string;
 }
 
-/** What the figures of a position are worked out from. */
-export interface PositionInput {
+/** What is on record of a position's payments and value, in the currency it is kept in. */
+export interface PositionRecord {
   /** Its approved cash flows. */
   flows: readonly FlowRow[];
   /** What schedules and capital account statements say was paid in and received (docs/08 section 18). */
@@ -66,12 +73,21 @@ export interface PositionInput {
   exitDate: string | null;
 }
 
-/** The same with the day it was entered. */
-export interface DatedPosition extends PositionInput {
+/** What the figures of a position are worked out from. */
+export interface PositionInput extends PositionRecord {
+  /** What puts its amounts into the currency its figures are asked for in (money.ts). */
+  exchange: OpenExchange;
+}
+
+/** The same record with the day the position was entered. */
+export interface DatedRecord extends PositionRecord {
   entryDate: string;
   /** `stated` when a person or a file gave the entry date, `first_on_record` when it is only the first date known. */
   entryDateBasis: string;
 }
+
+/** What the figures of a position are worked out from, with the day it was entered. */
+export interface DatedPosition extends DatedRecord, PositionInput {}
 
 export interface PositionMetrics {
   /** The day the position was bought where that is known, otherwise the first day the record knows of it. */
@@ -100,6 +116,8 @@ export interface PositionMetrics {
    */
   holdingPeriodYears: string | null;
   calcVersion: string;
+  /** What stands behind figures in another currency than the position's own; left out in its own. */
+  converted?: Converted;
 }
 
 /** The figures of a position without its return, for a page that shows none. */
@@ -119,6 +137,7 @@ const workedOut = new WeakMap<
   readonly TypedCashFlow[],
   { from: PositionOnDateInput; held: PositionOnDate }[]
 >();
+const putInto = new WeakMap<PositionOnDate, { exchange: OpenExchange; held: PositionOnDate }[]>();
 
 /** Approved flows as the calculation library reads them. */
 export function typedFlows(flows: readonly FlowRow[]): readonly TypedCashFlow[] {
@@ -143,8 +162,11 @@ function workOutOnce(from: PositionOnDateInput): PositionOnDate {
   return held;
 }
 
-/** A position's payments and its value on the as-of date (docs/08 sections 2 and 18). */
-export const onDate = (p: PositionInput, asOf: string): PositionOnDate =>
+/**
+ * A position's payments and its value on the as-of date (docs/08 sections 2 and 18), in the
+ * currency it is kept in: what is said of the record itself, such as how its payments are known.
+ */
+export const onDate = (p: PositionRecord, asOf: string): PositionOnDate =>
   workOutOnce({
     flows: typedFlows(p.flows),
     statements: p.statements,
@@ -152,6 +174,77 @@ export const onDate = (p: PositionInput, asOf: string): PositionOnDate =>
     asOf,
     exitDate: p.exitDate,
   });
+
+/**
+ * The same in the currency its figures are asked for in (docs/08 section 19): every figure that is
+ * shown and every pool is of this one.
+ */
+export function onDateAsAsked(p: PositionInput, asOf: string): PositionOnDate {
+  const own = onDate(p, asOf);
+  const { exchange } = p;
+  if (exchange.from === exchange.to) return own;
+  const kept = putInto.get(own) ?? [];
+  const same = kept.find((one) => one.exchange === exchange);
+  if (same !== undefined) return same.held;
+  const held = inCurrency(own, typedFlows(p.flows), asOf, exchange);
+  putInto.set(own, [...kept, { exchange, held }]);
+  return held;
+}
+
+/** The names that an answer has for what a conversion leaves open. */
+const OPEN_FIGURES: readonly (readonly [keyof Conversion['open'], ConvertedFigure])[] = [
+  ['paidIn', 'paid_in'],
+  ['received', 'received'],
+  ['value', 'value'],
+  ['irr', 'irr'],
+];
+
+/** What an answer says of figures that were put into another currency. */
+export const convertedFacts = (
+  { from, needed, undated }: Pick<Conversion, 'from' | 'needed' | 'undated'>,
+  open: readonly ConvertedFigure[],
+): Converted => ({
+  from,
+  ...(open.length === 0 ? {} : { open: [...open] }),
+  ...(needed.length === 0 ? {} : { ratesMissing: ratesMissing(needed) }),
+  ...(undated ? { withoutDay: true as const } : {}),
+});
+
+/** Whether one of these figures is known in a position's own currency and open in the one asked for. */
+export const waitsForARate = (
+  { converted }: { converted?: Converted | undefined },
+  ...figures: readonly ConvertedFigure[]
+): boolean => converted?.open?.some((one) => figures.includes(one)) === true;
+
+const convertedOf = ({ conversion }: PositionOnDate): Pick<PositionFigures, 'converted'> =>
+  conversion === undefined
+    ? {}
+    : {
+        converted: convertedFacts(
+          conversion,
+          OPEN_FIGURES.filter(([figure]) => conversion.open[figure]).map(([, name]) => name),
+        ),
+      };
+
+/**
+ * A mark in the currency its position was asked for, at the exchange rate of its own day; null
+ * while that rate is missing.
+ */
+export const markAsAsked = (
+  { fairValue, periodEnd }: Pick<ValuationRow, 'fairValue' | 'periodEnd'>,
+  exchange: OpenExchange,
+): string | null =>
+  exchange.from === exchange.to ? fairValue : str(exchanged(fairValue, periodEnd, exchange).amount);
+
+/**
+ * A pool is in one currency. Two beside each other are a mistake of whoever loaded the positions,
+ * and fail loudly rather than add up to a number of no currency (docs/08 rule 19.2).
+ */
+function inOneCurrency(positions: readonly PositionInput[]): void {
+  const asked = [...new Set(positions.map((p) => p.exchange.to))];
+  if (asked.length > 1)
+    throw new CalcError(`${asked.join(' and ')} cannot be added up`, 'mixed_currencies');
+}
 
 /** The entry date as a person or a file gave it; null while it is only the first date known. */
 export const statedEntryDate = ({
@@ -174,7 +267,7 @@ const heldSince = (p: DatedPosition, held: PositionOnDate): string | null =>
  * have been paid before the first contribution.
  */
 function entryOf(
-  p: DatedPosition,
+  p: DatedRecord,
   held: PositionOnDate,
 ): Pick<PositionMetrics, 'entryDate' | 'entryDateKnown'> {
   const paid = held.totals.firstContributionDate;
@@ -187,7 +280,7 @@ function entryOf(
 }
 
 /** Whether the record, as it is on a date, says when a position was bought. */
-export const isEntryDateKnown = (p: DatedPosition, asOf: string): boolean =>
+export const isEntryDateKnown = (p: DatedRecord, asOf: string): boolean =>
   p.entryDateBasis === 'stated' || entryOf(p, onDate(p, asOf)).entryDateKnown;
 
 /**
@@ -196,33 +289,38 @@ export const isEntryDateKnown = (p: DatedPosition, asOf: string): boolean =>
  * pools it answer by one rule.
  */
 export function positionMetrics(position: DatedPosition, asOf: string): PositionMetrics {
-  const { grossIrr, irrFlag } = pooledFigures(pooledOnDate([onDate(position, asOf)]));
+  const { grossIrr, irrFlag } = pooledFigures(pooledOnDate([onDateAsAsked(position, asOf)]));
   return { ...positionFigures(position, asOf), grossIrr, irrFlag };
 }
 
-/** The same without the return, which costs more to work out than all the rest. */
+/**
+ * The same without the return, which costs more to work out than all the rest. What a statement
+ * says stays in the position's own currency, as somebody wrote it (docs/08 rule 19.5).
+ */
 export function positionFigures(position: DatedPosition, asOf: string): PositionFigures {
-  const held = onDate(position, asOf);
+  const own = onDate(position, asOf);
+  const held = onDateAsAsked(position, asOf);
   const { invested, distributions, nav, grossMoic } = pooledMultipleFigures(
     multiplesOnDate([held]),
   );
   return {
-    ...entryOf(position, held),
+    ...entryOf(position, own),
     invested,
     distributions,
-    payments: held.payments,
-    stated: statedAsItTravels(held.stated),
+    payments: own.payments,
+    stated: statedAsItTravels(own.stated),
     nav,
     navDate: held.reported?.date ?? null,
     reported: reportedAsItTravels(held.reported),
     grossMoic,
     holdingPeriodYears: str(
       holdingPeriodYears(
-        heldSince(position, held),
+        heldSince(position, own),
         position.exitDate !== null && position.exitDate < asOf ? position.exitDate : asOf,
       ),
     ),
     calcVersion: CALC_VERSION,
+    ...convertedOf(held),
   };
 }
 
@@ -234,11 +332,14 @@ export interface OperatingRow {
   ebitdaLtm: string | null;
   ev: string | null;
   netDebt: string | null;
+  /** The currency the company reports it in, which need not be the position's. */
+  currency: string;
 }
 
 /** One quarter's approved figures and the ratios docs/08 section 4 derives from them. */
 export interface OperatingPeriod {
   periodEnd: string;
+  currency: string;
   revenueLtm: string | null;
   ebitdaLtm: string | null;
   ev: string | null;
@@ -259,6 +360,7 @@ function periodFigures(row: OperatingRow): OperatingPeriod {
   const ev = row.ev === null ? null : D(row.ev);
   return {
     periodEnd: row.periodEnd,
+    currency: row.currency,
     revenueLtm: row.revenueLtm,
     ebitdaLtm: row.ebitdaLtm,
     ev: row.ev,
@@ -272,7 +374,8 @@ function periodFigures(row: OperatingRow): OperatingPeriod {
 /**
  * Latest approved quarter with its ratios, the growth against the same quarter a year earlier
  * and that quarter's own figures (docs/08 sections 4 and 5); the prior year is the exact match
- * or nothing, never the nearest quarter.
+ * or nothing, never the nearest quarter. Two quarters in two currencies are not compared (rule
+ * 19.7): what the exchange rate did would read as growth.
  */
 export function operatingView(
   rows: readonly OperatingRow[],
@@ -287,10 +390,11 @@ export function operatingView(
     latest.periodEnd,
     { toleranceDays: priorYearToleranceDays },
   );
+  const base = prior?.currency === latest.currency ? prior : null;
   return {
     ...periodFigures(latest),
-    revenueYoy: str(yoyGrowth(latest.revenueLtm, prior?.revenueLtm ?? null)),
-    ebitdaYoy: str(yoyGrowth(latest.ebitdaLtm, prior?.ebitdaLtm ?? null)),
+    revenueYoy: str(yoyGrowth(latest.revenueLtm, base?.revenueLtm ?? null)),
+    ebitdaYoy: str(yoyGrowth(latest.ebitdaLtm, base?.ebitdaLtm ?? null)),
     priorYear: prior === null ? null : periodFigures(prior),
   };
 }
@@ -366,12 +470,17 @@ export function creditView(
  * positions leave what open and what the others come to (docs/08 section 18). The rule is
  * pooledOnDate of @pb/calc, and the value creation cohorts pool by its pooledReturns too, so every
  * view that pools gets its answer there.
+ *
+ * Positions of several currencies are pooled in the one they were loaded for, each payment and
+ * value at the exchange rate of its own day (docs/08 section 19). A rate that is missing leaves
+ * open what it would have been needed for, and `coverage` names it.
  */
 export function pooledPositionMetrics(
   positions: readonly PositionInput[],
   asOf: string,
 ): PooledMetrics {
-  const held = positions.map((p) => onDate(p, asOf));
+  inOneCurrency(positions);
+  const held = positions.map((p) => onDateAsAsked(p, asOf));
   return { ...pooledFigures(pooledOnDate(held)), coverage: poolCoverage(held) };
 }
 
@@ -404,6 +513,9 @@ export interface NavSeriesOptions {
  * one before the first day on record of a position nobody says when it was bought (docs/08 rule
  * 18.8): it may have been held then. Only marks dated on or before the as-of date count, and the
  * series ends at the last quarter end on or before it.
+ *
+ * A value in another currency counts at the exchange rate of the day of its mark, as the NAV tiles
+ * count it, and a quarter end that waits for one names it (docs/08 section 19).
  */
 export function lockedNavSeries(
   positions: readonly DatedPosition[],
@@ -411,6 +523,7 @@ export function lockedNavSeries(
   options: NavSeriesOptions,
 ): SeriesPoint[] {
   if (options.quarters === 0) return [];
+  inOneCurrency(positions);
   const last = latestQuarterEndOnOrBefore(asOf);
   const marked = positions.map((p) => ({
     p,
@@ -429,18 +542,29 @@ export function lockedNavSeries(
   for (let q = containingQuarterEnd(first); q <= last; q = nextQuarterEnd(q)) quarterEnds.push(q);
   return quarterEnds.slice(-options.quarters).map((periodEnd) => {
     let total = ZERO;
+    const needed: RateNeeded[] = [];
     for (const { p, entryDateKnown, flows, marks } of marked) {
-      const { entryDate, exitDate, statements } = p;
+      const { entryDate, exitDate, statements, exchange } = p;
       if (entryDate > periodEnd && entryDateKnown) continue;
       const known = marks
         .filter(({ v, reportsFor }) => reportsFor <= periodEnd && readsBy(v, exitDate, periodEnd))
         .map(({ v }) => v);
       // A mark given a few days late is read on its own day: it holds the cash up to then.
       const asOf = known.reduce((day, v) => (v.periodEnd > day ? v.periodEnd : day), periodEnd);
-      const { nav } = positionValue({ flows, statements, marks: known, exitDate, asOf });
+      const { nav, reported } = positionValue({
+        flows,
+        statements,
+        marks: known,
+        exitDate,
+        asOf,
+      });
       if (nav === null) return { periodEnd, value: null };
-      total = total.plus(nav);
+      const value = exchanged(nav, reported?.date ?? asOf, exchange);
+      if (value.amount === null) needed.push(...value.needed);
+      else total = total.plus(value.amount);
     }
-    return { periodEnd, value: str(total) };
+    return needed.length === 0
+      ? { periodEnd, value: str(total) }
+      : { periodEnd, value: null, ratesMissing: ratesMissing(needed) };
   });
 }

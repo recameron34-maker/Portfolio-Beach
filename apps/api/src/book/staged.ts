@@ -35,6 +35,7 @@ import { plural } from '../common/format.js';
 import { otherPapersOf } from '../documents/other-papers.js';
 import { loadHeader } from '../intake/stage.js';
 import type { FileHeader } from '../intake/stage.js';
+import { withCurrenciesTaken } from './currency-words.js';
 import { FIGURE_KINDS } from './model.js';
 import type { PlannedRow, Text, Walled } from './model.js';
 import { outcomeOf } from './outcome.js';
@@ -78,6 +79,7 @@ export const TARGET_ENTITY: Readonly<Record<BookKind, NamedKind>> = {
   base_case: 'mon.underwriting_case',
   base_case_year: 'mon.underwriting_case_point',
   commitment_plan: 'mon.pacing_plan',
+  exchange_rate: 'core.exchange_rate',
 };
 
 const payloadShape = z.object({
@@ -94,6 +96,14 @@ const payloadShape = z.object({
   links: z.array(bookLink),
   effect: bookEffect,
   needsApprover: z.boolean(),
+  /** Where nothing in the file says what its amounts are in, what is done then. A row staged before migration 0101 has none. */
+  unsaid: z
+    .object({
+      by: z.enum(['book', 'blank', 'asked', 'total']),
+      named: z.string().optional(),
+      total: z.string().optional(),
+    })
+    .optional(),
   /** What the person said about the names this row uses. */
   names: z.array(bookNameChoice),
   /** What was said of the row before it was linked; the rest is worked out again at approval. */
@@ -254,6 +264,7 @@ export function stagedRows(
       row: row.row,
       recordId: row.recordId,
       given: [...row.given],
+      ...(row.unsaid === null ? {} : { unsaid: row.unsaid }),
       title: row.title,
       values: row.values,
       cells: { ...row.cells },
@@ -289,6 +300,28 @@ export function stagedRows(
   });
 }
 
+/** The words a row in another currency was kept with while the book held one currency alone. */
+const HELD_ONE = [
+  '. The book holds ',
+  ' only for now, so the row cannot be taken in yet.',
+] as const;
+
+/**
+ * A finding as it stands now. The book has held amounts in any currency since migration 0101; a
+ * file added before then keeps its rows and what was said of them, and that is no longer true.
+ */
+function asItStands(finding: BookFinding): BookFinding {
+  const { code, message } = finding;
+  const [from, to] = HELD_ONE;
+  const at = message.lastIndexOf(from);
+  if (code !== 'currency' || at < 0 || !message.endsWith(to)) return finding;
+  const currency = message.slice(at + from.length, -to.length);
+  return {
+    ...finding,
+    message: `${message.slice(0, at)}. When this file was added, the book could hold ${currency} alone. Add the file again to take the row in.`,
+  };
+}
+
 const parseRow = (row: {
   id: string;
   no: number;
@@ -306,7 +339,7 @@ const parseRow = (row: {
   isOut: row.isOut,
   payload: payloadShape.parse(row.payload),
   changes: diffShape.parse(row.diff).changes,
-  findings: z.array(bookFinding).parse(row.validation),
+  findings: z.array(bookFinding).parse(row.validation).map(asItStands),
 });
 
 /** A row as it reads once it is staged. */
@@ -487,7 +520,14 @@ export async function loadBookFile(
         ...decidedOf(became, id),
         ...(isOut === true ? { takenBack: true } : {}),
       })),
-      sheets: reading.sheets,
+      sheets: withCurrenciesTaken(
+        reading.sheets,
+        rows.map(({ payload, findings }) => ({
+          ...payload,
+          unsaid: payload.unsaid ?? null,
+          findings,
+        })),
+      ),
       counts: countEffects(rows.map((r) => r.payload.effect)),
       findings: [...reading.findings, ...rowsNotShown(hidden)],
       duplicate: false,

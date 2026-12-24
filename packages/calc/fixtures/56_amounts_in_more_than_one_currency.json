@@ -1,0 +1,2613 @@
+{
+  "id": "56_amounts_in_more_than_one_currency",
+  "function": "currencies",
+  "note": "Amounts in more than one currency, by hand (docs/08 section 19). A euro is 1.20 dollars on 2021-03-15, 1.05 on 2022-06-30, 1.10 on Friday 2023-12-29 and 1.04 on 2024-12-31; a pound 1.40, none on 2022-06-30, 1.27 and 1.25. lookups: a day takes the last rate on or before it, two days earlier for Sunday 2023-12-31 and four for 2024-01-02; the fifth day has none, nor has a day before the first rate; for what is still open 100 days are allowed (2024-04-07) and 101 are not; a dollar is one on any day. amounts: 8,000,000.00 euros still open on 2024-03-31 at the rate of 2023-12-29; zero needs no rate; between two currencies that are not the dollar both rates of the day count, and both are named where both are missing; a result is rounded once to ten places. euro: 10,000,000.00 paid in, 2,000,000.00 back, valued at 12,000,000.00 on 2023-12-31. In euros 1.4x; in dollars 12,000,000.00, 2,100,000.00 and 13,200,000.00, so 1.275x. Without the rate of the day money came back what was received, the multiples and the IRR are open and what was paid in and the value are not; without that of the value the value is; in pounds the day money came back has no pound rate. euro_called_since: 1,000,000.00 called on 2024-12-31 is 1,040,000.00 dollars of what was paid in and 1,100,000.00 of the value, which rests on the mark of 2023-12-31; without the rate of the call what was paid in is open and the value and the IRR are not, since the IRR ends in the mark. euro_with_a_fee: a fee is in the IRR alone, so its missing rate leaves the multiples as they are. euro_sold: asked on 2025-06-30, which has no rate, nothing is held, and zero needs none; the parts of the gain are taken at the rate of the last payment. euro_stated: totals without dates have no day to take a rate of, so the value alone is in dollars; without a rate that is open too, and the flag stays that of the dates. euro_unmarked and euro_unpaid: what is open in euros is open in dollars for the same reason, and no rate is asked for. euro_used_up: the value is zero and the IRR is that of the cash. euro_written_off: a mark of zero needs no rate of its day, so nothing is open. pools: dollars, euro and pounds are 22,600,000.00 paid in, 2,100,000.00 received and 25,550,000.00 of value; with a rate missing the pool leaves open what that position leaves open and says over how many of the three the rest is; a position nobody valued is said before a rate that is missing. gains: a company grown from an equity value of 60,000,000.00 to 90,000,000.00 gives the euro gain of 4,000,000.00 the parts 3,333,333.33, 2,000,000.00, -333,333.33 and -1,000,000.00; at 1.10 they are 4,400,000.00 dollars, the gain in dollars is 3,300,000.00, and the exchange rate did -1,100,000.00 of it: -1,000,000.00 on what was paid in at 1.20 and -100,000.00 on what came back at 1.05. accounts: 20,000,000.00 euros committed, 12,000,000.00 called at 1.05 and 1,000,000.00 of income back on the Friday, valued at 12,500,000.00: on 2024-03-31 what is committed and the 8,000,000.00 still to call count at the rate of 2023-12-29, 93 days earlier, so 22,000,000.00 and 8,800,000.00 dollars; on 2024-04-08 that rate is 101 days old, so the two are open and nothing else is; without the rate of the Friday the income, the value and what is open wait for it. A statement of totals gives 2,500,000.00 still to call: open on the day asked for, while its totals have no day. A commitment nobody called is there with its own amount alone. moves: what a line of a client package has between its two values. euro_line is worth 9,000,000.00 on 2022-06-30 and 12,500,000.00 on 2023-12-31, and 1,000,000.00 was paid in on the Friday: 1,100,000.00 dollars, so beside 9,450,000.00 at 1.05 and 13,750,000.00 at 1.10 the line has a gain of 3,200,000.00, of which 2,750,000.00 is the gain of 2,500,000.00 euros and 450,000.00 what the rate did to the 9,000,000.00. Without the rate of the Friday what was paid in waits for it. euro_line_told has a statement with 2,000,000.00 more than is on record: that total has no day, so what was paid in is open in dollars and known in euros. The IRRs over three flows and more are solved by bisection.",
+  "tolerance": "0",
+  "input": {
+    "rates": [
+      {
+        "date": "2023-12-29",
+        "currency": "EUR",
+        "dollars": "1.1"
+      },
+      {
+        "date": "2021-03-15",
+        "currency": "EUR",
+        "dollars": "1.2"
+      },
+      {
+        "date": "2022-06-30",
+        "currency": "EUR",
+        "dollars": "1.05"
+      },
+      {
+        "date": "2024-12-31",
+        "currency": "EUR",
+        "dollars": "1.04"
+      },
+      {
+        "date": "2021-03-15",
+        "currency": "GBP",
+        "dollars": "1.4"
+      },
+      {
+        "date": "2023-12-29",
+        "currency": "GBP",
+        "dollars": "1.27"
+      },
+      {
+        "date": "2024-12-31",
+        "currency": "GBP",
+        "dollars": "1.25"
+      },
+      {
+        "date": "2023-12-29",
+        "currency": "JPY",
+        "dollars": "0.00671234"
+      }
+    ],
+    "positions": {
+      "dollars": {
+        "currency": "USD",
+        "flows": [
+          {
+            "date": "2021-03-15",
+            "kind": "contribution",
+            "amount": "-5000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-12-31",
+            "state": "Locked",
+            "fairValue": "6000000.00"
+          }
+        ],
+        "exitDate": null
+      },
+      "euro": {
+        "currency": "EUR",
+        "flows": [
+          {
+            "date": "2021-03-15",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2022-06-30",
+            "kind": "distribution",
+            "amount": "2000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-12-31",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          }
+        ],
+        "exitDate": null
+      },
+      "pounds": {
+        "currency": "GBP",
+        "flows": [
+          {
+            "date": "2021-03-15",
+            "kind": "contribution",
+            "amount": "-4000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-12-31",
+            "state": "Locked",
+            "fairValue": "5000000.00"
+          }
+        ],
+        "exitDate": null
+      },
+      "euro_called_since": {
+        "currency": "EUR",
+        "flows": [
+          {
+            "date": "2021-03-15",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2022-06-30",
+            "kind": "distribution",
+            "amount": "2000000.00"
+          },
+          {
+            "date": "2024-12-31",
+            "kind": "contribution",
+            "amount": "-1000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-12-31",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          }
+        ],
+        "exitDate": null
+      },
+      "euro_with_a_fee": {
+        "currency": "EUR",
+        "flows": [
+          {
+            "date": "2021-03-15",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2022-06-30",
+            "kind": "fee",
+            "amount": "-50000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-12-31",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          }
+        ],
+        "exitDate": null
+      },
+      "euro_sold": {
+        "currency": "EUR",
+        "flows": [
+          {
+            "date": "2021-03-15",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2022-06-30",
+            "kind": "distribution",
+            "amount": "2000000.00"
+          },
+          {
+            "date": "2024-12-31",
+            "kind": "distribution",
+            "amount": "13000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-12-31",
+            "state": "Locked",
+            "fairValue": "12000000.00"
+          }
+        ],
+        "exitDate": "2024-12-31"
+      },
+      "euro_stated": {
+        "currency": "EUR",
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2023-12-31",
+            "state": "Locked",
+            "fairValue": "9000000.00"
+          }
+        ],
+        "exitDate": null,
+        "statements": [
+          {
+            "asOf": "2023-12-31",
+            "source": "capital_account",
+            "paidIn": "8000000.00",
+            "cost": null,
+            "distributions": "1000000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      },
+      "euro_unmarked": {
+        "currency": "EUR",
+        "flows": [
+          {
+            "date": "2021-03-15",
+            "kind": "contribution",
+            "amount": "-3000000.00"
+          }
+        ],
+        "marks": [],
+        "exitDate": null
+      },
+      "euro_unpaid": {
+        "currency": "EUR",
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2023-12-31",
+            "state": "Locked",
+            "fairValue": "5000000.00"
+          }
+        ],
+        "exitDate": null
+      },
+      "euro_written_off": {
+        "currency": "EUR",
+        "flows": [
+          {
+            "date": "2021-03-15",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2022-12-31",
+            "state": "Locked",
+            "fairValue": "0.00"
+          }
+        ],
+        "exitDate": null
+      },
+      "euro_used_up": {
+        "currency": "EUR",
+        "flows": [
+          {
+            "date": "2021-03-15",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2024-12-31",
+            "kind": "recallable",
+            "amount": "1500000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-12-29",
+            "state": "Locked",
+            "fairValue": "1000000.00"
+          }
+        ],
+        "exitDate": null
+      },
+      "euro_line": {
+        "currency": "EUR",
+        "flows": [
+          {
+            "date": "2021-03-15",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2022-06-30",
+            "kind": "distribution",
+            "amount": "2000000.00"
+          },
+          {
+            "date": "2023-12-29",
+            "kind": "contribution",
+            "amount": "-1000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2022-06-30",
+            "state": "Locked",
+            "fairValue": "9000000.00"
+          },
+          {
+            "periodEnd": "2023-12-31",
+            "state": "Locked",
+            "fairValue": "12500000.00"
+          }
+        ],
+        "exitDate": null
+      },
+      "euro_line_told": {
+        "currency": "EUR",
+        "flows": [
+          {
+            "date": "2021-03-15",
+            "kind": "contribution",
+            "amount": "-10000000.00"
+          },
+          {
+            "date": "2022-06-30",
+            "kind": "distribution",
+            "amount": "2000000.00"
+          },
+          {
+            "date": "2023-12-29",
+            "kind": "contribution",
+            "amount": "-1000000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2022-06-30",
+            "state": "Locked",
+            "fairValue": "9000000.00"
+          },
+          {
+            "periodEnd": "2023-12-31",
+            "state": "Locked",
+            "fairValue": "14500000.00"
+          }
+        ],
+        "exitDate": null,
+        "statements": [
+          {
+            "asOf": "2022-06-30",
+            "source": "capital_account",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "2000000.00",
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2023-12-31",
+            "source": "capital_account",
+            "paidIn": "13000000.00",
+            "cost": null,
+            "distributions": "2000000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ]
+      }
+    },
+    "lookups": [
+      {
+        "currency": "EUR",
+        "day": "2023-12-29",
+        "daysBack": 4
+      },
+      {
+        "currency": "EUR",
+        "day": "2023-12-31",
+        "daysBack": 4
+      },
+      {
+        "currency": "EUR",
+        "day": "2024-01-02",
+        "daysBack": 4
+      },
+      {
+        "currency": "EUR",
+        "day": "2024-01-03",
+        "daysBack": 4
+      },
+      {
+        "currency": "EUR",
+        "day": "2021-03-14",
+        "daysBack": 4
+      },
+      {
+        "currency": "EUR",
+        "day": "2024-04-07",
+        "daysBack": 100
+      },
+      {
+        "currency": "EUR",
+        "day": "2024-04-08",
+        "daysBack": 100
+      },
+      {
+        "currency": "EUR",
+        "day": "2025-01-01",
+        "daysBack": 4
+      },
+      {
+        "currency": "USD",
+        "day": "1999-12-31",
+        "daysBack": 0
+      },
+      {
+        "currency": "CHF",
+        "day": "2023-12-29",
+        "daysBack": 4
+      }
+    ],
+    "amounts": [
+      {
+        "amount": "8000000.00",
+        "from": "EUR",
+        "to": "USD",
+        "day": "2024-03-31",
+        "daysBack": 100
+      },
+      {
+        "amount": "8000000.00",
+        "from": "EUR",
+        "to": "USD",
+        "day": "2024-04-08",
+        "daysBack": 100
+      },
+      {
+        "amount": "0.00",
+        "from": "EUR",
+        "to": "USD",
+        "day": "2000-01-01",
+        "daysBack": 4
+      },
+      {
+        "amount": "0.01",
+        "from": "JPY",
+        "to": "USD",
+        "day": "2023-12-29",
+        "daysBack": 4
+      },
+      {
+        "amount": "100.00",
+        "from": "EUR",
+        "to": "GBP",
+        "day": "2023-12-31",
+        "daysBack": 4
+      },
+      {
+        "amount": "-100.00",
+        "from": "GBP",
+        "to": "EUR",
+        "day": "2023-12-31",
+        "daysBack": 4
+      },
+      {
+        "amount": "9999999999999999.99",
+        "from": "EUR",
+        "to": "USD",
+        "day": "2024-12-31",
+        "daysBack": 4
+      },
+      {
+        "amount": "1.00",
+        "from": "EUR",
+        "to": "CHF",
+        "day": "2024-01-03",
+        "daysBack": 4
+      },
+      {
+        "amount": "5.00",
+        "from": "CHF",
+        "to": "CHF",
+        "day": "2024-01-03",
+        "daysBack": 4
+      }
+    ],
+    "cases": [
+      {
+        "position": "euro",
+        "asOf": "2023-12-31",
+        "to": "USD",
+        "daysBack": 4
+      },
+      {
+        "position": "euro",
+        "asOf": "2023-12-31",
+        "to": "EUR",
+        "daysBack": 4
+      },
+      {
+        "position": "euro",
+        "asOf": "2023-12-31",
+        "to": "USD",
+        "daysBack": 4,
+        "without": ["EUR 2022-06-30"]
+      },
+      {
+        "position": "euro",
+        "asOf": "2023-12-31",
+        "to": "USD",
+        "daysBack": 4,
+        "without": ["EUR 2023-12-29"]
+      },
+      {
+        "position": "euro",
+        "asOf": "2023-12-31",
+        "to": "GBP",
+        "daysBack": 4
+      },
+      {
+        "position": "pounds",
+        "asOf": "2023-12-31",
+        "to": "EUR",
+        "daysBack": 4
+      },
+      {
+        "position": "euro_called_since",
+        "asOf": "2024-12-31",
+        "to": "USD",
+        "daysBack": 4
+      },
+      {
+        "position": "euro_called_since",
+        "asOf": "2024-12-31",
+        "to": "USD",
+        "daysBack": 4,
+        "without": ["EUR 2024-12-31"]
+      },
+      {
+        "position": "euro_with_a_fee",
+        "asOf": "2023-12-31",
+        "to": "USD",
+        "daysBack": 4,
+        "without": ["EUR 2022-06-30"]
+      },
+      {
+        "position": "euro_sold",
+        "asOf": "2025-06-30",
+        "to": "USD",
+        "daysBack": 4
+      },
+      {
+        "position": "euro_stated",
+        "asOf": "2023-12-31",
+        "to": "USD",
+        "daysBack": 4
+      },
+      {
+        "position": "euro_unmarked",
+        "asOf": "2023-12-31",
+        "to": "USD",
+        "daysBack": 4
+      },
+      {
+        "position": "euro_unpaid",
+        "asOf": "2023-12-31",
+        "to": "USD",
+        "daysBack": 4
+      },
+      {
+        "position": "euro_used_up",
+        "asOf": "2024-12-31",
+        "to": "USD",
+        "daysBack": 4
+      },
+      {
+        "position": "euro_stated",
+        "asOf": "2023-12-31",
+        "to": "USD",
+        "daysBack": 4,
+        "without": ["EUR 2023-12-29"]
+      },
+      {
+        "position": "dollars",
+        "asOf": "2023-12-31",
+        "to": "EUR",
+        "daysBack": 4
+      },
+      {
+        "position": "euro_written_off",
+        "asOf": "2022-12-31",
+        "to": "USD",
+        "daysBack": 4
+      }
+    ],
+    "pools": [
+      {
+        "positions": ["dollars", "euro", "pounds"],
+        "asOf": "2023-12-31",
+        "to": "USD",
+        "daysBack": 4
+      },
+      {
+        "positions": ["dollars", "euro", "pounds"],
+        "asOf": "2023-12-31",
+        "to": "USD",
+        "daysBack": 4,
+        "without": ["EUR 2022-06-30"]
+      },
+      {
+        "positions": ["dollars", "euro", "pounds"],
+        "asOf": "2023-12-31",
+        "to": "USD",
+        "daysBack": 4,
+        "without": ["EUR 2023-12-29", "GBP 2023-12-29"]
+      },
+      {
+        "positions": ["dollars", "euro", "euro_stated"],
+        "asOf": "2023-12-31",
+        "to": "USD",
+        "daysBack": 4
+      },
+      {
+        "positions": ["dollars", "euro", "pounds"],
+        "asOf": "2023-12-31",
+        "to": "EUR",
+        "daysBack": 4
+      },
+      {
+        "positions": ["euro_unmarked", "euro"],
+        "asOf": "2023-12-31",
+        "to": "USD",
+        "daysBack": 4,
+        "without": ["EUR 2022-06-30"]
+      },
+      {
+        "positions": ["euro_stated", "euro_stated"],
+        "asOf": "2023-12-31",
+        "to": "USD",
+        "daysBack": 4,
+        "without": ["EUR 2023-12-29"]
+      },
+      {
+        "positions": ["euro", "euro_unpaid"],
+        "asOf": "2023-12-31",
+        "to": "USD",
+        "daysBack": 4
+      }
+    ],
+    "gains": [
+      {
+        "position": "euro",
+        "asOf": "2023-12-31",
+        "to": "USD",
+        "daysBack": 4,
+        "entry": {
+          "ebitda": "10000000.00",
+          "ev": "100000000.00",
+          "netDebt": "40000000.00",
+          "revenue": "50000000.00"
+        },
+        "current": {
+          "ebitda": "12000000.00",
+          "ev": "132000000.00",
+          "netDebt": "42000000.00",
+          "revenue": "57500000.00"
+        }
+      },
+      {
+        "position": "euro_sold",
+        "asOf": "2025-06-30",
+        "to": "USD",
+        "daysBack": 4,
+        "entry": {
+          "ebitda": "10000000.00",
+          "ev": "100000000.00",
+          "netDebt": "40000000.00"
+        },
+        "current": {
+          "ebitda": "12000000.00",
+          "ev": "132000000.00",
+          "netDebt": "42000000.00"
+        }
+      },
+      {
+        "position": "euro",
+        "asOf": "2023-12-31",
+        "to": "USD",
+        "daysBack": 4,
+        "without": ["EUR 2022-06-30"],
+        "entry": {
+          "ebitda": "10000000.00",
+          "ev": "100000000.00",
+          "netDebt": "40000000.00",
+          "revenue": "50000000.00"
+        },
+        "current": {
+          "ebitda": "12000000.00",
+          "ev": "132000000.00",
+          "netDebt": "42000000.00",
+          "revenue": "57500000.00"
+        }
+      },
+      {
+        "position": "dollars",
+        "asOf": "2023-12-31",
+        "to": "USD",
+        "daysBack": 4,
+        "entry": {
+          "ebitda": "10000000.00",
+          "ev": "100000000.00",
+          "netDebt": "40000000.00",
+          "revenue": "50000000.00"
+        },
+        "current": {
+          "ebitda": "12000000.00",
+          "ev": "132000000.00",
+          "netDebt": "42000000.00",
+          "revenue": "57500000.00"
+        }
+      }
+    ],
+    "accounts": [
+      {
+        "currency": "EUR",
+        "to": "USD",
+        "daysBack": 4,
+        "openDaysBack": 100,
+        "commitment": "20000000.00",
+        "flows": [
+          {
+            "date": "2022-06-30",
+            "kind": "contribution",
+            "amount": "-12000000.00",
+            "character": null
+          },
+          {
+            "date": "2023-12-29",
+            "kind": "distribution",
+            "amount": "1000000.00",
+            "character": "income"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-12-31",
+            "state": "Locked",
+            "fairValue": "12500000.00"
+          }
+        ],
+        "exitDate": null,
+        "asOf": "2024-03-31"
+      },
+      {
+        "currency": "EUR",
+        "to": "USD",
+        "daysBack": 4,
+        "openDaysBack": 100,
+        "commitment": "20000000.00",
+        "flows": [
+          {
+            "date": "2022-06-30",
+            "kind": "contribution",
+            "amount": "-12000000.00",
+            "character": null
+          },
+          {
+            "date": "2023-12-29",
+            "kind": "distribution",
+            "amount": "1000000.00",
+            "character": "income"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-12-31",
+            "state": "Locked",
+            "fairValue": "12500000.00"
+          }
+        ],
+        "exitDate": null,
+        "asOf": "2024-04-08"
+      },
+      {
+        "currency": "EUR",
+        "to": "USD",
+        "daysBack": 4,
+        "openDaysBack": 100,
+        "commitment": "20000000.00",
+        "flows": [
+          {
+            "date": "2022-06-30",
+            "kind": "contribution",
+            "amount": "-12000000.00",
+            "character": null
+          },
+          {
+            "date": "2023-12-29",
+            "kind": "distribution",
+            "amount": "1000000.00",
+            "character": "income"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-12-31",
+            "state": "Locked",
+            "fairValue": "12500000.00"
+          }
+        ],
+        "exitDate": null,
+        "asOf": "2023-12-31",
+        "without": ["EUR 2023-12-29"]
+      },
+      {
+        "currency": "EUR",
+        "to": "USD",
+        "daysBack": 4,
+        "openDaysBack": 100,
+        "commitment": "10000000.00",
+        "flows": [],
+        "statements": [
+          {
+            "asOf": "2023-12-31",
+            "source": "capital_account",
+            "paidIn": "8000000.00",
+            "cost": null,
+            "distributions": "1000000.00",
+            "recallable": null,
+            "unfunded": "2500000.00"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2023-12-31",
+            "state": "Locked",
+            "fairValue": "9000000.00"
+          }
+        ],
+        "exitDate": null,
+        "asOf": "2023-12-31"
+      },
+      {
+        "currency": "EUR",
+        "to": "USD",
+        "daysBack": 4,
+        "openDaysBack": 100,
+        "commitment": "5000000.00",
+        "flows": [],
+        "marks": null,
+        "exitDate": null,
+        "asOf": "2024-03-31"
+      }
+    ],
+    "moves": [
+      {
+        "position": "euro_line",
+        "from": "2022-06-30",
+        "asOf": "2023-12-31",
+        "to": "USD",
+        "daysBack": 4
+      },
+      {
+        "position": "euro_line",
+        "from": null,
+        "asOf": "2022-06-30",
+        "to": "USD",
+        "daysBack": 4
+      },
+      {
+        "position": "euro_line",
+        "from": "2022-06-30",
+        "asOf": "2023-12-31",
+        "to": "EUR",
+        "daysBack": 4
+      },
+      {
+        "position": "euro_line",
+        "from": "2022-06-30",
+        "asOf": "2023-12-31",
+        "to": "USD",
+        "daysBack": 4,
+        "without": ["EUR 2023-12-29"]
+      },
+      {
+        "position": "euro_line_told",
+        "from": "2022-06-30",
+        "asOf": "2023-12-31",
+        "to": "USD",
+        "daysBack": 4
+      },
+      {
+        "position": "euro_line_told",
+        "from": "2022-06-30",
+        "asOf": "2023-12-31",
+        "to": "EUR",
+        "daysBack": 4
+      },
+      {
+        "position": "euro_stated",
+        "from": null,
+        "asOf": "2023-12-31",
+        "to": "USD",
+        "daysBack": 4
+      },
+      {
+        "position": "euro_unpaid",
+        "from": null,
+        "asOf": "2023-12-31",
+        "to": "USD",
+        "daysBack": 4
+      },
+      {
+        "position": "euro_sold",
+        "from": "2023-12-31",
+        "asOf": "2024-12-31",
+        "to": "USD",
+        "daysBack": 4
+      },
+      {
+        "position": "euro_line",
+        "from": null,
+        "asOf": "2022-06-30",
+        "to": "GBP",
+        "daysBack": 4
+      }
+    ]
+  },
+  "expected": {
+    "lookups": [
+      {
+        "date": "2023-12-29",
+        "dollars": "1.1"
+      },
+      {
+        "date": "2023-12-29",
+        "dollars": "1.1"
+      },
+      {
+        "date": "2023-12-29",
+        "dollars": "1.1"
+      },
+      null,
+      null,
+      {
+        "date": "2023-12-29",
+        "dollars": "1.1"
+      },
+      null,
+      {
+        "date": "2024-12-31",
+        "dollars": "1.04"
+      },
+      {
+        "date": "1999-12-31",
+        "dollars": "1"
+      },
+      null
+    ],
+    "amounts": [
+      {
+        "amount": "8800000",
+        "used": [
+          {
+            "currency": "EUR",
+            "day": "2024-03-31",
+            "date": "2023-12-29",
+            "dollars": "1.1"
+          }
+        ],
+        "needed": []
+      },
+      {
+        "amount": null,
+        "used": [],
+        "needed": [
+          {
+            "currency": "EUR",
+            "day": "2024-04-08"
+          }
+        ]
+      },
+      {
+        "amount": "0",
+        "used": [],
+        "needed": []
+      },
+      {
+        "amount": "0.0000671234",
+        "used": [
+          {
+            "currency": "JPY",
+            "day": "2023-12-29",
+            "date": "2023-12-29",
+            "dollars": "0.00671234"
+          }
+        ],
+        "needed": []
+      },
+      {
+        "amount": "86.6141732283",
+        "used": [
+          {
+            "currency": "EUR",
+            "day": "2023-12-31",
+            "date": "2023-12-29",
+            "dollars": "1.1"
+          },
+          {
+            "currency": "GBP",
+            "day": "2023-12-31",
+            "date": "2023-12-29",
+            "dollars": "1.27"
+          }
+        ],
+        "needed": []
+      },
+      {
+        "amount": "-115.4545454545",
+        "used": [
+          {
+            "currency": "GBP",
+            "day": "2023-12-31",
+            "date": "2023-12-29",
+            "dollars": "1.27"
+          },
+          {
+            "currency": "EUR",
+            "day": "2023-12-31",
+            "date": "2023-12-29",
+            "dollars": "1.1"
+          }
+        ],
+        "needed": []
+      },
+      {
+        "amount": "10399999999999999.9896",
+        "used": [
+          {
+            "currency": "EUR",
+            "day": "2024-12-31",
+            "date": "2024-12-31",
+            "dollars": "1.04"
+          }
+        ],
+        "needed": []
+      },
+      {
+        "amount": null,
+        "used": [],
+        "needed": [
+          {
+            "currency": "EUR",
+            "day": "2024-01-03"
+          },
+          {
+            "currency": "CHF",
+            "day": "2024-01-03"
+          }
+        ]
+      },
+      {
+        "amount": "5",
+        "used": [],
+        "needed": []
+      }
+    ],
+    "cases": [
+      {
+        "count": 1,
+        "invested": "12000000",
+        "distributions": "2100000",
+        "nav": "13200000",
+        "dpi": "0.175",
+        "rvpi": "1.1",
+        "tvpi": "1.275",
+        "grossMoic": "1.275",
+        "grossIrr": "0.098831506",
+        "irrFlag": null,
+        "reported": {
+          "amount": "13200000",
+          "date": "2023-12-31",
+          "countedFrom": "2023-12-31",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        },
+        "conversion": {
+          "from": "EUR",
+          "to": "USD",
+          "open": {
+            "value": false,
+            "paidIn": false,
+            "received": false,
+            "irr": false
+          },
+          "undated": false,
+          "needed": [],
+          "used": [
+            {
+              "currency": "EUR",
+              "day": "2021-03-15",
+              "date": "2021-03-15",
+              "dollars": "1.2"
+            },
+            {
+              "currency": "EUR",
+              "day": "2022-06-30",
+              "date": "2022-06-30",
+              "dollars": "1.05"
+            },
+            {
+              "currency": "EUR",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.1"
+            }
+          ],
+          "valueAt": [
+            {
+              "currency": "EUR",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.1"
+            }
+          ],
+          "partsOn": "2023-12-31"
+        }
+      },
+      {
+        "count": 1,
+        "invested": "10000000",
+        "distributions": "2000000",
+        "nav": "12000000",
+        "dpi": "0.2",
+        "rvpi": "1.2",
+        "tvpi": "1.4",
+        "grossMoic": "1.4",
+        "grossIrr": "0.1402680723",
+        "irrFlag": null,
+        "reported": {
+          "amount": "12000000",
+          "date": "2023-12-31",
+          "countedFrom": "2023-12-31",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        },
+        "conversion": null
+      },
+      {
+        "count": 1,
+        "invested": "12000000",
+        "distributions": null,
+        "nav": "13200000",
+        "dpi": null,
+        "rvpi": "1.1",
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "rate_missing",
+        "reported": {
+          "amount": "13200000",
+          "date": "2023-12-31",
+          "countedFrom": "2023-12-31",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        },
+        "conversion": {
+          "from": "EUR",
+          "to": "USD",
+          "open": {
+            "value": false,
+            "paidIn": false,
+            "received": true,
+            "irr": true
+          },
+          "undated": false,
+          "needed": [
+            {
+              "currency": "EUR",
+              "day": "2022-06-30"
+            }
+          ],
+          "used": [
+            {
+              "currency": "EUR",
+              "day": "2021-03-15",
+              "date": "2021-03-15",
+              "dollars": "1.2"
+            },
+            {
+              "currency": "EUR",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.1"
+            }
+          ],
+          "valueAt": [
+            {
+              "currency": "EUR",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.1"
+            }
+          ],
+          "partsOn": null
+        }
+      },
+      {
+        "count": 1,
+        "invested": "12000000",
+        "distributions": "2100000",
+        "nav": null,
+        "dpi": "0.175",
+        "rvpi": null,
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "rate_missing",
+        "reported": null,
+        "conversion": {
+          "from": "EUR",
+          "to": "USD",
+          "open": {
+            "value": true,
+            "paidIn": false,
+            "received": false,
+            "irr": true
+          },
+          "undated": false,
+          "needed": [
+            {
+              "currency": "EUR",
+              "day": "2023-12-31"
+            }
+          ],
+          "used": [
+            {
+              "currency": "EUR",
+              "day": "2021-03-15",
+              "date": "2021-03-15",
+              "dollars": "1.2"
+            },
+            {
+              "currency": "EUR",
+              "day": "2022-06-30",
+              "date": "2022-06-30",
+              "dollars": "1.05"
+            }
+          ],
+          "valueAt": [],
+          "partsOn": null
+        }
+      },
+      {
+        "count": 1,
+        "invested": "8571428.5714285714",
+        "distributions": null,
+        "nav": "10393700.7874015748",
+        "dpi": null,
+        "rvpi": "1.2125984252",
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "rate_missing",
+        "reported": {
+          "amount": "10393700.7874015748",
+          "date": "2023-12-31",
+          "countedFrom": "2023-12-31",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        },
+        "conversion": {
+          "from": "EUR",
+          "to": "GBP",
+          "open": {
+            "value": false,
+            "paidIn": false,
+            "received": true,
+            "irr": true
+          },
+          "undated": false,
+          "needed": [
+            {
+              "currency": "GBP",
+              "day": "2022-06-30"
+            }
+          ],
+          "used": [
+            {
+              "currency": "EUR",
+              "day": "2021-03-15",
+              "date": "2021-03-15",
+              "dollars": "1.2"
+            },
+            {
+              "currency": "GBP",
+              "day": "2021-03-15",
+              "date": "2021-03-15",
+              "dollars": "1.4"
+            },
+            {
+              "currency": "EUR",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.1"
+            },
+            {
+              "currency": "GBP",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.27"
+            }
+          ],
+          "valueAt": [
+            {
+              "currency": "EUR",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.1"
+            },
+            {
+              "currency": "GBP",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.27"
+            }
+          ],
+          "partsOn": null
+        }
+      },
+      {
+        "count": 1,
+        "invested": "4666666.6666666667",
+        "distributions": "0",
+        "nav": "5772727.2727272727",
+        "dpi": "0",
+        "rvpi": "1.237012987",
+        "tvpi": "1.237012987",
+        "grossMoic": "1.237012987",
+        "grossIrr": "0.0790041601",
+        "irrFlag": null,
+        "reported": {
+          "amount": "5772727.2727272727",
+          "date": "2023-12-31",
+          "countedFrom": "2023-12-31",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        },
+        "conversion": {
+          "from": "GBP",
+          "to": "EUR",
+          "open": {
+            "value": false,
+            "paidIn": false,
+            "received": false,
+            "irr": false
+          },
+          "undated": false,
+          "needed": [],
+          "used": [
+            {
+              "currency": "EUR",
+              "day": "2021-03-15",
+              "date": "2021-03-15",
+              "dollars": "1.2"
+            },
+            {
+              "currency": "GBP",
+              "day": "2021-03-15",
+              "date": "2021-03-15",
+              "dollars": "1.4"
+            },
+            {
+              "currency": "EUR",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.1"
+            },
+            {
+              "currency": "GBP",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.27"
+            }
+          ],
+          "valueAt": [
+            {
+              "currency": "GBP",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.27"
+            },
+            {
+              "currency": "EUR",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.1"
+            }
+          ],
+          "partsOn": "2023-12-31"
+        }
+      },
+      {
+        "count": 1,
+        "invested": "13040000",
+        "distributions": "2100000",
+        "nav": "14300000",
+        "dpi": "0.1610429448",
+        "rvpi": "1.0966257669",
+        "tvpi": "1.2576687117",
+        "grossMoic": "1.2576687117",
+        "grossIrr": "0.098831506",
+        "irrFlag": null,
+        "reported": {
+          "amount": "13200000",
+          "date": "2023-12-31",
+          "countedFrom": "2023-12-31",
+          "paidInSince": "1100000",
+          "receivedSince": "0",
+          "usedUp": false
+        },
+        "conversion": {
+          "from": "EUR",
+          "to": "USD",
+          "open": {
+            "value": false,
+            "paidIn": false,
+            "received": false,
+            "irr": false
+          },
+          "undated": false,
+          "needed": [],
+          "used": [
+            {
+              "currency": "EUR",
+              "day": "2021-03-15",
+              "date": "2021-03-15",
+              "dollars": "1.2"
+            },
+            {
+              "currency": "EUR",
+              "day": "2022-06-30",
+              "date": "2022-06-30",
+              "dollars": "1.05"
+            },
+            {
+              "currency": "EUR",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.1"
+            },
+            {
+              "currency": "EUR",
+              "day": "2024-12-31",
+              "date": "2024-12-31",
+              "dollars": "1.04"
+            }
+          ],
+          "valueAt": [
+            {
+              "currency": "EUR",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.1"
+            }
+          ],
+          "partsOn": "2023-12-31"
+        }
+      },
+      {
+        "count": 1,
+        "invested": null,
+        "distributions": null,
+        "nav": "14300000",
+        "dpi": null,
+        "rvpi": null,
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": "0.098831506",
+        "irrFlag": null,
+        "reported": {
+          "amount": "13200000",
+          "date": "2023-12-31",
+          "countedFrom": "2023-12-31",
+          "paidInSince": "1100000",
+          "receivedSince": "0",
+          "usedUp": false
+        },
+        "conversion": {
+          "from": "EUR",
+          "to": "USD",
+          "open": {
+            "value": false,
+            "paidIn": true,
+            "received": false,
+            "irr": false
+          },
+          "undated": false,
+          "needed": [
+            {
+              "currency": "EUR",
+              "day": "2024-12-31"
+            }
+          ],
+          "used": [
+            {
+              "currency": "EUR",
+              "day": "2021-03-15",
+              "date": "2021-03-15",
+              "dollars": "1.2"
+            },
+            {
+              "currency": "EUR",
+              "day": "2022-06-30",
+              "date": "2022-06-30",
+              "dollars": "1.05"
+            },
+            {
+              "currency": "EUR",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.1"
+            }
+          ],
+          "valueAt": [
+            {
+              "currency": "EUR",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.1"
+            }
+          ],
+          "partsOn": null
+        }
+      },
+      {
+        "count": 1,
+        "invested": "12000000",
+        "distributions": "0",
+        "nav": "13200000",
+        "dpi": "0",
+        "rvpi": "1.1",
+        "tvpi": "1.1",
+        "grossMoic": "1.1",
+        "grossIrr": null,
+        "irrFlag": "rate_missing",
+        "reported": {
+          "amount": "13200000",
+          "date": "2023-12-31",
+          "countedFrom": "2023-12-31",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        },
+        "conversion": {
+          "from": "EUR",
+          "to": "USD",
+          "open": {
+            "value": false,
+            "paidIn": false,
+            "received": false,
+            "irr": true
+          },
+          "undated": false,
+          "needed": [
+            {
+              "currency": "EUR",
+              "day": "2022-06-30"
+            }
+          ],
+          "used": [
+            {
+              "currency": "EUR",
+              "day": "2021-03-15",
+              "date": "2021-03-15",
+              "dollars": "1.2"
+            },
+            {
+              "currency": "EUR",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.1"
+            }
+          ],
+          "valueAt": [
+            {
+              "currency": "EUR",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.1"
+            }
+          ],
+          "partsOn": "2023-12-31"
+        }
+      },
+      {
+        "count": 1,
+        "invested": "12000000",
+        "distributions": "15620000",
+        "nav": "0",
+        "dpi": "1.3016666667",
+        "rvpi": "0",
+        "tvpi": "1.3016666667",
+        "grossMoic": "1.3016666667",
+        "grossIrr": "0.0798099244",
+        "irrFlag": null,
+        "reported": null,
+        "conversion": {
+          "from": "EUR",
+          "to": "USD",
+          "open": {
+            "value": false,
+            "paidIn": false,
+            "received": false,
+            "irr": false
+          },
+          "undated": false,
+          "needed": [],
+          "used": [
+            {
+              "currency": "EUR",
+              "day": "2021-03-15",
+              "date": "2021-03-15",
+              "dollars": "1.2"
+            },
+            {
+              "currency": "EUR",
+              "day": "2022-06-30",
+              "date": "2022-06-30",
+              "dollars": "1.05"
+            },
+            {
+              "currency": "EUR",
+              "day": "2024-12-31",
+              "date": "2024-12-31",
+              "dollars": "1.04"
+            }
+          ],
+          "valueAt": [],
+          "partsOn": "2024-12-31"
+        }
+      },
+      {
+        "count": 1,
+        "invested": null,
+        "distributions": null,
+        "nav": "9900000",
+        "dpi": null,
+        "rvpi": null,
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "reported": {
+          "amount": "9900000",
+          "date": "2023-12-31",
+          "countedFrom": "2023-12-31",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        },
+        "conversion": {
+          "from": "EUR",
+          "to": "USD",
+          "open": {
+            "value": false,
+            "paidIn": true,
+            "received": true,
+            "irr": false
+          },
+          "undated": true,
+          "needed": [],
+          "used": [
+            {
+              "currency": "EUR",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.1"
+            }
+          ],
+          "valueAt": [
+            {
+              "currency": "EUR",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.1"
+            }
+          ],
+          "partsOn": null
+        }
+      },
+      {
+        "count": 1,
+        "invested": "3600000",
+        "distributions": "0",
+        "nav": null,
+        "dpi": "0",
+        "rvpi": null,
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "no_valuation",
+        "reported": null,
+        "conversion": {
+          "from": "EUR",
+          "to": "USD",
+          "open": {
+            "value": false,
+            "paidIn": false,
+            "received": false,
+            "irr": false
+          },
+          "undated": false,
+          "needed": [],
+          "used": [
+            {
+              "currency": "EUR",
+              "day": "2021-03-15",
+              "date": "2021-03-15",
+              "dollars": "1.2"
+            }
+          ],
+          "valueAt": [],
+          "partsOn": null
+        }
+      },
+      {
+        "count": 1,
+        "invested": null,
+        "distributions": null,
+        "nav": "5500000",
+        "dpi": null,
+        "rvpi": null,
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "payments_missing",
+        "reported": {
+          "amount": "5500000",
+          "date": "2023-12-31",
+          "countedFrom": "2023-12-31",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        },
+        "conversion": {
+          "from": "EUR",
+          "to": "USD",
+          "open": {
+            "value": false,
+            "paidIn": false,
+            "received": false,
+            "irr": false
+          },
+          "undated": false,
+          "needed": [],
+          "used": [
+            {
+              "currency": "EUR",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.1"
+            }
+          ],
+          "valueAt": [
+            {
+              "currency": "EUR",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.1"
+            }
+          ],
+          "partsOn": null
+        }
+      },
+      {
+        "count": 1,
+        "invested": "12000000",
+        "distributions": "1560000",
+        "nav": "0",
+        "dpi": "0.13",
+        "rvpi": "0",
+        "tvpi": "0.13",
+        "grossMoic": "0.13",
+        "grossIrr": "-0.4154425525",
+        "irrFlag": null,
+        "reported": {
+          "amount": "1100000",
+          "date": "2023-12-29",
+          "countedFrom": "2023-12-29",
+          "paidInSince": "0",
+          "receivedSince": "1650000",
+          "usedUp": true
+        },
+        "conversion": {
+          "from": "EUR",
+          "to": "USD",
+          "open": {
+            "value": false,
+            "paidIn": false,
+            "received": false,
+            "irr": false
+          },
+          "undated": false,
+          "needed": [],
+          "used": [
+            {
+              "currency": "EUR",
+              "day": "2021-03-15",
+              "date": "2021-03-15",
+              "dollars": "1.2"
+            },
+            {
+              "currency": "EUR",
+              "day": "2024-12-31",
+              "date": "2024-12-31",
+              "dollars": "1.04"
+            }
+          ],
+          "valueAt": [],
+          "partsOn": "2024-12-31"
+        }
+      },
+      {
+        "count": 1,
+        "invested": null,
+        "distributions": null,
+        "nav": null,
+        "dpi": null,
+        "rvpi": null,
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "reported": null,
+        "conversion": {
+          "from": "EUR",
+          "to": "USD",
+          "open": {
+            "value": true,
+            "paidIn": true,
+            "received": true,
+            "irr": false
+          },
+          "undated": true,
+          "needed": [
+            {
+              "currency": "EUR",
+              "day": "2023-12-31"
+            }
+          ],
+          "used": [],
+          "valueAt": [],
+          "partsOn": null
+        }
+      },
+      {
+        "count": 1,
+        "invested": "4166666.6666666667",
+        "distributions": "0",
+        "nav": "5454545.4545454545",
+        "dpi": "0",
+        "rvpi": "1.3090909091",
+        "tvpi": "1.3090909091",
+        "grossMoic": "1.3090909091",
+        "grossIrr": "0.1010723245",
+        "irrFlag": null,
+        "reported": {
+          "amount": "5454545.4545454545",
+          "date": "2023-12-31",
+          "countedFrom": "2023-12-31",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        },
+        "conversion": {
+          "from": "USD",
+          "to": "EUR",
+          "open": {
+            "value": false,
+            "paidIn": false,
+            "received": false,
+            "irr": false
+          },
+          "undated": false,
+          "needed": [],
+          "used": [
+            {
+              "currency": "EUR",
+              "day": "2021-03-15",
+              "date": "2021-03-15",
+              "dollars": "1.2"
+            },
+            {
+              "currency": "EUR",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.1"
+            }
+          ],
+          "valueAt": [
+            {
+              "currency": "EUR",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.1"
+            }
+          ],
+          "partsOn": "2023-12-31"
+        }
+      },
+      {
+        "count": 1,
+        "invested": "12000000",
+        "distributions": "0",
+        "nav": "0",
+        "dpi": "0",
+        "rvpi": "0",
+        "tvpi": "0",
+        "grossMoic": "0",
+        "grossIrr": null,
+        "irrFlag": "same_sign",
+        "reported": {
+          "amount": "0",
+          "date": "2022-12-31",
+          "countedFrom": "2022-12-31",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        },
+        "conversion": {
+          "from": "EUR",
+          "to": "USD",
+          "open": {
+            "value": false,
+            "paidIn": false,
+            "received": false,
+            "irr": false
+          },
+          "undated": false,
+          "needed": [],
+          "used": [
+            {
+              "currency": "EUR",
+              "day": "2021-03-15",
+              "date": "2021-03-15",
+              "dollars": "1.2"
+            }
+          ],
+          "valueAt": [],
+          "partsOn": "2021-03-15"
+        }
+      }
+    ],
+    "pools": [
+      {
+        "count": 3,
+        "invested": "22600000",
+        "distributions": "2100000",
+        "nav": "25550000",
+        "dpi": "0.092920354",
+        "rvpi": "1.1305309735",
+        "tvpi": "1.2234513274",
+        "grossMoic": "1.2234513274",
+        "grossIrr": "0.0782515462",
+        "irrFlag": null,
+        "coverage": null
+      },
+      {
+        "count": 3,
+        "invested": "22600000",
+        "distributions": null,
+        "nav": "25550000",
+        "dpi": null,
+        "rvpi": "1.1305309735",
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "rate_missing",
+        "coverage": {
+          "withoutValue": 0,
+          "withoutPayments": 0,
+          "withoutDistributions": 0,
+          "withoutDates": 0,
+          "multiplesOver": {
+            "count": 2,
+            "invested": "10600000",
+            "distributions": "0",
+            "nav": "12350000",
+            "dpi": "0",
+            "rvpi": "1.1650943396",
+            "tvpi": "1.1650943396",
+            "grossMoic": "1.1650943396"
+          },
+          "irrOver": {
+            "count": 2,
+            "grossIrr": "0.0561451354",
+            "irrFlag": null
+          },
+          "withoutRate": 1,
+          "ratesMissing": [
+            {
+              "currency": "EUR",
+              "days": ["2022-06-30"]
+            }
+          ]
+        }
+      },
+      {
+        "count": 3,
+        "invested": "22600000",
+        "distributions": "2100000",
+        "nav": null,
+        "dpi": "0.092920354",
+        "rvpi": null,
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "rate_missing",
+        "coverage": {
+          "withoutValue": 0,
+          "withoutPayments": 0,
+          "withoutDistributions": 0,
+          "withoutDates": 0,
+          "multiplesOver": {
+            "count": 1,
+            "invested": "5000000",
+            "distributions": "0",
+            "nav": "6000000",
+            "dpi": "0",
+            "rvpi": "1.2",
+            "tvpi": "1.2",
+            "grossMoic": "1.2"
+          },
+          "irrOver": {
+            "count": 1,
+            "grossIrr": "0.0673496544",
+            "irrFlag": null
+          },
+          "withoutRate": 2,
+          "ratesMissing": [
+            {
+              "currency": "EUR",
+              "days": ["2023-12-31"]
+            },
+            {
+              "currency": "GBP",
+              "days": ["2023-12-31"]
+            }
+          ]
+        }
+      },
+      {
+        "count": 3,
+        "invested": null,
+        "distributions": null,
+        "nav": "29100000",
+        "dpi": null,
+        "rvpi": null,
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "coverage": {
+          "withoutValue": 0,
+          "withoutPayments": 0,
+          "withoutDistributions": 0,
+          "withoutDates": 1,
+          "multiplesOver": {
+            "count": 2,
+            "invested": "17000000",
+            "distributions": "2100000",
+            "nav": "19200000",
+            "dpi": "0.1235294118",
+            "rvpi": "1.1294117647",
+            "tvpi": "1.2529411765",
+            "grossMoic": "1.2529411765"
+          },
+          "irrOver": {
+            "count": 2,
+            "grossIrr": "0.0891653598",
+            "irrFlag": null
+          },
+          "withoutDay": 1
+        }
+      },
+      {
+        "count": 3,
+        "invested": "18833333.3333333334",
+        "distributions": "2000000",
+        "nav": "23227272.7272727272",
+        "dpi": "0.1061946903",
+        "rvpi": "1.2333065165",
+        "tvpi": "1.3395012068",
+        "grossMoic": "1.3395012068",
+        "grossIrr": "0.1157585245",
+        "irrFlag": null,
+        "coverage": null
+      },
+      {
+        "count": 2,
+        "invested": "15600000",
+        "distributions": null,
+        "nav": null,
+        "dpi": null,
+        "rvpi": null,
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "no_valuation",
+        "coverage": {
+          "withoutValue": 1,
+          "withoutPayments": 0,
+          "withoutDistributions": 0,
+          "withoutDates": 0,
+          "multiplesOver": null,
+          "irrOver": null,
+          "withoutRate": 1,
+          "ratesMissing": [
+            {
+              "currency": "EUR",
+              "days": ["2022-06-30"]
+            }
+          ]
+        }
+      },
+      {
+        "count": 2,
+        "invested": null,
+        "distributions": null,
+        "nav": null,
+        "dpi": null,
+        "rvpi": null,
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "undated_flows",
+        "coverage": {
+          "withoutValue": 0,
+          "withoutPayments": 0,
+          "withoutDistributions": 0,
+          "withoutDates": 2,
+          "multiplesOver": null,
+          "irrOver": null,
+          "withoutRate": 2,
+          "ratesMissing": [
+            {
+              "currency": "EUR",
+              "days": ["2023-12-31"]
+            }
+          ],
+          "withoutDay": 2
+        }
+      },
+      {
+        "count": 2,
+        "invested": null,
+        "distributions": null,
+        "nav": "18700000",
+        "dpi": null,
+        "rvpi": null,
+        "tvpi": null,
+        "grossMoic": null,
+        "grossIrr": null,
+        "irrFlag": "payments_missing",
+        "coverage": {
+          "withoutValue": 0,
+          "withoutPayments": 1,
+          "withoutDistributions": 0,
+          "withoutDates": 0,
+          "multiplesOver": {
+            "count": 1,
+            "invested": "12000000",
+            "distributions": "2100000",
+            "nav": "13200000",
+            "dpi": "0.175",
+            "rvpi": "1.1",
+            "tvpi": "1.275",
+            "grossMoic": "1.275"
+          },
+          "irrOver": {
+            "count": 1,
+            "grossIrr": "0.098831506",
+            "irrFlag": null
+          }
+        }
+      }
+    ],
+    "gains": [
+      {
+        "ebitdaGrowth": "3666666.6666666666",
+        "multipleExpansion": "2200000",
+        "debtPaydown": "-366666.6666666666",
+        "other": "-1100000",
+        "revenueGrowth": "2750000",
+        "marginChange": "916666.6666666666",
+        "exchangeRate": "-1100000",
+        "gain": "3300000"
+      },
+      {
+        "ebitdaGrowth": "3466666.6666666666",
+        "multipleExpansion": "2080000",
+        "debtPaydown": "-346666.6666666666",
+        "other": "0",
+        "revenueGrowth": null,
+        "marginChange": null,
+        "exchangeRate": "-1580000",
+        "gain": "3620000"
+      },
+      null,
+      null
+    ],
+    "accounts": [
+      {
+        "paidIn": "12600000",
+        "distributed": "1100000",
+        "recallable": "0",
+        "unfunded": "8800000",
+        "incomeToDate": "1100000",
+        "returnOfCapitalToDate": "0",
+        "realisedGainToDate": "0",
+        "otherToDate": "0",
+        "notSplitToDate": "0",
+        "nav": "13750000",
+        "navDate": "2023-12-31",
+        "markReason": null,
+        "reported": {
+          "amount": "13750000",
+          "date": "2023-12-31",
+          "countedFrom": "2023-12-31",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        },
+        "dpi": "0.0873015873",
+        "rvpi": "1.0912698413",
+        "tvpi": "1.1785714286",
+        "irr": "0.1154585591",
+        "irrFlag": null,
+        "payments": "dated",
+        "stated": null,
+        "committed": "22000000",
+        "conversion": {
+          "from": "EUR",
+          "to": "USD",
+          "undated": false,
+          "needed": [],
+          "valueAt": [
+            {
+              "currency": "EUR",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.1"
+            }
+          ],
+          "openAt": [
+            {
+              "currency": "EUR",
+              "day": "2024-03-31",
+              "date": "2023-12-29",
+              "dollars": "1.1"
+            }
+          ]
+        }
+      },
+      {
+        "paidIn": "12600000",
+        "distributed": "1100000",
+        "recallable": "0",
+        "unfunded": null,
+        "incomeToDate": "1100000",
+        "returnOfCapitalToDate": "0",
+        "realisedGainToDate": "0",
+        "otherToDate": "0",
+        "notSplitToDate": "0",
+        "nav": "13750000",
+        "navDate": "2023-12-31",
+        "markReason": null,
+        "reported": {
+          "amount": "13750000",
+          "date": "2023-12-31",
+          "countedFrom": "2023-12-31",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        },
+        "dpi": "0.0873015873",
+        "rvpi": "1.0912698413",
+        "tvpi": "1.1785714286",
+        "irr": "0.1154585591",
+        "irrFlag": null,
+        "payments": "dated",
+        "stated": null,
+        "committed": null,
+        "conversion": {
+          "from": "EUR",
+          "to": "USD",
+          "undated": false,
+          "needed": [
+            {
+              "currency": "EUR",
+              "day": "2024-04-08"
+            }
+          ],
+          "valueAt": [
+            {
+              "currency": "EUR",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.1"
+            }
+          ],
+          "openAt": []
+        }
+      },
+      {
+        "paidIn": "12600000",
+        "distributed": null,
+        "recallable": null,
+        "unfunded": null,
+        "incomeToDate": null,
+        "returnOfCapitalToDate": null,
+        "realisedGainToDate": null,
+        "otherToDate": null,
+        "notSplitToDate": null,
+        "nav": null,
+        "navDate": null,
+        "markReason": null,
+        "reported": null,
+        "dpi": null,
+        "rvpi": null,
+        "tvpi": null,
+        "irr": null,
+        "irrFlag": "rate_missing",
+        "payments": "dated",
+        "stated": null,
+        "committed": null,
+        "conversion": {
+          "from": "EUR",
+          "to": "USD",
+          "undated": false,
+          "needed": [
+            {
+              "currency": "EUR",
+              "day": "2023-12-29"
+            },
+            {
+              "currency": "EUR",
+              "day": "2023-12-31"
+            }
+          ],
+          "valueAt": [],
+          "openAt": []
+        }
+      },
+      {
+        "paidIn": null,
+        "distributed": null,
+        "recallable": null,
+        "unfunded": "2750000",
+        "incomeToDate": null,
+        "returnOfCapitalToDate": null,
+        "realisedGainToDate": null,
+        "otherToDate": null,
+        "notSplitToDate": null,
+        "nav": "9900000",
+        "navDate": "2023-12-31",
+        "markReason": null,
+        "reported": {
+          "amount": "9900000",
+          "date": "2023-12-31",
+          "countedFrom": "2023-12-31",
+          "paidInSince": "0",
+          "receivedSince": "0",
+          "usedUp": false
+        },
+        "dpi": null,
+        "rvpi": null,
+        "tvpi": null,
+        "irr": null,
+        "irrFlag": "undated_flows",
+        "payments": "stated",
+        "stated": {
+          "asOf": "2023-12-31",
+          "source": "capital_account",
+          "paidIn": "8000000",
+          "distributions": "1000000"
+        },
+        "committed": "11000000",
+        "conversion": {
+          "from": "EUR",
+          "to": "USD",
+          "undated": true,
+          "needed": [],
+          "valueAt": [
+            {
+              "currency": "EUR",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.1"
+            }
+          ],
+          "openAt": [
+            {
+              "currency": "EUR",
+              "day": "2023-12-31",
+              "date": "2023-12-29",
+              "dollars": "1.1"
+            }
+          ]
+        }
+      },
+      {
+        "paidIn": null,
+        "distributed": null,
+        "recallable": null,
+        "unfunded": null,
+        "incomeToDate": null,
+        "returnOfCapitalToDate": null,
+        "realisedGainToDate": null,
+        "otherToDate": null,
+        "notSplitToDate": null,
+        "nav": null,
+        "navDate": null,
+        "markReason": "no_position",
+        "reported": null,
+        "dpi": null,
+        "rvpi": null,
+        "tvpi": null,
+        "irr": null,
+        "irrFlag": "no_valuation",
+        "payments": "dated",
+        "stated": null,
+        "committed": "5500000",
+        "conversion": {
+          "from": "EUR",
+          "to": "USD",
+          "undated": false,
+          "needed": [],
+          "valueAt": [],
+          "openAt": [
+            {
+              "currency": "EUR",
+              "day": "2024-03-31",
+              "date": "2023-12-29",
+              "dollars": "1.1"
+            }
+          ]
+        }
+      }
+    ],
+    "moves": [
+      {
+        "paidIn": "1100000",
+        "received": "0",
+        "hasMoved": true,
+        "open": {
+          "paidIn": null,
+          "received": null
+        },
+        "needed": [],
+        "used": [
+          {
+            "currency": "EUR",
+            "day": "2023-12-29",
+            "date": "2023-12-29",
+            "dollars": "1.1"
+          }
+        ]
+      },
+      {
+        "paidIn": "12000000",
+        "received": "2100000",
+        "hasMoved": true,
+        "open": {
+          "paidIn": null,
+          "received": null
+        },
+        "needed": [],
+        "used": [
+          {
+            "currency": "EUR",
+            "day": "2021-03-15",
+            "date": "2021-03-15",
+            "dollars": "1.2"
+          },
+          {
+            "currency": "EUR",
+            "day": "2022-06-30",
+            "date": "2022-06-30",
+            "dollars": "1.05"
+          }
+        ]
+      },
+      {
+        "paidIn": "1000000",
+        "received": "0",
+        "hasMoved": true,
+        "open": {
+          "paidIn": null,
+          "received": null
+        },
+        "needed": [],
+        "used": []
+      },
+      {
+        "paidIn": null,
+        "received": "0",
+        "hasMoved": true,
+        "open": {
+          "paidIn": "no_rate",
+          "received": null
+        },
+        "needed": [
+          {
+            "currency": "EUR",
+            "day": "2023-12-29"
+          }
+        ],
+        "used": []
+      },
+      {
+        "paidIn": null,
+        "received": "0",
+        "hasMoved": true,
+        "open": {
+          "paidIn": "no_day",
+          "received": null
+        },
+        "needed": [],
+        "used": []
+      },
+      {
+        "paidIn": "3000000",
+        "received": "0",
+        "hasMoved": true,
+        "open": {
+          "paidIn": null,
+          "received": null
+        },
+        "needed": [],
+        "used": []
+      },
+      {
+        "paidIn": null,
+        "received": null,
+        "hasMoved": true,
+        "open": {
+          "paidIn": "no_day",
+          "received": "no_day"
+        },
+        "needed": [],
+        "used": []
+      },
+      {
+        "paidIn": null,
+        "received": null,
+        "hasMoved": false,
+        "open": {
+          "paidIn": null,
+          "received": null
+        },
+        "needed": [],
+        "used": []
+      },
+      {
+        "paidIn": "0",
+        "received": "13520000",
+        "hasMoved": true,
+        "open": {
+          "paidIn": null,
+          "received": null
+        },
+        "needed": [],
+        "used": [
+          {
+            "currency": "EUR",
+            "day": "2024-12-31",
+            "date": "2024-12-31",
+            "dollars": "1.04"
+          }
+        ]
+      },
+      {
+        "paidIn": "8571428.5714285714",
+        "received": null,
+        "hasMoved": true,
+        "open": {
+          "paidIn": null,
+          "received": "no_rate"
+        },
+        "needed": [
+          {
+            "currency": "GBP",
+            "day": "2022-06-30"
+          }
+        ],
+        "used": [
+          {
+            "currency": "EUR",
+            "day": "2021-03-15",
+            "date": "2021-03-15",
+            "dollars": "1.2"
+          },
+          {
+            "currency": "GBP",
+            "day": "2021-03-15",
+            "date": "2021-03-15",
+            "dollars": "1.4"
+          }
+        ]
+      }
+    ]
+  }
+}

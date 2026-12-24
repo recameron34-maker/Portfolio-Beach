@@ -189,6 +189,13 @@ describe('closing page', () => {
     expect(document.body.textContent).not.toContain(String.fromCharCode(0x2014));
   });
 
+  it('is in the currency of the deal: its commitment, the tie-out and what is left to allocate', async () => {
+    open(['operations'], closingDetailFixture({ currency: 'EUR' }));
+    const panel = await screen.findByTestId('closing-panel');
+    expect(within(panel).getByTestId('closing-record')).toHaveTextContent('EUR 20.0M');
+    expect(panel.textContent).not.toContain('$');
+  });
+
   it('receives an item against a document from the hub list, then waives and reopens', async () => {
     const received = closingDetailFixture({
       itemsOpen: 2,

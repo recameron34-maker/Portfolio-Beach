@@ -21,11 +21,20 @@ import {
   NumCell,
   PageHeader,
   PageSkeleton,
+  ReasonCell,
   RowsSkeleton,
   SectionHeader,
   StatTile,
 } from '../../components/ui.js';
-import { formatMoic, formatMoneyM, irrDisplay, labelOf, MISSING } from '../../lib/format.js';
+import { anyConverted, inBookCurrency, keptIn } from '../../lib/currency-words.js';
+import {
+  formatMoic,
+  formatMoneyM,
+  irrDisplay,
+  labelOf,
+  MISSING,
+  plural,
+} from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import { useListAddress } from '../../lib/list-address.js';
 import { isBehind } from '../../lib/pages.js';
@@ -55,7 +64,10 @@ import {
 } from '../../lib/value-words.js';
 import {
   chartedWords,
+  committedWaits,
   fundSizeLabel,
+  fundWaits,
+  ourCommitment,
   navByPosition,
   RELATIONSHIP_WORDS,
   sponsorCountLabel,
@@ -207,7 +219,8 @@ function CommittedTile({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
       label="Committed"
       value={formatMoneyM(sponsor.totalCommitted)}
       hint={
-        n === 0 ? 'No commitments to its funds' : `${n} ${n === 1 ? 'commitment' : 'commitments'}`
+        committedWaits(sponsor.commitments) ??
+        (n === 0 ? 'No commitments to its funds' : plural(n, 'commitment'))
       }
     />
   );
@@ -261,7 +274,7 @@ function SponsorTiles({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
 
 /** NAV per position: those held with a Locked mark, and the sales with something still owed. */
 function ExposureCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
-  const { bars, sold, withoutNav } = navByPosition(sponsor.positions);
+  const { bars, sold, withoutNav, withoutRate } = navByPosition(sponsor.positions);
   const top = bars[0];
   return (
     <Card>
@@ -294,11 +307,20 @@ function ExposureCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
           valuation and {withoutNav === 1 ? 'is' : 'are'} not shown.
         </p>
       ) : null}
+      {withoutRate > 0 ? (
+        <p className="pb-note">
+          {withoutRate} active {withoutRate === 1 ? 'position has' : 'positions have'} no exchange
+          rate for {withoutRate === 1 ? 'its' : 'their'} value and{' '}
+          {withoutRate === 1 ? 'is' : 'are'} not shown.
+        </p>
+      ) : null}
     </Card>
   );
 }
 
-const FUNDS: readonly FileColumn<SponsorDetail['funds'][number]>[] = [
+const fundColumns = (
+  funds: SponsorDetail['funds'],
+): readonly FileColumn<SponsorDetail['funds'][number]>[] => [
   ['Name', 'text', (f) => f.name],
   ['Vintage', 'year', (f) => f.vintage],
   ['Strategy', 'text', (f) => labelOf(f.strategy)],
@@ -309,7 +331,7 @@ const FUNDS: readonly FileColumn<SponsorDetail['funds'][number]>[] = [
   ['Aliases', 'text', (f) => f.aliases.join(', ')],
   ['Holdings', 'count', (f) => f.holdings],
   ['Our positions', 'count', (f) => f.ourPositions],
-  ['Our commitment', 'money', (f) => f.ourCommitment],
+  ourCommitment(funds),
 ];
 
 /** What a fund charges, with when it stops investing and ends under it. */
@@ -350,7 +372,7 @@ function FundsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
           <AddFilesLine />
         </>
       ) : (
-        <TableWrap label="Funds" file={tableFile('sponsor.funds', FUNDS, funds)}>
+        <TableWrap label="Funds" file={tableFile('sponsor.funds', fundColumns(funds), funds)}>
           <table className="pb-table" aria-label="Funds">
             <thead>
               <tr>
@@ -384,7 +406,7 @@ function FundsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
                   </td>
                   <NumCell>{String(f.holdings)}</NumCell>
                   <NumCell>{String(f.ourPositions)}</NumCell>
-                  <NumCell>{formatMoneyM(f.ourCommitment)}</NumCell>
+                  <ReasonCell text={formatMoneyM(f.ourCommitment)} why={fundWaits(sponsor, f)} />
                 </tr>
               ))}
             </tbody>
@@ -448,7 +470,11 @@ function PositionsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
                     <Link to="/portfolio/$id" params={{ id: p.id }}>
                       {p.companyName}
                     </Link>
-                    <span className="pb-sponsors-sub">{p.vehicleName}</span>
+                    <span className="pb-sponsors-sub">
+                      {[p.vehicleName, keptIn(p.converted)]
+                        .filter((part) => part !== null)
+                        .join('. ')}
+                    </span>
                   </td>
                   <td>{labelOf(p.dealType)}</td>
                   <EntryCell of={p} />
@@ -538,7 +564,10 @@ function CommitmentsCard({ sponsor }: { sponsor: SponsorDetail }): ReactNode {
                   <th scope="row" colSpan={withClient ? 3 : 2}>
                     Total
                   </th>
-                  <NumCell>{formatMoneyM(sponsor.totalCommitted)}</NumCell>
+                  <ReasonCell
+                    text={formatMoneyM(sponsor.totalCommitted)}
+                    why={committedWaits(rows)}
+                  />
                   <td colSpan={6} />
                 </tr>
               </tfoot>
@@ -603,6 +632,9 @@ export function SponsorDetailPage(): ReactNode {
             <span>
               {s.fundCount} {s.fundCount === 1 ? 'fund' : 'funds'}
             </span>
+            {inBookCurrency(anyConverted([...s.positions, ...s.commitments])).map((words) => (
+              <span key={words}>{words}</span>
+            ))}
           </span>
         }
         actions={<EditRecordButton kind="sponsor" id={s.id} name={s.name} onSaid={log.record} />}

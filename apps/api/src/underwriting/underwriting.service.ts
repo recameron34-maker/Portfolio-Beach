@@ -34,6 +34,7 @@ import type { AuditEntry } from '../db/db.service.js';
 import { loadCreditYieldToMaturity } from '../performance/performance.service.js';
 import { loadDealOf } from '../pipeline/deal-positions.js';
 import { loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
+import { IN_ITS_OWN } from '../portfolio/money.js';
 import { str } from '../portfolio/metrics.js';
 import {
   calcCaseOf,
@@ -156,7 +157,9 @@ export class UnderwritingService {
     // Read before the database is, so a missing tolerance discloses nothing and audits nothing.
     const tolerances = tolerancesOf(this.definitions);
     return this.db.run(principal, requestId, async (tx, audit) => {
-      const found = (await loadInvestmentsWithMetrics(tx, asOf, eq(schema.investment.id, id)))[0];
+      const found = (
+        await loadInvestmentsWithMetrics(tx, asOf, IN_ITS_OWN, eq(schema.investment.id, id))
+      )[0];
       if (found === undefined) throw new ProblemError(404, 'not-found', INVESTMENT_NOT_FOUND);
       const form = underwritingFormOf(found.row.dealType);
       const versions = form === null ? [] : await loadVersions(tx, found.row.id);
@@ -234,6 +237,7 @@ export class UnderwritingService {
             id: schema.investment.id,
             investmentNumber: schema.investment.investmentNumber,
             dealType: schema.investment.dealType,
+            currency: schema.investment.currency,
           })
           .from(schema.investment)
           .where(eq(schema.investment.id, investmentId))

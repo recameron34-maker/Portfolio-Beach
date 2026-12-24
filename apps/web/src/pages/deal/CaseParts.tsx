@@ -2,7 +2,8 @@ import type { ReactNode } from 'react';
 import type { UnderwritingCaseVersion } from '@pb/contracts';
 import { TableWrap } from '../../components/TableWrap.js';
 import { NumCell } from '../../components/ui.js';
-import { formatDate, formatMoneyM, MISSING } from '../../lib/format.js';
+import { AmountsCurrency, amountsIn } from '../../lib/amounts.js';
+import { formatDate, MISSING } from '../../lib/format.js';
 import { tableFile } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';
 import { documentHref } from './data.js';
@@ -43,28 +44,31 @@ export function PlanTable({
   label: string;
 }): ReactNode {
   if (version.points.length === 0) return null;
+  const { money } = amountsIn(version.currency);
   return (
-    <TableWrap label={label} file={tableFile('deal.plan', PLAN, version.points)}>
-      <table className="pb-table" aria-label={label}>
-        <thead>
-          <tr>
-            <th>Twelve months ending</th>
-            <th className="num">Revenue</th>
-            <th className="num">EBITDA</th>
-            <th className="num">Net debt</th>
-          </tr>
-        </thead>
-        <tbody>
-          {version.points.map((p) => (
-            <tr key={p.periodEnd}>
-              <td className="pb-nowrap">{formatDate(p.periodEnd)}</td>
-              <NumCell>{formatMoneyM(p.revenueLtm)}</NumCell>
-              <NumCell>{formatMoneyM(p.ebitdaLtm)}</NumCell>
-              <NumCell>{formatMoneyM(p.netDebt)}</NumCell>
+    <AmountsCurrency value={version.currency}>
+      <TableWrap label={label} file={tableFile('deal.plan', PLAN, version.points)}>
+        <table className="pb-table" aria-label={label}>
+          <thead>
+            <tr>
+              <th>Twelve months ending</th>
+              <th className="num">Revenue</th>
+              <th className="num">EBITDA</th>
+              <th className="num">Net debt</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </TableWrap>
+          </thead>
+          <tbody>
+            {version.points.map((p) => (
+              <tr key={p.periodEnd}>
+                <td className="pb-nowrap">{formatDate(p.periodEnd)}</td>
+                <NumCell>{money(p.revenueLtm)}</NumCell>
+                <NumCell>{money(p.ebitdaLtm)}</NumCell>
+                <NumCell>{money(p.netDebt)}</NumCell>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
+    </AmountsCurrency>
   );
 }

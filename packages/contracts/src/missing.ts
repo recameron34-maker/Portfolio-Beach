@@ -17,6 +17,11 @@ export const BOOK_NEEDS = [
   'payments',
   /** What was received, where a source states totals. */
   'received',
+  /**
+   * The exchange rate of each day that an amount kept in one currency and shown in another counts
+   * at (docs/08 section 19). A book of one currency needs none.
+   */
+  'exchange_rate',
   /** The date of the investment, stated by somebody. */
   'entry_date',
   /** The company's figures of its latest quarter. */
@@ -76,6 +81,10 @@ export const HELD_BACK = [
   'fund_terms',
   /** What each class of the company, and what is held of it, would receive in a sale. */
   'sale_proceeds',
+  /** The NAV of an earlier quarter end. */
+  'nav_by_quarter',
+  /** What was committed, in another currency than the commitment's own. */
+  'committed',
 ] as const;
 export const heldBack = z.enum(HELD_BACK);
 export type HeldBack = z.infer<typeof heldBack>;
@@ -100,16 +109,16 @@ export const missingRecord = z
   .strict();
 export type MissingRecord = z.infer<typeof missingRecord>;
 
-/** One position, commitment, client share or fund that lacks something. */
+/** One position, commitment, client share or fund that lacks something, or an exchange rate they wait for. */
 export const missingItem = z
   .object({
-    /** The position it is about; null for a commitment that has none, a client's share and a fund. */
+    /** The position it is about; null for a commitment that has none, a client's share, a fund and a rate. */
     investmentId: uuid.nullable(),
     commitmentId: uuid.nullable(),
     number: z.string().nullable(),
-    /** The company or the fund. For a client's share, the client. */
+    /** The company or the fund. For a client's share, the client; for a rate, its currency and day. */
     name: z.string(),
-    /** The vehicle; for the terms of a fund, every one with a commitment to it. */
+    /** The vehicle; for the terms of a fund and for a rate, every one that has to do with it. */
     vehicleName: z.string(),
     /** Whose own commitment it is. */
     clientName: z.string().nullable(),

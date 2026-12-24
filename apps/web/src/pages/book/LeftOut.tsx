@@ -16,6 +16,7 @@ import {
   isUnplaced,
   lowerFirst,
   rowsNamed,
+  saidOfTheOther,
   sentence,
   sheetCurrency,
   sheetFindings,
@@ -90,26 +91,38 @@ function TotalLine({
   sheet: BookSheet;
   total: BookSheet['totals'][number];
 }): ReactNode {
-  const currency = sheetCurrency(sheet);
+  // Under a list in several currencies a total can be of the rows in one: "Total EUR".
+  const ofOne = total.currency;
+  const currency = ofOne ?? sheetCurrency(sheet);
   const [stated, added] = [total.stated, total.added].map((value) => amountText(value, currency));
-  const apart = amountText(D(total.stated).minus(total.added).abs().toFixed(), currency);
-  const mixed = totalFinding(sheet, total)?.code === 'total_mixed';
+  const apart = `${amountText(D(total.stated).minus(total.added).abs().toFixed(), currency)} apart`;
+  const code = totalFinding(sheet, total)?.code;
+  const others =
+    code === 'total_converted'
+      ? 'in another currency'
+      : code === 'total_mixed' && ofOne === undefined
+        ? 'in more than one currency'
+        : null;
   return (
     <li className="pb-book-left">
       <span className="pb-book-left-where">{where}</span>
       <span>
         {totalOf(sheet, total)}: the file says {stated}
-        {mixed
-          ? '. Its rows are in more than one currency, so there is no one sum to hold it against.'
-          : `, the rows read from it add up to ${added}.`}
+        {others !== null
+          ? `. Its rows are ${others}, so there is no sum to hold it against.`
+          : `, the rows ${ofOne === undefined ? '' : `in ${ofOne} `}read from it add up to ${added}.`}
       </span>
       {total.agrees ? (
         <Badge tone="good">They agree</Badge>
       ) : isApart(sheet, total) ? (
-        <Badge tone="watch">{apart} apart</Badge>
+        <Badge tone="watch">{apart}</Badge>
       ) : (
         <Badge tone="neutral">
-          {mixed ? 'Not compared' : `${apart} apart, which rounding can explain`}
+          {others !== null
+            ? 'Not compared'
+            : code === 'total_mixed'
+              ? `${apart}, unless it has the other rows in it, converted`
+              : `${apart}, which rounding can explain`}
         </Badge>
       )}
     </li>
@@ -219,13 +232,20 @@ export function LeftOutSection({
     ...(paper ? [] : read).flatMap((sheet) =>
       sheet.columns
         .filter((column) => column.field === null && column.samples.length > 0)
+        // The other entry over the same rows reads it, or says why nobody does.
+        .filter(
+          (column) =>
+            columnFindings(sheet, column.letter).length > 0 ||
+            saidOfTheOther(sheet)?.severity !== 'note',
+        )
         .map((column) => ({
           key: `column|${sheet.name}|${column.letter}`,
           where: at(sheet, columnPlace(column.letter)),
           why:
             columnFindings(sheet, column.letter)
               .map((finding) => finding.message)
-              .join(' ') || 'It matches no field.',
+              .join(' ') ||
+            (saidOfTheOther(sheet)?.message ?? 'It matches no field.'),
           what: [column.heading.trim(), ...column.samples].filter((text) => text !== '').join(', '),
         })),
     ),
@@ -268,7 +288,7 @@ export function LeftOutSection({
   const totals = [...stated.filter(isOff), ...stated.filter((one) => !isOff(one))].map(
     ({ sheet, total }) => (
       <TotalLine
-        key={`${sheet.name}|${total.row}|${total.field}`}
+        key={`${sheet.name}|${total.cell ?? total.row}|${total.field}|${total.label}`}
         where={at(sheet, `row ${count(total.row)}`)}
         sheet={sheet}
         total={total}

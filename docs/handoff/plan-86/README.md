@@ -28,12 +28,13 @@ The decisions are texts of decision 0041. Next free after these: migration 0105,
 
 **A migration goes above every one on `main`.** A saved book takes the steps it lacks after all the ones it has, so a lower number that joins later runs last there and first in an empty database. Four parts that had numbers below 0068 were given new ones for that reason (2026-12-23). A part whose number has been passed when it joins takes the next free one, or proves that the order makes no difference, as `packages/db/src/securities-order.test.ts` does, and `clean-record-order.test.ts` beside it for 0092, 0095 and 0099 (held on 2026-12-23 against 0096 to 0098 of `main` and 0100 to 0103 of the open branches: one database either way).
 
+**Built since.** More than one currency (D26, `docs/08` section 19, migration 0101). Its file says what was left out of it.
+
 ## Where the started parts stand (2026-12-23, 21:00 UTC)
 
 | Part | Branch, pull request | Where it is |
 |---|---|---|
 | A clean record | `pb/86-clean-record`, 131 | Built: taking back, joining two records, two papers about the same. Read by a second AI agent, then released |
-| More than one currency | `pb/86-currencies`, 132 | Built and read by a second AI agent; released after the clean record |
 | Deals in full | `pb/86-deals`, 111 | Built, all checks green. Paused on 2026-12-24 while a second AI agent read it, to save tokens |
 | One ledger, sales, companies across vehicles, capital left, limits | `pb/86-ledger`, 135 | Paused on 2026-12-24 before its builder had finished |
 | Papers read further | `pb/86-read-more`, 138 | Paused on 2026-12-24 before its builder had finished |

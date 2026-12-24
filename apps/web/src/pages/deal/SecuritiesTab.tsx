@@ -4,11 +4,12 @@ import type { InvestmentDetail, PositionSecurities } from '@pb/contracts';
 import { meQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { Card, EmptyState, Notice, PageSkeleton, SectionHeader } from '../../components/ui.js';
+import { useAmounts } from '../../lib/amounts.js';
 import { formatDate } from '../../lib/format.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { useMay } from '../book/may.js';
-import { ofInvestment } from '../book/of-investment.js';
+import { inCurrency, ofInvestment } from '../book/of-investment.js';
 import { RecordButton, RecordResult } from '../book/RecordButton.js';
 import { canReadClasses, canSayAllClasses, classesQuery, holdsClasses } from '../securities/api.js';
 import { ClassDetails } from '../securities/ClassDetails.js';
@@ -43,6 +44,7 @@ function HeldCard({
   maySay: boolean;
   onSaid: OnSaid;
 }): ReactNode {
+  const { words: inWords, currency } = useAmounts();
   const held = inOrder(answer.classes).filter(isHeld);
   return (
     <Card id="securities-held" testId="securities-held">
@@ -52,6 +54,7 @@ function HeldCard({
           <RecordButton
             kind="security"
             fixed={ofInvestment('security', investmentNumber)}
+            begin={inCurrency(currency)}
             label="Add class"
             onSaid={onSaid}
           />
@@ -64,14 +67,14 @@ function HeldCard({
       ) : (
         held.map((cls) => (
           <p key={cls.classId} className="pb-deal-narrative" data-testid="securities-lead">
-            {leadOf(cls, answer).join(' ')}
+            {inWords(leadOf(cls, answer).join(' '))}
           </p>
         ))
       )}
       <ClassTable answer={answer} />
       {[...findingWords(answer), ...costWords(answer), ...behindWords(answer)].map((words) => (
         <Notice key={words} tone="watch">
-          {words}
+          {inWords(words)}
         </Notice>
       ))}
       <WholeCompany
@@ -93,6 +96,7 @@ function NoClass({
   investmentNumber: string;
   onSaid: OnSaid;
 }): ReactNode {
+  const { currency } = useAmounts();
   return (
     <Card testId="securities-empty">
       <SectionHeader
@@ -100,6 +104,7 @@ function NoClass({
           <RecordButton
             kind="security"
             fixed={ofInvestment('security', investmentNumber)}
+            begin={inCurrency(currency)}
             label="Add class"
             primary
             onSaid={onSaid}

@@ -55,6 +55,8 @@ const CLASS: To<typeof schema.securityClass> = {
   securityClass: (v) => ({ shortName: sure(v) }),
   securityType: (v) => ({ securityType: sure(v) }),
 };
+/** How the facts of a class fill the columns of its table (write-parties.ts). */
+export const CLASS_FACTS = { 'mon.security_class': CLASS };
 
 /** A table of versions, as far as the versions of all four are alike. */
 type Versioned = PgTable & { id: PgColumn };
@@ -139,6 +141,11 @@ class Writer {
       approvedBy: principal.userId,
       approvedAt: at,
     };
+  }
+
+  /** Prices and costs of a class are in the currency of the investment, which its rows agree with. */
+  private currencyOf(row: ApprovedRow): string {
+    return row.currency ?? this.work.approval.currency;
   }
 
   private at(cls: SecurityClass) {
@@ -313,6 +320,7 @@ class Writer {
         ...this.at(cls),
         effectiveFrom: from,
         nameInDocuments: write.nameInDocuments ?? before?.nameInDocuments ?? cls.name,
+        currency: this.currencyOf(row),
         ...this.from(row),
       });
     }
@@ -405,6 +413,7 @@ class Writer {
         movementKind: moved.kind,
         shares: moved.shares,
         cost: moved.cost,
+        currency: this.currencyOf(row),
       });
       this.heldEvent(version.id, row, write);
     }

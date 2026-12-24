@@ -19,6 +19,21 @@
   --pb-text-fig-lh: 26px;
 }
 
+/* A figure in the book's currency beside the position's own, and the line that says at which rates. */
+.pb-deal-beside {
+  font-size: var(--pb-text-md);
+  line-height: var(--pb-text-md-lh);
+  font-variant-numeric: tabular-nums lining-nums;
+  color: var(--pb-muted-strong);
+}
+.pb-deal-tiles .pb-stat-row {
+  align-items: baseline;
+  justify-content: flex-start;
+}
+.pb-deal-rates {
+  margin: calc(var(--pb-space-3) * -1) 0 var(--pb-space-4);
+}
+
 /* The tab bar stays in view under the top bar while a tab scrolls. Held there, it reaches across
    the page's gutters, so nothing shows beside it, and its rule darkens. */
 .pb-tabs.pb-deal-tabs {

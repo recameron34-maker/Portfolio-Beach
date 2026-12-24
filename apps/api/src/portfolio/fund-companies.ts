@@ -4,6 +4,7 @@ import type { FundCompany, FundHoldings } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { companiesPastWalls } from '../book/record.js';
+import { compareText } from '../common/order.js';
 import { str } from './metrics.js';
 
 /*
@@ -26,10 +27,15 @@ const NOTHING_STATED: Stated = {
 const multipleOf = (cost: string | null, value: string | null): string | null =>
   cost === null || value === null ? null : str(rvpi(value, cost));
 
-/** The largest value first, a company without one after those with one, then by name. */
+/**
+ * The largest value first, a company without one after those with one, then by name. Values in two
+ * currencies have no order between them: they are listed currency by currency.
+ */
 const byValue = (a: FundCompany, b: FundCompany): number => {
-  if (a.value !== null && b.value !== null && a.value !== b.value)
-    return D(b.value).cmp(D(a.value));
+  if (a.value !== null && b.value !== null) {
+    if (a.currency !== b.currency) return compareText(a.currency ?? '', b.currency ?? '');
+    if (a.value !== b.value) return D(b.value).cmp(D(a.value));
+  }
   if ((a.value === null) !== (b.value === null)) return a.value === null ? 1 : -1;
   return a.companyName < b.companyName ? -1 : 1;
 };

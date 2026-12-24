@@ -943,9 +943,11 @@ describe('what stops a holding', () => {
     cost: '1.00',
   };
 
-  it('is a currency the book does not hold yet', async () => {
-    expect(await problem({ ...base, currency: 'EUR' })).toEqual([
-      'Sheet 1 2: This is in EUR. The book holds USD only for now, so the row cannot be taken in yet.',
+  it('is another currency than the investment is kept in, and no currency of a new one', async () => {
+    expect(await problem({ ...base, currency: 'EUR' })).toEqual([]);
+    const onRecord = { company: 'Trial Cedar Holdings', vehicle: CO_INVEST, asOf: '2025-06-30' };
+    expect(await problem({ ...onRecord, cost: '10000000.00', currency: 'EUR' })).toEqual([
+      'Sheet 1 2: This is in EUR, and Trial Cedar Holdings in Sample Beach Co-Invest I is kept in USD. Nothing is converted on the way in: give it in USD, or leave this row out. The currency of an investment is changed in its own form, while it has no amounts.',
     ]);
   });
 

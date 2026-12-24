@@ -39,6 +39,8 @@ export interface TableColumn {
   holds?: number;
   /** The cell that names its currency, when that is another than the one of its heading. */
   currencyCell?: string;
+  /** Its heading stands nowhere on the sheet, and is of no use to a person. */
+  isMadeUp?: true;
 }
 
 export interface GridTable {
@@ -65,14 +67,23 @@ export interface GridTable {
   end: number;
   /** Rows that repeat the headings, zero-based. */
   repeats: ReadonlySet<number>;
+  /**
+   * Rows of words over or under its headings that say something of each name there, its currency
+   * or its sponsor, with the column the word stands in by the one of the name.
+   */
+  saidOfNames?: ReadonlyMap<number, ReadonlyMap<number, number>>;
   /** One word by itself is all its headings, and can as well be a line over some rows: "Leverage". */
   isLonely?: true;
+  /** It is a pivot table that is read as the list it is (`pivot.ts`). */
+  isUnfolded?: true;
   /** Where its rows and cells stand on the sheet, for a table put together from one laid out another way. */
   origin?: Origin | undefined;
   /** Cells over the labels of a page. Two side by side are the headings of its blocks, each for itself. */
   headings?: ReadonlySet<string> | undefined;
   /** How many rows over the first table of the sheet are said of this one too, where that is another one. */
   titleRows?: number | undefined;
+  /** What stands over it on the sheet, where it was put together from a table laid out another way. */
+  titles?: readonly (readonly PlacedCell[])[];
 }
 
 /** What the column of the days is called where they stand in the headings over the figures. */
@@ -82,6 +93,15 @@ export const IN_THE_HEADINGS = 'the headings';
 export interface Place {
   row: number;
   column: number;
+}
+/** Where a sheet says what an investment is worth on a day, under or beside its payments. */
+export interface WorthAt {
+  amount: Place;
+  day: Place;
+  /** The day, where it is not all that its cell says. */
+  on?: string;
+  /** Nothing calls it a value: it is one by where it stands, and could be the money of a sale. */
+  isGuess?: boolean;
 }
 /** What the nearest heading over a row that says it has the amounts in, in its own words too. */
 export interface SaidOver<T> {
@@ -95,13 +115,23 @@ export interface Origin {
   cell: (row: number, column: number) => Place;
   /** What the heading over its figures says of their currency, as the headings of a sheet do. */
   currency: (row: number) => SaidOver<string> | null;
+  /** The name its figures stand under, where the row of the sheet has those of several. */
+  under?: (row: number) => string | null;
 }
 
+/** The place on the sheet of a cell of a table. */
+export const placeAt = ({ origin }: GridTable, row: number, column: number): Place =>
+  origin?.cell(row, column) ?? { row, column };
 /** The reference on the sheet of a cell of a table: "F12". */
 export const cellAt = ({ origin }: GridTable, row: number, column: number): string =>
   cellReference(origin?.cell(row, column) ?? { row, column });
 /** The row of the sheet a row of a table stands on, as the spreadsheet counts. */
 export const rowAt = ({ origin }: GridTable, row: number): number => (origin?.row(row) ?? row) + 1;
+/** The label of a row, with the name its figures stand under where the row holds those of several. */
+export function labelAt({ origin }: GridTable, row: number, label: string): string {
+  const name = origin?.under?.(row) ?? null;
+  return name === null ? label : `${label} (${name})`;
+}
 
 /** The rows of a table from its first one, with the headings of its first block where they begin with words about it. */
 export function rowsUnder({ header, end, lines }: GridTable): number[] {
@@ -129,8 +159,10 @@ function placedAt(grid: BookGrid, place: Place | undefined): PlacedCell | null {
 export const cornerOf = ({ grid, corner }: GridTable): PlacedCell | null => placedAt(grid, corner);
 /** The titles over a table, row by row, with what stands among its headings and is said of it all. */
 export function titlesOver(table: GridTable): PlacedCell[][] {
+  if (table.titles !== undefined) return table.titles.map((cells) => [...cells]);
   const rows: PlacedCell[][] = [];
-  for (let row = table.top; row < table.headerTop; row += 1) rows.push(filledIn(table.grid, row));
+  for (let row = table.top; row < table.headerTop; row += 1)
+    if (table.saidOfNames?.has(row) !== true) rows.push(filledIn(table.grid, row));
   const among = [cornerOf(table), placedAt(table.grid, table.aside)];
   return [...rows, ...among.flatMap((placed) => (placed === null ? [] : [[placed]]))];
 }
@@ -439,8 +471,8 @@ interface Over {
  * text. Without a merge the row can also be the first line of headings written on two lines, and
  * then a word stands for its own column only: one of them is left hanging, or over most columns
  * there is one and the column after it says enough by itself. Two dates in a row are each over
- * their group; and where some headings stand in the upper row, over nothing, one in the lower row
- * would stand there too if it were in no group.
+ * their group, and so are two words over the same headings; and where some headings stand in the
+ * upper row, over nothing, one in the lower row would stand there too if it were in no group.
  */
 function spread(sheet: Sheet, upper: number, under: Under, last: number): string[] {
   const above = sheet.row(upper);
@@ -448,7 +480,8 @@ function spread(sheet: Sheet, upper: number, under: Under, last: number): string
   const after = [...under.keys()].filter(
     (column) => column > (tops[0] ?? last) && !isFilled(above[column]),
   ).length;
-  const firstLine = isFirstLine(sheet, upper, under);
+  const areGroups = startsAgain(sheet, upper, under);
+  const firstLine = !areGroups && isFirstLine(sheet, upper, under);
   const isTime = (column: number): boolean => {
     const { heading } = sheet.read(above[column]?.text ?? '');
     return dayOf(heading) !== null || heading.flags.size > 0;
@@ -489,8 +522,10 @@ function spread(sheet: Sheet, upper: number, under: Under, last: number): string
     if (unitsOverTheirOwn && sheet.read(found.text).heading.core === '') return '';
     const heading = under.get(column);
     if (heading === undefined) return found.text;
-    if (found.isTime && describesRow(heading)) return '';
-    const isSure = !found.isGroup && after < tops.length && knownHeading(heading) === 'certain';
+    if (found.isTime && describesRow(heading) && !endsAccount(under, found.column, column))
+      return '';
+    const isSure =
+      !(found.isGroup || areGroups) && after < tops.length && knownHeading(heading) === 'certain';
     return isSure ? '' : found.text;
   });
   // A year stands over the quarters after it only while they run on: "2025" over "Q4 | Q1" does not.
@@ -501,6 +536,11 @@ function spread(sheet: Sheet, upper: number, under: Under, last: number): string
     return isOwn || !sheet.read(text).heading.isYear ? text : '';
   });
 }
+
+/** "Closing" after "Opening" under one quarter is what an account comes to, and no day of a deal. */
+const endsAccount = (under: Under, from: number, column: number): boolean =>
+  under.get(column)?.core === 'closing' &&
+  [...under].some(([at, { core }]) => at >= from && at < column && /^(?:open|begin)/.test(core));
 
 const rangeOver = (sheet: Sheet, row: number, column: number): Range | undefined =>
   sheet.ranges.find(({ top, bottom, left }) => top <= row && row <= bottom && left === column);
@@ -805,6 +845,20 @@ function isOverRows({ columns }: Header, { cells: [only, another] }: RowLook): b
   return isFirst && saysWhich && (unit ?? currency) === null;
 }
 
+/**
+ * Whether the row under some headings has the same words again under each of several names, and
+ * nothing under the headings beside those: "Allocation | %" under two clients, blank under "Deal".
+ */
+function isUnderNames(sheet: Sheet, upper: number, { cells }: RowLook): boolean {
+  const row = sheet.row(upper);
+  const under = new Map(cells.map(({ column, heading }) => [column, heading]));
+  if (!startsAgain(sheet, upper, under)) return false;
+  const first = sheet.filled(upper).filter((column) => !isFilled(row[column + 1]));
+  const words = new Set(first.flatMap((column) => under.get(column)?.key ?? []));
+  // "Total" can have one column alone, with the word that the first of each name has.
+  return cells.every(({ column, heading }) => !isFilled(row[column]) || words.has(heading.key));
+}
+
 /** The headings that stand on or around one row, at their fullest. */
 function headerAt(sheet: Sheet, row: number, look: RowLook): Header {
   const single: Header = {
@@ -821,7 +875,12 @@ function headerAt(sheet: Sheet, row: number, look: RowLook): Header {
   const below = sheet.look(row + 1);
   if (below === null || isFacts(below, sheet.row(row + 1)) || yearsAreAmounts(below, single))
     return header;
-  if (areOneDate(look, below) || goesOnUnderDates(look, below) || hasDaysOf(look, below))
+  if (
+    areOneDate(look, below) ||
+    goesOnUnderDates(look, below) ||
+    hasDaysOf(look, below) ||
+    isUnderNames(sheet, row, below)
+  )
     return withRowAbove(sheet, paired(sheet, row, row + 1));
   if (isOverRows(header, below)) return header;
   if (below.cells.every(saysOnlyHow))
@@ -865,6 +924,9 @@ function namesFigures(sheet: Sheet, column: number, from: number, until: number)
   return figures > 0 && figures >= names;
 }
 
+/** The rows looked at for the closings of a vehicle, of which there are few, however long a sheet is. */
+const ROWS_OF_CLOSINGS = 40;
+
 /**
  * A header whose first heading is none, but a name or a day said of the rows under it: "Sample
  * Beach Co-Invest I | Cost | FMV". That is a title, and the names under it have no heading.
@@ -881,7 +943,11 @@ function withCorner(sheet: Sheet, header: Header, until: number): Header {
     header.aside === undefined &&
     isUnitAlone(first.heading) &&
     !namesFigures(sheet, column, header.bottom + 1, until);
-  const said = isUnit ? 'surely' : saidOfRows(text);
+  const under = sheet.grid.rows
+    .slice(header.bottom + 1, Math.min(until, header.bottom + 1 + ROWS_OF_CLOSINGS))
+    .map((cells) => cells[column]?.text.trim() ?? '')
+    .filter((one) => one !== '');
+  const said = isUnit ? 'surely' : saidOfRows(text, under);
   const canBeDays = dayOf(first.heading) === null;
   if (said === null || !isOverWords(sheet, column, header.bottom + 1, until, canBeDays))
     return header;
@@ -1016,6 +1082,26 @@ const ROWS_OF_A_LIST_HEAD = 30;
 /** How many lines can stand between the title of such a list and its heading: a day, a count. */
 const LINES_UNDER_A_TITLE = 3;
 
+/** Whether a row is a title over a row of names with figures under them: "NAV at 9/30/2026" over two vehicles. */
+function isOverNames(sheet: Sheet, row: number): boolean {
+  const next = (after: number): number => {
+    let at = after + 1;
+    while (at < sheet.grid.rows.length && sheet.filled(at).length === 0) at += 1;
+    return at;
+  };
+  const names = next(row);
+  const over = sheet.filled(names);
+  if (sheet.filled(row).length > 1 || over.length < 2) return false;
+  const [cells, figures] = [sheet.row(names), sheet.row(next(names))];
+  return (
+    over.every((column) => cells[column]?.kind === 'text') &&
+    over.some((column) => {
+      const cell = figures[column];
+      return cell !== undefined && isFigure(cell);
+    })
+  );
+}
+
 /** The heading of a list of one known column ("Client name"), past the list's own title. */
 function lonelyHeader(sheet: Sheet): Header | null {
   let header: Header | null = null;
@@ -1026,7 +1112,7 @@ function lonelyHeader(sheet: Sheet): Header | null {
     const look = sheet.look(row);
     const known = look?.cells.some((cell) => cell.known === 'certain') === true;
     const next: Header | null =
-      look !== null && known && !isFacts(look, sheet.row(row))
+      look !== null && known && !isFacts(look, sheet.row(row)) && !isOverNames(sheet, row)
         ? withCorner(sheet, headerAt(sheet, row, look), sheet.grid.rows.length)
         : null;
     // The same words again head the next block, and are not the list's own under its title.

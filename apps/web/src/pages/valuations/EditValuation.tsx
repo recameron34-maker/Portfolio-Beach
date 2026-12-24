@@ -19,8 +19,10 @@ import { trimFractionZeros } from '@pb/calc';
 import { valuationEditBody } from '@pb/contracts';
 import type { ValuationDetail, ValuationEditBody } from '@pb/contracts';
 import { taxonomyQuery } from '../../app/queries.js';
-import { formatMoneyM, labelOf } from '../../lib/format.js';
+import { amountsIn } from '../../lib/amounts.js';
+import { labelOf } from '../../lib/format.js';
 import {
+  currencyOf,
   fairValueProblem,
   inputEntries,
   inputEntriesProblem,
@@ -63,6 +65,7 @@ export function EditValuationDialog({
   onSubmit: (body: ValuationEditBody) => void;
 }): ReactNode {
   const taxonomy = useQuery(taxonomyQuery);
+  const { money, unit } = amountsIn(currencyOf(detail));
   const [method, setMethod] = useState(detail.method);
   const [fairValue, setFairValue] = useState(detail.fairValue);
   // What a suggestion wrote on the draft (decision 0023) is shown and never edited: the API keeps
@@ -142,10 +145,10 @@ export function EditValuationDialog({
                 </Dropdown>
               </FluentField>
               <FluentField
-                label="Fair value (dollars)"
+                label={`Fair value (${unit})`}
                 required
                 {...(valueProblem === null
-                  ? { hint: `Reads as ${formatMoneyM(valueText)}.` }
+                  ? { hint: `Reads as ${money(valueText)}.` }
                   : { validationState: 'error' as const, validationMessage: valueProblem })}
               >
                 <Input

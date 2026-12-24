@@ -26,6 +26,33 @@ describe('what the rows are', () => {
     expect(kindOfSheetName(title)).toBeNull();
   });
 
+  it.each([
+    ['Cost by vehicle', null],
+    ['Investments by vehicle', 'holding'],
+    ['Returns by sponsor, Q3 2026', null],
+    ['Revenue by company', null],
+    ['Distributions by fund (USD)', null],
+    ['By vehicle', null],
+    ['Holdings by vehicle', 'holding'],
+    ['NAV by vehicle', 'mark'],
+    ['Commitments by client', 'client_commitment'],
+    ['By vehicle: cash flows', 'cash_flow'],
+  ])('"%s" says %s, and not what it is parted by', (title, kind) => {
+    expect(kindOfSheetName(title)).toBe(kind);
+  });
+
+  it('is not settled by what the figures are parted by', () => {
+    const { rows } = read(`
+Cost by vehicle, September 30, 2026
+ | Vehicle | Cost
+Trial Cedar Holdings | Sample Beach Co-Invest I | 25,000,000
+Mock Birch Group | Sample Beach Co-Invest II | 20,000,000`);
+    expect(rows.map(({ kind, values }) => `${kind} ${values.company ?? 'none'}`)).toEqual([
+      'holding Trial Cedar Holdings',
+      'holding Mock Birch Group',
+    ]);
+  });
+
   it('is settled for a list that could be of funds and of commitments', () => {
     const { rows } = read(`
 Sample Harbor Fund of Funds V: fund commitments

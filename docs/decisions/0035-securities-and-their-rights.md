@@ -47,14 +47,14 @@ The team's securities in a portfolio company are recorded class by class, with e
 21. **Who reads what (D21):** every record, a company's included, by the wall of the position it was entered through, and only by the working roles (SEC-5.4); 404 for anyone else. No page or route totals our holdings across positions in one company, and a deal in the pipeline opens nothing.
 22. **Ownership measures carry their own names (D22).** Fully diluted and as-converted ownership are new, and stay apart from the attribution stake, the sponsor's reported ownership and a client's share of a vehicle.
 23. **Value to cost by class, not a class MOIC (D23).** MOIC stays at the position, where the cash is recorded.
-24. **Number types and display (D24):** exact decimals throughout, USD only, and display rules joined to `docs/06`.
+24. **Number types and display (D24):** exact decimals throughout, USD only (since decision 0041, D26: in the currency of the position), and display rules joined to `docs/06`.
 25. **Sixteen taxonomy domains (D25)** in `core.taxonomy_term`, each code with its plain words in a new column of that table.
 26. **The PIK roll is reused and the calculation version stays (D26):** `capitalizePik` for every whole period, no copy, and no existing result moves.
 27. **Where it shows (D27):** a Securities tab on the position, a class page, a capital structure page for the position with the waterfall and the curve, a block on the one-pager, and term help.
 28. **Synthetic cases (D28):** a buyout strip, a growth stack with a 2:1 ratio after a full ratchet, a continuation vehicle with a structured preferred tranche, profits interests, an unmodeled ratchet, a partial table, and one company held by an open and a walled position.
 29. **Operations (D29):** counters with no business content, a health line, a canary, two named and tested runbooks and two switches; no new entry in the connection registry of decision 0028.
 30. **Later groups (D30):** report packages, the Ask Portfolio Beach agent and the Power BI model read Current records only.
-31. **Not built (D31):** a share register, option pricing, forecasts, fund-level waterfalls, loan positions, vesting, tax, currencies other than USD, a gate on closing, and legal advice (the specification's section 20).
+31. **Not built (D31):** a share register, option pricing, forecasts, fund-level waterfalls, loan positions, vesting, tax, currencies other than USD (built since: decision 0041, D26), a gate on closing, and legal advice (the specification's section 20).
 32. **Order and size (D32):** 22 slices in seven groups, each at most about 800 changed lines, each reviewed once adversarially and verified once, with this record and the documents first.
 
 ## Alternatives set aside

@@ -141,7 +141,7 @@ describe('sponsor 360 (M6): GET /api/v1/sponsors/{id}', () => {
         ]),
       );
       expect(c.recallable).toBe(sum(['flow_type.recallable']));
-      expect(c.unfunded).toBe(str(D(c.amount).minus(c.called!).plus(c.recallable!)));
+      expect(c.unfunded).toBe(str(D(c.amount!).minus(c.called!).plus(c.recallable!)));
       expect(D(c.called!).gt(0)).toBe(true);
     }
     expect(d.funds.map((f) => f.ourCommitment)).toEqual(['25000000', '22000000']);

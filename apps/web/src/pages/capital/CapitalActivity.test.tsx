@@ -308,6 +308,7 @@ describe('commitments and unfunded', () => {
     mockApi({ [COMMITMENTS]: ok(commitmentListFixture()) });
     renderWithQuery(<CommitmentsPage />);
     expect(await screen.findByText('As of Jun 30, 2025')).toBeInTheDocument();
+    expect(screen.queryByText('In US dollars')).not.toBeInTheDocument();
     expect(within(tile('commitment-tiles', 'Committed')).getByText('$120.0M')).toBeInTheDocument();
     expect(within(tile('commitment-tiles', 'Called')).getByText('$108.9M')).toBeInTheDocument();
     expect(within(tile('commitment-tiles', 'Distributed')).getByText('$4.8M')).toBeInTheDocument();
@@ -427,6 +428,61 @@ describe('commitments and unfunded', () => {
     const total = within(table).getByRole('rowheader', { name: 'Total' }).closest('tr')!;
     expect(within(total).getAllByRole('cell')[5]).toBeEmptyDOMElement();
     expect(total).not.toHaveTextContent('$30.1M');
+  });
+
+  it('shows a commitment in euros in dollars and says so, and names the rate its other figures wait for', async () => {
+    const list = commitmentListFixture();
+    const [first, second, ...others] = list.items;
+    const waits = {
+      ...second!,
+      sponsorFundName: 'Example Dune Partners II',
+      amount: '21800000',
+      called: null,
+      distributed: '0',
+      recallable: '0',
+      unfunded: null,
+      nav: null,
+      navDate: null,
+      navSource: null,
+      reported: null,
+      markReason: null,
+      irrFlag: 'rate_missing' as const,
+      converted: {
+        from: 'EUR',
+        open: ['paid_in' as const, 'unfunded' as const, 'value' as const, 'irr' as const],
+        ratesMissing: [{ currency: 'EUR', days: ['2022-06-30'] }],
+      },
+    };
+    const items = [
+      { ...first!, sponsorFundName: 'Trial Elbow Fund', converted: { from: 'EUR' } },
+      waits,
+      ...others,
+    ];
+    const totals = { ...list.totals, called: null, unfunded: null };
+    mockApi({ [COMMITMENTS]: ok({ ...list, items, totals }) });
+    renderWithQuery(<CommitmentsPage />);
+    const table = await screen.findByRole('table', { name: 'Commitments' });
+    const row = (fund: string): HTMLElement[] =>
+      within(within(table).getByText(fund).closest('tr')!).getAllByRole('cell');
+    // Committed, with the day it was made and the currency it is kept in under it; what the list is
+    // in, once at the top.
+    expect(row('Trial Elbow Fund')[2]).toHaveTextContent(/^\$\d+\.\dM.*\. Kept in EUR$/);
+    expect(screen.getByText('In US dollars')).toBeInTheDocument();
+    const rate = 'No exchange rate for EUR on Jun 30, 2022';
+    const [, , committed, called, distributed, unfunded, nav] = row('Example Dune Partners II');
+    expect(committed).toHaveTextContent(/^\$21\.8M/);
+    expect(distributed).toHaveTextContent('$0.0M');
+    for (const cell of [called, unfunded, nav]) expect(cell).toHaveAttribute('title', rate);
+    // The totals that need it are open and say why; the ones that do not stand.
+    const why = 'Not calculable: 1 of 5 commitments has no exchange rate for EUR on Jun 30, 2022';
+    expect(tile('commitment-tiles', 'Called')).toHaveTextContent(`-${why}`);
+    expect(tile('commitment-tiles', 'Unfunded')).toHaveTextContent(`-${why}`);
+    expect(tile('commitment-tiles', 'Committed')).toHaveTextContent('$120.0M5 commitments');
+    const total = within(table).getByRole('rowheader', { name: 'Total' }).closest('tr')!;
+    expect(within(total).getAllByRole('cell')[2]).toHaveAttribute('title', why);
+    expect(screen.getByTestId('unfunded-caveats')).toHaveTextContent(
+      '1 commitment has no exchange rate for its currency, so its unfunded is not known and it is left out.',
+    );
   });
 
   it('says under the NAV what was Locked and what was called and received since', async () => {

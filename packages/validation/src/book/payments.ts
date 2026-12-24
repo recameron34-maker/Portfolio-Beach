@@ -6,10 +6,13 @@ import { datesAmong, headingKey, piecesOf } from './headings.js';
 import { areOfFigures, closesMonth, comesBack, datedRows } from './history.js';
 import { RUNNING } from './heading-words.js';
 import { amountIn } from './ledger-form.js';
+import { paidOnThat } from './names-around.js';
 import { WHAT_IS_LEFT } from './one-payment.js';
 import { isPayday } from './paydays.js';
 import type { ColumnUse } from './recognize.js';
 import { say } from './say.js';
+import { tabAndFile } from './sheet-facts.js';
+import { areSumsOfPeriods, byDay } from './sums-by-period.js';
 import type { GridTable } from './table.js';
 import { termKey, termOf } from './terms.js';
 import type { TermWords } from './terms.js';
@@ -100,8 +103,11 @@ const placesOf = (uses: readonly ColumnUse[], ...fields: string[]): number[] =>
 const NAMES = ['company', 'fund', 'investmentNumber', 'vehicle', 'client'];
 const MONEY = ['amount', 'contribution', 'distribution', 'recallable'];
 
-/** Whether some amounts of the lines are above nought and some below. */
-function goBothWays({ grid, header, end, repeats }: GridTable, at: readonly number[]): boolean {
+/** Whether some amounts under some columns are above nought and some below. */
+export function goBothWays(
+  { grid, header, end, repeats }: GridTable,
+  at: readonly number[],
+): boolean {
   const signs = new Set<boolean>();
   for (let row = header + 1; row < end; row += 1)
     for (const index of repeats.has(row) ? [] : at) {
@@ -148,6 +154,16 @@ export function onOrdinaryDays(
 export const movesBalance = (table: GridTable, flow: readonly ColumnUse[]): boolean =>
   flow.some(({ reason }) => reason === RUNNING || reason === WHAT_IS_LEFT) &&
   onOrdinaryDays(table, flow);
+
+/** Whether what was paid is often less on one day than on the one before, as no total to date is. */
+export function fallsBack(table: GridTable, flow: readonly ColumnUse[]): boolean {
+  const day = columnOf(flow, 'date')?.column.index;
+  if (day === undefined) return false;
+  const whose = placesOf(flow, ...NAMES);
+  return placesOf(flow, 'contribution', 'distribution').some((amount) =>
+    areSumsOfPeriods(byDay(table, { whose, day, amount }), []),
+  );
+}
 
 /** What is so at a day, and moves on none. */
 const BALANCES: ReadonlySet<string> = new Set([
@@ -246,12 +262,14 @@ function speaksOfPayments(
   });
 }
 
+/** A list of payments that does not say when each was paid. */
+export const NO_PAYDAY = 'no_payday';
 /** Why the amounts of a list are payments that lack their day; null when nothing says so. */
 export function paidOnNoDay(
   table: GridTable,
   kind: BookKind,
   flow: readonly ColumnUse[],
-  around: { names: readonly string[]; types: TermWords },
+  around: { names: readonly string[]; types: TermWords; fileName: string },
 ): BookFinding | null {
   if (columnOf(flow, 'date') !== undefined || placesOf(flow, ...MONEY).length === 0) return null;
   const by = speaksOfPayments(table, flow, around.types);
@@ -262,9 +280,9 @@ export function paidOnNoDay(
       ? `it is called "${title?.trim() ?? ''}"`
       : `${placeOf(by.column)} says so of the lines`;
   return say(
-    'no_payday',
+    NO_PAYDAY,
     'warning',
-    `The amounts look like payments, because ${why}, and not like ${WHAT[kind] ?? 'figures to date'}. No column gives the day each was paid, so nothing is read. Add the day on each line, or say that the rows are cash flows and give the day once for them all.`,
+    `The amounts look like payments, because ${why}, and not like ${WHAT[kind] ?? 'figures to date'}. No column gives the day each was paid, so nothing is read. Add the day on each line, or say that the rows are cash flows and give the day once for them all.${paidOnThat(tabAndFile(table, around.fileName))}`,
   );
 }
 const WHAT: Partial<Record<BookKind, string>> = {

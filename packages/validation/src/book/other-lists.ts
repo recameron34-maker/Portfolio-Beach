@@ -1,5 +1,6 @@
 import type { BookKind } from '@pb/contracts';
 import { foldAccents } from '../linking.js';
+import { accountsAmong } from './bank-accounts.js';
 import { AT_THE_BANK } from './bank-lines.js';
 import { isClientLike } from './client-names.js';
 import { cellsUnder, isMoney, namedAt } from './columns.js';
@@ -49,7 +50,7 @@ const KNOWN_FOR_CERTAIN: ReadonlySet<BookKind> = new Set<BookKind>([
  * under its dates. That it is known for what it is says more. What a table adds up by is said as
  * it is: a trial balance is no list of bank accounts.
  */
-const UNKNOWN: ReadonlySet<string> = new Set([
+export const UNKNOWN: ReadonlySet<string> = new Set([
   'not_recognized',
   'which_kind',
   'which_way',
@@ -107,6 +108,7 @@ const PROVEN_BY: Partial<Record<BookKind, readonly string[]>> = {
   client_commitment: ['committed', 'commitmentDate', 'closingNumber', 'ownership'],
   deal: ['targetCommitment', 'stage', 'dealType', 'sector', 'geography', 'receivedDate'],
   fund_holding: ['fund', 'value', 'cost', 'ownership'],
+  exchange_rate: ['dollars'],
 };
 
 /** A column with its heading as it is compared, and what stands under it. */
@@ -206,6 +208,16 @@ function cellsThatTell(list: List, sign: CellSign): Found['cell'] {
       return cellsLike(list, LAYER);
     case 'holders':
       return cellsLike(list, HOLDERS, mostly);
+    case 'accounts': {
+      const looked = columns.find(
+        ({ column, holds }) => accountsAmong(column.heading.text, holds.texts) !== null,
+      );
+      // Beside a company or a fund an account says from where it is held or paid.
+      const isBeside = columns.some(
+        (one) => one !== looked && NAMES_INVESTMENT.has(one.use?.field ?? ''),
+      );
+      return looked === undefined || isBeside ? null : firstOf([looked], 1);
+    }
     case 'currencies':
       return mostly(names.holds.currencies, names.holds) ? firstOf([names], 1) : null;
     case 'crosses':
@@ -296,6 +308,8 @@ function weigh(subject: Subject, list: List): Found | null {
   if (unless !== undefined && columns.some(({ heading }) => unless.test(heading))) return null;
   if (namesNone === true && columns.some(({ use }) => NAMES_INVESTMENT.has(use?.field ?? '')))
     return null;
+  const isOfWhom = ({ use }: Looked): boolean => use?.field === 'company' || use?.field === 'fund';
+  if (subject.unlessNamed === true && columns.some(isOfWhom)) return null;
 
   const line = called === undefined ? undefined : lines.find(({ plain }) => called.test(plain));
   const cell = subject.cells === undefined ? null : cellsThatTell(list, subject.cells);

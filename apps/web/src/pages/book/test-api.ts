@@ -911,6 +911,7 @@ const SAME_BY: Readonly<Record<BookKind, readonly string[]>> = {
   base_case: cells('company|vehicle|caseDate'),
   base_case_year: cells('company|vehicle|caseDate|periodEnd'),
   commitment_plan: cells('vehicle|year'),
+  exchange_rate: cells('currency|date'),
   security: cells('company|vehicle|securityClass|termsFrom'),
   security_right: cells('company|vehicle|securityClass|rightType|summary'),
 };
@@ -1038,6 +1039,7 @@ const DATE_OF: Partial<Record<BookKind, string>> = {
   notice: 'dueDate',
   base_case: 'caseDate',
   base_case_year: 'periodEnd',
+  exchange_rate: 'date',
 };
 
 /** A record of these shows its position at the latest date there are figures of. */

@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ProblemDetails, UnderwritingRead } from '@pb/contracts';
+import { AmountsCurrency } from '../../lib/amounts.js';
 import { failing, ok } from '../../test/api-mock.js';
 import type { MockResponse } from '../../test/api-mock.js';
 import { rolePrincipal } from '../../test/fixtures-valuations.js';
@@ -114,6 +115,7 @@ function open(
   who: Who | 'viewer',
   read: UnderwritingRead,
   handlers: Record<string, Handler> = {},
+  currency = 'USD',
 ): { now: (next: UnderwritingRead) => void; client: QueryClient } {
   let current = read;
   serve({
@@ -130,7 +132,9 @@ function open(
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <UnderwritingCard id={UW_INVESTMENT} company="Saltmarsh Holdings" />
+      <AmountsCurrency value={currency}>
+        <UnderwritingCard id={UW_INVESTMENT} company="Saltmarsh Holdings" />
+      </AmountsCurrency>
     </QueryClientProvider>,
   );
   return {
@@ -253,6 +257,22 @@ describe('base case card: actions', () => {
     );
     noButton('Confirm');
     noButton('Record base case');
+  });
+
+  it('asks for the figures of a position kept in euros in euros, in every label', async () => {
+    open(
+      'entered',
+      readFixture({ versions: [] }),
+      { [`POST ${UW_PATH}`]: { status: 201, body: draftFixture({ currency: 'EUR' }) } },
+      'EUR',
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Record base case' }));
+    const form = await screen.findByRole('form', { name: 'Record the base case' });
+    const labels = [...form.querySelectorAll('[aria-label]')].map((el) =>
+      el.getAttribute('aria-label'),
+    );
+    expect(labels).toContain('EBITDA in EUR millions, plan date 1');
+    expect([...labels, form.textContent].filter((words) => words?.includes('US$'))).toEqual([]);
   });
 
   it('says what is wrong before anything is sent, and keeps what was typed when the API refuses', async () => {

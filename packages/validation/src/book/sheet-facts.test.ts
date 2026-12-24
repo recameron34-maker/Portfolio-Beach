@@ -340,3 +340,25 @@ describe('names', () => {
     expect(text.days.map(value)).toEqual([['2026-09-30', 'the name of the file']]);
   });
 });
+
+describe('a title that begins with a figure and names a vehicle behind the colon', () => {
+  it.each([
+    ['NAV: Sample Harbor Fund of Funds V ($m), 30 September 2026', 'mark'],
+    ['Commitments: Sample Harbor Fund of Funds V ($m), 30 September 2026', 'commitment'],
+    ['Commitment plan: Sample Harbor Fund of Funds V ($m), 30 September 2026', 'commitment_plan'],
+  ] as const)('gives the vehicle, the unit and the day of "%s"', (title, kind) => {
+    const facts = around([[title]], { kind });
+    expect(facts.names.map(value)).toEqual([['Sample Harbor Fund of Funds V', 'the title in A1']]);
+    expect(value(facts.days[0])).toEqual(['2026-09-30', 'the title in A1']);
+    expect(facts.unit?.unit).toBe('1000000');
+  });
+
+  it.each([
+    'Commitments: all vehicles ($m)',
+    'NAV: 125.0',
+    'Commitments: Example Growth Partners III',
+    'Cost: see the note',
+  ])('is left alone in "%s"', (title) => {
+    expect(around([[title]]).names).toEqual([]);
+  });
+});

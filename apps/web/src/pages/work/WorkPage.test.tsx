@@ -235,6 +235,25 @@ describe('My work', () => {
     expect(screen.getByTestId('work-status')).toHaveTextContent('is now Deal team approved');
   });
 
+  it('says the currency of a value where its position is kept in another one', async () => {
+    const user = userEvent.setup();
+    const detail = valuationDetailFixture({
+      id: VALUE,
+      periodEnd: TODAY,
+      state: 'OpsPrepared',
+      fairValue: '31500000.00',
+      priorFairValue: '30000000.00',
+      currency: 'EUR',
+    });
+    mockApi(routes({ [`/api/v1/valuations/${VALUE}`]: ok(detail) }));
+    renderWithQuery(<WorkPage />);
+    await user.click(await screen.findByRole('button', { name: /^Approve: Valuation for/ }));
+    const facts = await within(await screen.findByTestId('work-look')).findByRole('table');
+    expect(facts).toHaveTextContent('EUR 31.5M');
+    expect(facts).toHaveTextContent('EUR 30.0M');
+    expect(facts).not.toHaveTextContent('$');
+  });
+
   it('sends a value back from the list with the reason it is asked for', async () => {
     const user = userEvent.setup();
     const detail = valuationDetailFixture({ id: VALUE, periodEnd: TODAY, state: 'OpsPrepared' });

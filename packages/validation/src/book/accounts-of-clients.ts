@@ -1,10 +1,13 @@
-import type { BookKind } from '@pb/contracts';
+import type { BookFinding, BookKind } from '@pb/contracts';
 import { isClientLike } from './client-names.js';
+import { haveAccounts } from './clients-across.js';
+import { areClosings } from './closings.js';
 import { columnWords } from './columns.js';
 import { contentsOf, isNumbered, isOurs, mostAre } from './contents.js';
 import type { FileNames } from './names.js';
+import { isNoName } from './no-name.js';
 import { OTHER_LIST, plainWords } from './other-lists.js';
-import { arePayments } from './payments.js';
+import { NO_PAYDAY, arePayments } from './payments.js';
 import { recognize } from './recognize.js';
 import type { ColumnUse, Recognition, SheetContext } from './recognize.js';
 import { say, upper } from './say.js';
@@ -26,11 +29,22 @@ import { notRead } from './wide.js';
  */
 
 /** Calls and payments of our own vehicles that do not say what they were for. */
-const CALLS_OF_VEHICLES = say(
+export const CALLS_OF_VEHICLES = say(
   OTHER_LIST,
   'warning',
   'Its amounts are calls or payments of our own vehicles, with no fund and no company beside them, and not what was committed, so nothing is read. A cash flow needs the fund or the company it was with.',
 );
+
+/** "Fund" over names that are none of ours is a fund we are in: what is missing is the day. */
+const CALLED_FUND = /^(?:our )?funds?(?: names?)?$/;
+const callsOfFunds = ({ column }: ColumnUse): BookFinding =>
+  say(
+    NO_PAYDAY,
+    'warning',
+    `Its amounts are calls or payments of the funds in ${columnWords(column)} and no column says that it gives the day each was paid, so nothing is read. Say that the rows are cash flows, and which column gives that day.`,
+    null,
+    column.cell,
+  );
 
 /** The kinds whose rows are figures of an investment. */
 const OF_AN_INVESTMENT: ReadonlySet<BookKind> = new Set([
@@ -108,16 +122,26 @@ export function accountsOfClients(
   const textsOf = ({ column }: ColumnUse): ReadonlySet<string> =>
     contents.get(column.index)?.texts ?? new Set();
   const isClient = (name: string): boolean => isClientLike(name) || names.has('client', name);
-  const areClients = (one: ColumnUse): boolean => mostAre(textsOf(one), isClient);
+  const around = { rows: new Set<string>(), said, file: names };
+  const areClients = (one: ColumnUse): boolean => {
+    const texts = textsOf(one);
+    const { heading, isMadeUp = false } = one.column;
+    // With no word over them the title says that they are accounts.
+    return (
+      mostAre(texts, isClient) ||
+      ((isMadeUp || heading.text === '') && haveAccounts([...texts], around))
+    );
+  };
   const isCalled = (one: ColumnUse, words: RegExp): boolean =>
-    textsOf(one).size > 0 && words.test(plainWords(one.column.heading.text));
+    [...textsOf(one)].some((text) => !isNoName(text)) &&
+    words.test(plainWords(one.column.heading.text));
 
   const itsNames = columns.filter(({ field }) => field !== null && NAMES_INVESTMENT.has(field));
   if (itsNames.some((one) => !areClients(one))) return null;
-  const around = (): SheetFacts => factsAround(table, kind, context.fileName, titleRows);
+  const facts = (): SheetFacts => factsAround(table, kind, context.fileName, titleRows);
   // Whose the rows can be when nothing else names an investment: the nearest title comes first.
   const others = (): NamedFact[] =>
-    around().names.filter(
+    facts().names.filter(
       ({ value }) => !isOurs(value) && !isNumbered(value) && !WITH_CLIENTS.test(plainWords(value)),
     );
   if (isPeople) {
@@ -132,17 +156,33 @@ export function accountsOfClients(
     columns.find((one) => isCalled(one, CAN_SAY_CLIENT) && others().length === 0);
   if (theirs !== undefined) {
     const own = recognize(table, { ...context, kind: 'client_commitment' });
+    // With nothing over them the names alone say that they are clients.
     const gives = (key: string): boolean =>
-      own.columns.some(({ field, strength }) => field === key && strength === 'strong');
+      own.columns.some((one) => {
+        const isBare = one.column.heading.text === '' && areClients(one);
+        return one.field === key && (one.strength === 'strong' || isBare);
+      });
     if (gives('client') && gives('committed')) return own;
     const { column } = theirs;
     const [name = ''] = textsOf(theirs);
     const message = `${upper(columnWords(column))} names clients, such as "${name}". ${SO}`;
     return notRead(table, null, say(OTHER_LIST, 'note', message, null, column.cell));
   }
+  // What each closing of a vehicle came to is of all its clients together.
+  const closings = columns.find((one) => areClosings([...textsOf(one)]));
+  if (
+    closings !== undefined &&
+    itsNames.length === 0 &&
+    facts().names.every(({ value }) => isOurs(value) || isNoName(value))
+  ) {
+    const { column } = closings;
+    const [name = ''] = textsOf(closings);
+    const message = `${upper(columnWords(column))} gives the closings of a vehicle, such as "${name}", and each amount is of all clients together. The book keeps what each of them committed, ${NOTHING}`;
+    return notRead(table, null, say(OTHER_LIST, 'note', message, null, column.cell));
+  }
   // "Net IRR to clients" says it of a sheet where no title of the same kind names an investment.
   const lines = new Map(tabAndFile(table, context.fileName).map(({ from, text }) => [from, text]));
-  const first = [...others(), ...saidOfClients(around(), lines)].sort(
+  const first = [...others(), ...saidOfClients(facts(), lines)].sort(
     (a, b) => trustOf(a) - trustOf(b),
   )[0];
   if (first !== undefined && (isClient(first.value) || speaksOfClients(first.value))) {
@@ -155,5 +195,7 @@ export function accountsOfClients(
     const message = `${upper(columnWords(amounts))} gives what clients paid or got back. ${SO}`;
     return notRead(table, null, say(OTHER_LIST, 'note', message, null, amounts.cell));
   }
-  return isPromise ? notRead(table, null, CALLS_OF_VEHICLES) : null;
+  if (!isPromise) return null;
+  const funds = columns.find((one) => isCalled(one, CALLED_FUND) && !mostAre(textsOf(one), isOurs));
+  return notRead(table, null, funds === undefined ? CALLS_OF_VEHICLES : callsOfFunds(funds));
 }

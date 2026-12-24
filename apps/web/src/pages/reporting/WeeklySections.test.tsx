@@ -4,6 +4,7 @@ import { issuedWeeklyReport, weeklyIssueDetail, weeklyReport } from '@pb/contrac
 import type { WeeklyIssueDetail, WeeklyReport } from '@pb/contracts';
 import { weeklyIrrFootnotes } from '@pb/report-engine';
 import { mockApi, ok } from '../../test/api-mock.js';
+import { NO_RATE } from '../../test/fixtures-currency.js';
 import { renderWithQuery } from '../../test/render.js';
 import { uuid, weeklyReportFixture } from '../assistants/test-support.js';
 import { WeeklyIssuePage, WeeklyReportPage } from './Reporting.js';
@@ -539,6 +540,73 @@ describe('the schedule of investments of the weekly report', () => {
       [...r.querySelectorAll('td')].map((cell) => cell.textContent),
     );
     expect(byVehicle?.slice(2)).toEqual(['$20.0M', vehicle, '$30.0M', vehicle]);
+  });
+
+  it('is in US dollars throughout, and says which position is kept in another currency', async () => {
+    const [first, second] = schedule;
+    const [kept, waiting] = first!.lines;
+    const report = weeklyReportFixture();
+    const [row, ...rows] = report.byVehicle;
+    await live({
+      summary: { ...report.summary, distributions: null, grossMoic: null, dpi: null, tvpi: null },
+      byVehicle: [{ ...row!, distributions: null, grossMoic: null }, ...rows],
+      schedule: [
+        {
+          ...first!,
+          lines: [
+            { ...kept!, converted: { from: 'GBP' } },
+            {
+              ...waiting!,
+              invested: '4000000',
+              distributions: null,
+              nav: '5000000',
+              grossMoic: null,
+              grossIrr: null,
+              irrFlag: 'rate_missing',
+              converted: { from: 'EUR', open: ['received', 'irr'], ratesMissing: NO_RATE },
+            },
+          ],
+        },
+        second!,
+      ],
+    });
+    expect(screen.getByText('In US dollars')).toBeInTheDocument();
+    const table = screen.getByRole('table', { name: 'Schedule of investments' });
+    const rowOf = (name: string): Element =>
+      [...table.querySelectorAll('tr')].find((r) => r.textContent?.includes(name))!;
+    const cellsOf = (name: string): (string | null)[] =>
+      [...rowOf(name).querySelectorAll('td')].map((cell) => cell.textContent);
+    expect(rowOf(kept!.investmentNumber).querySelector('.pb-cell-sub')).toHaveTextContent(
+      'Kept in GBP',
+    );
+    // What waits is open and names its rate; it is not said to be off the record.
+    const rate = 'No exchange rate for EUR on Jun 30, 2022';
+    expect(cellsOf(waiting!.investmentNumber)).toEqual([
+      '$4.0M',
+      `- ${rate}`,
+      '$5.0M',
+      '- Not calculable: no exchange rate for EUR on Jun 30, 2022',
+      `- ${rate}`,
+    ]);
+    const all = '1 of 3 positions has no exchange rate for EUR on Jun 30, 2022';
+    expect(cellsOf(first!.vehicleName)[1]).toBe(
+      '- Not calculable: 1 of 2 positions has no exchange rate for EUR on Jun 30, 2022',
+    );
+    expect(cellsOf('Total')[1]).toBe(`- Not calculable: ${all}`);
+    expect(screen.getByTestId('weekly-open')).toHaveTextContent(`${all}. The footnotes say which.`);
+    // A mover is one of these positions, and one in US dollars says nothing of it.
+    const movers = screen.getByRole('table', { name: 'Movers' });
+    const under = [...movers.querySelectorAll('tbody tr')].map((r) =>
+      [...r.querySelectorAll('.pb-cell-sub')].map((sub) => sub.textContent),
+    );
+    expect(under).toEqual([['Kept in GBP'], ['Kept in EUR']]);
+  });
+
+  it('has no word of a currency where every position is kept in US dollars', async () => {
+    await live();
+    expect(document.body.textContent).not.toMatch(/In US dollars|Kept in|exchange rate/);
+    const movers = screen.getByRole('table', { name: 'Movers' });
+    expect(movers.querySelectorAll('.pb-cell-sub')).toHaveLength(0);
   });
 
   it('gives the first figure a multiple lacks as its reason, and adds nothing where all are there', async () => {

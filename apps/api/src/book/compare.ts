@@ -10,7 +10,7 @@ import { answerTo } from '@pb/validation';
 import { standsNowFor } from '../join/closed.js';
 import type { Asking } from './asked.js';
 import { declinedBefore } from './declined.js';
-import { loadFigureHolders, loadFigures } from './figures.js';
+import { loadFigureHolders, loadFigures, loadWithAmounts } from './figures.js';
 import type { Planned } from './finish.js';
 import { planBook } from './plan.js';
 import type { RowInput } from './plan.js';
@@ -32,6 +32,7 @@ export interface Against {
   tie: TieTolerances;
   sanity: SanityLimits;
   unusualTerms: UnusualTerms;
+  askAboveTimes: string;
   revenueBounds: UnderwritingRevenueBounds;
   irrTolerance: string;
 }
@@ -64,6 +65,7 @@ export async function compareRows(tx: Tx, given: Compared): Promise<Planned> {
     figureHolders: await loadFigureHolders(tx, input.rows, clientIds),
     notes: await notesOf(tx, input.rows),
     figuresOf: (holders) => loadFigures(tx, new Set([...kinds, ...beside]), holders, clientIds),
+    withAmounts: (records) => loadWithAmounts(tx, records, clientIds),
     ...(sheets === undefined ? {} : { asking: askingOf(tx, sheets, clientIds) }),
   });
 }

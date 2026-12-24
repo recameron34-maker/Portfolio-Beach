@@ -98,21 +98,34 @@ const QUANTITY_HINT = {
   shares: 'Type the number in digits, without a currency sign, such as 1,250,000.',
   price: 'Type what one share costs, such as 10.00.',
   ratio: 'Type a ratio, such as 2:1.',
+  rate: 'Type what one unit was worth in US dollars, such as 1.0832.',
 } as const;
+/** The fewest decimals a quantity is written with: a price has cents, and a rate is quoted to four. */
+const LEAST_PLACES: Readonly<Record<keyof typeof QUANTITY_HINT, number>> = {
+  shares: 0,
+  price: 2,
+  ratio: 0,
+  rate: 4,
+};
 
-/** Shares, what one costs ("$10.00") or how many it becomes ("2:1", and 2 alone means the same). */
+/**
+ * Shares, what one costs ("$10.00"), how many it becomes ("2:1", and 2 alone means the same) or
+ * what one unit of a currency was worth in US dollars.
+ */
 function readQuantity(field: FieldType, typed: string): TypedValue {
   const refused = { problem: QUANTITY_HINT[field.counts ?? 'shares'] };
   const text = typed.replace(SPACES, ' ').trim();
   const sides = field.counts === 'ratio' ? text.split(':') : [text];
+  const inDollars = field.counts === 'price' || field.counts === 'rate';
   const [many = null, one = '1', ...more] = sides.map((side) =>
-    plainNumber((field.counts === 'price' ? side.replace(/^\$/, '') : side).trim()),
+    plainNumber((inDollars ? side.replace(/^\$/, '') : side).trim()),
   );
   if (many === null || one === null || more.length > 0 || D(one).isZero()) return refused;
   const places = placesOfQuantity(field);
   if (D(many).decimalPlaces() > places)
     return { problem: `This goes to ${places} decimals at most.` };
   const value = D(many).div(one).toDecimalPlaces(places);
+  if (field.counts === 'rate' && value.isZero()) return { problem: 'A rate is above zero.' };
   return value.gte(tooManyFor(field))
     ? { problem: 'This number is too large.' }
     : { value: value.toFixed() };
@@ -213,7 +226,7 @@ export function asTyped(field: FieldType, value: string | null): string {
     case 'quantity': {
       const figure = D(value);
       if (field.counts === 'ratio') return `${figure.toFixed()}:1`;
-      const least = field.counts === 'price' ? 2 : 0;
+      const least = LEAST_PLACES[field.counts ?? 'shares'];
       return withSeparators(figure.toFixed(Math.max(least, figure.decimalPlaces())));
     }
     case 'text':

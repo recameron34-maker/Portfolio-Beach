@@ -34,10 +34,11 @@ import { commitmentColumns, commitmentLines } from '../pages/capital/commitment-
 import { useListAddress } from '../lib/list-address.js';
 import { isBehind } from '../lib/pages.js';
 import { WHO_READS_EVERY_CLIENT } from '../lib/roles.js';
-import { tableFile, underFilters } from '../lib/table-file.js';
+import { inOneCurrency, tableFile, underFilters } from '../lib/table-file.js';
 import type { FileColumn } from '../lib/table-file.js';
 import { balanceTiles } from '../lib/tiles.js';
-import { coverageNotes, notCalculable } from '../lib/value-words.js';
+import { anyConverted, inBookCurrency, keptIn, unconverted } from '../lib/currency-words.js';
+import { coverageNotes, notCalculable, totalWaits } from '../lib/value-words.js';
 
 /** Who sees a client at all: said where there is none to show. */
 const ENTITLED = `Client data is visible to ${WHO_READS_EVERY_CLIENT}, and to the investor relations users entitled to each client.`;
@@ -52,17 +53,20 @@ const CLIENTS: readonly FileColumn<ClientSummary>[] = [
   ['NAV share', 'money', (c) => c.totals.nav],
   ['Gross MOIC', 'multiple', (c) => c.totals.grossMoic],
 ];
-const CLIENT_VEHICLES: readonly FileColumn<ClientSummary['vehicles'][number]>[] = [
-  ['Vehicle', 'text', (v) => v.vehicleName],
-  ['Vehicle type', 'text', (v) => labelOf(v.vehicleType)],
-  ['Commitment', 'money', (v) => v.commitment],
-  ['Closing no.', 'count', (v) => v.closingNumber],
-  ['Ownership', 'percent', (v) => v.ownershipPct],
-  ['Invested share', 'money', (v) => v.invested],
-  ['Distributions share', 'money', (v) => v.distributions],
-  ['NAV share', 'money', (v) => v.nav],
-  ['Gross MOIC', 'multiple', (v) => v.grossMoic],
-];
+const CLIENT_VEHICLES = inOneCurrency<ClientSummary['vehicles'][number]>(
+  [
+    ['Vehicle', 'text', (v) => v.vehicleName],
+    ['Vehicle type', 'text', (v) => labelOf(v.vehicleType)],
+    ['Commitment', 'money', (v) => v.commitment],
+    ['Closing no.', 'count', (v) => v.closingNumber],
+    ['Ownership', 'percent', (v) => v.ownershipPct],
+    ['Invested share', 'money', (v) => v.invested],
+    ['Distributions share', 'money', (v) => v.distributions],
+    ['NAV share', 'money', (v) => v.nav],
+    ['Gross MOIC', 'multiple', (v) => v.grossMoic],
+  ],
+  (v) => v,
+);
 
 /** Why some share of a vehicle's figures is open, in a sentence; null when none is. */
 function openShare(v: ClientSummary['vehicles'][number]): string | null {
@@ -84,6 +88,10 @@ function whichTotals(t: ClientSummary['totals']): string {
   const words = joinList(open);
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
+
+/** What a row says of its vehicle under the name: its type, and the currency it is kept in if another. */
+const joinParts = (...parts: (string | null)[]): string =>
+  parts.filter((part) => part !== null).join('. ');
 
 /** When a client is reported to and on which figures: "Quarterly reporting · Gross, Net". */
 export function ReportingWords({ client }: { client: ClientSummary }): ReactNode {
@@ -118,7 +126,13 @@ export function ClientCard({
     <Card testId={`client-${client.id}`}>
       <SectionHeader aside={aside}>{heading}</SectionHeader>
       <div ref={balanceTiles} className="pb-tiles">
-        <StatTile label="Commitment" value={formatMoneyM(t.commitment)} />
+        <StatTile
+          label="Commitment"
+          value={formatMoneyM(t.commitment)}
+          hint={
+            t.commitment === null ? totalWaits(client.vehicles, 'committed', 'vehicle') : undefined
+          }
+        />
         <StatTile
           label="Invested share"
           value={formatMoneyM(t.invested)}
@@ -176,9 +190,14 @@ export function ClientCard({
                 <tr key={v.vehicleId}>
                   <td className="pb-col-text">
                     {v.vehicleName}
-                    <span className="pb-cell-sub">{labelOf(v.vehicleType)}</span>
+                    <span className="pb-cell-sub">
+                      {joinParts(labelOf(v.vehicleType), keptIn(v.converted))}
+                    </span>
                   </td>
-                  <NumCell>{formatMoneyM(v.commitment)}</NumCell>
+                  <ReasonCell
+                    text={formatMoneyM(v.commitment)}
+                    why={unconverted(v.converted, 'committed')}
+                  />
                   <NumCell>{String(v.closingNumber)}</NumCell>
                   {/* A share the client has no figure for carries the row's reason. */}
                   {shares.map((text, i) => (
@@ -297,7 +316,11 @@ export function ClientLookThrough({
     <>
       <PageContext
         testId="clients-asof"
-        items={[`As of ${formatDate(asOf)}`, plural(items.length, 'entitled client')]}
+        items={[
+          `As of ${formatDate(asOf)}`,
+          plural(items.length, 'entitled client'),
+          ...inBookCurrency(items.some((c) => anyConverted(c.vehicles))),
+        ]}
         note="Shares use approved figures and cover the positions visible to you."
       />
       <ListBar

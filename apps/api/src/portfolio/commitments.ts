@@ -1,17 +1,26 @@
 import { and, asc, eq, inArray, isNull, lte } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
-import { commitmentAccount } from '@pb/calc';
-import type { FundMark, StatementSource, TypedCashFlow } from '@pb/calc';
-import type { FundCommitmentRow } from '@pb/contracts';
+import { commitmentAccount, commitmentAccountIn } from '@pb/calc';
+import type {
+  CommitmentAccount,
+  CommitmentAccountInput,
+  FundMark,
+  OpenExchange,
+  StatementSource,
+  TypedCashFlow,
+} from '@pb/calc';
+import type { CommitmentList, ConvertedFigure, FundCommitmentRow } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { FUND_TERMS, fundTermsOf } from './fund-terms.js';
 import { loadPositionFlows, loadPositionStatements } from './loaders.js';
-import { typedFlows } from './metrics.js';
+import { convertedFacts, str, typedFlows } from './metrics.js';
 import type { FlowRow } from './metrics.js';
+import { loadExchange, ratesSaid } from './money.js';
+import type { CurrencyAsked } from './money.js';
 import { loadStatements } from './statements.js';
 import type { StatementRow } from './statements.js';
-import { compareText } from '../common/order.js';
+import { compareText, sumCalculable } from '../common/order.js';
 
 /** Pooled rows (no client) sort ahead of client-directed rows of the same vehicle and fund. */
 const compareClientName = (a: string | null, b: string | null): number => {
@@ -121,6 +130,8 @@ export interface LoadedCommitment {
   dateBasis: string;
   /** What its figures are worked out from; null where that is the record of its position. */
   own: { flows: readonly TypedCashFlow[]; statements: StatementRow[]; marks: FundMark[] } | null;
+  /** What puts all of these into the currency of the row. */
+  exchange: OpenExchange;
 }
 
 /** A commitment as it stands on record, with the names of those it is between: no figure of it. */
@@ -142,7 +153,14 @@ export type CommitmentOnRecord = Pick<
   | 'commitmentDate'
   | 'positionId'
   | 'investmentNumber'
-> & { clientId: string | null; dateBasis: string; positionExitDate: string | null };
+> & {
+  amount: string;
+  /** The currency the commitment is kept in, as its calls and its value are. */
+  currency: string;
+  clientId: string | null;
+  dateBasis: string;
+  positionExitDate: string | null;
+};
 
 /**
  * The commitments the caller can see that were made on or before a date, before any figure of
@@ -170,6 +188,7 @@ export async function loadCommitmentsOnRecord(
       clientId: c.clientId,
       clientName: schema.client.name,
       amount: c.amount,
+      currency: c.currency,
       commitmentDate: c.commitmentDate,
       dateBasis: c.dateBasis,
       positionId: c.positionId,
@@ -183,6 +202,39 @@ export async function loadCommitmentsOnRecord(
     .leftJoin(schema.client, eq(schema.client.id, c.clientId))
     .leftJoin(schema.investment, eq(schema.investment.id, c.positionId))
     .where(and(lte(c.commitmentDate, asOf), where));
+}
+
+/** The figures of an account that another currency can leave open, by the names an answer has for them. */
+const OPEN_FIGURES: readonly (readonly [keyof CommitmentAccount, ConvertedFigure])[] = [
+  ['paidIn', 'paid_in'],
+  ['distributed', 'received'],
+  ['unfunded', 'unfunded'],
+  ['nav', 'value'],
+  ['irr', 'irr'],
+];
+
+/** The account of a commitment in the currency asked for (docs/08 rule 13.2 and section 19). */
+function accountAsAsked(
+  input: CommitmentAccountInput & { commitment: string },
+  exchange: OpenExchange,
+): { account: CommitmentAccount } & Pick<FundCommitmentRow, 'amount' | 'converted'> {
+  const own = commitmentAccount(input);
+  if (exchange.from === exchange.to) return { account: own, amount: input.commitment };
+  const { committed, conversion, ...account } = commitmentAccountIn(input, exchange);
+  const open: ConvertedFigure[] = [
+    ...(committed === null ? (['committed'] as const) : []),
+    ...OPEN_FIGURES.filter(([key]) => own[key] !== null && account[key] === null).map(
+      ([, name]) => name,
+    ),
+  ];
+  return {
+    account,
+    amount: committed,
+    converted: {
+      ...convertedFacts(conversion, open),
+      ...(conversion.openAt.length === 0 ? {} : { openAt: ratesSaid(conversion.openAt) }),
+    },
+  };
 }
 
 /**
@@ -212,13 +264,24 @@ export async function loadCommitmentsOnRecord(
  * has no position yet, it is a client's separate account nobody stated a value of by the date
  * (the one reason the rule does not know, since it is a fact of the record and not of the
  * arithmetic), or its position has no Locked mark by the date.
+ *
+ * `asked` is the currency of every row (docs/08 section 19): what was paid and what it is worth
+ * count at the exchange rates of their own days, and the commitment with what may still be called
+ * at the last one by the as-of date. A row whose commitment is in another one says so, with the
+ * rates it waits for.
  */
 export async function loadCommitments(
   tx: Tx,
   asOf: string,
+  asked: CurrencyAsked,
   where?: SQL,
 ): Promise<LoadedCommitment[]> {
   const rows = await loadCommitmentsOnRecord(tx, asOf, where);
+  const exchangeFrom = await loadExchange(
+    tx,
+    asked,
+    rows.map((r) => r.currency),
+  );
   const positions = rows.flatMap((r) => (r.positionId === null ? [] : [r.positionId]));
   const held = await loadPositionFlows(tx, positions);
   const marks = await loadPositionMarks(tx, positions);
@@ -235,7 +298,8 @@ export async function loadCommitments(
         compareClientName(a.clientName, b.clientName) ||
         compareText(a.id, b.id),
     )
-    .map(({ clientId, positionExitDate, dateBasis, ...r }) => {
+    .map(({ clientId, positionExitDate, dateBasis, currency, ...r }) => {
+      const exchange = exchangeFrom(currency);
       const flows = typedFlows(
         (r.positionId === null ? own.get(r.id) : held.get(r.positionId)) ?? [],
       );
@@ -247,17 +311,21 @@ export async function loadCommitments(
         : r.positionId === null
           ? null
           : (marks.get(r.positionId) ?? []);
-      const account = commitmentAccount({
-        commitment: r.amount,
-        // No flow on record carries a character yet (rule 13.1): each is taken as not split.
-        flows: flows.map((f) => ({ ...f, character: null })),
-        statements,
-        asOf,
-        marks: valued,
-        exitDate: positionExitDate ?? null,
-      });
+      const { account, amount, converted } = accountAsAsked(
+        {
+          commitment: r.amount,
+          // No flow on record carries a character yet (rule 13.1): each is taken as not split.
+          flows: flows.map((f) => ({ ...f, character: null })),
+          statements,
+          asOf,
+          marks: valued,
+          exitDate: positionExitDate ?? null,
+        },
+        exchange,
+      );
       const row: FundCommitmentRow = {
         ...r,
+        amount,
         commitmentDateKnown: dateBasis === 'stated',
         terms: fundTermsOf(r.terms),
         called: account.paidIn,
@@ -278,12 +346,14 @@ export async function loadCommitments(
         tvpi: account.tvpi,
         irr: account.irr,
         irrFlag: account.irrFlag,
+        ...(converted === undefined ? {} : { converted }),
       };
       return {
         row,
         clientId,
         dateBasis,
         own: r.positionId === null ? { flows, statements, marks: valued ?? [] } : null,
+        exchange,
       };
     });
 }
@@ -292,10 +362,32 @@ export async function loadCommitments(
 export async function loadCommitmentRows(
   tx: Tx,
   asOf: string,
+  asked: CurrencyAsked,
   where?: SQL,
 ): Promise<FundCommitmentRow[]> {
-  return (await loadCommitments(tx, asOf, where)).map(({ row }) => row);
+  return (await loadCommitments(tx, asOf, asked, where)).map(({ row }) => row);
 }
+
+/**
+ * A figure of commitments added up: over the rows that have it, and open while a row waits for
+ * an exchange rate for it, since that amount is on record (docs/08 rule 19.6). Null with none.
+ */
+function sumOf(
+  rows: readonly FundCommitmentRow[],
+  figure: 'amount' | 'called' | 'distributed' | 'unfunded',
+  name: ConvertedFigure,
+): string | null {
+  const waits = rows.some((r) => r.converted?.open?.includes(name) === true);
+  return waits ? null : str(sumCalculable(rows, (r) => r[figure]));
+}
+
+/** The totals of the commitments of a list, which is in one currency (loadCommitments). */
+export const commitmentTotals = (rows: readonly FundCommitmentRow[]): CommitmentList['totals'] => ({
+  amount: sumOf(rows, 'amount', 'committed'),
+  called: sumOf(rows, 'called', 'paid_in'),
+  distributed: sumOf(rows, 'distributed', 'received'),
+  unfunded: sumOf(rows, 'unfunded', 'unfunded'),
+});
 
 /** What rule 14.1 of docs/08 reads of one commitment, with the vehicle it belongs to. */
 export interface PacingCommitmentRow {

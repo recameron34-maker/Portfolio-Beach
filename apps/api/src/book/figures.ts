@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import type { BookKind } from '@pb/contracts';
@@ -7,6 +7,7 @@ import type { Tx } from '@pb/db';
 import { FUNDED_HERE } from '../capital/settlement.js';
 import { grouped } from '../common/grouped.js';
 import type {
+  Entity,
   FlowOnRecord,
   Holder,
   NoticeOnRecord,
@@ -51,7 +52,7 @@ export const NO_FIGURES: FiguresOnRecord = {
   securities: new Map(),
 };
 
-const APPROVED = 'record_status.approved';
+export const APPROVED = 'record_status.approved';
 const TAKEN_OUT = 'record_status.superseded';
 
 /** The kinds that are compared with each sort of figure. */
@@ -61,7 +62,8 @@ const COMPARED: Readonly<Record<Exclude<keyof FiguresOnRecord, 'takenOut'>, read
     // A flow that is corrected may have been the first date known, and then the next one is.
     statements: ['holding', 'commitment', 'statement', 'cash_flow'],
     values: ['holding', 'commitment', 'mark', 'statement', 'cash_flow'],
-    quarters: ['quarter'],
+    // A base case nobody names a currency for is in that of the company's quarters.
+    quarters: ['quarter', 'base_case', 'base_case_year'],
     notices: ['notice'],
     // An investment that is moved to another company would leave its classes behind.
     securities: ['security', 'security_right', 'holding'],
@@ -164,6 +166,7 @@ export function loadFigures(
             date: f.flowDate,
             type: f.flowType,
             amount: f.amount,
+            currency: f.currency,
             noticeId: f.sourceNoticeId,
             settles: sql<boolean>`coalesce(${n.state} = 'Reconciled' and not ${FUNDED_HERE}, false)`,
             status: f.status,
@@ -176,11 +179,12 @@ export function loadFigures(
           grouped(
             flows.filter((r) => r.status === status),
             (r) => r.commitmentId ?? r.investmentId,
-            ({ id, date, type, amount, noticeId, settles }) => ({
+            ({ id, date, type, amount, currency, noticeId, settles }) => ({
               id,
               date,
               type,
               amount,
+              currency,
               noticeId,
               settles,
             }),
@@ -252,6 +256,7 @@ export function loadFigures(
               id: q.id,
               investmentId: q.investmentId,
               periodEnd: q.periodEnd,
+              currency: q.currency,
               revenueLtm: q.revenueLtm,
               ebitdaLtm: q.ebitdaLtm,
               ev: q.ev,
@@ -266,9 +271,18 @@ export function loadFigures(
             .where(inArray(q.investmentId, [...investments]))
             .orderBy(asc(q.periodEnd)),
           (r) => r.investmentId,
-          ({ id, investmentId: _of, periodEnd, status, isEntrySnapshot, ...figures }) => ({
+          ({
+            id,
+            investmentId: _of,
+            periodEnd,
+            currency,
+            status,
+            isEntrySnapshot,
+            ...figures
+          }) => ({
             id,
             periodEnd,
+            currency,
             status,
             isEntrySnapshot,
             figures,
@@ -287,6 +301,7 @@ export function loadFigures(
               issueDate: n.issueDate,
               dueDate: n.dueDate,
               amount: n.amount,
+              currency: n.currency,
               state: n.state,
               fundedHere: FUNDED_HERE,
               inParts: sql<boolean>`${n.split} <> '{}'::jsonb`,
@@ -300,6 +315,96 @@ export function loadFigures(
       if (investments.size > 0 && wanted('securities'))
         figures.securities = securitiesOnRecord(await loadSecuritiesOf(stx, [...investments]));
       return figures;
+    },
+    { clientIds },
+  );
+}
+
+/** A table that keeps amounts, by the column that says whose they are. */
+interface AmountsOf {
+  table: PgTable;
+  of: PgColumn;
+  /** The rows that count; every one when left out. */
+  only?: SQL;
+}
+const CURRENT = 'Current';
+const f = schema.cashFlow;
+const s = schema.positionStatement;
+const n = schema.capitalNotice;
+const OF_AN_INVESTMENT: readonly AmountsOf[] = [
+  { table: f, of: f.investmentId, only: eq(f.status, APPROVED) },
+  { table: s, of: s.investmentId, only: eq(s.status, APPROVED) },
+  { table: n, of: n.investmentId },
+  { table: schema.valuation, of: schema.valuation.investmentId },
+  { table: schema.creditTerms, of: schema.creditTerms.investmentId },
+  { table: schema.creditPerformance, of: schema.creditPerformance.investmentId },
+  { table: schema.closing, of: schema.closing.investmentId },
+  { table: schema.allocation, of: schema.allocation.investmentId },
+  ...[schema.securityClassVersion, schema.capitalEvent, schema.holdingMovement].map((table) => ({
+    table,
+    of: table.investmentId,
+    only: eq(table.state, CURRENT),
+  })),
+];
+const OF_A_COMMITMENT: readonly AmountsOf[] = [
+  { table: f, of: f.commitmentId, only: eq(f.status, APPROVED) },
+  { table: s, of: s.commitmentId, only: eq(s.status, APPROVED) },
+  { table: n, of: n.commitmentId },
+];
+const OF_A_DEAL: readonly AmountsOf[] = [
+  { table: schema.closing, of: schema.closing.opportunityId },
+  { table: schema.allocation, of: schema.allocation.opportunityId },
+  {
+    table: schema.icDecision,
+    of: schema.icDecision.opportunityId,
+    only: isNotNull(schema.icDecision.amount),
+  },
+];
+
+/**
+ * Which of some records have amounts of their own on record, in the currency each is kept in: what
+ * one is in changes only while it has none (currency.ts). The value of a commitment is on the
+ * position that carries it. As the system actor: what the person may not read counts all the same.
+ */
+export function loadWithAmounts(
+  tx: Tx,
+  records: readonly Entity[],
+  clientIds: readonly string[],
+): Promise<ReadonlySet<string>> {
+  /** The record each id in the tables speaks for. */
+  const speaksFor = new Map<string, string>();
+  const ids = {
+    investment: new Set<string>(),
+    commitment: new Set<string>(),
+    deal: new Set<string>(),
+  };
+  for (const record of records) {
+    if (!record.onRecord) continue;
+    if (record.kind !== 'investment' && record.kind !== 'commitment' && record.kind !== 'deal')
+      continue;
+    ids[record.kind].add(record.id);
+    speaksFor.set(record.id, record.id);
+    const carrier = record.kind === 'commitment' ? record.position : null;
+    if (carrier?.onRecord !== true) continue;
+    ids.investment.add(carrier.id);
+    speaksFor.set(carrier.id, record.id);
+  }
+  return asSystemActor(
+    tx,
+    async (stx) => {
+      const found = new Set<string>();
+      for (const [kind, tables] of [
+        ['investment', OF_AN_INVESTMENT],
+        ['commitment', OF_A_COMMITMENT],
+        ['deal', OF_A_DEAL],
+      ] as const)
+        for (const { table, of, only } of ids[kind].size === 0 ? [] : tables)
+          for (const { id } of await stx
+            .selectDistinct({ id: sql<string>`${of}` })
+            .from(table)
+            .where(and(inArray(of, [...ids[kind]]), only)))
+            found.add(speaksFor.get(id) ?? id);
+      return found;
     },
     { clientIds },
   );

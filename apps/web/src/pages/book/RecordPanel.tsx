@@ -25,6 +25,7 @@ import {
   notEnteredWords,
   readForm,
   refusalOf,
+  saysTheSame,
   shownIn,
   standingAt,
   startOf,
@@ -110,11 +111,14 @@ export function FormCommands({
   label,
   pending,
   mayClose,
+  onAsTyped,
 }: {
   formId: string;
   label: string;
   pending: boolean;
   mayClose: () => boolean;
+  /** Saves what looks like a slip as it was typed. The form's own button asks about it again. */
+  onAsTyped?: ((close: () => void) => void) | undefined;
 }): ReactNode {
   const close = usePanelClose();
   return (
@@ -122,6 +126,11 @@ export function FormCommands({
       <Button appearance="primary" type="submit" form={formId} disabledFocusable={pending}>
         {label}
       </Button>
+      {onAsTyped === undefined ? null : (
+        <Button disabledFocusable={pending} onClick={() => onAsTyped(close)}>
+          Save it as typed
+        </Button>
+      )}
       <Button
         onClick={() => {
           if (mayClose()) close();
@@ -204,13 +213,16 @@ export function RecordPanel({
   const start = startOf(kind, standing);
   const read = readForm({ kind, record, fixed, asks, typed });
   const problems = tries === 0 ? {} : read.problems;
+  /** Whether a field still says what it said when the form was refused. */
+  const isAsSent = (key: string): boolean =>
+    refused !== null && saysTheSame(kind, key, refused.typed, typed);
   // What was refused stands only as long as the field holds what was sent.
   const refusals = Object.fromEntries(
-    Object.entries(refused?.refusal.fields ?? {}).filter(
-      ([key]) => refused?.typed[key] === typed[key],
-    ),
+    Object.entries(refused?.refusal.fields ?? {}).filter(([key]) => isAsSent(key)),
   );
   const marked = new Set([...Object.keys(problems), ...Object.keys(refusals)]).size;
+  // What only looks like a slip may be right: it was asked about as the form stands now.
+  const confirm = Object.keys(typed).every(isAsSent) ? refused?.refusal.confirm : undefined;
   const nothing = record !== null && Object.keys(read.values).length === 0;
 
   // To the first field that needs another look, or to the reason, after each try and each answer.
@@ -225,13 +237,14 @@ export function RecordPanel({
     () => !enter.isPending && isTouched({ ...start, ...begin }, typed),
   );
 
-  const submit = (close: () => void): void => {
+  const submit = (close: () => void, confirmed = false): void => {
     if (enter.isPending) return;
     setTries((n) => n + 1);
     if (Object.keys(read.problems).length > 0 || nothing) return;
     if (why !== null && !isReason(reason)) return;
     const { values } = read;
     const names = namesSaid(kind, typed, said);
+    const answered = confirmed ? Object.values(refused?.refusal.fields ?? {}) : [];
     setRefused(null);
     enter
       .mutateAsync({
@@ -245,10 +258,11 @@ export function RecordPanel({
         values,
         ...(names.length === 0 ? {} : { names }),
         ...(why === null ? {} : { reason: reason.trim() }),
+        ...(confirmed ? { confirmed } : {}),
       })
       .then(
         (file) => {
-          onSaid('good', enteredWords(kind, file, values, record !== null));
+          onSaid('good', enteredWords(kind, file, values, record !== null, answered));
           close();
         },
         async (error: unknown) => {
@@ -280,6 +294,7 @@ export function RecordPanel({
                 : `Nothing was saved: ${marked} fields need another look.`,
             ]),
         ...(tries > 0 && nothing ? ['Nothing is changed yet.'] : []),
+        ...(confirm === undefined ? [] : [confirm]),
         ...(refused?.refusal.rest ?? []),
       ];
   return (
@@ -331,6 +346,7 @@ export function RecordPanel({
               label={record === null ? title : 'Save changes'}
               pending={enter.isPending}
               mayClose={mayClose}
+              onAsTyped={confirm === undefined ? undefined : (close) => submit(close, true)}
             />
           )}
         </>

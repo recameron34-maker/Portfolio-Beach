@@ -34,30 +34,42 @@ const [CEDAR, TEAK, WILLOW] = [
 
 describe('a sheet with a column for each investment', () => {
   it.each([
-    ['with the day each was bought', [NAMES, VEHICLES, CLOSED, COST, VALUE], COMPANIES],
-    ['with the day of the values', [NAMES, VEHICLES, AS_OF, COST, VALUE], COMPANIES],
-    ['with both days', [NAMES, VEHICLES, CLOSED, AS_OF, COST, VALUE], COMPANIES],
-    ['with the vehicles first', [VEHICLES, NAMES, COST, VALUE], COMPANIES],
+    ['with the day each was bought', [NAMES, VEHICLES, CLOSED, COST, VALUE]],
+    ['with the day of the values', [NAMES, VEHICLES, AS_OF, COST, VALUE]],
+    ['with both days', [NAMES, VEHICLES, CLOSED, AS_OF, COST, VALUE]],
+    ['with the vehicles first', [VEHICLES, NAMES, COST, VALUE]],
     [
       'with their sectors between',
       [NAMES, ['Sector', 'Healthcare', 'Industrials', 'Software'], CLOSED, COST, VALUE],
-      COMPANIES,
     ],
-    ['with their vehicles alone', [VEHICLES, AS_OF, COST, VALUE], VEHICLES.slice(1)],
     [
       'with names of any form',
       [['', 'Cedar', 'Teak', 'Willow'], CLOSED, ['Exit date', ...CLOSED.slice(1)], COST, VALUE],
-      ['Cedar', 'Teak', 'Willow'],
     ],
-  ])('is not read for something else, and says how to turn it: %s', (_, rows, names) => {
-    const reading = readSheets(gridOf('Summary', [...TITLES, ...rows]));
+  ])('is read as it is once it is turned: %s', (_, rows) => {
+    const names = rows.find(([word]) => word === '') ?? [];
+    const others = rows.filter((row) => row !== names);
+    const own = names.map((__, column) => [names, ...others].map((row) => row[column] ?? ''));
+    const sorted = (lines: readonly string[]): string[] =>
+      lines.map((line) =>
+        line
+          .split(/, (?=[a-z]+[A-Z]?[a-z]* )/)
+          .sort()
+          .join(', '),
+      );
+    expect(sorted(recordsOf(rows))).toEqual(sorted(recordsOf(own)));
+    expect(recordsOf(rows).map((line) => /company ([^,]+)/.exec(line)?.[1])).toEqual(
+      names.slice(1).map((name) => name.split(',')[0]),
+    );
+  });
+
+  it('is not read where nothing but the vehicle is named, whose figures the portal adds up', () => {
+    const reading = readSheets(gridOf('Summary', [...TITLES, VEHICLES, AS_OF, COST, VALUE]));
     expect(rowLines(reading)).toEqual([]);
     const { use, findings } = sheetOf(reading);
     expect(use).toBe(false);
-    const [b, c, d] = names;
-    const what = names.includes('Sample Beach Co-Invest I') ? 'vehicle' : 'investment';
     expect(findings.map(({ severity, message }) => `${severity}: ${message}`)).toEqual([
-      `warning: It has a column for each ${what} (B "${b}", C "${c}" and D "${d}"), and is not read yet: this portal takes one row for each investment. In Excel, copy the table, paste it with Paste Special and Transpose on a new sheet, and load the file again.`,
+      'warning: It gives the figures of each vehicle as a whole (B "Sample Beach Co-Invest I", C "Sample Beach Co-Invest I" and D "Sample Beach Fund II, L.P."), and the portal adds those up from the investments, so nothing on it is read.',
     ]);
   });
 

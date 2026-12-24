@@ -1,0 +1,100 @@
+import type { BookFinding, BookKind } from '@pb/contracts';
+import { D } from '@pb/calc';
+import { placeOf } from './columns.js';
+import { bookField } from './kinds.js';
+import { amountIn } from './ledger-form.js';
+import type { Filled } from './positions.js';
+import type { ColumnUse } from './recognize.js';
+import { say, spans } from './say.js';
+import { rowAt } from './table.js';
+import type { GridTable } from './table.js';
+
+/*
+ * The part of a distribution that can be called again (decision 0041, D51). A ledger writes
+ * "Distribution, 1,900,000, of which recallable 600,000": the commitment has 600,000 more to be
+ * called, and the record keeps the two apart. The amount alone would have lost the part, and the
+ * part beside the amount would have counted it twice, so each is taken from the other.
+ */
+
+export const CAN_BE_CALLED_AGAIN =
+  'it is the part of the amount that can be called again, and is read as that';
+
+const RECALLABLE = /\b(?:recallable|recyclable|callable|recall)\b/i;
+const IS_PART = /\b(?:of which|thereof|o\/w|included in|incl\.? in|part of)\b|\bincluded\b/i;
+
+/**
+ * Whether a column gives how much of the amount on its line can be called again. Its heading says
+ * that it is a part, or the amount is made up of other columns, so that nothing can come on top.
+ */
+export function isRecallablePart(
+  { column: { heading }, strength }: ColumnUse,
+  amount: ColumnUse | undefined,
+  uses: readonly ColumnUse[],
+): boolean {
+  if (amount === undefined || strength === 'given' || !RECALLABLE.test(heading.text)) return false;
+  const counted = `it is counted in ${placeOf(amount.column)} (`;
+  return IS_PART.test(heading.text) || uses.some(({ reason }) => reason?.startsWith(counted));
+}
+
+interface Row {
+  index: number;
+  values: Map<string, Filled>;
+}
+
+const DISTRIBUTION = 'flow_type.distribution';
+const RECALLED = 'flow_type.recallable';
+
+/**
+ * The column a part that can be called again is taken from: the distributions, where they have a
+ * column of their own, and otherwise the amount, of the lines whose type says distribution.
+ */
+export const paidOutIn = (uses: readonly ColumnUse[]): ColumnUse | undefined =>
+  uses.find(({ field }) => field === 'distribution') ??
+  uses.find(({ field }) => field === 'amount');
+
+/** Takes the part that can be called again out of each distribution, and says of which. */
+export function splitRecallable(
+  kind: BookKind,
+  table: GridTable,
+  uses: readonly ColumnUse[],
+  rows: readonly Row[],
+): BookFinding | null {
+  const part = uses.find(({ reason }) => reason === CAN_BE_CALLED_AGAIN)?.column;
+  const from = paidOutIn(uses);
+  const [recallable, distribution] = ['recallable', 'distribution'].map((key) =>
+    bookField(kind, key),
+  );
+  if (part === undefined || from === undefined) return null;
+  if (recallable === undefined || distribution === undefined) return null;
+  const isTyped = from.field === 'amount';
+  const split: number[] = [];
+  for (const { index, values } of rows) {
+    const paid = values.get(isTyped ? 'amount' : 'distribution');
+    const type = values.get('flowType');
+    const cells = table.grid.rows[index] ?? [];
+    const [written, again] = [from.column, part].map((column) => amountIn(cells[column.index]));
+    if (typeof paid?.value !== 'string' || (isTyped && type?.value !== DISTRIBUTION)) continue;
+    if (typeof written !== 'string' || typeof again !== 'string') continue;
+    if (D(written).isZero() || D(again).isZero()) continue;
+    // Both stand in the unit of the sheet and have its sign, as the amount was read.
+    const whole = D(paid.value);
+    const own = D(again).abs().times(whole).dividedBy(D(written).abs());
+    if (own.abs().greaterThan(whole.abs())) continue;
+    const rest = whole.minus(own);
+    if (!rest.isZero())
+      values.set('distribution', { ...paid, field: distribution, value: rest.toFixed(2) });
+    else if (isTyped && type !== undefined) values.set('flowType', { ...type, value: RECALLED });
+    else values.delete('distribution');
+    values.set('recallable', { ...paid, field: recallable, value: own.toFixed(2) });
+    split.push(rowAt(table, index));
+  }
+  if (split.length === 0) return null;
+  const where = split.length === 1 ? 'row' : 'rows';
+  return say(
+    'recallable_part',
+    'note',
+    `In ${where} ${spans(split)} a part of the amount can be called again, as ${placeOf(part)} says: that part is read as a recallable distribution, and the rest as a distribution.`,
+    'recallable',
+    part.cell,
+  );
+}

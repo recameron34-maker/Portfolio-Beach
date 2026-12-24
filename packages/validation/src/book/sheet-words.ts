@@ -19,7 +19,7 @@ const SHEET_WORDS: ReadonlySet<string> = new Set(
     'extract template form checklist calendar timeline timetable workplan plan plans agenda minutes',
     'update updates status review reviews backup support supporting detail details main master general',
     'misc miscellaneous other others various new old archive temp test tests tested final draft version',
-    'copy',
+    'copy tables matrix matrices grid pivot pivots',
     // What is worked out on it.
     'analysis analytics calc calcs calculation calculations model models modelling modeling assumption',
     'assumptions input inputs output outputs result results score scores rating ratings scenario',

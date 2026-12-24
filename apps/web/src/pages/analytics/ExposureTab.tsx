@@ -18,6 +18,7 @@ import {
 } from '../../components/ui.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
+import { inBookCurrency } from '../../lib/currency-words.js';
 import { formatDate, formatMoneyM, formatPct, plural } from '../../lib/format.js';
 import { useListAddress } from '../../lib/list-address.js';
 import { useNarrowScreen } from '../../lib/media.js';
@@ -31,13 +32,16 @@ import {
   salesInNav,
 } from '../../lib/value-words.js';
 import { bucketColumns } from './analytics-files.js';
-import { DIMENSION_KEYS, DIMENSION_LABELS, isDimensionKey } from './constants.js';
+import { bucketHeading, DIMENSION_LABELS, dimensionsOf } from './constants.js';
 import type { DimensionKey } from './constants.js';
 import { bucketBars, largestByNav, vehicleDealTypeStack } from './helpers.js';
 
 /** Beside a sum over some of a bucket's positions: how many. Nothing beside one over them all. */
 const sumOver = (count: number, without: number): string | undefined =>
   without === 0 ? undefined : `${count - without} of ${plural(count, 'position')}`;
+
+/** Under a sum that nothing went into, every amount of the bucket being in another currency. */
+const NO_RATE = 'No exchange rate on record for these amounts';
 
 function BucketTable({
   buckets,
@@ -49,11 +53,12 @@ function BucketTable({
   asOf: string;
 }): ReactNode {
   const label = DIMENSION_LABELS[cut];
+  const heading = bucketHeading(cut);
   const title = `Exposure by ${label.toLowerCase()}`;
   return (
     <TableWrap
       label={title}
-      file={tableFile('exposure', bucketColumns(label), buckets, {
+      file={tableFile('exposure', bucketColumns(heading), buckets, {
         title,
         filters: { by: cut },
         narrowed: [['Grouped by', label]],
@@ -63,7 +68,7 @@ function BucketTable({
       <table className="pb-table" aria-label={title}>
         <thead>
           <tr>
-            <th>{label}</th>
+            <th>{heading}</th>
             <th className="num">Positions</th>
             <th className="num">Invested</th>
             <th className="num">NAV</th>
@@ -71,30 +76,43 @@ function BucketTable({
           </tr>
         </thead>
         <tbody>
-          {buckets.map((b) => (
-            <tr key={b.key}>
-              <td>{b.label}</td>
-              <td className="num">{b.count}</td>
-              <ReasonCell
-                text={formatMoneyM(b.invested)}
-                why={b.withoutPayments > 0 ? PAYMENTS_MISSING : NO_CONTRIBUTION}
-                sub={sumOver(b.count, b.withoutPayments)}
-              />
-              <ReasonCell
-                text={formatMoneyM(b.nav)}
-                why={b.withoutValue > 0 ? NO_LOCKED_VALUATION : undefined}
-                sub={sumOver(b.count, b.withoutValue)}
-              />
-              <ReasonCell
-                text={formatPct(b.navShare)}
-                why={b.withoutValue > 0 ? NO_LOCKED_VALUATION : undefined}
-              />
-            </tr>
-          ))}
+          {buckets.map((b) => {
+            const { withoutRate: unvalued = 0, investedWithoutRate: unpaid = 0 } = b;
+            const noRate = (n: number): string | undefined => (n > 0 ? NO_RATE : undefined);
+            const noValue = b.withoutValue > 0 ? NO_LOCKED_VALUATION : noRate(unvalued);
+            return (
+              <tr key={b.key}>
+                <td>{b.label}</td>
+                <td className="num">{b.count}</td>
+                <ReasonCell
+                  text={formatMoneyM(b.invested)}
+                  why={
+                    b.withoutPayments > 0 ? PAYMENTS_MISSING : (noRate(unpaid) ?? NO_CONTRIBUTION)
+                  }
+                  sub={sumOver(b.count, b.withoutPayments + unpaid)}
+                />
+                <ReasonCell
+                  text={formatMoneyM(b.nav)}
+                  why={noValue}
+                  sub={sumOver(b.count, b.withoutValue + unvalued)}
+                />
+                <ReasonCell text={formatPct(b.navShare)} why={noValue} />
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </TableWrap>
   );
+}
+
+/** What the positions the bars leave out lack: a value, the exchange rate to add it at, or either. */
+function leftOutFor(vehicles: readonly ExposureBucket[], excluded: number): string {
+  const some = (of: 'withoutValue' | 'withoutRate'): boolean => vehicles.some((v) => v[of]);
+  if (!some('withoutRate')) return 'Locked valuation';
+  return some('withoutValue')
+    ? 'Locked valuation or exchange rate'
+    : `exchange rate for ${excluded === 1 ? 'its' : 'their'} value`;
 }
 
 /** NAV per vehicle split by deal type: the API sums and orders it, the card only draws it. */
@@ -129,7 +147,8 @@ function VehicleDealTypeCard({ summary }: { summary: AnalyticsSummary }): ReactN
           {breakdown.excluded > 0 ? (
             <p className="pb-meta">
               {breakdown.excluded} active{' '}
-              {breakdown.excluded === 1 ? 'position has' : 'positions have'} no Locked valuation and{' '}
+              {breakdown.excluded === 1 ? 'position has' : 'positions have'} no{' '}
+              {leftOutFor(summary.exposures.vehicle, breakdown.excluded)} and{' '}
               {breakdown.excluded === 1 ? 'is' : 'are'} not included.
             </p>
           ) : null}
@@ -140,14 +159,17 @@ function VehicleDealTypeCard({ summary }: { summary: AnalyticsSummary }): ReactN
 }
 
 /**
- * How the exposure is grouped: one choice of six, side by side from a laptop up; on a phone, where
- * six would not fit on a line, the same choice from a list.
+ * How the exposure is grouped: one choice of six, or of seven where more than one currency is held,
+ * side by side from a laptop up; on a phone, where they would not fit on a line, the same choice
+ * from a list.
  */
 function GroupBy({
   dimension,
+  choices,
   onChange,
 }: {
   dimension: DimensionKey;
+  choices: readonly DimensionKey[];
   onChange: (next: DimensionKey) => void;
 }): ReactNode {
   const narrow = useNarrowScreen();
@@ -160,11 +182,11 @@ function GroupBy({
           value={DIMENSION_LABELS[dimension]}
           selectedOptions={[dimension]}
           onOptionSelect={(_e, d) => {
-            if (d.optionValue !== undefined && isDimensionKey(d.optionValue))
-              onChange(d.optionValue);
+            const chosen = choices.find((k) => k === d.optionValue);
+            if (chosen !== undefined) onChange(chosen);
           }}
         >
-          {DIMENSION_KEYS.map((k) => (
+          {choices.map((k) => (
             <Option key={k} value={k}>
               {DIMENSION_LABELS[k]}
             </Option>
@@ -179,7 +201,7 @@ function GroupBy({
         Group by
       </span>
       <span className="pb-segmented" role="group" aria-labelledby="exposure-group-by">
-        {DIMENSION_KEYS.map((k) => (
+        {choices.map((k) => (
           <button key={k} type="button" aria-pressed={k === dimension} onClick={() => onChange(k)}>
             {DIMENSION_LABELS[k]}
           </button>
@@ -190,15 +212,18 @@ function GroupBy({
 }
 
 export function ExposureTab(): ReactNode {
-  const [{ by: dimension = 'sector' }, narrowBy] = useListAddress('exposure');
+  const [{ by: chosen = 'sector' }, narrowBy] = useListAddress('exposure');
   const analytics = useQuery({ ...analyticsQuery, placeholderData: keepPreviousData });
   if (analytics.isPending) return <PageSkeleton rows={6} />;
   if (analytics.isError) {
     return <UnavailableState error={analytics.error} subject="Portfolio analytics" />;
   }
   const summary = analytics.data;
+  const choices = dimensionsOf(summary.exposures);
+  // Another date may hold everything in one currency, and then there is no cut by it.
+  const dimension = choices.includes(chosen) ? chosen : 'sector';
   const label = DIMENSION_LABELS[dimension];
-  const buckets = summary.exposures[dimension];
+  const buckets = summary.exposures[dimension] ?? [];
   const navBars = bucketBars(buckets, 'nav');
   const investedBars = bucketBars(buckets, 'invested');
   const sales = salesInNav(summary);
@@ -211,11 +236,12 @@ export function ExposureTab(): ReactNode {
           `As of ${formatDate(summary.asOf)}`,
           plural(summary.activeInvestments, 'active position'),
           NAV_BASIS,
+          ...inBookCurrency(summary.exposures.currency !== undefined),
         ]}
         controls={
           <>
             <KeepView page="/analytics" />
-            <GroupBy dimension={dimension} onChange={(by) => narrowBy({ by })} />
+            <GroupBy dimension={dimension} choices={choices} onChange={(by) => narrowBy({ by })} />
           </>
         }
         note={

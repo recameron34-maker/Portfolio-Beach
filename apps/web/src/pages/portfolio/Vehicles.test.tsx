@@ -17,6 +17,7 @@ import {
   vehicleSummaryFixture,
   VS_ID,
 } from '../../test/fixtures-vehicles-sponsors.js';
+import { NO_RATE, waitingRow } from '../../test/fixtures-currency.js';
 import { PICTURE_PAPER } from '../../components/marks/palette.js';
 import { renderWithQuery } from '../../test/render.js';
 import { CLIENT_DATA_VISIBILITY, NO_CASH_FLOW_NOTE } from './vehicle-ui.js';
@@ -86,6 +87,17 @@ describe('vehicles list', () => {
     ]);
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain(EM_DASH);
+  });
+
+  it('writes what the clients committed to a vehicle in its own currency', async () => {
+    const items = vehicleListFixture().items.map((vehicle) =>
+      vehicle.id === VS_ID.vehicleCv ? { ...vehicle, currency: 'EUR' } : vehicle,
+    );
+    mockApi({ [VEHICLES]: ok(vehicleListFixture(items)) });
+    renderWithQuery(<VehiclesPage />);
+    const table = await screen.findByRole('table', { name: 'Vehicles' });
+    expect(rowWith(table, 'Beach CV Opportunities I')).toHaveTextContent(/EUR 200\.0M$/);
+    expect(rowWith(table, 'Beach Primary Program')).toHaveTextContent(/\$200\.0M$/);
   });
 
   it("puts each vehicle's stamp before its name, by its type, and the plain one for a type it does not know", async () => {
@@ -505,6 +517,85 @@ describe('vehicle detail', () => {
     const open = 'Not calculable: 1 of 2 positions has payments missing from the record';
     expect([invested, distributed, nav, moic]).toEqual([open, open, null, open]);
     expect(irr).toBe('Not calculable: payments are missing from the record');
+  });
+
+  it('is in its own currency throughout, and says which a position in another is kept in', async () => {
+    params.id = VS_ID.vehicleCv;
+    const fixture = vehicleDetailFixture();
+    const [held] = fixture.positions;
+    const inPounds = { ...held!, converted: { from: 'GBP' } };
+    mockApi({
+      [vehiclePath(VS_ID.vehicleCv)]: ok({
+        ...fixture,
+        currency: 'EUR',
+        positions: [inPounds, ...fixture.positions.slice(1)],
+      }),
+    });
+    renderWithQuery(<VehicleDetailPage />);
+    const tiles = await screen.findByTestId('vehicle-tiles');
+    expect(within(tiles).getByRole('group', { name: 'Invested' })).toHaveTextContent('EUR 73.1M');
+    expect(within(tiles).getByRole('group', { name: 'NAV' })).toHaveTextContent('EUR 79.1M');
+    const table = screen.getByRole('table', { name: 'Schedule of investments' });
+    expect(rowWith(table, held!.companyName)).toHaveTextContent('Kept in GBP');
+    expect(rowWith(table, held!.companyName)).toHaveTextContent('EUR 55.9M');
+    expect(rowWith(table, 'Penrose Foods Holdings')).not.toHaveTextContent('Kept in');
+    const clients = screen.getByRole('table', { name: 'Client commitments' });
+    expect(rowWith(clients, 'Client Alpha Pension')).toHaveTextContent('EUR 120.0M');
+    expect(document.body.textContent).not.toContain('$');
+  });
+
+  it('names the exchange rate a total and the trend wait for', async () => {
+    params.id = VS_ID.vehicleCv;
+    const fixture = vehicleDetailFixture();
+    const waits = 'Not calculable: 1 of 2 positions has no exchange rate for EUR on Jun 30, 2022';
+    const open = openPooledFixture();
+    mockApi({
+      [vehiclePath(VS_ID.vehicleCv)]: ok({
+        ...fixture,
+        positions: [waitingRow(), ...fixture.positions.slice(1)],
+        metrics: {
+          ...open,
+          count: 2,
+          nav: '92000000',
+          irrFlag: 'rate_missing',
+          coverage: {
+            withoutValue: 0,
+            withoutPayments: 0,
+            withoutDistributions: 0,
+            withoutDates: 0,
+            withoutRate: 1,
+            ratesMissing: NO_RATE,
+            multiplesOver: null,
+            irrOver: null,
+          },
+        },
+        navSeries: [
+          { periodEnd: '2022-06-30', value: null, ratesMissing: NO_RATE },
+          { periodEnd: '2025-03-31', value: '107127538.65' },
+          { periodEnd: AS_OF, value: '79062720.52' },
+        ],
+      }),
+    });
+    renderWithQuery(<VehicleDetailPage />);
+    const table = await screen.findByRole('table', { name: 'Schedule of investments' });
+    const rate = 'No exchange rate for EUR on Jun 30, 2022';
+    expect(reasonsIn(table, 'Trial Alder Works')).toEqual({
+      Distributed: rate,
+      'Gross MOIC': rate,
+      'Gross IRR': rate,
+    });
+    const [, distributed] = [...table.querySelectorAll('tfoot td')].map((cell) =>
+      cell.getAttribute('title'),
+    );
+    expect(distributed).toBe(waits);
+    expect(screen.getByTestId('coverage-note')).toHaveTextContent(
+      '1 of 2 positions has no exchange rate for EUR on Jun 30, 2022.',
+    );
+    expect(screen.getByTestId('vehicle-nav-series-rates')).toHaveTextContent(
+      'Not calculable for Q2 2022: no exchange rate for EUR on Jun 30, 2022. See what is missing.',
+    );
+    // The chart breaks there for a rate, and not for a mark that is not Locked.
+    expect(screen.queryByTestId('vehicle-nav-series-gaps')).not.toBeInTheDocument();
   });
 
   it('says not found or not visible for a 404 and for a 403', async () => {

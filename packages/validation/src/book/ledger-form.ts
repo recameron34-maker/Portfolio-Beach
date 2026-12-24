@@ -57,8 +57,11 @@ export function standTogether(
  */
 export function standApart(table: GridTable, columns: readonly ColumnUse[]): boolean {
   const groups = [columnsOf(columns, 'contribution'), columnsOf(columns, 'distribution')];
+  const [date] = columnsOf(columns, 'date');
   const alone = new Set<number>();
   for (const cells of rowsOf(table)) {
+    // A line without its day is a sum of the others, with what went out and what came back.
+    if (date !== undefined && dateParts(cells[date]?.text ?? '') === null) continue;
     const held = said(cells, groups);
     if (held.length > 1) return false;
     for (const group of held) alone.add(group);

@@ -33,7 +33,7 @@ const read = (name: string, rows: string): ReturnType<typeof readSheets> =>
 const odd = (name: string, rows: string): string[] =>
   read(name, rows).rows.flatMap(({ row, findings }) =>
     findings
-      .filter(({ code }: BookFinding) => code === 'odd_amount')
+      .filter(({ code }: BookFinding) => code === 'odd_amount' || code === 'typed_in_full')
       .map(({ severity, field, cell, message }) =>
         [row, severity, field ?? '', cell ?? '', message].join(' | '),
       ),
@@ -65,7 +65,7 @@ describe('one amount in another unit than the rest of its column', () => {
     ]);
   });
 
-  it('is said of a whole amount in a column of millions', () => {
+  it('is said of a whole amount in a column of millions, which is read as it is written', () => {
     const rows = holdings(
       [
         ['8.0', '11.5'],
@@ -76,7 +76,21 @@ describe('one amount in another unit than the rest of its column', () => {
       ' ($m)',
     );
     expect(odd('Holdings', rows)).toEqual([
-      '3 | warning | cost | D3 | "12,500,000" is read as 12,500,000,000,000.00, because its column is in millions, and most other amounts there are between 8,000,000.00 and 20,000,000.00. If it is written in another unit, write it in millions like the others.',
+      '3 | warning | cost | D3 | "12,500,000" is read as it is written, 12,500,000.00. In millions, as its column is, it would be 12,500,000,000,000.00, and the largest amount beside it is 20,000,000.00.',
+    ]);
+    expect(read('Holdings', rows).rows[1]?.values.cost).toBe('12500000.00');
+    // In thousands it would be one of the largest there are, and it could be: that is only said.
+    const inThousands = holdings(
+      [
+        ['8,000', '11,500'],
+        ['3,250,000', '19,000'],
+        ['14,250', '21,750'],
+        ['20,000', '31,000'],
+      ],
+      ' ($000)',
+    );
+    expect(odd('Holdings', inThousands)).toEqual([
+      '3 | warning | cost | D3 | "3,250,000" is read as 3,250,000,000.00, because its column is in thousands, and most other amounts there are between 8,000,000.00 and 20,000,000.00. If it is written in another unit, write it in thousands like the others.',
     ]);
   });
 
@@ -134,6 +148,50 @@ const oddShares = (rows: string): string[] =>
         [row, severity, field ?? '', cell ?? '', message].join(' | '),
       ),
   );
+
+describe('an amount in a currency whose unit is worth little', () => {
+  const inCurrencies = (
+    unit: string,
+    ...amounts: readonly (readonly [currency: string, cost: string])[]
+  ): string =>
+    [
+      `Company | Vehicle | As of | Cost${unit} | Currency`,
+      ...amounts.map(
+        ([currency, cost], i) =>
+          `Example ${NAMES[i] ?? ''} | Example Co-Invest Fund I | 2026-09-30 | ${cost} | ${currency}`,
+      ),
+    ].join('\n');
+
+  it('is not compared with those in dollars and euros', () => {
+    const yen = [
+      ['USD', '8.0'],
+      ['EUR', '12.5'],
+      ['JPY', '3,500.0'],
+      ['USD', '14.25'],
+      ['GBP', '20.0'],
+    ] as const;
+    expect(odd('Holdings', inCurrencies(' (m)', ...yen))).toEqual([]);
+    // The same figure in dollars is a hundred times the others.
+    const dollars = yen.map(([, cost]) => ['USD', cost] as const);
+    expect(odd('Holdings', inCurrencies(' (m)', ...dollars))).toEqual([
+      expect.stringContaining('4 | warning | cost | D4 | "3,500.0" is read as 3,500,000,000.00'),
+    ]);
+  });
+
+  it('is compared with those in its own currency, and one in dollars with none of them', () => {
+    const list = inCurrencies(
+      '',
+      ['JPY', '1,500,000,000'],
+      ['JPY', '1,900,000,000'],
+      ['JPY', '2,100'],
+      ['JPY', '2,400,000,000'],
+      ['USD', '2,000,000'],
+    );
+    expect(odd('Holdings', list)).toEqual([
+      expect.stringContaining('4 | warning | cost | D4 | "2,100" is read as 2,100.00'),
+    ]);
+  });
+});
 
 describe('a share written as a part of one among percentages', () => {
   it('is said on its row, with what it is read as and what it could be', () => {

@@ -7,7 +7,8 @@ import { describeActionError } from '../../app/mutations.js';
 import { clientsQuery, vehiclesQuery } from '../../app/queries.js';
 import { TableWrap } from '../../components/TableWrap.js';
 import { Badge, Card, EmptyState, SectionHeader } from '../../components/ui.js';
-import { formatMoneyM, MISSING, plural } from '../../lib/format.js';
+import { useAmounts } from '../../lib/amounts.js';
+import { plural } from '../../lib/format.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 import { blockedTitle, resultSuffix } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
@@ -43,22 +44,21 @@ function TypedTotalLine({
   closing: ClosingSummary | null;
   total: string | null;
 }): ReactNode {
+  const { money, words } = useAmounts();
   if (closing === null) {
     return (
       <span className="pb-meta">
-        Received {total === null ? MISSING : formatMoneyM(total)}. The tie-out starts once the
-        closing record exists.
+        Received {money(total)}. The tie-out starts once the closing record exists.
       </span>
     );
   }
   return (
     <>
       <span className="pb-meta">
-        Received {total === null ? MISSING : formatMoneyM(total)} against a commitment of{' '}
-        {formatMoneyM(closing.commitmentAmount)}.
+        Received {money(total)} against a commitment of {money(closing.commitmentAmount)}.
       </span>
       <Badge tone={tieOutTone(closing.allocationTieOut)}>
-        {tieOutLabel(closing.allocationTieOut)}
+        {words(tieOutLabel(closing.allocationTieOut))}
       </Badge>
     </>
   );
@@ -84,6 +84,7 @@ function Editor({
   const vehicles = useQuery({ ...vehiclesQuery, retry: retryUnlessUnavailable });
   const clients = useQuery({ ...clientsQuery, retry: retryUnlessUnavailable });
   const put = usePutAllocations();
+  const { words } = useAmounts();
   const [lines, setLines] = useState<AllocationLine[]>(() => linesOf(rows));
   // The saved lines the typed ones began with. Once others are saved, those are shown: the whole
   // list is replaced at a save, so one typed over the lines before would put the old amounts back.
@@ -124,7 +125,7 @@ function Editor({
             `Allocations saved for ${updated.name}: ${plural(updated.allocations.length, 'line')}, ${
               updated.closing === null
                 ? 'no closing record to tie out yet'
-                : lowerFirst(tieOutLabel(updated.closing.allocationTieOut))
+                : words(lowerFirst(tieOutLabel(updated.closing.allocationTieOut)))
             } ${resultSuffix()}`,
           ),
         onError: (error) =>

@@ -149,7 +149,8 @@ function FactChoice({
           const now = readTyped(field, text);
           if ('problem' in now) return;
           setTyped(null);
-          if (now.value !== fact.value) onSay((c) => sayFact(c, sheet, fact.field, now.value));
+          if ((now.value ?? '') !== fact.value)
+            onSay((c) => sayFact(c, sheet, fact.field, now.value));
         }}
       />
     </FluentField>

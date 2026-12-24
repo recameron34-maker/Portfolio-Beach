@@ -52,6 +52,37 @@ const cells = ({ cells: own }: FiguresLine): string[] =>
   own.map(({ text, under }) => [text, ...under].join(' / '));
 
 describe('the figures of the vehicles before a file and after it', () => {
+  it('are those of a vehicle in another currency in that currency, and of all together in US dollars', () => {
+    const [before, after] = [pool({ invested: '400000000' }), pool({ invested: '400250000' })];
+    const view = figuresView(
+      figures({
+        vehicles: [
+          { ...VEHICLE, currency: 'EUR', before, after: { ...after, distributions: '62500000' } },
+        ],
+        all: { before, after },
+        held: { before, after },
+      }),
+    );
+    expect(cells(view.vehicles[0]!)).toEqual([
+      '3',
+      'EUR 400.3M / was EUR 400.0M',
+      'EUR 62.5M / was EUR 61.5M',
+      'EUR 560.3M',
+      '1.51x',
+    ]);
+    expect(cells(view.totals[0]!)[1]).toBe('$400.3M / was $400.0M');
+    expect(view.lead).toContain(
+      'Each vehicle is in its own currency, and all of them together in US dollars. Home and',
+    );
+    // An amount that moved by less than the page writes says by how much, in its currency too.
+    const [least] = figuresView(
+      figures({
+        vehicles: [{ ...VEHICLE, currency: 'EUR', before, after: pool({ invested: '400000400' }) }],
+      }),
+    ).vehicles;
+    expect(cells(least!)[1]).toBe('EUR 400.0M / up EUR 400');
+  });
+
   it('are the ones of the pages, alone where there was nothing before', () => {
     const first = figuresView(moved(NOTHING, pool()));
     expect(first.title).toBe('The book with this file in it');

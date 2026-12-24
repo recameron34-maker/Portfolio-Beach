@@ -1,4 +1,5 @@
 import type { TypedCashFlow } from './cashflows.js';
+import { inCurrency, ratesOnce } from './currency.js';
 import type { IsoDate } from './dates.js';
 import type { Decimal, DecimalInput } from './decimal.js';
 import { CalcError, D, ONE, ZERO, heldAsItTravels, toCents, travels, wide } from './decimal.js';
@@ -13,6 +14,8 @@ import type {
 import { latestStatement, onRecordAfter, paymentsOnDate, statedAsItTravels } from './payments.js';
 import { lockedNear } from './periods.js';
 import type { IrrFlag } from './pooled.js';
+import { exchanged, openIn } from './rates.js';
+import type { Conversion, Exchange, OpenExchange, RateUsed } from './rates.js';
 import { qtdGainLoss } from './rollforward.js';
 import type { StatementTolerances } from './suggestion.js';
 import { previousQuarterEnd, quartersBetween } from './suggestion.js';
@@ -292,17 +295,67 @@ function openAsLastStated(
  * over the cash alone. Unfunded is answered as it comes out, also below zero; nothing is floored. A
  * flow whose character is not one of the four codes is refused.
  */
-export function commitmentAccount(input: CommitmentAccountInput): CommitmentAccount {
+export const commitmentAccount = (input: CommitmentAccountInput): CommitmentAccount =>
+  accountOf(input, null).account;
+
+/** An account in another currency than the commitment's, and what that took (section 19). */
+export interface AccountInCurrency extends CommitmentAccount {
+  /** The commitment itself; null while there is no rate for what is open. */
+  committed: string | null;
+  conversion: Pick<Conversion, 'from' | 'to' | 'undated' | 'needed' | 'valueAt'> & {
+    /** The rates that what is open counts at (rule 19.4); empty where nothing is, or none is there. */
+    openAt: readonly RateUsed[];
+  };
+}
+
+/**
+ * Our account on a commitment in another currency: what was paid and what it is worth as those of
+ * any position (currency.ts), and the commitment with what may still be called of it, which have
+ * no day of their own, at the last rate on or before the date (rule 19.4).
+ */
+export function commitmentAccountIn(
+  input: CommitmentAccountInput,
+  exchange: OpenExchange,
+): AccountInCurrency {
+  const { account, unfunded: open, conversion } = accountOf(input, exchange);
+  const committed = openIn(input.commitment, input.asOf, exchange);
+  const toCall = open === null ? null : openIn(open, input.asOf, exchange);
+  const { from, to } = exchange;
+  return {
+    ...account,
+    committed: travels(committed.amount),
+    unfunded: travels(toCall?.amount ?? null),
+    conversion: {
+      from,
+      to,
+      undated: conversion?.undated ?? false,
+      needed: ratesOnce([
+        ...(conversion?.needed ?? []),
+        ...committed.needed,
+        ...(toCall?.needed ?? []),
+      ]),
+      valueAt: conversion?.valueAt ?? [],
+      openAt: ratesOnce([...committed.used, ...(toCall?.used ?? [])]),
+    },
+  };
+}
+
+/** The account in the currency asked for; what may still be called is in the commitment's own. */
+function accountOf(
+  input: CommitmentAccountInput,
+  exchange: Exchange | null,
+): { account: CommitmentAccount; unfunded: Decimal | null; conversion: Conversion | undefined } {
   knownCharacters(input.flows);
   const { asOf } = input;
   const flows = input.flows.filter((flow) => flow.date <= asOf);
   const record: PaymentRecord = { flows: input.flows, statements: input.statements ?? [], asOf };
-  const held = positionOnDate({
+  const own = positionOnDate({
     ...record,
     // A commitment with no position is one with no mark, never a sold one.
     marks: input.marks ?? [],
     exitDate: input.marks === null ? null : input.exitDate,
   });
+  const held = exchange === null ? own : inCurrency(own, input.flows, asOf, exchange);
   const { nav, reported, payments, stated, addedAfter, totals } = held;
   // Nothing is on record and nobody states anything: no figure of the flows, never a zero.
   const nothing = flows.length === 0 && stated === null;
@@ -310,28 +363,32 @@ export function commitmentAccount(input: CommitmentAccountInput): CommitmentAcco
 
   const byCharacter = new Map<DistributionCharacter, Decimal>();
   let split = ZERO;
-  for (const flow of flows) {
+  for (const flow of distributed === null ? [] : flows) {
     if (!isDistributed(flow) || flow.character === null) continue;
     // What is in a stated total is not split, whatever is on record of it.
     if (addedAfter !== null && flow.date <= addedAfter.received) continue;
-    const amount = D(flow.amount).abs();
+    // Each has a rate where one is asked for: what was distributed would be open without.
+    const amount =
+      exchange === null
+        ? D(flow.amount).abs()
+        : exchanged(flow.amount, flow.date, exchange).amount!.abs();
     byCharacter.set(flow.character, (byCharacter.get(flow.character) ?? ZERO).plus(amount));
     split = split.plus(amount);
   }
   const sumOf = (character: DistributionCharacter): string | null =>
     distributed === null ? null : travels(byCharacter.get(character) ?? ZERO);
   const { dpi, rvpi, tvpi, grossIrr, irrFlag } = pooledOnDate([held]);
+  // What a sale brought changes nothing of what may still be called.
+  const open =
+    nothing || own.totals.contributions === null
+      ? openAsLastStated(record, own)
+      : openOn(input.commitment, record, own);
 
-  return {
+  const account: CommitmentAccount = {
     paidIn: nothing ? null : travels(totals.contributions),
     distributed: travels(distributed),
     recallable: nothing ? null : travels(totals.recallable),
-    unfunded: travels(
-      // What a sale brought changes nothing of what may still be called.
-      nothing || totals.contributions === null
-        ? openAsLastStated(record, held)
-        : openOn(input.commitment, record, held),
-    ),
+    unfunded: travels(open),
     incomeToDate: sumOf('income'),
     returnOfCapitalToDate: sumOf('return_of_capital'),
     realisedGainToDate: sumOf('realized_gain'),
@@ -339,7 +396,7 @@ export function commitmentAccount(input: CommitmentAccountInput): CommitmentAcco
     notSplitToDate: distributed === null ? null : travels(distributed.minus(split)),
     nav: travels(nav),
     navDate: reported?.date ?? null,
-    markReason: nav !== null ? null : input.marks === null ? 'no_position' : 'no_locked_mark',
+    markReason: own.nav !== null ? null : input.marks === null ? 'no_position' : 'no_locked_mark',
     reported: reportedAsItTravels(reported),
     dpi: travels(dpi),
     rvpi: travels(rvpi),
@@ -349,6 +406,7 @@ export function commitmentAccount(input: CommitmentAccountInput): CommitmentAcco
     payments,
     stated: statedAsItTravels(stated),
   };
+  return { account, unfunded: open, conversion: held.conversion };
 }
 
 /* ---- 13.3 Income yield, ours ---- */

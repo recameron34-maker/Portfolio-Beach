@@ -397,7 +397,7 @@ describe('recording a base case', () => {
   const pathsOf = (body: unknown): string[] =>
     (underwritingCaseBody.safeParse(body).error?.issues ?? []).map((i) => i.path.join('.'));
 
-  it('takes the terms, the plan points and the source in US dollars, as the columns store them', () => {
+  it('takes the terms, the plan points and the source, as the columns store them', () => {
     expect(underwritingCaseBody.parse(equity)).toEqual(equity);
     expect(underwritingCaseBody.parse(credit)).toEqual(credit);
     const full = {
@@ -410,7 +410,7 @@ describe('recording a base case', () => {
       sourceNote: 'Also held in the deal folder',
     };
     expect(underwritingCaseBody.parse(full)).toEqual(full);
-    // A currency code is read, so that the API can refuse another currency in words.
+    // Every figure is in one currency, which need not be the dollar.
     for (const currency of ['USD', 'EUR'])
       expect(underwritingCaseBody.safeParse({ ...equity, currency }).success, currency).toBe(true);
     // A loss, net cash and an IRR below zero are figures a plan may hold.
@@ -561,6 +561,27 @@ describe('recording a base case', () => {
         revenueMax: '50000000000',
       }).map((i) => i.path),
     ).toEqual(['points.0.revenueLtm', 'points.1.revenueLtm']);
+  });
+
+  it('holds the upper bound against US dollars alone: a revenue in yen has more digits', () => {
+    const issues = (currency: string, revenueLtm: string) =>
+      underwritingBodyIssues(
+        'equity',
+        underwritingCaseBody.parse({
+          ...equity,
+          currency,
+          points: [point('2021-06-30', { revenueLtm })],
+        }),
+        bounds,
+      );
+    expect(issues('JPY', '61000000000.00')).toEqual([]);
+    expect(issues('USD', '61000000000.00')).toHaveLength(1);
+    expect(issues('EUR', '200')).toEqual([
+      {
+        path: 'points.0.revenueLtm',
+        message: 'Revenue is in EUR and in full, from 1,000,000 up (from 1 in EUR millions)',
+      },
+    ]);
   });
 
   it('dates a new version as a Confirmed case, which it corrects, or later than every one of them', () => {

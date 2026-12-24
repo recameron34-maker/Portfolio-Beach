@@ -232,7 +232,9 @@ describe('what is still owed after a sale', () => {
     expect(summary.navSeries.at(-1)).toEqual({ periodEnd: Q3, value: NAV });
     // One position is still held; what was paid in for it is what the cuts call invested.
     expect(summary.activeInvestments).toBe(1);
-    const { vehicleByDealType, ...cuts } = summary.exposures;
+    // A book in dollars has no cut by currency.
+    const { vehicleByDealType, currency, ...cuts } = summary.exposures;
+    expect(currency).toBeUndefined();
     for (const [cut, buckets] of Object.entries<ExposureBucket[]>(cuts)) {
       expect(sum(buckets.map((b) => b.nav)), cut).toBe(NAV);
       expect(sum(buckets.map((b) => b.invested)), cut).toBe('5000000');

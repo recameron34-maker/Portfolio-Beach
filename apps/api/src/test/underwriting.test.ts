@@ -1318,14 +1318,6 @@ describe('the underwritten base case of a position: recording, confirming and re
     expect(first.caseDate < later.caseDate).toBe(true);
     await create('deal.one', twice, plan(addMonths(first.caseDate, 6), reason)).expect(422);
 
-    // US dollars only: another currency is refused in words, never converted.
-    const euros = await create(
-      'deal.one',
-      idOf('INV-0017'),
-      plan('2022-06-30', { currency: 'EUR' }),
-    ).expect(422);
-    expect(detailOf(euros)).toBe('underwriting_case: a base case is recorded in US dollars');
-
     // A position that holds no base case: a primary fund.
     const fund = idOf('INV-0017');
     const setType = (dealType: string) =>
@@ -1783,6 +1775,35 @@ describe('the underwritten base case of a position: recording, confirming and re
       ).body,
     );
     expect(next).toMatchObject({ version: 2, state: 'Draft', kind: 'entry' });
+    expect(next.currency).toBe('USD');
+
+    // A company that reports in euros has its plan in euros: kept as it was given, and named.
+    const euros = versionOf(
+      (
+        await edit(
+          'deal.two',
+          next.id,
+          plan(draft.caseDate, {
+            currency: 'EUR',
+            revisionReason: 'Entered again from the right model',
+          }),
+          { 'if-match': `"${next.rowVersion}"` },
+        ).expect(200)
+      ).body,
+    );
+    expect(euros).toMatchObject({ currency: 'EUR', points: next.points });
+    // What is left out of an edit stays what it was.
+    const kept = versionOf(
+      (
+        await edit(
+          'deal.two',
+          next.id,
+          plan(draft.caseDate, { revisionReason: 'Entered again from the right model' }),
+          { 'if-match': `"${euros.rowVersion}"` },
+        ).expect(200)
+      ).body,
+    );
+    expect(kept.currency).toBe('EUR');
   });
 
   it('answers a repeat with the same key once, and refuses a stale or malformed If-Match', async () => {

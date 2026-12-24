@@ -9,6 +9,7 @@ import {
   dealDetailFixture,
   valuationPageFixture,
 } from '../../test/fixtures-deal.js';
+import { euroDetail } from '../../test/fixtures-currency.js';
 import { principalFixture } from '../../test/fixtures.js';
 import {
   changeRequestPageFixture,
@@ -25,6 +26,7 @@ import {
   suggestionPageFixture,
 } from '../../test/fixtures-suggestions.js';
 import { renderWithQuery } from '../../test/render.js';
+import { AmountsCurrency } from '../../lib/amounts.js';
 import { clearTaxonomyLabels, registerTaxonomyLabels } from '../../lib/format.js';
 import { ValuationsTab } from './ValuationsTab.js';
 
@@ -99,6 +101,31 @@ describe('valuations tab', () => {
     expect(screen.queryByRole('button', { name: /lock|approve|prepare|reopen/i })).toBeNull();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain(EM_DASH);
+  });
+
+  it('names the currency its line is drawn in, where that is not the dollar', async () => {
+    mockApi({
+      [DEAL_PATHS.detail]: ok(euroDetail()),
+      [DEAL_PATHS.valuations]: ok(valuationPageFixture()),
+    });
+    renderWithQuery(
+      <AmountsCurrency value="EUR">
+        <ValuationsTab />
+      </AmountsCurrency>,
+    );
+    // The marks beside the line are bare: "10M" and no sign.
+    expect(await screen.findByText('Locked versions only, in EUR')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Locked fair value by period' })).toHaveTextContent(
+      '05M10M',
+    );
+    cleanup();
+    vi.restoreAllMocks();
+    mockApi({
+      [DEAL_PATHS.detail]: ok(dealDetailFixture()),
+      [DEAL_PATHS.valuations]: ok(valuationPageFixture()),
+    });
+    renderWithQuery(<ValuationsTab />);
+    expect(await screen.findByText('Locked versions only')).toBeInTheDocument();
   });
 
   it('shows the mark suggested for the position while one is open, with its source and a way to its workings', async () => {

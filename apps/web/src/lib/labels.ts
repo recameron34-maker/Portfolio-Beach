@@ -74,6 +74,7 @@ const IRR_FLAG_REASONS: Record<string, string> = {
   no_valuation: 'a position has no Locked valuation',
   payments_missing: 'payments are missing from the record',
   undated_flows: 'payments are known only as totals, without their dates',
+  rate_missing: 'an exchange rate is missing',
 };
 
 export function irrFlagHint(flag: string | null): string | undefined {

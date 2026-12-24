@@ -1,5 +1,6 @@
 import { NOT_CALCULABLE_BAND } from '@pb/contracts';
 import type {
+  ConvertedFigure,
   EntryCohort,
   GainByDriver,
   ValueCreation,
@@ -16,6 +17,8 @@ import {
   plural,
   withSign,
 } from '../../lib/format.js';
+import { setLacks, unconverted } from '../../lib/currency-words.js';
+import type { Lack } from '../../lib/currency-words.js';
 import { NOTHING_SAID_RECEIVED, noMoicReason, openNote } from '../../lib/value-words.js';
 
 /*
@@ -30,11 +33,14 @@ export const REASON_TEXT: Record<ValueCreationReason, string> = {
   // The wording of the deal's Since entry card for the same case.
   entry_snapshot_forward_dated: 'The entry snapshot is dated after the as-of date',
   no_current_quarter: 'No approved quarter on or before the as-of date, or the exit',
+  other_currency:
+    'The company reports the entry snapshot and the current quarter in two currencies',
   missing_figures: 'EBITDA, EV or net debt is missing at entry or in the current quarter',
   non_positive_ebitda: 'EBITDA is at or below zero at entry or in the current quarter',
   non_positive_entry_equity:
     'The company equity value at entry is not positive, so our stake has no size',
   no_gain: 'Our gain is not calculable: no Locked valuation, or nothing invested',
+  no_rate: 'No exchange rate for the day of our value',
 };
 
 /**
@@ -44,13 +50,23 @@ export const REASON_TEXT: Record<ValueCreationReason, string> = {
 export function gainReason(
   p: Pick<
     ValueCreationPosition,
-    'gainNotCalculable' | 'nav' | 'payments' | 'invested' | 'distributions' | 'grossMoic'
+    | 'gainNotCalculable'
+    | 'nav'
+    | 'payments'
+    | 'invested'
+    | 'distributions'
+    | 'grossMoic'
+    | 'converted'
   >,
 ): string | null {
-  if (p.gainNotCalculable === null) return null;
-  if (p.gainNotCalculable !== 'no_gain') return REASON_TEXT[p.gainNotCalculable];
+  const reason = p.gainNotCalculable;
+  if (reason === null) return null;
+  if (reason !== 'no_gain' && reason !== 'no_rate') return REASON_TEXT[reason];
   const payments = noMoicReason({ ...p, grossMoic: null });
   if (payments !== null) return payments;
+  const waits = unconverted(p.converted, 'value');
+  if (waits !== undefined) return waits;
+  if (reason === 'no_rate') return REASON_TEXT.no_rate;
   if (p.nav === null) return 'No Locked valuation';
   return p.invested === null ? 'Nothing paid in' : REASON_TEXT.no_gain;
 }
@@ -60,17 +76,28 @@ export function gainReason(
  * band is pooled whole or not at all, so one position with a figure missing leaves it open.
  */
 export function openBandNotes(
-  positions: readonly Pick<ValueCreationPosition, 'nav' | 'payments' | 'distributions'>[],
+  positions: readonly Pick<
+    ValueCreationPosition,
+    'nav' | 'payments' | 'distributions' | 'converted'
+  >[],
 ): string[] {
   type Row = (typeof positions)[number];
-  const lacking = (what: string, test: (p: Row) => boolean): { n: number; what: string } => ({
+  const lacking = (what: string, test: (p: Row) => boolean): Lack => ({
     n: positions.filter(test).length,
     what,
   });
+  const isOpen = (p: Row, figure: ConvertedFigure): boolean =>
+    unconverted(p.converted, figure) !== undefined;
+  const { day, rate } = setLacks(positions);
   const open = openNote(positions.length, [
-    lacking('no Locked valuation', (p) => p.nav === null),
+    lacking('no Locked valuation', (p) => p.nav === null && !isOpen(p, 'value')),
     lacking('payments missing from the record', (p) => p.payments === 'missing'),
-    lacking(NOTHING_SAID_RECEIVED, (p) => p.payments === 'stated' && p.distributions === null),
+    lacking(
+      NOTHING_SAID_RECEIVED,
+      (p) => p.payments === 'stated' && p.distributions === null && !isOpen(p, 'received'),
+    ),
+    day,
+    rate,
   ]);
   const undated = openNote(positions.length, [
     lacking('payments known only as totals, without their dates', (p) => p.payments === 'stated'),
@@ -83,6 +110,9 @@ export function openBandNotes(
 
 /** What the page calls `other`, the part of our gain the company's change at our stake does not explain. */
 export const MARK_AND_TIMING = 'Mark and timing';
+
+/** The part of our gain the rate did not leave as it was: a position kept in another currency has one. */
+export const EXCHANGE_RATE = 'Exchange rate';
 
 /** A change in $M with its sign: "+$5.0M", "-$1.3M"; one that rounds to nothing has none; null is the placeholder. */
 export function formatSignedMoneyM(value: string | null | undefined): string {
@@ -98,8 +128,9 @@ const numberOf = (value: string): number => Number(value);
 
 /**
  * The steps between the two totals of a bridge: EBITDA growth (or, opened, its revenue and margin
- * parts), multiple expansion and debt paydown, and for our own gain the rest of it, mark and
- * timing. Opening needs both parts; without them the step stays whole.
+ * parts), multiple expansion and debt paydown, and for our own gain the rest of it: mark and
+ * timing, and what the exchange rate did where a position is kept in another currency (docs/08
+ * rule 19.7). Opening needs both parts; without them the step stays whole.
  */
 function driverSteps(
   drivers: GainByDriver | ValueCreationBridge,
@@ -118,6 +149,9 @@ function driverSteps(
     { label: 'Multiple expansion', value: drivers.multipleExpansion },
     { label: 'Debt paydown', value: drivers.debtPaydown },
     ...('other' in drivers ? [{ label: MARK_AND_TIMING, value: drivers.other }] : []),
+    ...('exchangeRate' in drivers && drivers.exchangeRate !== undefined
+      ? [{ label: EXCHANGE_RATE, value: drivers.exchangeRate }]
+      : []),
   ];
 }
 
@@ -365,6 +399,7 @@ export type SortKey =
   | 'gainMultipleExpansion'
   | 'gainDebtPaydown'
   | 'gainOther'
+  | 'gainExchangeRate'
   | 'grossMoic'
   | 'grossIrr';
 
@@ -391,6 +426,8 @@ const SORT_VALUE: Record<SortKey, (p: ValueCreationPosition) => string | null> =
   gainMultipleExpansion: (p) => p.gainByDriver?.multipleExpansion ?? null,
   gainDebtPaydown: (p) => p.gainByDriver?.debtPaydown ?? null,
   gainOther: (p) => p.gainByDriver?.other ?? null,
+  // A gain in one currency all along has none of it, which the column shows as nothing.
+  gainExchangeRate: (p) => (p.gainByDriver === null ? null : (p.gainByDriver.exchangeRate ?? '0')),
   grossMoic: (p) => p.grossMoic,
   grossIrr: (p) => p.grossIrr,
 };

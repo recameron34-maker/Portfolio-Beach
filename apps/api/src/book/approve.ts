@@ -69,6 +69,7 @@ export const inputOf = (row: StagedBookRow): RowInput => ({
   kind: row.payload.kind,
   recordId: row.payload.recordId,
   given: new Set(row.payload.given),
+  unsaid: row.payload.unsaid,
   values: row.payload.values,
   cells: row.payload.cells,
   words: row.payload.words,
@@ -187,6 +188,9 @@ function holdAgainst(shown: StagedBookRow, now: PlannedRow): void {
   if (now.needsApprover && !shown.payload.needsApprover) throw new ComparedAgain(shown);
   if (now.effect === 'new' && shown.payload.effect !== 'new') throw new ComparedAgain(shown);
   if (!staysWhereShown(shown, now)) throw new ComparedAgain(shown);
+  // Read in another currency than the person saw, as when the vehicle's was changed since.
+  if ((now.values.currency ?? null) !== (shown.payload.values.currency ?? null))
+    throw new ComparedAgain(shown);
   const told = new Set(shown.findings.map((f) => f.message));
   if (now.findings.some((f) => WHAT_COUNTS.has(f.code) && !told.has(f.message)))
     throw new ComparedAgain(shown);

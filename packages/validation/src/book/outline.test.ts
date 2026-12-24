@@ -526,6 +526,40 @@ describe('a name with the sum of the rows under it, in the column of the names',
     expect(totals(reading)).toEqual(agreed(3, 6));
   });
 
+  it('is a sum where the total of the list has its rows once, over one row alone too', () => {
+    // One figure on each row, and one row under the second name: too little to tell by itself.
+    const lines = [
+      ...['Company | FMV', 'Harbor | 18000000', `${CEDAR} | 12000000`, `${OAK} | 6000000`],
+      ...['Ridge | 8000000', `${PINE} | 8000000`],
+    ];
+    const closed = (total: string): BookFileReading =>
+      readTab('Holdings', [OF_ONE, ...lines, `Total | ${total}`]);
+    const reading = closed('26000000');
+    expect(records(reading, 'company')).toEqual([`4 | ${CEDAR}`, `5 | ${OAK}`, `7 | ${PINE}`]);
+    expect(sheetOf(reading).needs.map(({ field }) => field)).toEqual(['sections']);
+    expect(totals(reading).every((line) => line.endsWith('agrees'))).toBe(true);
+    // A total of every row, one of something else and none at all say nothing of the kind.
+    for (const total of ['52000000', '18000000', '-'])
+      expect(records(closed(total), 'company'), total).toHaveLength(5);
+  });
+
+  it('is a fund beside its parallel funds, whatever the total has', () => {
+    const reading = readTab('Commitments', [
+      `${ONE}, September 30, 2026`,
+      'Fund | Commitment | Called',
+      'Example Growth Partners III | 30000000 | 12000000',
+      'Example Growth Partners III-A | 10000000 | 4000000',
+      'Example Growth Partners III-B | 20000000 | 8000000',
+      'Total | 30000000 | 12000000',
+    ]);
+    expect(records(reading, 'fund', 'vehicle')).toEqual([
+      `3 | Example Growth Partners III | ${ONE}`,
+      `4 | Example Growth Partners III-A | ${ONE}`,
+      `5 | Example Growth Partners III-B | ${ONE}`,
+    ]);
+    expect(said(reading).join(' ')).toContain('gives exactly what rows 4 and 5 add up to');
+  });
+
   it('is the vehicle of commitments too, with one column of amounts', () => {
     const reading = readTab('Commitments', [
       'Commitments, September 30, 2026',
@@ -629,17 +663,17 @@ describe('a name with the sum of the rows under it, in the column of the names',
       OF_ONE,
       'Company | Cost | FMV',
       `${CEDAR} | 9000000 | 11000000`,
-      other('Other investments'),
+      other('Trial Sequoia Group'),
       ...second,
     );
     expect(records(reading, 'company')).toEqual([
       `3 | ${CEDAR}`,
-      '4 | Other investments',
+      '4 | Trial Sequoia Group',
       `5 | ${PINE}`,
       `6 | ${ELM}`,
     ]);
     expect(said(reading)).toEqual([
-      'warning A4: Row 4 ("Other investments") gives exactly what rows 5 and 6 add up to. Leave out row 4 if it is their sum, or rows 5 and 6 if they are its parts: the book would have them twice.',
+      'warning A4: Row 4 ("Trial Sequoia Group") gives exactly what rows 5 and 6 add up to. Leave out row 4 if it is their sum, or rows 5 and 6 if they are its parts: the book would have them twice.',
     ]);
   });
 

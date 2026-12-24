@@ -274,6 +274,24 @@ describe('lock text', () => {
     );
   });
 
+  it('names the currency of a value that is not in US dollars, and leaves every other text as it was', () => {
+    const base = {
+      investmentId: INV,
+      periodEnd: '2025-06-30',
+      version: 2,
+      method: 'Last round',
+      fairValue: '1250000.00',
+      inputs: {},
+    };
+    const dollars = valuationLockText(base);
+    expect(dollars).not.toContain('currency');
+    expect(valuationLockText({ ...base, currency: 'USD' })).toBe(dollars);
+    expect(valuationLockText({ ...base, currency: undefined })).toBe(dollars);
+    expect(valuationLockText({ ...base, currency: 'EUR' })).toBe(
+      `{"currency":"EUR","fairValue":"1250000.00","inputs":{},"investmentId":"${INV}","method":"Last round","periodEnd":"2025-06-30","version":2}`,
+    );
+  });
+
   it('covers only the lock fields, whatever else the row carries', () => {
     const text = valuationLockText({
       investmentId: INV,

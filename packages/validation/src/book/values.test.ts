@@ -488,6 +488,24 @@ describe('shares, what one costs and how many it becomes', () => {
     expect(read(price, '1.250').question).toBe('decimalMark');
   });
 
+  it('takes a number of the workbook itself as it stands, however its text writes one', () => {
+    // 1.293 typed into a cell is one number, and no figure in the thousands.
+    const all = [
+      field('quantity'),
+      price,
+      ratio,
+      field('quantity', { counts: 'rate' }),
+      field('multiple'),
+    ];
+    for (const mark of [null, 'point', 'comma'] as const)
+      for (const one of all)
+        expect(read(one, number('1.293'), { mark }), `${one.counts ?? one.type}, ${mark}`).toEqual({
+          value: '1.293',
+        });
+    expect(value('percent', number('0.125'), { mark: 'comma', share: 'fraction' })).toBe('0.125');
+    expect(value('percent', number('12.125'), { mark: 'comma', share: 'points' })).toBe('0.12125');
+  });
+
   it('reads a ratio as shares for one share, however it is written', () => {
     const cases: [string | BookCell, string][] = [
       ['2', '2'],

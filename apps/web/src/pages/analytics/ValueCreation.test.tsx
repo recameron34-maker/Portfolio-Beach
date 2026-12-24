@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { investmentValueCreation, valueCreation } from '@pb/contracts';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import { downloadOf, exportRoute, shownTable } from '../../test/downloads.js';
+import { NO_RATE } from '../../test/fixtures-currency.js';
 import { sentPosts } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { navigate } from '../../test/router-mock.js';
@@ -16,6 +17,7 @@ import {
   investmentValueCreationFixture,
   kelp,
   saltmarsh,
+  saltmarshInEuros,
   valueCreationFixture,
   VC_ID,
 } from './value-creation.fixtures.js';
@@ -273,6 +275,30 @@ describe('value creation fixtures and helpers', () => {
     ]);
   });
 
+  it('names the exchange rate a gain waits for, or that the company changed its currency', () => {
+    const none = { gain: null, gainByDriver: null } as const;
+    const converted = {
+      from: 'EUR',
+      open: ['value' as const, 'irr' as const],
+      ratesMissing: NO_RATE,
+    };
+    expect(
+      [
+        saltmarsh({ ...none, gainNotCalculable: 'no_rate', converted }),
+        saltmarsh({ ...none, gainNotCalculable: 'no_gain', nav: null, converted }),
+        saltmarsh({ ...none, gainNotCalculable: 'other_currency' }),
+      ].map(gainReason),
+    ).toEqual([
+      'No exchange rate for EUR on Jun 30, 2022',
+      'No exchange rate for EUR on Jun 30, 2022',
+      'The company reports the entry snapshot and the current quarter in two currencies',
+    ]);
+    // Such a position is not one without a Locked valuation.
+    expect(openBandNotes([saltmarsh({ nav: null, converted }), kelp()])).toEqual([
+      '1 of 2 positions has no exchange rate for EUR on Jun 30, 2022: a band that holds one has no MOIC and no IRR.',
+    ]);
+  });
+
   it('says which positions leave a band without a MOIC or an IRR', () => {
     expect(openBandNotes([saltmarsh(), kelp(), dune()])).toEqual([]);
     expect(
@@ -515,6 +541,56 @@ describe('Analytics: Value creation tab', () => {
     expect(
       screen.getByText(/2 direct loan positions are not part of this view/),
     ).toBeInTheDocument();
+  });
+
+  it('shows what the exchange rate did as a part of its own, where a position is kept in another currency', async () => {
+    mockApi({ [VIEW]: ok(valueCreationFixture({ positions: [saltmarshInEuros(), kelp()] })) });
+    renderWithQuery(<ValueCreationTab />);
+    await screen.findByTestId('value-creation-tiles');
+    expect(tile('Our gain')).toHaveTextContent('$16.3M');
+    expect(tile('EBITDA growth')).toHaveTextContent('+$17.2M');
+    expect(tile('Mark and timing')).toHaveTextContent('-$4.5M');
+    expect(tile('Exchange rate')).toHaveTextContent('-$0.9M');
+    expect(document.querySelector('.pb-page-context')).toHaveTextContent('In US dollars');
+    // The bridge has it as a step, and still ends at the value now.
+    const bridge = screen.getByTestId('value-creation-bridge');
+    await userEvent.click(within(bridge).getByRole('button', { name: 'Show table' }));
+    const steps = within(bridge)
+      .getAllByRole('row')
+      .map((r) => r.textContent);
+    expect(steps).toEqual([
+      'StepAmount',
+      'Invested$32.0M',
+      'EBITDA growth+$17.2M',
+      'Multiple expansion+$0.6M',
+      'Debt paydown+$4.0M',
+      'Mark and timing-$4.5M',
+      'Exchange rate-$0.9M',
+      'Value now$48.3M',
+    ]);
+    expect(screen.getByTestId('value-creation-bridge-note')).toHaveTextContent(
+      'The other parts of a position kept in another currency count at the exchange rate of the day of its value; the exchange rate is the rest of its gain in US dollars.',
+    );
+    // In the table it has a column, where a position in dollars has nothing of it.
+    const table = screen.getByRole('table', { name: 'Value creation by position' });
+    expect(within(table).getByRole('columnheader', { name: /Exchange rate/ })).toBeInTheDocument();
+    const cells = (company: string): (string | null)[] =>
+      within(within(table).getByText(company).closest('tr')!)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent);
+    const part = cells('Saltmarsh Holdings').indexOf('-$0.9M');
+    expect(part).toBeGreaterThan(0);
+    expect(cells('Kelp Forest Foods')[part]).toBe('$0.0M');
+    expect(within(table).getByText('Saltmarsh Holdings').closest('tr')).toHaveTextContent(
+      'Kept in EUR',
+    );
+  });
+
+  it('has no word of an exchange rate where every position is kept in dollars', async () => {
+    mockApi({ [VIEW]: ok(valueCreationFixture()) });
+    renderWithQuery(<ValueCreationTab />);
+    await screen.findByTestId('value-creation-tiles');
+    expect(document.body.textContent).not.toMatch(/exchange rate|In US dollars|Kept in/i);
   });
 
   it('opens EBITDA growth into revenue growth and margin change, and offers the bridge as a table', async () => {

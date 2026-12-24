@@ -18,7 +18,9 @@ import { useQuery } from '@tanstack/react-query';
 import type { InvestmentSummary } from '@pb/contracts';
 import type { ValuationCreateBody } from '../../app/mutations.js';
 import { taxonomyQuery } from '../../app/queries.js';
-import { formatDate, formatMoneyM, labelOf } from '../../lib/format.js';
+import { amountsIn } from '../../lib/amounts.js';
+import { BOOK_CURRENCY } from '../../lib/currency-words.js';
+import { formatDate, labelOf } from '../../lib/format.js';
 import { fairValueProblem, methodChoices } from './board.js';
 import { dialogSurfaceMotion, useReducedMotion } from '../../components/motion.js';
 
@@ -61,6 +63,8 @@ export function NewValuationDialog({
   const taxonomy = useQuery(taxonomyQuery);
   const methods = methodChoices(taxonomy.data?.domains ?? [], method === '' ? null : method);
   const position = [...positions, ...sold].find((p) => p.id === investmentId);
+  // A value is in the currency its position is kept in, whatever the list shows its figures in.
+  const { money, unit } = amountsIn(position?.converted?.from ?? BOOK_CURRENCY);
   const exitDate = position?.exitDate ?? null;
   const soldByThen = exitDate !== null && exitDate <= period;
   const valueText = fairValue.trim();
@@ -142,13 +146,13 @@ export function NewValuationDialog({
                 </Dropdown>
               </FluentField>
               <FluentField
-                label="Fair value (dollars)"
+                label={`Fair value (${unit})`}
                 required
                 {...(showValueError
                   ? { validationState: 'error' as const, validationMessage: valueProblem }
                   : {
                       hint: valueOk
-                        ? `Reads as ${formatMoneyM(valueText)}.`
+                        ? `Reads as ${money(valueText)}.`
                         : soldByThen
                           ? 'What is still owed for the sale on that day, or 0 when nothing is.'
                           : 'Digits with up to two decimals, for example 12500000.00.',

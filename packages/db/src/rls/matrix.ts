@@ -366,6 +366,11 @@ export const READ_MATRIX: Record<string, Row> = {
   // the open fund, the supersession among them.
   'mon.fund_holding_value': row(2, 2, 2, 2, 2, 2, 2, 3, 3),
   'mon.fund_holding_value_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
+  // What a currency was worth in US dollars on a day (migration 0101, decision 0041 D26): of no
+  // position and no client, so everyone reads it, the superseded one and the two in force. Four
+  // images in the history, which reads like every history.
+  'core.exchange_rate': row(3, 3, 3, 3, 3, 3, 3, 3, 3),
+  'core.exchange_rate_history': row(0, 0, 4, 4, 0, 0, 4, 0, 0),
   // What a vehicle plans to commit in a year (migration 0059): everyone reads the pooled
   // commitment of the vehicle, so everyone reads its plan, the superseded one and the one in
   // force. A vehicle with none they read is in terms.test.ts. Three images in the history.
@@ -1713,6 +1718,21 @@ export const WRITE_MATRIX: WriteCase[] = [
   {
     name: 'delete what the open fund holds at a date',
     sql: `delete from mon.fund_holding_value where id = '${ids.fundHoldingValueOpen}'`,
+    allowed: [],
+  },
+  {
+    name: 'record what a currency was worth on a day',
+    sql: `insert into core.exchange_rate (rate_date, currency, dollars) values ('2024-09-30', 'EUR', 1.11)`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'supersede what a currency was worth on a day',
+    sql: `update core.exchange_rate set status = 'record_status.superseded' where id = '${ids.exchangeRateOpen}'`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'delete what a currency was worth on a day',
+    sql: `delete from core.exchange_rate where id = '${ids.exchangeRateOpen}'`,
     allowed: [],
   },
   {

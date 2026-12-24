@@ -1,6 +1,7 @@
 import { D } from '@pb/calc';
 import type { Decimal } from '@pb/calc';
 import type { BookFinding, BookKind, BookScale } from '@pb/contracts';
+import { accountsAmong } from './bank-accounts.js';
 import { bookField } from './kinds.js';
 import type { BookField } from './kinds.js';
 import { UNIT_WORDS } from './measures.js';
@@ -19,6 +20,8 @@ import {
   shareStyleOf,
 } from './values.js';
 import type { ColumnStyle, DateEvidence, MarkEvidence, Unit } from './values.js';
+import type { SaidElsewhere } from './workbook-facts.js';
+import { unitElsewhere, whySmall } from './workbook-unit.js';
 
 /*
  * What is true of every cell of a column (decision 0041, D7): which mark is the decimal one,
@@ -65,6 +68,19 @@ export function* cellsUnder(table: GridTable, { index }: TableColumn): Generator
 export function isFilled(table: GridTable, column: TableColumn): boolean {
   for (const { text } of cellsUnder(table, column)) if (!isGap(text)) return true;
   return false;
+}
+
+/** Why some columns hold no record: none of it is an amount, but a part of something, or a result. */
+export function whyNoRecord(table: GridTable, columns: readonly TableColumn[]): string | null {
+  const cells = columns.flatMap((column) => [...cellsUnder(table, column)]);
+  const marks = cells.flatMap(({ percent, text }) => {
+    const parts = percent ? { suffix: 'percent' as const } : numberParts(text);
+    return parts === null ? [] : [parts.suffix];
+  });
+  const [mark] = marks;
+  const what = mark === 'percent' ? 'percentage' : mark === 'multiple' ? 'multiple' : null;
+  if (what === null || marks.some((other) => other !== mark)) return null;
+  return `only ${what}s stand under them. A ${what} by itself is no record, so nothing on it is read. The same table with the amounts would be read.`;
 }
 
 /* ---- How a file writes its figures and dates ---- */
@@ -133,19 +149,28 @@ export interface WritingAnswers {
 
 /* ---- Units ---- */
 
-/** The digits of an amount before its decimal mark, for telling thousands from whole amounts. */
-function sizeOf(cell: BookCell): number | null {
-  if (cell.percent || isGap(cell.text)) return null;
+/**
+ * The digits of an amount before its decimal mark, none where it is less than one. The mark is the
+ * one its column is read with: "EUR 210.000" beside "EUR 1.875.000" has six digits and not three.
+ */
+function digitsOf(cell: BookCell, mark: ColumnStyle['mark']): number | null {
+  // A cell that its format shows in thousands holds the whole amount, whatever is said beside it.
+  if (cell.percent || isGap(cell.text) || cell.shown?.dividedBy !== undefined) return null;
   let number = cell.text;
   if (cell.kind === 'text') {
     const parts = numberParts(cell.text);
     // A cell with its own unit says nothing of the others.
     if (parts?.unit !== null || parts.suffix !== null) return null;
-    number = parts.point ?? parts.comma ?? '';
+    number = (mark === 'comma' ? parts.comma : null) ?? parts.point ?? parts.comma ?? '';
   } else if (cell.kind !== 'number') return null;
   const whole = /^-?0*(\d*)/.exec(number)?.[1] ?? '';
-  return whole === '' ? null : whole.length;
+  return whole === '' && !/[1-9]/.test(number) ? null : whole.length;
 }
+/** The same for telling thousands from whole amounts, which one that is less than one does not. */
+const sizeOf = (cell: BookCell, mark: ColumnStyle['mark']): number | null => {
+  const digits = digitsOf(cell, mark);
+  return digits === 0 ? null : digits;
+};
 
 const middle = (sizes: number[]): number | null =>
   sizes.sort((a, b) => a - b)[Math.floor(sizes.length / 2)] ?? null;
@@ -193,6 +218,10 @@ const MORE_DIGITS: Readonly<Record<string, number>> = {
   IDR: 4,
   VND: 4,
 };
+export const moreDigits = (currency: string): number => MORE_DIGITS[currency] ?? 0;
+/** The amounts one can be compared with in size: those in its own currency where a unit is worth little, or '' for the rest. */
+export const sizedLike = (currency: string): string =>
+  Object.hasOwn(MORE_DIGITS, currency) ? currency : '';
 
 /** Whether the sizes of some amounts bear out the unit they are said to be in, or null when there are none. */
 function unitDoubt(
@@ -231,6 +260,8 @@ export interface ColumnsInput {
   apart?: (Fact & { against: string }) | undefined;
   /** The currency a title states. */
   currency?: string | null;
+  /** What the other pages of the workbook say of all its sheets. */
+  elsewhere?: SaidElsewhere | undefined;
   answers: WritingAnswers;
   /** How the rest of the file is written. */
   file: Writing;
@@ -240,6 +271,8 @@ export interface ColumnsRead {
   columns: ReadColumn[];
   /** What the amounts are in when a heading does not say. */
   unit: Unit;
+  /** Where that stands when another page of the workbook says it. */
+  from: string | null;
   /** Why the unit must be asked; null when it is settled. */
   doubt: string | null;
   findings: BookFinding[];
@@ -263,10 +296,14 @@ export function placesOf(columns: readonly TableColumn[]): string {
 }
 /** The same with its heading: 'column F, "NAV",'. */
 export const columnWords = (column: TableColumn): string =>
-  column.heading.text === '' ? placeOf(column) : `${placeOf(column)}, "${column.heading.text}",`;
+  column.heading.text === '' || column.isMadeUp === true
+    ? placeOf(column)
+    : `${placeOf(column)}, "${column.heading.text}",`;
 /** And for a reason that ends in it: 'column F ("NAV")'. */
 export const namedAt = (column: TableColumn): string =>
-  `${placeOf(column)} ("${column.heading.text}")`;
+  column.heading.text === '' || column.isMadeUp === true
+    ? placeOf(column)
+    : `${placeOf(column)} ("${column.heading.text}")`;
 /** Why a column is not read whose field another one gives. */
 export const givenAlready = (kind: BookKind, by: TableColumn, field: string): string =>
   `${namedAt(by)} gives the ${inSentence(bookField(kind, field)?.label ?? field)} already`;
@@ -361,6 +398,9 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
   /** What moved in a period can be small, so it counts only where there is nothing else. */
   const moved: number[] = [];
   let large: { column: TableColumn; unit: Unit } | null = null;
+  /** The amounts whose heading states no unit, for one that another page of the workbook states. */
+  const [bare, bareMoved]: [number[], number[]] = [[], []];
+  const headed: { column: TableColumn; unit: Unit }[] = [];
 
   const columns: ReadColumn[] = [];
   for (const use of input.columns) {
@@ -412,7 +452,7 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
     }
     const unit = isMoney(field) ? (heading.unit ?? stated) : null;
     if (isMoney(field)) {
-      const here = [...cells()].flatMap((cell) => sizeOf(cell) ?? []);
+      const here = [...cells()].flatMap((cell) => sizeOf(cell, mark.found) ?? []);
       const isOpen = heading.unit === null && input.asksWhole !== undefined;
       if (unit === null || isOpen) (OF_A_PERIOD.has(field.key) ? moved : sizes).push(...here);
       if (
@@ -420,6 +460,12 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
         unitDoubt(kind, here, unit, heading.currency ?? input.currency ?? null) === 'large'
       )
         large ??= { column, unit };
+      if (heading.unit !== null) {
+        if (here.length > 0) headed.push({ column, unit: heading.unit });
+      } else {
+        const digits = [...cells()].flatMap((cell) => digitsOf(cell, mark.found) ?? []);
+        (OF_A_PERIOD.has(field.key) ? bareMoved : bare).push(...digits);
+      }
     }
     const style: ColumnStyle = {
       mark: mark.found,
@@ -430,6 +476,13 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
     };
     if (flip) style.flip = true;
     if (field.type === 'name' && marksTellApart(cells())) style.keepMarks = true;
+    if (field.key === 'vehicle') {
+      const accounts = accountsAmong(
+        heading.text,
+        Array.from(cells(), ({ text }) => text.trim()).filter((text) => !isGap(text)),
+      );
+      if (accounts !== null) style.accounts = accounts;
+    }
     if (NAMES_IN_TEXT.has(`${kind}.${field.key}`)) {
       const marks = marksOfNames(
         table,
@@ -441,7 +494,22 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
   }
 
   const weighed = sizes.length > 0 ? sizes : moved;
-  const doubt = scale !== null ? null : doubtOf(kind, large, weighed, input);
+  const own = scale !== null ? null : doubtOf(kind, large, weighed, input);
+  const says = [scale, stated, large, input.unread, input.apart];
+  const far = says.some((one) => one !== null && one !== undefined)
+    ? null
+    : unitElsewhere({
+        kind,
+        elsewhere: input.elsewhere,
+        digits: (bare.length > 0 ? bare : bareMoved).sort((a, b) => a - b),
+        headed,
+        more: MORE_DIGITS[input.currency ?? input.elsewhere?.currencies[0]?.value ?? ''] ?? 0,
+      });
+  const taken = far?.taken ?? null;
+  if (taken !== null)
+    for (const { use, field, style } of columns)
+      if (isMoney(field) && use.column.heading.unit === null) style.unit = taken.unit;
+  const doubt = taken === null ? (far?.question ?? own) : null;
   // Until it is settled every amount is shown as the file writes it.
   if (doubt !== null)
     for (const { field, style } of columns) if (field.type !== 'quantity') style.unit = '1';
@@ -449,7 +517,9 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
   for (const { use, field, style } of columns) {
     const { unit } = style;
     if (!isMoney(field) || isPageScale(unit)) continue;
-    const said = [...cellsUnder(table, use.column)].find((cell) => sizeOf(cell) !== null);
+    const said = [...cellsUnder(table, use.column)].find(
+      (cell) => sizeOf(cell, style.mark) !== null,
+    );
     if (said === undefined) continue;
     const { point = null, comma = null } = numberParts(said.text) ?? {};
     const number = (style.mark === 'comma' ? comma : point) ?? point ?? comma ?? said.text;
@@ -462,7 +532,8 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
       ),
     );
   }
-  return { columns, unit: scale ?? (doubt === null ? (stated ?? '1') : '1'), doubt, findings };
+  const unit = scale ?? (doubt === null ? (stated ?? taken?.unit ?? '1') : '1');
+  return { columns, unit, from: taken?.from ?? null, doubt, findings };
 }
 
 /** What a number of shares is multiplied by. What one of them costs is never in thousands. */
@@ -482,7 +553,8 @@ function doubtOf(
     asksWhole,
     unread,
     apart,
-  }: Pick<ColumnsInput, 'stated' | 'asksWhole' | 'unread' | 'apart'>,
+    elsewhere,
+  }: Pick<ColumnsInput, 'stated' | 'asksWhole' | 'unread' | 'apart' | 'elsewhere'>,
 ): string | null {
   if (large !== null) {
     const { column, unit } = large;
@@ -501,6 +573,5 @@ function doubtOf(
       ? null
       : `Are the amounts whole, or in ${UNIT_WORDS[stated]}? ${upper(asksWhole)} says ${UNIT_WORDS[stated]}, and the workbook asks for whole amounts.`;
   }
-  if (unitDoubt(kind, sizes, null, null) !== 'small') return null;
-  return 'Are the amounts whole, in thousands or in millions? Nothing on the sheet says, and most of them are small for whole amounts.';
+  return unitDoubt(kind, sizes, null, null) === 'small' ? whySmall(elsewhere) : null;
 }

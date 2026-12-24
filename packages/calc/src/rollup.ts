@@ -7,6 +7,7 @@ import type { PaymentsBasis } from './payments.js';
 import { leastKnown } from './payments.js';
 import type { PooledFigures } from './pooled.js';
 import { pooledFigures, pooledReturns, sumOfAll } from './pooled.js';
+import type { OpenInCurrency } from './rates.js';
 import type { ValueCreationReason } from './terms.js';
 import { VALUE_CREATION_REASONS } from './terms.js';
 import type { ReportedFacts } from './value.js';
@@ -20,7 +21,7 @@ import { returnFlows } from './value.js';
  * set with this one function, and the two can never disagree on a figure.
  */
 
-/** Our gain by driver as it travels: the four parts sum to the gain. */
+/** Our gain by driver as it travels: the parts sum to the gain. */
 export interface RollupGainParts {
   ebitdaGrowth: string;
   multipleExpansion: string;
@@ -29,9 +30,17 @@ export interface RollupGainParts {
   other: string;
   revenueGrowth: string | null;
   marginChange: string | null;
+  /**
+   * What the exchange rate did, for a position in another currency than the row (docs/08 rule
+   * 19.7): a fifth part of the gain. Left out where there is none.
+   */
+  exchangeRate?: string | undefined;
 }
 
-/** What the roll-up reads of one position row of the value creation response. */
+/**
+ * What the roll-up reads of one position row of the value creation response. The rows are in one
+ * currency, whatever the positions are in (docs/08 section 19).
+ */
 export interface RollupPosition {
   /** How the payments behind the row's figures are known (docs/08 section 18). */
   payments: PaymentsBasis;
@@ -51,6 +60,11 @@ export interface RollupPosition {
   growth: { ebitdaGrowth: string | null };
   /** The position's flows on or before the as-of date, signed: paid out negative, received positive. */
   flows: readonly { date: IsoDate; amount: string }[];
+  /**
+   * What the position knows in its own currency and the row leaves open, for want of a rate or of
+   * the day of a payment (docs/08 rules 19.5 and 19.6); left out where that is nothing.
+   */
+  openInCurrency?: OpenInCurrency | undefined;
   /** The key of the position's cohort by entry purchase multiple, and by entry net leverage. */
   entryMultipleBand: string;
   entryLeverageBand: string;
@@ -91,7 +105,7 @@ const sumOf = <T>(rows: readonly T[], pick: (row: T) => string | null): Decimal 
   }, ZERO);
 
 /**
- * Our gain by driver summed over the positions it is split for, so the four parts sum to the
+ * Our gain by driver summed over the positions it is split for, so the parts sum to the
  * gain and invested + gain = totalValue; the rest are counted by reason. The revenue and margin
  * parts are a total only when every position summed carries them, never a partial sum.
  */
@@ -117,6 +131,9 @@ function portfolioOf(positions: readonly RollupPosition[]): RollupPortfolio {
   const nav = sumOf(included, (i) => i.row.nav);
   const distributions = sumOf(included, (i) => i.row.distributions);
   const everyOne = included.every((i) => i.parts.revenueGrowth !== null);
+  const exchangeRate = included.some((i) => i.parts.exchangeRate !== undefined)
+    ? { exchangeRate: str(sumOf(included, (i) => i.parts.exchangeRate ?? null))! }
+    : {};
   return {
     positions: included.length,
     invested: str(sumOf(included, (i) => i.row.invested)),
@@ -131,6 +148,7 @@ function portfolioOf(positions: readonly RollupPosition[]): RollupPortfolio {
       other: str(sumOf(included, (i) => i.parts.other))!,
       revenueGrowth: everyOne ? str(sumOf(included, (i) => i.parts.revenueGrowth)) : null,
       marginChange: everyOne ? str(sumOf(included, (i) => i.parts.marginChange)) : null,
+      ...exchangeRate,
     },
     notCalculable,
   };
@@ -141,6 +159,7 @@ function portfolioOf(positions: readonly RollupPosition[]): RollupPortfolio {
  * nothing paid in; otherwise what the row states, which may be nothing at all (section 18).
  */
 function receivedBy(row: RollupPosition): Decimal | null {
+  if (row.openInCurrency?.received === true) return null;
   if (row.payments === 'missing' || row.payments === 'stated')
     return row.distributions === null ? null : D(row.distributions);
   return row.flows.reduce((acc, f) => {
@@ -153,8 +172,10 @@ function receivedBy(row: RollupPosition): Decimal | null {
  * What a row paid in: nothing where no flow is on record, and unknown where a payment into it is
  * missing. Where only the money of its sale is, the row still says what was paid in.
  */
-const paidBy = (row: RollupPosition): Decimal | null =>
-  row.invested === null ? (row.payments === 'missing' ? null : ZERO) : D(row.invested);
+function paidBy(row: RollupPosition): Decimal | null {
+  if (row.invested !== null) return D(row.invested);
+  return row.payments === 'missing' || row.openInCurrency?.paidIn === true ? null : ZERO;
+}
 
 /**
  * The positions of one band pooled by the one pooled rule (docs/08 sections 2 and 3). The rows
@@ -163,6 +184,8 @@ const paidBy = (row: RollupPosition): Decimal | null =>
  * is not calculable while one position has no Locked mark to go by.
  */
 function cohortOf(band: CohortBand, members: readonly RollupPosition[]): RollupCohort {
+  const waits = members.some((p) => p.openInCurrency?.value === true || p.openInCurrency?.irr);
+  const isValued = members.every((p) => p.nav !== null || p.openInCurrency?.value === true);
   const weighted = members.flatMap((p) =>
     p.invested === null || p.growth.ebitdaGrowth === null
       ? []
@@ -181,6 +204,7 @@ function cohortOf(band: CohortBand, members: readonly RollupPosition[]): RollupC
         nav: sumOfAll(members.map((p) => (p.nav === null ? null : D(p.nav)))),
         flows: members.flatMap((p) => returnFlows(p.flows, p.reported)),
         payments: leastKnown(members.map((p) => p.payments)),
+        ...(waits ? { rateMissing: { isValued } } : {}),
       }),
     ),
     ebitdaGrowth: str(weightedAverage(weighted)),

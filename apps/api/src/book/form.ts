@@ -5,6 +5,8 @@ import type { BookLists } from '@pb/validation';
 import { ProblemError } from '../common/problem.js';
 import { FLOW_FIELDS } from './flows.js';
 import { NAMING, POSITION_FIGURES } from './model.js';
+import type { PlannedRow } from './model.js';
+import { RATE_DOUBTS } from './plan-exchange-rates.js';
 import { HELD_FIGURES } from './plan-held.js';
 import type { RowInput } from './plan.js';
 import { STATED_FIGURES } from './stated.js';
@@ -125,6 +127,26 @@ export function requireAsShown(
       message: 'Someone changed this after the form was opened. Look at what it is now.',
     })),
   );
+}
+
+/**
+ * What was typed and looks like a slip is asked about before it counts, for the one figure that
+ * every total stands on: an exchange rate. A file shows the same before it is added. Nothing of the
+ * form was kept, and it is saved as it is once the person says that it is right (`confirmed`).
+ */
+export function askFirst({ effect, findings }: PlannedRow, sent: BookValues): void {
+  if (effect === 'unchanged') return;
+  const doubts = findings.flatMap(({ code, field, message }) =>
+    RATE_DOUBTS.has(code) && field !== null && field in sent
+      ? [{ path: `values.${field}`, message }]
+      : [],
+  );
+  const [first] = doubts;
+  if (first === undefined) return;
+  throw new ProblemError(422, 'workflow-precondition', first.message, [
+    ...doubts,
+    { path: 'confirmed', message: 'If it is right as it is, save it as typed.' },
+  ]);
 }
 
 /** What a form has to have corrected, each beside its field. Nothing of it was kept. */

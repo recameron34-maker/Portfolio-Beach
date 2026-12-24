@@ -387,6 +387,20 @@ describe('pipeline board', () => {
     expect(blocked).toHaveAttribute('aria-describedby', reason.id);
   });
 
+  it('gives each target in the currency of its deal, on a card and in the table of the closed', async () => {
+    const rows = opportunityBoardRows().map((r) =>
+      r.id === OPP_ID.closed || r.id === OPP_ID.diligence ? { ...r, currency: 'EUR' } : r,
+    );
+    mockApi(routes(['viewer'], { [PIPE_PATHS.board]: ok(opportunityPageFixture(rows)) }));
+    renderWithQuery(<PipelinePage />);
+    const closed = await screen.findByTestId(`opportunity-row-${OPP_ID.closed}`);
+    expect(within(closed).getAllByRole('cell')[4]).toHaveTextContent(/^EUR \d+\.\dM$/);
+    const card = screen.getByTestId(`opportunity-card-${OPP_ID.diligence}`);
+    expect(card).toHaveTextContent(/EUR \d+\.\dM/);
+    expect(card).not.toHaveTextContent('$');
+    expect(screen.getByTestId(`opportunity-card-${OPP_ID.ic}`)).toHaveTextContent('$');
+  });
+
   it('gives a closed deal with no target commitment its reason', async () => {
     const rows = opportunityBoardRows().map((r) =>
       r.id === OPP_ID.closed ? { ...r, targetCommitment: null } : r,

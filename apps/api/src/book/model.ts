@@ -9,6 +9,7 @@ import type {
   UnderwritingCaseState,
 } from '@pb/contracts';
 import { bookField, normalizeName } from '@pb/validation';
+import type { UnsaidCurrency } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
 
 /*
@@ -36,6 +37,7 @@ export const FIGURE_KINDS: ReadonlySet<BookKind> = new Set([
   ...POSITION_FIGURES,
   'base_case_year',
   'commitment_plan',
+  'exchange_rate',
 ]);
 /** The fields that say where a figure belongs. */
 export const NAMING = ['investmentNumber', 'company', 'fund', 'vehicle', 'client'] as const;
@@ -239,6 +241,17 @@ export interface PlanWrite {
   replaces: PlanOnRecord | null;
 }
 
+/** What one unit of a currency was worth in US dollars on a day (docs/08 section 19). */
+export interface RateWrite {
+  what: 'rate';
+  currency: string;
+  date: string;
+  /** The rate, and what was said beside it. */
+  figures: Facts;
+  /** The rate of that day it takes the place of. Its currency is what a rate is of, never what it is in. */
+  replaces: Omit<RateOnRecord, 'currency'> | null;
+}
+
 /** A base case with its whole plan, as every row about it leaves it: written once, by one of them. */
 export interface CaseWrite {
   what: 'case';
@@ -266,6 +279,8 @@ export interface QuarterWrite {
   periodEnd: string;
   /** What the record does not hold yet, by field key, the commentary among them. */
   figures: Facts;
+  /** What its figures are in from here on, when its own form puts that right; null while it stays. */
+  currency: Text;
   existing: QuarterOnRecord | null;
   /** Whether it is the quarter the investment is measured from, from here on. */
   atEntry: boolean;
@@ -337,6 +352,7 @@ export type Write =
   | StatementWrite
   | FundHeldWrite
   | PlanWrite
+  | RateWrite
   | CaseWrite
   | ValueWrite
   | QuarterWrite
@@ -350,6 +366,7 @@ export interface FlowOnRecord {
   date: string;
   type: string;
   amount: string;
+  currency: string;
   /** The capital notice it is the cash flow of. */
   noticeId: Text;
   /** It settled that notice (docs/18 section 3), which is open again once the two do not agree. */
@@ -367,6 +384,7 @@ export interface StatementOnRecord {
 export interface HeldOnRecord {
   id: string;
   asOf: string;
+  currency: string;
   /** Cost, value and ownership, by field key: the whole fund's (mon.fund_holding_value). */
   figures: Facts;
 }
@@ -375,7 +393,16 @@ export interface PlanOnRecord {
   id: string;
   vehicleId: string;
   year: string;
+  currency: string;
   /** The amount, by the name of its column (mon.pacing_plan). */
+  figures: Facts;
+}
+
+export interface RateOnRecord {
+  id: string;
+  currency: string;
+  date: string;
+  /** The rate and its note, by field key (core.exchange_rate). */
   figures: Facts;
 }
 
@@ -393,6 +420,7 @@ export interface ValueOnRecord {
 export interface QuarterOnRecord {
   id: string;
   periodEnd: string;
+  currency: string;
   /** Every figure by field key, with the commentary. */
   figures: Facts;
   status: string;
@@ -405,6 +433,7 @@ export interface NoticeOnRecord {
   issueDate: string;
   dueDate: string;
   amount: string;
+  currency: string;
   /** How far its workflow has taken it (docs/18 section 3). */
   state: string;
   /** It was paid through its trade ticket, so it is never open again. */
@@ -468,6 +497,12 @@ export interface SecuritiesOnRecord {
 
 /* ---- A row on its way ---- */
 
+/**
+ * Nothing in the file says what the amounts of a row are in: what the reader did then
+ * (UnsaidCurrency), or that a total settles it (currency.ts).
+ */
+export type Unsaid = Omit<UnsaidCurrency, 'by'> & { by: UnsaidCurrency['by'] | 'total' };
+
 export interface DraftRow {
   /** Its number over the whole file, from 1 (stg.intake_row.row_no). */
   readonly no: number;
@@ -478,6 +513,8 @@ export interface DraftRow {
   readonly recordId: string | null;
   /** The fields the form or the file gives at all: what a form leaves out it does not touch. */
   readonly given: ReadonlySet<string>;
+  /** Null where the file says what its amounts are in, and for a form. */
+  unsaid: Unsaid | null;
   readonly values: BookValues;
   readonly cells: Readonly<Record<string, string>>;
   /** The words each value was read from on a paper; none for a row of a sheet. */
@@ -493,6 +530,8 @@ export interface DraftRow {
   title: string;
   /** What the row is about; null when it could not be linked. */
   subject: Entity | null;
+  /** What its amounts are in (currency.ts). Null where it has none, and where nobody can tell. */
+  currency: Text;
   /** Where the row's figures belong: one investment or commitment, or every one that holds a company. */
   readonly holders: Holder[];
   /** A figure the row gives is not on record yet, or is. Null while the row is not about a figure. */

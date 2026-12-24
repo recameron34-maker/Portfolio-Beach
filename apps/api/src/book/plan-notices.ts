@@ -3,6 +3,7 @@ import type { BookKind, CapitalNoticeState } from '@pb/contracts';
 import { fmtDate } from '../common/dates.js';
 import { fmtAmount } from '../common/format.js';
 import { saidOfNotice, saidToReplace } from './asked.js';
+import { currencyOf } from './currency.js';
 import { linkFigure } from './holders.js';
 import { finding, hasError, holderName, isHolder, mention } from './model.js';
 import type { DraftRow, Holder, NoticeOnRecord, NoticeWrite } from './model.js';
@@ -101,11 +102,16 @@ function settleNotices(plan: Plan): void {
   const { sameFlowDays, record } = plan.input;
   const left = (holder: Holder): NoticeOnRecord[] =>
     (plan.figures.notices.get(holder.id) ?? []).filter(({ id }) => !plan.taken.has(id));
+  /** As many euros as dollars are two amounts. */
+  const moneyOf = (holder: Holder, says: NoticeSays): string =>
+    `${currencyOf(plan, holder)}|${keyOf(says)}`;
   // One that stands behind a wall is never brought up beside another investment.
   const elsewhere = new Map(
     heldBeside(plan, 'notice')
       .filter((holder) => !isWalled(record, holder))
-      .flatMap((holder) => left(holder).map((on) => [keyOf(on), { holder, on }] as const)),
+      .flatMap((holder) =>
+        left(holder).map((on) => [moneyOf(holder, on), { holder, on }] as const),
+      ),
   );
   const near = (a: string, b: string): boolean => Math.abs(daysBetween(a, b)) <= sameFlowDays;
   /** One of its facts was put right, or both its days by a few. */
@@ -120,7 +126,7 @@ function settleNotices(plan: Plan): void {
     for (const write of row.writes) {
       if (write.what !== 'notice' || write.corrects !== null) continue;
       const here = left(write.holder).find((on) => putRight(on, write));
-      const other = here === undefined ? elsewhere.get(keyOf(write)) : undefined;
+      const other = here === undefined ? elsewhere.get(moneyOf(write.holder, write)) : undefined;
       const on = here ?? other?.on;
       if (on === undefined) continue;
       if (here !== undefined && mayBePutRight(on, write)) {
@@ -192,8 +198,13 @@ function compareForm(plan: Plan, row: DraftRow, holder: Holder, says: NoticeSays
   if (on === undefined) return;
   row.figure = on.id;
   row.figureIsNew = false;
-  const { noticeType, issueDate, dueDate, amount } = on;
-  compareFields(row, { noticeType, issueDate, dueDate, amount }, { ...says }, { from, to: holder });
+  const { noticeType, issueDate, dueDate, amount, currency } = on;
+  compareFields(
+    row,
+    { noticeType, issueDate, dueDate, amount, currency },
+    { ...says, currency: row.currency },
+    { from, to: holder },
+  );
   const changed = [...row.changes];
   plan.noteOf(row);
   if (changed.length === 0) return;

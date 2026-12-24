@@ -9,10 +9,12 @@ import type {
 } from '@pb/contracts';
 import { ZERO, addDays, toDecimalString, valueChange } from '@pb/calc';
 import type { Decimal } from '@pb/calc';
+import { currencyName, BOOK_CURRENCY, noRateWords } from './currency-words.js';
 import {
   formatDate,
   formatMoic,
   formatMoneyM,
+  formatMoneyMIn,
   formatPct,
   irrDisplay,
   joinList,
@@ -21,7 +23,14 @@ import {
   plural,
 } from './format.js';
 import { isSettled, openWords, paymentNote } from './notices.js';
-import { coverageNotes, leftOutNote, openReasons, salesInNav, stillOwed } from './value-words.js';
+import {
+  coverageNotes,
+  leftOutNote,
+  openReasons,
+  salesInNav,
+  stillOwed,
+  valuesWithoutRate,
+} from './value-words.js';
 import {
   checkedCount,
   cleanTitle,
@@ -303,6 +312,17 @@ function missing(what: string, sources: AssistantSource[]): Built {
   };
 }
 
+/**
+ * Said once of an answer about a book that holds a position in another currency: its amounts are
+ * all in the currency of the book (docs/08 section 19). Nothing where everything is kept in it.
+ */
+const inOneCurrency = (analytics: AnalyticsSummary): string[] =>
+  analytics.exposures.currency === undefined
+    ? []
+    : [
+        `These figures are in ${currencyName(BOOK_CURRENCY)}: an amount in another currency counts at the exchange rate on record for its own day.`,
+      ];
+
 const severity = (item: WatchlistItem): number =>
   item.flags.some((f) => f.severity === 'bad') ? 2 : item.flags.length > 0 ? 1 : 0;
 
@@ -369,9 +389,11 @@ function nav(analytics: AnalyticsSummary | null, report: WeeklyReport | null): B
     );
   } else if (last.value === null || prev.value === null) {
     const gap = last.value === null ? last : prev;
-    paragraphs.push(
-      `The quarter-over-quarter NAV move is not calculable: a position held at ${formatDate(gap.periodEnd)}, or one with no investment date on record, has no Locked valuation for it.`,
-    );
+    const why =
+      gap.ratesMissing === undefined
+        ? `a position held at ${formatDate(gap.periodEnd)}, or one with no investment date on record, has no Locked valuation for it`
+        : lowerFirst(noRateWords(gap.ratesMissing));
+    paragraphs.push(`The quarter-over-quarter NAV move is not calculable: ${why}.`);
   } else {
     // The one mark-to-mark change rule (docs/08 section 2), in exact decimals.
     const change = toDecimalString(valueChange(last.value, prev.value));
@@ -392,6 +414,7 @@ function nav(analytics: AnalyticsSummary | null, report: WeeklyReport | null): B
       )}.`,
     );
   }
+  paragraphs.push(...inOneCurrency(analytics));
   return { paragraphs, sources, complete: true };
 }
 
@@ -428,7 +451,7 @@ function capital(notices: CapitalNoticePage | null, report: WeeklyReport | null)
       known === null ? null : known.charAt(0).toLowerCase() + known.slice(1),
     ].filter((one) => one !== null);
     const aside = said.length === 0 ? '' : ` (${said.join(', ')})`;
-    return `${labelOf(n.noticeType)} of ${formatMoneyM(n.amount)} for ${target}, due ${formatDate(n.dueDate)}${aside}.`;
+    return `${labelOf(n.noticeType)} of ${formatMoneyMIn(n.amount, n.currency)} for ${target}, due ${formatDate(n.dueDate)}${aside}.`;
   };
   // The report lists a notice round its due date whatever became of it; the notices only what is open.
   const which = `${openWords()}${notices === null ? ', or due within the alert window' : ''}`;
@@ -505,6 +528,7 @@ function sector(analytics: AnalyticsSummary | null): Built {
       )}.`,
       `${plural(buckets.length, 'sector')} in total; each share is the sector's NAV over the NAV of every position you can see.`,
       ...(leftOut === null ? [] : [leftOut]),
+      ...inOneCurrency(analytics),
     ],
     sources,
     complete: true,
@@ -528,6 +552,7 @@ function realized(analytics: AnalyticsSummary | null): Built {
     paragraphs: [
       `${plural(n, 'position')} ${n === 1 ? 'is' : 'are'} realized as of ${formatDate(analytics.asOf)}. Pooled across them, invested capital is ${formatMoneyM(m.invested)}, distributions are ${formatMoneyM(m.distributions)}${owed === null ? '' : `, with ${owed}`}, the gross MOIC is ${formatMoic(m.grossMoic)}, DPI is ${formatMoic(m.dpi)} and the gross IRR is ${irrDisplay(m)}.`,
       ...coverageNotes(m),
+      ...inOneCurrency(analytics),
       'Each realized position with its own multiple is on the Portfolio page, with Status set to Realized.',
     ],
     sources,
@@ -558,13 +583,15 @@ function largest(analytics: AnalyticsSummary | null): Built {
   const shares = top.map((p) => p.navShare);
   // A share is of the NAV of the positions that have a value: how many have none comes after it.
   const withoutValue = analytics.active.coverage?.withoutValue ?? 0;
-  const leftOut = leftOutNote([{ withoutValue, withoutPayments: 0 }], false);
+  const withoutRate = valuesWithoutRate(analytics.exposures);
+  const leftOut = leftOutNote([{ withoutValue, withoutPayments: 0, withoutRate }], false);
   return {
     paragraphs: [
       `The ${top.length} largest positions by NAV as of ${formatDate(analytics.asOf)}:`,
       ...lines,
       ...(shares.includes(null) ? [] : [`Together they hold ${formatPct(sumOf(shares))} of NAV.`]),
       ...(leftOut === null ? [] : [leftOut]),
+      ...inOneCurrency(analytics),
     ],
     sources,
     complete: true,

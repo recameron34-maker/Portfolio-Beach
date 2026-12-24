@@ -208,10 +208,22 @@ describe('the currency of a row', () => {
 
   it('is the column\u2019s against a title, a format or a fund\u2019s own currency, and that is said', () => {
     const column = { code: 'EUR', cell: 'F2' };
-    const title = settle([{ row: 2, amounts: [amount('D2')], column }], {
-      sheet: { value: 'USD', from: 'the title in A1' },
-    });
+    const under = (said: Partial<CurrencyInput>): CurrenciesSettled =>
+      settle([{ row: 2, amounts: [amount('D2')], column }], {
+        sheet: { value: 'USD', from: 'the title in A1' },
+        ...said,
+      });
+    // In the entry workbook the column is of the amounts. In any other list a person says so.
+    const title = under({ isOfAmounts: true });
     expect([codes(title), said(title)]).toEqual([['EUR'], ['currency_overruled']]);
+    expect([codes(under({ answer: 'each' })), said(under({ answer: 'each' }))]).toEqual([
+      ['EUR'],
+      [],
+    ]);
+    expect([codes(under({})), under({}).whetherOne]).toEqual([
+      [null],
+      'The title in A1 says USD, and the currency column says EUR in 1 row. Are the amounts all in one currency already, or each in its own? One would be USD, as the title in A1 says.',
+    ]);
     const format = settle([{ row: 2, amounts: [amount('D2', { shown: '$' })], column }]);
     expect([codes(format), said(format)]).toEqual([['EUR'], ['currency_shown']]);
     // The heading says what these amounts are in; the column says what the fund reports in.
@@ -262,5 +274,71 @@ describe('the currency of a row', () => {
       'Nothing in the row names a currency, and the sheet has EUR and GBP. Write it in the file, and add the file again.',
     );
     expect(mixed.fixed).toBeNull();
+  });
+});
+
+describe('what a file leaves open of the currency of a row', () => {
+  const at = (row: number, said: Omit<Partial<RowSaid>, 'row'> = {}): RowSaid => ({
+    row,
+    amounts: [amount(`D${row}`)],
+    ...said,
+  });
+  const cell = (row: number, code: string | null): RowSaid =>
+    at(row, { column: { code, cell: `F${row}` } });
+  const open = (found: CurrenciesSettled): unknown[] => found.rows.map(({ unsaid }) => unsaid);
+
+  it('is said on the row, with what the reader did instead', () => {
+    expect(open(settle([at(2), at(3)]))).toEqual([{ by: 'book' }, { by: 'book' }]);
+    expect(open(settle([cell(2, 'EUR'), cell(3, null)]))).toEqual([
+      undefined,
+      { by: 'blank', named: 'EUR' },
+    ]);
+    // A bare sign in the column is the dollar of the book.
+    expect(open(settle([cell(2, '$'), cell(3, null)]))).toEqual([
+      undefined,
+      { by: 'blank', named: 'USD' },
+    ]);
+    expect(open(settle([cell(2, 'EUR'), cell(3, 'GBP'), cell(4, null)]))).toEqual([
+      undefined,
+      undefined,
+      { by: 'asked' },
+    ]);
+  });
+
+  it('holds what a name or another sheet says the investment is in', () => {
+    const name = { code: 'EUR', cell: 'A2' };
+    expect(open(settle([at(2, { name })]))).toEqual([{ by: 'asked', named: 'EUR' }]);
+    const beside = { code: 'GBP', sheet: 'Deal Facts', cell: 'E2' };
+    expect(open(settle([at(2, { beside })]))).toEqual([{ by: 'asked', named: 'GBP' }]);
+    // What they say is the currency of the book: that settles it.
+    expect(open(settle([at(2, { name: { ...name, code: 'USD' } })]))).toEqual([undefined]);
+  });
+
+  it('is so under words that leave each amount in its own, and under no others', () => {
+    const under = (value: string): unknown[] =>
+      open(settle([at(2)], { open: { value, from: 'the title in A1' } }));
+    for (const words of ['Amounts in local currency', 'In the currency of each investment'])
+      expect(under(words), words).toEqual([{ by: 'asked' }]);
+    // These name one currency for all of them, and do not say which.
+    for (const words of ['In fund currency', 'Reporting currency', 'Amounts in foreign currency'])
+      expect(under(words), words).toEqual([undefined]);
+    const heading = { value: 'Cost (local currency)', from: 'the heading in D1' };
+    const local = settle([{ row: 2, amounts: [amount('D2', { open: heading })] }]);
+    expect(open(local)).toEqual([{ by: 'asked' }]);
+    const over = { named: null, words: 'Local currency', cell: 'A1' };
+    expect(open(settle([at(2, { over })]))).toEqual([{ by: 'asked' }]);
+  });
+
+  it('is nothing where one amount carries the sign for all of them, or a cell cannot be read', () => {
+    const signs = settle([{ row: 2, amounts: [amount('D2', { typed: 'EUR' })] }, at(3)]);
+    expect(open(signs)).toEqual([undefined, undefined]);
+    const unread = at(3, { column: { code: null, cell: 'F3', unread: true } });
+    expect(open(settle([cell(2, 'EUR'), unread]))).toEqual([undefined, undefined]);
+    // Two places that cannot both be right are for a person, whatever the record says.
+    const two = at(2, {
+      amounts: [amount('D2', { typed: 'EUR' })],
+      column: { code: 'USD', cell: 'F2' },
+    });
+    expect(open(settle([two]))).toEqual([undefined]);
   });
 });

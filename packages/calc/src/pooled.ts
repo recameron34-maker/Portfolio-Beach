@@ -15,23 +15,32 @@ import type { PaymentsBasis } from './payments.js';
 
 /** Why an IRR is missing, or that its period is short (docs/08 section 3); null for a plain rate. */
 export type IrrFlag =
-  'short_period' | 'no_valuation' | 'payments_missing' | 'undated_flows' | IrrReason | null;
+  | 'short_period'
+  | 'no_valuation'
+  | 'payments_missing'
+  | 'undated_flows'
+  | 'rate_missing'
+  | IrrReason
+  | null;
 
 /**
  * The gross IRR over signed flows that already end in the NAV, and its flag. While something
  * still held has no Locked mark the NAV is not calculable, and an IRR without it would be an
  * invented number, so there is none (`no_valuation`). Nor is there one while a payment behind the
  * figures is not on record (`payments_missing`) or known only within a total (`undated_flows`,
- * docs/08 section 18).
+ * docs/08 section 18), nor while an amount it runs over waits for an exchange rate
+ * (`rate_missing`, section 19): said last, since a rate alone would not close the others.
  */
 export function flaggedIrr(
   signed: readonly CashFlow[],
   navCalculable: boolean,
   payments: PaymentsBasis,
+  isRateMissing = false,
 ): { grossIrr: Decimal | null; irrFlag: IrrFlag } {
   if (!navCalculable) return { grossIrr: null, irrFlag: 'no_valuation' };
   if (payments === 'missing') return { grossIrr: null, irrFlag: 'payments_missing' };
   if (payments === 'stated') return { grossIrr: null, irrFlag: 'undated_flows' };
+  if (isRateMissing) return { grossIrr: null, irrFlag: 'rate_missing' };
   const irr = signed.length >= 2 ? xirr(signed) : null;
   if (irr === null) return { grossIrr: null, irrFlag: 'insufficient_flows' };
   if (irr.value === null) return { grossIrr: null, irrFlag: irr.reason };
@@ -66,6 +75,12 @@ export interface PoolTotals {
   flows: readonly CashFlow[];
   /** How the payments are known, as the least known among the positions (docs/08 section 18). */
   payments: PaymentsBasis;
+  /**
+   * There while a value, or an amount the IRR runs over, waits for an exchange rate (section 19):
+   * whether each position has a value in its own currency, so that a NAV that is open waits for a
+   * rate and for no mark.
+   */
+  rateMissing?: { isValued: boolean };
 }
 
 /** What a pool comes to but for its return, which costs more to work out than all the rest. */
@@ -97,10 +112,16 @@ export interface PooledReturns extends PooledMultiples {
  */
 export function pooledReturns(totals: PoolTotals): PooledReturns {
   const multiples = pooledMultiples(totals);
+  const { count, flows, payments, rateMissing } = totals;
   const rate: Pick<PooledReturns, 'grossIrr' | 'irrFlag'> =
-    totals.count === 0
+    count === 0
       ? { grossIrr: null, irrFlag: 'insufficient_flows' }
-      : flaggedIrr(totals.flows, multiples.nav !== null, totals.payments);
+      : flaggedIrr(
+          flows,
+          rateMissing?.isValued ?? multiples.nav !== null,
+          payments,
+          rateMissing !== undefined,
+        );
   return { ...multiples, ...rate };
 }
 

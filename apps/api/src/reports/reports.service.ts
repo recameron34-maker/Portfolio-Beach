@@ -4,11 +4,13 @@ import { and, asc, desc, eq, gte, inArray, lte, ne, or, sql } from 'drizzle-orm'
 import type { AdapterSet, Principal } from '@pb/adapters';
 import {
   CALC_VERSION,
+  D,
   addDays,
   daysBetween,
   latestLocked,
   latestQuarterEndOnOrBefore,
   lockedNear,
+  toCents,
   valueChange,
 } from '@pb/calc';
 import {
@@ -20,6 +22,7 @@ import {
 } from '@pb/contracts';
 import type {
   CapitalNoticeRow,
+  ConvertedFigure,
   DealStage,
   PooledMetrics,
   ReportFile,
@@ -82,13 +85,15 @@ import {
   withValue,
 } from '../portfolio/loaders.js';
 import type { LoadedPosition } from '../portfolio/loaders.js';
-import { pooledPositionMetrics, str } from '../portfolio/metrics.js';
+import { markAsAsked, pooledPositionMetrics, str, waitsForARate } from '../portfolio/metrics.js';
+import { inBookCurrency, ratesInWords } from '../portfolio/money.js';
+import type { BookCurrency, CurrencyDefinitions } from '../portfolio/money.js';
 import { compareDecimalDesc, compareText } from '../common/order.js';
 import { fmtMoneyM, fmtMoic, fmtPct, fmtSignedPct, plural, joinList } from '../common/format.js';
 import { weeklyIssueNotes } from '../disclosures/library.js';
 
 /** Calculation and reporting settings from config/definitions.json; only the keys this service reads. */
-interface Definitions {
+interface Definitions extends CurrencyDefinitions {
   priorYearPeriodEndToleranceDays?: unknown;
   irr?: { displayShortPeriodAs?: unknown };
   pipeline?: { stageAgingDays?: unknown };
@@ -131,7 +136,16 @@ const IRR_FLAG_LABEL: Record<NonNullable<PooledMetrics['irrFlag']>, string> = {
   no_valuation: 'a position still held has no Locked valuation',
   payments_missing: 'a payment into a position is not on record',
   undated_flows: 'payments are known only as totals, without their dates',
+  rate_missing: 'an exchange rate is missing',
 };
+
+/**
+ * An amount as the report and its files write it: to the cent, rounded half up once (decision
+ * 0031, D16). One put into another currency has up to ten places (docs/08 section 19), and the
+ * number of a workbook keeps no more than fifteen digits. Any other is on record to the cent.
+ */
+const inCents = (amount: string | null): string | null =>
+  amount === null || D(amount).decimalPlaces() <= 2 ? amount : str(toCents(D(amount)));
 
 /** Money as the report's cells show it, or null when they would show it as nothing. */
 const shownMoney = (value: string): string | null =>
@@ -182,11 +196,52 @@ function valueNotes(positions: readonly Position[], asOf: string): string[] {
  * of these is named beside them: Home and the Exposure tab count what is owed in the NAV.
  */
 const saleNotes = (owed: readonly Position[]): string[] =>
-  owed.flatMap(({ row, summary }) =>
-    row.exitDate === null || summary.nav === null
-      ? []
-      : `${row.investmentNumber} ${row.companyName} was sold on ${fmtDate(row.exitDate)} and is not in these figures: ${fmtMoneyM(summary.nav)} is still owed on it.`,
-  );
+  owed.flatMap(({ row, summary }) => {
+    if (row.exitDate === null) return [];
+    const sold = `${row.investmentNumber} ${row.companyName} was sold on ${fmtDate(row.exitDate)} and is not in these figures`;
+    if (summary.nav !== null) return `${sold}: ${fmtMoneyM(summary.nav)} is still owed on it.`;
+    return waitsForARate(summary, 'value')
+      ? `${sold}: something is still owed on it, and an exchange rate is missing to say how much.`
+      : [];
+  });
+
+/** What a figure that waits for an exchange rate is called in a sentence. */
+const FIGURE_IN_WORDS: Record<ConvertedFigure, string> = {
+  committed: 'what was committed',
+  paid_in: 'what was invested',
+  received: 'distributions',
+  unfunded: 'what may still be called',
+  value: 'NAV',
+  irr: 'gross IRR',
+};
+
+/**
+ * The report's footnotes on positions kept in another currency than the book's (docs/08 section
+ * 19): at which rates they stand in it, and what waits for a rate that is not on record.
+ */
+function currencyNotes(positions: readonly Position[], { currency }: BookCurrency): string[] {
+  const kept = new Map<string, string[]>();
+  for (const { row, summary } of positions)
+    if (summary.converted !== undefined)
+      kept.set(row.currency, [...(kept.get(row.currency) ?? []), row.investmentNumber]);
+  if (kept.size === 0) return [];
+  const each = [...kept].map(([own, numbers]) => `${joinList(numbers)} in ${own}`);
+  return [
+    `Kept in another currency and shown in ${currency}: ${each.join('; ')}. Each payment counts at the exchange rate of its own day, and a value at that of the day of its Locked valuation.`,
+    ...positions.flatMap(({ row, summary: { converted } }) => {
+      const { open = [], ratesMissing, withoutDay } = converted ?? {};
+      if (open.length === 0) return [];
+      const figures = `${joinList(open.map((figure) => FIGURE_IN_WORDS[figure]))} of ${row.investmentNumber}`;
+      const why = [
+        ...(ratesMissing === undefined
+          ? []
+          : [`no exchange rate is on record for ${ratesInWords(ratesMissing)}`]),
+        ...(withoutDay ? ['its payments are known only as totals, without their dates'] : []),
+      ];
+      return `Not calculable in ${currency}: ${figures}, because ${joinList(why)}.`;
+    }),
+  ];
+}
 
 /**
  * The report's footnotes on payments that are not all on record (docs/08 section 18): whose
@@ -236,10 +291,15 @@ function paymentNotes(
     );
   }
   const rate = coverage?.irrOver ?? null;
-  if (rate !== null && rate.grossIrr !== null && rate.irrFlag === null)
+  if (rate !== null && rate.grossIrr !== null && rate.irrFlag === null) {
+    const known =
+      coverage?.withoutRate === undefined
+        ? 'a Locked valuation and every payment'
+        : 'a Locked valuation, every payment and every exchange rate';
     notes.push(
-      `The gross IRR of the ${plural(rate.count, 'position')} with a Locked valuation and every payment on record is ${fmtPct(rate.grossIrr)}.`,
+      `The gross IRR of the ${plural(rate.count, 'position')} with ${known} on record is ${fmtPct(rate.grossIrr)}.`,
     );
+  }
   return notes;
 }
 
@@ -277,6 +337,8 @@ interface ReportSettings {
   /** `reporting.pipelineActivityDays`: the days, ending on the as-of date, the pipeline's moves are of. */
   pipelineActivityDays: number;
   stageAgingDays: Record<string, number>;
+  /** The currency of the report: the book's. */
+  asked: BookCurrency;
 }
 
 @Injectable()
@@ -334,6 +396,7 @@ export class ReportsService {
         'reporting.pipelineActivityDays',
       ),
       stageAgingDays: liveStageAging(this.definitions.pipeline?.stageAgingDays),
+      asked: inBookCurrency(this.definitions),
     };
   }
 
@@ -356,18 +419,25 @@ export class ReportsService {
       shortPeriodAs,
       pipelineActivityDays,
       stageAgingDays,
+      asked,
     } = settings;
     const periodEnd = latestQuarterEndOnOrBefore(asOf);
     const priorPeriodEnd = latestQuarterEndOnOrBefore(addDays(periodEnd, -1));
     {
-      const positions = await loadInvestmentsWithMetrics(tx, asOf, heldOn(asOf));
-      const owed = withValue(await loadInvestmentsWithMetrics(tx, asOf, realizedBy(asOf)));
+      const positions = await loadInvestmentsWithMetrics(tx, asOf, asked, heldOn(asOf));
+      const owed = withValue(await loadInvestmentsWithMetrics(tx, asOf, asked, realizedBy(asOf)));
       // An issue keeps the summary as it is, so what it leaves open is said in the footnotes.
       const { coverage, ...pooled } = pooledPositionMetrics(positions.map(figuresInput), asOf);
-      const summary = { ...pooled, activeInvestments: positions.length };
+      const summary = {
+        ...pooled,
+        invested: inCents(pooled.invested),
+        distributions: inCents(pooled.distributions),
+        nav: inCents(pooled.nav),
+        activeInvestments: positions.length,
+      };
 
       const byVehicle = await this.vehicleRows(tx, positions, asOf);
-      const movers = this.movers(
+      const { movers, notRanked } = this.movers(
         positions,
         asOf,
         periodEnd,
@@ -388,7 +458,7 @@ export class ReportsService {
       const pipeline = readsPipeline(principal.roles)
         ? await this.pipeline(tx, asOf, pipelineActivityDays, stageAgingDays)
         : null;
-      // Every figure of a line is the position's own result, the one the grid shows.
+      // Every figure of a line is the position's own result, the one the grid shows, to the cent.
       const schedule = buildWeeklySchedule(
         byVehicle,
         positions.map(({ row, summary: m }) => ({
@@ -396,12 +466,13 @@ export class ReportsService {
           investmentId: row.id,
           investmentNumber: row.investmentNumber,
           companyName: row.companyName,
-          invested: m.invested,
-          distributions: m.distributions,
-          nav: m.nav,
+          invested: inCents(m.invested),
+          distributions: inCents(m.distributions),
+          nav: inCents(m.nav),
           grossMoic: m.grossMoic,
           grossIrr: m.grossIrr,
           irrFlag: m.irrFlag,
+          ...(m.converted === undefined ? {} : { converted: m.converted }),
         })),
       );
 
@@ -435,6 +506,12 @@ export class ReportsService {
       );
       footnotes.push(
         ...paymentNotes(positions, coverage),
+        ...currencyNotes([...positions, ...owed], asked),
+        ...(notRanked.length === 0
+          ? []
+          : [
+              `An exchange rate is missing to rank ${joinList(notRanked)} among the largest changes.`,
+            ]),
         ...valueNotes(positions, asOf),
         ...saleNotes(owed),
       );
@@ -946,9 +1023,9 @@ export class ReportsService {
         vehicleName: v.name,
         vehicleType: v.vehicleType,
         count: m.count,
-        invested: m.invested,
-        distributions: m.distributions,
-        nav: m.nav,
+        invested: inCents(m.invested),
+        distributions: inCents(m.distributions),
+        nav: inCents(m.nav),
         grossMoic: m.grossMoic,
       });
     }
@@ -960,7 +1037,10 @@ export class ReportsService {
   /**
    * Largest Locked fair value changes between the prior quarter end and the period end, up and
    * down together. Both marks may sit up to the prior-year tolerance before their quarter end so
-   * sponsors whose period ends are shifted by a few days still compare like for like.
+   * sponsors whose period ends are shifted by a few days still compare like for like. Marks in
+   * another currency are ranked in the book's, each at the exchange rate of its own day: the change
+   * is what it did to our NAV. A position without one of the two rates has no place among them, and
+   * is named.
    */
   private movers(
     positions: readonly Position[],
@@ -969,24 +1049,31 @@ export class ReportsService {
     priorPeriodEnd: string,
     tolerance: number,
     count: number,
-  ): Mover[] {
+  ): { movers: Mover[]; notRanked: string[] } {
     const candidates = new Map<string, Mover>();
+    const notRanked: string[] = [];
     for (const p of positions) {
       // A mark that reports for the quarter but is dated after the as-of date is not known yet.
       const known = p.valuations.filter((v) => v.periodEnd <= asOf);
       const current = lockedNear(known, periodEnd, tolerance);
       const prior = lockedNear(known, priorPeriodEnd, tolerance);
       if (current === null || prior === null) continue;
+      const fairValue = inCents(markAsAsked(current, p.exchange));
+      const priorFairValue = inCents(markAsAsked(prior, p.exchange));
+      if (fairValue === null || priorFairValue === null) {
+        notRanked.push(p.row.investmentNumber);
+        continue;
+      }
       // Not calculable against a zero prior mark: that position is not a mover.
-      const change = valueChange(current.fairValue, prior.fairValue);
+      const change = valueChange(fairValue, priorFairValue);
       if (change === null) continue;
       candidates.set(p.row.investmentNumber, {
         investmentId: p.row.id,
         investmentNumber: p.row.investmentNumber,
         companyName: p.row.companyName,
         periodEnd: current.periodEnd,
-        priorFairValue: prior.fairValue,
-        fairValue: current.fairValue,
+        priorFairValue,
+        fairValue,
         changePct: str(change),
       });
     }
@@ -1000,13 +1087,14 @@ export class ReportsService {
       })),
       count,
     );
-    return ranked
+    const movers = ranked
       .flatMap((ref) => candidates.get(ref) ?? [])
       .sort(
         (a, b) =>
           compareDecimalDesc(a.changePct, b.changePct) ||
           compareText(a.investmentNumber, b.investmentNumber),
       );
+    return { movers, notRanked: notRanked.sort(compareText) };
   }
 
   /**

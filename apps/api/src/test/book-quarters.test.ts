@@ -314,14 +314,14 @@ describe('the rows of one file', () => {
 });
 
 describe('what stops a quarter', () => {
-  it('is a currency the book is not kept in', async () => {
+  it('is another currency than the quarter on record is in', async () => {
     const reading = await ops.read([
       quarter({ ...Q1, currency: 'EUR' }),
       quarter({ ...Q1, currency: 'USD' }),
     ]);
     expect(effectsOf(reading.rows)[0]).toBe('problem');
     expect(saysOf(reading.rows[0], 'currency')).toBe(
-      'This is in EUR. The book holds USD only for now, so the row cannot be taken in yet.',
+      'This is in EUR, and the quarter at Mar 31, 2025 is on record in USD. Nothing is converted on the way in: give the figures in USD, or put the currency right in the form of that quarter.',
     );
     expect(codesOf(reading.rows[1])).not.toContain('currency');
   });

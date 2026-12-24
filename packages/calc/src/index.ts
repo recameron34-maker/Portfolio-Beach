@@ -30,6 +30,8 @@ export * from './cohorts.js';
 export * from './pooled.js';
 export * from './payments.js';
 export * from './value.js';
+export * from './rates.js';
+export * from './currency.js';
 export * from './rollup.js';
 export * from './liquidity.js';
 export * from './credit.js';

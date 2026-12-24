@@ -1,9 +1,10 @@
 import type { BookKind } from '@pb/contracts';
-import { isMoney } from './columns.js';
+import { isMeasure, isMoney } from './columns.js';
 import { FLAG_REASONS, OF_ONE_PERIOD, OF_OUR_HOLDING } from './heading-words.js';
 import { datesAmong, fieldsOfHeading, headingKey, piecesOf, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
-import { bookField } from './kinds.js';
+import { BOOK_KIND_ORDER, bookField } from './kinds.js';
+import { isTakenBack } from './not-made.js';
 import { inSentence } from './say.js';
 import { tabAndFile } from './sheet-facts.js';
 import { titlesOver } from './table.js';
@@ -42,7 +43,9 @@ const FLOWS = keysOf(
     'called capital|called|distributed|proceeds|net contribution|net distribution|fund flow|' +
     'investment activity|call and distribution|capital call and distribution',
 );
-const PROMISES = keysOf('commitment|new commitment|commitment made|capital commitment');
+const PROMISES = keysOf(
+  'commitment|new commitment|commitment made|capital commitment|re-up|reup|re-up commitment',
+);
 /** Words that only sum up, and so say nothing of what is summed. */
 const SAYS_NOTHING = keysOf('total|weight|age|rank|line|number|growth');
 
@@ -76,9 +79,34 @@ export function figureOf(heading: Heading): Named | null {
   return reason === null ? null : { is: 'left out', reason };
 }
 
+/** Whether a figure is money that moved, as each payment on a day of its own is: "Distributions received". */
+export const isPaid = (heading: Heading): boolean =>
+  fieldsOfHeading('cash_flow', heading).some(
+    ({ field, strength }) =>
+      strength === 'strong' && (field === 'contribution' || field === 'distribution'),
+  );
+
+/** Whether a figure is what a company has in the bank, which "Cash" is on a list of figures: "Cash balance". */
+export const isCashHeld = (heading: Heading): boolean =>
+  fieldsOfHeading('quarter', heading).some(
+    ({ field, strength }) => strength === 'strong' && field === 'cash',
+  );
+
+/** Whether a heading is over amounts, shares or multiples, and not over years or numbers of something. */
+export const isOfFigures = (heading: Heading): boolean =>
+  BOOK_KIND_ORDER.some((kind) =>
+    fieldsOfHeading(kind, heading).some(({ field }) => {
+      const found = field === null ? undefined : bookField(kind, field);
+      return found !== undefined && (isMoney(found) || isMeasure(found));
+    }),
+  );
+
 const LONGEST_PHRASE = 5;
 /** Words over several dates that say which of them is meant, and nothing of the figure. */
 const WHICH_DATE = /^(?:current|latest|prior|previous)$/i;
+/** Costs that are expenses: those of a deal or of a fund, and not what an investment cost. */
+const ARE_EXPENSES =
+  /\b(?:(?:transaction|legal|advis[eo]r|advisory|professional|diligence|operating|running|organi[sz]ation(?:al)?|set-?up|formation|financing|audit|admin(?:istration)?|tax|insurance|travel|partnership|broken[ -]deal) costs?|(?:deal|fund|closing|holding|exit) costs)\b/i;
 /** What a line of words says the figures are; null when it names none, or more than one. */
 function figureIn(text: string): Named | null {
   const words = piecesOf(text).flatMap(({ word }) => (WHICH_DATE.test(word) ? [] : [word]));
@@ -88,6 +116,8 @@ function figureIn(text: string): Named | null {
     for (let length = Math.min(LONGEST_PHRASE, words.length - at); length > 0; length -= 1) {
       const named = figureOf(readHeading(words.slice(at, at + length).join(' ')));
       if (named === null) continue;
+      // "Approved, not funded" names nothing that was funded.
+      if (isTakenBack(words, at)) break;
       found.set(
         named.is === 'figure' ? named.label : named.is === 'moved' ? named.what : named.reason,
         named,
@@ -97,7 +127,14 @@ function figureIn(text: string): Named | null {
     }
   }
   const [only] = found.values();
-  return found.size === 1 && only !== undefined ? only : null;
+  if (found.size !== 1 || only === undefined) return null;
+  const isCost = only.is === 'figure' && only.label === 'cost';
+  return isCost && ARE_EXPENSES.test(text)
+    ? {
+        is: 'left out',
+        reason: 'costs of a deal or of a fund are expenses, and no cost of an investment',
+      }
+    : only;
 }
 
 /** A line of words around a table, and where it stands. */
@@ -120,6 +157,14 @@ export function wordsAround(table: GridTable, fileName: string, only: boolean): 
   return words;
 }
 
+/** What a deal is shared out in, among the vehicles or the clients: "Allocations". */
+const SHARED_OUT = /\ballocat(?:ions?|ed)\b/i;
+/** What is shared out besides deals: what a portfolio is made of, and what is borne or earned. */
+const NO_DEALS =
+  /\b(?:portfolio|asset|target|sector|expenses?|costs?|fees?|income|gains?|profits?|loss(?:es)?|tax(?:es)?|interest|carry|returns?)\b/i;
+/** Whether some words say that deals are shared out: the amounts are what each is to put in. */
+export const sharesOut = (text: string): boolean => SHARED_OUT.test(text) && !NO_DEALS.test(text);
+
 /** The first of some lines that says what the figures are, with where it stands. */
 export function figureAround(words: readonly Words[]): { named: Named; from: Words } | null {
   for (const from of words) {
@@ -132,7 +177,7 @@ export function figureAround(words: readonly Words[]): { named: Named; from: Wor
 /* ---- How long a figure is of ---- */
 
 const A_YEAR =
-  /^(?:(?:fy|cy|fiscal|calendar|full|years?|twelve|12)\b.*|(?:fy|cy)?\s?'?\d{2}(?:\d{2})?a?)$/i;
+  /^(?:(?:fy|cy|fiscal|calendar|full|years?|twelve|12)\b.*|(?:fy|cy)?\s?'?\d{2}(?:\d{2})?[abefp]?)$/i;
 const TWELVE_MONTHS = /\b(?:twelve|12) months?\b/i;
 
 /** Whether some words say a figure is of the last twelve months. */
@@ -148,8 +193,8 @@ export function isOfAYear(text: string): boolean {
 /* ---- Headings that are only a date ---- */
 
 const BESIDE_A_DAY = keysOf(
-  'as of|ltm|quarter|period|year|month|end|actual|fiscal|fy|cy|calendar|full|reported|audited|unaudited|final|restated|' +
-    'current|current quarter|latest',
+  'as of|as|ltm|quarter|period|year|month|end|actual|fiscal|fy|cy|calendar|full|reported|audited|unaudited|final|restated|' +
+    'current|current quarter|latest|preliminary|prelim|provisional|draft',
 );
 /** Whether a heading holds a date and nothing that says what stands under it. */
 export const isOnlyDay = ({ core, period }: Heading): boolean =>

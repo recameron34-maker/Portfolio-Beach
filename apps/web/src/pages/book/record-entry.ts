@@ -150,6 +150,24 @@ function isSame(field: BookField, a: string | null, b: string | null): boolean {
   return FIGURES.has(field.type) ? D(a).eq(D(b)) : a === b;
 }
 
+/**
+ * Whether a field says what it said when the form was sent. A figure is written out in full once
+ * the person leaves its field ("0.92" becomes "0.9200"), and says the same then.
+ */
+export function saysTheSame(kind: BookKind, key: string, sent: Typed, now: Typed): boolean {
+  if (sent[key] === now[key]) return true;
+  const field = bookField(kind, key);
+  if (field === undefined) return false;
+  const [was, is] = [sent, now].map((typed) => readTyped(field, typed[key] ?? ''));
+  return (
+    was !== undefined &&
+    is !== undefined &&
+    'value' in was &&
+    'value' in is &&
+    isSame(field, was.value, is.value)
+  );
+}
+
 export interface FormNow {
   kind: BookKind;
   /** The record it changes, or null for a new one. */
@@ -292,6 +310,8 @@ export interface Refusal {
   fields: Readonly<Record<string, string>>;
   /** Why a reason is asked for, when that is what is missing. */
   reason: string | null;
+  /** Said where it only looks like a slip: it is saved as typed once the person says that it is right. */
+  confirm?: string;
   /** About the form as a whole, or about a field it does not show. */
   rest: readonly string[];
 }
@@ -301,17 +321,24 @@ export function refusalOf(error: unknown, shown: readonly Pick<BookField, 'key'>
   const fields: Record<string, string> = {};
   const rest: string[] = [];
   let reason: string | null = null;
+  let confirm: string | undefined;
   const issues = error instanceof ApiError ? (error.problem.errors ?? []) : [];
   for (const { path, message } of issues) {
     const key = path.startsWith('values.') ? path.slice('values.'.length) : null;
     const words = sentence(message);
     if (path === 'reason') reason = words;
+    else if (path === 'confirmed') confirm = words;
     else if (key !== null && shown.some((field) => field.key === key))
       fields[key] = [fields[key], words].filter((one) => one !== undefined).join(' ');
     else if (key !== null || path === 'values') rest.push(words);
     else return { fields: {}, reason: null, rest: [describeActionError(error)] };
   }
-  return { fields, reason, rest: issues.length === 0 ? [describeActionError(error)] : rest };
+  return {
+    fields,
+    reason,
+    ...(confirm === undefined ? {} : { confirm }),
+    rest: issues.length === 0 ? [describeActionError(error)] : rest,
+  };
 }
 
 /** Said on the page when its form was closed by the time it failed: `enteredWords` of a failure. */
@@ -345,11 +372,16 @@ export function enteredWords(
   file: Pick<BookFile, 'rows'>,
   sent: Readonly<Record<string, string | null>>,
   isChange: boolean,
+  /** What was asked about it before it was saved: the person has answered, so it is not said again. */
+  answered: readonly string[] = [],
 ): string {
   const row = file.rows[0];
   if (row === undefined || !isOnRecord(file)) return WAITS;
   const found = row.findings
-    .filter(({ severity }) => severity !== 'error')
+    .filter(
+      ({ severity, message }) =>
+        severity !== 'error' && !answered.some((words) => words.includes(message)),
+    )
     .map(({ message }) => sentence(message));
   if (row.effect === 'unchanged')
     return found.length === 0

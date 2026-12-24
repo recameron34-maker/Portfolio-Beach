@@ -45,6 +45,7 @@ const plans: GivenRow[] = [
     values: { ...MADE, periodEnd: '2023-12-31', revenueLtm: '165000000' },
   },
   { kind: 'commitment_plan', values: { vehicle: PROGRAM, year: '2026', planned: '50000000' } },
+  { kind: 'exchange_rate', values: { date: '2024-06-28', currency: 'EUR', dollars: '1.0713' } },
 ];
 
 describe('the audit trail of a loaded book', () => {
@@ -107,6 +108,7 @@ describe('the audit trail of a loaded book', () => {
       `Trial Cedar Holdings in ${CO_INVEST}, 2022-05-14`,
     ]);
     expect(await named('pacing_plan.create')).toEqual([`${PROGRAM}, 2026`]);
+    expect(await named('exchange_rate.create')).toEqual(['EUR in US dollars, 2024-06-28']);
     expect(await named('intake.approve')).toEqual(['holdings.xlsx', 'holdings.xlsx']);
     // Whatever the book writes has a name in the trail.
     expect((await trail('')).filter((e) => e.entityId !== null && e.record === null)).toEqual([]);

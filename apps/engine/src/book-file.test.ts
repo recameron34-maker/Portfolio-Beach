@@ -394,6 +394,8 @@ describe('a saved book', () => {
     expect(made).toEqual([
       'core.book_correction',
       'core.book_correction_history',
+      'core.exchange_rate',
+      'core.exchange_rate_history',
       'doc.expected_reminder',
       'doc.paper_pair',
       'doc.paper_pair_history',
@@ -467,6 +469,38 @@ describe('a saved book', () => {
       ),
     ).toEqual({ of_deals: 0, noted: 0, kept: 0 });
     expect(envelopeOf(await writeBook(opened))).toMatchObject({ migration: latest });
+  });
+
+  it('opens one saved before the exchange rates (0101) with every row as it was, and no rate on record', async () => {
+    const db = keep(await createDb({ kind: 'pglite' }));
+    await migrate(
+      db,
+      all.filter((m) => m.id !== '0101'),
+    );
+    await loadSyntheticDataset(db, generateDataset({ profile: 'small', seed: 42 }));
+    // A base case could be in US dollars alone, as could the terms and the movements of a class.
+    const dollarsAlone = `select count(*)::int as n from pg_constraint
+      where contype = 'c' and pg_get_constraintdef(oid) ~ 'currency = ''USD'''`;
+    expect(await one(db, dollarsAlone)).toEqual({ n: 4 });
+    const before = await contentOf(db);
+    const opened = keep(await openBook(await writeBook(db), ready));
+    const after = await contentOf(opened);
+    const added = ['ops.schema_migration', 'the sequences'];
+    for (const [table, rows] of before) {
+      if (!added.includes(table)) expect(after.get(table), table).toBe(rows);
+    }
+    const made = [...after.keys()].filter((table) => !before.has(table));
+    expect(made).toEqual(['core.exchange_rate', 'core.exchange_rate_history']);
+    for (const table of made) expect(after.get(table), table).toBe('');
+    // From here on it holds the currency a figure was given in, and is saved as this version saves.
+    expect(await one(opened, dollarsAlone)).toEqual({ n: 0 });
+    await opened.exec(`insert into core.exchange_rate (rate_date, currency, dollars)
+      values ('2026-09-30', 'EUR', 1.0842)`);
+    expect(envelopeOf(await writeBook(opened))).toMatchObject({ migration: latest });
+    const again = keep(await openBook(await writeBook(opened), ready));
+    expect(
+      await one(again, 'select rate_date::text, currency, dollars::text from core.exchange_rate'),
+    ).toEqual({ rate_date: '2026-09-30', currency: 'EUR', dollars: '1.08420000' });
   });
 
   it('opens one with walls that was saved before they were asked once for a query (migration 0068)', async () => {

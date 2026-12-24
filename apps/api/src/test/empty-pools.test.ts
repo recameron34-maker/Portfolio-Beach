@@ -56,7 +56,9 @@ describe('pooled views over a set with no visible position', () => {
     expect(s.totals).toEqual(NOTHING_POOLED);
     expect(s.active).toEqual(NOTHING_POOLED);
     expect(s.realized).toEqual(NOTHING_POOLED);
-    expect(Object.values(s.exposures).every((buckets) => buckets.length === 0)).toBe(true);
+    const { currency, ...cuts } = s.exposures;
+    expect(currency).toBeUndefined();
+    expect(Object.values(cuts).every((buckets) => buckets.length === 0)).toBe(true);
     expect(s.navSeries).toEqual([]);
     expect(s.flowsByYear).toEqual([]);
     expect(s.topPositions).toEqual([]);

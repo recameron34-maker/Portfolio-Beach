@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import type { AllocationRow, AllocationTieOut, AllocationTotals } from '@pb/contracts';
 import { TableWrap } from '../../components/TableWrap.js';
 import { NumCell, StatTile } from '../../components/ui.js';
-import { formatMoneyM } from '../../lib/format.js';
+import { useAmounts } from '../../lib/amounts.js';
+import { MISSING } from '../../lib/format.js';
 import { tableFile } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';
 import { balanceTiles } from '../../lib/tiles.js';
@@ -43,14 +44,15 @@ export function AllocationLead({
   tieOut: AllocationTieOut | null;
   targetCommitment: string | null;
 }): ReactNode {
+  const { money, words } = useAmounts();
   if (commitment !== null && tieOut !== null) {
     return (
       <div ref={balanceTiles} className="pb-tiles" data-testid="allocations-lead">
-        <StatTile label="Commitment" value={formatMoneyM(commitment)} hint="Closing commitment" />
+        <StatTile label="Commitment" value={money(commitment)} hint="Closing commitment" />
         <StatTile
           label="Received"
-          value={formatMoneyM(tieOut.allocated)}
-          hint={tieOutLabel(tieOut)}
+          value={money(tieOut.allocated)}
+          hint={words(tieOutLabel(tieOut))}
           tone={tieOut.tiedOut ? 'good' : 'bad'}
         />
       </div>
@@ -61,12 +63,12 @@ export function AllocationLead({
     <div ref={balanceTiles} className="pb-tiles" data-testid="allocations-lead">
       <StatTile
         label="Requested"
-        value={formatMoneyM(totals.requested)}
+        value={money(totals.requested)}
         hint="Across all allocation lines"
       />
       <StatTile
         label="Target"
-        value={formatMoneyM(targetCommitment)}
+        value={money(targetCommitment)}
         hint="Target commitment; the tie-out starts once the closing record exists"
       />
     </div>
@@ -85,12 +87,13 @@ export function HiddenLinesNote({ hiddenLines }: { hiddenLines: number }): React
 
 /** A vehicle total, or the placeholder with its reason when lines of the deal are not shown. */
 function TotalCell({ value }: { value: string | null }): ReactNode {
+  const { money } = useAmounts();
   return value === null ? (
     <td className="num is-missing" title={WITHHELD}>
-      {formatMoneyM(null)}
+      {MISSING}
     </td>
   ) : (
-    <NumCell>{formatMoneyM(value)}</NumCell>
+    <NumCell>{money(value)}</NumCell>
   );
 }
 
@@ -132,6 +135,7 @@ function allocationLines(group: VehicleGroup): AllocationLine[] {
 
 /** One vehicle: its totals as the primary row, its own line, then its client lines behind a disclosure. */
 function VehicleRows({ group }: { group: VehicleGroup }): ReactNode {
+  const { money } = useAmounts();
   const [open, setOpen] = useState(false);
   const base = useId();
   const withheld = group.requested === null;
@@ -143,13 +147,13 @@ function VehicleRows({ group }: { group: VehicleGroup }): ReactNode {
       <tr className="pb-pipe-vehicle-row">
         <th scope="row">{group.vehicle.name}</th>
         <TotalCell value={group.requested} />
-        {withheld ? <TotalCell value={null} /> : <NumCell>{formatMoneyM(group.received)}</NumCell>}
+        {withheld ? <TotalCell value={null} /> : <NumCell>{money(group.received)}</NumCell>}
       </tr>
       {showVehicleLine && group.vehicleLine !== null ? (
         <tr className="pb-pipe-sub-row">
           <td>Vehicle line</td>
-          <NumCell>{formatMoneyM(group.vehicleLine.requested)}</NumCell>
-          <NumCell>{formatMoneyM(group.vehicleLine.received)}</NumCell>
+          <NumCell>{money(group.vehicleLine.requested)}</NumCell>
+          <NumCell>{money(group.vehicleLine.received)}</NumCell>
         </tr>
       ) : null}
       {group.clientLines.length === 0 ? null : (
@@ -171,8 +175,8 @@ function VehicleRows({ group }: { group: VehicleGroup }): ReactNode {
       {group.clientLines.map((line, i) => (
         <tr key={line.id} id={clientIds[i]} className="pb-pipe-client-row" hidden={!open}>
           <td>{line.client?.name}</td>
-          <NumCell>{formatMoneyM(line.requested)}</NumCell>
-          <NumCell>{formatMoneyM(line.received)}</NumCell>
+          <NumCell>{money(line.requested)}</NumCell>
+          <NumCell>{money(line.received)}</NumCell>
         </tr>
       ))}
     </tbody>

@@ -144,7 +144,7 @@ export async function readTableFile(bytes: Uint8Array): Promise<TableFileRead> {
 }
 
 const UNITS: Readonly<Record<string, number>> = { K: 1e3, M: 1e6, B: 1e9 };
-const FIGURE = /(-|\()?\s*(?:US)?\$?\s*(\d[\d,]*)(?:\.(\d+))?\s*([KMB]\b)?/g;
+const FIGURE = /(-|\()?\s*(?:US)?(?:\$|\b[A-Z]{3}\b)?\s*(\d[\d,]*)(?:\.(\d+))?\s*([KMB]\b)?/g;
 
 /** The figures a cell of the page shows, and how far the figure in full may be from each. */
 function figuresIn(shown: string): { value: number; within: number }[] {
@@ -206,6 +206,46 @@ function difference(shown: string, { text, format }: FileCell, holdsMore: boolea
     : `"${seen}" is not ${text}`;
 }
 
+/** The format of an amount in a file. */
+const AMOUNT = '#,##0.00';
+/** What a page writes before an amount: the sign of the dollar, or the code of another currency. */
+const SIGN = /(\$)\d|\b([A-Z]{3}) \d/g;
+const IN_ONE = /, in ([A-Z]{3})$/;
+const BESIDE = ['Currency', 'Fund currency'];
+
+/**
+ * Where the file has an amount in another currency than the page: it says the currency of one in
+ * its heading, else beside it in its row, else on its first sheet.
+ */
+function inAnother(
+  shown: string,
+  { headings, rows, about }: ComparedFile,
+  r: number,
+  c: number,
+): string | null {
+  const signs = [...shown.matchAll(SIGN)].map(([, dollar, code]) => (dollar ? 'USD' : code));
+  if (about === undefined || signs.length === 0) return null;
+  const is =
+    IN_ONE.exec(headings[c] ?? '')?.[1] ??
+    BESIDE.map((name) => rows[r]?.[headings.indexOf(name)]?.text).find(Boolean) ??
+    /^[A-Z]{3}\b/.exec(about.get('Currency') ?? '')?.[0];
+  return signs.includes(is) ? null : `"${shown}" is in ${is ?? 'no currency'} in the file`;
+}
+
+/** What a row says of a record that is kept in another currency than its table; a note goes on. */
+const KEPT_IN = /\bKept in ([A-Z]{3})\b(?! and shown)/;
+function keptElsewhere(
+  row: readonly string[],
+  { headings, rows }: ComparedFile,
+  r: number,
+): string | null {
+  const [said, currency] = KEPT_IN.exec(plain(row.join(' '))) ?? [];
+  const has = rows[r]?.[headings.indexOf('Kept in')]?.text ?? '';
+  return currency === undefined || currency === has
+    ? null
+    : `the page says "${said}", the file "${has}"`;
+}
+
 /** What the row of a file that was given to the portal is about, and whether it was found. */
 const SUBJECT = ['Company', 'Inv #', 'Link', 'Candidates'];
 /**
@@ -233,14 +273,17 @@ const OF_A_CHANGE = /^Change$| on record$| in the file$/;
 
 /**
  * The columns of a file that hold what a column of the page shows: the one of its name, with its
- * zone in the file where it is a time, or, where the page has more than one fact in a cell
- * ("Company and sponsor"), the one of each.
+ * zone in the file where it is a time and its currency where that is another than its row's, or,
+ * where the page has more than one fact in a cell ("Company and sponsor"), the one of each.
  */
 function columnsOf(heading: string, names: readonly string[]): number[] {
-  const find = (name: string): number =>
-    names.findIndex(
-      (column) => column.replace(/ \(UTC\)$/, '').toLowerCase() === name.toLowerCase(),
-    );
+  const alone = (name: string): string => name.replace(/ \(UTC\)$/, '').toLowerCase();
+  const find = (name: string): number => {
+    const whole = names.findIndex((column) => alone(column) === name.toLowerCase());
+    return whole >= 0
+      ? whole
+      : names.findIndex((column) => alone(column.replace(IN_ONE, '')) === name.toLowerCase());
+  };
   const whole = find(heading);
   if (whole >= 0) return [whole];
   if (heading === CHANGES)
@@ -263,11 +306,12 @@ const HOLDS_NOTHING: readonly string[] = ['', 'Actions', 'Review', 'Workings'];
 /** A button says what it does, for which a file has nothing. One that says a figure too ("2 comments") is held to it. */
 const HAS_A_FIGURE = /\d/;
 
+/** What a file is held to a table by; its first sheet is what says the currency of its amounts. */
+type ComparedFile = Pick<TableFileRead, 'headings' | 'rows'> &
+  Partial<Pick<TableFileRead, 'about'>>;
+
 /** Every difference between a table of a page and its file, in words; none when they are the same. */
-export function differences(
-  shown: ShownTable,
-  file: Pick<TableFileRead, 'headings' | 'rows'>,
-): string[] {
+export function differences(shown: ShownTable, file: ComparedFile): string[] {
   const isHeld = (c: number, says = ''): boolean =>
     shown.commands?.includes(c) !== true || HAS_A_FIGURE.test(says);
   const headings = shown.headings.map((heading, c) =>
@@ -290,11 +334,18 @@ export function differences(
   if (shown.rows.length !== file.rows.length)
     found.push(`the page has ${shown.rows.length} rows, the file ${file.rows.length}`);
   shown.rows.forEach((row, r) => {
+    const elsewhere = keptElsewhere(row, file, r);
+    if (elsewhere !== null) found.push(`row ${r + 1}: ${elsewhere}`);
     places.forEach((columns, c) => {
       const says = row[c] ?? '';
       if (!isHeld(c, says)) return;
       const holdsMore = shown.isCards === true || columns.length > 1;
       const cells = columns.flatMap((place) => file.rows[r]?.[place] ?? []);
+      for (const place of columns) {
+        if (file.rows[r]?.[place]?.format !== AMOUNT) continue;
+        const why = inAnother(plain(says), file, r, place);
+        if (why !== null) found.push(`row ${r + 1}, ${headings[c]}: ${why}`);
+      }
       const more = shown.isCards === true || columns.length < 2 ? null : unsaid(plain(says), cells);
       if (more !== null) found.push(`row ${r + 1}, ${headings[c]}: the file has no "${more}"`);
       for (const cell of cells) {

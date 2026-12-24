@@ -26,7 +26,8 @@ import { describeActionError } from '../../app/mutations.js';
 import { taxonomyQuery } from '../../app/queries.js';
 import { plainWords } from '../../components/plain-words.js';
 import { CommandButtons, ReasonDialog } from '../../components/WorkflowActions.js';
-import { formatMoneyM, labelOf, plural } from '../../lib/format.js';
+import { useAmounts } from '../../lib/amounts.js';
+import { labelOf, plural } from '../../lib/format.js';
 import { commandLabel, commandOptions, humanizeState } from '../../lib/states.js';
 import type { CommandOption } from '../../lib/states.js';
 import { resultSuffix } from '../../lib/workflow.js';
@@ -135,6 +136,7 @@ function ClosingDialog({
   onCancel: () => void;
   onSubmit: (closeDate: string, commitmentAmount: string) => void;
 }): ReactNode {
+  const { money, unit } = useAmounts();
   const [closeDate, setCloseDate] = useState('');
   const [commitment, setCommitment] = useState(initialCommitment);
   const [touched, setTouched] = useState(false);
@@ -187,7 +189,7 @@ function ClosingDialog({
                 <Input type="date" value={closeDate} onChange={(_e, d) => setCloseDate(d.value)} />
               </FluentField>
               <FluentField
-                label="Commitment (dollars)"
+                label={`Commitment (${unit})`}
                 required
                 {...(touched && !isPositiveAmount(amount)
                   ? {
@@ -197,7 +199,7 @@ function ClosingDialog({
                     }
                   : {
                       hint: isPositiveAmount(amount)
-                        ? `Reads as ${formatMoneyM(amount)}. Allocations must tie to it before the deal closes.`
+                        ? `Reads as ${money(amount)}. Allocations must tie to it before the deal closes.`
                         : 'Digits with an optional decimal point, for example 15000000.00.',
                     })}
               >

@@ -7,6 +7,7 @@ import {
   READING_VIEWS,
   saidOnce,
   STANDING_VIEWS,
+  TO_CHECK,
   waitsFor,
 } from './row-views.js';
 
@@ -128,6 +129,17 @@ describe('the ways to look at rows', () => {
         expect(
           STANDING_VIEWS.filter((view) => view.of({ ...warned(5, SAME), effect, status })),
         ).toHaveLength(1);
+  });
+
+  it('finds the few rates that look like a slip among thousands', () => {
+    const slip = { ...warned(1508, 'One JPY was worth 144.03 US dollars.'), kind: 'exchange_rate' };
+    for (const views of [READING_VIEWS, FILE_VIEWS]) {
+      const view = views.find(({ key }) => key === TO_CHECK);
+      expect(view?.of(slip as BookRow)).toBe(true);
+      expect(view?.of({ ...slip, findings: [] } as BookRow)).toBe(false);
+      // A row of another kind is marked where it stands, as it always was.
+      expect(view?.of(warned(5, SAME))).toBe(false);
+    }
   });
 
   it('shows the payments an answer made by themselves, and not the holding they are of', () => {

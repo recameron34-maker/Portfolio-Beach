@@ -1,5 +1,6 @@
-import type { ExportRecord, ValueKind } from '@pb/contracts';
 import { D, isCalendarDate } from '@pb/calc';
+import { CURRENCY_COLUMN, KEPT_IN_COLUMN } from '@pb/contracts';
+import type { ExportRecord, ValueKind } from '@pb/contracts';
 import { decimalProblem, writeTableWorkbook } from '@pb/xlsx';
 import type { TableCell, TableSheetInput } from '@pb/xlsx';
 
@@ -31,8 +32,10 @@ export interface FileFacts {
   narrowed?: readonly (readonly [label: string, words: string])[] | null | undefined;
   /** The date the figures are as of; left out where a list has none. */
   asOf?: string | null | undefined;
-  /** Whether the currency of each amount stands beside it, and not one for the whole file. */
-  ownCurrencies?: boolean | undefined;
+  /** The one currency of its amounts; left out where that is the book's. */
+  currency?: string | undefined;
+  /** Whether each amount has its currency beside it, or some were converted into that of the file. */
+  amounts?: 'each in its own' | 'converted' | undefined;
   rows: number;
   reason?: string | undefined;
   /** What else there is to say of this one: how its hash is worked out, the version of its columns. */
@@ -42,8 +45,6 @@ export interface FileFacts {
 }
 
 export const ABOUT_SHEET = 'About this file';
-/** The heading of the column that has the currency of each amount, where a table has one. */
-const CURRENCY = 'Currency';
 const EMPTY_CELL = 'Not on record, or not calculable. It never means zero.';
 
 const text = (v: string): TableCell => ({ t: 'text', v });
@@ -57,9 +58,18 @@ const FIRST_COUNTED = '1900-03-01';
  */
 const isCounted = (v: string): boolean => isCalendarDate(v) && v >= FIRST_COUNTED;
 
+/** Which currency the amounts are in: nobody may take one for another once the file has left the page. */
+const inWhichCurrency = ({ amounts, currency, made }: FileFacts): string => {
+  if (amounts === 'each in its own') return 'The one beside each amount, amounts in full';
+  const one = currency ?? made.currency;
+  return amounts === 'converted'
+    ? `${one}, amounts in full. What is kept in another currency is converted at the exchange rates on record`
+    : `${one} unless a column says otherwise, amounts in full`;
+};
+
 /** The first sheet of every file the portal hands over (SEC-2.2, SEC-5.5). */
 export function aboutSheet(facts: FileFacts): TableSheetInput {
-  const { title, what, record, narrowed = [], asOf, ownCurrencies = false } = facts;
+  const { title, what, record, narrowed = [], asOf } = facts;
   const { rows, reason, more = [], made } = facts;
   const lines: (readonly [string, TableCell] | null)[] = [
     ['What it is', said(what)],
@@ -70,14 +80,7 @@ export function aboutSheet(facts: FileFacts): TableSheetInput {
     asOf === undefined || asOf === null
       ? null
       : ['As of', isCounted(asOf) ? { t: 'day', v: asOf, style: 'fact' } : said(asOf)],
-    [
-      CURRENCY,
-      said(
-        ownCurrencies
-          ? 'The one beside each amount, amounts in full'
-          : `${made.currency} unless a column says otherwise, amounts in full`,
-      ),
-    ],
+    ['Currency', said(inWhichCurrency(facts))],
     ['Rows', { t: 'number', v: String(rows), style: 'fact_count' }],
     ['Made by', said(made.by)],
     ['Made at (UTC)', { t: 'moment', v: made.at, style: 'fact' }],
@@ -185,14 +188,17 @@ export function rowsSheet(name: string, rows: TableRows): TableSheetInput {
   };
 }
 
+/** What the headings of a table say of the currency of its amounts. */
+const amountsUnder = ({ columns }: TableRows): FileFacts['amounts'] => {
+  const has = (name: string): boolean => columns.some(([heading]) => heading === name);
+  return has(CURRENCY_COLUMN) ? 'each in its own' : has(KEPT_IN_COLUMN) ? 'converted' : undefined;
+};
+
 /** A file of one table, ready to print: what it is, then its rows on a sheet of its name. */
 export const tableWorkbook = (facts: FileFacts, rows: TableRows): Uint8Array =>
   writeTableWorkbook({
     sheets: [
-      aboutSheet({
-        ownCurrencies: rows.columns.some(([heading]) => heading === CURRENCY),
-        ...facts,
-      }),
+      aboutSheet({ amounts: amountsUnder(rows), ...facts }),
       { ...rowsSheet(facts.title, rows), paper: 'landscape' },
     ],
   });

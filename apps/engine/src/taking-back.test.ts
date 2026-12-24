@@ -58,6 +58,8 @@ const STEPS: Readonly<Record<string, { tables: readonly string[]; columns: reado
       (table) => `${table}.taken_out_by`,
     ),
   },
+  // Released after the three and built on them, so no book has it without them.
+  '0101': { tables: ['core.exchange_rate', 'core.exchange_rate_history'], columns: [] },
 };
 const ALL = Object.keys(STEPS);
 

@@ -127,9 +127,8 @@ describe('who is paid what in a sale', () => {
     expect(startWords(saleFixture({ sale: { ...saleFixture().sale, from: 'asked' } }))).toBeNull();
     expect(
       startWords(saleFixture({ sale: { ...saleFixture().sale, from: null, value: null } })),
-    ).toBe(
-      'No quarter and no value of this position is on record to start from: type an equity value.',
-    );
+      // Also of a company that reports in another currency than the position is kept in.
+    ).toBe('Nothing on record gives an equity value to start from: type one.');
   });
 });
 

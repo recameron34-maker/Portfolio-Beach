@@ -113,6 +113,18 @@ describe('the other types', () => {
       expect(problemOf({ ...shares, counts: 'ratio' }, typed)).toBe('Type a ratio, such as 2:1.');
   });
 
+  it('takes an exchange rate as what one unit was worth in US dollars, above zero', () => {
+    const rate = { type: 'quantity', counts: 'rate' } as const;
+    expect(readTyped(rate, '1.0832')).toEqual({ value: '1.0832' });
+    expect(readTyped(rate, '$1.0832')).toEqual({ value: '1.0832' });
+    // One unit of a currency whose units are small, with every digit a record holds.
+    expect(readTyped(rate, '0.00667123')).toEqual({ value: '0.00667123' });
+    expect(readTyped(rate, '0')).toEqual({ problem: 'A rate is above zero.' });
+    expect(readTyped(rate, 'EUR 1.08')).toEqual({
+      problem: 'Type what one unit was worth in US dollars, such as 1.0832.',
+    });
+  });
+
   it('takes whole dates only, in a year a record can have', () => {
     expect(value('date', '2026-09-30')).toBe('2026-09-30');
     expect(problem('date', '2026-02-30')).toBe('Give the whole date.');
@@ -165,6 +177,14 @@ describe('a value on record as a field shows it', () => {
     expect(asTyped({ type: 'quantity', counts: 'price' }, '9.1666666667')).toBe('9.1666666667');
     expect(asTyped({ type: 'quantity', counts: 'ratio' }, '2.0000000000')).toBe('2:1');
     expect(asTyped({ type: 'quantity', counts: 'ratio' }, '1.3333333333')).toBe('1.3333333333:1');
+  });
+
+  it('shows an exchange rate with at least four decimals, and every other one it has', () => {
+    const rate = { type: 'quantity', counts: 'rate' } as const;
+    expect(asTyped(rate, '1.19000000')).toBe('1.1900');
+    expect(asTyped(rate, '1.08324100')).toBe('1.083241');
+    expect(asTyped(rate, '150.00000000')).toBe('150.0000');
+    expect(readTyped(rate, asTyped(rate, '0.00667123'))).toEqual({ value: '0.00667123' });
   });
 
   it('reads back to the value it came from, for every type', () => {

@@ -315,6 +315,38 @@ describe('clients page and client look-through', () => {
     expect(card.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('is in US dollars, and says which vehicle is kept in another currency and what waits for a rate', async () => {
+    const list = clientListFixture();
+    const [client] = list.items;
+    const [first, second] = client?.vehicles ?? [];
+    if (client === undefined || first === undefined || second === undefined)
+      throw new Error('the fixture has two vehicles');
+    const day = [{ currency: 'EUR', days: ['2025-06-30'] }];
+    const vehicles = [
+      {
+        ...first,
+        commitment: null,
+        converted: { from: 'EUR', open: ['committed' as const], ratesMissing: day },
+      },
+      second,
+    ];
+    const totals = { ...client.totals, commitment: null };
+    mockApi({
+      '/api/v1/clients': { body: { ...list, items: [{ ...client, vehicles, totals }] } },
+    });
+    render(withQueries(<ClientsPage />));
+    expect(await screen.findByTestId('clients-asof')).toHaveTextContent('In US dollars');
+    const card = screen.getByTestId('client-10000000-0000-4000-8000-000000000051');
+    const [, row] = within(card).getAllByRole('row');
+    expect(row).toHaveTextContent('Co invest fund. Kept in EUR');
+    expect(within(row!).getAllByRole('cell')[1]).toHaveTextContent(
+      '- No exchange rate for EUR on Jun 30, 2025',
+    );
+    const total = within(card).getByRole('group', { name: 'Commitment' });
+    expect(total).toHaveTextContent(/-/);
+    expect(total).toHaveTextContent('no exchange rate for EUR on Jun 30, 2025');
+  });
+
   it('says which positions leave a share open, not that the client has none', async () => {
     const list = clientListFixture();
     const [client] = list.items;

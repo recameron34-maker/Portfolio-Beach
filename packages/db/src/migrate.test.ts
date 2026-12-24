@@ -1021,6 +1021,7 @@ describe('migrations', () => {
       'core.client',
       'core.commitment',
       'core.company_alias',
+      'core.exchange_rate',
       'core.fund_alias',
       'core.fund_holding',
       'core.investment',

@@ -81,11 +81,12 @@ export function tolerancesOf(
 export function calcCaseOf(
   version: Pick<
     UnderwritingCaseVersion,
-    'form' | 'plannedExitDate' | 'exitMultiple' | 'grossMoic' | 'grossIrr' | 'points'
+    'form' | 'currency' | 'plannedExitDate' | 'exitMultiple' | 'grossMoic' | 'grossIrr' | 'points'
   >,
 ): UnderwritingCase {
   return {
     form: version.form,
+    currency: version.currency,
     plannedExitDate: version.plannedExitDate,
     exitMultiple: version.exitMultiple,
     grossMoic: version.grossMoic,
@@ -96,6 +97,7 @@ export function calcCaseOf(
 
 const figuresOf = (row: OperatingRow): UnderwritingInputs['quarters'][number] => ({
   periodEnd: row.periodEnd,
+  currency: row.currency,
   revenueLtm: row.revenueLtm,
   ebitdaLtm: row.ebitdaLtm,
   netDebt: row.netDebt,
@@ -106,7 +108,8 @@ const figuresOf = (row: OperatingRow): UnderwritingInputs['quarters'][number] =>
  * ones on or before the date (the comparison itself keeps those up to the current quarter, which
  * for a realized position stops at its exit). A loan reports no company quarter: it is handed
  * with none, and with its yield to maturity as the Performance tab shows it, which an equity
- * position has not (null).
+ * position has not (null). The case, the entry and every quarter each say their currency: figures
+ * of two are not compared (docs/08 section 11).
  */
 export function comparisonInputs(
   position: PositionInputs,
@@ -124,6 +127,7 @@ export function comparisonInputs(
         ? null
         : {
             periodEnd: entry.periodEnd,
+            currency: entry.currency,
             ebitdaLtm: entry.ebitdaLtm,
             ev: entry.ev,
             netDebt: entry.netDebt,

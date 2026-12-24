@@ -40,7 +40,7 @@ export async function writeValues(work: Work): Promise<void> {
       asOf: write.asOf,
       value: write.value,
       method: write.method ?? AS_STATED,
-      currency,
+      currency: row.currency ?? currency,
       inputs: {
         source: cameFrom(file, placeOf(row)),
         ...(write.note === null ? {} : { note: write.note }),

@@ -189,8 +189,12 @@ describe('a capital account statement', () => {
       'warning: The paper does not name its currency. Its amounts are taken in CAD, the currency of the book.',
       `warning: Sponsor fund: ${AT_THE_HEAD}`,
     ]);
+    // What the paper is about may be on record in another one, and then that is its currency.
+    expect(reading.rows.map(({ unsaid }) => unsaid)).toEqual([{ by: 'book' }]);
     const told = await read(pages, { fixed: { currency: 'gbp' } });
     expect(rowsOf(told)).toContain('currency GBP');
+    const said = [...told.rows, ...(await read(STATEMENTS.inEuros())).rows];
+    expect(said.map(({ unsaid }) => unsaid)).toEqual([undefined, undefined]);
     expect(warned(told)).toEqual([`warning: Sponsor fund: ${AT_THE_HEAD}`]);
   });
 

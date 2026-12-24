@@ -11,7 +11,6 @@ import { TableWrap } from '../../components/TableWrap.js';
 import {
   Card,
   EmptyState,
-  NumCell,
   ReasonCell,
   PageContext,
   PageSkeleton,
@@ -24,24 +23,27 @@ import {
   formatMoneyM,
   formatPct,
   irrDisplay,
+  lowerFirst,
   moneyLabel,
   plural,
 } from '../../lib/format.js';
+import { inBookCurrency, keptIn } from '../../lib/currency-words.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import {
   leftOutNote,
-  NO_LOCKED_VALUATION,
   NOTHING_SAID_RECEIVED,
   openReasons,
   POOLED_IRR_BASIS,
   pooledNavWords,
   salesInNav,
+  valuesWithoutRate,
 } from '../../lib/value-words.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { tableFile } from '../../lib/table-file.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
-import { CASH_YEARS, LARGEST } from './analytics-files.js';
+import { toNumber } from '../deal/data.js';
+import { cashYears, LARGEST, yearsWaitFor } from './analytics-files.js';
 
 /**
  * Whose payments the flows by year do not hold: they are totals without dates, or missing, or
@@ -61,6 +63,16 @@ function flowsLeftOut(coverage: PooledMetrics['coverage']): string | null {
     ? null
     : `Only dated payments are in these figures. ${parts.join(', and ')}.`;
 }
+
+/** Where the running total ends, or from which year on it has none and why. */
+function runningWords(years: AnalyticsSummary['flowsByYear']): string {
+  const last = years[years.length - 1];
+  const open = years.find((y) => y.cumulativeNet === null);
+  if (open === undefined)
+    return `Cumulative net cash flow ends at ${formatMoneyM(last?.cumulativeNet)} in ${last?.period ?? ''}.`;
+  return `Cumulative net cash flow is not calculable from ${open.period} on: ${lowerFirst(yearsWaitFor(years) ?? NO_FIGURE)}.`;
+}
+const NO_FIGURE = 'A payment has no figure';
 
 function CashFlowsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
   const leftOut = flowsLeftOut(summary.totals.coverage);
@@ -115,15 +127,15 @@ function CashFlowsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
         title="Cumulative net cash flow"
         subtitle="Distributions less contributions, running total"
         x={years.map((y) => y.period)}
-        series={[{ name: 'Cumulative net', values: years.map((y) => Number(y.cumulativeNet)) }]}
+        series={[{ name: 'Cumulative net', values: years.map((y) => toNumber(y.cumulativeNet)) }]}
         kind="money"
         format={moneyLabel}
-        summary={`Cumulative net cash flow ends at ${formatMoneyM(last.cumulativeNet)} in ${last.period}.`}
+        summary={runningWords(years)}
         testId="performance-cumulative"
       />
       <TableWrap
         label="Cash flows by year"
-        file={tableFile('cash_years', CASH_YEARS, years, { asOf: summary.asOf })}
+        file={tableFile('cash_years', cashYears, years, { asOf: summary.asOf })}
       >
         <table className="pb-table pb-analytics-flows" aria-label="Cash flows by year">
           <thead>
@@ -136,15 +148,21 @@ function CashFlowsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
             </tr>
           </thead>
           <tbody>
-            {years.map((y) => (
-              <tr key={y.period}>
-                <td>{y.period}</td>
-                <NumCell>{formatMoneyM(y.contributions)}</NumCell>
-                <NumCell>{formatMoneyM(y.distributions)}</NumCell>
-                <NumCell>{formatMoneyM(y.net)}</NumCell>
-                <NumCell>{formatMoneyM(y.cumulativeNet)}</NumCell>
-              </tr>
-            ))}
+            {years.map((y, i) => {
+              const why = yearsWaitFor([y]);
+              return (
+                <tr key={y.period}>
+                  <td>{y.period}</td>
+                  <ReasonCell text={formatMoneyM(y.contributions)} why={why} />
+                  <ReasonCell text={formatMoneyM(y.distributions)} why={why} />
+                  <ReasonCell text={formatMoneyM(y.net)} why={why} />
+                  <ReasonCell
+                    text={formatMoneyM(y.cumulativeNet)}
+                    why={yearsWaitFor(years.slice(0, i + 1))}
+                  />
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </TableWrap>
@@ -156,6 +174,11 @@ function CashFlowsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
           {leftOut}
         </p>
       )}
+      {yearsWaitFor(years) === undefined ? null : (
+        <p className="pb-meta pb-analytics-note" data-testid="flows-wait-for-rates">
+          {yearsWaitFor(years)}. <Link to="/data/missing">See what is missing</Link>.
+        </p>
+      )}
     </Card>
   );
 }
@@ -164,7 +187,10 @@ function CashFlowsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
 const NO_SHARE = 'Not calculable: the NAV is zero';
 
 function largestWords(first: AnalyticsSummary['topPositions'][number]): string {
-  if (first.nav === null) return 'No active position has a Locked valuation.';
+  if (first.nav === null)
+    return first.converted === undefined
+      ? 'No active position has a Locked valuation.'
+      : 'No active position has a value here.';
   const share = first.navShare === null ? '' : `, ${formatPct(first.navShare)} of NAV`;
   return `The largest position is ${first.companyName} at ${formatMoneyM(first.nav)}${share}.`;
 }
@@ -172,9 +198,11 @@ function largestWords(first: AnalyticsSummary['topPositions'][number]): string {
 function TopPositionsCard({ summary }: { summary: AnalyticsSummary }): ReactNode {
   const top = summary.topPositions;
   const first = top[0];
-  // How many positions have no value, and so are in no share, is said under the table.
-  const withoutValue = summary.active.coverage?.withoutValue ?? 0;
-  const leftOut = leftOutNote([{ withoutValue, withoutPayments: 0 }], false);
+  // How many positions have no value, and so are in no share, is said under the table. What the
+  // positions together lack counts a rate for a payment too, which takes none out of a share.
+  const { withoutValue = 0 } = summary.active.coverage ?? {};
+  const withoutRate = valuesWithoutRate(summary.exposures);
+  const leftOut = leftOutNote([{ withoutValue, withoutPayments: 0, withoutRate }], false);
   // A phone holds one identity cell (the company, its number under it): two narrow columns
   // wrapped every company to a word a line and held only the number in view.
   const narrow = useNarrowScreen();
@@ -221,31 +249,33 @@ function TopPositionsCard({ summary }: { summary: AnalyticsSummary }): ReactNode
                 </tr>
               </thead>
               <tbody>
-                {top.map((p) => (
-                  <tr key={p.id}>
-                    {narrow ? null : (
-                      <td>
-                        <span className="pb-key">{p.investmentNumber}</span>
+                {top.map((p) => {
+                  const why = openReasons({ ...p, irrFlag: null });
+                  const under = [narrow ? p.investmentNumber : null, keptIn(p.converted)].filter(
+                    (part) => part !== null,
+                  );
+                  return (
+                    <tr key={p.id}>
+                      {narrow ? null : (
+                        <td>
+                          <span className="pb-key">{p.investmentNumber}</span>
+                        </td>
+                      )}
+                      <td className={narrow ? 'pb-col-text' : undefined}>
+                        <Link to="/portfolio/$id" params={{ id: p.id }}>
+                          {p.companyName}
+                        </Link>
+                        {under.length === 0 ? null : (
+                          <span className="pb-cell-sub">{under.join('. ')}</span>
+                        )}
                       </td>
-                    )}
-                    <td className={narrow ? 'pb-col-text' : undefined}>
-                      <Link to="/portfolio/$id" params={{ id: p.id }}>
-                        {p.companyName}
-                      </Link>
-                      {narrow ? <span className="pb-cell-sub">{p.investmentNumber}</span> : null}
-                    </td>
-                    <td className={narrow ? 'pb-col-text' : undefined}>{p.vehicleName}</td>
-                    <ReasonCell text={formatMoneyM(p.nav)} why={NO_LOCKED_VALUATION} />
-                    <ReasonCell
-                      text={formatPct(p.navShare)}
-                      why={p.nav === null ? NO_LOCKED_VALUATION : NO_SHARE}
-                    />
-                    <ReasonCell
-                      text={formatMoic(p.grossMoic)}
-                      why={openReasons({ ...p, irrFlag: null }).grossMoic}
-                    />
-                  </tr>
-                ))}
+                      <td className={narrow ? 'pb-col-text' : undefined}>{p.vehicleName}</td>
+                      <ReasonCell text={formatMoneyM(p.nav)} why={why.nav} />
+                      <ReasonCell text={formatPct(p.navShare)} why={why.nav ?? NO_SHARE} />
+                      <ReasonCell text={formatMoic(p.grossMoic)} why={why.grossMoic} />
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </TableWrap>
@@ -275,6 +305,7 @@ export function PerformanceAnalyticsTab(): ReactNode {
           `As of ${formatDate(summary.asOf)}`,
           `Pooled over ${plural(t.count, 'position')} visible to you`,
           'Active and realized',
+          ...inBookCurrency(summary.exposures.currency !== undefined),
         ]}
       />
       <div ref={balanceTiles} className="pb-tiles" data-testid="performance-tiles">

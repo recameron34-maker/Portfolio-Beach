@@ -1235,6 +1235,7 @@ describe('the mark index sets a mark beside the payments it counts (docs/08 sect
             periodEnd: '2025-06-30',
             status: 'record_status.approved',
             isEntrySnapshot: false,
+            currency: 'USD',
             revenueLtm: null,
             ebitdaLtm: '10000000.00',
             ev: '100000000.00',

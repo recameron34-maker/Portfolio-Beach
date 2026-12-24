@@ -35,7 +35,7 @@ export function NextToAdd(): ReactNode {
                   <span className="pb-gap-name">{NEED_WORDS[gap.need]}</span>
                   <span className="pb-meta">{whoWords(gap)}</span>
                 </div>
-                <div className="pb-gap-why">{heldBackWords(gap.holdsBack)}</div>
+                <div className="pb-gap-why">{heldBackWords(gap.holdsBack, gap.need)}</div>
               </li>
             ))}
           </ul>

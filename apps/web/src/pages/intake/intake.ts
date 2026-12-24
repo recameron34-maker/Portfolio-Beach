@@ -14,7 +14,7 @@ import { stagingMachine } from '@pb/workflows';
 import definitions from '../../../../../config/definitions.json';
 import type { Tone } from '../../components/ui.js';
 import { dayOf as isoDayOf } from '../../lib/day.js';
-import { formatDate, formatMoneyM, MISSING, plural } from '../../lib/format.js';
+import { formatDate, formatMoneyM, inItsCurrency, MISSING, plural } from '../../lib/format.js';
 import { commandOptions, rolesLabel } from '../../lib/states.js';
 
 /*
@@ -184,12 +184,15 @@ const EXACT_DOLLARS = new Intl.NumberFormat('en-US', {
 /**
  * "$4,141,000.00": a figure exactly as the record or the file holds it, which is what the audit
  * trail will store (CLAUDE.md rule 6). Text that is not a decimal number is shown as the file
- * said it, since the reviewer must see what will be refused; null is the missing placeholder.
+ * said it, since the reviewer must see what will be refused; null is the missing placeholder. A
+ * figure of a position kept in another currency says so: "EUR 13,100,000.00".
  */
-export function exactMoney(value: string | null): string {
+export function exactMoney(value: string | null, currency = 'USD'): string {
   if (value === null) return MISSING;
   const text = value.trim();
-  return DECIMAL_PATTERN.test(text) ? EXACT_DOLLARS.format(Number(text)) : text;
+  return DECIMAL_PATTERN.test(text)
+    ? inItsCurrency(EXACT_DOLLARS.format(Number(text)), currency)
+    : text;
 }
 
 /**

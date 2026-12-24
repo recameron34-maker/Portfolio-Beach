@@ -490,7 +490,7 @@ export function amountText(value: string, currency: string | null, cents = false
 /** A field as far as its values are worded by it. */
 type Worded = Pick<BookField, 'type' | 'counts'>;
 
-const isAmount = (field: Worded | undefined): boolean =>
+export const isAmount = (field: Worded | undefined): boolean =>
   field?.type === 'amount' || field?.type === 'signed';
 
 /** At least `places` decimals, and every further digit the figure has. */
@@ -602,6 +602,7 @@ export const TOLD_BY: Readonly<Record<BookKind, readonly string[]>> = {
   base_case: ['caseDate', 'plannedExit', 'exitMultiple', 'moic', 'irr'],
   base_case_year: ['periodEnd', 'revenueLtm', 'ebitdaLtm', 'netDebt', 'caseDate'],
   commitment_plan: ['year', 'planned'],
+  exchange_rate: ['date', 'dollars'],
   security: ['securityClass', 'securityType', 'sharesHeld', 'cost', 'costPerShare'],
   security_right: ['securityClass', 'rightType', 'summary'],
 };
@@ -749,6 +750,13 @@ export const columnFindings = (sheet: BookSheet, letter: string): BookFinding[] 
     return /^\d+$/.test(row) && Number(row) <= (sheet.headerRow ?? 0);
   });
 
+/**
+ * What is said once for the figures of a sheet that another entry over the same rows has: the
+ * figures of a company beside our position in it (decision 0041, D51). None of its columns says it.
+ */
+export const saidOfTheOther = (sheet: BookSheet): BookFinding | undefined =>
+  sheet.findings.find(({ code }) => code === 'second_kind');
+
 type StatedTotal = BookSheet['totals'][number];
 
 /** What the reader says of a total: that rounding explains the difference, or that nothing does. */
@@ -757,7 +765,9 @@ export const totalFinding = (sheet: BookSheet, total: StatedTotal): BookFinding 
     ({ code, field, cell }) =>
       code.startsWith('total_') &&
       field === total.field &&
-      cell?.replace(/^[A-Z]+/, '') === String(total.row),
+      (total.cell === undefined
+        ? cell?.replace(/^[A-Z]+/, '') === String(total.row)
+        : cell === total.cell),
   );
 
 /** What the reader says of a sheet that is not about one of its columns or totals. */
@@ -769,9 +779,11 @@ export const sheetFindings = (sheet: BookSheet): BookFinding[] => {
   return sheet.findings.filter((finding) => !elsewhere.has(finding));
 };
 
-/** The currency every amount of a sheet is in, when the sheet has one for all of them. */
-export const sheetCurrency = (sheet: BookSheet): string | null =>
-  sheet.fixed.find((fact) => fact.field === 'currency')?.value ?? null;
+/** The currency every amount of a sheet is in, when the sheet has one for all of them; its place is empty where each row has its own. */
+export const sheetCurrency = (sheet: BookSheet): string | null => {
+  const value = sheet.fixed.find((fact) => fact.field === 'currency')?.value;
+  return value === undefined || value === '' ? null : value;
+};
 
 /** A total its rows do not add up to, when nothing the reader found explains it. */
 export const isApart = (sheet: BookSheet, total: StatedTotal): boolean =>
