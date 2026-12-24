@@ -66,6 +66,12 @@ export interface BookField {
   counts?: 'price' | 'ratio';
   /** The workbook given out on 2026-12-22 has no column for it: in a workbook it stands behind the ones that has. */
   added?: true;
+  /**
+   * Any list of work has a column for it, an owner or a next step, so it says nothing of what the
+   * rows are, and its heading means it only over cells that can be it. Its words stand in the cells
+   * of other lists as well, so they make no row of headings.
+   */
+  common?: true;
   /** The types of its record it says something of (BookKindSpec.typeField); left out, it does of all of them. */
   forTypes?: readonly string[];
   /** One line under the field in a form, when the label is not enough. */
@@ -476,6 +482,7 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         type: 'date',
         help: 'The day its manager should be in the market again, as near as anybody knows.',
         added: true,
+        common: true,
       },
       {
         key: 'investedShare',
@@ -483,14 +490,16 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         type: 'percent',
         help: 'How much of the fund is invested.',
         added: true,
+        common: true,
       },
-      { key: 'investedAsOf', label: 'Invested as of', type: 'date', added: true },
+      { key: 'investedAsOf', label: 'Invested as of', type: 'date', added: true, common: true },
       {
         key: 'decidedBy',
         label: 'Who decided last time',
         type: 'text',
         help: 'Who took the decision on this fund here.',
         added: true,
+        common: true,
       },
       {
         key: 'wantedToSee',
@@ -498,6 +507,7 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         type: 'text',
         help: 'What has to have happened before the next fund.',
         added: true,
+        common: true,
       },
     ],
     parts: [
@@ -611,6 +621,7 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         type: 'date',
         help: 'The day the sponsor wants to hear from us.',
         added: true,
+        common: true,
       },
       { key: 'expectedClose', label: 'Expected close', type: 'date', added: true },
       {
@@ -619,6 +630,7 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         type: 'text',
         help: 'What happens next, in a few words.',
         added: true,
+        common: true,
       },
       {
         key: 'owner',
@@ -626,6 +638,7 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         type: 'text',
         help: 'Somebody of the team, by the name this portal shows. Whoever adds a deal leads it until then.',
         added: true,
+        common: true,
       },
       {
         key: 'parkedUntil',
@@ -633,6 +646,7 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         type: 'date',
         help: 'It stands last on the board until that day.',
         added: true,
+        common: true,
       },
       {
         key: 'strategy',
@@ -640,6 +654,7 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         type: 'term',
         domain: 'strategy',
         added: true,
+        common: true,
       },
       {
         key: 'roundSize',
@@ -661,6 +676,7 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         type: 'percent',
         help: 'The management fee each year. A deal without one has 0.',
         added: true,
+        common: true,
       },
       {
         key: 'offeredCarry',
@@ -668,6 +684,7 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         type: 'percent',
         help: "The manager's share of our profit. A deal without one has 0.",
         added: true,
+        common: true,
       },
       {
         key: 'offeredCostShare',
@@ -682,6 +699,7 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         type: 'text',
         help: 'The letter or the paper that says so, with its date.',
         added: true,
+        common: true,
       },
       {
         key: 'previousFund',
@@ -689,6 +707,7 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         type: 'text',
         help: "For a new fund: the same manager's fund before this one.",
         added: true,
+        common: true,
       },
       {
         key: 'outcome',
@@ -697,8 +716,9 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         domain: 'deal_outcome',
         help: 'Only for a deal from before this portal, which is over: taken or passed.',
         added: true,
+        common: true,
       },
-      { key: 'decidedOn', label: 'Decision date', type: 'date', added: true },
+      { key: 'decidedOn', label: 'Decision date', type: 'date', added: true, common: true },
       {
         key: 'passReason',
         label: 'Pass reason',
@@ -707,13 +727,14 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         help: 'The nearest of the list. The note says it in your own words.',
         added: true,
       },
-      { key: 'askedAmount', label: 'Amount asked for', type: 'amount', added: true },
+      { key: 'askedAmount', label: 'Amount asked for', type: 'amount', added: true, common: true },
       {
         key: 'receivedAmount',
         label: 'Amount received',
         type: 'amount',
         help: 'What we were given of it.',
         added: true,
+        common: true,
       },
     ],
     parts: [
@@ -1156,9 +1177,22 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         label: 'Reason',
         type: 'text',
         help: 'Why it is restricted, in a few words.',
+        common: true,
       }),
-      { key: 'startsOn', label: 'From', type: 'date', help: 'Leave it out when it always was.' },
-      { key: 'endsOn', label: 'To', type: 'date', help: 'The last day it holds, if there is one.' },
+      {
+        key: 'startsOn',
+        label: 'From',
+        type: 'date',
+        help: 'Leave it out when it always was.',
+        common: true,
+      },
+      {
+        key: 'endsOn',
+        label: 'To',
+        type: 'date',
+        help: 'The last day it holds, if there is one.',
+        common: true,
+      },
     ],
   },
 };

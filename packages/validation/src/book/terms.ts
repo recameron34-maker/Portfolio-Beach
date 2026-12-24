@@ -1,4 +1,5 @@
 import { foldAccents } from '../linking.js';
+import { withoutItsNumber } from './numbered-types.js';
 import type { BookLists } from './reading.js';
 
 /*
@@ -55,10 +56,11 @@ const WORDS: Readonly<Record<string, string>> = {
   'strategy.credit': 'private debt|direct lending|debt|mezzanine|senior debt|distressed debt',
   'strategy.secondaries':
     'secondary|secondary fund|secondaries fund|gp led secondaries|lp secondaries',
-  'deal_outcome.taken':
-    'took|take|yes|closed|invested|done|completed|funded|approved|accepted|won|participated|in',
+  // "Approved" and "Yes" are no closing yet, and "No" may only say that nothing is decided: all of
+  // them are asked about.
+  'deal_outcome.taken': 'took|closed|invested|done|completed|funded|won|participated',
   'deal_outcome.passed':
-    'pass|no|declined|decline|dead|rejected|not approved|turned down|lost|withdrawn|dropped|did not proceed|out',
+    'pass|declined|decline|dead|rejected|not approved|turned down|lost|withdrawn|dropped|did not proceed|out',
   'pass_reason.valuation':
     'price|pricing|too expensive|entry multiple|multiple|valuation too high|high valuation|price too high',
   'pass_reason.fund_fit':
@@ -94,9 +96,9 @@ const WORDS: Readonly<Record<string, string>> = {
   'geography.other':
     'rest of world|row|rest of the world|latin america|latam|south america|middle east|africa|mena|brazil|mexico|israel',
   'flow_type.contribution':
-    'capital call|capital calls|contributions|drawdown|drawdowns|draw down|call|called|called capital|capital called|capital contribution|capital contributions|investment|initial investment|additional investment|follow on|follow on investment|purchase|funding|paid in|paid in capital|equity contribution|invested|acquisition|buy|cash out|kapitalabruf|abruf|einzahlung|appel de fonds|appel de capital',
+    'capital call|capital calls|cap call|cap calls|contributions|contrib|contribs|initial contribution|additional contribution|follow on contribution|drawdown|drawdowns|draw down|call|calls|called|called capital|capital called|capital contribution|capital contributions|investment|initial investment|additional investment|further investment|new investment|equity investment|follow on|follow ons|follow on investment|follow on investments|capital injection|equity injection|purchase|purchases|funding|paid in|paid in capital|equity contribution|invested|acquisition|buy|cash out|kapitalabruf|abruf|einzahlung|appel de fonds|appel de capital',
   'flow_type.distribution':
-    'distributions|distributed|proceeds|return of capital|roc|dividend|dividends|dividend recap|dividend recapitalization|realization|realisation|realized proceeds|exit|exit proceeds|sale|sale proceeds|cash distribution|capital distribution|return of cost|gain|realized gain|capital gain|income|income distribution|profit distribution|liquidation proceeds|recap proceeds|cash in|ausschuttung|ausschuttungen|auszahlung|ruckzahlung|dividende',
+    'distributions|dist|dists|distr|distributed|proceeds|return of capital|roc|dividend|dividends|dividend recap|dividend recapitalization|realization|realisation|realized proceeds|exit|exit proceeds|sale|sale proceeds|cash distribution|capital distribution|return of cost|gain|realized gain|capital gain|income|income distribution|profit distribution|liquidation proceeds|recap proceeds|cash in|ausschuttung|ausschuttungen|auszahlung|ruckzahlung|dividende',
   'flow_type.fee':
     'fees|mgmt fee|mgmt fees|management fee|management fees|admin fee|administration fee|monitoring fee|transaction fee|closing fee|performance fee|service fee|structuring fee|gebuhr|gebuhren|verwaltungsgebuhr|frais de gestion',
   'flow_type.expense':
@@ -105,11 +107,11 @@ const WORDS: Readonly<Record<string, string>> = {
   'flow_type.principal':
     'principal repayment|principal payment|repayment|loan repayment|amortization|amortisation|principal received|paydown|pay down',
   'flow_type.recallable':
-    'recallable|recallable distributions|recallable capital|recallable return of capital|recycled|recycling|return of capital recallable|distribution recallable|return of unused capital|return of excess capital|temporary return of capital',
+    'recallable|recallable distributions|recallable capital|recallable return of capital|recycled|recycling|return of capital recallable|distribution recallable|dist recallable|recallable dist|return of unused capital|return of excess capital|temporary return of capital',
   'notice_type.capital_call':
     'call|call notice|capital call notice|drawdown|draw down|drawdown notice|contribution|capital contribution|funding notice|funding request',
   'notice_type.distribution':
-    'distributions|distribution notice|return of capital|dividend|proceeds|capital distribution',
+    'distributions|dist|distribution notice|return of capital|dividend|proceeds|capital distribution|recallable distribution|distribution recallable|dist recallable|recallable return of capital|return of capital recallable',
   'notice_type.equalization': 'equalisation|equalization payment|true up|rebalancing|rebalance',
   'notice_type.interest_payment': 'interest|interest notice|coupon',
   'notice_type.principal_repayment': 'principal|repayment|loan repayment|principal payment',
@@ -271,13 +273,22 @@ export function wordsOfList({ lists, terms }: TermLists, domain: string): TermWo
   return words;
 }
 
+/** The lists whose values are often counted: "Capital call no. 11". "Class 2" of another is no class. */
+const COUNTED = /^(?:flow|notice)_type\./;
+function numbered(key: string, words: TermWords): Term | undefined {
+  const [any] = words.values();
+  if (any === undefined || !COUNTED.test(any.code)) return undefined;
+  const rest = withoutItsNumber(key);
+  return rest === null ? undefined : words.get(rest);
+}
+
 const APART = /[/,;:|>()]| - |\n/;
 /**
  * The value a cell names, or null. A cell of several words apart by a slash, a comma, a colon or
  * a dash ("Technology / Software") is read only when every part names the same value.
  */
 export function termOf(text: string, words: TermWords, key = termKey(text)): Term | null {
-  const whole = words.get(key);
+  const whole = words.get(key) ?? numbered(key, words);
   if (whole !== undefined) return whole;
   if (!APART.test(text)) return null;
   const parts = text.split(APART).filter((part) => termKey(part) !== '');

@@ -164,13 +164,16 @@ function notKept(name: string, { rows }: BookGrid, header: number): BookFinding 
       );
 }
 
+/** Told by the name of its sheet alone: a list of who is away has a name, a reason and two days too. */
+const TOLD_BY_NAME: BookKind = 'restricted_name';
+
 /**
  * The sheet of the workbook that these headings tell, whatever this one is called; null when they
  * tell none. Of two, the one with more of its headings here.
  */
 export function entryByHeadings(grid: BookGrid): EntrySheet | null {
   const told = [...KNOWN.values()].flatMap((known) => {
-    const sheet = sheetBy(grid, known, false);
+    const sheet = known.kind === TOLD_BY_NAME ? null : sheetBy(grid, known, false);
     return sheet?.isTold === true ? [sheet] : [];
   });
   const held = ({ columns }: EntrySheet): number => Object.keys(columns).length;

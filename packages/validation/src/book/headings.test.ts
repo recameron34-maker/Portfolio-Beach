@@ -6,6 +6,7 @@ import {
   fieldsOfHeading,
   headingKey,
   kindOfSheetName,
+  knownHeading,
   readHeading,
 } from './headings.js';
 import { BOOK_KIND_SPECS } from './kinds.js';
@@ -281,6 +282,26 @@ describe('fieldOfHeading', () => {
         'it is of an earlier date',
       );
     expect(fieldOfHeading('mark', readHeading('Change of control'))).toBeNull();
+  });
+});
+
+describe('knownHeading', () => {
+  const known = (words: string): (string | null)[] =>
+    words.split('|').map((word) => knownHeading(readHeading(word)));
+
+  it('leaves the words of a pipeline that stand in its cells too to the list they head', () => {
+    const inCells =
+      'Lead|Follow up|To do|DO|Revisit|Term sheet|LOI|Allocated|Approved|Deadline|Passed';
+    expect(known(inCells)).toEqual(inCells.split('|').map(() => null));
+    // Over the cells of a deal some of them are its columns all the same.
+    expect(field('deal', 'Lead')).toBe('owner');
+    expect(field('deal', 'Allocated')).toBe('receivedAmount');
+    expect(field('deal', 'Follow up')).toBe('nextStep');
+  });
+
+  it('knows for certain those that no cell of a list says', () => {
+    const headings = 'Next step|Round|Raise|Offered|Offer|On offer|Size of the round';
+    expect(known(headings)).toEqual(headings.split('|').map(() => 'certain'));
   });
 });
 

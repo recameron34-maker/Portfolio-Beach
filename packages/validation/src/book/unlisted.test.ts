@@ -106,17 +106,17 @@ describe('a value that is not on its list', () => {
   it('settles the type of cash flows, which their rows cannot do without', () => {
     const ledger = gridOf('Cash flows', [
       ['Date', 'Company', 'Vehicle', 'Type', 'Amount'],
-      ['2021-01-15', 'Trial Cedar', 'Sample Beach Co-Invest I', 'Equity injection', '500000'],
-      ['2022-01-15', 'Trial Cedar', 'Sample Beach Co-Invest I', 'Equity injection', '250000'],
+      ['2021-01-15', 'Trial Cedar', 'Sample Beach Co-Invest I', 'Equalisation', '500000'],
+      ['2022-01-15', 'Trial Cedar', 'Sample Beach Co-Invest I', 'Equalisation', '250000'],
       ['2025-03-31', 'Trial Cedar', 'Sample Beach Co-Invest I', 'Distribution', '900000'],
     ]);
     const asked = readSheets(ledger);
     expect(sheetOf(asked).needs).toEqual([
       {
-        field: 'flow_type:equity injection',
-        label: 'Type "Equity injection"',
+        field: 'flow_type:equalisation',
+        label: 'Type "Equalisation"',
         reason:
-          '2 rows say "Equity injection" for the type, and the list has no such value. Which is it: Contribution, Distribution, Fee, Expense, Interest, Principal or Recallable distribution?',
+          '2 rows say "Equalisation" for the type, and the list has no such value. Which is it: Contribution, Distribution, Fee, Expense, Interest, Principal or Recallable distribution?',
       },
     ]);
     expect(codesOf(asked).filter((code) => code.endsWith('unknown_term'))).toEqual([
@@ -125,7 +125,7 @@ describe('a value that is not on its list', () => {
     ]);
     const answer = (text: string): BookFileReading =>
       readSheets(ledger, [
-        { sheet: 'Cash flows', use: true, fixed: { 'flow_type:equity injection': text } },
+        { sheet: 'Cash flows', use: true, fixed: { 'flow_type:equalisation': text } },
       ]);
     const settled = answer('contribution');
     expect(sheetOf(settled).needs).toEqual([]);

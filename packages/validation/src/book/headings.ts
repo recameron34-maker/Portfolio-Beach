@@ -8,6 +8,7 @@ import {
   BY_KIND,
   COUNTS_THEM,
   FLAG_REASONS,
+  HEADS_A_COLUMN,
   HOW_MANY,
   ID_OF,
   IGNORABLE,
@@ -171,6 +172,29 @@ function byLastWord(matches: readonly HeadingMatch[], { text }: Heading): readon
   return matches.filter(({ field }) => (field === 'fund') === (last === 'fund'));
 }
 
+/**
+ * Fields whose words are told from others only by what the lists leave out of a heading: "Reply by"
+ * and "Reply" are one word there, "Terms from" and "Terms", "Invested as of" and "Invested", and
+ * "Closing" and "Closed", and a deal that closed on a day is not expected to close on it.
+ */
+const SAID_BY: Partial<Record<BookKind, Readonly<Record<string, (text: string) => boolean>>>> = {
+  deal: {
+    answerBy: (text) => /\b(?:by|due|deadline|required|needed)\b|\bbid date\b/i.test(text),
+    termsFrom: (text) => /\b(?:from|per|source|according)\b/i.test(text),
+    expectedClose: (text) => !/\bclosed\b/i.test(text),
+  },
+  fund: {
+    investedAsOf: (text) => /\b(?:as (?:of|at)|date)\b/i.test(text),
+    decidedBy: (text) => /\b(?:by|who|makers?|lead)\b/i.test(text),
+  },
+};
+const asSaid = (
+  kind: BookKind,
+  matches: readonly HeadingMatch[],
+  { text }: Heading,
+): readonly HeadingMatch[] =>
+  matches.filter(({ field }) => SAID_BY[kind]?.[field ?? '']?.(text) !== false);
+
 /** What each heading was found to mean. Every step of the reading asks again, and of every name in a column. */
 const meanings = new WeakMap<Heading, Map<BookKind, readonly HeadingMatch[]>>();
 
@@ -182,7 +206,10 @@ export function fieldsOfHeading(kind: BookKind, heading: Heading): readonly Head
     meanings.set(heading, known);
   }
   let found = known.get(kind);
-  if (found === undefined) known.set(kind, (found = byLastWord(matchesOf(kind, heading), heading)));
+  if (found === undefined) {
+    found = asSaid(kind, byLastWord(matchesOf(kind, heading), heading), heading);
+    known.set(kind, found);
+  }
   return found;
 }
 
@@ -293,6 +320,22 @@ function isMoney(kind: BookKind, field: string | null | undefined): boolean {
 }
 const leftOut = (reason: string): HeadingMatch => ({ field: null, strength: 'strong', reason });
 
+const headsAColumn: ReadonlySet<string> = new Set(HEADS_A_COLUMN.split('|').map(headingKey));
+/** Whether a heading is one of the few words for a pipeline that no list has in its cells. */
+export const isOfPipeline = ({ key }: Heading): boolean => headsAColumn.has(key);
+
+/** The words of a kind without those that stand in cells too: "Lead", "Follow up", "Approved". */
+function* ofHeadingsAlone(kind: BookKind): Generator<[string, readonly HeadingMatch[]]> {
+  for (const [key, matches] of dictionaryOf(kind)) {
+    const isSure = headsAColumn.has(key);
+    const kept = matches.flatMap((match): HeadingMatch[] => {
+      if (isSure) return [{ ...match, strength: 'strong' }];
+      return bookField(kind, match.field ?? '')?.common === true ? [] : [match];
+    });
+    if (kept.length > 0) yield [key, kept];
+  }
+}
+
 /** The words of every kind, with every field one can mean. */
 interface EveryWord {
   look: Look;
@@ -305,7 +348,7 @@ function wordsOfEveryKind(): EveryWord {
   const fields = new Set<string>();
   for (const kind of Object.keys(BOOK_KIND_SPECS) as BookKind[]) {
     for (const { key } of BOOK_KIND_SPECS[kind].fields) fields.add(key);
-    for (const [key, matches] of dictionaryOf(kind))
+    for (const [key, matches] of ofHeadingsAlone(kind))
       all.set(key, [...(all.get(key) ?? []), ...matches]);
   }
   const look: Look = (core) => all.get(core) ?? all.get(shorterCore(core, IGNORABLE));
@@ -318,7 +361,7 @@ let wordsOfHeadings: ReadonlySet<string> | undefined;
 export function isWordOfHeadings(word: string): boolean {
   wordsOfHeadings ??= new Set(
     BOOK_KIND_ORDER.flatMap((kind) =>
-      [...dictionaryOf(kind).keys()].flatMap((key) => key.split(' ')),
+      [...ofHeadingsAlone(kind)].flatMap(([key]) => key.split(' ')),
     ),
   );
   return wordsOfHeadings.has(word);
@@ -490,6 +533,14 @@ export const kindOfWholeName = (name: string): BookKind | null =>
 const PASSING =
   /^(?:q[1-4]|fy|ytd|final|draft|copy|v\d+|new|old|current|latest|updated|master|data|sheet|tab|list|table|\d+)$/;
 
+/** The end of a numbered name or of one with its legal form, with a colon before what is said of it. */
+const ENDS_NAME = /\s(?:[IVX]{1,5}|\d{1,2}|L\.?P\.?|LLC|Ltd|Inc)\.?: /g;
+/** What is said of a name behind a colon, the last where there are several; empty when nothing is. */
+function saidOfName(text: string): string {
+  let from: number | null = null;
+  for (const end of text.matchAll(ENDS_NAME)) from = end.index + end[0].length;
+  return from === null ? '' : text.slice(from).trim();
+}
 /**
  * What a sheet's name says it holds, or null. The whole name counts first, then the last words of
  * each part of it: "Trial Fund II - Holdings", "Holdings by sector", "Deal pipeline Q3".
@@ -503,6 +554,14 @@ export function kindOfSheetName(name: string): BookKind | null {
   };
   const whole = look(cut(name));
   if (whole !== null) return whole;
+  // "Sample Beach Fund of Funds I: fund commitments" has a name first, and then what it holds.
+  const said = saidOfName(name);
+  const held = said === '' ? null : kindOfSheetName(said);
+  if (held !== null) return held;
+  // Before a comma only a whole name counts: "Commitment pacing, plan against actual".
+  const [before = '', ...behind] = name.split(', ');
+  const alone = behind.length === 0 ? null : look(cut(before));
+  if (alone !== null) return alone;
   for (const part of name.split(/ - |[:(|_]| (?:by|for|in|of|at|as) /i)) {
     const words = cut(part);
     for (let at = 0; at < words.length; at += 1) {

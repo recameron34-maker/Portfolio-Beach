@@ -125,6 +125,134 @@ describe('the fields of a deal', () => {
     ]);
   });
 
+  it('reads a column as a term only where its cells can be one, and says what it leaves out', () => {
+    const reading = read(
+      'Deal          | Sponsor                 | Date received | Fee     | Carry     | Round    | Term sheet | Offered | LOI  | Document   | Terms',
+      'Project Alder | Example Harbor Partners | 2026-10-01    | 250,000 | 1,000,000 | Series B | 2026-10-12 | yes     | sent | Board pack | 1% and 10%',
+      'Project Birch | Example Harbor Partners | 2026-10-02    | 100,000 | 500,000   | Series C | 2026-10-19 | no      |      | Loan terms | 2% and 20%',
+    );
+    expect(columnsOf(reading).slice(3)).toEqual([
+      'D Fee: none',
+      'E Carry: none',
+      'F Round: none',
+      'G Term sheet: none',
+      'H Offered: none',
+      'I LOI: none',
+      'J Document: none',
+      'K Terms: none',
+    ]);
+    const amounts = 'it gives amounts, and the record keeps a share here';
+    const none = 'a deal has no place for it';
+    expect(saidLines(sheetOf(reading))).toEqual([
+      `warning D1: Column D, "Fee", is not read: ${amounts}. It holds 2 cells.`,
+      `warning E1: Column E, "Carry", is not read: ${amounts}. It holds 2 cells.`,
+      'note F1: Column F, "Round", is not read: its cells are not what a deal keeps as size of the round.',
+      `warning G1: Column G, "Term sheet", is not read: ${none}. It holds 2 cells.`,
+      'note H1: Column H, "Offered", is not read: its cells are not what a deal keeps as amount offered to us.',
+      `warning I1: Column I, "LOI", is not read: ${none}. It holds 1 cell.`,
+      `warning J1: Column J, "Document", is not read: ${none}. It holds 2 cells.`,
+      `warning K1: Column K, "Terms", is not read: ${none}. It holds 2 cells.`,
+    ]);
+  });
+
+  it('takes a fee below one for a part of a hundred beside a larger one, and asks about it alone', () => {
+    const fees = (...numbers: string[]): BookFileReading =>
+      read(
+        'Deal | Sponsor | Date received | Mgmt fee | Our share of costs',
+        ...numbers.map(
+          (one, i) => `Project Alder ${i + 1} | Example Harbor Partners | 2026-10-01 | ${one} | 50`,
+        ),
+      );
+    const mixed = fees('2', '0.75', '0.5');
+    expect(mixed.rows.map(({ values }) => values.offeredFee)).toEqual(['0.02', '0.0075', '0.005']);
+    const alone = fees('0.75', '0.5');
+    expect(alone.rows.map(({ values }) => values.offeredFee)).toEqual([null, null]);
+    expect(sheetOf(alone).needs.map(({ field }) => field)).toEqual(['percentStyle']);
+  });
+
+  it('tells a bid from the day of one, and the day of a decision from the decision', () => {
+    const bids = read(
+      'Deal          | Sponsor                 | Date received | Bid        | Bid date   | Decision',
+      'Project Alder | Example Harbor Partners | 2026-10-01    | 12,000,000 | 2026-10-20 | Passed',
+      'Project Birch | Example Harbor Partners | 2026-10-02    | 9,000,000  | 2026-10-21 | Taken',
+    );
+    expect(columnsOf(bids).slice(3)).toEqual([
+      'D Bid: none',
+      'E Bid date: answerBy',
+      'F Decision: outcome',
+    ]);
+    const decided = read(
+      'Deal          | Sponsor                 | Date received | Decision   | Closed',
+      'Project Alder | Example Harbor Partners | 2026-10-01    | 2026-10-20 | 2026-12-15',
+      'Project Birch | Example Harbor Partners | 2026-10-02    | 2026-10-21 | 2026-12-16',
+    );
+    // A deal that closed on a day is not expected to close on it.
+    expect(columnsOf(decided).slice(3)).toEqual(['D Decision: decidedOn', 'E Closed: none']);
+    expect(saidLines(sheetOf(decided))[0]).toBe(
+      'note D1: Column D, "Decision", is read as the decision date. Check that this is right.',
+    );
+  });
+
+  it('never takes a deal a committee approved for one that is done', () => {
+    // Its stage says so, and an approval is given here: the row is stopped with what to do.
+    const decisions = read(
+      'Deal          | Sponsor                 | Date received | IC decision | IC date',
+      'Project Alder | Example Harbor Partners | 2026-10-01    | Approved    | 2026-11-02',
+      'Project Birch | Example Harbor Partners | 2026-10-02    | Declined    | 2026-11-02',
+    );
+    expect(columnsOf(decisions).slice(3)).toEqual(['D IC decision: stage', 'E IC date: decidedOn']);
+    expect(decisions.rows.map(({ values }) => [values.stage, values.outcome ?? null])).toEqual([
+      ['deal_stage.approved', null],
+      ['deal_stage.passed', null],
+    ]);
+    // Beside the stage it is what became of the deal, and "Approved", "Yes" and "No" do not say that.
+    for (const word of ['Approved', 'Yes', 'No', 'Accepted']) {
+      const reading = read(
+        'Deal          | Sponsor                 | Date received | Stage     | Outcome',
+        `Project Alder | Example Harbor Partners | 2026-10-01    | IC        | ${word}`,
+        'Project Birch | Example Harbor Partners | 2026-10-02    | Diligence |',
+      );
+      expect(columnsOf(reading)[4], word).toBe('E Outcome: outcome');
+      expect(reading.rows[0]?.values.outcome, word).toBeNull();
+      expect(sheetOf(reading).needs, word).toEqual([
+        expect.objectContaining({ label: `Outcome "${word}"` }),
+      ]);
+    }
+  });
+
+  it('leaves out whether a deal is closed or invested, for "No" is no pass', () => {
+    const reading = read(
+      'Deal          | Sponsor                 | Date received | Stage     | Closed | Invested',
+      'Project Alder | Example Harbor Partners | 2026-10-01    | IC        | No     | No',
+      'Project Birch | Example Harbor Partners | 2026-10-02    | Diligence | No     | No',
+    );
+    expect(columnsOf(reading).slice(4)).toEqual(['E Closed: none', 'F Invested: none']);
+    expect(reading.rows.map(({ values }) => values.stage)).toEqual([
+      'deal_stage.ic',
+      'deal_stage.diligence',
+    ]);
+    expect(reading.rows.every(({ values }) => (values.outcome ?? null) === null)).toBe(true);
+  });
+
+  it('takes our ask for what we would commit, and for what we asked once the deals are over', () => {
+    const open = read(
+      'Deal          | Sponsor                 | Date received | Our ask ($m) | Stage',
+      'Project Alder | Example Harbor Partners | 2026-10-01    | 20           | IC',
+      'Project Birch | Example Harbor Partners | 2026-10-02    | 25           | Diligence',
+    );
+    expect(columnsOf(open)[3]).toBe('D Our ask ($m): targetCommitment');
+    const over = read(
+      'Deal          | Sponsor                 | Date received | Our ask ($m) | Allocated ($m) | Outcome',
+      'Project Alder | Example Harbor Partners | 2026-10-01    | 20           | 15             | Taken',
+      'Project Birch | Example Harbor Partners | 2026-10-02    | 25           |                | Passed',
+    );
+    expect(columnsOf(over).slice(3)).toEqual([
+      'D Our ask ($m): askedAmount',
+      'E Allocated ($m): receivedAmount',
+      'F Outcome: outcome',
+    ]);
+  });
+
   it('keeps the words that are nothing of a deal out, with the reason', () => {
     const reading = read(
       'Deal          | Sponsor                 | Probability | Deal size   | Date received',
@@ -156,6 +284,49 @@ describe('the fields of a fund', () => {
       'G What they wanted to see: wantedToSee',
     ]);
     expect(rowLines(reading)[0]).toContain('investedShare 0.72');
+  });
+});
+
+describe('a fund and what is invested of it', () => {
+  const funds = (heading: string, one: string, other: string): BookFileReading =>
+    readSheets(
+      drawnSheet(
+        'Funds',
+        [
+          '',
+          `Fund                       | Sponsor                 | Vintage | ${heading}`,
+          `Example Harbor Partners IV | Example Harbor Partners | 2021    | ${one}`,
+          `Example Harbor Partners V  | Example Harbor Partners | 2024    | ${other}`,
+          '',
+        ].join('\n'),
+      ),
+    );
+
+  it('takes a share for one, and never an amount', () => {
+    for (const heading of ['Invested', 'Deployed']) {
+      const shares = funds(heading, '72%', '15%');
+      expect(columnsOf(shares)[3], heading).toBe(`D ${heading}: investedShare`);
+      const amounts = funds(heading, '450,000,000', '90,000,000');
+      expect(columnsOf(amounts)[3], heading).toBe(`D ${heading}: none`);
+      expect(saidLines(sheetOf(amounts))).toContain(
+        `warning D1: Column D, "${heading}", is not read: it gives amounts, and the record keeps a share here. It holds 2 cells.`,
+      );
+    }
+  });
+
+  it('keeps more than all of a fund, which invests again what comes back, and never twice of it', () => {
+    const reading = funds('% invested', '112%', '450%');
+    expect(reading.rows.map(({ values }) => values.investedShare)).toEqual(['1.12', null]);
+    expect(saidLines(reading.rows[1] ?? { findings: [] })).toEqual([
+      'warning D3: "450%" is not a share between 0% and 200%. Put it right in the file, or leave the column out.',
+    ]);
+  });
+
+  it('takes the next fund for a day, and never for a name', () => {
+    expect(columnsOf(funds('Next fund', 'Q2 2027', '2028'))[3]).toBe('D Next fund: nextRaise');
+    const names = funds('Next fund', 'Example Harbor Partners V', 'Example Harbor Partners VI');
+    expect(columnsOf(names)[3]).toBe('D Next fund: none');
+    expect(names.rows.flatMap(({ findings }) => findings)).toEqual([]);
   });
 });
 
@@ -192,7 +363,7 @@ describe('the register of restricted names', () => {
     ]);
   });
 
-  it('knows its own sheet of the workbook, by the name of the sheet or by its headings', () => {
+  it('knows its own sheet of the workbook by the name of the sheet', () => {
     const { plural } = BOOK_KIND_SPECS.restricted_name;
     const reading = readSheets(
       gridOf(plural, [
@@ -203,6 +374,19 @@ describe('the register of restricted names', () => {
     );
     expect(sheetOf(reading)).toMatchObject({ kind: 'restricted_name', confidence: 'sure' });
     expect(reading.rows[0]?.values.name).toBe('Trial Harbour Mills');
+  });
+
+  it('is not told by those headings alone, which a list of who is away has too', () => {
+    const away = [
+      ['Name', 'Reason', 'From', 'To'],
+      ['Sam Example', 'Holiday', '2026-12-21', '2027-01-04'],
+      ['Alex Example', 'Training', '2026-11-09', '2026-11-13'],
+    ];
+    for (const name of ['Away', 'Sheet1']) {
+      const reading = readSheets(gridOf(name, away));
+      expect(sheetOf(reading), name).toMatchObject({ use: false });
+      expect(reading.rows, name).toEqual([]);
+    }
   });
 
   it('asks for the reason of a name that comes without one', () => {
