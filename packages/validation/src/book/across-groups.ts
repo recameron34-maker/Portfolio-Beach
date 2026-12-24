@@ -782,7 +782,8 @@ export function recognizeGroups(
   names: FileNames,
 ): ReadByFigure | null {
   // One that checks the others is known by its name.
-  if (context.kind === undefined && noRecordsReason(table.grid.name) !== null) return null;
+  if (context.kind === undefined && noRecordsReason(table.grid.name, context.alone) !== null)
+    return null;
   for (const groups of groupsOf(table, context, names)) {
     const read = groups.run();
     if (read !== null) return read;

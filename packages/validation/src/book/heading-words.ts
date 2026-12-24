@@ -747,6 +747,11 @@ export const EXCHANGE_RATE =
   'it is an exchange rate, and amounts are kept in the currency they are given in';
 export const FORECAST = 'it is a forecast, not a figure on record';
 const ESTIMATE = 'it is an estimate, not a figure on record';
+
+/** What a spreadsheet writes over the rows of a pivot table, and over its figures. */
+export const PIVOT_ROWS = /^(?:row labels|zeilenbeschriftungen|\u00e9tiquettes de lignes)$/i;
+export const PIVOT_FIGURES =
+  /^(?:sum|count|average|max|min) of |^(?:summe|anzahl) von |^somme de /i;
 /** A total that grows down a ledger, whose lines are each recorded. */
 export const RUNNING = 'it adds up the lines so far, and each line is recorded';
 export const OF_ONE_PERIOD =

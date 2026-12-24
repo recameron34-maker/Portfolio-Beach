@@ -126,6 +126,10 @@ Date | Company | Vehicle | Contribution | Distribution
       'Value today',
       'Hypothetical exit',
       'Assumed sale at NAV',
+      'NAV, not cash',
+      'Q3 mark (no payment)',
+      'Unrealised value, not received',
+      'Value at 30 Sep 2026, no cash moved',
     ])
       expect(isValueNow(words), words).toBe(true);
     for (const words of [
@@ -138,6 +142,9 @@ Date | Company | Vehicle | Contribution | Distribution
       'Capital call',
       'Market purchase',
       'Interest',
+      'Shares received, no cash',
+      'Not cash',
+      'Dividend, not paid',
     ])
       expect(isValueNow(words), words).toBe(false);
     for (const words of [

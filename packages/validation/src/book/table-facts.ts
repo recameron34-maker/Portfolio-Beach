@@ -58,6 +58,8 @@ export interface FileContext extends ValueContext {
   unlisted: Unlisted;
   /** The workbook the private area gives out, in which a share is written as a part of one. */
   isTemplate: boolean;
+  /** Whether no other sheet of the file has rows that this one could add up or check. */
+  isAlone: (grid: BookGrid) => boolean;
   /** Whose figures the workbook holds, as its own cover or summary says it. */
   workbook?: ReadonlyMap<BookParty, Fact>;
   /** What its cover, its read-me and its notes say of the currency, the unit and the day. */

@@ -28,6 +28,7 @@ import { OF_NO_NAMES, ofNoNames } from './list-of-nobody.js';
 import { FileNames } from './names.js';
 import { readOnItsSide, withWholeSides } from './on-its-side.js';
 import { OTHER_LIST, isHeadOfList, otherList } from './other-lists.js';
+import { asList, hasRows } from './pivot.js';
 import { isOfPlans } from './plan-words.js';
 import { withoutOthers } from './people-of-others.js';
 import { plannedSheet, withPlanned } from './planned.js';
@@ -510,7 +511,8 @@ function recognizeDraft(
     draft.recognition = { ...recognize(draft.table, own), plain: true };
     return;
   }
-  const { table, findings } = byItsYear(draft.table, context.fileName);
+  const list = asList(draft.table, context) ?? draft.table;
+  const { table, findings } = byItsYear(list, context.fileName);
   draft.table = table;
   const byFigure =
     recognizeByFigure(table, context, names) ??
@@ -683,14 +685,14 @@ function endsInHeadings({ rows }: BookGrid): boolean {
 }
 
 /** Why a sheet without a table of records is left out. */
-function withoutTable(draft: Draft): BookSheet {
+function withoutTable(draft: Draft, isAlone: boolean): BookSheet {
   const { grid, name } = draft;
   if (filledRows(grid) === 0)
     return leftOut(
       draft,
       say('empty_sheet', 'note', 'Its cells are empty. A chart or a picture is not read.'),
     );
-  const reason = noRecordsReason(name);
+  const reason = noRecordsReason(name, isAlone);
   if (reason !== null) return leftOut(draft, say('no_records', 'note', reason));
   if (filledRows(grid) === 1)
     return leftOut(draft, say('no_rows', 'note', 'It has one row and nothing under it.'));
@@ -738,7 +740,8 @@ function readAsItIs(draft: Draft, file: FileContext): { sheet: BookSheet; rows: 
   const own = file.isTemplate && choice?.kind === undefined;
   const notKept = own ? templateReason(draft.name, filledRows(draft.grid) - 1) : null;
   if (notKept !== null) return only(leftOut({ ...draft, recognition: null }, notKept));
-  if (table === null || recognition === null) return only(withoutTable(draft));
+  if (table === null || recognition === null)
+    return only(withoutTable(draft, file.isAlone(draft.grid)));
   const { kind, use, finding, confidence } = recognition;
   if (kind === null || !use)
     return only(leftOut(draft, finding ?? say('not_recognized', 'warning', ''), confidence));
@@ -926,11 +929,14 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     }));
   });
   let drafts = ofGrids.flatMap((one) => one.drafts);
-  const contextOf = ({ table, choice }: Draft): SheetContext => ({
+  const withRows = grids.filter(hasRows).map(({ name }) => name);
+  const isAlone = ({ name }: BookGrid): boolean => withRows.every((other) => other === name);
+  const contextOf = ({ table, choice, grid }: Draft): SheetContext => ({
     ...context,
     titles: table === null ? [] : titlesOf(table),
     fileName,
     only: grids.length === 1,
+    alone: isAlone(grid),
     kind: choice?.kind ?? (template && table !== null ? templateKind(table.name) : undefined),
     given: choice?.columns,
     choice,
@@ -1021,6 +1027,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     details: new Details(names),
     unlisted,
     isTemplate: template,
+    isAlone,
     workbook: template || isEntryWorkbook ? new Map() : ofWorkbook(grids),
     saidOfAll: template || isEntryWorkbook ? undefined : new WorkbookFacts(grids, input.today),
     writing: together(
