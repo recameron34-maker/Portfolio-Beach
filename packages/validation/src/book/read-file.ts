@@ -9,6 +9,8 @@ import { recognizeByClosing } from './by-closing.js';
 import { recognizeByFigure } from './by-figure.js';
 import { recognizeByGroup, recognizeByParty, withDifferences } from './by-group.js';
 import type { ReadByFigure, Turned } from './by-figure.js';
+import { companiesAndFunds } from './companies-and-funds.js';
+import type { PartOfList } from './companies-and-funds.js';
 import { openCorner } from './corner-word.js';
 import { cellsUnder, isMoney, together, writingOf } from './columns.js';
 import { isNumber, isOurs } from './contents.js';
@@ -110,6 +112,8 @@ interface Draft {
   isUnderRecord?: true;
   /** Such a page beside a table, which has an entry of its own whatever it holds. */
   isBeside?: true;
+  /** It is the companies or the funds of a list that holds both. */
+  part?: PartOfList;
 }
 
 /** Rows with something in them, from a row on. */
@@ -580,6 +584,43 @@ function leaveOthers(draft: Draft, context: SheetContext, names: FileNames): voi
   draft.recognition = ofClients ?? withoutOthers(table, recognition, context, names);
 }
 
+/** A list with companies and funds of sponsors as the two it is, or as the one it was. */
+function inKinds(
+  draft: Draft,
+  context: SheetContext,
+  choices: ReadonlyMap<string, BookSheetChoice>,
+  isTaken: (name: string) => boolean,
+): Draft[] {
+  const { table, page, entry } = draft;
+  if (table === null || page !== undefined || entry !== undefined) return [draft];
+  const parts = companiesAndFunds(table, context, isTaken);
+  return parts === null
+    ? [draft]
+    : parts.map((part) => {
+        const { name } = part.table;
+        return { ...draft, ...part, name, choice: choices.get(name), part };
+      });
+}
+
+/** What is read of such a part, without a word about the rows that are with the other one. */
+function asPart(
+  { part }: Draft,
+  { sheet, rows }: { sheet: BookSheet; rows: BookReadRow[] },
+): { sheet: BookSheet; rows: BookReadRow[] } {
+  if (part === undefined) return { sheet, rows };
+  const text = (row: number): string => rowText(part.whole.rows[row] ?? []);
+  const own = part.skipped.map(({ row, reason }) => ({ row: row + 1, reason, text: text(row) }));
+  const skipped = sheet.skipped.filter(({ row }) => !part.elsewhere.has(row - 1));
+  return {
+    sheet: {
+      ...sheet,
+      findings: [part.note, ...sheet.findings],
+      skipped: [...skipped, ...own].sort((a, b) => a.row - b.row),
+    },
+    rows,
+  };
+}
+
 /** The fields that say which investment some figures are of. */
 const PARTIES = ['fund', 'company', 'investmentNumber'] as const;
 /** What can be settled by the names on the other sheets: whose fund it is, whose total it is. */
@@ -959,6 +1000,14 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     given: choice?.columns,
     choice,
   });
+  if (!template && !isEntryWorkbook) {
+    const taken = new Set([...withRows, ...drafts.map(({ name }) => name)]);
+    for (const one of ofGrids)
+      one.drafts = one.drafts.flatMap((draft) =>
+        inKinds(draft, contextOf(draft), choices, (name) => taken.has(name)),
+      );
+    drafts = ofGrids.flatMap((one) => one.drafts);
+  }
   for (const draft of drafts) {
     recognizeDraft(draft, contextOf(draft), new FileNames());
     if (isEntryWorkbook) keepApart(draft);
@@ -1069,7 +1118,9 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     file.details.add(sheet, rows);
     saysMore.set(draft, sheet);
   }
-  const read = drafts.map((draft) => (saysMore.has(draft) ? null : readDraft(draft, file)));
+  const read = drafts.map((draft) =>
+    saysMore.has(draft) ? null : asPart(draft, readDraft(draft, file)),
+  );
   const hasFigures = read.some((one) => one?.rows.some(({ kind }) => kind === 'holding') === true);
   file.details.settle(hasFigures);
   const rows = drafts.flatMap((draft, i) => {
