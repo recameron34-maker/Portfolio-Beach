@@ -539,8 +539,7 @@ class TableReader {
       bookCurrency: this.input.file.bookCurrency,
     });
     const openOf = openUnder(together, drafts);
-    const recallable = splitRecallable(kind, table, recognition.columns, lines);
-    if (recallable !== null) this.findings.push(recallable);
+    this.findings.push(...splitRecallable(kind, table, recognition.columns, lines));
     // A column that gives two fields is shown with the first.
     const byColumn = new Map([...this.read.columns].reverse().map((one) => [one.index, one]));
     return {
