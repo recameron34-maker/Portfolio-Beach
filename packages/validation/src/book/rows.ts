@@ -7,6 +7,7 @@ import { currencyNamed } from './currencies.js';
 import { datesAmong, headingKey, onlyDay, piecesOf, readHeading } from './headings.js';
 import { howFarBy, isLineOfGap } from './how-far.js';
 import type { Unplaced, Verdict } from './how-far.js';
+import { isOfSale, saysHowLikely } from './how-likely.js';
 import { canBeProposed, saysHowFar } from './in-pipeline.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
@@ -26,6 +27,8 @@ import type { NamedLine } from './named-totals.js';
 import { isNameAlone } from './names-in-title.js';
 import { outlineRows } from './outline.js';
 import type { Outline, OutlineLine } from './outline.js';
+import { underProspects } from './no-client.js';
+import type { NoClient } from './no-client.js';
 import { isTotal } from './no-name.js';
 import { rowOfNobody } from './no-names.js';
 import { NO_PAYMENT, isBroughtForward, isSigned, valueAtTheEnd } from './no-payment.js';
@@ -134,6 +137,7 @@ export interface SortInput {
   /** The day the headings or the titles give the figures. */
   day: string | null;
   context: TermLists;
+  fileName?: string;
   /** An amount before it is rounded, or null when the cell holds none. */
   exactOf: (row: number, column: ReadColumn) => string | null;
   /** Every row is a record but a plain total, and a blank cell is blank. */
@@ -282,7 +286,7 @@ const UNDECIDED =
 const isStatus = ({ field, column: { heading }, strength }: ColumnUse): boolean =>
   (field === null || field === 'note') &&
   strength !== 'given' &&
-  (STATUS.has(heading.key) || saysHowFar(heading));
+  (STATUS.has(heading.key) || saysHowFar(heading) || saysHowLikely(heading));
 const statusIs = (
   { heading }: Pick<TableColumn, 'heading'>,
   status: string,
@@ -507,6 +511,8 @@ class Sorter {
   private readonly isProposed: boolean;
   /** What says of each row whether it was made, with the column it stands in. */
   private readonly proposals: readonly (readonly [TableColumn, (text: string) => Verdict])[];
+  /** The rows of a list of clients under a line that says "Prospects". */
+  private readonly noClients: ReadonlyMap<number, NoClient>;
   /** The column of a ledger that says what each line is, with the words for that. */
   private readonly flowType: number | null;
   private readonly types: TermWords | null;
@@ -562,8 +568,18 @@ class Sorter {
         type === 'name' || type === 'term' || type === 'email' || NAMES_A_ROW.has(key),
     );
     this.isProposed = canBeProposed(kind);
-    this.statuses = uses.flatMap((use) => (kind !== 'deal' && isStatus(use) ? [use.column] : []));
-    this.proposals = this.statuses.flatMap((column) => {
+    const isOfItsSale = ({ column: { heading } }: ColumnUse): boolean =>
+      saysHowLikely(heading) && isOfSale(table, heading, input.fileName ?? '');
+    this.statuses = uses.flatMap((use) =>
+      kind !== 'deal' && isStatus(use) && !isOfItsSale(use) ? [use.column] : [],
+    );
+    this.noClients = kind === 'client' ? underProspects(table) : new Map();
+    // On a list of clients any column can say who is only a prospect: "Type", "Relationship".
+    const saysIt =
+      kind === 'client'
+        ? uses.flatMap((use) => (use.field === null && use.strength !== 'given' ? use.column : []))
+        : this.statuses;
+    this.proposals = saysIt.flatMap((column) => {
       const texts = new Set([...cellsUnder(table, column)].map(({ text }) => text.trim()));
       const verdictOf = howFarBy(column.heading, texts, kind, input.context);
       return verdictOf === null ? [] : [[column, verdictOf] as const];
@@ -623,6 +639,8 @@ class Sorter {
       return isRow(sort)
         ? { is: 'aside', reason: REASONS.leftOut }
         : { is: 'skip', reason: REASONS.leftOut, isRecord: this.holdsRecord(sort) };
+    const noClient = isRow(sort) || sort.is === 'alone' ? this.noClients.get(row) : undefined;
+    if (noClient !== undefined) return noClient;
     const planned =
       sort.is === 'record'
         ? (this.whyPlanned(row) ?? this.input.ahead?.get(row) ?? this.whyOpen(row))
@@ -651,7 +669,7 @@ class Sorter {
       const status = this.cell(row, index)?.text.trim() ?? '';
       const isOpen = this.isProposed && DECISION.has(heading.key) && UNDECIDED.test(status);
       if (!isOpen && !SET_ASIDE.test(status)) continue;
-      return { is: 'aside', reason: statusIs({ heading }, status) };
+      return { is: 'aside', reason: statusIs({ heading }, status, this.elsewhere(row, index)) };
     }
     // One such word alone says it right under the headings, and is a name anywhere else.
     if (
@@ -743,13 +761,16 @@ class Sorter {
   /** Why a row is a proposal: its status says so, and nothing was paid on it or is worth anything yet. */
   private whyOpen(row: number): string | null {
     for (const [column, verdictOf] of this.proposals) {
-      const status = this.cell(row, column.index)?.text.trim() ?? '';
+      const { text = '', kind, percent } = this.cell(row, column.index) ?? {};
+      const status = text.trim();
       const verdict = verdictOf(status);
       if (verdict === 'made') continue;
       if (this.wasMade(row)) continue;
       if (verdict === 'open' || this.input.standing === 'no') {
         this.out.weighed.add(column);
-        return statusIs(column, status, this.elsewhere(row, column.index));
+        const isShare = kind === 'number' && percent === true;
+        const shown = isShare ? `${D(status).times('100').toFixed()}%` : status;
+        return statusIs(column, shown, this.elsewhere(row, column.index));
       }
       if (this.input.standing !== 'yes') this.out.unplaced.set(row, { column, status });
     }

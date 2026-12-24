@@ -1,10 +1,10 @@
-import type { BookKind } from '@pb/contracts';
+import type { BookFinding, BookKind } from '@pb/contracts';
 import { isClientLike } from './client-names.js';
 import { columnWords } from './columns.js';
 import { contentsOf, isNumbered, isOurs, mostAre } from './contents.js';
 import type { FileNames } from './names.js';
 import { OTHER_LIST, plainWords } from './other-lists.js';
-import { arePayments } from './payments.js';
+import { NO_PAYDAY, arePayments } from './payments.js';
 import { recognize } from './recognize.js';
 import type { ColumnUse, Recognition, SheetContext } from './recognize.js';
 import { say, upper } from './say.js';
@@ -31,6 +31,17 @@ export const CALLS_OF_VEHICLES = say(
   'warning',
   'Its amounts are calls or payments of our own vehicles, with no fund and no company beside them, and not what was committed, so nothing is read. A cash flow needs the fund or the company it was with.',
 );
+
+/** "Fund" over names that are none of ours is a fund we are in: what is missing is the day. */
+const CALLED_FUND = /^(?:our )?funds?(?: names?)?$/;
+const callsOfFunds = ({ column }: ColumnUse): BookFinding =>
+  say(
+    NO_PAYDAY,
+    'warning',
+    `Its amounts are calls or payments of the funds in ${columnWords(column)} and no column says that it gives the day each was paid, so nothing is read. Say that the rows are cash flows, and which column gives that day.`,
+    null,
+    column.cell,
+  );
 
 /** The kinds whose rows are figures of an investment. */
 const OF_AN_INVESTMENT: ReadonlySet<BookKind> = new Set([
@@ -159,5 +170,7 @@ export function accountsOfClients(
     const message = `${upper(columnWords(amounts))} gives what clients paid or got back. ${SO}`;
     return notRead(table, null, say(OTHER_LIST, 'note', message, null, amounts.cell));
   }
-  return isPromise ? notRead(table, null, CALLS_OF_VEHICLES) : null;
+  if (!isPromise) return null;
+  const funds = columns.find((one) => isCalled(one, CALLED_FUND) && !mostAre(textsOf(one), isOurs));
+  return notRead(table, null, funds === undefined ? CALLS_OF_VEHICLES : callsOfFunds(funds));
 }

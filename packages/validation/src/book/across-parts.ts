@@ -31,7 +31,7 @@ export interface Left {
   reason: (over: Over) => string;
   /** Something is lost with it. */
   isLost: boolean;
-  is: 'a check' | 'a share' | 'a sum' | 'of nobody' | 'given once';
+  is: 'a check' | 'a share' | 'a sum' | 'of nobody' | 'given once' | 'done';
 }
 
 /** What the figures under the names are. */

@@ -45,6 +45,12 @@ function sideBySide(over: readonly { letter: string; words: string }[]): BookFin
       'warning',
       `It adds figures up by period (${which}), and is not read: what was paid is recorded on its day. Add it as a list with a date on each line.`,
     );
+  if (only('case') && over.every(({ words }) => readHeading(words).period !== null))
+    return say(
+      'planned',
+      'warning',
+      `Its columns are of times that are planned (${which}). What is planned or expected is not on record, so nothing on it is read. If they are the years of a base case, say what its rows are and they are read.`,
+    );
   if (only('case'))
     return say(
       'on_its_side',

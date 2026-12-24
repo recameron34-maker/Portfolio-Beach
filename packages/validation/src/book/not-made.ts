@@ -47,10 +47,12 @@ const PLEDGE = {
   nouns:
     'soft circles|soft circle|soft commitments|soft commits|prospects|candidates|proposals|' +
     'indications of interest|indications|expressions of interest|pipeline|shortlist|short list|' +
-    'longlist|long list|wish list|wishlist',
+    'longlist|long list|wish list|wishlist|draft allocation|draft allocations|' +
+    'target allocation|target allocations|target commitments|target portfolio|model portfolio',
   states:
     'verbal|verbally|soft circled|prospective|proposed|potential|possible|indicative|indicated|' +
     'tentative|pending|interested|upcoming|in due diligence|under due diligence|in diligence|' +
+    'talking to|speaking to|speaking with|in contact with|in conversation with|in dialogue with|' +
     'under consideration|under discussion|under negotiation|under evaluation|in discussion|' +
     'in discussions|in negotiation|in negotiations|in talks|in documentation|in docs|in legal|' +
     'under exclusivity|in exclusivity|in the pipeline|in the works',
@@ -89,22 +91,23 @@ const DEEDS: Partial<Record<BookKind, Deed>> = {
   commitment: {
     ...COMMITTED,
     rows: setOf(
-      'commitments funds managers gps sponsors primaries ups ons allocations tickets names',
+      'commitments funds managers gps sponsors primaries ups ons allocations allocation tickets ' +
+        'names',
     ),
   },
   client_commitment: {
     ...COMMITTED,
     rows: setOf(
-      'commitments investors clients lps partners members subscriptions allocations tickets ' +
-        'circles ups names',
+      'commitments investors clients lps partners members subscriptions allocations allocation ' +
+        'tickets circles ups names',
     ),
   },
   holding: {
     made: setOf('invested funded closed completed acquired bought purchased paid'),
     early: setOf('signed approved agreed made'),
     awaited: setOf(
-      'closing completion funding payment signing signature approval approvals documentation docs ' +
-        'documents committee ic',
+      'closing completion funding funds payment signing signature approval approvals ' +
+        'documentation docs documents committee ic',
     ),
     later: new Set(),
     nouns: phrases(PLEDGE.nouns),
@@ -112,7 +115,7 @@ const DEEDS: Partial<Record<BookKind, Deed>> = {
     statesOfRows: phrases(PLEDGE.statesOfRows),
     rows: setOf(
       'investments coinvestments deals transactions acquisitions opportunities companies ' +
-        'positions holdings tickets names ons ups',
+        'positions holdings allocations allocation tickets names ons ups',
     ),
   },
 };
@@ -251,6 +254,9 @@ const AWAITS = phrases(
 );
 /** "Signed off" and "closed-end" are not of the deed. */
 const IS_ELSE = setOf('off out end ended');
+/** How the book would stand with a deal that is still to close, whatever it is worth by then. */
+const AS_IF = phrases('pro forma portfolio|pro forma book|pro forma|proforma');
+export const isProForma = (text: string): boolean => /\bpro[- ]?forma\b/i.test(text);
 /** What the committee says before anything is signed or paid. */
 const APPROVED = setOf('approved agreed');
 /** "Unfunded" is what is open of an amount, where nothing says that the deal is approved and no more. */
@@ -314,6 +320,8 @@ function sayingAt(said: Said, at: number): Saying {
     const isOpen = word === OPEN_PART && !words.some((one) => APPROVED.has(one.word));
     return found(1, 'undone', !isOpen && isOfRows(said, at, at + 1));
   }
+  const asIf = AS_IF.find((phrase) => has(words, at, phrase));
+  if (asIf !== undefined) return found(asIf.length, 'undone', isOfRows(said, at, at + asIf.length));
   const noun = deed.nouns.find((phrase) => has(words, at, phrase));
   if (noun !== undefined) return found(noun.length, 'meant', isOfRows(said, at, words.length));
   const state = deed.states.find((phrase) => has(words, at, phrase));
@@ -359,6 +367,28 @@ export function makingOf(text: string, kind: BookKind): Making | null {
   if (isMeant) return 'meant';
   if (done.size > 0) return 'made';
   return said.has('awaited') || isOnlyApproved ? 'not made' : null;
+}
+
+/** Who approves before anything is signed. */
+const COMMITTEE = setOf('ic committee board');
+/**
+ * Whether a title says that the rows of a kind were approved, and nothing of what came of it:
+ * "Approved at IC on 15 December". A list can be approved as well, so the rows or the committee
+ * have to be named. A heading over the amounts says it of them: "Approved ($m)".
+ */
+export function isOnlyApproved(text: string, kind: BookKind, isHeading = false): boolean {
+  const deed = DEEDS[kind];
+  const plain = text.trim();
+  if (deed === undefined || kind === 'cash_flow' || makingOf(plain, kind) !== null) return false;
+  const words = wordsOf(plain);
+  if (isRemark(plain, words.length)) return false;
+  const isByCommittee = words.some(({ word }) => COMMITTEE.has(word));
+  return words.some(({ word }, at) => {
+    if (word !== 'approvals' && !APPROVED.has(word)) return false;
+    // "Exits approved at IC" and "Values approved by the committee" are of something else.
+    const isAlone = word === 'approvals' && words.length === 1;
+    return isHeading || isOfRows({ words, deed }, at, at + 1, !isByCommittee && !isAlone);
+  });
 }
 
 /** What a row has once it was made: money that has moved, or a value. */

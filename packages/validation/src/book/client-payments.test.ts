@@ -124,6 +124,20 @@ Trial County Retirement System | Sample Beach Fund II | 2 | 16000000 | 2021-09-3
     }
   });
 
+  it('is told from payments of the funds we are in, which lack their day', () => {
+    const { as, said } = readList(
+      `
+Fund | Declared | Amount
+Example Growth Partners III | 2026-10-15 | 2000000
+Trial Buyout Fund IV | 2026-11-15 | 1600000`,
+      'Distributions',
+    );
+    expect(as).toBeNull();
+    expect(said).toMatch(
+      /^Its amounts are calls or payments of the funds in column A, "Fund", and no column says that it gives the day each was paid, so nothing is read\. /,
+    );
+  });
+
   it('is none where the payments are to a fund or for a company', () => {
     const { as, rows } = readList(`
 Paid on | Client | Fund | Vehicle | Type | Amount
