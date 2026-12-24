@@ -109,6 +109,7 @@ describe('the guide of the private portal', () => {
     ['What is late', 'the portal sends nothing'],
     ['Who is where', 'Time away needs no reason'],
     ['Something added by mistake', 'Once somebody else approves it'],
+    ['Something added by mistake', 'the page offers you Take a second look'],
     ['The same one twice', 'Once somebody else approves it'],
     ['Values', 'Locked as soon as it is added'],
     ['Client packages', 'an approver accepts it with a reason'],

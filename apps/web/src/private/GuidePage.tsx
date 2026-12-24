@@ -180,8 +180,9 @@ const PARTS: readonly Part[] = [
             Open the file under <b>Taken in before</b> and choose <b>Take this file back</b>, or
             open the record and choose <b>Take it back</b> beside the form it came from. You see
             what leaves the book, and what later work rests on it. Once somebody else approves it,
-            the book reads as if it had never come, and the right file goes in as a new one. The
-            page of the file and the audit trail keep saying what happened.
+            the book reads as if it had never come, and the right file goes in as a new one. While
+            you work alone, the page offers you <b>Take a second look</b> to approve it yourself.
+            The page of the file and the audit trail keep saying what happened.
           </>
         ),
       },
