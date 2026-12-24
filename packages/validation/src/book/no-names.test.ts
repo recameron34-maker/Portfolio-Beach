@@ -90,7 +90,7 @@ describe('a list whose rows go by names that are none', () => {
 
   it('is what a person says it is', () => {
     const [sheet] = readSheets([drawnSheet('Indigo', PAGE)]).sheets;
-    const choice = { sheet: sheet?.name ?? '', kind: 'quarter' as const };
+    const choice = { sheet: sheet?.name ?? '', use: true, kind: 'quarter' as const };
     expect(read('Indigo', PAGE, [choice]).sheets[0]?.use).toBe(true);
   });
 });
@@ -131,7 +131,7 @@ describe('a column whose cells name nobody', () => {
   });
 
   it('is taken as a person says', () => {
-    const choice = { sheet: 'Flows', columns: { E: 'vehicle' } };
+    const choice = { sheet: 'Flows', use: true, columns: { E: 'vehicle' } };
     expect(namesOn(read('Flows', FLOWS('Operating'), [choice]), 'vehicle')).toEqual([
       'Operating',
       'Operating',

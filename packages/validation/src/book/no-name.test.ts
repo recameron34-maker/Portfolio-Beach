@@ -165,12 +165,27 @@ describe('names that stay names', () => {
 });
 
 describe('names that are none for a good part', () => {
-  it('takes two that are none for proof, when they are a quarter of all', () => {
-    expect(areNoNames(['Opening cash', 'Trial Cedar', 'Closing cash'])).toBe(true);
-    expect(areNoNames(['Vehicle', 'Sponsor', 'Sector', 'Trial Cedar', 'Cost'])).toBe(true);
+  it('takes three of four for proof, and never one alone', () => {
+    expect(areNoNames(['Opening cash', 'Calls expected', 'Trial Cedar', 'Closing cash'])).toBe(
+      true,
+    );
+    expect(areNoNames(['Opening cash', 'Trial Cedar', 'Closing cash'])).toBe(false);
+    expect(areNoNames(['Opening cash'])).toBe(false);
     expect(areNoNames(['Trial Cedar', 'Demo Quartz', 'Cash', 'Sample Elm'])).toBe(false);
     const many = Array.from({ length: 9 }, (_, i) => `Trial Cedar ${String(i)} Holdings`);
     expect(areNoNames([...many, 'Cash', 'Other'])).toBe(false);
+  });
+
+  it('takes the labels of a page for that, from the first of them', () => {
+    expect(areNoNames(['Vehicle', 'Sponsor', 'Sector', 'Trial Cedar', 'Demo Quartz'])).toBe(true);
+    expect(areNoNames(['Trial Cedar', 'Vehicle', 'Sponsor', 'Demo Quartz'])).toBe(false);
+  });
+
+  it('leaves a company its parts, and a list what closes it', () => {
+    expect(
+      areNoNames(['Trial Cedar Holdings', 'Initial investment', 'Follow-on', 'Demo Oak Foods']),
+    ).toBe(false);
+    expect(areNoNames(['Trial Cedar', 'Total', 'Average', 'Other investors'])).toBe(false);
   });
 
   it('counts a word that heads columns too, where it does not stand alone', () => {

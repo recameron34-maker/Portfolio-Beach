@@ -324,6 +324,8 @@ class TableReader {
   private readonly needs: BookSheet['needs'] = [];
   /** What the person said of every row. */
   private readonly given = new Map<string, Fact>();
+  /** Whether it reads the rows that are left out, for the sums alone. */
+  private isApart = false;
   /** What the sheet says of every row, outside its table. */
   private taken: ReadonlyMap<string, Fact> = new Map();
   private readonly read: ColumnsRead;
@@ -573,6 +575,7 @@ class TableReader {
       file: { ...file, unlisted: new Unlisted(file, []), details: file.details.apart() },
     });
     apart.taken = this.taken;
+    apart.isApart = true;
     for (const key of this.partly) apart.partly.add(key);
     const drafts = leftOut.flatMap((record, i) => apart.draftsOf(record, i));
     apart.settleCurrency(drafts, titles);
@@ -1514,7 +1517,7 @@ class TableReader {
   /** A name that is none stays off the record it stands on: the company of a deal that says "tbc". */
   private leaveNobody(values: Map<string, Filled>, findings: BookFinding[]): void {
     const { kind, recognition, file } = this.input;
-    if (recognition.plain === true) return;
+    if (recognition.plain === true || this.isApart) return;
     for (const [key, filled] of values) {
       const isGiven =
         this.given.has(key) ||

@@ -89,11 +89,11 @@ describe('a row that holds what the rows over it add up to', () => {
         Example Cedar Holdings | Sample Beach Co-Invest I | 2021-08-15 | Contribution | 1,250,000
         Example Birch Group    | Sample Beach Co-Invest I | 2022-03-10 | Contribution | 8,000,000
         Example Cedar Holdings | Sample Beach Co-Invest I | 2024-06-30 | Distribution | 2,000,000
-        Everything called      | Sample Beach Co-Invest I | 2024-12-31 | Contribution | 21,250,000
+        Example Beach Holdings | Sample Beach Co-Invest I | 2024-12-31 | Contribution | 21,250,000
         `,
       ),
     ).toEqual([
-      `6 warning: "Everything called" holds exactly what rows 2 to 4 add up to, in amount. ${LEAVE}`,
+      `6 warning: "Example Beach Holdings" holds exactly what rows 2 to 4 add up to, in amount. ${LEAVE}`,
     ]);
   });
 

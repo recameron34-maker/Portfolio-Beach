@@ -1,5 +1,11 @@
 import { currencyNamed } from './currencies.js';
-import { knownHeading, namesFigure, readHeading } from './headings.js';
+import {
+  headingKey,
+  isWordOfHeadings,
+  knownHeading,
+  namesFigure,
+  readHeading,
+} from './headings.js';
 import type { Heading } from './headings.js';
 import { wordsOfName } from './names.js';
 import { isSaidOfSum, meansAll } from './total-names.js';
@@ -22,19 +28,20 @@ const areOf = (words: readonly string[], ...lists: readonly ReadonlySet<string>[
 
 /* ---- A number, a day, a currency ---- */
 
-/** "3M" is a company as well, and three million only where the sign of a currency stands with it. */
-const LIKE_3M = /^\d{1,2}[A-Z]$/;
+/** "3M" and "K1" are names as well, and an amount only where the sign of a currency stands with it. */
+const LIKE_3M = /^(?:\d{1,2}[A-Z]|[A-Z]\d{1,3})$/;
 const isNumber = (name: string): boolean => !LIKE_3M.test(name) && numberParts(name) !== null;
 
 /** How long some figures run, with a day or without one: "LTM", "YTD 2026", "Since inception". */
 const RUNS =
   /^(?:ltm|ntm|ytd|qtd|mtd|itd|(?:year|quarter|month|inception)[- ]to[- ]date|to date|since inception|last twelve months|(?:this|last|prior|current|next) (?:quarter|year|month))\b/i;
-const isTime = (name: string, { core, period, yearless }: Heading): boolean =>
+const isDay = (name: string): boolean =>
   dateParts(name) !== null ||
   dayOfNoYear(name) !== null ||
   letteredPeriod(name) !== null ||
-  RUNS.test(name) ||
-  (core === '' && (period !== null || yearless !== null));
+  RUNS.test(name);
+const isTime = ({ core, period, yearless }: Heading): boolean =>
+  core === '' && (period !== null || yearless !== null);
 
 /** "USD", "EUR/USD", "in $m": what amounts are written in. */
 const isUnit = (name: string, { core, currency, unit, percent }: Heading): boolean =>
@@ -172,7 +179,7 @@ const isOfSum = (name: string, words: readonly string[]): boolean =>
 
 /** Words that head columns, and that a company or a deal can be called as well. */
 const NAMES_TOO = setOf(
-  'approach art ask background bite branche broker call cap channel direction event exit exposure ' +
+  'approach art ask background balance bite branche broker call cap channel direction event exit exposure ' +
     'firm flow focus growth highlight hold horizon instrument land leverage margin mark maturity ' +
     'memo mobile nature opportunity origin pipeline preference priority profile profit project ' +
     'quarter rank region round section seed sequence series source spread stage stake street ' +
@@ -186,6 +193,34 @@ const ON_EVERY_LIST = /^(?:status|results?|comments?|remarks?|notes?)$/i;
 /** Whether some words head columns, in a table or on a page: "Sponsor", "First close". */
 const isHeading = (name: string, heading: Heading): boolean =>
   !BY_LETTER.test(name) && (knownHeading(heading) === 'certain' || ON_EVERY_LIST.test(name));
+const isLabel = (name: string): boolean => isHeading(name, readHeading(name));
+
+/* ---- A word that is of no list ---- */
+
+const OWN_WORDS = [
+  ...[ALONE_A_NAME, OF_WHOM, BESIDE_CASH, OF_ACCOUNTS, BESIDE_LEFT, FLOWS, BESIDE_FLOWS],
+  ...[STATUS, BESIDE_STATUS],
+];
+/** Words beside the day, the unit or the state of a heading, which is one all the same. */
+const BESIDE_A_HEADING = setOf(
+  'dollar dollars million millions thousand thousands billion billions full whole expressed end ' +
+    'ended ending quarter year month day date dated today audited unaudited estimate estimates ' +
+    'final draft revised actual actuals reforecast reforecasts projection projections figures ' +
+    'first second third fourth half calendar fiscal period house new existing expected also known',
+);
+/** "USDm", "EURk". */
+const WITH_UNIT = /^([a-z]{3})(?:m|mm|mn|k|bn)$/;
+/** Whether a name has a word that no list here and no heading has: whatever stands beside it, it is a name. */
+const hasOwnWord = (words: readonly string[]): boolean =>
+  words.some(
+    (word) =>
+      /^\p{L}{4,}$/u.test(word) &&
+      !BESIDE_A_HEADING.has(word) &&
+      !OWN_WORDS.some((list) => list.has(word)) &&
+      currencyNamed(WITH_UNIT.exec(word)?.[1] ?? word) === null &&
+      dayOfNoYear(`1 ${word}`) === null &&
+      !headingKey(word).split(' ').some(isWordOfHeadings),
+  );
 
 /* ---- Asked by every reader of names ---- */
 
@@ -216,12 +251,16 @@ export function whyNoName(text: string): WhyNoName | null {
   if (name === '' || isGap(name) || NOT_GIVEN.test(name)) return WHY.notYet;
   if (BY_LETTER.test(name)) return null;
   if (isNumber(name)) return WHY.number;
-  const heading = readHeading(name);
-  if (isTime(name, heading)) return WHY.time;
-  if (isUnit(name, heading) || unitNamed(name) !== null) return WHY.unit;
+  if (isDay(name)) return WHY.time;
   const words = wordsOfName(name);
-  if (isTotalLine(name, words)) return WHY.total;
-  if (WORKED_OUT.test(name)) return WHY.workedOut;
+  const isAll = isTotalLine(name, words);
+  if (!isAll && WORKED_OUT.test(name)) return WHY.workedOut;
+  // Most names are known by the first word of their own, and a book has thousands of them.
+  if (!isAll && !isSaidOfSum(name) && hasOwnWord(words)) return null;
+  const heading = readHeading(name);
+  if (isTime(heading)) return WHY.time;
+  if (isUnit(name, heading) || unitNamed(name) !== null) return WHY.unit;
+  if (isAll) return WHY.total;
   if (isSeveral(name, words)) return WHY.several;
   if (isCash(name, words)) return WHY.cash;
   if (isAccount(name)) return WHY.account;
@@ -256,14 +295,21 @@ const isAmongNames = (name: string): boolean => {
 /** So many names of a list are none before the list is one of something else. */
 const SOME = 2;
 /**
- * The names that are none, where they are a good part of all: two of them and a quarter. What holds
- * them is no list of names then, and a line more or less does not make it one. Beside another, a
- * word that heads columns is none even where a deal could be called so. What closes any list of
- * names, such as its total, says nothing of the rest.
+ * The names that are none, where the list they are on is one of something else: three of four are,
+ * or it begins with the label of a page and has another and a quarter of them. A few beside names
+ * make no other list of it: the parts of a position stand under its name, and what closes any list,
+ * such as its total, says nothing of the rest. Beside another, a word that heads columns is a label
+ * even where a deal could be called so.
  */
 export function noneAmong(names: Iterable<string>): string[] {
-  const all = [...names].filter((name) => !isAmongNames(name));
-  const none = all.filter((name) => isNoName(name) || isHeading(name, readHeading(name)));
-  return none.length >= SOME && none.length * 4 >= all.length ? none : [];
+  const all = [...names]
+    .filter((name) => !isAmongNames(name))
+    .map((name) => ({ name, isLabel: isLabel(name) }));
+  const none = all.filter(({ name, isLabel: is }) => is || isNoName(name));
+  const labels = none.filter(({ isLabel: is }) => is);
+  const isPage =
+    all[0]?.isLabel === true && labels.length >= SOME && labels.length * 4 >= all.length;
+  const areFew = none.length < SOME || (all.length - none.length) * 3 > none.length;
+  return areFew && !isPage ? [] : none.map(({ name }) => name);
 }
 export const areNoNames = (names: Iterable<string>): boolean => noneAmong(names).length > 0;

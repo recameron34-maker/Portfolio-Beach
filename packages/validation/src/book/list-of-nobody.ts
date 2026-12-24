@@ -1,7 +1,8 @@
 import { columnWords } from './columns.js';
+import { idsUnder } from './headings.js';
 import { BOOK_KIND_SPECS } from './kinds.js';
-import { isTotal, noneAmong } from './no-name.js';
-import { namesSomebody, shown } from './no-names.js';
+import { isNoName, isTotal, noneAmong } from './no-name.js';
+import { isWholeNumber, namesSomebody, shown } from './no-names.js';
 import type { Recognition, SheetContext } from './recognize.js';
 import { say, upper } from './say.js';
 import { IDENTITY } from './sections.js';
@@ -20,18 +21,24 @@ import { notRead } from './wide.js';
 export const OF_NO_NAMES = 'no_names';
 
 /**
- * The names in a column, down to the last total of the list: what stands under it, such as what is
- * left to commit, is said of the total and is no row of the list.
+ * The names of the rows in a column. A text alone on its line is a heading over some rows, a day or
+ * a stage, and what stands under the last name or the last total says something of the list, such as
+ * what is left to commit: neither is a row of it.
  */
-function namesIn({ grid, ...table }: GridTable, column: number): string[] {
-  const texts = rowsUnder({ grid, ...table }).map((row) => {
-    const cells = grid.rows[row] ?? [];
-    const first = cells.find(({ text }) => text.trim() !== '')?.text ?? '';
-    return { text: cells[column]?.text.trim() ?? '', isTotal: isTotal(first) };
+function namesIn(table: GridTable, column: number): string[] {
+  const rows = rowsUnder(table).flatMap((row) => {
+    if (row <= table.header || table.repeats.has(row)) return [];
+    const texts = (table.grid.rows[row] ?? []).map(({ text }) => text.trim());
+    const filled = texts.filter((text) => text !== '');
+    const name = texts[column] ?? '';
+    if (filled.length < 2) return [];
+    return { name, isTotal: isTotal(filled[0] ?? ''), isNone: name === '' || isNoName(name) };
   });
-  const last = texts.findLastIndex(({ isTotal: closes }) => closes);
-  const own = last > 0 ? texts.slice(0, last) : texts;
-  return [...new Set(own.flatMap(({ text }) => text || []))];
+  const total = rows.findLastIndex((one) => one.isTotal);
+  const own = total > 0 ? rows.slice(0, total) : rows;
+  const last = own.findLastIndex(({ isNone }) => !isNone);
+  const all = last < 0 ? own : own.slice(0, last + 1);
+  return [...new Set(all.flatMap(({ name }) => (isWholeNumber(name) ? [] : name || [])))];
 }
 
 /** The entry of a table whose rows go by names that are none; null for every other one. */
@@ -46,7 +53,7 @@ export function ofNoNames(
   if (kind === null || plain === true || finding?.code === OF_NO_NAMES) return null;
   if (!recognition.use && finding?.code !== 'which_kind') return null;
   for (const { field, column, strength } of columns) {
-    if (field === null || strength === 'given') continue;
+    if (field === null || strength === 'given' || idsUnder(column.heading) !== null) continue;
     if (!IDENTITY[kind].includes(field) || !namesSomebody(kind, field)) continue;
     const none = noneAmong(namesIn(table, column.index));
     if (none.length === 0) continue;

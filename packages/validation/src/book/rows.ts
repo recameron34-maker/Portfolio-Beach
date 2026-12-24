@@ -675,7 +675,11 @@ class Sorter {
     const names = this.identity.flatMap(({ field: { key, party }, index, use }) => {
       const text = this.textOf(row, index);
       const isKnown =
-        use.strength === 'given' || (party !== undefined && this.input.isListed?.(party, text));
+        use.strength === 'given' ||
+        use.stands !== undefined ||
+        // The first payment for a company stands under it, and is a part of its position.
+        (index === this.mixed && this.company !== null && isSecurity(text)) ||
+        (party !== undefined && this.input.isListed?.(party, text));
       return text === '' || isGap(text) ? [] : [{ field: key, text, isKnown }];
     });
     if (this.input.plain || names.some(({ isKnown }) => isKnown === true)) return null;

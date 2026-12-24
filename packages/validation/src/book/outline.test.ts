@@ -629,17 +629,17 @@ describe('a name with the sum of the rows under it, in the column of the names',
       OF_ONE,
       'Company | Cost | FMV',
       `${CEDAR} | 9000000 | 11000000`,
-      other('Other investments'),
+      other('Trial Sequoia Group'),
       ...second,
     );
     expect(records(reading, 'company')).toEqual([
       `3 | ${CEDAR}`,
-      '4 | Other investments',
+      '4 | Trial Sequoia Group',
       `5 | ${PINE}`,
       `6 | ${ELM}`,
     ]);
     expect(said(reading)).toEqual([
-      'warning A4: Row 4 ("Other investments") gives exactly what rows 5 and 6 add up to. Leave out row 4 if it is their sum, or rows 5 and 6 if they are its parts: the book would have them twice.',
+      'warning A4: Row 4 ("Trial Sequoia Group") gives exactly what rows 5 and 6 add up to. Leave out row 4 if it is their sum, or rows 5 and 6 if they are its parts: the book would have them twice.',
     ]);
   });
 

@@ -551,7 +551,7 @@ class Trial {
         Object.assign(use, { unknown: true, reason: NO_VEHICLES });
         return;
       }
-      const ofNobody = columnOfNobody(kind, first.field, contents);
+      const ofNobody = columnOfNobody(kind, first.field, this.table, use.column.index, contents);
       if (ofNobody !== null) {
         Object.assign(use, { unknown: true, reason: ofNobody });
         return;
@@ -590,13 +590,13 @@ class Trial {
           continue;
         }
         // A name that is a number is a count: "Positions" over 12, and "Deals" over 2, 2 and 3.
-        const areNumbers = !fitting && contents.numbers === contents.filled;
         const isCount =
           field.type === 'name'
-            ? areNumbers || areCounted(contents)
-            : kind === 'deal' &&
+            ? (!fitting && contents.numbers === contents.filled) || areCounted(contents)
+            : // "% of deal" has the share of each and the name of none.
+              kind === 'deal' &&
               field.key === 'name' &&
-              (areNumbers || isHowMany(heading, contents));
+              (heading.percent || isHowMany(heading, contents));
         if (isCount || (!fitting && !certain)) {
           if (!oneFits)
             use.reason ??= `its cells are not what ${withArticle(kind)} keeps as ${inSentence(field.label)}`;
