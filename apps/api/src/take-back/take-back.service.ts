@@ -47,6 +47,8 @@ interface FileFacts {
   fileName: string;
   source: 'book' | 'entry';
   isOut: boolean;
+  /** It was taken back, and something of it stayed: what a row brought along has no row of its own. */
+  isPart: boolean;
   read: number;
   waiting: number;
   inTheBook: number;
@@ -94,7 +96,7 @@ export class TakeBackService {
   async show(principal: Principal, requestId: string, fileId: string): Promise<TakeBack> {
     requireUuid(fileId, NOT_FOUND);
     return this.db.run(principal, requestId, async (tx) =>
-      answer(tx, principal, await look(tx, fileId)),
+      answer(tx, principal, await look(tx, fileId), this.adapters.clock.zone),
     );
   }
 
@@ -112,7 +114,8 @@ export class TakeBackService {
         const at = new Date(this.adapters.clock.now());
         if (body.command === 'ask') await this.ask(tx, audit, principal, now, body, at);
         else await this.decide(tx, audit, principal, now, { ...body, command: body.command }, at);
-        return answer(tx, principal, body.command === 'approve' ? await look(tx, fileId) : now);
+        const then = body.command === 'approve' ? await look(tx, fileId) : now;
+        return answer(tx, principal, then, this.adapters.clock.zone);
       });
     } catch (error) {
       // The place of what goes back was taken by something no row of the file knows of.
@@ -322,6 +325,8 @@ async function originsOf(tx: Tx, kind: BookKind, recordId: string): Promise<Book
 async function factsOf(tx: Tx, fileId: string): Promise<FileFacts> {
   const found = await tx.execute<Omit<FileFacts, 'hidden'>>(sql`
     select f.id::text as id, f.file_name as "fileName", f.source, f.taken_out_by is not null as "isOut",
+        exists (select 1 from core.book_correction c
+                 where c.id = f.taken_out_by and c.result -> 'stayed' <> '[]'::jsonb) as "isPart",
         count(r.id)::int as read,
         count(r.id) filter (where r.status in ('validated', 'flagged'))::int as waiting,
         count(r.id) filter (where r.status = 'promoted' and r.taken_out_by is null)::int as "inTheBook"
@@ -338,7 +343,7 @@ async function factsOf(tx: Tx, fileId: string): Promise<FileFacts> {
 async function look(tx: Tx, fileId: string): Promise<Look> {
   const file = await factsOf(tx, fileId);
   if (file.hidden > 0) return { file, plan: null, stops: HIDDEN };
-  if (file.inTheBook === 0) return { file, plan: null, stops: whyNothing(file) };
+  if (file.inTheBook === 0 && !file.isPart) return { file, plan: null, stops: whyNothing(file) };
   const plan = await correctionStep(tx, () => planOf(tx, fileId));
   if (plan.written.elsewhere.length > 0) return { file, plan: null, stops: NOT_ALL_KNOWN };
   // One that found everything as it stood moves nothing, and is taken back all the same: until then
@@ -391,6 +396,7 @@ async function answer(
   tx: Tx,
   { userId }: Principal,
   { file, plan, stops }: Look,
+  zone: string,
 ): Promise<TakeBack> {
   // What was written about a file may be about the rows of it that are not shown (SEC-5.3): it is
   // told to those who read all of it, and to whoever wrote it.
@@ -402,7 +408,7 @@ async function answer(
     fileId: file.id,
     fileName: file.fileName,
     source: file.source,
-    ...(plan === null ? NOTHING : await viewOf(tx, plan, await loadLists(tx))),
+    ...(plan === null ? NOTHING : await viewOf(tx, plan, await loadLists(tx), zone)),
     stops,
     open: open === undefined ? null : { ...open.request, changed: open.shown !== plan?.digest },
     earlier: requests.flatMap(({ request }) => (request.state === 'Asked' ? [] : [request])),

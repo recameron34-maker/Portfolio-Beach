@@ -51,6 +51,7 @@ import type { HeldFile, ReadingNow } from './held-files.js';
 import { isToKeep, offerOf, waitsToBeKept } from './keep-as.js';
 import { FilesToKeep } from './KeepFiles.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
+import { whatStayed } from './take-back.js';
 import { TakeBacksWaiting } from './TakeBacksWaiting.js';
 import './book.css';
 
@@ -150,8 +151,8 @@ function lineOf(
       // As the list of files has it: someone else may have added its rows since it was taken in.
       const now = listed ?? file.taken;
       const { tone, words } = leftWords(now.counts, listed?.outcome);
-      if (listed?.outcome === 'taken_back')
-        return line(tone, words, 'Nothing of it is in the book any more.');
+      if (listed?.outcome === 'taken_back' || listed?.outcome === 'partly_taken_back')
+        return line(tone, words, whatStayed(listed.outcome === 'partly_taken_back'));
       const then = notInBook(file.taken) === null ? `${file.taken.words}.` : '';
       return line(tone, words, notInBook(now) ?? then);
     }
@@ -365,7 +366,7 @@ function TakenInBefore({ roles }: { roles: readonly string[] }): ReactNode {
             'files_taken_in',
             [
               ['File', 'text', (file) => file.fileName],
-              ['State', 'text', (file) => leftWords(file.counts).words],
+              ['State', 'text', (file) => leftWords(file.counts, file.outcome).words],
               ['Taken in', 'moment', (file) => file.receivedAt],
               ['By', 'text', (file) => file.receivedBy],
               ['Rows', 'count', (file) => file.rowCount],

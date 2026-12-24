@@ -269,5 +269,10 @@ describe('what a reading leaves', () => {
     expect(addedBefore(now.rows, file.rows)).toBe(0);
     const again = await take(STAND_IN_FILES.once, { choices: answered('yes') });
     expect(addedBefore(now.rows, again.file.rows)).toBe(7);
+    // What was taken back is not in the book any more; what was there before the file came is.
+    const back = again.file.rows.map((row) => ({ ...row, takenBack: true }));
+    expect(addedBefore(now.rows, back)).toBe(0);
+    const known = back.map((row) => ({ ...row, effect: 'unchanged' as const }));
+    expect(addedBefore(now.rows, known)).toBe(7);
   });
 });

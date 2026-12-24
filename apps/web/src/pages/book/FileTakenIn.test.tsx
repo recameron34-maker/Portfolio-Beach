@@ -6,6 +6,7 @@ import type {
   BookFile,
   BookLink,
   BookRow,
+  IntakeFile,
   UnderwritingWaitingCase,
 } from '@pb/contracts';
 import { setCredential } from '../../app/session.js';
@@ -692,6 +693,36 @@ describe('A file taken in', () => {
           'Whether its rows are the ones here could not be looked up: compare the two before you add them.',
         ),
       { timeout: 3000 },
+    );
+  });
+
+  it('tells so of a file of which a part was taken back, and counts what stayed of it', async () => {
+    const first = takeAgain(STAND_IN_FILES.flows, {});
+    approveAll(first);
+    const again = takeAgain(STAND_IN_FILES.flows, {
+      sheets: [{ sheet: STAND_IN_FILES.flows, use: true, scale: '1000' }],
+    });
+    const list = api.answer('GET', '/api/v1/intake/files?source=book')?.body as {
+      items: IntakeFile[];
+    };
+    const items = list.items.map((file) =>
+      file.id === first.id ? { ...file, outcome: 'partly_taken_back' } : file,
+    );
+    api.once(/intake\/files/, () => ({ status: 200, body: { ...list, items } }));
+    const then = api.answer('GET', `/api/v1/book/files/${first.id}`)?.body as BookFile;
+    // Three of those it added stayed, and what was on record before it came is there as well.
+    const added = then.rows.filter(({ effect }) => effect === 'new');
+    const gone = new Set(added.slice(3).map(({ id }) => id));
+    const rows = then.rows.map((row) => (gone.has(row.id) ? { ...row, takenBack: true } : row));
+    api.once(new RegExp(`/book/files/${first.id}$`), () => ({
+      status: 200,
+      body: { ...then, rows },
+    }));
+    at.id = again.id;
+    api.signIn(['approver']);
+    renderWithQuery(<FileTakenInPage />);
+    expect(await screen.findByTestId('added-from-another')).toHaveTextContent(
+      `If this is the same file, read another way, ${198 - gone.size} of the rows here are in the book already: added again, they would be there twice.`,
     );
   });
 

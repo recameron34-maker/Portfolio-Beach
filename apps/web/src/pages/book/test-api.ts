@@ -2161,7 +2161,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
             exceptions: 0,
             rowVersion: 1,
             ...(file.takenBack !== undefined
-              ? { outcome: 'taken_back' }
+              ? { outcome: file.takenBack.isPart ? 'partly_taken_back' : 'taken_back' }
               : file.takeBackAsked === true
                 ? { outcome: 'take_back_asked' }
                 : file.setAside !== undefined

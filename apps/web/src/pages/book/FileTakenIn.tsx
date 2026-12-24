@@ -546,9 +546,11 @@ function TakenInFile({
   };
   const onFailed = (words: string): void => say('bad', words);
   // Also of rows that say what was on record already: they hold on to it until they are taken back.
+  // What a row brought along can stay when the row does not.
   const mayTakeBack =
     canUse(roles, 'takeBack') &&
-    file.rows.some(({ status, takenBack }) => status === 'promoted' && takenBack !== true);
+    (file.takenBack?.isPart === true ||
+      file.rows.some(({ status, takenBack }) => status === 'promoted' && takenBack !== true));
   const [isTaking, setIsTaking] = useState(cameToTakeBack && mayTakeBack);
   // A request that waits stays in sight: whoever decides on it comes here for that.
   const waits = file.takeBackAsked === true;

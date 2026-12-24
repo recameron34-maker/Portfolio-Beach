@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import type { Tx } from '@pb/db';
 import type { BookLists } from '@pb/validation';
-import { fmtDate } from '../common/dates.js';
+import { dayOnRecord, fmtDate } from '../common/dates.js';
 import { fmtAmount, fmtQuantity, fmtShare } from '../common/format.js';
 import { asArray } from './catalog.js';
 import type { Row } from './gather.js';
@@ -50,8 +50,11 @@ export const idsNamed = (rows: readonly Titled[], values: readonly string[]): Se
     ...values.filter((value) => A_UUID.test(value)),
   ]);
 
-/** The names of these records, under whichever identity is in force. */
-export async function namesOf(tx: Tx, ids: ReadonlySet<string>): Promise<NamesById> {
+/**
+ * The names of these records, under whichever identity is in force. A call names its sponsor as
+ * every other call does: its kind and its day, in the zone given, tell it apart.
+ */
+export async function namesOf(tx: Tx, ids: ReadonlySet<string>, zone: string): Promise<NamesById> {
   if (ids.size === 0) return new Map();
   const found = await tx.execute<{ id: string; name: string | null }>(sql`
     with asked as materialized (select unnest(${asArray(ids)}::uuid[]) as id)
@@ -76,9 +79,16 @@ export async function namesOf(tx: Tx, ids: ReadonlySet<string>): Promise<NamesBy
       left join core.client l on l.id = k.client_id
       left join core.vehicle v on v.id = k.vehicle_id
      where k.id in (select id from asked)`);
-  return new Map(
-    found.rows.flatMap(({ id, name }) => (name === null ? [] : [[id, name] as const])),
-  );
+  const calls = await tx.execute<{ id: string; type: string; on: string }>(sql`
+    select x.id::text as id, x.type, ${dayOnRecord(sql`x.occurred_at`, zone)} as "on"
+      from rel.interaction x where x.id in (select unnest(${asArray(ids)}::uuid[]))`);
+  return new Map([
+    ...found.rows.flatMap(({ id, name }) => (name === null ? [] : [[id, name] as const])),
+    ...calls.rows.map(
+      ({ id, type, on }) =>
+        [id, `${type.charAt(0).toUpperCase()}${type.slice(1)}, ${fmtDate(on)}`] as const,
+    ),
+  ]);
 }
 
 const DAYS = [
@@ -97,10 +107,6 @@ export function titleOfRow(row: Titled, names: NamesById): string | null {
   const own = names.get(row.id) ?? textIn(row, 'alias') ?? textIn(row, 'short_name');
   const title = row.table.startsWith('ops.') ? textIn(row, 'title') : own;
   if (title !== undefined && title !== null) return title;
-  // A call names its sponsor as every other call does: its kind and its day tell it apart.
-  const [type, occurredAt] = [textIn(row, 'type'), textIn(row, 'occurred_at')];
-  if (type !== null && occurredAt !== null)
-    return `${type.charAt(0).toUpperCase()}${type.slice(1)}, ${fmtDate(occurredAt.slice(0, 10))}`;
   const nameOf = (column: string): string | undefined => names.get(textIn(row, column) ?? '');
   const [later, earlier] = [nameOf('later_id'), nameOf('earlier_id')];
   if (later !== undefined && earlier !== undefined)

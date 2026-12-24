@@ -200,6 +200,9 @@ export function cellsIn(
  */
 export const locatorOf = (fileId: string, rowNo: number): string =>
   `intake_file:${fileId}/row:${rowNo}`;
+/** The same of a row of stg.intake_row, by its name in a statement. */
+export const locatorIn = (row: string): SQL =>
+  sql.raw(`'intake_file:' || ${row}.intake_file_id || '/row:' || ${row}.row_no`);
 export const LOCATOR = /^intake_file:([0-9a-f-]{36})\/row:(\d+)$/;
 
 /** A row that reads well waits for approval; one with a problem waits for whoever settles it. */

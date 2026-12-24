@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, or, sql } from 'drizzle-orm';
 import type { AdapterSet, DocumentRef, Principal } from '@pb/adapters';
 import { base64Chars, canonicalJson, documentFileEnding, mayRecordKind } from '@pb/contracts';
 import type {
@@ -772,13 +772,25 @@ const takingOf = (
     ]),
   );
 
-/** The newest taking in of the same file, whatever was said about it then. */
+/**
+ * The newest taking in of the same file that waits or has rows in the book, whatever was said about
+ * it then. One that was taken back in part, or set aside once some of it was added, is in the book
+ * with the rest.
+ */
 async function takenInBefore(tx: Tx, fileHash: string): Promise<string | null> {
   const f = schema.intakeFile;
+  const isInTheBook = sql`exists (select 1 from stg.intake_row r
+    where r.intake_file_id = stg.intake_file.id and r.status = 'promoted' and r.taken_out_by is null)`;
   const found = await tx
     .select({ id: f.id })
     .from(f)
-    .where(and(eq(f.source, 'book'), sql`${f.reading} ->> 'fileHash' = ${fileHash}`, IN_THE_WAY))
+    .where(
+      and(
+        eq(f.source, 'book'),
+        sql`${f.reading} ->> 'fileHash' = ${fileHash}`,
+        or(IN_THE_WAY, isInTheBook),
+      ),
+    )
     .orderBy(desc(f.receivedAt), desc(f.id))
     .limit(1);
   return found[0]?.id ?? null;

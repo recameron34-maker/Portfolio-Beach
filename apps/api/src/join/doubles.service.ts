@@ -54,7 +54,8 @@ interface Asked {
   request: DoubleRequest;
 }
 
-type Look = { kind: DoubleKind; asked: readonly Asked[]; open: Asked | null } & (
+/** A pair as it stands, with the zone the days of its page are counted in. */
+type Look = { kind: DoubleKind; asked: readonly Asked[]; open: Asked | null; zone: string } & (
   { what: 'join'; plan: JoinPlan } | { what: 'part'; plan: PartPlan }
 );
 
@@ -86,7 +87,7 @@ export class DoublesService {
   ): Promise<DoublePair> {
     const of = kindOf(kind, ids);
     return this.db.run(principal, requestId, async (tx) =>
-      answer(tx, await look(tx, principal, of, ids)),
+      answer(tx, await look(tx, principal, of, ids, this.adapters.clock.zone)),
     );
   }
 
@@ -101,13 +102,14 @@ export class DoublesService {
     try {
       return await this.db.run(principal, requestId, async (tx, audit) => {
         await lockBook(tx);
-        const now = await look(tx, principal, of, ids);
-        const at = new Date(this.adapters.clock.now());
+        const { clock } = this.adapters;
+        const now = await look(tx, principal, of, ids, clock.zone);
+        const at = new Date(clock.now());
         const { command } = body;
         if (command === 'ask') await ask(tx, audit, principal, now, body, at);
         else if (command === 'apart') await apart(tx, audit, principal, now, body, at);
         else await decide(tx, audit, principal, now, { ...body, command }, at);
-        return answer(tx, await look(tx, principal, of, ids));
+        return answer(tx, await look(tx, principal, of, ids, clock.zone));
       });
     } catch (error) {
       // A name or a place was taken by something that came in at the same moment.
@@ -195,6 +197,7 @@ async function look(
   principal: Principal,
   kind: DoubleKind,
   [a, b]: readonly [string, string],
+  zone: string,
 ): Promise<Look> {
   const asked = await askedAbout(
     tx,
@@ -212,7 +215,7 @@ async function look(
     const plan = await correctionStep(tx, () =>
       planPart(tx, { id, kind, staysId, leavesId, moved }),
     );
-    return { kind, asked, open, what: 'part', plan };
+    return { kind, asked, open, zone, what: 'part', plan };
   }
   const [staysId, leavesId] = [open?.of.staysId ?? a, open?.of.leavesId ?? b];
   const sides = await sidesFor(tx, kind, [staysId, leavesId]);
@@ -220,13 +223,13 @@ async function look(
   if (stays === undefined || leaves === undefined)
     throw new ProblemError(404, 'not-found', NOT_FOUND);
   const plan = await correctionStep(tx, () => planJoin(tx, kind, stays, leaves));
-  return { kind, asked, open, what: 'join', plan };
+  return { kind, asked, open, zone, what: 'join', plan };
 }
 
 const shownOf = (tx: Tx, now: Look): Promise<Shown> =>
   now.what === 'part'
-    ? viewOfPart(tx, now.plan)
-    : viewOfJoin(tx, now.plan, now.open?.of.takes ?? []);
+    ? viewOfPart(tx, now.plan, now.zone)
+    : viewOfJoin(tx, now.plan, now.open?.of.takes ?? [], now.zone);
 
 async function answer(tx: Tx, now: Look): Promise<DoublePair> {
   const { kind, asked, open, what, plan } = now;

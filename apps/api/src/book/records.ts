@@ -1,4 +1,4 @@
-import { and, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { AnyColumn, SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import type {
@@ -283,6 +283,7 @@ async function originsOf(tx: Tx, records: readonly RecordRow[]): Promise<Origins
         and(
           inArray(r.targetId, byTarget),
           eq(r.status, 'promoted'),
+          isNull(r.takenOutBy),
           inArray(f.source, ['book', 'entry']),
         ),
       )

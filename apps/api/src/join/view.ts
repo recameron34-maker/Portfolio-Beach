@@ -50,6 +50,7 @@ async function readFor(
   kind: DoubleKind,
   keys: Iterable<RowKey>,
   ids: readonly (string | null)[],
+  zone: string,
 ): Promise<Read> {
   const rows = await readableRows(tx, [...new Set(keys)].map(partsOfKey));
   // That somebody was on a call is shown as the call.
@@ -69,7 +70,7 @@ async function readFor(
     [...rows.values()],
     ids.flatMap((id) => id ?? []),
   );
-  return { rows, names: await namesOf(tx, named) };
+  return { rows, names: await namesOf(tx, named, zone) };
 }
 
 const keysOf = (rows: readonly { table: string; id: string }[]): RowKey[] =>
@@ -233,7 +234,13 @@ function notesOf(plan: JoinPlan, { rows, names }: Read): string[] {
   ];
 }
 
-export async function viewOfJoin(tx: Tx, plan: JoinPlan, takes: readonly string[]): Promise<Shown> {
+/** Both views give their days in the zone they are handed. */
+export async function viewOfJoin(
+  tx: Tx,
+  plan: JoinPlan,
+  takes: readonly string[],
+  zone: string,
+): Promise<Shown> {
   const { kind, stays, leaves, naming, moves, doubled, stops, heldTwice } = plan;
   const here = keysIn(naming.get(stays.id) ?? []);
   const there = keysOf(
@@ -252,6 +259,7 @@ export async function viewOfJoin(tx: Tx, plan: JoinPlan, takes: readonly string[
       ...heldTwice.flatMap((one) => [keyOf(POSITION, one.stays), keyOf(POSITION, one.leaves)]),
     ],
     [stays, leaves].map((side) => said(side, 'sponsor_id')),
+    zone,
   );
   const chosen = new Set(takes);
   const choiceOf = new Map(
@@ -286,7 +294,7 @@ const fieldWords = (kind: DoubleKind, field: string): string => {
   return labelOf(columns[0] ?? field);
 };
 
-export async function viewOfPart(tx: Tx, plan: PartPlan): Promise<Shown> {
+export async function viewOfPart(tx: Tx, plan: PartPlan, zone: string): Promise<Shown> {
   const { kind, stays, leaves, naming, back, doubled, names: added, moved, stops } = plan;
   const goes = keysOf(
     back.flatMap(({ link, id, isOut }) => (isOut ? [] : [{ table: link.table, id }])),
@@ -298,6 +306,7 @@ export async function viewOfPart(tx: Tx, plan: PartPlan): Promise<Shown> {
     kind,
     [...goes, ...rest, ...keysOf(doubled), ...stops.flatMap(({ rows }) => keysOf(rows))],
     [stays, leaves].map((side) => said(side, 'sponsor_id')),
+    zone,
   );
   const movedThen = Object.values(moved.links).reduce((n, ids) => n + ids.length, 0);
   return {

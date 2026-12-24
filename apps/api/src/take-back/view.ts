@@ -12,7 +12,7 @@ import type {
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import type { BookLists } from '@pb/validation';
-import { fmtDate } from '../common/dates.js';
+import { dayOnRecord, fmtDate } from '../common/dates.js';
 import { namedPairs } from '../join/told.js';
 import { asArray, goingById, named } from './catalog.js';
 import type { Row } from './gather.js';
@@ -87,10 +87,14 @@ const causeOfFile = (fileId: string, file: OtherFile): Cause => ({
 });
 
 /** The other files and forms, by their ids, as far as the person may open them. */
-async function otherFiles(tx: Tx, ids: Iterable<string>): Promise<Map<string, OtherFile>> {
+async function otherFiles(
+  tx: Tx,
+  ids: Iterable<string>,
+  zone: string,
+): Promise<Map<string, OtherFile>> {
   const found = await tx.execute<{ id: string } & Record<keyof OtherFile, string>>(sql`
     select f.id::text as id, f.source as "source", f.file_name as "fileName",
-        (f.received_at at time zone 'UTC')::date::text as "receivedOn"
+        ${dayOnRecord(sql`f.received_at`, zone)} as "receivedOn"
       from stg.intake_file f where f.id in (select unnest(${asArray(new Set(ids))}::uuid[]))`);
   return new Map(found.rows.map(({ id, ...file }) => [id, file]));
 }
@@ -281,11 +285,12 @@ const valuesOf = (plan: Plan): string[] =>
     ),
   );
 
-/** What the plan would do, for the person whose transaction it is. */
+/** What the plan would do, for the person whose transaction it is, with its days in the zone given. */
 export async function viewOf(
   tx: Tx,
   plan: Plan,
   lists: BookLists,
+  zone: string,
 ): Promise<Pick<TakeBack, 'leaves' | 'goesBack' | 'goingBack' | 'stays' | 'digest'>> {
   const { written, leaves, returns, stays, rests } = plan;
   const { added, changed } = written;
@@ -295,7 +300,11 @@ export async function viewOf(
       goes.what === 'keeps' ? (written.fileAt.get(goes.since) ?? []) : [],
     ),
   );
-  const files = await otherFiles(tx, [...rests.flatMap(({ fileId }) => fileId ?? []), ...since]);
+  const files = await otherFiles(
+    tx,
+    [...rests.flatMap(({ fileId }) => fileId ?? []), ...since],
+    zone,
+  );
   const back = [...returns.values()];
   const rows = [
     ...leaves.values(),
@@ -315,7 +324,7 @@ export async function viewOf(
   const later = changedAgain(plan, files);
   const shown = [...rows, ...[...later.keys()].flatMap((key) => rowOf(key) ?? [])];
   const names = new Map([
-    ...(await namesOf(tx, idsNamed(shown, valuesOf(plan)))),
+    ...(await namesOf(tx, idsNamed(shown, valuesOf(plan)), zone)),
     // The one that a join closed is in no list any more, and its name is told with the join.
     ...[...joins.values()].map(({ leaves: closed }) => [closed.id, closed.name] as const),
   ]);

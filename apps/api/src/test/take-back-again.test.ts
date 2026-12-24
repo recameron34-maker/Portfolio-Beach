@@ -230,6 +230,38 @@ describe('the same file added again', () => {
     await ops.command(new_.id, { command: 'reject', reason: 'A test file' });
   });
 
+  it('is found again for as long as a part of it is in the book, and says so in the list', async () => {
+    const given = [company('Sample Larch North'), company('Sample Larch South')];
+    const file = await takeAndApprove(ops, given);
+    const later = await takeAndApprove(ops, [
+      company('Sample Larch South', { headOfficeCity: 'Bergen' }),
+    ]);
+    await takeItBack(h, file.id, { restOnly: true });
+    expect(await outcomeInList(h, file.id)).toBe('partly_taken_back');
+    // Read in thousands this time: what stayed would stand in the book beside itself.
+    const thousands = otherwise({ scale: '1000' });
+    expect((await ops.read(given, thousands)).fileId).toBe(file.id);
+    await takeItBack(h, later.id);
+    await back.ask(file.id);
+    expect(await outcomeInList(h, file.id)).toBe('take_back_asked');
+    await takeBackAs(h, 'head.one').approve(file.id);
+    expect(await outcomeInList(h, file.id)).toBe('taken_back');
+    expect((await ops.read(given, thousands)).fileId).toBeNull();
+  });
+
+  it('is found by the reading whose rows are in the book, once the one that took its place left', async () => {
+    const first = await ops.take(rows('Aspen'));
+    await ops.command(first.id, { command: 'approve', rowIds: [first.rows[0]?.id ?? ''] });
+    const answered = otherwise({ fixed: { asOf: '2024-03-31' } });
+    const second = await ops.take(rows('Aspen'), answered);
+    await ops.command(second.id, { command: 'approve' });
+    expect((await ops.read(rows('Aspen'))).fileId).toBe(second.id);
+    await takeItBack(h, second.id);
+    expect((await ops.read(rows('Aspen'))).fileId).toBe(first.id);
+    await takeItBack(h, first.id);
+    expect((await ops.read(rows('Aspen'))).fileId).toBeNull();
+  });
+
   it('under another name says where the first one is', async () => {
     const given = [company('Sample Spruce North')];
     const first = await takeAndApprove(ops, given);

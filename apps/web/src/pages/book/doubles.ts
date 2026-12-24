@@ -10,7 +10,8 @@ import type {
   Doubles,
 } from '@pb/contracts';
 import { BOOK_KIND_SPECS, bookField } from '@pb/validation';
-import { formatDate, joinList } from '../../lib/format.js';
+import { joinList } from '../../lib/format.js';
+import { dayOf } from '../intake/intake.js';
 import { count, lowerFirst, valueText } from './book.js';
 
 /*
@@ -22,7 +23,6 @@ import { count, lowerFirst, valueText } from './book.js';
 export const DOUBLES_CRUMBS = [{ label: 'Records', to: '/data/records' }];
 export const PAIR_CRUMBS = [...DOUBLES_CRUMBS, { label: 'Entered twice', to: '/data/doubles' }];
 
-const dayOf = (at: string): string => formatDate(at.slice(0, 10));
 const byWords = (by: string | null): string => (by === null ? '' : ` by ${by}`);
 
 /** One of the kind and several, in the middle of a sentence. */

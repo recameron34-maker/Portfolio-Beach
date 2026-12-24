@@ -293,6 +293,62 @@ describe('a later file', () => {
     expect(differences(before, await wholeBook(h))).toEqual([]);
     expect((await ops.file(added.id)).takenBack).toMatchObject({ isPart: false });
   });
+
+  it('that keeps one of two payments of a row keeps the row, with what it said of them', async () => {
+    const before = await wholeBook(h);
+    const day = { ...CEDAR, date: '2024-08-15' };
+    const note = 'With the fee of the quarter';
+    const both = await takeAndApprove(ops, [
+      { kind: 'cash_flow', values: { ...day, contribution: '1234000.00', fee: '12300.00', note } },
+    ]);
+    const later = await takeAndApprove(ops, [
+      { kind: 'cash_flow', values: { ...day, flowType: 'flow_type.fee', amount: '12300.00' } },
+    ]);
+    expect(effectsOf(later.rows)).toEqual(['unchanged']);
+    const done = await takeItBack(h, both.id, { restOnly: true });
+    expect(done.earlier[0]?.result).toMatchObject({
+      left: [{ called: 'cash flow', count: 1 }],
+      stayed: [{ called: 'cash flow', count: 1 }],
+    });
+    expect((await ops.file(both.id)).rows[0]?.takenBack).toBeUndefined();
+    const { items } = await ops.records('cash_flow', '?q=SB-001&limit=200');
+    const [fee, ...others] = items.filter(({ values }) => values.date === day.date);
+    expect(others).toEqual([]);
+    expect(fee?.values).toMatchObject({ amount: '12300.00', note });
+    await takeItBack(h, later.id);
+    await takeItBack(h, both.id);
+    expect(differences(before, await wholeBook(h))).toEqual([]);
+  });
+
+  it('that keeps only what a row brought along lets go of it like of any other', async () => {
+    const before = await wholeBook(h);
+    const file = await takeAndApprove(ops, [
+      {
+        kind: 'holding',
+        values: {
+          investmentNumber: 'SB-402',
+          company: 'Sample Hornbeam Tools',
+          vehicle: CO_INVEST,
+          sponsor: 'Sample Hornbeam Capital',
+          asOf: '2025-03-31',
+          cost: '1000000.00',
+        },
+      },
+    ]);
+    const later = await takeAndApprove(ops, [
+      company({ company: 'Sample Hornbeam Tools', headOfficeCity: 'Bergen' }),
+    ]);
+    await takeItBack(h, file.id, { restOnly: true });
+    expect((await ops.records('company', '?q=Hornbeam')).items).toHaveLength(1);
+    expect((await ops.file(file.id)).takenBack).toMatchObject({ isPart: true });
+    expect(staysOf(await back.show(file.id))).toEqual([['file', later.id, '1 company']]);
+    await takeItBack(h, later.id);
+    await takeItBack(h, file.id);
+    expect(differences(before, await wholeBook(h))).toEqual([]);
+    expect((await back.show(file.id)).stops).toBe(
+      'This file was taken back. Nothing of it is in the book.',
+    );
+  });
 });
 
 describe('a file that waits', () => {

@@ -447,9 +447,11 @@ export const fileColumns = {
   rowVersion: file.rowVersion,
   outcome: sql<
     IntakeFile['outcome'] | null
-  >`case when ${file.takenOutBy} is not null then 'taken_back'
+  >`case when exists (select 1 from core.book_correction did
+      where did.id = ${file.takenOutBy} and did.result -> 'stayed' = '[]'::jsonb) then 'taken_back'
     when exists (select 1 from core.book_correction asked
       where asked.intake_file_id = ${file.id} and asked.state = 'Asked') then 'take_back_asked'
+    when ${file.takenOutBy} is not null then 'partly_taken_back'
     when ${file.setAsideAt} is not null then 'set_aside' end`,
 };
 

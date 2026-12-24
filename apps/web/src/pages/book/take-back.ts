@@ -6,7 +6,8 @@ import type {
   TakeBackGroup,
   TakeBackRequest,
 } from '@pb/contracts';
-import { formatDate, joinList } from '../../lib/format.js';
+import { joinList } from '../../lib/format.js';
+import { dayOf } from '../intake/intake.js';
 import { count, rowsText } from './book.js';
 
 /*
@@ -16,7 +17,6 @@ import { count, rowsText } from './book.js';
 
 type Source = BookFile['source'];
 
-const dayOf = (at: string): string => formatDate(at.slice(0, 10));
 const byWords = (by: string | null): string => (by === null ? '' : ` by ${by}`);
 
 /** What the section and its button are called: a file, the record of a form, or what stayed of it. */
@@ -105,6 +105,12 @@ export function decidedWords(request: TakeBackRequest): string {
   return `Taken back${when}, approved${byWords(decidedBy)}. ${result === null ? '' : resultWords(result)}`.trim();
 }
 
+/** What there is still in the book of a file that was taken back, whole or in part. */
+export const whatStayed = (isPart: boolean): string =>
+  isPart
+    ? 'What later work rests on stayed in the book.'
+    : 'Nothing of it is in the book any more.';
+
 /** Over the rows of a file that was taken back. The reason is not given to who may not see all of it. */
 export function takenBackWords(
   { at, by, reason, isPart }: NonNullable<BookFile['takenBack']>,
@@ -113,11 +119,7 @@ export function takenBackWords(
   const what = source === 'entry' ? 'What this form wrote' : 'What this file wrote';
   const asked = by === null ? '' : `, as ${by} had asked`;
   const why = reason === null ? '' : `: "${reason}"`;
-  return `${what} was taken back on ${dayOf(at)}${asked}${why}. ${
-    isPart
-      ? 'What later work rests on stayed in the book.'
-      : 'Nothing of it is in the book any more.'
-  }`;
+  return `${what} was taken back on ${dayOf(at)}${asked}${why}. ${whatStayed(isPart)}`;
 }
 
 /** Over the rows of a file whose place a newer reading of it took. */

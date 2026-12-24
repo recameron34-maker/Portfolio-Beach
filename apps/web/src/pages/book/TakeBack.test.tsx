@@ -1,14 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { BookFile, BookKind, BookValues, TakeBack } from '@pb/contracts';
+import type { BookFile, BookKind, BookValues, IntakeFile, TakeBack } from '@pb/contracts';
 import { setCredential } from '../../app/session.js';
-import { mockBookApi } from '../../test/book-api.js';
+import { fileNamed, mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
+import { downloadOf, shownTable } from '../../test/downloads.js';
 import { sentPosts } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
+import { differences } from '../../test/same-table.js';
 import { AddFilesPage } from './AddFiles.js';
 import { FileTakenInPage } from './FileTakenIn.js';
+import { forgetHeldFiles, holdFiles, markTaken, useHeldFiles } from './held-files.js';
+import type { HeldFile } from './held-files.js';
 import { RecordPanel } from './RecordPanel.js';
 import { RecordsPage } from './Records.js';
 import { STAND_IN_FILES } from './test-api.js';
@@ -43,6 +47,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  forgetHeldFiles();
   vi.restoreAllMocks();
   window.sessionStorage.clear();
   Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
@@ -96,6 +101,12 @@ async function open(file: BookFile, as: Roles = ['operations']): Promise<void> {
 }
 const press = (name: string): Promise<void> =>
   userEvent.click(screen.getByRole('button', { name }));
+/** The one file these tests hold. */
+const heldFile = (): HeldFile => {
+  const [file] = renderHook(() => useHeldFiles()).result.current;
+  if (file === undefined) throw new Error('a file is held');
+  return file;
+};
 const section = (): HTMLElement => screen.getByTestId('take-back');
 const listed = (name: string): string[] =>
   within(within(section()).getByRole('list', { name }))
@@ -242,6 +253,29 @@ describe('Taking a file back', () => {
     await pressFor('Ask to take back the rest only', 'Loaded by mistake');
     await waitFor(() => expect(commands()).toHaveLength(1));
     expect(commands()).toEqual([expect.objectContaining({ restOnly: true })]);
+  });
+
+  it('is offered again for what stayed of it, also when that had come along with a row', async () => {
+    const file = added();
+    ask(file);
+    approve(file);
+    const after = done<BookFile>('GET', `${files}/${file.id}`);
+    if (after.takenBack === undefined) throw new Error('it was not taken back');
+    const body = { ...after, takenBack: { ...after.takenBack, isPart: true } };
+    api.once(new RegExp(`${file.id}$`), () => ({ status: 200, body }));
+    // Every row of it is out: a company that one of them had brought along is what stayed.
+    expect(after.rows.filter((row) => row.status === 'promoted' && !row.takenBack)).toEqual([]);
+    answer(file, {
+      stops: null,
+      leaves: [{ called: 'company', count: 1, titles: ['Trial Cedar Holdings'] }],
+    });
+    await open(file);
+    expect(screen.getByTestId('taken-back')).toHaveTextContent(
+      'What later work rests on stayed in the book.',
+    );
+    await press('Take back what stayed');
+    await within(section()).findByRole('list', { name: 'Leaves the book' });
+    expect(listed('Leaves the book')).toEqual(['1 companyTrial Cedar Holdings']);
   });
 
   it('leads to two records that were joined since, which is where that is undone', async () => {
@@ -516,5 +550,29 @@ describe('What waits to be taken back', () => {
     api.signIn(['operations']);
     renderWithQuery(<AddFilesPage />);
     expect(await screen.findByText('Taken back')).toBeVisible();
+    // The list as a file says the same of it.
+    const { file: list } = await downloadOf('Files taken in');
+    expect(differences(shownTable('Taken in before'), list)).toEqual([]);
+  });
+
+  it('is said to be in the book in part, where later work rests on some of it', async () => {
+    const file = added();
+    ask(file);
+    approve(file);
+    const after = done<BookFile>('GET', `${files}/${file.id}`);
+    const said = done<{ items: IntakeFile[] }>('GET', '/api/v1/intake/files?source=book');
+    const items = said.items.map((one) => ({ ...one, outcome: 'partly_taken_back' }));
+    vi.restoreAllMocks();
+    mockBookApi({ others: { '/api/v1/intake/files': { ...said, items } } });
+    renderWithQuery(<AddFilesPage />);
+    expect(await screen.findAllByText('Partly taken back')).toHaveLength(items.length);
+    act(() => holdFiles([fileNamed(STAND_IN_FILES.holdings)]));
+    const line = await screen.findByRole('list', { name: 'Files to add' });
+    await waitFor(() => expect(line).toHaveTextContent('1 thing to settle'));
+    const { key } = heldFile();
+    act(() => markTaken(key, after));
+    expect(line).toHaveTextContent('Partly taken back');
+    expect(line).toHaveTextContent('What later work rests on stayed in the book.');
+    expect(line).not.toHaveTextContent('Nothing of it is in the book');
   });
 });

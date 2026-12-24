@@ -110,7 +110,7 @@ describe('a report made since', () => {
   it('keeps a client’s commitment that a package of the client was made with', async () => {
     const [sleeve] = h.dataset.vehicles.filter(
       ({ id, vehicleType }) =>
-        vehicleType !== 'vehicle_type.program' &&
+        vehicleType !== 'vehicle_type.primary_program' &&
         !h.dataset.lpCommitments.some((one) => one.clientId === clientId && one.vehicleId === id),
     );
     const client = h.dataset.clients.find(({ id }) => id === clientId)?.name ?? '';

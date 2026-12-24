@@ -3,6 +3,7 @@ import type { Principal } from '@pb/adapters';
 import type { TakeBackResult } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import { locatorIn } from '../book/staged.js';
 import { inChunks, updateEach } from '../common/batch.js';
 import { correctionStep } from '../common/correction-step.js';
 import { ProblemError } from '../common/problem.js';
@@ -206,11 +207,18 @@ async function file(
   at: Date,
 ): Promise<void> {
   await turnDownWaiting(tx, principal, fileId, TAKEN_BACK, at);
-  const stay = [...plan.stays.keys()].map((key) => key.slice(key.indexOf('|') + 1));
+  const { added, changed } = plan.written;
+  const stay = [...plan.stays.keys()].flatMap((key) => added.get(key) ?? changed.get(key) ?? []);
+  // One row of a ledger may give several payments, and is about the first: it is of the book for as
+  // long as one of them is, for what was said of that one is read from it (book/notes.ts).
+  const places = stay.flatMap(({ image: { source_locator: place } }) =>
+    typeof place === 'string' ? [place] : [],
+  );
   await tx.execute(sql`
     update stg.intake_row r set taken_out_by = ${id}::uuid
      where r.intake_file_id = ${fileId}::uuid and r.status = 'promoted' and r.taken_out_by is null
-       and not coalesce(r.target_id in ${idList(stay)}, false)`);
+       and not coalesce(r.target_id in ${idList(stay.map((row) => row.id))}, false)
+       and ${locatorIn('r')} <> all(${asArray(places)}::text[])`);
   await tx.execute(sql`
     update stg.intake_file set taken_out_by = ${id}::uuid where id = ${fileId}::uuid`);
 }

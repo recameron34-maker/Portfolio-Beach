@@ -380,7 +380,7 @@ export function becameWords({ status, decided, takenBack }: BookRow): string | n
   if (status !== 'rejected' || decided === undefined) return null;
   const by = decided.by === null ? '' : ` by ${decided.by}`;
   const why = decided.reason === null ? '' : `: ${sentence(decided.reason)}`;
-  return `Turned down on ${formatDate(decided.at.slice(0, 10))}${by}${why === '' ? '.' : why}`;
+  return `Turned down on ${formatDate(dayOf(decided.at))}${by}${why === '' ? '.' : why}`;
 }
 
 /** What became of the rows of a file taken in: "41 added, 1 to settle". */
@@ -434,6 +434,7 @@ const OUTCOME_WORDS: Readonly<
   Record<NonNullable<IntakeFile['outcome']>, { words: string; tone: Tone }>
 > = {
   taken_back: { words: 'Taken back', tone: 'neutral' },
+  partly_taken_back: { words: 'Partly taken back', tone: 'neutral' },
   take_back_asked: { words: 'Waits to be taken back', tone: 'watch' },
   set_aside: { words: 'Set aside', tone: 'neutral' },
 };
