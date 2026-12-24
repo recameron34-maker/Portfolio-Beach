@@ -32,11 +32,11 @@ The decisions are texts of decision 0041. Next free after these: migration 0105,
 
 | Part | Branch, pull request | Where it is |
 |---|---|---|
-| Deals in full | `pb/86-deals`, 111 | Built, all checks green; a second AI agent reads it |
-| More than one currency | `pb/86-currencies`, 132 | Built; a second AI agent reads it |
-| A clean record | `pb/86-clean-record`, 131 | Built: taking back, joining two records, two papers about the same; read by a second AI agent |
-| One ledger, sales, companies across vehicles, capital left, limits | `pb/86-ledger`, 135 | Being built |
-| Papers read further | `pb/86-read-more`, 138 | Being built |
+| A clean record | `pb/86-clean-record`, 131 | Built: taking back, joining two records, two papers about the same. Read by a second AI agent, then released |
+| More than one currency | `pb/86-currencies`, 132 | Built and read by a second AI agent; released after the clean record |
+| Deals in full | `pb/86-deals`, 111 | Built, all checks green. Paused on 2026-12-24 while a second AI agent read it, to save tokens |
+| One ledger, sales, companies across vehicles, capital left, limits | `pb/86-ledger`, 135 | Paused on 2026-12-24 before its builder had finished |
+| Papers read further | `pb/86-read-more`, 138 | Paused on 2026-12-24 before its builder had finished |
 | The reader of the team's own files (decision 0041, D51) | `pb/86-reader-join`, `pb/86-read-across` | Five parts joined, tables with names across the top on top of them; the last points and one more reading are left |
 
 Whoever releases one of them joins `main` first and reads what the others wrote about joins: `plan-86/deals.md` on the branch of the deals, and the texts of the drafts.

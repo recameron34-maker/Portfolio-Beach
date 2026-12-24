@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { EVERYTHING } from '@pb/contracts';
 import { Card, PageHeader, SectionHeader } from '../components/ui.js';
 import { MISSING } from '../lib/format.js';
+import { INVESTORS_LINK } from './nav.js';
 import '../pages/book/book.css';
 import './private.css';
 
@@ -179,8 +180,9 @@ const PARTS: readonly Part[] = [
             Open the file under <b>Taken in before</b> and choose <b>Take this file back</b>, or
             open the record and choose <b>Take it back</b> beside the form it came from. You see
             what leaves the book, and what later work rests on it. Once somebody else approves it,
-            the book reads as if it had never come, and the right file goes in as a new one. The
-            page of the file and the audit trail keep saying what happened.
+            the book reads as if it had never come, and the right file goes in as a new one. While
+            you work alone, the page offers you <b>Take a second look</b> to approve it yourself.
+            The page of the file and the audit trail keep saying what happened.
           </>
         ),
       },
@@ -404,6 +406,15 @@ const PARTS: readonly Part[] = [
             not approve it: a reviewer or the owner does. An owner who works alone chooses{' '}
             <b>Take a second look</b> at the top of the page (on a phone, in the menu), and the
             audit trail says so.
+          </>
+        ),
+      },
+      {
+        name: 'Investor relations',
+        does: (
+          <>
+            <Link to={INVESTORS_LINK.to}>Prompts and a blank workbook</Link> with which that team
+            collects what stands about its clients in its own mail and files.
           </>
         ),
       },

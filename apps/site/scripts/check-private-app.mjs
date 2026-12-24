@@ -441,6 +441,30 @@ async function add(person) {
   await settled(person);
 }
 
+/**
+ * Takes back the file on the page, as somebody who works alone does: the owner asks with a reason,
+ * and decides on it in the second look. Gives what the page says of it then.
+ */
+async function takeFileBack(owner) {
+  const { page, main } = owner;
+  await main.getByRole('button', { name: 'Take this file back', exact: true }).click();
+  await main.getByRole('list', { name: 'Leaves the book' }).waitFor();
+  await look(owner, 'What taking the workbook back would do');
+  await main.getByRole('button', { name: 'Ask to take it back' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox').fill(REASON);
+  await dialog.getByRole('button', { name: 'Ask to take it back' }).click();
+  await main.getByTestId('take-back-asked').waitFor();
+  await main
+    .getByTestId('take-back-own')
+    .getByRole('button', { name: 'Take a second look' })
+    .click();
+  await main.getByRole('button', { name: 'Approve: take the file back' }).click();
+  await main.getByText('Nothing of it is in the book any more.').waitFor();
+  await look(owner, 'The workbook, taken back');
+  await takeSeat(owner, false);
+}
+
 /** Home, against the figures worked out by hand. */
 async function holdHome(person, who) {
   await go(person, '/');
@@ -881,6 +905,16 @@ async function fullPortal() {
   await main.getByText(`${rows} rows added to the book.`).waitFor();
   await look(owner, 'The workbook, taken in');
   say(`the workbook is in the book: ${rows} rows`);
+
+  // Everything after this stands on the same workbook, taken back and added once more.
+  await takeFileBack(owner);
+  await go(owner, '/');
+  await main.getByText('The portfolio is empty').waitFor();
+  await look(owner, 'Home once the workbook was taken back');
+  await give(owner, 'Entry workbook.xlsx', 'application/octet-stream', workbook);
+  await add(owner);
+  await main.getByText(`${rows} rows added to the book.`).waitFor();
+  say('it was taken back, which left the book empty, and added again');
 
   // The paper writes the fund's name another way than the workbook does, and by more than the legal
   // form at its end, which the reader settles by itself.

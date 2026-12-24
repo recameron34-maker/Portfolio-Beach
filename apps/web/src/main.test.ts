@@ -10,6 +10,7 @@ const PARTS = [
   'private/engine',
   'private/PrivateBar',
   'private/GuidePage',
+  'private/InvestorRelationsPage',
   'private/TeamPage',
   'private/leave',
   'private/EarlierPortal',

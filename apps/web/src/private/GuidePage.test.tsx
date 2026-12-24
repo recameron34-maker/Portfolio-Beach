@@ -19,7 +19,7 @@ import {
 } from '../app/nav.js';
 import { commandLabel } from '../lib/states.js';
 import GuidePage from './GuidePage.js';
-import { TEAM_LINK } from './nav.js';
+import { INVESTORS_LINK, TEAM_LINK } from './nav.js';
 
 vi.mock('../app/env.js', () => ({ previewMode: false, privateMode: true }));
 vi.mock('@tanstack/react-router', async () =>
@@ -93,6 +93,7 @@ describe('the guide of the private portal', () => {
       'Who does what',
       'Inviting somebody',
       'A second look',
+      'Investor relations',
       'Saving',
       'Going back',
     ]);
@@ -108,6 +109,7 @@ describe('the guide of the private portal', () => {
     ['What is late', 'the portal sends nothing'],
     ['Who is where', 'Time away needs no reason'],
     ['Something added by mistake', 'Once somebody else approves it'],
+    ['Something added by mistake', 'the page offers you Take a second look'],
     ['The same one twice', 'Once somebody else approves it'],
     ['Values', 'Locked as soon as it is added'],
     ['Client packages', 'an approver accepts it with a reason'],
@@ -135,7 +137,7 @@ describe('the guide of the private portal', () => {
         ADMIN_TABS,
         BOOK_LINKS,
         DATA_LINKS,
-        [TEAM_LINK],
+        [TEAM_LINK, INVESTORS_LINK],
       ]
         .flat()
         .map(({ to }) => to)
