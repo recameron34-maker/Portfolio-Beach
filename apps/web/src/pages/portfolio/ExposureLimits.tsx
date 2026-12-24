@@ -35,6 +35,7 @@ import {
   notesOf,
   placeName,
   placePath,
+  pressingOf,
   roomOf,
   saysSo,
   shareText,
@@ -355,7 +356,7 @@ export function ExposureLimits({ holder, onSaid }: { holder: Holder; onSaid: Sai
 
 function ToWatch({ list }: { list: LimitList }): ReactNode {
   const { items, nearAt, asOf } = list;
-  const pressing = items.filter(({ standing }) => standing !== 'within');
+  const pressing = pressingOf(items);
   const near = `Near is from ${limitShare(nearAt)} of what a limit allows`;
   if (pressing.length === 0)
     return (
@@ -393,7 +394,7 @@ export function LimitsToWatch(): ReactNode {
   const q = useQuery(limitsQuery());
   const count = q.data?.items.length ?? 0;
   if (count === 0 && !readsAll) return null;
-  const pressing = q.data?.items.filter(({ standing }) => standing !== 'within').length ?? 0;
+  const pressing = pressingOf(q.data?.items ?? []).length;
   return (
     <Card testId="watchlist-limits">
       <SectionHeader

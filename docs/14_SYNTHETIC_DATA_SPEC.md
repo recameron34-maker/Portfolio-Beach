@@ -244,5 +244,5 @@ The files of a report package add no seeded row. Each case below is a property o
 - **The vehicle an open deal in a company is for:** 15,000,000.00 kept back for follow-on investments and the costs of the vehicle, and at most 20% of what was committed in one company, 35% in one sponsor and 35% in one sector, by its partnership agreement.
 - **The vehicle that commits to funds:** at most 25% in one fund and 40% in one sponsor, by its program guidelines.
 - **A client of the first vehicle:** at most 10% of what it committed in one company, by its side letter.
-- **From a day a year and a half before the as-of day**, approved by whoever approves in the dataset.
+- **From the first day of the year before the as-of day**, approved by whoever approves in the dataset.
 - **What they come to in the small profile at seed 42.** The first vehicle is near its limit on one company, over the one on one sponsor, which the deal in Closing takes from 29.0% to 44.0%, and within the one on one sector. The second has reached its limit on one sponsor exactly, so it is near with nothing left, and is within the one on one fund. The client is within its own.

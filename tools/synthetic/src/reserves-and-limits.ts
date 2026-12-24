@@ -1,4 +1,3 @@
-import { addMonths } from '@pb/calc';
 import type { SyntheticDataset } from '@pb/db';
 import { Rng } from './prng.js';
 
@@ -45,7 +44,7 @@ export function withReservesAndLimits<T extends SyntheticDataset>(
   const rng = new Rng(dataset.seed * 1000 + SEED);
   const approver = dataset.users.find(({ roles }) => roles.includes('approver'));
   if (approver === undefined) throw new Error('the dataset has nobody who approves');
-  const asOf = addMonths(dataset.asOf, -18);
+  const asOf = `${String(Number(dataset.asOf.slice(0, 4)) - 1)}-01-01`;
   const recorded = { asOf, approvedBy: approver.id, approvedAt: `${asOf}T09:00:00Z` };
 
   const investing = withOpenDeal(dataset);

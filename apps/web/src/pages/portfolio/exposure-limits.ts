@@ -86,6 +86,12 @@ const STANDING = {
 export const standingWords = (standing: LimitLine['standing']): { word: string; tone: Tone } =>
   standing === null ? { word: 'Not known', tone: 'neutral' } : STANDING[standing];
 
+/** The limits to look at, by how pressing they are, and otherwise as the list has them. */
+export const pressingOf = (rows: readonly LimitRow[]): LimitRow[] =>
+  (['over', 'near', null] as const).flatMap((one) =>
+    rows.filter(({ standing }) => standing === one),
+  );
+
 /** Why where a limit stands cannot be said, or why more may count than is known; null where it is the last word. */
 export function whyOpen({
   reason,

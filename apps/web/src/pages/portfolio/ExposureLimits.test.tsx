@@ -298,6 +298,23 @@ describe('the limits on the watchlist', () => {
     expect(await everyFile()).toEqual({ titles: ['Limits near or over'], wrong: [] });
   });
 
+  it('stand by how pressing they are, and otherwise as the list has them', async () => {
+    watch(
+      limitListOf([
+        limitRow({ id: LIMIT.fund, holder: CLIENT, standing: null, reason: 'no_amount' }),
+        limitRow({ standing: 'near' }),
+        sectorLimit(),
+        sponsorLimit({ standing: 'over' }),
+      ]),
+    );
+    const found = await rows('Limits near or over');
+    expect(found.map((row) => cellsOf(row)[2])).toEqual([
+      'Over',
+      'Near',
+      'Not knownAn amount that counts is not on record.',
+    ]);
+  });
+
   it('say that none is near, and from where one would be', async () => {
     watch(limitListOf([sectorLimit(), fundLimit()]));
     expect(await screen.findByTestId('watchlist-limits')).toHaveTextContent(
