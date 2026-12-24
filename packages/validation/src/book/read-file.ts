@@ -26,7 +26,7 @@ import { nameByContents, nameByLists, namesOf } from './identity.js';
 import { learnIds, linkIds } from './ids.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { knownByLittle } from './known-by-little.js';
-import { besideTable, choicesFor, labelsBeside, nameOnSheet } from './labels-beside.js';
+import { besideTable, choicesFor, labelsBeside, nameOnSheet, ofThisHalf } from './labels-beside.js';
 import type { SheetPart } from './labels-beside.js';
 import { OF_NO_NAMES, ofNoNames } from './list-of-nobody.js';
 import { FileNames } from './names.js';
@@ -111,7 +111,7 @@ interface Draft {
   isOver?: true;
   /** Its table has such a page over it, whose figures are taken. */
   isUnderRecord?: true;
-  /** Such a page beside a table, which has an entry of its own whatever it holds. */
+  /** Such a page beside a table, or that table: each has an entry of its own whatever it holds. */
   isBeside?: true;
   /** What it is without the columns a person chose, where those alone would make it another kind. */
   asFound?: BookKind;
@@ -242,7 +242,10 @@ function ofPart(draft: Draft, part: SheetPart): Draft {
     ...(page === undefined
       ? {}
       : { page: { ...page, table: named(page.table), row: named(page.row) } }),
-    ...(part.labels === undefined || page === undefined ? {} : { isBeside: true }),
+    // A page over the table of its half is no half, and neither is what stands under both.
+    ...(part.from !== undefined || (part.labels === undefined && page !== undefined)
+      ? {}
+      : { isBeside: true }),
   };
 }
 
@@ -769,8 +772,10 @@ function readAsItIs(draft: Draft, file: FileContext): { sheet: BookSheet; rows: 
   if (table === null || recognition === null)
     return only(withoutTable(draft, file.isAlone(draft.grid)));
   const { kind, use, finding, confidence } = recognition;
-  if (kind === null || !use)
-    return only(leftOut(draft, finding ?? say('not_recognized', 'warning', ''), confidence));
+  if (kind === null || !use) {
+    const why = draft.isBeside === true && !isPage(draft) ? ofThisHalf(finding, table) : finding;
+    return only(leftOut(draft, why ?? say('not_recognized', 'warning', ''), confidence));
+  }
   if (!isPage(draft) && filledRows(table.grid, table.header + 1, table.end) === 0) {
     const none = `It has headings for ${BOOK_KIND_SPECS[kind].plural.toLowerCase()} and no rows under them.`;
     return only(leftOut(draft, say('no_rows', 'note', none)));
