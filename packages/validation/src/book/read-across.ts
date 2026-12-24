@@ -87,8 +87,8 @@ import type { SheetFacts } from './sheet-facts.js';
 import { inSentence, listed, say, upper } from './say.js';
 import { groupedBy } from './sections.js';
 import { areSumsOfPeriods, byDay } from './sums-by-period.js';
-import { cellAt } from './table.js';
-import type { GridTable, SaidOver, TableColumn } from './table.js';
+import { cellAt, placeAt } from './table.js';
+import type { GridTable, SaidOver, TableColumn, WorthAt } from './table.js';
 import { valueNamed, wordsOfList } from './terms.js';
 import { laidOut } from './turn.js';
 import type { Laid, Placed } from './turn.js';
@@ -197,6 +197,8 @@ class Across {
   private under: UnderNames[] = [];
   /** What a person should know of the rows. */
   private readonly ofRows: BookFinding[] = [];
+  /** Where it says what the investments are worth. */
+  private readonly worth: WorthAt[] = [];
   /** The words over all the names, where a row of them stands over the headings. */
   private over: readonly string[] = [];
   /** What each row of the sheet is. */
@@ -699,9 +701,10 @@ class Across {
       const isNothing = (cell: BookCell | undefined): boolean => this.isNothing(cell, figure);
       const words = this.words(context.only);
       const input = { table, days, named, over, areFlows, words, settled, end, isNothing };
-      const { rows, findings } = sortDays(input);
+      const { rows, findings, worth = [] } = sortDays(input);
       for (const [row, sort] of rows) this.rows.set(row, sort);
       this.ofRows.push(...findings);
+      this.worth.push(...worth);
       return;
     }
     const isNothing = (cell: BookCell | undefined): boolean => this.isNothing(cell, figure);
@@ -1016,8 +1019,12 @@ class Across {
         if (isTotal(this.label(row))) this.rows.set(row, { is: 'left', reason: REASONS.workedOut });
       const row = rowOfItsValue(table, lines.index);
       if (row !== null) {
+        for (const { day, index } of this.dayOf())
+          if (!D(amountIn(table.grid.rows[row]?.[index]) ?? '0').isZero())
+            this.worth.push(this.worthOn(row, index, day));
         const what = `Row ${row + 1}, "${this.label(row)}"`;
-        return [sayWorth(what, 'investment', 'is no payment', cellAt(table, row, lines.index))];
+        const cell = cellAt(table, row, lines.index);
+        return [sayWorth(what, 'investment', 'is no payment', { cell, isOne: true })];
       }
     }
     const rows = [...this.rows].flatMap(([row, { is }]) => (is === 'record' ? [row] : []));
@@ -1047,7 +1054,18 @@ class Across {
     if (!worth.isSure)
       return [askWorth(what, 'investment', { each: 'day', place: 'column', cell })];
     this.named = this.named.filter((one) => one !== last);
-    return [sayWorth(what, 'investment', worth.why, cell)];
+    const { index } = last.column;
+    const { isGuess } = worth;
+    for (const row of rows)
+      if (!D(amount(row, last) ?? '0').isZero())
+        this.worth.push({ ...this.worthOn(row, index, last.name), isGuess });
+    return [sayWorth(what, 'investment', worth.why, { cell })];
+  }
+
+  /** Where an amount under a day says what the name of its line is worth. */
+  private worthOn(row: number, column: number, on: string): WorthAt {
+    const { table } = this;
+    return { amount: placeAt(table, row, column), day: placeAt(table, table.header, column), on };
   }
 
   /** Leaves out what clients only say they will commit: "Fund IV (indicated)". */
@@ -1113,6 +1131,8 @@ class Across {
     const areCalls = over === 'day' && context.kind === undefined && this.areOursWithOne();
     const asked = areCalls ? { ...context, kind: 'cash_flow' as const } : context;
     const given = {
+      // Under no heading a column with a total at its foot is not known by its days.
+      ...(figure.areFlows && this.days?.heading.key === '' ? { [this.days.letter]: 'date' } : {}),
       ...context.given,
       // "Fund" can be over our own vehicles as well, and here it is settled whose they are.
       ...(over === 'fund' ? { [NAMES]: over } : {}),
@@ -1208,6 +1228,7 @@ class Across {
           ...second,
           ...(found.notes ?? []),
         ],
+        worth: this.worth,
       },
       turned,
     };

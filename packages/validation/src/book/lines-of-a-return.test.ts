@@ -30,6 +30,8 @@ const BOTH = [
   '2023-06-30 flowType contribution amount -7500000.00',
   '2025-11-14 flowType distribution amount 6100000.00',
 ];
+/** What the investment is worth under the last day, as an entry of its own. */
+const VALUE = 'asOf 2026-09-30 value 5600000.00';
 
 describe('the lines a return is worked out from, with the exact days across', () => {
   it.each([
@@ -42,23 +44,21 @@ describe('the lines a return is worked out from, with the exact days across', ()
   ])('are the payments of the investment named over them: %j', (lines) => {
     const list = working(lines);
     expect(list.as).toBe('cash_flow');
-    expect(list.rows).toEqual(BOTH);
+    expect(list.rows).toEqual([...BOTH, VALUE]);
     expect(new Set(list.names)).toEqual(
       new Set(['Demo Quill Software / Sample Cove Co-Invest III']),
     );
     expect(list.asked).toEqual([]);
   });
 
-  it('leave the value of today out, and say how to add it', () => {
+  it('leave the value of today to an entry of its own', () => {
     const list = working(['Equity in', 'Proceeds', 'Fair value', 'Net']);
     expect(list.left).toEqual([
-      '6: It gives a value at a date, which is no cash flow.',
+      '6: It gives a value at a date, which is no cash flow. "Sheet1, our value" reads it.',
       '7: It is worked out from other rows.',
       '8: It is a note, not a row.',
     ]);
-    expect(list.warned).toBe(
-      'Row 6, "Fair value", gives what each investment is worth and is no payment, so it is not read. Add those values on a sheet of their own, with the investment, the date and the value.',
-    );
+    expect(list.warned).toBe('');
   });
 
   it('say nothing of a value where the investment is sold', () => {
@@ -93,13 +93,14 @@ Net | (8.0) | 19.6 | 0.75 | 0.0 | 12.35
 IRR 25.3%, MOIC 2.5x`);
     expect(list.rows).toEqual([
       ...BOTH,
+      VALUE,
       '2021-11-04 flowType contribution amount -8000000.00',
       '2025-12-19 flowType distribution amount 19600000.00',
       '2026-04-07 flowType distribution amount 750000.00',
     ]);
     expect(list.names).toEqual(
       [
-        ...['Demo Quill Software', 'Demo Quill Software'],
+        ...['Demo Quill Software', 'Demo Quill Software', 'Demo Quill Software'],
         ...['Mock Wren Logistics', 'Mock Wren Logistics', 'Mock Wren Logistics'],
       ].map((name) => `${name} / Sample Cove Co-Invest III`),
     );

@@ -177,20 +177,25 @@ No. | Date | Days | Flow (USD) | Factor | PV | Remark
  | | | 1,150,000 | | 0 | `;
 
 describe('a check', () => {
-  it('is read where it is all its file has, with the value and the sum left out', () => {
+  it('is read where it is all its file has, with the value as one and the sum left out', () => {
     for (const tab of ['Check', 'Reconciliation', 'Marlin']) {
       const reading = alone(tab, BY_HAND);
       const found = sheetOf(reading);
       expect(found, tab).toMatchObject({ use: true, kind: 'cash_flow', rowCount: 2, needs: [] });
       expect(
-        reading.rows.map(({ values }) => [values.date, values.amount, values.company]),
+        reading.rows.map(({ values: { date, amount, asOf, value, company } }) => [
+          date ?? asOf,
+          amount ?? `worth ${value ?? ''}`,
+          company,
+        ]),
         tab,
       ).toEqual([
         ['2022-05-20', '-6000000.00', 'Placeholder Marlin Marine'],
         ['2025-10-10', '3050000.00', 'Placeholder Marlin Marine'],
+        ['2026-09-30', 'worth 4100000.00', 'Placeholder Marlin Marine'],
       ]);
       expect(skippedLines(found).slice(-2), tab).toEqual([
-        '8: It gives a value at a date, which is no cash flow.',
+        `8: It gives a value at a date, which is no cash flow. "${tab}, our value" reads it.`,
         '9: It is a total of other rows, and is not compared with them here.',
       ]);
     }

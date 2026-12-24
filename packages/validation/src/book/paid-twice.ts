@@ -187,7 +187,7 @@ function listOf(sheet: BookSheet, rows: readonly BookReadRow[], input: PaidTwice
  * Whether one name is the other, written shorter: "Cedar" for "Trial Cedar Holdings". A letter or
  * a number more makes it a sister: "Fund VI" is not "Fund VI-A".
  */
-function isSameName(one: string, other: string): boolean {
+export function isSameName(one: string, other: string): boolean {
   if (normalizeName(one) === normalizeName(other) || isSameVehicle(one, other)) return true;
   const [short = [], long = []] = [one, other].map(wordsOfName).sort((a, b) => a.length - b.length);
   return (
@@ -454,7 +454,7 @@ function slipsIn(list: List, kept: readonly List[], left: readonly Same[]): Book
 }
 
 /** Rows that are no payment for a reason of their own, which a sheet that is left out still says. */
-const ON_ITS_OWN: ReadonlySet<string> = new Set([REASONS.valueAtDate, NO_PAYMENT.atTheEnd]);
+const ON_ITS_OWN = [REASONS.valueAtDate, NO_PAYMENT.atTheEnd];
 
 /** The entry of a sheet whose payments, or some of them, stand on another as well. */
 function entryOf(
@@ -494,9 +494,9 @@ function entryOf(
       findings: [
         say(PAID_TWICE, isSure ? 'note' : 'warning', message),
         ...sheet.skipped
-          .filter(({ reason }) => ON_ITS_OWN.has(reason))
+          .filter(({ reason }) => ON_ITS_OWN.some((own) => reason.startsWith(own)))
           .map(({ row, reason }) =>
-            say(PAID_TWICE, 'note', `Row ${row} is not read either. ${reason}`),
+            say(PAID_TWICE, 'note', `Row ${row} is none of them. ${reason}`),
           ),
       ],
     };

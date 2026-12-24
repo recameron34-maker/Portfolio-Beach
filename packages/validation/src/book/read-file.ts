@@ -74,6 +74,7 @@ import { whichAcross } from './which-across.js';
 import { notRead } from './wide.js';
 import type { FileContext } from './table-facts.js';
 import { Unlisted } from './unlisted.js';
+import { withValuesOfToday } from './value-of-today.js';
 import { WorkbookFacts } from './workbook-facts.js';
 import { withYearAbove } from './year-above.js';
 import { joinYears, withYearColumn } from './year-beside.js';
@@ -1179,6 +1180,28 @@ export function readBookFile(input: BookReadInput): BookFileReading {
       read: (draft, of, isTrial) => {
         look(draft);
         lookAgain(draft, of);
+        const apart = { unlisted: new Unlisted(words, []), details: file.details.apart() };
+        return readPart(draft, isTrial ? { ...file, ...apart } : file);
+      },
+    }));
+  // And a list of payments what each investment is worth today.
+  if (!template && !isEntryWorkbook)
+    ({ drafts, read } = withValuesOfToday(drafts, read, {
+      today,
+      choiceOf: (name) => choices.get(name),
+      draftOf: (from, { name, choice, table }) => {
+        const { grid, titleRows } = from;
+        const one: Draft = {
+          ...{ name, grid, table: from.table, titleRows, choice },
+          ...{ recognition: null, turned: null },
+        };
+        const around = from.table ?? table;
+        const asked = { ...contextOf(one), kind: choice.kind, titles: titlesOf(around) };
+        one.recognition = recognizeTable(table, { ...asked, given: undefined });
+        one.turned = { table, around, facts: (facts) => facts, entry: (sheet) => sheet };
+        return one;
+      },
+      read: (draft, isTrial) => {
         const apart = { unlisted: new Unlisted(words, []), details: file.details.apart() };
         return readPart(draft, isTrial ? { ...file, ...apart } : file);
       },

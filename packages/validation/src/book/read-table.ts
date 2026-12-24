@@ -542,6 +542,7 @@ class TableReader {
       standing: answerTo(choice, 'standing'),
       upTo: this.upTo,
       day: recognition.dated?.value ?? facts.days[0]?.value ?? null,
+      today: file.today,
       context: file,
       fileName: file.fileName,
       exactOf: this.exactOf,

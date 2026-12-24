@@ -178,7 +178,7 @@ describe('payments that stand on a list and again on a page for each deal', () =
     );
   });
 
-  it('leave what the page says of a value at its end', () => {
+  it('leave the value at the end of a page to be read', () => {
     const worked = `
     Trial Cedar Holdings (USD)
 
@@ -190,9 +190,12 @@ describe('payments that stand on a list and again on a page for each deal', () =
     IRR        | 9.1%
     `;
     const reading = readSheets([sheet('All flows', ALL), sheet('Cedar IRR', worked)]);
-    expect(usedOf(reading)).toEqual(['All flows']);
+    expect(usedOf(reading)).toEqual(['All flows', 'Cedar IRR, our value']);
     expect(saidLines(sheetOf(reading, 'Cedar IRR'))[1]).toContain(
-      'note: Row 7 is not read either. It is the last amount of a list with a return worked out under it',
+      'note: Row 7 is none of them. It is the last amount of a list with a return worked out under it',
+    );
+    expect(saidLines(sheetOf(reading, 'Cedar IRR'))[1]).toMatch(
+      /"Cedar IRR, our value" reads it\.$/,
     );
   });
 

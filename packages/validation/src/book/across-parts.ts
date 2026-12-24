@@ -7,7 +7,7 @@ import type { BookCell } from './reading.js';
 import { REASONS, isTotalName, rowText } from './rows.js';
 import { say, spans, upper } from './say.js';
 import { cellAt } from './table.js';
-import type { GridTable, Place, TableColumn } from './table.js';
+import type { GridTable, Place, TableColumn, WorthAt } from './table.js';
 import { roundingOf } from './totals.js';
 import { isValue } from './unfold.js';
 import { CALLED } from './whose.js';
@@ -58,6 +58,8 @@ export type Row =
 export interface Sorted {
   rows: ReadonlyMap<number, Row>;
   findings: readonly BookFinding[];
+  /** What each name is worth, where a line under its payments says so. */
+  worth?: readonly WorthAt[];
 }
 
 /** What begins the name of a total, of all rows or of some: "Total buyout". */

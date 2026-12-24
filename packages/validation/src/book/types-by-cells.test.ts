@@ -27,8 +27,11 @@ describe('a column whose cells say what each line of a ledger is', () => {
         expect(rows, which).toEqual([
           '2021-03-15 flowType contribution amount -18000000.00',
           '2023-07-03 flowType distribution amount 925000.00',
+          'asOf 2026-09-30 value 37300000.00',
         ]);
-        expect(left, which).toEqual(['4: It gives a value at a date, which is no cash flow.']);
+        expect(left, which).toEqual([
+          '4: It gives a value at a date, which is no cash flow. "Sheet1, our value" reads it.',
+        ]);
         expect(asked, which).toEqual([]);
       }
   });
@@ -147,9 +150,10 @@ IRR | 16.1%`;
       '2018-05-15 flowType contribution amount -4000000.00',
       '2018-11-20 flowType contribution amount -3600000.00',
       '2021-12-15 flowType distribution amount 6200000.00',
+      'asOf 2026-09-30 value 16200000.00',
     ]);
     expect(left).toEqual([
-      '7: It gives a value at a date, which is no cash flow.',
+      '7: It gives a value at a date, which is no cash flow. "Sheet1, our value" reads it.',
       '9: It is worked out from other rows.',
     ]);
     expect(asked).toEqual([]);

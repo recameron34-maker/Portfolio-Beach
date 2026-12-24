@@ -218,7 +218,7 @@ const SAID_OF_BOTH = [
 ].map((key) => [key, key] as const);
 
 /** The answers for the second that a person gave to the first. */
-function answersFrom(first: BookSheetChoice | undefined, side: Side): BookSheetChoice {
+export function answersFrom(first: BookSheetChoice | undefined, side: Side): BookSheetChoice {
   const { fixed = {}, scale } = first ?? {};
   const keys: readonly (readonly [string, string])[] =
     side === 'theirs'
@@ -238,7 +238,11 @@ function answersFrom(first: BookSheetChoice | undefined, side: Side): BookSheetC
 }
 
 /** What a person said of the second itself goes before what they said of the first. */
-function together(name: string, said: BookSheetChoice, own?: BookSheetChoice): BookSheetChoice {
+export function together(
+  name: string,
+  said: BookSheetChoice,
+  own?: BookSheetChoice,
+): BookSheetChoice {
   const all = { ...said, ...own, sheet: name, fixed: { ...said.fixed, ...own?.fixed } };
   // The row of the headings is the one of the first: both are over the same rows.
   delete all.headerRow;

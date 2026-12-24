@@ -6,7 +6,8 @@ import { readList } from './payment-fixtures.js';
 /*
  * Lines of a ledger that are no payment (decision 0041, D51). The working of an IRR ends with
  * what the investment is worth today. Recorded as money received, 29.8 million would close an
- * investment that is still held, and be counted a second time as its value.
+ * investment that is still held, and be counted a second time as its value. It is a value of that
+ * day, and an entry of its own behind the payments.
  */
 
 const VALUE = 'It gives a value at a date, which is no cash flow.';
@@ -14,9 +15,10 @@ const AT_THE_END =
   'It is the last amount of a list with a return worked out under it, on the last day of a quarter, so it is what the investment is worth and no money received. If it was received, write "Distribution" beside it in the file.';
 const BEFORE =
   'It is what was brought forward from before the list begins, and no payment of that day.';
+const READ = '"Sheet1, our value" reads it.';
 
 describe('the value of today at the end of a list of payments', () => {
-  it('is left out by what the line says of itself', () => {
+  it('is no payment by what the line says of itself', () => {
     const { rows, left } = readList(`
 Date | Company | Vehicle | Amount | Remark
 2022-04-14 | Sample Harbor Foods | Sample Beach Co-Invest II | (18500000) | first closing
@@ -28,11 +30,13 @@ Date | Company | Vehicle | Amount | Remark
       '2022-04-14 amount -18500000.00',
       '2023-06-30 amount 925000.00',
       '2022-11-03 amount -12000000.00',
+      'asOf 2026-09-30 value 29800000.00',
+      'asOf 2026-09-30 value 21450000.00',
     ]);
-    expect(left).toEqual([`4: ${VALUE}`, `6: ${VALUE}`]);
+    expect(left).toEqual([`4: ${VALUE} ${READ}`, `6: ${VALUE} ${READ}`]);
   });
 
-  it('is left out where a return is worked out under a list that says nothing', () => {
+  it('is no payment where a return is worked out under a list that says nothing', () => {
     const lines = `
 Sample Harbor Foods (USD) |
  |
@@ -46,11 +50,12 @@ Date | Amount
       '2022-04-14 amount -18500000.00',
       '2023-06-30 amount 925000.00',
       '2025-03-28 amount 3400000.00',
+      'asOf 2026-09-30 value 29800000.00',
     ]);
-    expect(left[0]).toBe(`7: ${AT_THE_END}`);
+    expect(left[0]).toBe(`7: ${AT_THE_END} ${READ}`);
     // A sale can be on the last day of a quarter, and no return says otherwise here.
-    expect(readList(lines).rows).toHaveLength(4);
-    expect(readList(lines, 'IRR').rows).toHaveLength(3);
+    expect(readList(lines).rows.at(-1)).toBe('2026-09-30 amount 29800000.00');
+    expect(readList(lines, 'IRR').rows.at(-1)).toBe('asOf 2026-09-30 value 29800000.00');
   });
 
   it('is money received where the line says that it was sold', () => {
@@ -72,7 +77,7 @@ Date | Company | Vehicle | Type | Amount | Remark
     ]);
   });
 
-  it('is left out under a heading of its own, and so is a net that has it in it', () => {
+  it('is no payment under a heading of its own, and a net that has it in it is none', () => {
     const { rows, left, said } = readList(`
 Sample Harbor Foods (USD) | | | |
 Date | Invested | Received | Value | Net
@@ -82,9 +87,10 @@ Date | Invested | Received | Value | Net
     expect(rows).toEqual([
       '2022-04-14 contribution 18500000.00',
       '2023-06-30 distribution 925000.00',
+      'asOf 2026-09-30 value 29800000.00',
     ]);
-    expect(left).toEqual([`5: ${VALUE}`]);
-    expect(said).toContain('"Value", is not read: it gives what the investment is worth');
+    expect(left).toEqual([`5: ${VALUE} ${READ}`]);
+    expect(said).toContain('"Value", gives what the investment is worth, and no money that moved');
   });
 });
 

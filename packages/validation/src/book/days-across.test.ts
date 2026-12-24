@@ -158,7 +158,10 @@ describe('payments with a column for each day', () => {
       '2026-09-30 | 12000000',
       'XIRR | 24.1%',
     ]);
-    expect(list.rows).toHaveLength(3);
+    expect(list.rows.map(({ kind }) => kind)).toEqual([
+      ...['cash_flow', 'cash_flow', 'cash_flow'],
+      'mark',
+    ]);
     for (const [title, corner, label] of [
       [`${CEDAR}: XIRR`, '', 'Cash flow'],
       [`${CEDAR}: XIRR`, 'Date', 'Cash flow'],
@@ -174,7 +177,7 @@ describe('payments with a column for each day', () => {
       ]);
       expect(records(reading), which).toEqual(records(list));
       expect(said(reading), which).toContain(
-        'warning E2: Column E, 2026-09-30, gives what each investment is worth and is no money received: it is the last day, at the end of a quarter, above zero, and a return is worked out from it.',
+        'note E2: Column E, 2026-09-30, gives what each investment is worth and is no money received: it is the last day, at the end of a quarter, above zero, and a return is worked out from it. "Data, our value" reads it.',
       );
     }
   });
@@ -294,9 +297,13 @@ describe('payments with a column for each day', () => {
       `${CEDAR} | -9000000 | -1000000 | 4000000 | 12000000 | 24.1%`,
       `${BIRCH} | -7500000 | | 2000000 | 9000000 | 19.0%`,
     ]);
-    expect(records(reading)).toEqual(records(read(['IRR by investment', ...AS_A_LIST])));
+    expect(records(reading)).toEqual([
+      ...records(read(['IRR by investment', ...AS_A_LIST])),
+      `mark | ${BIRCH}`,
+      `mark | ${CEDAR}`,
+    ]);
     expect(said(reading)).toContain(
-      'warning E2: Column E, 2026-09-30, gives what each investment is worth and is no money received: it is the last day, at the end of a quarter, above zero for them all, and a return is worked out from it. So it is not read. Add those values on a sheet of their own, with the investment, the date and the value.',
+      'note E2: Column E, 2026-09-30, gives what each investment is worth and is no money received: it is the last day, at the end of a quarter, above zero for them all, and a return is worked out from it. "Data, our value" reads them.',
     );
   });
 
@@ -307,9 +314,10 @@ describe('payments with a column for each day', () => {
       `${BIRCH} | -7500000 | | 2000000 | 9000000`,
       'Demo Foundry Group | | -3000000 | | 3500000',
     ]);
-    expect(reading.rows).toHaveLength(6);
+    expect(sheetOf(reading).rowCount).toBe(6);
+    expect(sheetOf(reading, 'Data, our value').rowCount).toBe(3);
     expect(said(reading)).toContain(
-      'warning E1: Column E, 2026-09-30, gives what each investment is worth and is no money received: it is the last day, at the end of a quarter, and the only one with an amount above zero for all 3. So it is not read.',
+      'note E1: Column E, 2026-09-30, gives what each investment is worth and is no money received: it is the last day, at the end of a quarter, and the only one with an amount above zero for all 3. "Data, our value" reads them.',
     );
   });
 

@@ -31,7 +31,13 @@ import { underProspects } from './no-client.js';
 import type { NoClient } from './no-client.js';
 import { isTotal } from './no-name.js';
 import { rowOfNobody } from './no-names.js';
-import { NO_PAYMENT, isBroughtForward, isSigned, valueAtTheEnd } from './no-payment.js';
+import {
+  NO_PAYMENT,
+  askLastAmount,
+  isBroughtForward,
+  isSigned,
+  valueAtTheEnd,
+} from './no-payment.js';
 import { NO_RECORD } from './not-made-sheet.js';
 import { ONCE_MADE, makingOf } from './not-made.js';
 import { groupsTold, placesInState, runOver, stateIn, totalsBeside } from './part-totals.js';
@@ -136,6 +142,7 @@ export interface SortInput {
   upTo: UpTo | null;
   /** The day the headings or the titles give the figures. */
   day: string | null;
+  today?: string | undefined;
   context: TermLists;
   fileName?: string;
   /** An amount before it is rounded, or null when the cell holds none. */
@@ -1282,10 +1289,18 @@ class Sorter {
       .filter((index) => index !== date && index !== amount.index);
     const records = sorts.filter(({ sort }) => sort.is === 'record');
     const rows = records.map(({ row }) => row);
-    const last = valueAtTheEnd(table, { date, amount: amount.index, words }, rows);
-    const found = records.find(({ row }) => row === last);
-    if (found !== undefined)
-      found.sort = { is: 'skip', reason: NO_PAYMENT.atTheEnd, isRecord: true };
+    const { day, today } = this.input;
+    const last = valueAtTheEnd(table, { date, amount: amount.index, words }, rows, { day, today });
+    const found = records.find(({ row }) => row === last?.row);
+    if (last === null || found === undefined) return;
+    if (last.is === 'perhaps')
+      this.out.findings.push(
+        askLastAmount(rowAt(table, last.row), last.day, cellAt(table, last.row, date)),
+      );
+    else {
+      const reason = last.is === 'named' ? REASONS.valueAtDate : NO_PAYMENT.atTheEnd;
+      found.sort = { is: 'skip', reason, isRecord: true };
+    }
   }
 
   /** A line that counts more rows than there are, left out or not: some of the list is not here. */
@@ -2431,6 +2446,13 @@ class Sorter {
     const rows = sorts.flatMap(({ row }) =>
       records.has(row) && !securities.has(row) ? [row] : [],
     );
+    // What an investment is worth is one of its lines too, though it is no payment.
+    const lines = sorts.flatMap(({ row, sort }) =>
+      (records.has(row) || (sort.is === 'skip' && sort.reason === REASONS.valueAtDate)) &&
+      !securities.has(row)
+        ? [row]
+        : [],
+    );
     // A sector over its companies is written once like a vehicle, and inside one.
     const groups = this.input.columns
       .filter((column) => names.includes(column) || column.field.type === 'term')
@@ -2447,7 +2469,7 @@ class Sorter {
       const isProven = this.isClosedByTotals(column, sorts, records);
       const how = this.isOfNobody(column, rows)
         ? null
-        : this.isWrittenOnce(column, rows, isFilled, { asides, begins, isProven, isOutline });
+        : this.isWrittenOnce(column, lines, isFilled, { asides, begins, isProven, isOutline });
       if (how === null) {
         this.carryFirm(column, rows, put);
         continue;

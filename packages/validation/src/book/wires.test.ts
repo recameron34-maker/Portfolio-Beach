@@ -105,6 +105,7 @@ Date | Cash flow | Comment
         '2022-04-14 amount -18500000.00',
         '2023-06-30 amount 925000.00',
         '2025-03-28 amount 3400000.00',
+        'asOf 2026-09-30 value 29800000.00',
       ]);
       expect(left.join()).toContain('It gives a value at a date, which is no cash flow.');
       expect(asked).toEqual([]);

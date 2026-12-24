@@ -4,12 +4,12 @@ import { A_TOTAL, cellOf, isTotal } from './across-parts.js';
 import type { Named, Row, Sorted } from './across-parts.js';
 import { figureAround } from './figures.js';
 import type { Words } from './figures.js';
-import { oneDay } from './headings.js';
+import { dayIn, oneDay } from './headings.js';
 import { amountIn } from './ledger-form.js';
 import { REASONS } from './rows.js';
 import { say } from './say.js';
-import { cellAt } from './table.js';
-import type { GridTable, TableColumn } from './table.js';
+import { cellAt, placeAt } from './table.js';
+import type { GridTable, TableColumn, WorthAt } from './table.js';
 import { isValue } from './unfold.js';
 import { dateParts } from './values.js';
 import type { Party } from './whose.js';
@@ -109,7 +109,7 @@ export function worthAtTheEnd({
   said,
   hasReturn,
   each,
-}: PaidByDay): { isSure: true; why: string } | { isSure: false } | null {
+}: PaidByDay): { isSure: true; why: string; isGuess: boolean } | { isSure: false } | null {
   const day = days.at(-1) ?? null;
   if (days.length < 3 || (day !== null && days.slice(0, -1).some((one) => (one ?? '') >= day)))
     return null;
@@ -120,7 +120,8 @@ export function worthAtTheEnd({
     typeof amount === 'string' && D(amount).isNegative();
   if (names.some(({ last }) => isBelow(last))) return null;
   const from = said.find(({ text }) => LAST_IS_VALUE.test(text))?.from;
-  if (from !== undefined) return { isSure: true, why: `is no money received, as ${from} says` };
+  if (from !== undefined)
+    return { isSure: true, why: `is no money received, as ${from} says`, isGuess: false };
   const paid = names.filter(({ before }) => before.some(isBelow));
   const worth = paid.filter(({ last }) => isAbove(last));
   if (worth.length === 0 || day === null || !isQuarterEnd(day)) return null;
@@ -133,6 +134,7 @@ export function worthAtTheEnd({
     return {
       isSure: true,
       why: `is no money received: it is the last ${each}, at the end of a quarter, above zero${forAll}, and a return is worked out from it`,
+      isGuess: isOne,
     };
   }
   if (isOne || worth.length < paid.length) return null;
@@ -142,19 +144,29 @@ export function worthAtTheEnd({
     ? {
         isSure: true,
         why: `is no money received: it is the last ${each}, at the end of a quarter, and the only one with an amount above zero for all ${worth.length}`,
+        isGuess: false,
       }
     : { isSure: false };
 }
 
 /** What to say of such amounts, which are left out. `what` is where they stand, and `of` what they are of. */
-export const sayWorth = (what: string, of: string, but: string, cell: string): BookFinding =>
-  say(
+export const sayWorth = (
+  what: string,
+  of: string,
+  but: string,
+  { cell, isOne = false }: { cell: string; isOne?: boolean },
+): BookFinding => {
+  const [whom, values] = isOne
+    ? [`the ${of}`, 'that value on a sheet of its own']
+    : [`each ${of}`, 'those values on a sheet of their own'];
+  return say(
     'value_at_end',
     'warning',
-    `${what}, gives what each ${of} is worth and ${but}${but.includes(':') ? '. So it is not read' : ', so it is not read'}. Add those values on a sheet of their own, with the ${of}, the date and the value.`,
+    `${what}, gives what ${whom} is worth and ${but}${but.includes(':') ? '. So it is not read' : ', so it is not read'}. Add ${values}, with the ${of}, the date and the value.`,
     null,
     cell,
   );
+};
 /** The same where they could be money received after all. */
 export const askWorth = (
   what: string,
@@ -172,6 +184,7 @@ export const askWorth = (
 class DaySorter {
   private readonly rows = new Map<number, Row>();
   private readonly findings: BookFinding[] = [];
+  private readonly worth: WorthAt[] = [];
 
   constructor(private readonly input: ByDay) {}
 
@@ -196,14 +209,30 @@ class DaySorter {
     const isWorth = figure?.is === 'figure' && figure.label === 'value';
     if (!areFlows || !isWorth) return { is: 'left', reason: NO_DAY };
     this.sayWorth(row, `"${label}"`, 'is no payment');
+    this.keepWorth(row);
     return { is: 'left', reason: REASONS.valueAtDate };
+  }
+
+  /** Keeps where a line gives what each name is worth, and the day in its words: "NAV 30 September 2026". */
+  private keepWorth(row: number, isGuess = false): void {
+    const { named, table, days } = this.input;
+    const label = this.text(row);
+    const on = isDay(label) ? undefined : (dayIn(label.split(/\s+/))?.period ?? undefined);
+    for (const one of named)
+      if (!D(this.amount(row, one) ?? '0').isZero())
+        this.worth.push({
+          amount: placeAt(table, row, one.column.index),
+          day: placeAt(table, row, days.index),
+          ...(on === undefined ? {} : { on }),
+          ...(isGuess ? { isGuess } : {}),
+        });
   }
 
   /** What is lost with a line of values under payments, and how to have it read. */
   private sayWorth(row: number, what: string, but: string): void {
     const { over, table, days } = this.input;
     this.findings.push(
-      sayWorth(`Row ${row + 1}, ${what}`, over, but, cellAt(table, row, days.index)),
+      sayWorth(`Row ${row + 1}, ${what}`, over, but, { cell: cellAt(table, row, days.index) }),
     );
   }
 
@@ -244,6 +273,7 @@ class DaySorter {
     if (worth.isSure) {
       this.sayWorth(last, day, worth.why);
       this.rows.set(last, { is: 'left', reason: REASONS.valueAtDate });
+      this.keepWorth(last, worth.isGuess);
       return;
     }
     const cell = cellAt(table, last, days.index);
@@ -264,7 +294,7 @@ class DaySorter {
       }
     }
     if (areFlows) this.settleLast();
-    return { rows: this.rows, findings: this.findings };
+    return { rows: this.rows, findings: this.findings, worth: this.worth };
   }
 }
 

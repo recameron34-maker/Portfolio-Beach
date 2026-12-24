@@ -1,8 +1,10 @@
 import { D, isQuarterEnd } from '@pb/calc';
+import type { BookFinding } from '@pb/contracts';
 import { foldAccents } from '../linking.js';
 import { oneDay } from './headings.js';
 import { amountIn } from './ledger-form.js';
 import type { BookCell } from './reading.js';
+import { say } from './say.js';
 import type { GridTable } from './table.js';
 import { dateParts } from './values.js';
 
@@ -77,18 +79,49 @@ function worksOutReturn(
   );
 }
 
+/** What is said of the last amount of a list that can be a value and money received. */
+export const askLastAmount = (row: number, day: string, cell: string): BookFinding =>
+  say(
+    'value_at_end',
+    'warning',
+    `Row ${row}, ${day}, is the last amount of a list with a return worked out under it, on the last day of a quarter. If it is what the investment was worth and no money received, leave the row out.`,
+    null,
+    cell,
+  );
+
+/** Whether a day is of the year that ends today: what an investment was worth before has been valued since. */
+export const isOfLastYear = (day: string, today: string): boolean =>
+  day > `${Number(today.slice(0, 4)) - 1}${today.slice(4)}` && day <= today;
+
+/** What a sheet is made for: its day, where a title gives one, and the day of the reader. */
+export interface MadeFor {
+  day?: string | null | undefined;
+  today?: string | undefined;
+}
+/** The last line of a list that gives what the investment is worth, and how that is known. */
+export interface ValueAtTheEnd {
+  row: number;
+  day: string;
+  /** "perhaps" where it can as well be the money of a sale. */
+  is: 'named' | 'likely' | 'perhaps';
+}
+
 /**
  * The last line of a list of payments where it can only be the value of today: money in, on the
  * last day of a quarter and after everything else, with nothing on it that says what it is and a
  * return worked out beside the list. Null when there is none. `rows` are the lines that are read.
+ *
+ * One payment and one amount after it can be a deal that was sold: that is the value where its day
+ * is the one of the sheet or not long ago, and otherwise nothing tells.
  */
 export function valueAtTheEnd(
   table: GridTable,
   { date, amount, words, within }: PaymentColumns,
   rows: readonly number[],
-): number | null {
+  { day: dayOfSheet, today }: MadeFor = {},
+): ValueAtTheEnd | null {
   const last = rows.at(-1);
-  if (last === undefined || rows.length < 3 || !worksOutReturn(table, within)) return null;
+  if (last === undefined || rows.length < 2 || !worksOutReturn(table, within)) return null;
   const cellsOf = (row: number): readonly { text: string }[] => table.grid.rows[row] ?? [];
   const dayOf = (row: number): string | null => {
     const parts = dateParts(cellsOf(row)[date]?.text ?? '');
@@ -105,5 +138,8 @@ export function valueAtTheEnd(
   const before = rows.slice(0, -1);
   const isLatest = before.every((row) => (dayOf(row) ?? day) < day);
   const isSilent = words.every((index) => (cellsOf(last)[index]?.text ?? '').trim() === '');
-  return isLatest && isSilent && before.some(isBelowNought) ? last : null;
+  if (!isLatest || !isSilent || !before.some(isBelowNought)) return null;
+  if (day === dayOfSheet) return { row: last, day, is: 'named' };
+  const isLikely = rows.length > 2 || (today !== undefined && isOfLastYear(day, today));
+  return { row: last, day, is: isLikely ? 'likely' : 'perhaps' };
 }

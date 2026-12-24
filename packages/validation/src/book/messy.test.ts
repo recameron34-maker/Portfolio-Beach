@@ -203,7 +203,7 @@ const FILES: readonly Kept[] = [
         asks for flow_type:reclass: 1 row says "Reclass" for the type, and the list has no such value. Which is it: Contribution, Distribution, Fee, Expense, Interest, Principal or Recallable distribution?
         not row 1: It stands over the table.
         not row 2: It stands over the table.
-        not row 10: It gives a value at a date, which is no cash flow.
+        not row 10: It gives a value at a date, which is no cash flow. "Cash flows, our value" reads it.
         not row 11: It is empty.
         not row 12: It is a total of other rows.
         not row 13: It is a total of other rows.
@@ -219,6 +219,14 @@ const FILES: readonly Kept[] = [
         row 8 cash_flow: date 2025-02-14 A8, company Trial Oak Group B8, flowType flow_type.recallable C8, amount 500000.00 D8, currency USD E8, note none, vehicle Sample Beach Co-Invest I, L.P.
         row 9 cash_flow: date 2025-03-03 A9, company Trial Oak Group B9, flowType none C9, amount 20000.00 D9, currency USD E9, note See the memo F9, vehicle Sample Beach Co-Invest I, L.P.
           error C9: "Reclass" is not on the list for this field, so it is left empty. The list has: Contribution, Distribution, Fee, Expense, Interest, Principal, Recallable distribution.
+      Cash flows, our value: mark, sure, headings in row 3, times 1, rows: 1
+        A Date: asOf
+        B Investment: company
+        D Amount: value
+        E Currency: currency
+        vehicle is Sample Beach Co-Invest I, L.P., from the title in A1
+        note: It has what the investments on "Cash flows" are worth: that entry has the payments, and this one has our value.
+        row 10 mark: company Trial Cedar Holdings B10, currency USD E10, asOf 2026-09-30 A10, value 18750000.00 D10, vehicle Sample Beach Co-Invest I, L.P.
     `,
   },
   {

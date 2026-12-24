@@ -424,9 +424,13 @@ describe('figures by row, in the ways they come', () => {
       ]),
     );
     expect(sheetOf(reading)).toMatchObject({ kind: 'cash_flow', confidence: 'sure' });
-    expect(reading.rows.map(({ row }) => row)).toEqual([2, 3]);
+    expect(reading.rows.map(({ kind, row }) => `${kind} ${row}`)).toEqual([
+      'cash_flow 2',
+      'cash_flow 3',
+      'mark 4',
+    ]);
     expect(skippedLines(sheetOf(reading))).toEqual([
-      '4: It gives a value at a date, which is no cash flow.',
+      '4: It gives a value at a date, which is no cash flow. "Activity, our value" reads it.',
     ]);
   });
 });

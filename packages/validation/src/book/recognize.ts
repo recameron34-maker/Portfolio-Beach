@@ -92,7 +92,7 @@ import { DAY_OF, IDENTITY } from './sections.js';
 import { CAN_BE_CALLED_AGAIN, isRecallablePart, paidOutIn } from './recallable-part.js';
 import { isSecurity } from './securities.js';
 import { takeSinceTheStart } from './since-the-start.js';
-import type { GridTable, TableColumn } from './table.js';
+import type { GridTable, TableColumn, WorthAt } from './table.js';
 import { wordsOfList } from './terms.js';
 import type { TermLists, TermWords } from './terms.js';
 import { findSale } from './sold-on.js';
@@ -212,6 +212,8 @@ export interface Recognition {
   /** What to say of how the sheet is laid out. */
   notes?: readonly BookFinding[];
   asked?: readonly Asked[];
+  /** Where it gives what the investments are worth, which is none of its payments (`value-of-today.ts`). */
+  worth?: readonly WorthAt[];
 }
 
 export interface SheetContext extends TermLists {

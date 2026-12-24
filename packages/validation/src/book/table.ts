@@ -94,6 +94,15 @@ export interface Place {
   row: number;
   column: number;
 }
+/** Where a sheet says what an investment is worth on a day, under or beside its payments. */
+export interface WorthAt {
+  amount: Place;
+  day: Place;
+  /** The day, where it is not all that its cell says. */
+  on?: string;
+  /** Nothing calls it a value: it is one by where it stands, and could be the money of a sale. */
+  isGuess?: boolean;
+}
 /** What the nearest heading over a row that says it has the amounts in, in its own words too. */
 export interface SaidOver<T> {
   /** Null where the words name none that is known, or more than one: "in local currency". */
@@ -110,6 +119,9 @@ export interface Origin {
   under?: (row: number) => string | null;
 }
 
+/** The place on the sheet of a cell of a table. */
+export const placeAt = ({ origin }: GridTable, row: number, column: number): Place =>
+  origin?.cell(row, column) ?? { row, column };
 /** The reference on the sheet of a cell of a table: "F12". */
 export const cellAt = ({ origin }: GridTable, row: number, column: number): string =>
   cellReference(origin?.cell(row, column) ?? { row, column });

@@ -23,7 +23,7 @@ import { bookField } from './kinds.js';
 import type { BookField } from './kinds.js';
 import { amountIn } from './ledger-form.js';
 import type { FileNames } from './names.js';
-import { valueAtTheEnd } from './no-payment.js';
+import { askLastAmount, valueAtTheEnd } from './no-payment.js';
 import { withPlanned } from './planned.js';
 import { asSaved, cellsHeld, columnOf, whyLeftOut } from './read-table.js';
 import type { BookCell } from './reading.js';
@@ -33,8 +33,8 @@ import type { ColumnUse, Recognition, SheetContext } from './recognize.js';
 import { columnsRead, REASONS, rowText } from './rows.js';
 import { counted, listed, say, spans } from './say.js';
 import { factsAround, titlesOf } from './sheet-facts.js';
-import { titlesOver } from './table.js';
-import type { GridTable, TableColumn } from './table.js';
+import { cellAt, placeAt, titlesOver } from './table.js';
+import type { GridTable, TableColumn, WorthAt } from './table.js';
 import { laidOut } from './turn.js';
 import type { Laid, Placed } from './turn.js';
 import { isValue } from './unfold.js';
@@ -105,6 +105,8 @@ class AcrossGroups {
   private told: Together | null = null;
   /** What was made of it, whether it is read or not. */
   private made: Together | null = null;
+  /** Where the last line under a name says what it is worth. */
+  private readonly worth: WorthAt[] = [];
   /** What to ask of the names where nothing on the sheet is read, and only a person can tell. */
   question: Recognition | null = null;
   private readonly blocks: Blocks;
@@ -423,7 +425,7 @@ class AcrossGroups {
       blocks.parts.find((part) => fieldOf(read, part)?.key === key);
     const [days, amounts] = [partOf('date'), partOf('amount')];
     if (days === undefined || amounts === undefined) return [];
-    const found = blocks.names.flatMap((block) => {
+    const last = blocks.names.flatMap((block) => {
       const [date, amount] = [block.columns.get(days), block.columns.get(amounts)];
       if (date === undefined || amount === undefined) return [];
       const within = [...block.columns.values()].map(({ index }) => index);
@@ -432,13 +434,28 @@ class AcrossGroups {
         .flatMap(([row, { is }]) => (is === 'record' && this.holds(block, row) ? [row] : []))
         .sort((a, b) => a - b);
       const columns = { date: date.index, amount: amount.index, words, within };
-      const row = valueAtTheEnd(table, columns, rows);
-      if (row === null) return [];
+      const { today } = this.context;
+      const value = valueAtTheEnd(table, columns, rows, { today });
+      return value === null ? [] : [{ ...value, block, date, amount }];
+    });
+    /** Two investments are not sold on the last day of the same quarter. */
+    const isOfSeveral = (one: (typeof last)[number]): boolean =>
+      last.some((other) => other !== one && other.day === one.day);
+    const found = last.flatMap((one) => {
+      const { block, row, date, amount } = one;
+      const isGuess = !isOfSeveral(one);
+      if (isGuess && one.is === 'perhaps') return [];
       this.setAside(block, row, REASONS.valueAtDate);
+      const [value, day] = [placeAt(table, row, amount.index), placeAt(table, row, date.index)];
+      this.worth.push({ amount: value, day, isGuess });
       return [{ block, row, day: this.at(row, date)?.text ?? '', amount }];
     });
+    const open = last.filter((one) => one.is === 'perhaps' && !isOfSeveral(one));
+    const asked = open.map(({ row, day, date }) =>
+      askLastAmount(row + 1, day, cellAt(table, row, date.index)),
+    );
     const [first] = found;
-    if (first === undefined) return [];
+    if (first === undefined) return asked;
     const on = [...new Set(found.map(({ day }) => day))];
     const under = listed(found.map(({ block: { name } }) => `"${name}"`));
     const [is, it] = found.length > 1 ? ['are', 'they are'] : ['is', 'it is'];
@@ -450,6 +467,7 @@ class AcrossGroups {
         null,
         cellReference({ row: first.row, column: first.amount.index }),
       ),
+      ...asked,
     ];
   }
 
@@ -667,6 +685,7 @@ class AcrossGroups {
           ...values,
           ...(found.notes ?? []),
         ],
+        worth: this.worth,
       },
       turned: this.turned(read),
     };

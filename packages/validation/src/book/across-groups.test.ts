@@ -475,11 +475,13 @@ describe('a date and an amount under each deal', () => {
     IRR | 15.7% | | IRR | 11.2% | | IRR | 10.5%
     MOIC | 1.84x | | MOIC | 1.48x | | MOIC | 1.31x
   `;
-  it('are its cash flows, and what it is worth today is none', () => {
+  it('are its cash flows, and what it is worth today is a value of that day', () => {
     for (const drawn of bothWays(drawnSheet('Deals', PAIRS), ['A3:B3', 'D3:E3', 'G3:H3'])) {
       const reading = readSheets(drawn);
-      expect(kinds(reading)).toEqual(['cash_flow']);
-      expect(records(reading, 'company', 'date', 'amount', 'vehicle')).toEqual([
+      expect(kinds(reading)).toEqual(['cash_flow', 'mark']);
+      const { rows } = reading;
+      const payments = { ...reading, rows: rows.filter(({ kind }) => kind === 'cash_flow') };
+      expect(records(payments, 'company', 'date', 'amount', 'vehicle')).toEqual([
         `Trial Cedar Holdings | 2022-04-14 | -18500000.00 | ${II}`,
         `Trial Cedar Holdings | 2023-06-30 | 925000.00 | ${II}`,
         `Trial Cedar Holdings | 2025-03-28 | 3400000.00 | ${II}`,
@@ -488,10 +490,21 @@ describe('a date and an amount under each deal', () => {
         `Demo Foundry Group | 2023-09-18 | -15250000.00 | ${II}`,
         `Demo Foundry Group | 2024-08-22 | 3050000.00 | ${II}`,
       ]);
+      const values = { ...reading, rows: rows.filter(({ kind }) => kind === 'mark') };
+      expect(records(values, 'company', 'asOf', 'value', 'vehicle')).toEqual([
+        `Trial Cedar Holdings | 2026-09-30 | 29800000.00 | ${II}`,
+        `Trial Larkspur Software | 2026-09-30 | 21450000.00 | ${II}`,
+        `Demo Foundry Group | 2026-09-30 | 16900000.00 | ${II}`,
+      ]);
+      expect(cells(values, 'value')).toEqual([
+        'B8 29800000.00',
+        'E7 21450000.00',
+        'H7 16900000.00',
+      ]);
       expect(cells(reading, 'date')[3]).toBe('D5 2022-11-03');
       expect(saidLines(sheetOf(reading)).join('\n')).toMatch(/2026-09-30.*worth/);
       expect(skippedLines(sheetOf(reading)).slice(3)).toEqual([
-        '8: It gives a value at a date, which is no cash flow.',
+        '8: It gives a value at a date, which is no cash flow. "Deals, our value" reads it.',
         '9: It is empty.',
         '10: It is worked out from other rows.',
         '11: It is worked out from other rows.',
