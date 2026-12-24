@@ -762,6 +762,8 @@ const ESTIMATE = 'it is an estimate, not a figure on record';
 export const PIVOT_ROWS = /^(?:row labels|zeilenbeschriftungen|\u00e9tiquettes de lignes)$/i;
 export const PIVOT_FIGURES =
   /^(?:sum|count|average|max|min) of |^(?:summe|anzahl) von |^somme de /i;
+/** What stands beside a filter over a pivot that leaves nothing out, or does not say what. */
+export const PIVOT_FILTER = /^\((?:all|multiple items|blank|alle|mehrere elemente|tous)\)$/i;
 /** A total that grows down a ledger, whose lines are each recorded. */
 export const RUNNING = 'it adds up the lines so far, and each line is recorded';
 export const OF_ONE_PERIOD =

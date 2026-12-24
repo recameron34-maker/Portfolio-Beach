@@ -4,9 +4,10 @@ import { PIVOT_FIGURES, PIVOT_ROWS } from './heading-words.js';
 import { readHeading } from './headings.js';
 import type { Heading } from './headings.js';
 import { areNoNames, isTotal } from './no-name.js';
-import type { BookGrid } from './reading.js';
+import type { BookCell, BookGrid } from './reading.js';
 import { byCells } from './rows-of.js';
 import { say } from './say.js';
+import { rowsUnder } from './table.js';
 import type { GridTable, TableColumn } from './table.js';
 import type { TermLists } from './terms.js';
 
@@ -19,11 +20,14 @@ import type { TermLists } from './terms.js';
  */
 
 export const PIVOT_OF_OTHERS = 'It is a pivot table: it adds up rows that stand on another sheet.';
+const PIVOT_OF_ITS_SHEET = 'It is a pivot table: it adds up rows that stand on this sheet as well.';
 
 /** What is known of a pivot beside its cells. */
 export interface PivotContext extends TermLists {
   /** No other sheet of the file has rows that it could add up. */
   alone?: boolean;
+  /** Another table of its own sheet has them. */
+  beside?: boolean;
   /** What a person says it holds. */
   kind?: BookKind | undefined;
 }
@@ -33,17 +37,21 @@ const SUM_OF = /^(?:sum of|summe von|somme de) (?=\S)/i;
 
 const over = ({ columns }: GridTable, words: RegExp): number =>
   columns.filter(({ heading }) => words.test(heading.text)).length;
+const hasItsHeadings = (table: GridTable): boolean =>
+  over(table, PIVOT_ROWS) > 0 || over(table, PIVOT_FIGURES) * 2 > table.columns.length;
 export const isPivot = (table: GridTable): boolean =>
-  table.isUnfolded !== true &&
-  (over(table, PIVOT_ROWS) > 0 || over(table, PIVOT_FIGURES) * 2 > table.columns.length);
+  table.isUnfolded !== true && hasItsHeadings(table);
 
 /** Rows with a figure beside something else, before a sheet can be what another one adds up. */
 const ROWS = 2;
+const isRow = (cells: readonly BookCell[]): boolean =>
+  cells.filter(({ kind }) => kind !== 'empty').length > 1 && cells.some(isNumber);
 /** Whether a sheet has rows that a pivot can add up, or a check can look at. */
-export const hasRows = ({ rows }: BookGrid): boolean =>
-  rows.filter(
-    (cells) => cells.filter(({ kind }) => kind !== 'empty').length > 1 && cells.some(isNumber),
-  ).length >= ROWS;
+export const hasRows = ({ rows }: BookGrid): boolean => rows.filter(isRow).length >= ROWS;
+/** The same of one table of a sheet, for a pivot that stands beside it or under it. */
+export const canBeAddedUp = (table: GridTable): boolean =>
+  !hasItsHeadings(table) &&
+  rowsUnder(table).filter((row) => isRow(table.grid.rows[row] ?? [])).length >= ROWS;
 
 /** A heading with other words to know it by. What stands on the sheet is still what a person sees. */
 const knownAs = (column: TableColumn, words: string): TableColumn => {
@@ -75,12 +83,13 @@ function areInvestments(table: GridTable, lists: TermLists): boolean {
  * of investments. A person who says what it holds has settled all that.
  */
 export function asList(table: GridTable, context: PivotContext): GridTable | null {
-  const { alone = false, kind } = context;
-  if (!isPivot(table) || over(table, SUM_OF) === 0) return null;
+  const { alone = false, beside = false, kind } = context;
+  // With the vehicles across it, what is added up stands over the table and not over each column.
+  if (!isPivot(table) || (over(table, SUM_OF) === 0 && kind === undefined)) return null;
   const [first, ...others] = table.columns;
   if (first === undefined || !(PIVOT_ROWS.test(first.heading.text) || first.heading.text === ''))
     return null;
-  if (kind === undefined && !(alone && areInvestments(table, context))) return null;
+  if (kind === undefined && !(alone && !beside && areInvestments(table, context))) return null;
   const columns = others.map((column) => {
     const { text } = column.heading;
     return SUM_OF.test(text) ? knownAs(column, text.replace(SUM_OF, '')) : column;
@@ -90,6 +99,7 @@ export function asList(table: GridTable, context: PivotContext): GridTable | nul
 
 /** Why a pivot is left out: beside other sheets for the rows they have, and alone for what it is. */
 export function leavePivot(table: GridTable, context: PivotContext): BookFinding {
+  if (context.beside === true) return say('no_records', 'note', PIVOT_OF_ITS_SHEET);
   if (context.alone !== true) return say('no_records', 'note', PIVOT_OF_OTHERS);
   const by = addsUpBy(table, context);
   return say(
