@@ -344,19 +344,21 @@ export function isSponsorsRecord(
   titles: readonly string[],
 ): boolean {
   if (!uses.some(({ field }) => field === 'fund')) return false;
+  const isRecord = [...titles, table.grid.name].some((text) => /\btrack record\b/i.test(text));
+  const isGross = table.columns.some(({ heading }) =>
+    /\bgross (?:moic|irr|multiple|tvpi|return)/i.test(heading.text),
+  );
   const isOurs = ({ field, strength }: ColumnUse): boolean =>
     field !== null &&
     (OF_OUR_ACCOUNT.has(field) ||
-      (field === 'value' && (strength === 'strong' || strength === 'given')));
+      // A track record gives its returns before costs, and its "NAV" is that of the whole fund.
+      (field === 'value' &&
+        (strength === 'given' || (strength === 'strong' && !(isRecord && isGross)))));
   if (uses.some(isOurs)) return false;
   const contents = contentsOf(table);
-  const headings = table.columns.map(({ heading }) => heading.text);
   const isCounted = table.columns.some(
     ({ heading, index }) =>
       !/^(?:#|no)/i.test(heading.text) && isHowMany(heading, contents.get(index)),
   );
-  return (
-    [...titles, table.grid.name].some((text) => /\btrack record\b/i.test(text)) ||
-    (headings.some((text) => /\bgross (?:moic|irr|multiple|tvpi|return)/i.test(text)) && isCounted)
-  );
+  return isRecord || (isGross && isCounted);
 }

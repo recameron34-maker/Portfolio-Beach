@@ -45,6 +45,20 @@ export function isHowMany({ text }: Heading, contents: Contents | undefined): bo
   return texts.size < filled || [...texts].every((said) => Number(said) <= MOST_COUNTED);
 }
 
+/** A title that speaks of co-investments, and names no vehicle that is called after them. */
+const OF_CO_INVESTMENTS = /\bco[- ]?investments\b(?! (?:[ivx]+|\d|fund)\b(?![-/])|,? l\.?p\b)/i;
+
+/**
+ * Whether a list by sponsor fund adds up what was bought beside each fund: a title speaks of
+ * co-investments, and a column says how many there are. What they are worth is no value of ours in
+ * the fund.
+ */
+export function isBesideFunds(table: GridTable, titles: readonly string[]): boolean {
+  if (!titles.some((title) => OF_CO_INVESTMENTS.test(title))) return false;
+  const contents = contentsOf(table);
+  return table.columns.some(({ heading, index }) => isHowMany(heading, contents.get(index)));
+}
+
 /** "1 fund", "3 of our vehicles", "two companies". */
 const COUNT_OF_THEM =
   /^(?:\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|several|various) (?:of (?:our|the) )?(?:funds?|vehicles?|spvs?|compan(?:y|ies)|investments?|deals?|sponsors?|managers?|clients?|investors?)$/i;

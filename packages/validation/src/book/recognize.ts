@@ -24,7 +24,7 @@ import {
 } from './contents.js';
 import type { Contents } from './contents.js';
 import { areCurrencies } from './corner-units.js';
-import { areCounted, cutOfBook, isHowMany, listsAddedUp } from './cuts.js';
+import { areCounted, cutOfBook, isHowMany, listsAddedUp, isBesideFunds } from './cuts.js';
 import { takeDayOfEach } from './day-of-each.js';
 import { oursAlone } from './deal-amounts.js';
 import { notClosed, splitAhead, splitIn, takePartsOfOne, takeSplit } from './deal-split.js';
@@ -1769,6 +1769,13 @@ function addedUpBy(holding: Try, contents: ReadonlyMap<number, Contents>): strin
   return bookField('holding', field)?.label.toLowerCase() ?? null;
 }
 
+const addsUpBy = (by: string): BookFinding =>
+  say(
+    'added_up',
+    'note',
+    `It adds the figures up by ${by}, without a line for each investment, so there is nothing to record from it.`,
+  );
+
 /** Amounts of an investment that a cut of the book adds up. */
 const ADDED_UP: ReadonlySet<string> = new Set([
   'committed',
@@ -1918,16 +1925,7 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
   if (cut !== null) return nothing('sure', cut);
   if (best === undefined) {
     const by = holding === undefined ? null : addedUpBy(holding, contentsOf(table));
-    if (by !== null) {
-      return nothing(
-        'sure',
-        say(
-          'added_up',
-          'note',
-          `It adds the figures up by ${by}, without a line for each investment, so there is nothing to record from it.`,
-        ),
-      );
-    }
+    if (by !== null) return nothing('sure', addsUpBy(by));
     if (isAboutTheFile(table)) return nothing('sure', say('no_records', 'note', ABOUT_REASON));
     const rates = otherRates(tries.find(({ kind }) => kind === 'exchange_rate')?.columns ?? []);
     if (rates !== undefined) return nothing('sure', say('other_rates', 'warning', rates));
@@ -1940,6 +1938,8 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
       ),
     );
   }
+  if (ACCOUNTS.has(best.kind) && has(best, 'fund') && isBesideFunds(table, context.titles))
+    return nothing('sure', addsUpBy('sponsor fund'));
   const fund = tries.find(({ kind, possible }) => kind === 'fund' && possible);
   if (fund !== undefined && ACCOUNTS.has(best.kind))
     if (isSponsorsRecord(table, best.columns, context.titles)) return taken(fund);

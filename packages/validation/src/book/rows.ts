@@ -749,7 +749,7 @@ class Sorter {
         use.stands !== undefined ||
         // The first payment for a company stands under it, and is a part of its position.
         (index === this.mixed && this.company !== null && isSecurity(text)) ||
-        (party !== undefined && this.input.isListed?.(party, text)) ||
+        (party !== undefined && this.input.isListed?.(party, text) === true) ||
         isCalledAsCurrency(text, this.currencyAt(row));
       return text === '' || isGap(text) ? [] : [{ field: key, text, isKnown }];
     });
