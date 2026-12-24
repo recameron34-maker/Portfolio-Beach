@@ -371,6 +371,14 @@ export const READ_MATRIX: Record<string, Row> = {
   // images in the history, which reads like every history.
   'core.exchange_rate': row(3, 3, 3, 3, 3, 3, 3, 3, 3),
   'core.exchange_rate_history': row(0, 0, 4, 4, 0, 0, 4, 0, 0),
+  // What investor relations keeps (migration 0102, decision 0041 D40): a person and a record of each
+  // of two clients are read by whoever reads the client, and an answer of the firm names no client.
+  'rel.client_person': row(0, 2, 2, 2, 1, 0, 2, 2, 0),
+  'rel.client_person_history': row(0, 0, 2, 2, 0, 0, 2, 0, 0),
+  'rel.client_record': row(0, 2, 2, 2, 1, 0, 2, 2, 0),
+  'rel.client_record_history': row(0, 0, 2, 2, 0, 0, 2, 0, 0),
+  'rel.client_answer': row(1, 1, 1, 1, 1, 1, 1, 1, 1),
+  'rel.client_answer_history': row(0, 0, 1, 1, 0, 0, 1, 0, 0),
   // What a vehicle plans to commit in a year (migration 0059): everyone reads the pooled
   // commitment of the vehicle, so everyone reads its plan, the superseded one and the one in
   // force. A vehicle with none they read is in terms.test.ts. Three images in the history.
@@ -528,6 +536,22 @@ export const WRITE_MATRIX: WriteCase[] = [
     name: 'record a question of client Beta',
     sql: `insert into ops.task (regarding_entity, regarding_id, title, asked_by, asked_on) values ('core.client', '${ids.clientB}', 'What is left to call?', 'Their controller', '2024-10-07')`,
     allowed: ['deal_team', 'operations', 'approver', 'wall_member(deal_team)'],
+  },
+  // What is kept of a client (migration 0102) is written as every record of the book is.
+  {
+    name: 'record a person at client Beta',
+    sql: `insert into rel.client_person (client_id, full_name) values ('${ids.clientB}', 'Kim Example')`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'record a key date of client Beta',
+    sql: `insert into rel.client_record (client_id, kind, subject, on_date) values ('${ids.clientB}', 'date', 'Meeting of their board', '2024-12-03')`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'record an answer of the firm',
+    sql: `insert into rel.client_answer (question, answer) values ('How long is a fund?', 'Ten years.')`,
+    allowed: ['operations', 'service'],
   },
   {
     name: 'take a task about the walled value',

@@ -99,7 +99,11 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
   'core.fund_holding': { default: 'restricted_mnpi', retention: 'books_and_records' },
   'core.vehicle': { default: 'internal', retention: 'books_and_records' },
   'core.investment': { default: 'restricted_mnpi', retention: 'books_and_records' },
-  'core.client': { default: 'restricted_mnpi', retention: 'books_and_records' },
+  'core.client': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: { looked_after_by: 'confidential_personal', stand_in: 'confidential_personal' },
+  },
   'core.commitment': { default: 'restricted_mnpi', retention: 'books_and_records' },
   'core.lp_commitment': { default: 'restricted_mnpi', retention: 'books_and_records' },
   // Published rates (migration 0101): of no position and no client, and every converted figure stands on them.
@@ -314,6 +318,23 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
   // (note, migration 0064) are of the class of a summary. The retention of the captured rows is a
   // default that Compliance confirms before a real mailbox is connected (SEC-6.5).
   'rel.contact': { default: 'confidential_personal', retention: 'books_and_records' },
+  // Investor relations (migration 0102): people at our clients, what is kept of each client, which
+  // names them and may name a vehicle, and the answers the firm gives to everyone who asks.
+  'rel.client_person': { default: 'confidential_personal', retention: 'books_and_records' },
+  'rel.client_record': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: {
+      people_there: 'confidential_personal',
+      people_here: 'confidential_personal',
+      next_step_by: 'confidential_personal',
+    },
+  },
+  'rel.client_answer': {
+    default: 'internal',
+    retention: 'books_and_records',
+    columns: { approved_by: 'confidential_personal' },
+  },
   'rel.capture_optin': { default: 'confidential_personal', retention: 'operational_2y' },
   'rel.interaction': {
     default: 'confidential_personal',

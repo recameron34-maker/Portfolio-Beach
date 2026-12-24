@@ -335,6 +335,13 @@ export const ids = {
   exchangeRateReplaced: 'f9300000-0000-4000-8000-000000000001',
   exchangeRateOpen: 'f9300000-0000-4000-8000-000000000002',
   exchangeRateOther: 'f9300000-0000-4000-8000-000000000003',
+  // What investor relations keeps (migration 0102, decision 0041 D40): a person and a record of
+  // each of two clients, and one answer the firm gives to all.
+  clientPersonA: 'f9400000-0000-4000-8000-000000000001',
+  clientPersonB: 'f9400000-0000-4000-8000-000000000002',
+  clientRecordA: 'f9400000-0000-4000-8000-000000000003',
+  clientRecordB: 'f9400000-0000-4000-8000-000000000004',
+  clientAnswer: 'f9400000-0000-4000-8000-000000000005',
   // Securities held in a company (migration 0060, decision 0035, D21). A follow-on co-investment
   // in the company of the open position, walled by the fixture wall, and entered after every
   // date the position counts are asked about. Each position records its own classes, each from
@@ -1055,6 +1062,17 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
     insert into core.exchange_rate (id, rate_date, currency, dollars, note, status, source_locator, approved_by, approved_at) values
       ('${ids.exchangeRateOpen}', '2024-06-28', 'EUR', 1.07, 'Custodian', 'record_status.approved', 'Exchange rates row 2', '${u.operations}', '2024-08-01T09:00:00Z'),
       ('${ids.exchangeRateOther}', '2024-06-28', 'GBP', 1.26, null, 'record_status.approved', 'Exchange rates row 3', '${u.operations}', '2024-08-01T09:00:00Z');
+  `);
+  // A person and a record of the clients Alpha and Beta, and an answer (migration 0102).
+  await handle.exec(`
+    insert into rel.client_person (id, client_id, full_name, email) values
+      ('${ids.clientPersonA}', '${ids.clientA}', 'Jordan Example', 'jordan@alpha.example'),
+      ('${ids.clientPersonB}', '${ids.clientB}', 'Sam Example', null);
+    insert into rel.client_record (id, client_id, kind, type_code, subject, on_date, status_code) values
+      ('${ids.clientRecordA}', '${ids.clientA}', 'meeting', 'client_contact_kind.meeting', 'Went through the second quarter', '2024-09-16', null),
+      ('${ids.clientRecordB}', '${ids.clientB}', 'request', null, 'Our answers to their questionnaire', '2024-10-01', 'client_request_status.open');
+    insert into rel.client_answer (id, question, answer, topic) values
+      ('${ids.clientAnswer}', 'Who values the positions?', 'The valuation committee, each quarter.', 'client_answer_topic.investment_process');
   `);
   // What the vehicle plans to commit in 2025 (migration 0059).
   await handle.exec(`

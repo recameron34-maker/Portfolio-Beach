@@ -262,6 +262,8 @@ describe('two records that are one (migration 0095)', () => {
       'ops.comment',
       'ops.data_exception',
       'ops.schedule_entry',
+      'rel.client_person',
+      'rel.client_record',
       'rel.interaction_attendee',
     ]);
     const link = new Map([

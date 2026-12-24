@@ -208,7 +208,8 @@ create table rel.client_record (
   created_at timestamptz not null default now(), created_by uuid,
   updated_at timestamptz not null default now(), updated_by uuid,
   row_version integer not null default 1,
-  constraint client_record_says check (case kind
+  -- What each kind has to hold. An empty cell answers neither yes nor no, so the answer has to be yes.
+  constraint client_record_says check ((case kind
     when 'meeting' then type_code like 'client_contact_kind.%' and num_nulls(on_date, subject) = 0
     when 'request' then (type_code is null or type_code like 'client_request_kind.%')
       and num_nulls(on_date, subject, status_code) = 0
@@ -216,7 +217,7 @@ create table rel.client_record (
     when 'term' then type_code like 'client_term_topic.%' and subject is not null
     when 'interest' then type_code like 'client_interest_stage.%' and about is not null
     when 'date' then type_code is null and num_nulls(on_date, subject) = 0
-  end)
+  end) is true)
 );
 create index client_record_client_idx on rel.client_record (client_id, kind);
 create index client_record_due_idx on rel.client_record (due_date) where due_date is not null;
@@ -271,3 +272,7 @@ alter table rel.client_answer force row level security;
 create policy read_all on rel.client_answer for select to pb_app
   using ((select pb.is_authenticated()));
 call pb.add_write_policies('rel.client_answer', array['operations', 'service']);
+-- What rests on a record is looked for in all of them while it is taken back or joined (migration
+-- 0092), so in that step the two behind a client are read whole.
+call pb.read_while_correcting('rel.client_person');
+call pb.read_while_correcting('rel.client_record');

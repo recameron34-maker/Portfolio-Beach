@@ -1060,6 +1060,9 @@ describe('migrations', () => {
       'ops.data_exception',
       'ops.schedule_entry',
       'ops.task',
+      'rel.client_answer',
+      'rel.client_person',
+      'rel.client_record',
       'rel.contact',
     ]);
     // Staged files and their rows carry the mark too, and stay readable: the page of a file says

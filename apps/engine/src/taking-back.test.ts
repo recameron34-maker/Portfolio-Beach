@@ -60,6 +60,17 @@ const STEPS: Readonly<Record<string, { tables: readonly string[]; columns: reado
   },
   // Released after the three and built on them, so no book has it without them.
   '0101': { tables: ['core.exchange_rate', 'core.exchange_rate_history'], columns: [] },
+  '0102': {
+    tables: ['rel.client_person', 'rel.client_record', 'rel.client_answer'].flatMap((table) => [
+      table,
+      `${table}_history`,
+    ]),
+    columns: [
+      ...['status_code', 'investor_type', 'city', 'country', 'looked_after_by', 'stand_in'],
+      ...['consultant', 'fiscal_year_end', 'reporting_currency', 'smallest_commitment'],
+      ...['largest_commitment', 'invests_in', 'how_they_decide', 'no_marketing', 'note', 'source'],
+    ].map((column) => `core.client.${column}`),
+  },
 };
 const ALL = Object.keys(STEPS);
 

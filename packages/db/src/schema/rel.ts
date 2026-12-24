@@ -1,4 +1,14 @@
-import { pgSchema, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  char,
+  date,
+  integer,
+  numeric,
+  pgSchema,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import { standardColumns, takenOut } from './columns.js';
 
 export const rel = pgSchema('rel');
@@ -62,5 +72,89 @@ export const interactionAttendee = rel.table('interaction_attendee', {
   sponsorId: uuid('sponsor_id').notNull(),
   contactId: uuid('contact_id'),
   userId: uuid('user_id'),
+  ...standardColumns,
+});
+
+/** A person at a client, a prospect or their consultant (migration 0102, decision 0041 D40). */
+export const clientPerson = rel.table('client_person', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  clientId: uuid('client_id').notNull(),
+  fullName: text('full_name').notNull(),
+  firm: text('firm'),
+  title: text('title'),
+  roleCode: text('role_code'),
+  /** Lowercased. One address is one person of a client. */
+  email: text('email'),
+  phone: text('phone'),
+  city: text('city'),
+  advisoryCommittees: text('advisory_committees'),
+  prefers: text('prefers'),
+  stillThere: boolean('still_there'),
+  leftOn: date('left_on'),
+  note: text('note'),
+  source: text('source'),
+  ...takenOut,
+  ...standardColumns,
+});
+
+/** What investor relations keeps of a client, one kind to a row (rel.client_record). */
+export const CLIENT_RECORD_KINDS = [
+  'meeting',
+  'request',
+  'report',
+  'term',
+  'interest',
+  'date',
+] as const;
+export type ClientRecordKind = (typeof CLIENT_RECORD_KINDS)[number];
+
+/**
+ * One thing investor relations keeps of a client (migration 0102): a meeting or a call, a request,
+ * a report they get, a special term, how far they are with a vehicle, a date to keep in mind. Which
+ * columns a kind fills is in apps/api/src/book/client-records.ts, and what it must hold is checked
+ * by the database.
+ */
+export const clientRecord = rel.table('client_record', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  clientId: uuid('client_id').notNull(),
+  kind: text('kind').$type<ClientRecordKind>().notNull(),
+  /** Our vehicle in the team's words: a talk can be about one that is still to come. */
+  about: text('about'),
+  typeCode: text('type_code'),
+  /** What was said, asked for or agreed, in our words. Never the text of a mail (SEC-13.1). */
+  subject: text('subject'),
+  onDate: date('on_date'),
+  dueDate: date('due_date'),
+  endedOn: date('ended_on'),
+  statusCode: text('status_code'),
+  peopleThere: text('people_there'),
+  peopleHere: text('people_here'),
+  nextStep: text('next_step'),
+  nextStepBy: text('next_step_by'),
+  howOften: text('how_often'),
+  daysAfter: integer('days_after'),
+  formCode: text('form_code'),
+  feesBasis: text('fees_basis'),
+  amount: numeric('amount', { precision: 20, scale: 2 }),
+  currency: char('currency', { length: 3 }),
+  howSure: text('how_sure'),
+  declinedBecause: text('declined_because'),
+  note: text('note'),
+  source: text('source'),
+  ...takenOut,
+  ...standardColumns,
+});
+
+/** A question investors ask again and again, with the answer the firm approved (migration 0102). */
+export const clientAnswer = rel.table('client_answer', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  question: text('question').notNull(),
+  answer: text('answer').notNull(),
+  topic: text('topic'),
+  approvedBy: text('approved_by'),
+  approvedOn: date('approved_on'),
+  lookAgainOn: date('look_again_on'),
+  source: text('source'),
+  ...takenOut,
   ...standardColumns,
 });
