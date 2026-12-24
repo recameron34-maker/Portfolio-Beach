@@ -17,6 +17,12 @@ import type { GridTable } from './table.js';
 /** What is said of one investment that several of our vehicles share. */
 const OF_A_DEAL =
   /\b(?:allocations?|co-?\s?investments?|deals?|transactions?|investments? in|splits?|syndications?)\b/i;
+/**
+ * "Example Granite Foods: closing on 4 December 2026": the closing of a deal. A second closing is
+ * one of a vehicle, where more clients come in, and a closing balance is none at all.
+ */
+const OF_A_CLOSING =
+  /(?<!\b(?:first|second|third|fourth|fifth|initial|interim|final|last|next|\d(?:st|nd|rd|th)) )\b(?:closing|closed|completion)\b(?! (?:balances?|values?|nav|prices?|cash|positions?|rates?)\b)/i;
 /** Words that call an amount what was promised, and not what was paid. */
 const PROMISED = /\b(?:commit(?:ments?|ted|s)?|allocat(?:ions?|ed)|splits?|syndications?)\b/i;
 
@@ -37,15 +43,21 @@ export function splitOf(
   const [name] = factsAround(table, 'holding', fileName).names;
   if (name === undefined || isOurs(name.value) || isClientLike(name.value)) return null;
   const isFund = isFundLike(name.value);
-  if (!isFund && !isCompanyLike(name.value) && !OF_A_DEAL.test(name.whole ?? '')) return null;
-
   const said = [...titles, table.grid.name, fileName];
+  const isOfClosing =
+    !said.some(isPromise) &&
+    titles.some((title) => title.includes(name.value) && OF_A_CLOSING.test(title));
+  const isOfDeal = isCompanyLike(name.value) || isOfClosing;
+  if (!isFund && !isOfDeal && !OF_A_DEAL.test(name.whole ?? '')) return null;
+
   if (arePayments(columns, said)) return 'cash_flow';
   // "Amount" beside "Date" is what was paid, unless the words around it call it a promise.
   const isAmount = committed.strength === 'weak';
   const isPaid = isAmount && of('commitmentDate')?.strength === 'weak' && !said.some(isPromise);
   if (isPaid) return 'cash_flow';
   if (isFund) return 'commitment';
-  return isAmount ? null : 'holding';
+  // "Example Granite Foods: closing" over "Vehicle, Amount, %" says of what the amounts are. Under
+  // the name of a deal alone they can still be what a client promised.
+  return isAmount && !isOfDeal ? null : 'holding';
 }
 const isPromise = (text: string): boolean => PROMISED.test(text);

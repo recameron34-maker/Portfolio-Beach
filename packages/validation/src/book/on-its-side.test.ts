@@ -271,11 +271,22 @@ Commitment | 113,576 | 113,576 | 0
 Called | 77,946 | 77,946 | 0
 NAV | 73,171 | 73,171 | 0
 `;
+    const positions = `
+Company | Vehicle | Cost | Fair value
+Trial Cedar Labs | Sample Beach Co-Invest I | 17,500,000 | 28,900,000
+Demo Lakeside Hotels | Sample Beach Co-Invest II | 20,000,000 | 22,400,000
+`;
     for (const lines of [checks, pack]) {
-      const reading = readSheets(drawnSheet('Checks', lines));
-      expect(rowLines(reading)).toEqual([]);
-      expect(saidLines(sheetOf(reading))).toEqual([
+      const sheet = drawnSheet('Checks', lines);
+      const beside = readSheets([drawnSheet('Positions', positions), sheet]);
+      expect(rowLines(beside)).toHaveLength(2);
+      expect(saidLines(sheetOf(beside, 'Checks'))).toEqual([
         'note: It checks the other sheets and holds no records of its own.',
+      ]);
+      const alone = readSheets(sheet);
+      expect(rowLines(alone)).toEqual([]);
+      expect(saidLines(sheetOf(alone))).toEqual([
+        'note: It checks figures against each other and holds no records.',
       ]);
     }
   });

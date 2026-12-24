@@ -26,7 +26,7 @@ import { answerTo } from './questions.js';
 import type { BookQuestion } from './questions.js';
 import { namesAQuarter } from './part-of-a-year.js';
 import { tellsApart } from './planned.js';
-import { noRecordsReason, recognize } from './recognize.js';
+import { noRecordsOf, recognize } from './recognize.js';
 import type { Asked, ColumnUse, Recognition, SheetContext } from './recognize.js';
 import { say } from './say.js';
 import { dateOver } from './sections.js';
@@ -248,7 +248,7 @@ class Wide {
     const { table, context, kept, around, plain } = this;
     if (context.kind !== undefined || answered(context, 'figure') !== null) return null;
     // The name of the sheet says already that it holds no records: a pivot table.
-    if (noRecordsReason(table.grid.name, context.alone) !== null) return null;
+    if (noRecordsOf(table, context) !== null) return null;
     if (plain.some((column) => this.isGiven(column))) return null;
     return { table, context, dated: kept, beside: plain, around };
   }

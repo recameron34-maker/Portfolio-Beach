@@ -77,7 +77,7 @@ import { withPlanned } from './planned.js';
 import { cellsHeld, whyLeftOut } from './read-table.js';
 import type { BookCell } from './reading.js';
 import { recognizeTable } from './recognize-table.js';
-import { noRecordsReason } from './recognize.js';
+import { noRecordsOf } from './recognize.js';
 import type { ColumnUse, Recognition, SheetContext } from './recognize.js';
 import { headingBesideDays, isWithOne, wordsOverDay } from './rows-by-day.js';
 import { columnsRead, REASONS, rowText } from './rows.js';
@@ -1554,7 +1554,7 @@ export const recognizeAcross = (
   names: FileNames,
 ): ReadByFigure | null =>
   // One that checks the others is known by its name.
-  context.kind === undefined && noRecordsReason(table.grid.name, context.alone) !== null
+  context.kind === undefined && noRecordsOf(table, context) !== null
     ? null
     : new Across(table, context, names).run();
 

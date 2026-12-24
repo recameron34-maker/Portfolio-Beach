@@ -444,6 +444,30 @@ export const SUBJECTS: readonly Subject[] = [
     unless: /^(?:fair value|value|nav|stage)$/,
   },
   {
+    is: 'a list of which rights we have in each company',
+    so: 'The book keeps a right with the class of security that has it and in words, and not as a yes or a no beside a company',
+    tells:
+      /^(?:tag(?: ?-?along)?(?: rights?)?|drag(?: ?-?along)?(?: rights?)?|tag ?[/&] ?drag|rofrs?|rofos?|rofr ?[/&] ?rofo|right of first (?:refusal|offer)|pre ?-?empti(?:on|ve)(?: rights?)?|veto(?:s| rights?| matters)?|reserved matters|consent rights?|registration rights?)$/,
+    called:
+      /^(?:(?:our|investor|governance|minority|shareholders?'?|control|protective) )?rights?(?: (?:matrix|overview|summary|grid|tracker|table|by company|we have\b.*))?$|\brights we have\b|\b(?:rights|governance) (?:matrix|grid)\b/,
+    beside: [
+      /^(?:board )?seats?$|^board(?: rights?| representation)?$/,
+      /^(?:board )?observers?(?: seats?| rights?)?$/,
+      /^info(?:rmation)?(?: rights?)?$/,
+      /^pre ?-?empti(?:on|ve)(?: rights?)?$|^anti ?-?dilution$/,
+      /\btag\b/,
+      /\bdrag\b/,
+      /^(?:rofrs?|rofos?)\b|^right of first\b/,
+      /^(?:vetos?|consents?|reserved)\b/,
+      /^(?:registration|exit|redemption|put|call)(?: rights?)?$/,
+    ],
+    // A right in words is a record of its own, and so is a position with a mark for a right beside it.
+    rulesOut: ['fund_holding', 'holding', 'vehicle', 'fund', 'commitment', 'company', 'sponsor'],
+    takes: ['fund', 'vehicle', 'sponsor'],
+    unless:
+      /^(?:(?:share |security )?class|class of (?:security|shares?)|securit(?:y|ies)|instrument|right|right type|type of right|terms|cost|value|nav|fair value|invested|committed|commitment|moic|irr|ownership)$/,
+  },
+  {
     is: 'a list of what fees come to',
     so: 'The book keeps a fee with the day it was paid or in the call it was part of, and not what it is counted on',
     tells:

@@ -7,7 +7,7 @@ import type { Heading } from './headings.js';
 import { amountIn } from './ledger-form.js';
 import { isSameVehicle } from './names.js';
 import { NO_PAYMENT, isOfLastYear } from './no-payment.js';
-import { isSameName } from './paid-twice.js';
+import { isSameName } from './payment-lists.js';
 import type { BookCell, BookGrid, BookReadRow } from './reading.js';
 import type { Recognition } from './recognize.js';
 import { REASONS, rowText } from './rows.js';

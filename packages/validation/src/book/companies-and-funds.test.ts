@@ -142,6 +142,56 @@ describe('a list that holds companies and funds of sponsors', () => {
       'Sample Harbour Primaries III',
     ]);
   });
+
+  it('has no fund that is called after all of them', () => {
+    const list = (rows: string, last: string): string => `
+      Holdings at 30 June 2026, USD
+      Company | Vehicle | Cost | Fair value | MOIC
+      Sample Alder Software | Sample Beach Co-Invest I | 2,000,000 | 3,500,000 | 1.75x
+      Trial Birch Holdings | Sample Beach Co-Invest I | 1,000,000 | 900,000 | 0.90x
+      ${rows}
+      ${last}
+      `;
+    const companies =
+      'Mock Larch Aerospace | Sample Beach Co-Invest II | 4,000,000 | 5,000,000 | 1.25x';
+    const both =
+      'Example Granite Growth IV | Sample Beach Primaries III | 4,000,000 | 5,000,000 | 1.25x';
+    for (const name of ['Fund level', 'Whole fund', 'Fund as a whole', 'Net fund', 'Fund II']) {
+      const alone = read('List', list(companies, `${name} | | 7,000,000 | 9,400,000 | 1.34x`));
+      expect(records(alone), name).toEqual([
+        'List 3: holding, company Sample Alder Software',
+        'List 4: holding, company Trial Birch Holdings',
+        'List 5: holding, company Mock Larch Aerospace',
+      ]);
+      expect(skippedLines(sheetOf(alone)), name).toContain(
+        '6: It adds up rows 3 to 5 in cost and value, so it is read as their total.',
+      );
+      const mixed = read('List', list(both, `${name} | | 7,000,000 | 9,400,000 | 1.34x`));
+      expect(records(mixed), name).toEqual([
+        'List 3: holding, company Sample Alder Software',
+        'List 4: holding, company Trial Birch Holdings',
+        'List: sponsor funds 5: mark, fund Example Granite Growth IV',
+      ]);
+      expect(skippedLines(sheetOf(mixed, 'List')), name).toContain(
+        '6: It is a total of companies and funds together.',
+      );
+    }
+    // A fund with a name of its own that holds the sum of the companies over it is pointed out.
+    const named = read(
+      'List',
+      list(companies, 'Trial Meadow Growth III | | 7,000,000 | 9,400,000 |'),
+    );
+    expect(named.sheets).toHaveLength(1);
+    expect(named.rows[3]?.findings.map(({ message }) => message)).toContain(
+      '"Trial Meadow Growth III" holds exactly what rows 3 to 5 add up to, in cost and value. If it is their total, leave it out, or everything in it counts twice.',
+    );
+    // One that does not is a fund as before.
+    const other = read(
+      'List',
+      list(companies, 'Trial Meadow Growth III | | 7,000,000 | 9,500,000 |'),
+    );
+    expect(records(other)[3]).toBe('List: sponsor funds 6: mark, fund Trial Meadow Growth III');
+  });
 });
 
 describe('what a person says of one of the two', () => {

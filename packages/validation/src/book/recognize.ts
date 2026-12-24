@@ -27,6 +27,7 @@ import { areCurrencies } from './corner-units.js';
 import { areCounted, cutOfBook, isHowMany, listsAddedUp } from './cuts.js';
 import { takeDayOfEach } from './day-of-each.js';
 import { oursAlone } from './deal-amounts.js';
+import { notClosed, splitAhead, splitIn, takePartsOfOne, takeSplit } from './deal-split.js';
 import { NOT_KEPT_YET } from './entry-workbook.js';
 import type { EntrySheet } from './entry-workbook.js';
 import { isOnlyEstimated, leaveTimesAhead, sayEstimates } from './estimates.js';
@@ -83,6 +84,8 @@ import {
   paidOnNoDay,
 } from './payments.js';
 import { takePayees } from './payees.js';
+import { takePeople } from './main-contact.js';
+import { leaveTotals, overVehicles } from './over-vehicles.js';
 import { partsOfNames } from './people.js';
 import { isPivot, leavePivot, PIVOT_OF_OTHERS } from './pivot.js';
 import type { BookQuestion } from './questions.js';
@@ -905,12 +908,14 @@ class Trial {
     }
     leaveOtherNumbers(kind, this.table, uses, this.context.known);
     if (kind === 'contact') this.joinNames(uses);
+    takePeople(kind, this.table, uses);
     if (kind === 'holding') findSale(this.table, uses);
     if (kind === 'fund') leaveNextFund(uses);
     if (kind === 'deal') leaveDayOfStage(this.table, uses, this.context);
     notes.push(...takeOwnMultiple(kind, this.table, uses));
     takeDayOfEach(kind, uses);
     takeOurShare(kind, this.table, uses);
+    takeSplit(kind, this.table, uses);
     takeNewValue(kind, this.table, uses, this.context.fileName);
     this.keepLatest(uses);
     leaveTimesAhead(kind, uses, this.context.today);
@@ -1278,6 +1283,13 @@ const manyOf = (kind: BookKind): string => BOOK_KIND_SPECS[kind].plural.toLowerC
 
 /* ---- Between the kinds ---- */
 
+const IS_CHECK = /^(?:checks?|control totals?|reconciliations?|recon|tie ?outs?)$/i;
+/** What is said of a check that is all its file has. */
+const CHECK_ALONE = 'It checks figures against each other and holds no records.';
+/** What stands over the difference of two figures, or over whether they are the same. */
+const COMPARES =
+  /^(?:diff(?:erence|s)?|delta|variance|results?|ok|match(?:es)?|ties?(?: out)?|pass(?:ed)?)\??$/i;
+
 /** Sheets that say themselves they hold no records. Some say it of the other sheets, and mean nothing without them. */
 const NO_RECORDS: readonly (readonly [RegExp, string, 'of others'?])[] = [
   [
@@ -1289,11 +1301,7 @@ const NO_RECORDS: readonly (readonly [RegExp, string, 'of others'?])[] = [
     'It is a list the other sheets look things up in, and holds no records.',
   ],
   [/\bpivot\b/i, PIVOT_OF_OTHERS, 'of others'],
-  [
-    /^(?:checks?|control totals?|reconciliations?|recon|tie ?outs?)$/i,
-    'It checks the other sheets and holds no records of its own.',
-    'of others',
-  ],
+  [IS_CHECK, 'It checks the other sheets and holds no records of its own.', 'of others'],
 ];
 
 /** What stands over a list of sheets, files and rows, and over no list of investments. */
@@ -1320,6 +1328,26 @@ export function noRecordsReason(sheetName: string, isAlone = false): string | nu
   );
   return said?.[1] ?? null;
 }
+
+/**
+ * Why the sheet of a table holds no records. A check of two figures is one in whatever file it
+ * stands, and an IRR worked out by hand has its payments by day (decision 0041, D51).
+ */
+export function noRecordsOf(table: GridTable, { alone }: SheetContext): string | null {
+  const name = table.grid.name.trim();
+  const isAlone =
+    alone === true &&
+    IS_CHECK.test(name) &&
+    table.columns.some(({ heading }) => COMPARES.test(heading.text.trim())) &&
+    ![...contentsOf(table).values()].some(({ dates, filled }) => dates * 2 > filled);
+  return noRecordsReason(name, alone) ?? (isAlone ? CHECK_ALONE : null);
+}
+
+/** Whether a sheet is a check, so that "Expected | Actual" over its figures asks for no day. */
+export const isCheck = (table: GridTable, context: SheetContext): boolean =>
+  context.kind === undefined &&
+  IS_CHECK.test(table.grid.name.trim()) &&
+  noRecordsOf(table, context) !== null;
 
 /** What the words around a table say it holds: the sheet's name, a title, then the file's own name. */
 export function namedKinds(
@@ -1541,6 +1569,17 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
     'security',
     (schedule) => (has(schedule, 'value', 'paidIn', 'committed') ? other : 'security'),
   ]),
+  // A list of sponsors can name whom to call at each. What the sheet is called says which it is.
+  [
+    'contact',
+    'sponsor',
+    (_, sponsor, { named }) => {
+      if (named === 'contact') return 'contact';
+      return named === 'sponsor' && has(sponsor, 'tier', 'geography', 'strategy')
+        ? 'sponsor'
+        : null;
+    },
+  ],
   // A look through a fund lists what the fund holds, with figures that are not ours. Either could
   // have a fund, a company, a cost and a value, and what we hold ourselves is the commoner sheet.
   [
@@ -1559,7 +1598,11 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
     (other): readonly [BookKind, BookKind, Rule] => [
       'deal',
       other,
-      (deal, held, { trial }) => {
+      (deal, held, { trial, table }) => {
+        // A deal on a line for each vehicle is no list of deals, whatever it is taken for in the end.
+        const split = splitIn(table, deal.columns);
+        if (split !== null && (other === 'holding' || other === 'commitment'))
+          return split.kind === other && !trial.isInPipeline(deal.columns) ? other : 'deal';
         const isHeld = has(held, ...OF_WHAT_IS_HELD);
         if (trial.isInPipeline(deal.columns) && !isHeld) return 'deal';
         // What a vehicle of ours put into each is held, and no sponsor's fund is called like one.
@@ -1811,7 +1854,11 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
       : whose?.is === 'ours' && called === 'fund_holding'
         ? 'holding'
         : called;
-  const [best, ...others] = rank(tries, named);
+  // What one of our own vehicles holds is no fund of a sponsor's, whatever else the list says of it.
+  const [best, ...others] = rank(
+    whose?.is === 'ours' ? tries.filter(({ kind }) => kind !== 'fund_holding') : tries,
+    named,
+  );
   // A sponsor's fund has a place for the fees of our own vehicles, and a vehicle has none.
   const vehicle = tries.find(({ kind }) => kind === 'vehicle');
   if (best?.kind === 'fund' && vehicle?.possible === true)
@@ -1834,7 +1881,7 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
   if (isPivot(table)) return nothing('sure', leavePivot(table, context));
   // "List" beside other sheets is where they look things up, and alone in its file it is the list.
   const isList = context.only && best !== undefined && /^lists?$/i.test(table.grid.name.trim());
-  const reason = isList ? null : noRecordsReason(table.grid.name, context.alone);
+  const reason = isList ? null : noRecordsOf(table, context);
   if (reason !== null && (best === undefined || best.score < NAMED_SO * 3))
     return nothing('sure', say('no_records', 'note', reason));
   if (whose?.is === 'theirs' && best !== undefined) {
@@ -1924,8 +1971,26 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
     ? stakeOfFund(table, choice.columns, context.fileName)
     : null;
   if (stake !== null) return nothing('sure', stake);
+  const where =
+    choice.kind === 'client_commitment' ? overVehicles(table, choice.columns, context) : null;
+  if (where !== null) {
+    const clients = trial.of('client');
+    leaveTotals(clients.columns, choice.columns, where);
+    return taken(clients);
+  }
   const split =
     choice.kind === 'client_commitment' ? splitOf(table, choice.columns, context) : null;
-  if (split !== null) return taken(trial.of(split));
+  if (split !== null) {
+    const ahead = notClosed(context.titles, context.today);
+    if (ahead !== null) return nothing('sure', ahead);
+    const parts = trial.of(split);
+    if (split === 'holding') takePartsOfOne(table, parts.columns);
+    return taken(parts);
+  }
+  const parts = choice.kind === 'deal' ? splitIn(table, choice.columns) : null;
+  if (parts !== null)
+    return trial.isInPipeline(choice.columns)
+      ? nothing('sure', splitAhead())
+      : taken(trial.of(parts.kind));
   return unlessOpen(choice) ?? taken(choice);
 }

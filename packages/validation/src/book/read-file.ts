@@ -15,7 +15,8 @@ import type { PartOfList } from './companies-and-funds.js';
 import { openCorner } from './corner-word.js';
 import { cellsUnder, isMoney, together, writingOf } from './columns.js';
 import { isNumber, isOurs } from './contents.js';
-import { withOtherCurrencies } from './currency-elsewhere.js';
+import { saidOver, withOtherCurrencies } from './currency-elsewhere.js';
+import { dayOver, withOtherDays } from './day-elsewhere.js';
 import { withCutLists } from './cut-list.js';
 import { Details, OF_THE_FIGURES, WITHOUT_FIGURES, withoutFigures } from './details.js';
 import type { Opened } from './details.js';
@@ -48,7 +49,7 @@ import { askOfGroups, recognizeGroups } from './across-groups.js';
 import { columnOf, readTable, tableNotes } from './read-table.js';
 import type { BookFileReading, BookGrid, BookReadInput, BookReadRow } from './reading.js';
 import { recognizeTable } from './recognize-table.js';
-import { noRecordsReason, recognize } from './recognize.js';
+import { isCheck, noRecordsReason, recognize } from './recognize.js';
 import type { Recognition, SheetContext } from './recognize.js';
 import { withValuesSaid } from './new-value.js';
 import { withoutRepeats } from './paid-twice.js';
@@ -565,7 +566,7 @@ function recognizeDraft(
   draft.recognition =
     (byFigure ?? (isTurned ? onSide : null))?.recognition ??
     // What the words over the figures are says more than that they are no names.
-    whichAcross(table) ??
+    (isCheck(table, context) ? null : whichAcross(table)) ??
     onSide?.recognition ??
     recognizeTable(table, context);
   const { notes = [] } = draft.recognition;
@@ -1240,10 +1241,27 @@ export function readBookFile(input: BookReadInput): BookFileReading {
             rowText(drafts.find((draft) => draft.name === name)?.grid.rows[row - 1] ?? []),
           leave: (name, row) => unlisted.leave(name, row),
         });
+  // The lines over a sheet that is not read can say the currency and the day as well.
+  const overUnread = drafts.flatMap(({ name, table, grid }) => {
+    const isRead = once.sheets.some((sheet) => sheet.name === name && sheet.use);
+    if (template || isEntryWorkbook || isRead || table === null || grid.hidden?.sheet === true)
+      return [];
+    return { name, codes: saidOver(table, fileName, bookCurrency), day: dayOver(table, fileName) };
+  });
+  const codesUnread = new Map(
+    overUnread.flatMap(({ name, codes }) => (codes.length === 0 ? [] : [[name, codes] as const])),
+  );
+  const daysUnread = new Map(
+    overUnread.flatMap(({ name, day }) => (day === undefined ? [] : [[name, day] as const])),
+  );
   const sheets = withCutLists(
     template || isEntryWorkbook
       ? once.sheets
-      : withOtherCurrencies(once.sheets, once.rows, bookCurrency),
+      : withOtherDays(
+          withOtherCurrencies(once.sheets, once.rows, bookCurrency, codesUnread),
+          once.rows,
+          { unread: daysUnread, today },
+        ),
     rows,
     ofGrids.map(({ grid, drafts: own }) => ({ grid, names: own.map(({ name }) => name) })),
   );
