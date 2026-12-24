@@ -105,6 +105,7 @@ import { leaveDayOfStage } from './stands-at.js';
 import { LEFT_FOR, sidesOf } from './two-currencies.js';
 import { takeWays, whichWay } from './two-ways.js';
 import { typeByCells, typeOfLines } from './types-by-cells.js';
+import { standsBesidePayments } from './value-apart.js';
 import { isOfAValue } from './value-date.js';
 import { dateParts } from './values.js';
 import { areWhich, isOfOneByCase } from './which-figures.js';
@@ -445,12 +446,15 @@ class Trial {
     return found;
   }
 
-  /** Whether "Value" stands beside its day, and no line says which payment it is. */
+  /** Whether "Value" stands beside its day or on lines of its own, and none says which payment it is. */
   private isValueOfADay(column: TableColumn): boolean {
     const { columns } = this.table;
-    if (!isOfAValue(column, columns)) return false;
     const domain = bookField('cash_flow', 'flowType')?.domain ?? '';
     const types = wordsOfList(this.context, domain);
+    // "Value date" is a day.
+    const hasAmounts = this.contentsOf(column).numbers > 0;
+    if (hasAmounts && standsBesidePayments(this.table, column, types)) return true;
+    if (!isOfAValue(column, columns)) return false;
     const others = columns.filter(({ heading }) => heading.core !== 'value');
     return typeOfLines(this.table, others, [column.index], types) === null;
   }

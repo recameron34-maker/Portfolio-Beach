@@ -1,6 +1,7 @@
 import { D } from '@pb/calc';
 import { currencyNamed } from './currencies.js';
 import { datesAmong, piecesOf } from './headings.js';
+import type { Heading } from './headings.js';
 import { termKey } from './terms.js';
 import type { TermWords } from './terms.js';
 import { unitNamed } from './values.js';
@@ -130,16 +131,24 @@ const BY_WHAT = /^\W*(?:by|per|on|pro|based|using)\b/i;
 /** What a remark on a value adds to be plain: "NAV, not cash", "Q3 mark (no payment)". */
 const NOT_PAID =
   /\b(?:not?|non|without)[ -](?:an? |any |yet |actual )?(?:cash|money|payments?|paid|received|realised|realized|sold|flows?)(?: flows?| received| moved| paid)?\b/i;
+/** Whose the value is, where that is ourselves: "our NAV", "value of our stake", "our share of NAV". */
+const OURS =
+  /\b(?:our (?:share|part|stake|interest) (?:of|in)|(?:of )?our(?: (?:share|part|stake|interest|holding|position))?|to us)\b/gi;
 /** Whether a type or a remark says that its line is what the investment is worth: "Q3 mark", "NAV (est.)". */
 export function isValueNow(text: string): boolean {
   if (BY_WHAT.test(text)) return false;
-  const words = wordsOf(text.replace(NOT_PAID, ' ')).filter((word) => !IN_A_DAY.test(word));
+  const said = text.replace(NOT_PAID, ' ').replace(OURS, ' ');
+  const words = wordsOf(said).filter((word) => !IN_A_DAY.test(word));
   const has = (list: ReadonlySet<string>): boolean => words.some((word) => list.has(word));
   const all = [VALUE_NOW, VALUE_NOW_TOO, AS_IF_SOLD, SOLD, FILL];
   if (!words.every((word) => all.some((list) => list.has(word)))) return false;
   // "Sale at NAV" was one, and "Assumed sale at NAV" was none.
   return has(SOLD) ? has(AS_IF_SOLD) : has(VALUE_NOW);
 }
+
+/** The same of a heading, whose unit can be written into one word with its currency: "Value (USDm)". */
+export const givesValueNow = ({ text, key }: Pick<Heading, 'text' | 'key'>): boolean =>
+  isValueNow(text) || (isValueNow(key) && !BY_WHAT.test(text));
 
 /* ---- The flows by type ---- */
 

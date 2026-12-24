@@ -11,8 +11,8 @@ import { isOfSale, saysHowLikely } from './how-likely.js';
 import { canBeProposed, saysHowFar } from './in-pipeline.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
-import { addsUpThoseOver } from './flow-words.js';
-import { FlowSums, isValueNow, ledgerLineOf } from './ledger-lines.js';
+import { addsUpThoseOver, namesPayment } from './flow-words.js';
+import { FlowSums, givesValueNow, isValueNow, ledgerLineOf } from './ledger-lines.js';
 import type { Flows } from './ledger-lines.js';
 import { AS_OF_KEY, fieldOfLabel, isLabel, pairInside } from './labels.js';
 import type { LabelledText } from './labels.js';
@@ -58,7 +58,7 @@ import type { LedgerLine } from './sign-totals.js';
 import { sumsWithoutWords } from './sums-without-words.js';
 import { cellAt, mergedRanges, rowAt, rowsUnder } from './table.js';
 import type { GridTable, SaidOver, TableColumn } from './table.js';
-import { listQuestion, termOf, valueNamed, wordsOfList } from './terms.js';
+import { listQuestion, termKey, termOf, valueNamed, wordsOfList } from './terms.js';
 import type { TermLists, TermWords } from './terms.js';
 import { isHowFar } from './title-words.js';
 import { isSaidOfSum, meansAll } from './total-names.js';
@@ -1079,7 +1079,9 @@ class Sorter {
     }
     const says = ({ index }: { index: number }): boolean => this.says(row, { index });
     const days = input.columns.filter(({ field }) => field.type === 'date');
-    if (this.givesOnlyValue(row))
+    // Shares that were paid out have their worth there too, and that is not what is still held.
+    const isPaid = isTyped && namesPayment(termKey(this.textOf(row, flowType)));
+    if (this.givesOnlyValue(row) && !isPaid)
       return { is: 'skip', reason: REASONS.valueAtDate, isRecord: true };
     return days.length === 0 || [...days, ...this.money].some(says)
       ? null
@@ -1091,7 +1093,7 @@ class Sorter {
     if (this.types === null || this.money.some((column) => this.says(row, column))) return false;
     return this.input.uses.some(
       ({ field, column }) =>
-        field === null && isValueNow(column.heading.text) && this.says(row, column),
+        field === null && givesValueNow(column.heading) && this.says(row, column),
     );
   }
 

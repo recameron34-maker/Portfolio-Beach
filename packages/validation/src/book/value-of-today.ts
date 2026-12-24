@@ -7,7 +7,7 @@ import { piecesOf } from './heading-text.js';
 import { dayIn, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
 import { amountIn } from './ledger-form.js';
-import { isValueNow } from './ledger-lines.js';
+import { givesValueNow, isValueNow } from './ledger-lines.js';
 import { isSameVehicle } from './names.js';
 import { NO_PAYMENT, isOfLastYear } from './no-payment.js';
 import { isSameName } from './payment-lists.js';
@@ -88,19 +88,15 @@ const whoseIs = ({ values }: BookReadRow): string =>
  * across, the list is the one that was put together from the sheet.
  */
 function onLines(list: GridTable, { columns }: Recognition, { sheet }: ReadOnce): WorthAt[] {
-  const places = (isIt: (field: string | null, text: string) => boolean): number[] =>
-    columns.flatMap(({ field, column }) =>
-      isIt(field, column.heading.text) ? [column.index] : [],
-    );
-  const [day] = places((field) => field === 'date');
+  const places = (isIt: (use: ColumnUse) => boolean): number[] =>
+    columns.flatMap((use) => (isIt(use) ? [use.column.index] : []));
+  const [day] = places(({ field }) => field === 'date');
   if (day === undefined) return [];
-  const named = places(
-    (field, text) => field === null && VALUE.test(text) && !WITH_MORE.test(text),
-  );
-  // "NAV / paid in" is no value beside "NAV".
-  const plain = places((field, text) => field === null && isValueNow(text));
-  const own = plain.length > 0 ? plain : named;
-  const others = places((field) => field === 'amount' || field === 'distribution');
+  // "NAV / paid in" is no value beside "NAV", and "Post-money valuation" is none of ours.
+  const isValue = ({ field, column: { heading } }: ColumnUse): boolean =>
+    field === null && givesValueNow(heading) && !WITH_MORE.test(heading.text);
+  const own = places(isValue);
+  const others = places(({ field }) => field === 'amount' || field === 'distribution');
   const reasons = new Map(sheet.skipped.map(({ row, reason }) => [row, reason]));
   const lines = Array.from({ length: list.end - list.header - 1 }, (_, i) => list.header + 1 + i);
   return lines.flatMap((row) => {
@@ -121,7 +117,6 @@ function onLines(list: GridTable, { columns }: Recognition, { sheet }: ReadOnce)
     return [{ ...at, isGuess, ...(on === undefined ? {} : { on }) }];
   });
 }
-const VALUE = /\b(?:value|nav|valuation|worth|fmv)\b/i;
 /**
  * "Total value" has in it what came back, the balance of a ledger is the net of its flows, and
  * "Equity value (100%)" is of all investors.
@@ -235,9 +230,11 @@ function worthOf({ table, recognition, turned }: Looked, first: ReadOnce): Worth
     said.some((one) => one.amount.row === amount.row && one.amount.column === amount.column);
   const others = onLines(list, recognition, first).filter((one) => !isSaid(one));
   const places = [...said, ...others];
-  const names = columnsOfNames(first.rows, list === table ? recognition.columns : []);
+  // A line without an amount says nothing of whose the value is, and has no currency.
+  const payments = first.rows.filter((row) => amountsOf(row).length > 0);
+  const names = columnsOfNames(payments, list === table ? recognition.columns : []);
   const found = places.map((place): Worth => {
-    const of = paymentFor(place, first.rows, table.grid);
+    const of = paymentFor(place, payments, table.grid);
     // What a client paid in is worth its share of the vehicle, and that is on its capital account.
     const isOurs = of !== null && (of.values.client ?? null) === null;
     return { ...place, of: isOurs && !isOfAnother(place, of, names, table.grid) ? of : null };
@@ -276,9 +273,10 @@ function unitOf({ columns, grid }: GridTable, values: readonly Placed[]): BookSc
   const [unit, another] = new Set(values.map(({ of }) => scaleOf(of, grid)));
   const isTheSame = values.every(({ of, amount }) => {
     const [own, paid] = [headingAt(amount.column), headingAt(amountsOf(of)[0]?.column)];
+    const [named, theirs] = [own?.currency ?? null, of.values.currency ?? paid?.currency ?? null];
     return (
       (own?.unit ?? null) === (paid?.unit ?? null) &&
-      (own?.currency ?? paid?.currency ?? null) === (paid?.currency ?? null)
+      (named === null || (theirs !== null && isSameCurrency(named, theirs)))
     );
   });
   return unit === undefined || another !== undefined || !isTheSame ? null : unit;
@@ -514,11 +512,38 @@ function otherAmount(own: BookReadRow, theirs: BookReadRow): string | null {
   return one.minus(other).abs().lte(other.abs().times('0.01')) ? null : other.toFixed(2);
 }
 
+/** What was paid in with a payment, by its column, its type or its sign. */
+function paidWith({ values }: BookReadRow): ReturnType<typeof D> {
+  const { contribution = null, amount = null, flowType = null } = values;
+  const isPaidIn =
+    flowType === 'flow_type.contribution' || (flowType === null && D(amount ?? '0').isNegative());
+  return D(contribution ?? (isPaidIn ? amount : null) ?? '0').abs();
+}
+
+/** What a value of our part can hardly be: over ten times what was paid in, or next to nothing. */
+const [MANY_TIMES, NEXT_TO_NOTHING] = [10, 1000];
+
+/** A word on the values that are far from what was paid in: of all of a company, or in another unit. */
+function saidOfSize(rows: readonly BookReadRow[], payments: readonly BookReadRow[]): BookFinding[] {
+  return rows.flatMap((row) => {
+    const own = payments.filter((payment) => whoseIs(payment) === whoseIs(row));
+    const paid = own.reduce((sum, payment) => sum.plus(paidWith(payment)), D('0'));
+    const value = D(row.values.value ?? '0');
+    const isFarOver = value.gt(paid.times(MANY_TIMES));
+    if (paid.isZero() || !(isFarOver || value.times(NEXT_TO_NOTHING).lt(paid))) return [];
+    const what = `Row ${row.row}: ${moneyWords(value.toFixed(2))}`;
+    const why = isFarOver
+      ? `is more than ${MANY_TIMES} times what was paid in here. Check that it is what our part is worth, and not all of the investment.`
+      : 'is less than a thousandth of what was paid in here. Check that it is in the same unit.';
+    return [say('value_far_off', 'warning', `${what} ${why}`, null, row.cells.value ?? null)];
+  });
+}
+
 /** The entry of the values as the sheet has them, from that of the table put together. */
 function entryOf(
   { sheet, rows }: ReadOnce,
   {
-    first: { sheet: first },
+    first: { sheet: first, rows: payments },
     values,
     isOut,
     table,
@@ -570,6 +595,7 @@ function entryOf(
         say('second_kind', 'note', what),
         // That nothing names a currency is true of both, and the other sheets are told by it.
         ...sheet.findings.filter(({ code, message }) => code === ASSUMED || !isSaid.has(message)),
+        ...saidOfSize(kept, payments),
       ],
     },
     rows: sheet.use ? kept : [],

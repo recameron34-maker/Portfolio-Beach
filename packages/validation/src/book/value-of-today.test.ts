@@ -204,6 +204,19 @@ ${valued} | 2026-09-30 | NAV | 5600000`;
     expect(called('Equity value (100%)')).toEqual([]);
   });
 
+  it('gets a word where it is far from what was paid in: of all of a company, or in another unit', () => {
+    const valued = (amount: string): string =>
+      said(read(NAMED.replace('29,800,000', amount)), 'Sheet1, our value');
+    expect(valued('29,800,000')).not.toContain('Check');
+    expect(valued('185,000,000')).not.toContain('Check');
+    expect(valued('450,000,000')).toContain(
+      'Row 7: 450,000,000.00 is more than 10 times what was paid in here. Check that it is what our part is worth, and not all of the investment.',
+    );
+    expect(valued('29.8')).toContain(
+      'Row 7: 29.80 is less than a thousandth of what was paid in here. Check that it is in the same unit.',
+    );
+  });
+
   it('can be of all the investments under an empty line, and is then of none', () => {
     const list = (gap: string): string => `
 Flows by deal (USD)

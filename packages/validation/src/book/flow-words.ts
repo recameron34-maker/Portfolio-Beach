@@ -71,6 +71,10 @@ export function typeByWords(key: string): string | null {
   return FOR.has(first) && second === 'contribution' ? `flow_type.${first}` : null;
 }
 
+/** Whether a name has a word of a payment in it, though the rest of it is not known: "Distribution in kind". */
+export const namesPayment = (key: string): boolean =>
+  SAYS.some(([, words]) => key.search(words) >= 0);
+
 /** What helps to answer for a word that does not say which way the money went, or that no money did. */
 const HINTS: readonly (readonly [RegExp, string])[] = [
   [
