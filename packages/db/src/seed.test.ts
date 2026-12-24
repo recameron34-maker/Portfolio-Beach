@@ -1051,8 +1051,18 @@ describe('the seed loader and the approved statistics register (migration 0037)'
   });
 });
 
-describe('the seed loader and what a vehicle keeps back, with the limits on record (migration 0103)', () => {
+describe('the seed loader and a part sold, what a vehicle keeps back and the limits on record (migration 0103)', () => {
   const approval = { approvedBy: HEAD, approvedAt: '2024-01-10T09:00:00Z' };
+  const paid = {
+    ...{ id: 'f4000000-0000-4000-8000-000000000004', investmentId: INVESTMENT, commitmentId: null },
+    ...{ flowDate: '2024-01-01', flowType: 'flow_type.distribution', amount: '4000000.00' },
+    ...{ sourceNoticeId: null, status: 'record_status.approved' },
+  };
+  const part = {
+    ...{ id: 'f4000000-0000-4000-8000-000000000005', investmentId: INVESTMENT },
+    ...{ asOf: '2024-01-01', shareSold: '0.25', costSold: '2500000.00', cost: '7500000.00' },
+    ...{ saleFlowId: paid.id, ...approval },
+  };
   const reserve = {
     ...{ id: 'f4000000-0000-4000-8000-000000000001', vehicleId: VEHICLE, asOf: '2024-01-01' },
     ...{ amount: '2500000.00', reason: 'Follow-on investments', ...approval },
@@ -1073,14 +1083,26 @@ describe('the seed loader and what a vehicle keeps back, with the limits on reco
   it('loads them as rows in force, and a second load adds nothing', async () => {
     const data = {
       ...controlsDataset(),
+      ...{ cashFlows: [paid], partsSold: [part] },
       ...{ vehicleReserves: [reserve], exposureLimits: [limit] },
     };
     expect(await loadSyntheticDataset(handle, data)).toMatchObject({
+      partsSold: 1,
       vehicleReserves: 1,
       exposureLimits: 1,
     });
     await loadSyntheticDataset(handle, data);
     const status = 'record_status.approved';
+    expect(
+      await handle.query(
+        'select source_kind, share_sold, cost_sold, cost, sale_flow_id, status from mon.position_statement',
+      ),
+    ).toEqual([
+      {
+        ...{ source_kind: 'schedule', share_sold: '0.25000000', cost_sold: '2500000.00' },
+        ...{ cost: '7500000.00', sale_flow_id: paid.id, status },
+      },
+    ]);
     expect(await handle.query('select amount, reason, status from mon.vehicle_reserve')).toEqual([
       { amount: '2500000.00', reason: 'Follow-on investments', status },
     ]);
@@ -1092,6 +1114,24 @@ describe('the seed loader and what a vehicle keeps back, with the limits on reco
         ...{ document: 'Limited partnership agreement', page: '24', status },
       },
     ]);
+  });
+
+  it('refuses a part that is all of a position', async () => {
+    await expectDbRejection(
+      loadSyntheticDataset(handle, {
+        ...controlsDataset(),
+        ...{ cashFlows: [paid] },
+        partsSold: [
+          {
+            ...part,
+            id: 'f4000000-0000-4000-8000-000000000006',
+            asOf: '2024-06-30',
+            shareSold: '1',
+          },
+        ],
+      }),
+      /position_statement_part_sold/,
+    );
   });
 
   it('refuses a limit of nobody, and one on what no limit is on', async () => {

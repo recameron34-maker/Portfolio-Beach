@@ -47,8 +47,8 @@ export {
 } from './aliases.js';
 export type { AliasGuard, AliasSource, AliasedDataset, CompanyAlias } from './aliases.js';
 export { csvCell, csvText } from './csv.js';
-export { withReservesAndLimits } from './reserves-and-limits.js';
-export type { MadeUpLimit, MadeUpReserve } from './reserves-and-limits.js';
+export { withSalesCapitalAndLimits } from './sales-capital-limits.js';
+export type { MadeUpLimit, MadeUpPartSold, MadeUpReserve } from './sales-capital-limits.js';
 export { withTeamWork } from './team-work.js';
 export type { MadeUpEntry, MadeUpTask } from './team-work.js';
 export {

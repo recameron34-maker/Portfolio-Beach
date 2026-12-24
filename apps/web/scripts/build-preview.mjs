@@ -15,7 +15,7 @@ import {
   previewLookthroughExtracts,
   previewOpsDropWorkbooks,
   previewWeeklyFiles,
-  withReservesAndLimits,
+  withSalesCapitalAndLimits,
   withTeamWork,
 } from '@pb/synthetic';
 import { clientReportsOffRecord } from '@pb/contracts';
@@ -44,7 +44,7 @@ mkdirSync(join(out, 'preview'), { recursive: true });
 mkdirSync(scratch, { recursive: true });
 const started = Date.now();
 
-const dataset = withReservesAndLimits(
+const dataset = withSalesCapitalAndLimits(
   withTeamWork(generateDataset({ profile: 'small', seed: 42 })),
 );
 writeFileSync(join(scratch, 'dataset.json'), JSON.stringify(dataset));

@@ -803,7 +803,27 @@ export const syntheticDatasetSchema = z.object({
       }),
     )
     .optional(),
-  /** What a vehicle keeps back (migration 0103); as above (docs/14 section 17). */
+  /**
+   * A part of a position that was sold, for a payment it has (migration 0103); as above (docs/14
+   * section 17). It is what a schedule of the day would say: the share that went, what it had cost
+   * and the cost that is left.
+   */
+  partsSold: z
+    .array(
+      z.object({
+        id: uuid,
+        investmentId: uuid,
+        asOf: isoDate,
+        shareSold: money,
+        costSold: money,
+        cost: money,
+        saleFlowId: uuid,
+        approvedBy: uuid,
+        approvedAt: instant,
+      }),
+    )
+    .optional(),
+  /** What a vehicle keeps back (migration 0103); as above. */
   vehicleReserves: z
     .array(
       z.object({
@@ -1158,6 +1178,12 @@ export async function loadSyntheticDataset(
     status: 'record_status.approved',
     approvedAt: toDate(approvedAt),
   });
+  if (data.partsSold !== undefined)
+    await insert(
+      'partsSold',
+      schema.positionStatement,
+      data.partsSold.map((part) => ({ ...inForce(part), sourceKind: 'schedule' })),
+    );
   if (data.vehicleReserves !== undefined)
     await insert('vehicleReserves', schema.vehicleReserve, data.vehicleReserves.map(inForce));
   if (data.exposureLimits !== undefined)

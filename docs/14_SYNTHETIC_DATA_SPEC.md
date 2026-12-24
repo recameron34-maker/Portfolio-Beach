@@ -238,11 +238,12 @@ The files of a report package add no seeded row. Each case below is a property o
 - **Around the as-of day.** Every day is counted from it or from the Monday of its week, so a dataset of another day has the same picture. In the small profile at seed 42 that is Monday, June 30, 2025.
 - **Nothing walled.** Every record named is one that everybody reads: a position or a manager behind a wall is passed over. The walls of tasks and entries have fixtures of their own (`packages/db/src/rls`, `apps/api/src/test/schedule.test.ts`).
 
-## 17. What a vehicle keeps back, and limits (decision 0041, D27)
-**What it holds** (`withReservesAndLimits` in `tools/synthetic/src/reserves-and-limits.ts`). One reserve and six limits, so that the demo and a local start show what they do (`docs/08` rules 27.4 and 27.5). It is laid over a generated dataset as section 16 is, and the browser journeys go without it: they record their own, and see first that none is assumed. A dataset with nobody to set one for has none.
+## 17. A part sold, what a vehicle keeps back, and limits (decision 0041, D27)
+**What it holds** (`withSalesCapitalAndLimits` in `tools/synthetic/src/sales-capital-limits.ts`). One part sold, one reserve and six limits, so that the demo and a local start show what they do (`docs/08` rules 27.1 to 27.5). It is laid over a generated dataset as section 16 is, and the browser journeys go without it: they record their own, and see first that none is assumed. A dataset with nobody to set one for has none.
 
+- **A quarter of the first position held that has received something**, sold on the day that money came: its distribution is what the part brought. No payment and no value is added or changed, so every return stays as it is; only what is left at cost falls. In the small profile at seed 42 it is INV-0001, a quarter of which cost 1,733,942.92 and brought 2,150,089.22 (1.24x), with 5,201,828.75 left at cost.
 - **The vehicle an open deal in a company is for:** 15,000,000.00 kept back for follow-on investments and the costs of the vehicle, and at most 20% of what was committed in one company, 35% in one sponsor and 35% in one sector, by its partnership agreement.
 - **The vehicle that commits to funds:** at most 25% in one fund and 40% in one sponsor, by its program guidelines.
 - **A client of the first vehicle:** at most 10% of what it committed in one company, by its side letter.
-- **From the first day of the year before the as-of day**, approved by whoever approves in the dataset.
+- **The reserve and the limits apply from the first day of the year before the as-of day**; everything here is approved by whoever approves in the dataset.
 - **What they come to in the small profile at seed 42.** The first vehicle is near its limit on one company, over the one on one sponsor, which the deal in Closing takes from 29.0% to 44.0%, and within the one on one sector. The second has reached its limit on one sponsor exactly, so it is near with nothing left, and is within the one on one fund. The client is within its own.

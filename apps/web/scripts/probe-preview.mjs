@@ -25,7 +25,7 @@ import {
   accountingExports,
   failingPackageCase,
   generateDataset,
-  withReservesAndLimits,
+  withSalesCapitalAndLimits,
 } from '@pb/synthetic';
 import { readsRegister } from '@pb/workflows';
 import { readPdf } from '@pb/pdf';
@@ -84,7 +84,7 @@ function rawGet(path) {
   });
 }
 
-const d = withReservesAndLimits(generateDataset({ profile: 'small', seed: 42 }));
+const d = withSalesCapitalAndLimits(generateDataset({ profile: 'small', seed: 42 }));
 const walledId = d.scenarios.walled_deal[0];
 const walledName = d.portfolioCompanies.find(
   (c) => c.id === d.investments.find((i) => i.id === walledId).portfolioCompanyId,
@@ -443,6 +443,33 @@ const seesClients = ({ roles }) =>
           : deals.every((status) => status === 403) &&
             all.every(({ holder }) => holder.kind === 'client')),
       `${due.length} made up, ${pages.length} on the pages, deals ${[...new Set(deals)].join(', ')}`,
+    );
+  }
+}
+{
+  // A part sold (docs/08 rule 27.2): the list says of it what the page of its investment says, it
+  // brought the payment it names, and the cost that is left is what the page has as still at cost.
+  const [part] = d.partsSold;
+  const paid = d.cashFlows.find(({ id }) => id === part.saleFlowId);
+  for (const { externalId } of d.users.filter(({ roles }) => roles.length > 0)) {
+    const { items } = recorded(externalId, '/api/v1/analytics/parts-sold').json;
+    const own = recorded(externalId, `/api/v1/investments/${part.investmentId}`).json;
+    const [told] = items;
+    const [onPage, second] = own.partsSold;
+    const pairs = [
+      [told.received, paid.amount],
+      [told.costSold, part.costSold],
+      [told.costLeft, part.cost],
+      [told.stillAtCost, part.cost],
+      [own.stillAtCost.amount, part.cost],
+    ];
+    check(
+      `parts sold: ${externalId} is told of ${items.length}, as the page of its investment has it`,
+      items.length === d.partsSold.length &&
+        second === undefined &&
+        Object.keys(onPage).every((key) => isDeepStrictEqual(onPage[key], told[key])) &&
+        pairs.every(([shown, made]) => Number(shown) === Number(made)),
+      JSON.stringify({ told, still: own.stillAtCost }),
     );
   }
 }
