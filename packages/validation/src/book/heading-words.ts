@@ -63,7 +63,7 @@ const SECTOR =
 const GEOGRAPHY =
   'geography|region|country|location|geographic region|geographic focus|headquarters country|headquarters region|headquarters location|headquarters|country region|country headquarters|country of operation|geografie|geographie|land|pays|region geographique|primary geography|primary region';
 const COMMITTED =
-  'commitment|commitment amount|committed|committed capital|capital commitment|capital committed|original commitment|commitment size|our commitment|amount committed|subscription|subscription amount|subscribed|subscribed capital|total capital commitment|zusage|kapitalzusage|engagement';
+  'commitment|commitment amount|committed|committed capital|capital commitment|capital committed|original commitment|commitment size|our commitment|amount committed|subscription|subscription amount|subscribed|subscribed capital|total capital commitment|commitment taken over|commitment acquired|acquired commitment|commitment purchased|purchased commitment|commitment bought|commitment assumed|assumed commitment|zusage|kapitalzusage|engagement';
 /** What a vehicle was given of a deal, or a client of a vehicle. Over percentages "Allocation" is a share. */
 const ALLOCATED =
   'allocated|allocated amount|amount allocated|our allocation|final allocation|allocation amount|allocated commitment|commitment allocation|allocation to vehicle|vehicle allocation';
@@ -246,6 +246,11 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     note: [`${NOTE}|${NEWS}`, `description|detail|status note|purpose|summary|outlook|${WHY}`],
     // "Fund commitment" is what is committed to it, or over names the commitment itself.
     committed: [`${COMMITTED}|${ALLOCATED}`, 'amount|size|fund commitment|allocation'],
+    // What was bought from another investor is stated on the day the price was fixed on.
+    asOf: [
+      `${AS_OF}|value date|date of value`,
+      `${AS_OF_LOOSE}|cut off|cut off date|cut off day|reference date`,
+    ],
     commitmentDate: [
       'commitment date|date of commitment|date committed|subscription date|date of subscription|signing date|date signed|admission date|closing date|initial closing|initial closing date|first closing|first closing date|date closed|closing|commitment closing date|commitment closing|our closing|our closing date',
       `date|inception|inception date|effective date|start date|investment date|${SIGNED_ON}`,
