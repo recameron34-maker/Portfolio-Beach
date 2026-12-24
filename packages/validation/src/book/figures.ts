@@ -1,6 +1,6 @@
 import type { BookKind } from '@pb/contracts';
 import { isMoney } from './columns.js';
-import { FLAG_REASONS, OF_ONE_PERIOD } from './heading-words.js';
+import { FLAG_REASONS, OF_ONE_PERIOD, OF_OUR_HOLDING } from './heading-words.js';
 import { datesAmong, fieldsOfHeading, headingKey, piecesOf, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
 import { bookField } from './kinds.js';
@@ -61,10 +61,14 @@ export function figureOf(heading: Heading): Named | null {
       const isFlow =
         match.pieced === true && /^(?:contributions|distributions)/.test(match.field ?? '');
       if (match.reason === OF_ONE_PERIOD || isFlow) return { is: 'moved', what: 'cash flows' };
+      if (match.reason === OF_OUR_HOLDING) continue;
       if (field === undefined) reason ??= match.reason ?? null;
       else if (match.strength === 'near') continue;
       else if (field.type === 'multiple' || field.type === 'percent')
-        reason ??= `the ${inSentence(field.label)} is worked out from the values and the cash flows`;
+        reason ??=
+          field.key === 'ownership'
+            ? 'the ownership is recorded with the cost and the value of an investment, and here it stands alone'
+            : `the ${inSentence(field.label)} is worked out from the values and the cash flows`;
       else if (isMoney(field) && (match.strength === 'strong' || OVER_A_YEAR.has(field.key)))
         return { is: 'figure', heading, label: inSentence(field.label) };
     }

@@ -67,7 +67,7 @@ const partsOf = (day: string): [year: number, month: number, day: number] => {
 };
 /** Books close on the last day of a month, or on the last working day before it. */
 const DAYS_BEFORE_THE_END = 3;
-function closesMonth(text: string): boolean {
+export function closesMonth(text: string): boolean {
   const [year, month, day] = partsOf(text);
   return year > 0 && daysInMonth(year, month) - day <= DAYS_BEFORE_THE_END;
 }

@@ -1,6 +1,6 @@
 import type { BookKind, BookParty } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
-import { isFundLike, isVehicleLike } from './contents.js';
+import { isFundLike, isNumbered, isVehicleLike } from './contents.js';
 import { firstWord, headingKey, readHeading } from './headings.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
@@ -112,6 +112,9 @@ export const IDENTITY: Readonly<Record<BookKind, readonly string[]>> = {
   security: ['company', 'investmentNumber'],
   security_right: ['company', 'investmentNumber'],
 };
+
+/** The fields that name an investment, or the fund it is in. */
+export const NAMES_INVESTMENT: ReadonlySet<string> = new Set(IDENTITY.cash_flow);
 
 /** The field that holds the day the figures of a kind are of. */
 export const DAY_OF: Partial<Record<BookKind, string>> = {
@@ -241,6 +244,9 @@ export function whatSectionsGive(
       const hasKin = kin !== null && families.filter((other) => other === kin).length > 1;
       if (hasKin && !isOfFund) return 'vehicle';
     }
+    // A look through several funds has each of them over what it holds.
+    if (kind === 'fund_holding' && open.has('fund') && (isFundLike(name) || isNumbered(name)))
+      return 'fund';
     if (unidentified && open.has('company'))
       return isFundLike(name) && open.has('fund') ? 'fund' : 'company';
     if (unidentified && open.has('fund')) return 'fund';

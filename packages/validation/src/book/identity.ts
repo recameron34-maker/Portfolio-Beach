@@ -1,6 +1,6 @@
 import type { BookKind, BookParty } from '@pb/contracts';
 import { contentsOf, isCompanyLike, isFundLike, mostAre } from './contents.js';
-import { EITHER_INVESTMENT, fieldsOfHeading } from './headings.js';
+import { EITHER_INVESTMENT, fieldsOfHeading, knownHeading } from './headings.js';
 import type { Heading } from './headings.js';
 import type { KnownSheet } from './ids.js';
 import { bookField } from './kinds.js';
@@ -34,6 +34,8 @@ export function namesOf(sheets: readonly KnownSheet[]): FileNames {
   for (const { table, recognition } of sheets) {
     const { kind, columns } = recognition;
     if (kind === null) continue;
+    // Who is left out by name is no party of the book, whatever the heading over it.
+    const left = new Set(columns.flatMap(({ planned }) => [...(planned?.keys() ?? [])]));
     for (const { field, strength, column, either } of columns) {
       const party = partyOf(kind, field);
       if (party === undefined || (strength !== 'strong' && strength !== 'given')) continue;
@@ -45,7 +47,7 @@ export function namesOf(sheets: readonly KnownSheet[]): FileNames {
         : partiesOf(kind, column.heading).filter((other) => other !== party);
       for (let row = table.header + 1; row < table.end; row += 1) {
         const cell = table.grid.rows[row]?.[column.index];
-        if (cell?.kind !== 'text' || isGap(cell.text)) continue;
+        if (cell?.kind !== 'text' || isGap(cell.text) || left.has(row)) continue;
         if (others.length === 0) names.add(party, cell.text, field === kind);
         else open.push([party, cell.text, others]);
       }
@@ -115,8 +117,11 @@ export function nameByContents(
   if (!isInvestment || columns.some(({ field }) => field !== null && identity.includes(field)))
     return recognition;
   const contents = contentsOf(table);
+  const hasFund = columns.some(({ field }) => field === 'fund');
   for (const use of columns) {
     if (use.strength === 'given' || (use.field !== null && use.field !== 'note')) continue;
+    // A deal with its fund has a name already: "Strategy" over "Venture" is no second one.
+    if (hasFund && knownHeading(use.column.heading) === 'certain') continue;
     const texts = [...(contents.get(use.column.index)?.texts ?? [])];
     const count = (is: (name: string) => boolean): number => texts.filter(is).length;
     const known = count((name) => names.has('company', name) || names.has('fund', name));
@@ -124,7 +129,10 @@ export function nameByContents(
     if (texts.length === 0 || Math.max(known, formed) * 2 < texts.length) continue;
     const funds = count((name) => names.has('fund', name) || (known === 0 && isFundLike(name)));
     const wanted = funds * 2 > texts.length ? ['fund', 'company'] : ['company', 'fund'];
-    const field = wanted.find((key) => bookField(kind, key) !== undefined);
+    // A deal can have its fund already, and then a second column is none.
+    const field = wanted.find(
+      (key) => bookField(kind, key) !== undefined && columns.every((given) => given.field !== key),
+    );
     if (field === undefined) return recognition;
     const { unknown: _known, ...rest } = use;
     const read = { ...rest, field, strength: 'weak' as const, reason: null, either: true as const };
