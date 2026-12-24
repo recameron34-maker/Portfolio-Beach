@@ -1,5 +1,5 @@
 import { isClientLike } from './client-names.js';
-import { isFundLike, isOurs } from './contents.js';
+import { isFundLike, isNumbered, isOurs } from './contents.js';
 import type { FileNames } from './names.js';
 import type { BookGrid } from './reading.js';
 
@@ -29,7 +29,13 @@ interface Around {
 const canBeClients = (names: readonly string[], { rows, file }: Around): boolean =>
   // Beside a fund or a company it is the part of each client in an investment, which is not kept.
   !['client', 'fund', 'company'].some((party) => rows.has(party)) &&
-  !names.some((name) => isOurs(name) || OTHERS.some((party) => file.has(party, name)));
+  !names.some(
+    (name) =>
+      isOurs(name) ||
+      // The investors of a company are funds as well: "Example Growth Partners IV".
+      (isNumbered(name) && isFundLike(name)) ||
+      OTHERS.some((party) => file.has(party, name)),
+  );
 
 /** Whether the names over some commitments are those of clients: something says so, or half of them have the form. */
 export const areClients = (names: readonly string[], around: Around): boolean =>
