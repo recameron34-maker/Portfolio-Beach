@@ -17,6 +17,10 @@ const STORE_ROUTES: Record<string, string> = {
   '/book/restore': '/restore',
   '/logo': '/logo',
   '/logo/remove': '/logo/remove',
+  '/logos': '/logos',
+  '/logos/pieces': '/logos/pieces',
+  '/logos/picks': '/logos/picks',
+  '/logos/library': '/logos/library',
 };
 const FILE_ROUTE = /^\/files\/[0-9a-f]{64}$/;
 /** What a save may say about itself; nothing else of the browser's headers goes on. */
