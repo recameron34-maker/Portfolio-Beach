@@ -15,6 +15,7 @@ import {
   takeAndApprove,
 } from './book-kit.js';
 import type { BookAs, GivenRow } from './book-kit.js';
+import { clientRows } from './client-rows.js';
 import type { Harness } from './harness.js';
 import { differences, outcomeInList, takeBackAs, takeItBack, wholeBook } from './take-back-kit.js';
 import { startEmpty } from './whole-kit.js';
@@ -396,6 +397,7 @@ const CASES: Readonly<Record<string, Said>> = {
       },
     ],
   },
+  'what investor relations keeps of a client': { first: clientRows },
   'a fact of a fund': {
     first: [
       {

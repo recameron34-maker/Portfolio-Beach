@@ -187,7 +187,7 @@ function stopInWords({ kind, stays, leaves }: JoinPlan, stop: Stop, read: Read):
     case 'both':
       return `${TWICE[table ?? ''] ?? 'Both have the same thing'} (${titled(there ?? [], read)}). Take back the one that was entered twice, then join them.`;
     case 'differ':
-      return `They say two different things for one day (${titled(there ?? [], read)}). Correct the one that is wrong, then join them.`;
+      return `They say two different things ${table === 'rel.client_person' ? 'of one person' : 'for one day'} (${titled(there ?? [], read)}). Correct the one that is wrong, then join them.`;
     case 'name':
       return `The name ${leaves.name} is another name of ${titled(here ?? [], read)} already. If that is the same ${one}, join those two first.`;
     case 'held': {

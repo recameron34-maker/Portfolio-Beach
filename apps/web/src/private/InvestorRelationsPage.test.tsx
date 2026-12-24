@@ -5,7 +5,8 @@ import { readWorkbook } from '@pb/xlsx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
 import type * as Download from '../lib/download.js';
 import { downloadBytes } from '../lib/download.js';
-import { CLIENT_LISTS, CLIENT_PROMPTS, CLIENT_SHEETS } from './investor-relations.js';
+import { CLIENT_LISTS, CLIENT_SHEETS } from '@pb/validation';
+import { CLIENT_PROMPTS } from './investor-relations.js';
 import InvestorRelationsPage from './InvestorRelationsPage.js';
 import { clientWorkbook } from './investor-workbook.js';
 
@@ -41,9 +42,11 @@ describe('the prompts of investor relations', () => {
   it('give the words to choose from, and tell two lists under one heading apart', () => {
     const [, oneClient] = CLIENT_PROMPTS;
     const given = (list: keyof typeof CLIENT_LISTS): string => CLIENT_LISTS[list].values.join(', ');
-    expect(oneClient?.text).toContain(`- Kind in Meetings and calls: ${given('contact_kind')}.`);
-    expect(oneClient?.text).toContain(`- Kind in Requests: ${given('request_kind')}.`);
-    expect(oneClient?.text).toContain(`- Status: ${given('request_status')}.`);
+    expect(oneClient?.text).toContain(
+      `- Kind in Meetings and calls: ${given('client_contact_kind')}.`,
+    );
+    expect(oneClient?.text).toContain(`- Kind in Requests: ${given('client_request_kind')}.`);
+    expect(oneClient?.text).toContain(`- Status: ${given('client_request_status')}.`);
   });
 
   it('say each time what stays out: guesses, the text of mails, bank details and what is private', () => {
@@ -74,7 +77,9 @@ describe('the page of investor relations', () => {
     const user = userEvent.setup();
     const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
     render(<InvestorRelationsPage />);
-    expect(screen.getByRole('heading', { level: 1, name: 'Investor relations' })).toBeVisible();
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Client details from mail and files' }),
+    ).toBeVisible();
     const prompts = screen.getAllByTestId('client-prompt');
     expect(prompts.map((one) => within(one).getByRole('heading').textContent)).toEqual(
       CLIENT_PROMPTS.map(({ title }) => title),

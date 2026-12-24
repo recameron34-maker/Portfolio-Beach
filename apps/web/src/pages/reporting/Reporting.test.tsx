@@ -252,6 +252,25 @@ describe('clients page and client look-through', () => {
     expect(() => clientList.parse(clientListFixture())).not.toThrow();
   });
 
+  it('names a prospect with the way to its page, and gives it no card of figures', async () => {
+    const list = clientListFixture();
+    const [client] = list.items;
+    if (client === undefined) throw new Error('there is a client');
+    const none = { ...client, vehicles: [], ownCommitments: [] };
+    const items = [
+      client,
+      { ...none, id: '10000000-0000-4000-8000-000000000052', status: 'client_status.prospect' },
+      // A client without a commitment yet is a client.
+      { ...none, id: '10000000-0000-4000-8000-000000000053', status: 'client_status.client' },
+    ];
+    mockApi({ '/api/v1/clients': { body: { ...list, items } } });
+    render(withQueries(<ClientsPage />));
+    expect(await screen.findByTestId('clients-asof')).toHaveTextContent('2 entitled clients');
+    expect(document.querySelectorAll('section[data-testid^="client-1000"]')).toHaveLength(2);
+    const others = screen.getByTestId('clients-without-figures');
+    expect(others).toHaveTextContent('Prospects and former clients: Client Alpha Pension.');
+  });
+
   it('renders a card per client with tiles and the vehicle table', async () => {
     mockApi({ '/api/v1/clients': { body: clientListFixture() } });
     render(withQueries(<ClientsPage />));

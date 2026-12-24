@@ -1,8 +1,8 @@
 import { writeStyledWorkbook } from '@pb/xlsx';
 import type { ColumnChoices, StyledCell, StyledSheetInput } from '@pb/xlsx';
 import { HEADING_SHADES } from '../pages/book/workbook.js';
-import { CLIENT_LISTS, CLIENT_SHEETS } from './investor-relations.js';
-import type { ClientColumn, ClientList, ClientSheet } from './investor-relations.js';
+import { CLIENT_LISTS, CLIENT_SHEETS } from '@pb/validation';
+import type { ClientColumn, ClientList, ClientSheet } from '@pb/validation';
 
 /** The blank workbook of investor relations: what to know, a sheet for each kind of record, the lists. */
 export const CLIENT_WORKBOOK_NAME = 'Investor relations workbook.xlsx';

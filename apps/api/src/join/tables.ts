@@ -142,12 +142,32 @@ export const MEETINGS: Readonly<Record<DoubleKind, readonly Meeting[]>> = {
       then: 'never',
       where: 'investment_id is not null',
     },
+    // One address is one person of a client.
+    {
+      table: 'rel.client_person',
+      beside: ['email'],
+      then: 'alike',
+      where: 'email is not null',
+    },
   ],
   contact: [{ table: 'rel.interaction_attendee', beside: ['interaction_id'], then: 'stays' }],
 };
-/** What two rows have to say alike to be one figure. */
+/** What two rows have to say alike to be one: the same figure, or the same person. */
 export const SAYS: Readonly<Record<string, readonly string[]>> = {
   'mon.fund_holding_value': ['currency', 'cost', 'value', 'ownership'],
+  'rel.client_person': [
+    'full_name',
+    'firm',
+    'title',
+    'role_code',
+    'phone',
+    'city',
+    'advisory_committees',
+    'prefers',
+    'still_there',
+    'left_on',
+    'note',
+  ],
 };
 
 /** A table that keeps the other names of a kind. */

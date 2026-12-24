@@ -19,7 +19,7 @@ import {
 } from '../app/nav.js';
 import { commandLabel } from '../lib/states.js';
 import GuidePage from './GuidePage.js';
-import { INVESTORS_LINK, TEAM_LINK } from './nav.js';
+import { INVESTORS_LINK, RELATIONS_LINK, TEAM_LINK } from './nav.js';
 
 vi.mock('../app/env.js', () => ({ previewMode: false, privateMode: true }));
 vi.mock('@tanstack/react-router', async () =>
@@ -138,7 +138,7 @@ describe('the guide of the private portal', () => {
         ADMIN_TABS,
         BOOK_LINKS,
         DATA_LINKS,
-        [TEAM_LINK, INVESTORS_LINK],
+        [TEAM_LINK, INVESTORS_LINK, RELATIONS_LINK],
       ]
         .flat()
         .map(({ to }) => to)

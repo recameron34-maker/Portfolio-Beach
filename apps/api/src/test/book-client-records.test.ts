@@ -14,6 +14,7 @@ import {
   takeAndApprove,
 } from './book-kit.js';
 import type { BookAs, GivenRow } from './book-kit.js';
+import { clientRows, SCHOOL } from './client-rows.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
@@ -35,7 +36,6 @@ afterAll(async () => {
   await h.close();
 });
 
-const SCHOOL = 'Sample School Endowment';
 const given = (kind: BookKind, values: BookValues): GivenRow => ({ kind, values });
 const of = async (kind: BookKind, client?: string): Promise<BookRecord[]> =>
   (await ops.records(kind)).items.filter(
@@ -52,136 +52,12 @@ const refusal = async (body: BookEntryBody): Promise<string[]> => {
   return (errors ?? []).map((e) => `${e.path}: ${e.message}`);
 };
 
-/** One row of every sheet, with every column of it filled. */
-const WORKBOOK: readonly GivenRow[] = [
-  given('client', {
-    client: SCHOOL,
-    alsoKnownAs: 'SSE; School Endowment',
-    status: 'client_status.prospect',
-    investorType: 'investor_type.endowment',
-    city: 'Chicago',
-    country: 'US',
-    lookedAfterBy: 'Robin Sample',
-    standIn: 'Alex Trial',
-    consultant: 'Example Advisers',
-    fiscalYearEnd: 'June 30',
-    reportingCurrency: 'USD',
-    smallestCommitment: '5000000.00',
-    largestCommitment: '20000000.00',
-    investsIn: 'Co-investments; Funds',
-    howTheyDecide: 'The committee meets in March and September.',
-    noMarketing: 'false',
-    note: 'Knows us from a conference.',
-    source: 'Client list.xlsx, row 4',
-  }),
-  given('client_person', {
-    fullName: 'Kim Example',
-    client: SCHOOL,
-    firm: 'Example Advisers',
-    title: 'Partner',
-    role: 'client_person_role.consultant',
-    email: 'kim@advisers.example',
-    phone: '+1 312 555 0100',
-    city: 'Chicago',
-    advisoryCommittees: 'Sample Beach Co-Invest I',
-    prefers: 'client_prefers.email',
-    stillThere: 'true',
-    leftOn: null,
-    note: 'Copies in the office.',
-    source: 'Mail of 2024-09-16, second quarter',
-  }),
-  given('client_meeting', {
-    client: SCHOOL,
-    date: '2024-09-16',
-    contactKind: 'client_contact_kind.call',
-    theirPeople: 'Kim Example',
-    ourPeople: 'Robin Sample',
-    about: 'Sample Beach III',
-    subject: 'What the next vehicle will buy',
-    nextStep: 'Send the first look',
-    nextStepBy: 'Robin Sample',
-    nextStepDue: '2024-10-01',
-    source: 'Calendar, 2024-09-16',
-  }),
-  given('client_request', {
-    client: SCHOOL,
-    askedOn: '2024-09-18',
-    subject: 'The fees of the last three years',
-    requestKind: 'client_request_kind.figures',
-    askedBy: 'Kim Example',
-    about: 'Sample Beach Co-Invest I',
-    due: '2024-09-30',
-    status: 'client_request_status.open',
-    answeredOn: null,
-    handledBy: 'Robin Sample',
-    note: 'Wants it as a table.',
-    source: 'Mail of 2024-09-18, fees',
-  }),
-  given('client_report', {
-    client: SCHOOL,
-    reportKind: 'client_report_kind.quarterly_report',
-    about: 'Sample Beach Co-Invest I',
-    howOften: 'client_how_often.quarterly',
-    daysAfter: '60',
-    form: 'client_report_form.pdf',
-    inCurrency: 'EUR',
-    feesBasis: 'client_fees_basis.after_fees',
-    goesTo: 'Kim Example',
-    wishes: 'One page on what changed.',
-    source: 'Reporting list.xlsx, row 9',
-  }),
-  given('client_term', {
-    client: SCHOOL,
-    about: 'Sample Beach Co-Invest I',
-    topic: 'client_term_topic.fees',
-    subject: 'A management fee of 0.75%',
-    toDo: 'Check it each year',
-    due: '2025-01-31',
-    agreedOn: '2021-03-31',
-    endsOn: '2031-03-31',
-    note: 'From the letter of the first closing.',
-    source: 'Side letter.pdf, page 2',
-  }),
-  given('client_interest', {
-    client: SCHOOL,
-    about: 'Sample Beach III',
-    stage: 'client_interest_stage.first_talk',
-    likelyAmount: '10000000.00',
-    inCurrency: 'USD',
-    howSure: 'client_how_sure.our_estimate',
-    decisionExpected: '2025-03-15',
-    nextStep: 'Send the first look',
-    nextStepDue: '2024-10-01',
-    whyDeclined: null,
-    note: 'Would want a fee break.',
-    source: 'Calendar, 2024-09-16',
-  }),
-  given('client_date', {
-    client: SCHOOL,
-    subject: 'Meeting of their committee',
-    date: '2025-03-10',
-    repeats: 'client_date_repeats.yearly',
-    about: null,
-    note: 'Papers are due two weeks before.',
-    source: 'Mail of 2024-09-18, fees',
-  }),
-  given('client_answer', {
-    question: 'How do you value a company?',
-    answer: 'Each quarter, from what its owner reports, by our own policy.',
-    topic: 'client_answer_topic.performance',
-    approvedBy: 'Alex Trial',
-    approvedOn: '2024-08-01',
-    lookAgainOn: '2025-08-01',
-    source: 'Answers.docx, page 3',
-  }),
-];
-
 describe('a filled workbook of investor relations', () => {
   it('gives each row its record, with everything it says', async () => {
-    const staged = await ops.take(WORKBOOK, undefined, 'investors.xlsx');
+    const staged = await ops.take(clientRows, undefined, 'investors.xlsx');
     expect(problemsOf(staged.rows)).toEqual([]);
     expect(staged.rows.flatMap((row) => row.findings)).toEqual([]);
-    expect(effectsOf(staged.rows)).toEqual(WORKBOOK.map(() => 'new'));
+    expect(effectsOf(staged.rows)).toEqual(clientRows.map(() => 'new'));
     expect(staged.rows.map(({ title }) => title)).toEqual([
       SCHOOL,
       `Kim Example, ${SCHOOL}`,
@@ -194,7 +70,7 @@ describe('a filled workbook of investor relations', () => {
       'How do you value a company?',
     ]);
     await ops.command(staged.id, { command: 'approve' });
-    for (const { kind, values } of WORKBOOK) {
+    for (const { kind, values } of clientRows) {
       const record = kind === 'client_answer' ? await only(kind) : await only(kind, SCHOOL);
       expect(record.values, kind).toEqual(values);
       expect(record.source).toMatch(/^investors\.xlsx, row \d+ of /);
@@ -202,7 +78,7 @@ describe('a filled workbook of investor relations', () => {
   });
 
   it('is on record when it comes again, and changes what it says anew', async () => {
-    const again = WORKBOOK.map((row) =>
+    const again = clientRows.map((row) =>
       row.kind === 'client_request'
         ? {
             ...row,
@@ -217,7 +93,7 @@ describe('a filled workbook of investor relations', () => {
     const staged = await ops.take(again);
     expect(problemsOf(staged.rows)).toEqual([]);
     expect(effectsOf(staged.rows)).toEqual(
-      WORKBOOK.map(({ kind }) => (kind === 'client_request' ? 'changed' : 'unchanged')),
+      clientRows.map(({ kind }) => (kind === 'client_request' ? 'changed' : 'unchanged')),
     );
     expect(changesOf(staged.rows.find(({ kind }) => kind === 'client_request'))).toEqual([
       'Status: client_request_status.open to client_request_status.answered',

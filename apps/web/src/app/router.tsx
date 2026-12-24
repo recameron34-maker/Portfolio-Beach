@@ -370,6 +370,10 @@ const guideRoute = ofPrivatePortal(
   '/guide',
   lazyRouteComponent(() => import('../private/GuidePage.js')),
 );
+const relationsRoute = ofPrivatePortal(
+  '/investor-relations',
+  lazyRouteComponent(() => import('../private/RelationsPage.js')),
+);
 const investorRelationsRoute = ofPrivatePortal(
   '/guide/investor-relations',
   lazyRouteComponent(() => import('../private/InvestorRelationsPage.js')),
@@ -474,6 +478,7 @@ const routeTree = rootRoute.addChildren([
     dataExceptionsRoute,
     dataExceptionRoute,
     guideRoute,
+    relationsRoute,
     investorRelationsRoute,
     teamRoute,
     unknownRoute,

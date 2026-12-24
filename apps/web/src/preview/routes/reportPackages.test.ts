@@ -267,6 +267,7 @@ function clientsRead(user: DatasetUser): ClientList {
       .map((c) => ({
         id: c.id,
         name: c.name,
+        status: null,
         reportingBases: c.reportingBases,
         reportingCadence: c.reportingCadence,
         vehicles: dataset.lpCommitments
@@ -1799,6 +1800,7 @@ function handBuilt(): { fixtures: PreviewFixtures; book: PreviewBook } {
       {
         id: IDS.client,
         name: 'Test Client One',
+        status: null,
         reportingBases: ['gross'],
         reportingCadence: 'quarterly',
         vehicles: [

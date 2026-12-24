@@ -2,14 +2,15 @@ import type { ReactNode } from 'react';
 import { useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { clientsQuery } from '../../app/queries.js';
-import { ClientCard, ReportingWords } from '../../components/ClientLookThrough.js';
+import { ClientCard, hasNoFigures, ReportingWords } from '../../components/ClientLookThrough.js';
 import { TablesOf } from '../../components/DownloadTable.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { Breadcrumbs, ErrorState, PageHeader, PageSkeleton } from '../../components/ui.js';
-import { formatDate } from '../../lib/format.js';
+import { formatDate, labelOf } from '../../lib/format.js';
 import { WHO_READS_EVERY_CLIENT } from '../../lib/roles.js';
 import { RecordComments } from '../work/Comments.js';
 import { RecordTasks } from '../work/Tasks.js';
+import { ClientRelations } from './ClientRelations.js';
 
 const TRAIL = [
   { label: 'Reporting', to: '/reporting' },
@@ -19,7 +20,8 @@ const TRAIL = [
 /**
  * One client (decision 0041 D32): what it holds with us, what it asked and by when, and what the
  * team says about it. The figures are those of the Clients list, of the same answer; the questions
- * are tasks that name who there asked.
+ * are tasks that name who there asked. What investor relations keeps of it stands between them
+ * (D40); a prospect has that and no figures.
  */
 export function ClientPage(): ReactNode {
   const { id } = useParams({ from: '/app/reporting/clients/$id' });
@@ -50,6 +52,7 @@ export function ClientPage(): ReactNode {
       </>
     );
   const about = { entity: 'core.client', id, name: client.name, under: null } as const;
+  const isWithoutFigures = hasNoFigures(client);
   return (
     <>
       <PageHeader
@@ -58,15 +61,23 @@ export function ClientPage(): ReactNode {
         title={client.name}
         meta={
           <span className="pb-meta-list">
-            <span>
-              <ReportingWords client={client} />
-            </span>
-            <span>As of {formatDate(q.data.asOf)}</span>
+            {client.status === null ? null : <span>{labelOf(client.status)}</span>}
+            {isWithoutFigures ? null : (
+              <>
+                <span>
+                  <ReportingWords client={client} />
+                </span>
+                <span>As of {formatDate(q.data.asOf)}</span>
+              </>
+            )}
           </span>
         }
       />
       <TablesOf id={id} name={client.name}>
-        <ClientCard client={client} asOf={q.data.asOf} heading="Commitments and shares" />
+        {isWithoutFigures ? null : (
+          <ClientCard client={client} asOf={q.data.asOf} heading="Commitments and shares" />
+        )}
+        <ClientRelations client={client} />
       </TablesOf>
       <RecordTasks
         about={about}

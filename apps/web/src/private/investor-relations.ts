@@ -1,13 +1,12 @@
+import { CLIENT_LISTS, CLIENT_SHEETS } from '@pb/validation';
+import type { ClientSheet, ClientSheetName } from '@pb/validation';
 import { joinList } from '../lib/format.js';
 
 /**
- * What investor relations knows about its clients, as the workbook has it that the team fills in
- * from its mail and files (docs/handoff/plan-86/people.md). A sheet, a heading and a word to choose
- * from stand here once: the workbook, the prompts and the page are made from them. The headings are
- * those of the workbook the team was given on 2026-12-24 and do not change; new ones go to the end.
+ * The prompts of the page for investor relations (InvestorRelationsPage.tsx). The sheets, their
+ * headings and the words to choose from stand in @pb/validation (client-sheets.ts), where the file
+ * reader and the forms have them from too.
  */
-
-export type ClientSheetName = (typeof CLIENT_SHEETS)[number]['name'];
 
 const sheetsOf = (names: readonly ClientSheetName[]): ClientSheet[] =>
   names.map((name): ClientSheet => {

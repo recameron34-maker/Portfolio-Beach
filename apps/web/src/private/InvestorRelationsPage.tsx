@@ -8,6 +8,7 @@ import { downloadBytes, downloadStartedWords } from '../lib/download.js';
 import { CLIENT_PROMPTS } from './investor-relations.js';
 import type { ClientPrompt } from './investor-relations.js';
 import { CLIENT_WORKBOOK_NAME, clientWorkbook, STAYS_OUT } from './investor-workbook.js';
+import { INVESTORS_LINK, RELATIONS_LINK } from './nav.js';
 import { Said } from './team-parts.js';
 import type { Outcome } from './team-parts.js';
 import '../pages/book/book.css';
@@ -38,9 +39,10 @@ const STEPS: readonly { name: string; does: ReactNode }[] = [
     name: 'Add the workbook',
     does: (
       <>
-        Under <Link to="/data/add">Add files</Link>. Today the portal takes the client commitments
-        from it. It names the other sheets and leaves them out, so keep the workbook: they are read
-        once the pages for them are here.
+        Under <Link to="/data/add">Add files</Link>. The portal reads every sheet of it and shows
+        what is new before anything is added. Keep the workbook: filled in further and loaded again,
+        it adds only what is new and shows what changed. What came in stands under{' '}
+        <Link to={RELATIONS_LINK.to}>Investor relations</Link> and on the page of each client.
       </>
     ),
   },
@@ -92,8 +94,9 @@ export default function InvestorRelationsPage(): ReactNode {
   return (
     <>
       <PageHeader
-        title="Investor relations"
-        meta="Collect client details from your own mail and files"
+        crumbs={[{ label: RELATIONS_LINK.label, to: RELATIONS_LINK.to }]}
+        title={INVESTORS_LINK.label}
+        meta="Prompts for your firm's own assistant, and the workbook its answers go into"
       />
       <Card>
         <SectionHeader aside="In this order">What to do</SectionHeader>
