@@ -73,7 +73,8 @@ import { wordsOfList } from './terms.js';
 import { laidOut } from './turn.js';
 import type { Laid, Placed } from './turn.js';
 import { typeOfLines } from './types-by-cells.js';
-import { rowsUnderNames, sayNotKnown } from './under-names.js';
+import { isOfAHolder, isOfEach, isOfInvestments } from './second-line.js';
+import { rowsUnderNames, sayNotKnown, wordAt } from './under-names.js';
 import type { UnderNames } from './under-names.js';
 import { isValue } from './unfold.js';
 import { dateParts } from './values.js';
@@ -130,6 +131,13 @@ interface MadeUp {
   /** The columns of the sheet that say what a row is of, as they are read. */
   ofRows: ReadonlyMap<TableColumn, TableColumn>;
   all: readonly TableColumn[];
+}
+
+/** What a table that is put together is recognized as. */
+interface Recognized {
+  columns: MadeUp;
+  together: GridTable;
+  found: Recognition;
 }
 
 /** What stands across the table, and what is under it. */
@@ -645,6 +653,9 @@ class Across {
       lists: context,
       areOfSomebody: figure !== null && (days !== null || isAnswered),
       isOfOne: this.isOfOneCompany(),
+      areInvestments: this.under.some(
+        ({ heading }) => heading !== null && isOfInvestments(heading),
+      ),
     });
     if (whose === null) return null;
     const { party, isSaid, isGuess = false, isOpen = false } = whose;
@@ -791,7 +802,7 @@ class Across {
     this.settleSums();
     this.corner = areNames ? this.inTheCorner() : null;
     const { left } = this;
-    const names = this.named.map(({ name }) => normalizeName(name));
+    const names = this.named.map((one) => normalizeName(`${one.name} ${this.holderOf(one)}`));
     // Two payments can be of one day.
     if (names.length < 2 || (!this.areDays && new Set(names).size < names.length)) return null;
     // A person who gives a column of sums a field wants the row as a whole.
@@ -806,17 +817,24 @@ class Across {
     const worth = over === 'day' ? this.settleLastDay() : [];
     const { named } = this;
 
-    const columns = this.madeUp(over, figure, unit);
-    const { figures } = columns;
-    const together = laidOut(table, columns.all, this.laid(columns, figure));
     const given = {
       ...context.given,
       // "Fund" can be over our own vehicles as well, and here it is settled whose they are.
       ...(over === 'fund' ? { [NAMES]: over } : {}),
       ...(figure.field === null ? {} : { [FIGURES]: figure.field }),
     };
-    const known = nameByContents(together, recognizeTable(together, { ...context, given }), file);
-    const found = withPlanned(together, known, table);
+    const recognized = (under: readonly UnderNames[]): Recognized => {
+      const columns = this.madeUp(over, figure, unit, under);
+      const together = laidOut(table, columns.all, this.laid(columns, figure));
+      const known = nameByContents(together, recognizeTable(together, { ...context, given }), file);
+      return { columns, together, found: withPlanned(together, known, table) };
+    };
+    const whole = recognized(this.under);
+    // With a manager and a vintage the values of some funds look like a list of the funds.
+    const needed = this.under.filter(({ heading }) => heading === null || !isOfEach(heading));
+    const isEnough = whole.found.use || needed.length === this.under.length;
+    const { columns, together, found } = isEnough ? whole : recognized(needed);
+    const { figures } = columns;
     const refuse = (finding: BookFinding): ReadByFigure => ({
       recognition: notRead(table, null, finding),
       turned: null,
@@ -882,7 +900,7 @@ class Across {
         notes: [
           layout,
           ...sayInTheCorner(this.corner),
-          ...this.columnsNotRead(columns, over, found.columns),
+          ...this.columnsNotRead(columns, over, found),
           ...this.sumsApart(over),
           ...worth,
           ...this.ofRows,
@@ -894,11 +912,24 @@ class Across {
     };
   }
 
+  /** Whom a line around the names says that one of them is held by: a company stands once for each vehicle. */
+  private holderOf({ column }: Named): string {
+    const holders = this.under.filter(({ heading }) => heading !== null && isOfAHolder(heading));
+    return holders
+      .map(({ row }) => this.at(row, { ...column, index: wordAt(this.table, row, column.index) }))
+      .map((cell) => cell?.text ?? '')
+      .join(' ');
+  }
+
   /** The rows nothing is read of, with the reason of each. */
   private rowsLeft(): (readonly [number, string])[] {
-    return [...this.rows].flatMap(([row, one]) =>
-      one.is === 'left' ? [[row, one.reason] as const] : [],
-    );
+    const over = this.under.filter(({ row }) => row < this.table.headerTop);
+    return [
+      ...over.map(({ row, heading }) => [row, saysOfNames(heading)] as const),
+      ...[...this.rows].flatMap(([row, one]) =>
+        one.is === 'left' ? [[row, one.reason] as const] : [],
+      ),
+    ];
   }
 
   /** The table with what all the clients come to, where the book does not keep the part of each. */
@@ -944,8 +975,13 @@ class Across {
   }
 
   /** The columns of the table that is put together: those of the rows, and what stands over the figures. */
-  private madeUp(over: Over, figure: Figure, unit: Heading['unit']): MadeUp {
-    const { table, named, under, own, days } = this;
+  private madeUp(
+    over: Over,
+    figure: Figure,
+    unit: Heading['unit'],
+    under: readonly UnderNames[],
+  ): MadeUp {
+    const { table, named, own, days } = this;
     const heading = { ...figure.heading, unit: unit ?? figure.heading.unit };
     const width = Math.max(...table.columns.map(({ index }) => index)) + 1;
     const cell = named[0]?.column.cell ?? '';
@@ -1046,7 +1082,7 @@ class Across {
   private columnsNotRead(
     { ofRows, words }: MadeUp,
     over: Over,
-    uses: readonly ColumnUse[],
+    { kind, columns: uses }: Recognition,
   ): BookFinding[] {
     const { table, context, left, named, under } = this;
     const notKnown = under.filter(({ row }) => {
@@ -1073,7 +1109,7 @@ class Across {
         ? [whyLeftOut(unread(column, 'you left it out'), held)]
         : [];
     });
-    return [...ofColumns, ...notKnown.map((row) => sayNotKnown(table, named, row))];
+    return [...ofColumns, ...notKnown.map((row) => sayNotKnown(table, named, row, kind))];
   }
 
   /** The totals of rows that are not what the names of the row add up to. */
@@ -1113,8 +1149,10 @@ class Across {
           const isAsSaid = this.areDays && said !== undefined && dateParts(said.text) !== null;
           const cell: BookCell = isAsSaid ? said : { text: name, kind: 'text', percent: false };
           cells.set(names.index, { at, cell });
-          for (const said of words)
-            cells.set(said.column.index, { at: { row: said.row, column: column.index } });
+          for (const said of words) {
+            const word = wordAt(this.table, said.row, column.index);
+            cells.set(said.column.index, { at: { row: said.row, column: word } });
+          }
         }
         cells.set(figures.index, { at: { row, column: column.index } });
         rows.push({ row, cells, currency, under: name });

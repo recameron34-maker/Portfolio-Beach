@@ -67,6 +67,11 @@ export interface GridTable {
   end: number;
   /** Rows that repeat the headings, zero-based. */
   repeats: ReadonlySet<number>;
+  /**
+   * Rows of words over or under its headings that say something of each name there, its currency
+   * or its sponsor, with the column the word stands in by the one of the name.
+   */
+  saidOfNames?: ReadonlyMap<number, ReadonlyMap<number, number>>;
   /** One word by itself is all its headings, and can as well be a line over some rows: "Leverage". */
   isLonely?: true;
   /** Where its rows and cells stand on the sheet, for a table put together from one laid out another way. */
@@ -142,7 +147,8 @@ export const cornerOf = ({ grid, corner }: GridTable): PlacedCell | null => plac
 export function titlesOver(table: GridTable): PlacedCell[][] {
   if (table.titles !== undefined) return table.titles.map((cells) => [...cells]);
   const rows: PlacedCell[][] = [];
-  for (let row = table.top; row < table.headerTop; row += 1) rows.push(filledIn(table.grid, row));
+  for (let row = table.top; row < table.headerTop; row += 1)
+    if (table.saidOfNames?.has(row) !== true) rows.push(filledIn(table.grid, row));
   const among = [cornerOf(table), placedAt(table.grid, table.aside)];
   return [...rows, ...among.flatMap((placed) => (placed === null ? [] : [[placed]]))];
 }
@@ -502,7 +508,8 @@ function spread(sheet: Sheet, upper: number, under: Under, last: number): string
     if (unitsOverTheirOwn && sheet.read(found.text).heading.core === '') return '';
     const heading = under.get(column);
     if (heading === undefined) return found.text;
-    if (found.isTime && describesRow(heading)) return '';
+    if (found.isTime && describesRow(heading) && !endsAccount(under, found.column, column))
+      return '';
     const isSure =
       !(found.isGroup || areGroups) && after < tops.length && knownHeading(heading) === 'certain';
     return isSure ? '' : found.text;
@@ -515,6 +522,11 @@ function spread(sheet: Sheet, upper: number, under: Under, last: number): string
     return isOwn || !sheet.read(text).heading.isYear ? text : '';
   });
 }
+
+/** "Closing" after "Opening" under one quarter is what an account comes to, and no day of a deal. */
+const endsAccount = (under: Under, from: number, column: number): boolean =>
+  under.get(column)?.core === 'closing' &&
+  [...under].some(([at, { core }]) => at >= from && at < column && /^(?:open|begin)/.test(core));
 
 const rangeOver = (sheet: Sheet, row: number, column: number): Range | undefined =>
   sheet.ranges.find(({ top, bottom, left }) => top <= row && row <= bottom && left === column);
