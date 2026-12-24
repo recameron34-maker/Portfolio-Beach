@@ -5,7 +5,9 @@ import { cellsUnder, columnWords, isMoney } from './columns.js';
 import type { ReadColumn } from './columns.js';
 import { currencyNamed } from './currencies.js';
 import { datesAmong, headingKey, onlyDay, piecesOf, readHeading } from './headings.js';
-import { canBeProposed, notMadeBy, saysHowFar } from './in-pipeline.js';
+import { howFarBy } from './how-far.js';
+import type { Unplaced, Verdict } from './how-far.js';
+import { canBeProposed, saysHowFar } from './in-pipeline.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
 import { FlowSums, isValueNow, ledgerLineOf } from './ledger-lines.js';
@@ -98,6 +100,10 @@ export interface SortedRows {
   open: YearsOpen | null;
   /** The column headed as the companies' whose names are the vehicles that hold each. */
   turned: ReadColumn | null;
+  /** Rows whose status does not tell whether they were made, by their place on the sheet. */
+  unplaced: Map<number, Unplaced>;
+  /** The columns of a status by which some rows were left out. */
+  weighed: Set<TableColumn>;
   findings: BookFinding[];
 }
 
@@ -114,6 +120,8 @@ export interface SortInput {
   isListed?: (party: BookParty, name: string) => boolean;
   /** What a person said the headings over groups name. */
   answer: string | null;
+  /** What a person said of the rows whose status does not tell whether they were made. */
+  standing?: string | null;
   /** The day that a quarter without its year is counted back from. */
   upTo: UpTo | null;
   /** The day the headings or the titles give the figures. */
@@ -464,6 +472,8 @@ class Sorter {
     titles: [],
     open: null,
     turned: null,
+    unplaced: new Map(),
+    weighed: new Set(),
     findings: [],
   };
   private readonly rows: readonly (readonly BookCell[])[];
@@ -475,8 +485,8 @@ class Sorter {
   private readonly statuses: readonly TableColumn[];
   /** Whether a row can be something that was only proposed. */
   private readonly isProposed: boolean;
-  /** What says of each row that it is not made yet, with the column it stands in. */
-  private readonly proposals: readonly (readonly [TableColumn, (text: string) => boolean])[];
+  /** What says of each row whether it was made, with the column it stands in. */
+  private readonly proposals: readonly (readonly [TableColumn, (text: string) => Verdict])[];
   /** The column of a ledger that says what each line is, with the words for that. */
   private readonly flowType: number | null;
   private readonly types: TermWords | null;
@@ -529,8 +539,8 @@ class Sorter {
     this.statuses = uses.flatMap((use) => (kind !== 'deal' && isStatus(use) ? [use.column] : []));
     this.proposals = this.statuses.flatMap((column) => {
       const texts = new Set([...cellsUnder(table, column)].map(({ text }) => text.trim()));
-      const isOpen = notMadeBy(column.heading, texts, kind, input.context);
-      return isOpen === null ? [] : [[column, isOpen] as const];
+      const verdictOf = howFarBy(column.heading, texts, kind, input.context);
+      return verdictOf === null ? [] : [[column, verdictOf] as const];
     });
     this.flowType = columns.find(({ field }) => field.key === 'flowType')?.index ?? null;
     this.types = kind === 'cash_flow' ? wordsOfList(input.context, 'flow_type') : null;
@@ -672,14 +682,20 @@ class Sorter {
 
   /** Why a row is a proposal: its status says so, and nothing was paid on it or is worth anything yet. */
   private whyOpen(row: number): string | null {
-    for (const [column, isOpen] of this.proposals) {
+    for (const [column, verdictOf] of this.proposals) {
       const status = this.cell(row, column.index)?.text.trim() ?? '';
-      if (!isOpen(status)) continue;
+      const verdict = verdictOf(status);
+      if (verdict === 'made') continue;
       const amounts = this.amountsOf(row);
       const isMade = this.money.some(
         ({ field: { key } }, i) => ONCE_MADE.has(key) && amounts[i]?.isZero() === false,
       );
-      if (!isMade) return statusIs(column, status);
+      if (isMade) continue;
+      if (verdict === 'open' || this.input.standing === 'no') {
+        this.out.weighed.add(column);
+        return statusIs(column, status);
+      }
+      if (this.input.standing !== 'yes') this.out.unplaced.set(row, { column, status });
     }
     return null;
   }

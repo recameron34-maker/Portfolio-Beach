@@ -115,7 +115,7 @@ const read = (
 ): BookFileReading =>
   readSheets(
     drawnSheet(name, `\n${[title, '', ...lines].join('\n')}\n`),
-    Object.keys(choice).length === 0 ? [] : [{ sheet: name, ...choice }],
+    Object.keys(choice).length === 0 ? [] : [{ sheet: name, use: true, ...choice }],
     file,
     '2026-12-23',
   );

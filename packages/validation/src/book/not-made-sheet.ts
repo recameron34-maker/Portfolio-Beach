@@ -1,6 +1,7 @@
 import type { BookFinding, BookKind } from '@pb/contracts';
 import { ONCE_MADE, makingOf } from './not-made.js';
 import type { Making } from './not-made.js';
+import { isPlanned } from './plan-words.js';
 import type { BookCell } from './reading.js';
 import type { ColumnUse } from './recognize.js';
 import { say } from './say.js';
@@ -38,9 +39,14 @@ function saysWhich(table: GridTable, column: TableColumn, kind: BookKind): boole
   // "Paid?" over yes and no.
   if (makingOf(column.heading.text, kind) === 'made')
     return [...texts].some((text) => YES.test(text));
-  const said = [...texts].flatMap((text) => makingOf(text, kind) ?? []);
+  const said = [...texts].flatMap(
+    (text) => makingOf(text, kind) ?? (isPlanned(text, true, kind) ? 'meant' : []),
+  );
   return said.includes('made') && said.length * 2 >= texts.size;
 }
+/** Whether some column of a table does. */
+export const tellsWhich = (table: GridTable, kind: BookKind): boolean =>
+  table.columns.some((column) => saysWhich(table, column, kind));
 
 /** Whether some row has a value, or money that has moved, by a column that is read. */
 const hasMoved = (table: GridTable, columns: readonly ColumnUse[]): boolean =>
@@ -80,8 +86,7 @@ export function notMadeSheet(
   if (said === undefined) return null;
   const [text, says, cell] = said;
   const making = sayingOf(text);
-  if (making === 'made' || table.columns.some((column) => saysWhich(table, column, kind)))
-    return null;
+  if (making === 'made' || tellsWhich(table, kind)) return null;
   const message =
     making === 'both'
       ? `${says} "${text}", and nothing on the sheet says which of its rows are ${none.made}, so none is read. If all of them are, say what its rows are and they are read.`

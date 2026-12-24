@@ -2,7 +2,8 @@ import type { BookFinding, BookKind } from '@pb/contracts';
 import { columnWords } from './columns.js';
 import type { Heading } from './headings.js';
 import { bookField } from './kinds.js';
-import { notMadeSheet } from './not-made-sheet.js';
+import { notMadeSheet, tellsWhich } from './not-made-sheet.js';
+import { makingOf } from './not-made.js';
 import {
   NOT_ON_RECORD,
   canBePlanned,
@@ -73,6 +74,15 @@ const IS_DONE: Partial<Record<BookKind, RegExp>> = {
 /** Beside "Paid", a payment that is open or due has not been made. By itself "Open" can be an investment. */
 const PAID = /^(?:paid|settled|received|cleared|funded|wired|completed?|done)$/i;
 const OWED = /^(?:open|due|outstanding|overdue|not due|owed|owing)$/i;
+/** There it is on its way as well: "Approved", "Notice in", "Instructed". */
+const ON_ITS_WAY =
+  /^(?:approved|called|instructed|queued|processing|in (?:process|progress)|(?:call )?(?:notice|invoice) (?:in|sent|received|issued|out)|draft|tb[acd]|on hold|to (?:pay|follow)|with (?:the )?bank)\b/i;
+/** Whether a status says of a payment, beside others that were made, that it was not. */
+const isUnpaid = (text: string): boolean => {
+  const making = makingOf(text, 'cash_flow');
+  return making === 'not made' || making === 'meant' || ON_ITS_WAY.test(text);
+};
+const IS_STATUS = /\b(?:status|state|stage)\b/;
 /** Beside these what is pending is the checking of a row. */
 const CHECKED = /^(?:reviewed|checked|verified|reconciled|tied(?: out)?|signed off)$/i;
 
@@ -97,10 +107,15 @@ function sayingOf(
     heading.key === 'case' ||
     heading.key.split(' ').every((word) => word === '' || CAN_SAY.has(word));
   if (!canSay) return null;
-  const isPaidScale = kind === 'cash_flow' && all.some((text) => PAID.test(text));
+  // Under "Description" or "Type" the same words can be of the payment: "Called for fees".
+  const isStatus = IS_STATUS.test(heading.key);
+  const isPaidScale =
+    kind === 'cash_flow' &&
+    all.some((text) => PAID.test(text) || (isStatus && makingOf(text, 'cash_flow') === 'made'));
   const awaits = all.some((text) => CHECKED.test(text)) ? undefined : kind;
   return (text) =>
-    isPlanned(text, isScale || isPaidScale, awaits) || (isPaidScale && OWED.test(text));
+    isPlanned(text, isScale || isPaidScale, awaits) ||
+    (isPaidScale && (OWED.test(text) || (isStatus && awaits !== undefined && isUnpaid(text))));
 }
 
 /** "Case", "Scenario name": what a column is called that says which case each of its rows is. */
@@ -498,7 +513,8 @@ export function plannedSheet(
     );
   const [text, says, cell] = said;
   const what = saysOf(text);
-  if (what === 'actual' || tellsApart(table, what === 'both')) return null;
+  if (what === 'actual' || tellsApart(table, what === 'both') || tellsWhich(table, kind))
+    return null;
   if (what === 'both')
     return say(
       'planned_among',
