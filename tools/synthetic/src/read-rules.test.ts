@@ -449,8 +449,13 @@ describe('who reads what, before and after the walls are asked once for a query'
   beforeAll(async () => {
     const migrations = loadMigrations();
     const rulesOnce = migrations.filter((m) => m.id === RULES);
-    // Every other one, but for the later ones that rest on it: they ask its function, or one that does.
-    const others = migrations.filter((m) => !/pb\.(?:sees_all_walled|record_visible)/.test(m.sql));
+    // Every other one, but for the later ones that rest on it: they ask its function, or one that
+    // does, or they work on a table that one of those made.
+    const asking = migrations.filter((m) => /pb\.(?:sees_all_walled|record_visible)/.test(m.sql));
+    const theirs = asking.flatMap((m) => m.sql.match(/(?<=^create table )[\w.]+/gm) ?? []);
+    const others = migrations.filter(
+      (m) => !asking.includes(m) && !theirs.some((table) => m.sql.includes(table)),
+    );
     db = await createDb({ kind: 'pglite' });
     await migrate(db, others);
     for (const rule of await rulesUntil(RULES)) await db.exec(rule);

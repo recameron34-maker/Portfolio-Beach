@@ -220,7 +220,12 @@ const ORDER: readonly TakeBackCause[] = [
   'later',
 ];
 
-/** The rows that stay, by what rests on them: each once, under the first thing that does. */
+/**
+ * The rows that stay, by what rests on them: each under everything that does, for only once all of
+ * it is taken back do they go too. One that a join holds on to is under the join alone: what rests
+ * on it by itself is known once that is undone. A row that stays for another one is under the first
+ * thing that rests on that.
+ */
 function staysOf(
   plan: Plan,
   rowOf: (key: RowKey) => Row | undefined,
@@ -229,17 +234,19 @@ function staysOf(
   names: NamesById,
 ): TakeBackStay[] {
   const rank = ({ because }: Cause): number => ORDER.indexOf(because);
-  const groups = new Map<string, { cause: Cause; rows: Row[] }>();
+  const groups = new Map<string, { cause: Cause; rows: Set<Row> }>();
   const put = (cause: Cause, row: Row): void => {
     const key = `${cause.words}|${cause.fileId ?? ''}`;
-    const group = groups.get(key) ?? { cause, rows: [] };
-    group.rows.push(row);
+    const group = groups.get(key) ?? { cause, rows: new Set() };
+    group.rows.add(row);
     groups.set(key, group);
   };
   for (const [key, root] of plan.stays) {
     const row = rowOf(key);
-    const [first] = [...(causes.get(root) ?? [])].sort((a, b) => rank(a) - rank(b));
-    if (row !== undefined) put(first ?? UNSEEN, row);
+    if (row === undefined) continue;
+    const all = [...(causes.get(root) ?? [UNSEEN])].sort((a, b) => rank(a) - rank(b));
+    const [first = UNSEEN] = all;
+    for (const cause of key === root && first.because !== 'join' ? all : [first]) put(cause, row);
   }
   for (const [key, cause] of later) {
     const row = rowOf(key);
@@ -340,8 +347,9 @@ export async function viewOf(
   const isRead = await readable(tx, rests);
   const causes = new Map<RowKey, Cause[]>();
   for (const rest of rests) {
-    const cause = causeOf(rest, rowOf(rest.on), isRead, files, joins);
-    causes.set(rest.on, [...(causes.get(rest.on) ?? []), cause]);
+    const found = causes.get(rest.on) ?? [];
+    found.push(causeOf(rest, rowOf(rest.on), isRead, files, joins));
+    causes.set(rest.on, found);
   }
   const later = changedAgain(plan, files);
   const shown = [...rows, ...[...later.keys()].flatMap((key) => rowOf(key) ?? [])];

@@ -174,6 +174,38 @@ describe('a later file', () => {
     expect(differences(before, await wholeBook(h))).toEqual([]);
   });
 
+  it('is named beside everything else that rests on the same record', async () => {
+    const before = await wholeBook(h);
+    const position = (investmentNumber: string, name: string): GivenRow => ({
+      kind: 'holding',
+      values: {
+        investmentNumber,
+        company: name,
+        vehicle: CO_INVEST,
+        sponsor: 'Trial Rowan Capital',
+        asOf: '2025-03-31',
+        cost: '1000000.00',
+      },
+    });
+    const first = await takeAndApprove(ops, [position('SB-411', 'Trial Rowan Foundry')]);
+    const second = await takeAndApprove(ops, [position('SB-412', 'Trial Rowan Quarry')]);
+    const third = await takeAndApprove(ops, [
+      position('SB-413', 'Trial Rowan Mill'),
+      paid({ investmentNumber: 'SB-411', date: '2025-04-02', amount: '20000.00' }),
+      paid({ investmentNumber: 'SB-411', date: '2025-04-03', amount: '30000.00' }),
+    ]);
+    const { stays } = await back.show(first.id);
+    // Taken back alone, neither of the two would let go of the sponsor.
+    expect(staysOf({ stays } as TakeBack).toSorted()).toEqual(
+      [
+        ['file', second.id, '1 sponsor'],
+        ['file', third.id, '1 sponsor, 1 investment, 1 company'],
+      ].toSorted(),
+    );
+    for (const { id } of [third, second, first]) await takeItBack(h, id);
+    expect(differences(before, await wholeBook(h))).toEqual([]);
+  });
+
   it('that gave an investment another sponsor finds the first one when it is taken back', async () => {
     const before = await wholeBook(h);
     const holding = (sponsor: string): GivenRow => ({
@@ -512,19 +544,20 @@ describe('work done in the portal since', () => {
       summary: 'A second plant',
     }).expect(201);
     const baseCase = await idOf('mon.underwriting_case', 'investment_id', id);
-    // One thing at a time, each with what to do about it.
+    // All that holds on to it, each with what to do about it.
     const heldBy = async (): Promise<string[]> =>
       (await back.show(file.id)).stays.map(({ words }) => words);
-    expect(await heldBy()).toEqual([
+    const NOTED =
+      'A call, a meeting or a note is about them. Whoever wrote it can remove it, then these can be taken back.';
+    expect((await heldBy()).toSorted()).toEqual([
+      NOTED,
       'A change to them was asked for on the page Change requests, and was not turned down.',
     ]);
     const request = `change-requests/${change.body.id}/commands`;
     const owner = await idOf('core.app_user', 'external_id', 'ops.one');
     await post('deal.one', request, { command: 'route', ownerId: owner }).expect(200);
     await post('ops.one', request, { command: 'reject', reason: 'It was not bought' }).expect(200);
-    expect(await heldBy()).toEqual([
-      'A call, a meeting or a note is about them. Whoever wrote it can remove it, then these can be taken back.',
-    ]);
+    expect(await heldBy()).toEqual([NOTED]);
     await h
       .http()
       .delete(`/api/v1/interactions/${note.body.id}`)

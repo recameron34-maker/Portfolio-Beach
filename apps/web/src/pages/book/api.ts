@@ -80,12 +80,20 @@ export function bookFileQuery(id: string) {
   });
 }
 
+/** What was asked for came too late: by then it was asked for, decided or withdrawn already. */
+class TooLateError extends Error {
+  constructor() {
+    super('Somebody was a moment quicker. How it stands now is shown here.');
+    this.name = 'TooLateError';
+  }
+}
+
 /**
  * Whether the portal said no, and so did nothing. A failure on the way, or no answer at all, says
  * nothing of that: what was asked may have been done.
  */
 export const isRefused = (error: unknown): boolean =>
-  error instanceof ApiError && error.status < 500;
+  error instanceof TooLateError || (error instanceof ApiError && error.status < 500);
 
 /** No answer came back, and there is no asking what became of it. */
 export class OutcomeUnknownError extends Error {
@@ -99,7 +107,9 @@ export class OutcomeUnknownError extends Error {
 
 /** What a person is told when what they asked for was not done: how it stands, then why. */
 export const whyNotDone = (error: unknown, stands: string): string =>
-  error instanceof OutcomeUnknownError ? error.message : `${stands} ${describeActionError(error)}`;
+  error instanceof OutcomeUnknownError || error instanceof TooLateError
+    ? error.message
+    : `${stands} ${describeActionError(error)}`;
 
 const standings = (file: Pick<BookFile, 'rows'>): string =>
   JSON.stringify(file.rows.map(({ id, status }) => [id, status]));
@@ -353,7 +363,8 @@ const asked = ({ open, earlier }: Pick<TakeBack | DoublePair, 'open' | 'earlier'
 
 /**
  * Asks, approves, refuses or withdraws. When the answer is lost it may have been done all the same,
- * so what stands is asked for: "Nothing was done" is only said when nothing was.
+ * and when it comes too late somebody else did it. So what stands is asked for, and "Nothing was
+ * done" is only said when nothing was.
  */
 async function decideOn<T extends TakeBack | DoublePair>(
   shown: T,
@@ -363,10 +374,12 @@ async function decideOn<T extends TakeBack | DoublePair>(
   try {
     return await send();
   } catch (error) {
-    if (isRefused(error)) throw error;
+    const isLost = !isRefused(error);
+    if (!isLost && !(error instanceof ApiError && error.status === 409)) throw error;
     const now = await look().catch(() => null);
-    if (now === null) throw new OutcomeUnknownError();
+    if (now === null) throw isLost ? new OutcomeUnknownError() : error;
     if (asked(now) === asked(shown)) throw error;
+    if (!isLost) throw new TooLateError();
     return now;
   }
 }

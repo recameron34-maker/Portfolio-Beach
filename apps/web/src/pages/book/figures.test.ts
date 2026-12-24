@@ -56,7 +56,7 @@ describe('the figures of the vehicles before a file and after it', () => {
     const first = figuresView(moved(NOTHING, pool()));
     expect(first.title).toBe('The book with this file in it');
     expect(first.lead).toBe(
-      "As of Dec 21, 2026. The book held no position before. Home and each vehicle's page show the same until something else is added.",
+      "As of Dec 21, 2026. The book held no position before. Home and each vehicle's page show the same until something else is added or taken back.",
     );
     expect(first.vehicles.map(({ id, name }) => [id, name])).toEqual([[VEHICLE.id, VEHICLE.name]]);
     expect(cells(first.vehicles[0]!)).toEqual(['3', '$412.0M', '$61.5M', '$560.3M', '1.51x']);
@@ -157,7 +157,8 @@ describe('the figures of the vehicles before a file and after it', () => {
         partial: false,
         ...seen,
       }).lead;
-    const HOME = "Home and each vehicle's page show the same until something else is added.";
+    const HOME =
+      "Home and each vehicle's page show the same until something else is added or taken back.";
     expect(lead({ vehicles: [], unchanged: 4 })).toBe(
       `As of Dec 21, 2026. No figure of a vehicle moved. ${HOME}`,
     );

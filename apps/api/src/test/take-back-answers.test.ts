@@ -61,6 +61,17 @@ afterAll(async () => {
 });
 
 describe('what every page is told', () => {
+  it('is what an empty book says, once the first file of all is taken back', async () => {
+    const [before, told] = [await wholeBook(h), await everything()];
+    const { id } = await book.take(given);
+    await book.command(id, { command: 'approve' });
+    await confirmCases(h, 'head.one');
+    expect(saysOtherwise(told, await everything()).length).toBeGreaterThan(1000);
+    await takeItBack(h, id, by);
+    expect(differences(before, await wholeBook(h))).toEqual([]);
+    expect(saysOtherwise(told, await everything())).toEqual([]);
+  }, 400_000);
+
   it('is what it was, once a file that said otherwise of a whole portfolio is taken back', async () => {
     const first = await book.take(given);
     await book.command(first.id, { command: 'approve' });

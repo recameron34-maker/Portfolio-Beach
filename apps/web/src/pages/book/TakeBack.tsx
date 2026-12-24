@@ -14,6 +14,7 @@ import type {
 } from '@pb/contracts';
 import { Card, Notice, RowsSkeleton, SectionHeader, Subhead } from '../../components/ui.js';
 import { ReasonDialog } from '../../components/WorkflowActions.js';
+import { useOneAtATime } from '../../lib/workflow.js';
 import { takeBackQuery, useTakeBackCommand, whyNotDone } from './api.js';
 import { canUse, count } from './book.js';
 import { CouldNotLoad, MayBeBehind } from './CouldNotLoad.js';
@@ -282,6 +283,7 @@ export function TakeBack({
 }): ReactNode {
   const query = useQuery(takeBackQuery(fileId));
   const command = useTakeBackCommand();
+  const once = useOneAtATime();
   if (query.data === undefined)
     return query.isPending ? (
       <RowsSkeleton rows={3} label="Working out what it would do" />
@@ -290,12 +292,13 @@ export function TakeBack({
     );
   const shown = query.data;
   const { open, earlier } = shown;
-  const run = (body: TakeBackCommandBody): void => {
-    command.mutateAsync({ shown, body }).then(
-      (after) => onDone(doneWords(body, after), body),
-      (error: unknown) => onFailed(whyNotDone(error, STANDS[body.command])),
+  const run = (body: TakeBackCommandBody): void =>
+    once(() =>
+      command.mutateAsync({ shown, body }).then(
+        (after) => onDone(doneWords(body, after), body),
+        (error: unknown) => onFailed(whyNotDone(error, STANDS[body.command])),
+      ),
     );
-  };
   return (
     <div className="pb-book-take-back">
       {query.isError ? (

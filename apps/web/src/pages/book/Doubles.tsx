@@ -12,7 +12,7 @@ import { TableWrap } from '../../components/TableWrap.js';
 import { Card, EmptyLine, PageHeader, PageSkeleton, SectionHeader } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { MISSING } from '../../lib/format.js';
-import { useActionLog, useFocusOnDone } from '../../lib/workflow.js';
+import { useActionLog, useFocusOnDone, useOneAtATime } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { doublesQuery, everyRecordQuery, useAreTwo, whyNotDone } from './api.js';
 import type { PairIds } from './api.js';
@@ -72,16 +72,18 @@ function Likely({
   log: ActionLog;
 }): ReactNode {
   const areTwo = useAreTwo();
+  const once = useOneAtATime();
   const acted = useFocusOnDone(STATUS_ID, likely);
-  const said = (item: DoubleItem): void => {
-    areTwo.mutateAsync(idsOf(item)).then(
-      (after) => {
-        acted();
-        log.record('good', doneWords({ command: 'apart' }, after));
-      },
-      (error: unknown) => log.record('bad', whyNotDone(error, STANDS.apart)),
+  const said = (item: DoubleItem): void =>
+    once(() =>
+      areTwo.mutateAsync(idsOf(item)).then(
+        (after) => {
+          acted();
+          log.record('good', doneWords({ command: 'apart' }, after));
+        },
+        (error: unknown) => log.record('bad', whyNotDone(error, STANDS.apart)),
+      ),
     );
-  };
   if (likely.length === 0)
     return (
       <EmptyLine

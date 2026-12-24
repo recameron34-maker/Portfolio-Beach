@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { BookValues, DoubleKind, DoublePair, DoubleRequest } from '@pb/contracts';
 import { setCredential } from '../../app/session.js';
@@ -241,6 +241,30 @@ describe('Two records that may be one', () => {
     ]);
     // It is no lock: whoever finds that they are one after all asks for it.
     expect(screen.getByRole('button', { name: 'Ask to join them' })).toBeEnabled();
+  });
+
+  it('is done once, however quickly its button is pressed', async () => {
+    await open('sponsor', twoSponsors());
+    const two = screen.getByRole('button', { name: 'They are two' });
+    act(() => {
+      two.click();
+      two.click();
+    });
+    expect(await screen.findByRole('list', { name: 'What was decided before' })).toBeVisible();
+    expect(sent()).toEqual([{ command: 'apart' }]);
+  });
+
+  it('says that somebody was quicker, and not that nothing was done', async () => {
+    const ids = twoSponsors();
+    ask('sponsor', ids);
+    await open('sponsor', ids, ['approver']);
+    const path = pathOf('sponsor', ...ids);
+    done('POST', `${path}/commands`, { command: 'approve', digest: done('GET', path).digest });
+    await press('Approve: join them');
+    expect(
+      await screen.findByText('Somebody was a moment quicker. How it stands now is shown here.'),
+    ).toBeVisible();
+    expect(await screen.findByText('Two sponsors that were joined')).toBeVisible();
   });
 
   it('leads to the two the other way round', async () => {

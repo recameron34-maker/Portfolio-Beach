@@ -10,7 +10,7 @@ import { TableWrap } from '../../components/TableWrap.js';
 import { EmptyLine, Notice, PageHeader, PageSkeleton, Subhead } from '../../components/ui.js';
 import { ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
 import { joinList, MISSING } from '../../lib/format.js';
-import { useActionLog, useFocusOnDone } from '../../lib/workflow.js';
+import { useActionLog, useFocusOnDone, useOneAtATime } from '../../lib/workflow.js';
 import { AnswerChoice } from './AnswerButtons.js';
 import { pairQuery, usePairCommand, whyNotDone } from './api.js';
 import type { PairIds } from './api.js';
@@ -375,6 +375,7 @@ function Pair({ ids, roles }: { ids: PairIds; roles: readonly string[] }): React
   const mayJoin = canUse(roles, 'join');
   const query = useQuery(pairQuery(ids));
   const command = usePairCommand();
+  const once = useOneAtATime();
   const log = useActionLog();
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const shown = query.data;
@@ -390,15 +391,16 @@ function Pair({ ids, roles }: { ids: PairIds; roles: readonly string[] }): React
     );
   const { open } = shown;
   const takes = open === null ? chosen : new Set(open.takes);
-  const run = (body: DoubleCommandBody): void => {
-    command.mutateAsync({ ids, shown, body }).then(
-      (after) => {
-        acted();
-        log.record('good', doneWords(body, after));
-      },
-      (error: unknown) => log.record('bad', whyNotDone(error, STANDS[body.command])),
+  const run = (body: DoubleCommandBody): void =>
+    once(() =>
+      command.mutateAsync({ ids, shown, body }).then(
+        (after) => {
+          acted();
+          log.record('good', doneWords(body, after));
+        },
+        (error: unknown) => log.record('bad', whyNotDone(error, STANDS[body.command])),
+      ),
     );
-  };
   return (
     <>
       <PageHeader

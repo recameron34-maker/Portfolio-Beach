@@ -105,3 +105,18 @@ export function useFocusOnDone(statusId: string, shown: unknown): () => void {
     acted.current = true;
   }, []);
 }
+
+/**
+ * Does one thing at a time. A button is seen to wait a moment after it was pressed: a press that
+ * comes before that is the same one, and what it asks for is asked for once.
+ */
+export function useOneAtATime(): (step: () => Promise<void>) => void {
+  const isRunning = useRef(false);
+  return useCallback((step) => {
+    if (isRunning.current) return;
+    isRunning.current = true;
+    void step().finally(() => {
+      isRunning.current = false;
+    });
+  }, []);
+}

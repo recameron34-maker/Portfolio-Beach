@@ -118,8 +118,9 @@ export function takenBackWords(
 ): string {
   const what = source === 'entry' ? 'What this form wrote' : 'What this file wrote';
   const asked = by === null ? '' : `, as ${by} had asked`;
-  const why = reason === null ? '' : `: "${reason}"`;
-  return `${what} was taken back on ${dayOf(at)}${asked}${why}. ${whatStayed(isPart)}`;
+  // A reason that ends with a stop of its own needs no second one.
+  const why = reason === null ? '.' : `: "${reason}"${/[.!?]$/.test(reason) ? '' : '.'}`;
+  return `${what} was taken back on ${dayOf(at)}${asked}${why} ${whatStayed(isPart)}`;
 }
 
 /** Over the rows of a file whose place a newer reading of it took. */

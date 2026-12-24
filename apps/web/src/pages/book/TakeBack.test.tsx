@@ -357,6 +357,41 @@ describe('Taking a file back', () => {
     expect(screen.getByTestId('take-back-asked')).toBeVisible();
   });
 
+  it('is done once, however quickly its button is pressed', async () => {
+    const file = added();
+    ask(file);
+    await open(file, ['approver']);
+    const yes = await screen.findByRole('button', { name: 'Approve: take the file back' });
+    // Both come before the page shows the button as one that waits.
+    act(() => {
+      yes.click();
+      yes.click();
+    });
+    expect(await screen.findByText(/^Taken back\. \d+ records left the book\./)).toBeVisible();
+    expect(commands()).toHaveLength(1);
+  });
+
+  it('says that somebody was quicker, and not that nothing was taken back or asked for', async () => {
+    const quicker = 'Somebody was a moment quicker. How it stands now is shown here.';
+    const file = added();
+    ask(file);
+    await open(file, ['approver']);
+    const yes = await screen.findByRole('button', { name: 'Approve: take the file back' });
+    approve(file);
+    await userEvent.click(yes);
+    expect(await screen.findByText(quicker)).toBeVisible();
+    expect(await screen.findByTestId('taken-back')).toBeVisible();
+    cleanup();
+    const second = added();
+    await open(second);
+    await press('Take this file back');
+    await within(section()).findByRole('list', { name: 'Leaves the book' });
+    ask(second);
+    await pressFor('Ask to take it back', 'The wrong file');
+    expect(await screen.findByText(quicker)).toBeVisible();
+    expect(await screen.findByTestId('take-back-asked')).toHaveTextContent('"A test file"');
+  });
+
   it('is read and not decided on by an auditor', async () => {
     const file = added();
     await open(file, ['auditor']);
