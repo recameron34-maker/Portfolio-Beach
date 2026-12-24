@@ -50,6 +50,7 @@ import { namesAre } from './names-alone.js';
 import { formOf } from './names-by-form.js';
 import { isValueNow } from './ledger-lines.js';
 import { leaveMoved, movedBetween } from './moved-between.js';
+import { takeMoves } from './moves-named.js';
 import type { Moved } from './moved-between.js';
 import type { FileNames } from './names.js';
 import { countCarry } from './net-of-carry.js';
@@ -818,7 +819,7 @@ class Trial {
     uses: ColumnUse[],
     taken: ReadonlyMap<string, readonly Holder[]>,
   ): BookFinding[] {
-    const notes: BookFinding[] = [];
+    const notes = takeMoves(kind, this.table, uses, this.moved);
     leaveMoved(kind, uses, this.moved);
     if (kind === 'statement') {
       findOpening(this.table, uses);
