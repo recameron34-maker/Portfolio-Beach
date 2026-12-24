@@ -193,6 +193,9 @@ const MORE_DIGITS: Readonly<Record<string, number>> = {
   IDR: 4,
   VND: 4,
 };
+/** The amounts one can be compared with in size: those in its own currency where a unit is worth little, or '' for the rest. */
+export const sizedLike = (currency: string): string =>
+  Object.hasOwn(MORE_DIGITS, currency) ? currency : '';
 
 /** Whether the sizes of some amounts bear out the unit they are said to be in, or null when there are none. */
 function unitDoubt(

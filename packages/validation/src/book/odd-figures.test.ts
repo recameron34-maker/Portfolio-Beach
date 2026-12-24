@@ -135,6 +135,50 @@ const oddShares = (rows: string): string[] =>
       ),
   );
 
+describe('an amount in a currency whose unit is worth little', () => {
+  const inCurrencies = (
+    unit: string,
+    ...amounts: readonly (readonly [currency: string, cost: string])[]
+  ): string =>
+    [
+      `Company | Vehicle | As of | Cost${unit} | Currency`,
+      ...amounts.map(
+        ([currency, cost], i) =>
+          `Example ${NAMES[i] ?? ''} | Example Co-Invest Fund I | 2026-09-30 | ${cost} | ${currency}`,
+      ),
+    ].join('\n');
+
+  it('is not compared with those in dollars and euros', () => {
+    const yen = [
+      ['USD', '8.0'],
+      ['EUR', '12.5'],
+      ['JPY', '3,500.0'],
+      ['USD', '14.25'],
+      ['GBP', '20.0'],
+    ] as const;
+    expect(odd('Holdings', inCurrencies(' (m)', ...yen))).toEqual([]);
+    // The same figure in dollars is a hundred times the others.
+    const dollars = yen.map(([, cost]) => ['USD', cost] as const);
+    expect(odd('Holdings', inCurrencies(' (m)', ...dollars))).toEqual([
+      expect.stringContaining('4 | warning | cost | D4 | "3,500.0" is read as 3,500,000,000.00'),
+    ]);
+  });
+
+  it('is compared with those in its own currency, and one in dollars with none of them', () => {
+    const list = inCurrencies(
+      '',
+      ['JPY', '1,500,000,000'],
+      ['JPY', '1,900,000,000'],
+      ['JPY', '2,100'],
+      ['JPY', '2,400,000,000'],
+      ['USD', '2,000,000'],
+    );
+    expect(odd('Holdings', list)).toEqual([
+      expect.stringContaining('4 | warning | cost | D4 | "2,100" is read as 2,100.00'),
+    ]);
+  });
+});
+
 describe('a share written as a part of one among percentages', () => {
   it('is said on its row, with what it is read as and what it could be', () => {
     expect(oddShares(owned('12.5', '0.125', '18', '22.5'))).toEqual([

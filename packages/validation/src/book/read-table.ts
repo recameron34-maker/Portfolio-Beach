@@ -21,6 +21,7 @@ import {
   NOT_EVERY_GROUP,
   placeOf,
   readColumns,
+  sizedLike,
 } from './columns.js';
 import type { ColumnsRead, ReadColumn } from './columns.js';
 import { nameApart } from './beside-name.js';
@@ -1331,7 +1332,7 @@ class TableReader {
       const isShare = field.key === 'ownership' && style.share === 'points';
       if (!isShare && (!isMoney(field) || this.read.doubt !== null)) continue;
       const rows = new Map<string, Draft>();
-      const figures: ReadFigure[] = [];
+      const figures = new Map<string, ReadFigure[]>();
       for (const draft of drafts) {
         const at = cellAt(table, draft.index, index);
         const filled = draft.values.get(field.key);
@@ -1339,12 +1340,19 @@ class TableReader {
         if (cell === undefined || filled?.cell !== at || rows.has(at)) continue;
         if (filled.value === null) continue;
         rows.set(at, draft);
-        figures.push({ at, cell, value: filled.value });
+        // An amount in yen has two digits more than the same one in dollars.
+        const like = isShare ? '' : sizedLike(draft.values.get('currency')?.value ?? '');
+        const figure = { at, cell, value: filled.value };
+        const alike = figures.get(like);
+        if (alike === undefined) figures.set(like, [figure]);
+        else alike.push(figure);
       }
-      const odd = isShare
-        ? oddShares(figures, field.key)
-        : oddAmounts(figures, { kind, field: field.key, unit: style.unit });
-      for (const [at, finding] of odd) rows.get(at)?.findings.push(finding);
+      for (const alike of figures.values()) {
+        const odd = isShare
+          ? oddShares(alike, field.key)
+          : oddAmounts(alike, { kind, field: field.key, unit: style.unit });
+        for (const [at, finding] of odd) rows.get(at)?.findings.push(finding);
+      }
     }
     for (const { values, findings } of drafts) {
       const said = noteOfOtherCase(kind, values.get('note'));
