@@ -29,7 +29,7 @@ import { tellsApart } from './planned.js';
 import { noRecordsReason, recognize } from './recognize.js';
 import type { Asked, ColumnUse, Recognition, SheetContext } from './recognize.js';
 import { say } from './say.js';
-import { DAY_OF, dateOver } from './sections.js';
+import { dateOver } from './sections.js';
 import { quartersAcross } from './single-quarters.js';
 import { allAhead, isAhead, runsAhead, whyAhead } from './still-to-come.js';
 import { whyMoved } from './moved-between.js';
