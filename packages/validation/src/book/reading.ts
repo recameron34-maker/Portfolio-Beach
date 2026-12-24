@@ -39,6 +39,8 @@ export interface BookGrid {
   hidden?: { sheet: boolean; rows: readonly number[]; columns: readonly string[] } | undefined;
   /** Merged ranges ("A5:A9"). Only the first cell of one holds its value. */
   merged?: readonly string[] | undefined;
+  /** What rows held whose words were the first halves of the names under them, by row, zero-based. */
+  halves?: ReadonlyMap<number, string> | undefined;
 }
 
 /** The lists a coded value is chosen from: core.taxonomy_term, active terms, by domain. */
