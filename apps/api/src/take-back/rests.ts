@@ -548,8 +548,9 @@ async function plansSince(tx: Tx, written: Written): Promise<Rest[]> {
 export async function whatRests(tx: Tx, fileId: string, all: Written): Promise<Resting> {
   const own = ownJoins(all);
   const joined = heldByJoins(all, own);
-  // A record the file changed and something else changed again has nothing to go back to, so
-  // nothing can rest on that either.
+  const saidToo = await saidByOthers(tx, fileId, all);
+  // A record the file changed and something else changed again has nothing to go back to: nothing
+  // else can rest on it than a list that found it as the file had left it.
   const goingBack = [...all.changed].filter(([, { columns }]) =>
     [...columns.values()].some(({ what }) => what === 'back'),
   );
@@ -558,7 +559,7 @@ export async function whatRests(tx: Tx, fileId: string, all: Written): Promise<R
   const together = madeOf(own, written);
   if (added.size + changed.size === 0)
     return {
-      rests: joined,
+      rests: [...joined, ...saidToo],
       along: new Map(),
       papersNamed: new Set(),
       expectedAgain: new Map(),
@@ -607,7 +608,7 @@ export async function whatRests(tx: Tx, fileId: string, all: Written): Promise<R
       ...naming,
       ...since,
       ...under,
-      ...(await saidByOthers(tx, fileId, written)),
+      ...saidToo,
       ...(await plansSince(tx, written)),
       ...(await preparedValues(tx, about, written)),
       ...(await reports(tx, about, written)),

@@ -310,6 +310,10 @@ export function positionsTouched({ leaves, returns }: Plan): string[] {
   ];
 }
 
+/** The records on file that stay as the file had left them: what a later correction goes by (stack.ts). */
+const keptOf = ({ stays, written }: Plan): string[] =>
+  [...stays.keys()].flatMap((key) => written.changed.get(key)?.id ?? []);
+
 export async function carryOut(
   tx: Tx,
   audit: AuditWriter,
@@ -344,7 +348,7 @@ export async function carryOut(
         throw new Error(`a row of ${naming.table} still names one that was taken out`);
       await tx
         .update(schema.bookCorrection)
-        .set({ state: 'Done', result })
+        .set({ state: 'Done', result: { ...result, kept: keptOf(plan) } })
         .where(sql`${schema.bookCorrection.id} = ${id}::uuid`);
       return left;
     },

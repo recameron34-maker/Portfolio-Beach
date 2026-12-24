@@ -4,8 +4,8 @@ import type { Tx } from '@pb/db';
 import type { Joined } from '../join/closed.js';
 import { asArray, inTheBook, micros, named } from './catalog.js';
 import type { ChangedRow } from './gather.js';
-import { standsSince } from './stack.js';
-import type { GoesBack, Step, TakenBack } from './stack.js';
+import { ofRecord, standsSince } from './stack.js';
+import type { Correction, GoesBack, Step } from './stack.js';
 import type { OutTableName } from './tables.js';
 
 /*
@@ -199,7 +199,7 @@ export async function changedOnTrail(
   tx: Tx,
   table: OutTableName,
   ids: readonly string[],
-  since: { times: readonly number[]; corrections: readonly TakenBack[]; joins: readonly Joined[] },
+  since: { times: readonly number[]; corrections: readonly Correction[]; joins: readonly Joined[] },
 ): Promise<Map<string, { at: number; was: Readonly<Record<string, unknown>> }>> {
   const last = Math.max(...since.times);
   const events = await eventsWhere(
@@ -217,7 +217,7 @@ export async function changedOnTrail(
   const named: { id: string; column: string; name: string }[] = [];
   for (const [id, columns] of changesIn(later).get(table) ?? [])
     for (const [column, steps] of columns) {
-      const stands = standsSince(steps, since.corrections);
+      const stands = standsSince(steps, ofRecord(since.corrections, id));
       if (stands === null) continue;
       put(id, stands);
       const name = steps[0]?.before;
@@ -250,7 +250,7 @@ export async function asOnRecord(
   rows: readonly ChangedRow[],
   joins: readonly Joined[],
 ): Promise<ChangedRow[]> {
-  const unknown: GoesBack = { what: 'keeps', since: UNTOLD };
+  const unknown: GoesBack = { what: 'keeps', since: UNTOLD, gave: 'null', until: UNTOLD };
   const out = rows.map((row) => ({ ...row, columns: new Map(row.columns) }));
   if (table === 'deal.opportunity')
     for (const [column, party] of Object.entries(BY_NAME)) {

@@ -271,6 +271,40 @@ describe('what later rows were entered under', () => {
     expect(differences(before, await wholeBook(h))).toEqual([]);
   });
 
+  it.each<[string, GivenRow, [BookValues, BookValues], GivenRow[]]>([
+    [
+      'the sponsor an investment has through its fund',
+      { kind: 'fund', values: { fund: HERON, sponsor: 'Example Growth Partners' } },
+      [{ sponsor: 'Placeholder Capital' }, { sponsor: 'Sample Ridge Partners' }],
+      [investment({ fund: HERON })],
+    ],
+    [
+      'the currency a client committed to a vehicle in',
+      { kind: 'vehicle', values: { vehicle: PIER, vehicleType: 'vehicle_type.co_invest' } },
+      [{ currency: 'EUR' }, { currency: 'GBP' }],
+      [committed(CLIENT)],
+    ],
+  ])('stays also under what another form gave since: %s', async (_name, on, [one, two], then) => {
+    const before = await wholeBook(h);
+    const first = await takeIn(takeAndApprove(owner, [on]));
+    const { kind } = on;
+    const find = kind === 'fund' ? 'Heron' : 'Pier';
+    const recordId = (await owner.records(kind, `?q=${find}`)).items[0]?.id ?? '';
+    const form = await takeIn(owner.enter({ kind, recordId, values: one }));
+    const list = await takeIn(takeAndApprove(owner, then));
+    const between = await wholeBook(h);
+    const other = await takeIn(owner.enter({ kind, recordId, values: two }));
+
+    const { stays, stops } = await back.show(form);
+    expect(stays.map(({ because, fileId }) => [because, fileId])).toEqual([['file', list]]);
+    expect(stops).not.toBeNull();
+    // The other form goes back to what the list was entered under, and nothing of it crosses.
+    await takeOut(other);
+    expect(differences(between, await wholeBook(h))).toEqual([]);
+    for (const id of [list, form, first]) await takeOut(id);
+    expect(differences(before, await wholeBook(h))).toEqual([]);
+  });
+
   it('is nothing that was so before', async () => {
     const pier = { vehicle: PIER, vehicleType: 'vehicle_type.co_invest' };
     await takeIn(takeAndApprove(owner, [{ kind: 'vehicle', values: pier }]));

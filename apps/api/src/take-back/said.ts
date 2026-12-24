@@ -14,17 +14,20 @@ import { PARTY_FACTS } from '../book/write-parties.js';
 import type { To } from '../book/write-parties.js';
 import { POSITION_FACTS } from '../book/write-positions.js';
 import { CLASS_FACTS } from '../book/write-securities.js';
-import { asArray } from './catalog.js';
+import { asArray, micros } from './catalog.js';
 import type { AddedRow, ChangedRow, Written } from './gather.js';
 import type { Rest } from './rests.js';
 import type { RowKey } from './tables.js';
+import { READ_UNDER } from './under.js';
 
 /*
  * What another file or form says too (decision 0041 D39). A list that is loaded a second time finds
  * most of what it says on record and writes none of it, and is in the book all the same. So a row
  * of another file holds on to every record of this one that it names, and to what this one gave
  * that it found as it says: a fact of a record, a figure of a day, a name a record goes by. Taking
- * the first list back then leaves the book as the second alone would have made it.
+ * the first list back then leaves the book as the second alone would have made it. Nor does it
+ * matter that something else gave a value another one since: what the row found lies under that one,
+ * and is what it goes back to.
  *
  * A figure is asked for where it is kept, not by the row it is of: a list of holdings writes a
  * statement and a value, and is about neither. A later part that takes in a new sort of figure adds
@@ -38,8 +41,11 @@ interface TakenInRow extends Record<string, unknown> {
   target: string | null;
   /** Whether it was approved after a row of this file was, whether that one is still in the book or not. */
   isAfter: boolean;
+  /** When it was approved, in microseconds. */
+  at: string;
   payload: {
     kind: BookKind;
+    effect: string;
     recordId: string | null;
     given: string[];
     values: BookValues;
@@ -114,11 +120,18 @@ const columnOf = (name: string): string =>
   name.replaceAll(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
 const sameName = (a: string, b: string): boolean => normalizeName(a) === normalizeName(b);
 
-/** Whether this file gave the row what a column of it says today. */
-const gives = (row: OwnRow, column: string): boolean =>
-  'columns' in row
-    ? row.columns.get(column)?.what === 'back'
-    : row.image[column] !== undefined && row.image[column] !== null;
+/** What a column of a record said, as this file had given it, when a row of another one was approved. */
+type GaveTo = (row: TakenInRow, record: ChangedRow, column: string) => string | null;
+
+function gaveTo({ fileAt }: Written): GaveTo {
+  return ({ file, at }, { columns }, column) => {
+    const goes = columns.get(column);
+    if (goes?.what === 'back') return goes.from;
+    const isUnder =
+      goes?.what === 'keeps' && Number(at) < goes.until && fileAt.get(goes.until) !== file;
+    return isUnder ? goes.gave : null;
+  };
+}
 
 /** What a row gives for a field and found on record as it says; null for what it wrote itself. */
 const foundIn = (
@@ -170,6 +183,7 @@ async function takenIn(tx: Tx, fileId: string, ids: Iterable<string>): Promise<T
         r.target_id::text as target, coalesce(r.promoted_at >= (
           select min(m.promoted_at) from stg.intake_row m
            where m.intake_file_id = ${fileId}::uuid), true) as "isAfter",
+        ${micros('r.promoted_at')}::text as at,
         r.payload - array['cells', 'words', 'names', 'read', 'about'] as payload,
         coalesce(r.diff -> 'changes', '[]'::jsonb) as changes
       from stg.intake_row r join stg.intake_file f on f.id = r.intake_file_id
@@ -226,10 +240,19 @@ function figuresOf({ added, changed }: Written): Figures {
 }
 
 /** The figures of a day that a row found as it says, of the records it names. */
-function daysSaid(row: TakenInRow, ids: readonly string[], figures: Figures): OwnRow[] {
+function daysSaid(
+  row: TakenInRow,
+  ids: readonly string[],
+  { figures, given: gave }: Gave,
+): OwnRow[] {
   const { kind, given, values, links } = row.payload;
   const { asOf = null, periodEnd = null, termsFrom = null } = values;
   const says = (field: string): boolean => foundIn(row, field) !== null;
+  /** Whether this file had given a figure what the row found in a column of it. */
+  const gives = (figure: OwnRow, column: string): boolean =>
+    'columns' in figure
+      ? gave(row, figure, column) !== null
+      : figure.image[column] !== undefined && figure.image[column] !== null;
   /** The figures at a place of which the file gave one that the row says too. */
   const at = (place: string, columns: readonly string[]): OwnRow[] =>
     (figures.get(place) ?? []).filter((figure) => columns.some((column) => gives(figure, column)));
@@ -313,41 +336,45 @@ async function paymentsSaid(
 
 /**
  * Whether a row says a fact of a record as this file changed it there: by a field, by the name it
- * goes by, by what it was found under, as an investment by its company or by its number alone, or
- * by an amount of the record itself, which is in its currency.
+ * goes by, by what it was found under, as an investment by its company or by its number alone, by
+ * an amount of the record itself, which is in its currency, or by a record it opened under what
+ * something changed again since. What it opened under what is still so is asked for by under.ts.
  */
-function saysFact(row: TakenInRow, record: ChangedRow, isAbout: boolean): boolean {
-  const { kind, given, links } = row.payload;
-  const goesBack = (column: string): boolean => record.columns.get(column)?.what === 'back';
+function saysFact(row: TakenInRow, record: ChangedRow, isAbout: boolean, gave: GaveTo): boolean {
+  const { kind, effect, given, links } = row.payload;
+  const says = (column: string): string | null => gave(row, record, column);
+  const isUnder = (column: string): boolean =>
+    record.columns.get(column)?.what === 'keeps' && says(column) !== null;
   const named = new Set(
     links.flatMap(({ recordId }) => (recordId === null ? [] : [`"${recordId}"`])),
   );
-  if ([...record.columns.values()].some((goes) => goes.what === 'back' && named.has(goes.from)))
-    return true;
+  if ([...record.columns.keys()].some((column) => named.has(says(column) ?? ''))) return true;
   const isNumberAll =
     given.includes('investmentNumber') && !given.includes('company') && !given.includes('fund');
-  if (isNumberAll && goesBack('investment_number')) return true;
-  if (isAbout && goesBack('currency') && hasAmount(row.payload)) return true;
+  if (isNumberAll && says('investment_number') !== null) return true;
+  if (isAbout && says('currency') !== null && hasAmount(row.payload)) return true;
+  if (!isAbout && effect === 'new' && READ_UNDER.some(isUnder)) return true;
   const facts = FACTS[record.table] ?? {};
-  const name = record.columns.get('name');
+  const name = says('name');
   const calls = (now: string): boolean =>
     links.some((link) => link.recordId === record.id && sameName(link.name, now));
-  if (name?.what === 'back' && calls(String(JSON.parse(name.from)))) return true;
+  if (name !== null && calls(String(JSON.parse(name)))) return true;
   const fields = isAbout ? given : (BESIDE[kind]?.[record.table] ?? []);
   return fields.some((field) => {
     const value = foundIn(row, field);
     if (value === null) return false;
     const id = links.find((link) => link.party === field)?.recordId ?? null;
-    const says = facts[field]?.(value, id === null ? null : { id }) ?? {};
-    return Object.entries(says).some(([property, now]) => {
-      const goes = record.columns.get(columnOf(property));
-      return goes?.what === 'back' && isSaid(goes.from, now);
+    const filled = facts[field]?.(value, id === null ? null : { id }) ?? {};
+    return Object.entries(filled).some(([property, now]) => {
+      const was = says(columnOf(property));
+      return was !== null && isSaid(was, now);
     });
   });
 }
 
 /** What this file gave, by how a row of another one can say it. */
 interface Gave {
+  given: GaveTo;
   byId: ReadonlyMap<string, OwnRow>;
   figures: Figures;
   /** The other names it gave, by the record that goes by them. */
@@ -362,6 +389,7 @@ function gaveOf(written: Written, mine: readonly TakenInRow[]): Gave {
   for (const row of added.values())
     for (const owner of ownersOf(row)) names.set(owner, [...(names.get(owner) ?? []), row]);
   return {
+    given: gaveTo(written),
     byId: new Map<string, OwnRow>(
       [...added.values(), ...changed.values()].map((row) => [row.id, row]),
     ),
@@ -382,7 +410,7 @@ function foundOf(
   about: ReadonlySet<string>,
   gave: Gave,
 ): OwnRow[] {
-  const { byId, figures, names, changes } = gave;
+  const { byId, names, changes } = gave;
   const { given, links, values } = row.payload;
   const records = ids.flatMap((id): OwnRow[] => {
     const record = byId.get(id);
@@ -394,7 +422,7 @@ function foundOf(
             const value = foundIn(row, field);
             return value !== null && changes.get(slot(id, field)) === value;
           })
-        : saysFact(row, record, about.has(id));
+        : saysFact(row, record, about.has(id), gave.given);
     return isSame ? [record] : [];
   });
   const alsoKnownAs = (values.alsoKnownAs ?? '').split(';');
@@ -407,7 +435,7 @@ function foundOf(
       );
     }),
   );
-  return [...records, ...calledBy, ...daysSaid(row, ids, figures)];
+  return [...records, ...calledBy, ...daysSaid(row, ids, gave)];
 }
 
 /** What rows of other files and forms hold on to of what this file wrote. */

@@ -38,6 +38,8 @@ const SAID_AGAIN = [
   'sponsor_id',
   'vehicle_id',
 ];
+/** All that says how the rows about a record are read. */
+export const READ_UNDER = [...SAID_AGAIN, 'deal_type', 'vehicle_type'];
 const INVESTMENT = 'core.investment';
 
 /** Where rows name a record and say something of it: in a column, or by the table they stand in. */

@@ -7,7 +7,7 @@ import { BEGAN, hasBegun, rowsOf } from './gather.js';
 import type { Image, Row } from './gather.js';
 import type { Plan, Return } from './plan.js';
 import { partnersOf, textOf } from './said.js';
-import { goesBackTo } from './stack.js';
+import { goesBackTo, ofRecord } from './stack.js';
 import type { Step } from './stack.js';
 
 /*
@@ -148,7 +148,7 @@ export async function withFirstDates(
     // What something rests on keeps what it says; a day that nobody stated is found anew all the same.
     const goes = stays.has(row.key)
       ? undefined
-      : goesBackTo(changes.get(row.id) ?? [], mine, written.corrections);
+      : goesBackTo(changes.get(row.id) ?? [], mine, ofRecord(written.corrections, row.id));
     const [said = began, how = known] =
       goes?.what === 'back' ? (JSON.parse(goes.to) as string[]) : [];
     const ended = textOf(
