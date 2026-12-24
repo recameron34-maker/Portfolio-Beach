@@ -54,14 +54,27 @@ describe('companies across with their figures down', () => {
     },
   );
 
-  it('are left out where nothing says what the figures are', () => {
-    for (const rows of [
+  it.each([
+    [
+      'vehicles',
       'Sample Beach Co-Invest I | 142.0 | 310.5 | 88.7\nSample Beach Co-Invest II | 28.4 | 34.2 | 19.5',
-      'North | 142.0 | 310.5 | 88.7\nSouth | 28.4 | 34.2 | 19.5',
-    ]) {
-      const reading = read('', rows);
-      expect(sheetOf(reading, 'Metrics').use, rows).toBe(false);
-      expect(saidLines(sheetOf(reading, 'Metrics')).join('\n'), rows).not.toBe('');
+    ],
+    ['regions', 'North America | 142.0 | 310.5 | 88.7\nEurope | 28.4 | 34.2 | 19.5'],
+    ['quarters', 'Q1 26 | 14.2 | 31.5 | 8.7\nQ2 26 | 15.0 | 32.0 | 9.1\nQ3 26 | 15.4 | 33.1 | 9.9'],
+    ['counts', 'Headcount | 120 | 340 | 85\nSites | 12 | 5 | 3\nCustomers | 1,200 | 340 | 610'],
+    ['fees', 'Management fee | 0.2 | 0.3 | 0.1\nMonitoring fee | 0.5 | 0.4 | 0.2'],
+    ['layers of debt', 'Senior debt | 14.2 | 31.5 | 8.7\nMezzanine | 15.0 | 32.0 | 9.1'],
+    [
+      'ratios that no record keeps',
+      'EBITDA margin | 20.0% | 11.0% | 22.0%\nLeverage | 3.4x | 4.4x | 2.7x\nInterest cover | 2.1x | 1.9x | 3.3x',
+    ],
+  ])('are left out with their names where the rows are %s', (_, rows) => {
+    for (const corner of ['', '30 September 2026, $m', 'LTM Sep-26 ($m)']) {
+      const metrics = sheetOf(read(corner, rows), 'Metrics');
+      expect(metrics.use, corner).toBe(false);
+      expect(saidLines(metrics).join('\n'), corner).toContain(
+        'It has a column for each company (B "Sample Orchard Dental"',
+      );
     }
   });
 });

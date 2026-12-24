@@ -29,10 +29,13 @@ export function figureInTheCorner(
 /**
  * Whether the words in the corner are over the names of figures, so that every row says itself what
  * the amounts under the names are: "LTM 30 September 2026, $m" over revenue, EBITDA and net debt.
+ * Where no record keeps any of them, there is nothing to read: margins and cover ratios.
  */
-export const isOverItsFigures = (corner: Heading, labels: Iterable<string>): boolean =>
-  isOverFigures(corner) &&
-  [...labels].filter((label) => figureOf(readHeading(label)) !== null).length > 1;
+export function isOverItsFigures(corner: Heading, labels: Iterable<string>): boolean {
+  if (!isOverFigures(corner)) return false;
+  const figures = [...labels].flatMap((label) => figureOf(readHeading(label)) ?? []);
+  return figures.length > 1 && figures.some(({ is }) => is !== 'left out');
+}
 
 /**
  * The same with several columns under each name that say only what their amounts are in, or the
