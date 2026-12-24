@@ -567,11 +567,18 @@ describe('the versions kept', () => {
     expect(new Set(kept.slice(5).map((saved) => Math.floor(saved.at / DAY))).size).toBe(5);
   });
 
-  it('leaves room in the store whatever the team saves', () => {
-    // Past the free plan's gigabyte every write fails, a sign-in included. One version more than
-    // are kept is there while it is saved; the team book beside it has two copies of 8 MB.
+  it('leaves room in the store whatever the team saves, and costs nothing more', () => {
+    // One store holds 10 GB on the host's paid plan, and past that every write fails, a sign-in
+    // included. The first 5 GB are in the price of the plan. One version more than are kept is
+    // there while it is saved; the team book beside it has two copies of 8 MB.
     const most = Math.max(BOOKS_BUDGET, KEEP_ALWAYS * BOOK_LIMIT) + BOOK_LIMIT + FILES_BUDGET;
-    expect(most + 2 * 8 * 1024 * 1024).toBeLessThan(0.97e9);
+    expect(most + 2 * 8 * 1024 * 1024).toBeLessThan(4.85e9);
+  });
+
+  it('has room for the papers of a team over some years', () => {
+    // Fifty funds and companies, each with four reports of 5 MB and eight notices of 0.5 MB a year.
+    const year = 50 * (4 * 5 + 8 * 0.5) * 1024 * 1024;
+    expect(FILES_BUDGET / year).toBeGreaterThan(3);
   });
 
   it('remembers the versions that went by number, and no more than it says', () => {

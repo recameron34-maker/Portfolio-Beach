@@ -36,7 +36,7 @@ The decisions are texts of decision 0041. Next free after these: migration 0108,
 |---|---|---|
 | A clean record | `pb/86-clean-record`, 131 | Live since 2026-12-24: taking back, joining two records, two papers about the same. Read by a second AI agent |
 | More than one currency | `pb/86-currencies`, 132 | Live since 2026-12-24. Read by a second AI agent |
-| What investor relations keeps of its clients (the first part of `people.md`) | `pb/86-investor-records` | Built, and read by a second AI agent, whose findings are fixed but one (`left.md`) |
+| What investor relations keeps of its clients (the first part of `people.md`) | `pb/86-investor-records` | Live (148). Read by a second AI agent, whose findings are fixed but one (`left.md`) |
 | Deals in full | `pb/86-deals`, 111 | Built, all checks green. Paused on 2026-12-24 while a second AI agent read it, to save tokens |
 | One ledger, sales, companies across vehicles, capital left, limits | `pb/86-ledger`, 135 | Paused on 2026-12-24 before its builder had finished |
 | Papers read further | `pb/86-read-more`, 138 | Paused on 2026-12-24 before its builder had finished |

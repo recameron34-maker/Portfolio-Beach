@@ -49,7 +49,8 @@ export function dayOf(at: number): string {
 export function sizeOf(bytes: number): string {
   if (bytes < 1024 * 1024)
     return `${String(bytes === 0 ? 0 : Math.max(1, Math.round(bytes / 1024)))} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  const isLarge = bytes >= 1024 ** 3;
+  return `${(bytes / 1024 ** (isLarge ? 3 : 2)).toFixed(1)} ${isLarge ? 'GB' : 'MB'}`;
 }
 
 export function versionLine(book: SavedBook | null): string {

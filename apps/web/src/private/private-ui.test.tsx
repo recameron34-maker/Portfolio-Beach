@@ -883,7 +883,13 @@ describe('versions and team', () => {
   it('names roles, people and room in its own words', async () => {
     expect(activityDetail('Robin Sample · reader')).toBe('Robin Sample, viewer');
     expect(activityDetail('Robin Sample')).toBe('Robin Sample');
-    expect([0, 1, 3 * 1024 * 1024].map(sizeOf)).toEqual(['0 KB', '1 KB', '3.0 MB']);
+    expect([0, 1, 3 * 1024 ** 2, 1023 * 1024 ** 2, 4 * 1024 ** 3].map(sizeOf)).toEqual([
+      '0 KB',
+      '1 KB',
+      '3.0 MB',
+      '1023.0 MB',
+      '4.0 GB',
+    ]);
     const store = people(new SmallStore());
     store.seat = { ...store.seat, role: 'owner' };
     const [robin] = await store.members();

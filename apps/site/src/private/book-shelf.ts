@@ -69,11 +69,13 @@ export const FILE_LIMIT = 25 * MB;
 /** A logo is kept whole, in one value of the size that the parts of the other bodies have. */
 export const LOGO_LIMIT = PART;
 /**
- * The store holds 1 GB on the host's free plan, and once that is full nobody can sign in either.
- * The shelf stays inside it even when each of the versions it always keeps is of the largest size.
+ * The store holds 10 GB on the host's paid plan (1 GB on its free one), and once it is full nobody
+ * can sign in either. The shelf stays far inside that, and inside the 5 GB that are in the price of
+ * the plan, even when each of the versions it always keeps is of the largest size (the host's pages
+ * "Limits" and "Pricing" of 2026-12-24; decision 0015).
  */
 export const BOOKS_BUDGET = 300 * MB;
-export const FILES_BUDGET = 450 * MB;
+export const FILES_BUDGET = 4 * 1024 * MB;
 /**
  * The versions kept: the last ones, the last of each hour and of each day, and never fewer than
  * ALWAYS. Every change is a version, so a busy quarter of an hour makes fifty of them.
