@@ -1,4 +1,7 @@
-import type { BookKind, BookParty } from '@pb/contracts';
+import { RELATION_KINDS, isRelationKind } from '@pb/contracts';
+import type { BookKind, BookParty, RelationKind } from '@pb/contracts';
+import { CLIENT_SHEETS, isTermList } from './client-sheets.js';
+import type { ClientColumn, ClientSheetName } from './client-sheets.js';
 import { FIELD_TEXTS, LATER_COLUMNS, LATER_SHEETS } from './guide.js';
 import {
   CLAIM_TYPES,
@@ -69,6 +72,11 @@ export interface BookField {
   counts?: 'price' | 'ratio' | 'rate';
   /** The workbook given out on 2026-12-22 has no column for it: in a workbook it stands behind the ones that has. */
   added?: true;
+  /**
+   * Known by its heading in the workbook of investor relations alone: a list of the team's own is
+   * not read for it, and the entry workbook has no column for it.
+   */
+  byName?: true;
   /** The types of its record it says something of (BookKindSpec.typeField); left out, it does of all of them. */
   forTypes?: readonly string[];
   /** One line under the field in a form, when the label is not enough. */
@@ -176,6 +184,30 @@ const part = (label: string, fields: string): BookFormPart => ({
   label,
   fields: fields.split('|'),
 });
+
+/** The columns of a sheet of investor relations as the fields of a record (client-sheets.ts). */
+function fieldsOfSheet(name: ClientSheetName): BookField[] {
+  const columns: readonly ClientColumn[] =
+    CLIENT_SHEETS.find((sheet) => sheet.name === name)?.columns ?? [];
+  return columns.map(({ key, label, type, list, needed, says, example }) => ({
+    key,
+    label,
+    type,
+    ...(needed === true ? { required: true } : {}),
+    ...(isTermList(list) ? { domain: list } : {}),
+    // Our vehicles are named in words (`about`): a talk about one that is still to come opens none.
+    ...(key === 'client' ? { party: 'client' } : {}),
+    means: says,
+    ...(example === undefined ? {} : { example }),
+  }));
+}
+/** A kind of record that investor relations keeps: what one row of its sheet is. */
+const ofRelations = (
+  kind: RelationKind,
+  plural: ClientSheetName,
+  label: string,
+  says: string,
+): BookKindSpec => ({ kind, label, plural, says, figures: false, fields: fieldsOfSheet(plural) });
 
 const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
   holding: {
@@ -491,7 +523,13 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
     plural: 'Clients',
     says: 'An investor in our vehicles.',
     figures: false,
-    fields: [need({ key: 'client', label: 'Name', type: 'name', party: 'client' })],
+    fields: [
+      need({ key: 'client', label: 'Name', type: 'name', party: 'client' }),
+      // What investor relations knows beside the name. Its workbook asks for a status; a list that has none is one of clients.
+      ...fieldsOfSheet('Clients')
+        .slice(1)
+        .map(({ required: _needed, ...field }): BookField => ({ ...field, byName: true })),
+    ],
   },
   client_commitment: {
     kind: 'client_commitment',
@@ -993,6 +1031,54 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
     ],
     oneOf: [['investmentNumber', 'company']],
   },
+  client_person: ofRelations(
+    'client_person',
+    'Client people',
+    'Person at a client',
+    'A person we deal with at a client, a prospect or their consultant.',
+  ),
+  client_meeting: ofRelations(
+    'client_meeting',
+    'Meetings and calls',
+    'Meeting or call',
+    'What was said with a client on a day, and what comes next.',
+  ),
+  client_request: ofRelations(
+    'client_request',
+    'Requests',
+    'Request',
+    'What a client asked us for, by when, and whether it was answered.',
+  ),
+  client_report: ofRelations(
+    'client_report',
+    'Reporting needs',
+    'Reporting need',
+    'What a client gets from us again and again.',
+  ),
+  client_term: ofRelations(
+    'client_term',
+    'Special terms',
+    'Special term',
+    'What was agreed with one client apart from the others.',
+  ),
+  client_interest: ofRelations(
+    'client_interest',
+    'Interest',
+    'Interest',
+    'How far a client or a prospect is with a vehicle we talk about.',
+  ),
+  client_date: ofRelations(
+    'client_date',
+    'Key dates',
+    'Key date',
+    'A date of a client to keep in mind.',
+  ),
+  client_answer: ofRelations(
+    'client_answer',
+    'Questions and answers',
+    'Question and answer',
+    'A question investors ask again and again, with the answer our firm has approved.',
+  ),
 };
 
 /** What a field is. One that was a column of the workbook before it was a field says what that said. */
@@ -1040,7 +1126,19 @@ export const BOOK_KIND_ORDER: readonly BookKind[] = [
   'exchange_rate',
   'security',
   'security_right',
+  ...RELATION_KINDS,
 ];
+
+/**
+ * The kinds a file of the team's own is read for. What investor relations keeps comes from its own
+ * workbook: a list of notes or of dates would be taken for one of them far too easily.
+ */
+export const READ_KINDS: readonly BookKind[] = BOOK_KIND_ORDER.filter(
+  (kind) => !isRelationKind(kind),
+);
+/** The fields a heading of a team's own can mean. */
+export const readFieldsOf = (kind: BookKind): readonly BookField[] =>
+  BOOK_KIND_SPECS[kind].fields.filter(({ byName }) => byName !== true);
 
 export const bookFieldsOf = (kind: BookKind): readonly BookField[] => BOOK_KIND_SPECS[kind].fields;
 

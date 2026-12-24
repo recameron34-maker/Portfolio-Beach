@@ -16,7 +16,7 @@ import { currencyOfCell } from './currencies.js';
 import { COUNTS_THEM } from './heading-words.js';
 import { fieldsOfHeading, headingKey, knownHeading, namesFigure, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
-import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
+import { READ_KINDS, BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { isLabel, pairInside } from './labels.js';
 import { unmarked } from './measures.js';
 import { wordsOfName } from './names.js';
@@ -207,7 +207,7 @@ const isHeading = (cell: BookCell | undefined): boolean =>
 /** Whether a heading is over figures or days, which a cell shows by itself. */
 function isOverFigures(text: string): boolean {
   const heading = readHeading(text);
-  return namesFigure(heading) || BOOK_KIND_ORDER.some((kind) => isOverDays(kind, heading));
+  return namesFigure(heading) || READ_KINDS.some((kind) => isOverDays(kind, heading));
 }
 const isOverDays = (kind: BookKind, heading: Heading): boolean =>
   fieldsOfHeading(kind, heading).some(
@@ -432,7 +432,7 @@ interface Named {
 function partiesOf({ columns }: GridTable, { orCould }: { orCould: boolean }): Set<BookParty> {
   const parties = new Set<BookParty>();
   for (const { heading } of columns)
-    for (const kind of BOOK_KIND_ORDER)
+    for (const kind of READ_KINDS)
       for (const { field, strength } of fieldsOfHeading(kind, heading)) {
         const party = field === null ? undefined : bookField(kind, field)?.party;
         if (party !== undefined && (orCould || strength === 'strong')) parties.add(party);

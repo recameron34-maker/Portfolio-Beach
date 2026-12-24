@@ -16,7 +16,7 @@ import {
   piecesOf,
   readHeading,
 } from './headings.js';
-import { bookField, BOOK_KIND_SPECS } from './kinds.js';
+import { BOOK_KIND_SPECS, READ_KINDS, bookField } from './kinds.js';
 import { listed } from './say.js';
 import { codesOf } from './terms.js';
 import {
@@ -385,7 +385,7 @@ function figuresIn(parts: readonly Part[]): { figures: Figure[]; rest: string[] 
 }
 const ENTRY_NAMES = new Set(
   [
-    ...Object.values(BOOK_KIND_SPECS).map(({ plural }) => plural),
+    ...READ_KINDS.map((kind) => BOOK_KIND_SPECS[kind].plural),
     ...LATER_SHEETS.map(({ name }) => name),
   ].map(normalizeName),
 );

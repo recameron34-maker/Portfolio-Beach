@@ -1,5 +1,6 @@
 import { D, isCalendarDate } from '@pb/calc';
 import type { BookSheet, BookSheetChoice } from '@pb/contracts';
+import { clientTermLists } from './client-sheets.js';
 import { UNSAVED_FORMULA } from './grids.js';
 import { readBookFile } from './read-file.js';
 import type { BookCell, BookFileReading, BookGrid, BookLists } from './reading.js';
@@ -83,6 +84,7 @@ export const LISTS: BookLists = new Map([
     'valuation_method',
     'sponsor_mark=Sponsor mark|market_multiple=Market multiple|dcf=Discounted cash flow|cost=Cost|par_plus_accrued=Par plus accrued (credit)|weekly_report=Weekly report value|report_indication=Indication from sponsor report',
   ),
+  ...clientTermLists(),
 ]);
 
 const EMPTY: BookCell = { text: '', kind: 'empty', percent: false };

@@ -4,7 +4,7 @@ import { figureOf } from './figures.js';
 import { PIVOT_ROWS } from './heading-words.js';
 import { fieldsOfHeading, readHeading } from './headings.js';
 import type { HeadingMatch } from './headings.js';
-import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
+import { READ_KINDS, BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookCell, BookGrid } from './reading.js';
 import { isTotalName } from './rows.js';
 import { isOfSums } from './sections.js';
@@ -63,7 +63,7 @@ export function sideOf(grid: BookGrid, side: Run): BookGrid {
 
 /** What names the rows of a table by themselves. A vehicle or a sponsor is of whom they are. */
 const SUBJECTS = new Set(['company', 'fund', 'name']);
-const KINDS = BOOK_KIND_ORDER.filter((kind) => kind === 'deal' || BOOK_KIND_SPECS[kind].figures);
+const KINDS = READ_KINDS.filter((kind) => kind === 'deal' || BOOK_KIND_SPECS[kind].figures);
 
 const namesRows = ({ heading }: TableColumn): boolean =>
   KINDS.some((kind) =>

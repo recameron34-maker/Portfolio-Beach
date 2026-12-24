@@ -7,7 +7,7 @@ import { isNumber } from './contents.js';
 import { figureOf } from './figures.js';
 import { fieldsOfHeading } from './headings.js';
 import type { Heading } from './headings.js';
-import { BOOK_KIND_ORDER, bookField } from './kinds.js';
+import { READ_KINDS, bookField } from './kinds.js';
 import type { FileNames } from './names.js';
 import type { GridTable, TableColumn } from './table.js';
 import { isKnownName } from './whose.js';
@@ -49,7 +49,7 @@ function addsUp(
 
 /** Whether a heading is of something else than money wherever it is known: "EV/EBITDA", "Exit". */
 function isOfNoMoney(heading: Heading): boolean {
-  const fields = BOOK_KIND_ORDER.flatMap((kind) =>
+  const fields = READ_KINDS.flatMap((kind) =>
     fieldsOfHeading(kind, heading).flatMap(({ field }) => bookField(kind, field ?? '') ?? []),
   );
   return fields.length > 0 && !fields.some(isMoney);

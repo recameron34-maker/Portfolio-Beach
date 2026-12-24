@@ -25,7 +25,7 @@ import {
   WORKED_OUT,
 } from './heading-words.js';
 import type { NamedParty } from './heading-words.js';
-import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
+import { READ_KINDS, bookField, readFieldsOf } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
 import { rateHeading } from './rate-words.js';
 import { withoutFirstDay } from './opening-day.js';
@@ -99,7 +99,7 @@ function dictionaryOf(kind: BookKind): Dictionary {
       else if (!here.some(({ field }) => field === match.field)) here.push(match);
     }
   };
-  const { fields } = BOOK_KIND_SPECS[kind];
+  const fields = readFieldsOf(kind);
   // The label a form and the blank workbook use comes first, before any word of the lists.
   for (const { key, label } of fields) add(label, { field: key, strength: 'strong' }, strong);
   for (const { key } of fields) {
@@ -211,7 +211,7 @@ function lookIn(kind: BookKind): Look {
 
 /** What a heading of more words than the lists have means in a kind; empty when nothing does. */
 function piecedTogether(kind: BookKind, heading: Heading): readonly HeadingMatch[] {
-  const { fields } = BOOK_KIND_SPECS[kind];
+  const fields = readFieldsOf(kind);
   const [look, keys] = [lookIn(kind), fields.map(({ key }) => key)];
   const found = byParts(heading, look, keys);
   if (found.length > 0) return found;
@@ -342,8 +342,8 @@ function wordsOfEveryKind(): EveryWord {
   if (everyWord !== undefined) return everyWord;
   const all = new Map<string, HeadingMatch[]>();
   const fields = new Set<string>();
-  for (const kind of Object.keys(BOOK_KIND_SPECS) as BookKind[]) {
-    for (const { key } of BOOK_KIND_SPECS[kind].fields) fields.add(key);
+  for (const kind of READ_KINDS) {
+    for (const { key } of readFieldsOf(kind)) fields.add(key);
     for (const [key, matches] of dictionaryOf(kind))
       all.set(key, [...(all.get(key) ?? []), ...matches]);
   }
@@ -356,9 +356,7 @@ let wordsOfHeadings: ReadonlySet<string> | undefined;
 /** Whether a word is one that headings are made of, as `wordsOf` gives it: "fund", "size", "date". */
 export function isWordOfHeadings(word: string): boolean {
   wordsOfHeadings ??= new Set(
-    BOOK_KIND_ORDER.flatMap((kind) =>
-      [...dictionaryOf(kind).keys()].flatMap((key) => key.split(' ')),
-    ),
+    READ_KINDS.flatMap((kind) => [...dictionaryOf(kind).keys()].flatMap((key) => key.split(' '))),
   );
   return wordsOfHeadings.has(word);
 }
@@ -431,7 +429,7 @@ const REMARKS: ReadonlySet<string> = new Set(['commentary', 'note']);
 /** Whether a heading is for certain over what a row is of, which has no date and no side: "Sector". */
 export function describesRow(heading: Heading): boolean {
   if (TITLES.has(heading.core)) return false;
-  const named = BOOK_KIND_ORDER.flatMap((kind) =>
+  const named = READ_KINDS.flatMap((kind) =>
     fieldsOfHeading(kind, heading).flatMap(({ field, strength }) =>
       field === null || strength !== 'strong' ? [] : (bookField(kind, field) ?? []),
     ),
@@ -443,7 +441,7 @@ export function describesRow(heading: Heading): boolean {
 
 /** Whether a heading is for certain that of a figure: an amount, a share, a multiple or a number of something. */
 export const namesFigure = (heading: Heading): boolean =>
-  BOOK_KIND_ORDER.some((kind) =>
+  READ_KINDS.some((kind) =>
     fieldsOfHeading(kind, heading).some(
       ({ field, strength }) =>
         field !== null && strength === 'strong' && OF_A_DAY.has(bookField(kind, field)?.type ?? ''),
@@ -484,7 +482,7 @@ export function isOtherDay(heading: Heading): boolean {
 
 /** Whether a heading is over the names of those the rows are of: "Company", "Fund", "Client". */
 export const isOverParties = (heading: Heading): boolean =>
-  BOOK_KIND_ORDER.some((kind) =>
+  READ_KINDS.some((kind) =>
     fieldsOfHeading(kind, heading).some(
       ({ field, strength }) =>
         strength === 'strong' && bookField(kind, field ?? '')?.party !== undefined,
@@ -519,7 +517,7 @@ export const fieldOfHeading = (kind: BookKind, heading: Heading): HeadingMatch |
 let namesOfSheets: ReadonlyMap<string, BookKind> | undefined;
 const sheetNames = (): ReadonlyMap<string, BookKind> =>
   (namesOfSheets ??= new Map(
-    (Object.entries(SHEET_NAMES) as [BookKind, string][]).flatMap(([kind, words]) =>
+    READ_KINDS.map((kind) => [kind, SHEET_NAMES[kind]] as const).flatMap(([kind, words]) =>
       words.split('|').map((word): [string, BookKind] => [headingKey(word), kind]),
     ),
   ));

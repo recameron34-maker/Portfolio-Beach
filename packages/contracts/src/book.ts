@@ -35,9 +35,36 @@ export const BOOK_KINDS = [
   'security',
   'security_right',
   'exchange_rate',
+  'client_person',
+  'client_meeting',
+  'client_request',
+  'client_report',
+  'client_term',
+  'client_interest',
+  'client_date',
+  'client_answer',
 ] as const;
 export const bookKind = z.enum(BOOK_KINDS);
 export type BookKind = z.infer<typeof bookKind>;
+
+/**
+ * What investor relations keeps about its clients (decision 0041, D40): who works there, what was
+ * said, asked, promised and agreed, and the answers the firm gives again and again. They come from
+ * the workbook of investor relations and from forms.
+ */
+export const RELATION_KINDS = [
+  'client_person',
+  'client_meeting',
+  'client_request',
+  'client_report',
+  'client_term',
+  'client_interest',
+  'client_date',
+  'client_answer',
+] as const satisfies readonly BookKind[];
+export type RelationKind = (typeof RELATION_KINDS)[number];
+export const isRelationKind = (kind: BookKind): kind is RelationKind =>
+  (RELATION_KINDS as readonly BookKind[]).includes(kind);
 
 /**
  * The kinds that one role alone records: a base case is the deal team's, from a file or a form as

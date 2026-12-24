@@ -1,5 +1,5 @@
 import type { BookKind } from '@pb/contracts';
-import { BOOK_KIND_ORDER } from './kinds.js';
+import { READ_KINDS } from './kinds.js';
 
 /*
  * What the lists are about that hold no record of the book (decision 0041, D51), by the words such
@@ -767,7 +767,7 @@ export const SUBJECTS: readonly Subject[] = [
     // One whose rows are records is known for it. This is for the other shapes: a column for each day.
     is: 'a list of exchange rates',
     so: 'Exchange rates are read only from rows that each have a day, a currency and a rate',
-    rulesOut: BOOK_KIND_ORDER.filter((kind) => kind !== 'exchange_rate'),
+    rulesOut: READ_KINDS.filter((kind) => kind !== 'exchange_rate'),
     called:
       /\b(?:exchange|fx|currency|conversion|foreign exchange) rates?\b|^(?:fx|rates|rates used)$|\bwechselkurse?\b|\bdevisenkurse?\b|\btaux de change\b/,
     tells:
