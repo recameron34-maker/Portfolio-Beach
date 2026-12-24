@@ -4,6 +4,7 @@ import { ProblemError } from '../common/problem.js';
 import { aboutOf } from './staged.js';
 import { writeHeld, writePlans, writeRates, writeStatements } from './statement.js';
 import { writeBaseCases } from './write-base-cases.js';
+import { writeClientRecords } from './write-client-records.js';
 import { writeValues } from './write-figures.js';
 import { writeFlows, writeNotes } from './write-flows.js';
 import { writeNotices } from './write-notices.js';
@@ -27,6 +28,7 @@ export async function writeApproved(approval: Approval): Promise<void> {
     async () => {
       await writeParties(work);
       await writeRelations(work);
+      await writeClientRecords(work);
       await writeHeld(work);
       await writePlans(work);
       await writeRates(work);

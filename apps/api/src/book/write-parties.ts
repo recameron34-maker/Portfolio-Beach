@@ -7,6 +7,7 @@ import type { DealEntryStage } from '@pb/workflows';
 import { inChunks } from '../common/batch.js';
 import { canonicalName } from '../pipeline/convert.js';
 import { openOpportunities } from '../pipeline/open.js';
+import { CLIENT_COLUMNS, filling } from './client-columns.js';
 import type { AliasWrite, Facts, Party, PartyKind, Text } from './model.js';
 import { asNew, notWritten } from './work.js';
 import type { ApprovedRow, NewFact, Work } from './work.js';
@@ -64,7 +65,10 @@ const COMPANY: To<typeof schema.portfolioCompany> = {
   headOfficeCity: (v) => ({ hqCity: v, hqLatitude: null, hqLongitude: null }),
   headOfficeCountry: (v) => ({ hqCountry: v, hqLatitude: null, hqLongitude: null }),
 };
-const CLIENT: To<typeof schema.client> = { client: (v) => ({ name: sure(v) }) };
+const CLIENT: To<typeof schema.client> = {
+  client: (v) => ({ name: sure(v) }),
+  ...filling<typeof schema.client>(CLIENT_COLUMNS),
+};
 const CONTACT: To<typeof schema.contact> = {
   fullName: (v) => ({ fullName: sure(v) }),
   email: (v) => ({ email: sure(v) }),

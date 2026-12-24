@@ -6,6 +6,7 @@ import type { Tx } from '@pb/db';
 import { normalizeName } from '@pb/validation';
 import { asKept, partsOf } from '../book/flows.js';
 import { HELD_FIGURES } from '../book/plan-held.js';
+import { RELATION_FACTS } from '../book/client-columns.js';
 import { KEPT_OF_QUARTER } from '../book/plan-quarters.js';
 import { locatorOf } from '../book/staged.js';
 import { KEPT_WITH_STATEMENT } from '../book/stated.js';
@@ -53,6 +54,7 @@ const FACTS: Readonly<Record<string, To<PgTable> | undefined>> = {
   ...PARTY_FACTS,
   ...POSITION_FACTS,
   ...CLASS_FACTS,
+  ...RELATION_FACTS,
 };
 /** The facts a row gives of a record beside the one it is about. */
 const BESIDE: Partial<Record<BookKind, Readonly<Record<string, readonly string[]>>>> = {
@@ -131,6 +133,7 @@ const foundIn = (
 /** Whether the JSON text of a column is the value that a fact fills it with. */
 const isSaid = (json: string, value: unknown): boolean => {
   if (json.startsWith('"')) return JSON.parse(json) === value;
+  if (typeof value === 'boolean') return json === String(value);
   if (typeof value !== 'string' && typeof value !== 'number') return false;
   return /^-?\d/.test(json) && D(json).equals(String(value));
 };

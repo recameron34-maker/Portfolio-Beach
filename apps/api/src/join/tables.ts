@@ -79,6 +79,8 @@ const LINKS: Readonly<Record<DoubleKind, readonly string[]>> = {
     'core.lp_commitment.client_id',
     'core.record_alias.client_id',
     'deal.allocation.client_id',
+    'rel.client_person.client_id',
+    'rel.client_record.client_id',
   ],
   contact: ['doc.expected_reminder.contact_id', 'rel.interaction_attendee.contact_id'],
 };

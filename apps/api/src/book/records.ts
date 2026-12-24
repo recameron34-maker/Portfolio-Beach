@@ -14,6 +14,7 @@ import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
 import type { BookLists } from '@pb/validation';
 import { decodeCursor, encodeCursor } from '../common/cursor.js';
 import { namesHold } from '../common/text-search.js';
+import { CLIENT_RECORDS } from './records-clients.js';
 import { FIGURE_RECORDS } from './records-figures.js';
 import { PARTY_RECORDS } from './records-parties.js';
 import { PLAN_RECORDS } from './records-plans.js';
@@ -33,6 +34,8 @@ import { titleOf } from './titles.js';
 
 export interface RecordPage {
   q?: string | undefined;
+  /** Those of one client, by its id. */
+  client?: string | undefined;
   cursor?: string | undefined;
   limit: number;
 }
@@ -67,12 +70,19 @@ export interface Asked {
   orderBy: SQL[];
   limit: number;
 }
-export type Ask = (list: { sort: SQL; id: PgColumn; names: readonly (AnyColumn | SQL)[] }) => Asked;
+export type Ask = (list: {
+  sort: SQL;
+  id: PgColumn;
+  names: readonly (AnyColumn | SQL)[];
+  /** The client a record is of, where the kind has one. */
+  client?: PgColumn;
+}) => Asked;
 export type RecordsOf = (tx: Tx, ask: Ask) => Promise<RecordRow[]>;
 
 const RECORDS: ReadonlyMap<string, RecordsOf> = new Map(
   Object.entries({
     ...PARTY_RECORDS,
+    ...CLIENT_RECORDS,
     ...POSITION_RECORDS,
     ...FIGURE_RECORDS,
     ...PLAN_RECORDS,
@@ -94,6 +104,8 @@ const asked =
     const { q = '' } = page;
     const conditions: SQL[] = q.trim() === '' ? [] : [namesHold(list.names, q)];
     if (ids !== undefined) conditions.push(inArray(list.id, [...ids]));
+    if (page.client !== undefined)
+      conditions.push(list.client === undefined ? sql`false` : eq(list.client, page.client));
     if (page.cursor !== undefined) {
       const [sort = '', after = ''] = decodeCursor(page.cursor, CURSOR);
       conditions.push(sql`(${list.sort}, ${list.id}) > (${sort}, ${after}::uuid)`);

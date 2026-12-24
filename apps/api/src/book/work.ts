@@ -210,6 +210,8 @@ function dependsOn(entity: Entity): Entity[] {
       return [entity.position];
     case 'contact':
       return [entity.sponsor];
+    case 'client_record':
+      return named(entity.client);
     case 'deal':
       return named(entity.sponsor, entity.fund);
     case 'security_class':

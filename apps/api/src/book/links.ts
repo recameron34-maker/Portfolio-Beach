@@ -48,7 +48,7 @@ export class PartyLinks {
   private readonly standIns = new Set<string>();
   /** The first row to use each new name, so the next close one can point at it. */
   private readonly firstUse = new Map<Party, DraftRow>();
-  /** The row of the file that gives a company each name beside its own. */
+  /** The row of the file that gives a company or a client each name beside its own. */
   private readonly otherNames = new Map<string, DraftRow>();
   /** What a near name was answered with, so every row that uses it is told once each and searched for once. */
   private readonly nearNames = new Map<string, NearName<Party>[]>();
@@ -161,7 +161,7 @@ export class PartyLinks {
     const exact = this.names[kind].exact(name);
     const only = exact.length === 1 ? exact[0] : undefined;
     if (only !== undefined) {
-      const by = kind === 'company' ? this.otherNames.get(normalizeName(name)) : undefined;
+      const by = this.otherNames.get(choiceKey(kind, name));
       if (by !== undefined) {
         const message = `"${name}" is read as ${only.name}: ${rowWords(by, row)} gives it as another name of it.`;
         finding(row, 'note', 'other_name', message, field);
@@ -213,9 +213,9 @@ export class PartyLinks {
   }
 
   /** Another name a row gives a company: every later row that uses it means that company. */
-  alsoCalled(row: DraftRow, company: Party, name: string): void {
-    this.names.company.add(company, name);
-    this.otherNames.set(normalizeName(name), row);
+  alsoCalled(row: DraftRow, party: Party, name: string): void {
+    this.names[party.kind].add(party, name);
+    this.otherNames.set(choiceKey(party.kind, name), row);
   }
 
   /** A record the row names without writing its name: the only vehicle that holds a company, a fund's sponsor. */

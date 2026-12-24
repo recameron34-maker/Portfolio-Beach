@@ -7,6 +7,7 @@ import { namesOf } from '../common/names.js';
 import { FUND_STAND_IN_DESCRIPTION } from '../portfolio/commitment-position.js';
 import { stageCode, stageNote } from '../pipeline/rows.js';
 import { FUND_TERMS, fundTermsOf } from '../portfolio/fund-terms.js';
+import { CLIENT_COLUMNS, valuesHeld } from './client-columns.js';
 import { NOT_STATED, namedSponsor } from './model.js';
 import type { Text } from './model.js';
 import { companiesPastWalls, plain } from './record.js';
@@ -174,13 +175,20 @@ export const PARTY_RECORDS = {
         sort: list.sort,
         updatedAt: cl.updatedAt,
         client: cl.name,
-        otherNames: CLIENT_NAMES,
+        alsoKnownAs: sql<string | null>`array_to_string(${CLIENT_NAMES}, '; ')`,
+        held: cl,
       })
       .from(cl)
       .where(list.where)
       .orderBy(...list.orderBy)
       .limit(list.limit);
-    return rows.map((row) => rowOf(row, (g) => g));
+    return rows.map((row) =>
+      rowOf(row, ({ client, alsoKnownAs, held }) => ({
+        client,
+        alsoKnownAs: alsoKnownAs === '' ? null : alsoKnownAs,
+        ...valuesHeld(CLIENT_COLUMNS, held),
+      })),
+    );
   },
 
   client_commitment: async (tx, ask) => {

@@ -35,6 +35,7 @@ import { plural } from '../common/format.js';
 import { otherPapersOf } from '../documents/other-papers.js';
 import { loadHeader } from '../intake/stage.js';
 import type { FileHeader } from '../intake/stage.js';
+import { TABLE_OF_RELATION } from './client-columns.js';
 import { withCurrenciesTaken } from './currency-words.js';
 import { FIGURE_KINDS } from './model.js';
 import type { PlannedRow, Text, Walled } from './model.js';
@@ -80,6 +81,7 @@ export const TARGET_ENTITY: Readonly<Record<BookKind, NamedKind>> = {
   base_case_year: 'mon.underwriting_case_point',
   commitment_plan: 'mon.pacing_plan',
   exchange_rate: 'core.exchange_rate',
+  ...TABLE_OF_RELATION,
 };
 
 const payloadShape = z.object({

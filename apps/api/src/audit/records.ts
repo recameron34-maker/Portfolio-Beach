@@ -159,6 +159,11 @@ const NAMES = {
     from deal.legal_term x
     join closed c on c.id = x.closing_id join core.taxonomy_term t on t.code = x.term_type`,
   'rel.contact': sql`select id, full_name, null from rel.contact`,
+  'rel.client_person': sql`select id, full_name, null from rel.client_person`,
+  'rel.client_record': sql`select r.id, concat_ws(', ', coalesce(r.subject, r.about, t.label), c.name), r.on_date
+    from rel.client_record r join core.client c on c.id = r.client_id
+    left join core.taxonomy_term t on t.code = r.type_code`,
+  'rel.client_answer': sql`select id, question, null from rel.client_answer`,
   'rel.interaction': sql`select x.id, initcap(x.type) || ' with ' || s.name, (x.occurred_at at time zone 'UTC')::date
     from rel.interaction x join core.sponsor s on s.id = x.sponsor_id`,
   // By the call they were on: who they are stands on its page.

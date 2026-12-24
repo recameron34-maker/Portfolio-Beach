@@ -355,6 +355,7 @@ function followedBy(plan: Plan, entity: Entity, file: Told): Taken | null {
     case 'company':
     case 'client':
     case 'contact':
+    case 'client_record':
       return null;
   }
 }
@@ -544,6 +545,7 @@ function aboutOf(
     case 'company':
     case 'client':
     case 'contact':
+    case 'client_record':
       return null;
   }
 }

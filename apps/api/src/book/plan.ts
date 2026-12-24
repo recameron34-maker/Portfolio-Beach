@@ -44,6 +44,7 @@ import type {
 import { nameIsKnown } from './paper.js';
 import { PositionLinks } from './positions.js';
 import { BASE_CASE_PLANNERS } from './plan-base-cases.js';
+import { CLIENT_RECORD_PLANNERS } from './plan-client-records.js';
 import { COMMITMENT_PLAN_PLANNERS } from './plan-commitment-plan.js';
 import { EXCHANGE_RATE_PLANNERS } from './plan-exchange-rates.js';
 import { FLOW_PLANNERS } from './plan-flows.js';
@@ -146,6 +147,7 @@ export interface KindPlanner {
 
 const PLANNERS: Partial<Record<BookKind, KindPlanner>> = {
   ...PARTY_PLANNERS,
+  ...CLIENT_RECORD_PLANNERS,
   ...POSITION_PLANNERS,
   ...FLOW_PLANNERS,
   ...STATED_PLANNERS,

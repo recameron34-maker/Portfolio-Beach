@@ -587,6 +587,8 @@ export const BOOK_RECORDS_AT_ONCE = 2000;
 
 export const bookRecordQuery = z.object({
   q: z.string().trim().max(200).optional(),
+  /** Only what is kept of one client, for the kinds that are of one. */
+  client: z.uuid().optional(),
   cursor: z.string().max(400).optional(),
   limit: z.coerce.number().int().min(1).max(BOOK_RECORDS_AT_ONCE).default(100),
 });
