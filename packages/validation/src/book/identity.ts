@@ -5,6 +5,7 @@ import type { Heading } from './headings.js';
 import type { KnownSheet } from './ids.js';
 import { bookField } from './kinds.js';
 import { FileNames } from './names.js';
+import { isNoName } from './no-name.js';
 import type { Recognition } from './recognize.js';
 import { IDENTITY } from './sections.js';
 import type { GridTable } from './table.js';
@@ -48,6 +49,7 @@ export function namesOf(sheets: readonly KnownSheet[]): FileNames {
       for (let row = table.header + 1; row < table.end; row += 1) {
         const cell = table.grid.rows[row]?.[column.index];
         if (cell?.kind !== 'text' || isGap(cell.text) || left.has(row)) continue;
+        if (recognition.plain !== true && isNoName(cell.text)) continue;
         if (others.length === 0) names.add(party, cell.text, field === kind);
         else open.push([party, cell.text, others]);
       }

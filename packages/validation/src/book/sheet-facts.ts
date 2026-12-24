@@ -35,6 +35,7 @@ import {
 import type { Measure } from './measures.js';
 import { namesInPart, withoutOthers } from './names-in-title.js';
 import type { NameInTitle } from './names-in-title.js';
+import { isNoName } from './no-name.js';
 import type { BookCell } from './reading.js';
 import { filledIn, titlesOver } from './table.js';
 import type { GridTable, PlacedCell } from './table.js';
@@ -622,7 +623,8 @@ export function factsAround(
         from: line.from,
         ...(whole === undefined ? wholeOf(value, line) : { whole }),
       };
-      (isOfSheet === true ? phrases : names).push(fact);
+      if (isOfSheet === true) phrases.push(fact);
+      else if (!isNoName(value)) names.push(fact);
     }
   }
   joinParts(found, unread);

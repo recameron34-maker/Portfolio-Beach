@@ -38,6 +38,7 @@ import type { BookField } from './kinds.js';
 import { isSameVehicle } from './names.js';
 import { measureIn, UNIT_WORDS, unmarked } from './measures.js';
 import type { Measure } from './measures.js';
+import { nameOfNobody } from './no-names.js';
 import { orChoose } from './no-place.js';
 import { noteOfOtherCase, oddAmounts, oddShares } from './odd-figures.js';
 import type { ReadFigure } from './odd-figures.js';
@@ -1145,6 +1146,7 @@ class TableReader {
     for (const [key, { value }] of this.given)
       if (!this.isOfHeading(key, record, dated) && !(this.partly.has(key) && isOver(record, key)))
         this.overrule(values, key, value);
+    this.leaveNobody(values, findings);
     this.route(values);
     this.nameDeal(values);
     this.placeHeadOffice(values);
@@ -1507,6 +1509,24 @@ class TableReader {
     if (term === null) return;
     values.set(region.key, { ...from, field: region, value: term.code });
     this.regionsOfCountries += 1;
+  }
+
+  /** A name that is none stays off the record it stands on: the company of a deal that says "tbc". */
+  private leaveNobody(values: Map<string, Filled>, findings: BookFinding[]): void {
+    const { kind, recognition, file } = this.input;
+    if (recognition.plain === true) return;
+    for (const [key, filled] of values) {
+      const isGiven =
+        this.given.has(key) ||
+        this.fields.get(key)?.some(({ use }) => use.strength === 'given') === true;
+      const { field, value, cell } = filled;
+      if (value === null || isGiven) continue;
+      if (field.party !== undefined && file.names.isListed(field.party, value)) continue;
+      const message = nameOfNobody(kind, key, value);
+      if (message === null) continue;
+      values.set(key, { ...filled, value: null });
+      findings.push(say('no_name', 'note', message, key, cell));
+    }
   }
 
   /** "Investment" over companies and funds alike: each name goes where the file, or its form, puts it. */

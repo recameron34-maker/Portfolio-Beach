@@ -1,0 +1,86 @@
+import type { BookKind } from '@pb/contracts';
+import type { Contents } from './contents.js';
+import { bookField } from './kinds.js';
+import { isOfFigures, whyNoName } from './no-name.js';
+import type { WhyNoName } from './no-name.js';
+import { inSentence, listed } from './say.js';
+import { IDENTITY } from './sections.js';
+
+/*
+ * What becomes of a column and a row whose names are none (decision 0041, D51). `no-name.ts` says of
+ * one text whether it names anybody. Where a column beside the names of the rows holds none, that
+ * column is not read, and what it would have said is looked for elsewhere or asked. A line that
+ * names nobody is left out alone. A list of such lines is left out whole, by list-of-nobody.ts.
+ */
+
+/** Fields that name somebody: a party, or a deal by its own name. A person has a name of any word. */
+export const namesSomebody = (kind: BookKind, key: string): boolean =>
+  bookField(kind, key)?.party !== undefined || (kind === 'deal' && key === 'name');
+
+/** So many of the names that are none are said. */
+const SHOWN = 3;
+export const shown = (names: readonly string[]): string => {
+  const some = names.slice(0, SHOWN).map((name) => `"${name}"`);
+  if (names.length > SHOWN) some.push(`${names.length - SHOWN} more`);
+  return listed(some);
+};
+
+/**
+ * Why a column that would say whose each row is says nothing of the kind: "Account" over
+ * "Operating". Null when it can. What names the row itself is looked at for the whole table.
+ */
+export function columnOfNobody(
+  kind: BookKind,
+  field: string | null,
+  { texts, filled, numbers, dates }: Contents,
+): string | null {
+  if (field === null || IDENTITY[kind].includes(field) || !namesSomebody(kind, field)) return null;
+  // Of numbers and days it is said that they are not what the field keeps.
+  if ((numbers + dates) * 2 >= filled) return null;
+  const all = [...texts].flatMap((text) => {
+    const why = whyNoName(text);
+    return why !== null && isOfFigures(why) ? [] : [{ text, why }];
+  });
+  const none = all.filter(({ why }) => why !== null);
+  const [first] = none;
+  if (first === undefined || none.length * 2 <= all.length) return null;
+  const label = inSentence(bookField(kind, field)?.label ?? field);
+  return none.length === 1
+    ? `it says "${first.text}", which is ${first.why ?? ''} and no ${label}`
+    : `it says ${shown(none.map(({ text }) => text))}, and none of them is the name of a ${label}`;
+}
+
+/** What is said of one name on a record that is none; null for every name that can be one. */
+export function nameOfNobody(kind: BookKind, field: string, name: string): string | null {
+  const why = namesSomebody(kind, field) ? whyNoName(name) : null;
+  if (why === null) return null;
+  const label = inSentence(bookField(kind, field)?.label ?? field);
+  return `"${name}" is ${why}, so the ${label} is left open.`;
+}
+
+/** One name of a row, by the field it is for. */
+export interface NameOfRow {
+  field: string;
+  text: string;
+}
+/** Why a row names nobody, or null when one of its names can be one. */
+export function rowOfNobody(
+  kind: BookKind,
+  names: readonly NameOfRow[],
+): { reason: string; isOfFigures: boolean } | null {
+  const own = names.filter(({ field }) => namesSomebody(kind, field));
+  // An investment is known by its number too, whatever stands under its name.
+  if (own.length < names.length) return null;
+  const none = own.flatMap(({ text }): { text: string; why: WhyNoName }[] => {
+    const why = whyNoName(text);
+    return why === null ? [] : [{ text, why }];
+  });
+  // Who promised and to whom are two names, and one alone makes no promise.
+  const isNeeded = kind === 'client_commitment' ? none.length > 0 : none.length === own.length;
+  const [first] = none;
+  if (first === undefined || !isNeeded) return null;
+  return {
+    reason: `"${first.text}" is ${first.why} and no name.`,
+    isOfFigures: isOfFigures(first.why),
+  };
+}

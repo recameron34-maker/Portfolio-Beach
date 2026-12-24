@@ -173,7 +173,8 @@ export function fits(
       return readAsTerms(texts, field.domain ?? '', lists) * 2 >= texts.size;
     case 'text':
       // A loose word such as "Description" is no note when it stands over amounts.
-      return !most(dates) && (certain || !most(numbers));
+      // The name of a deal is a text and a name, and no share of it: "% of deal".
+      return !most(dates) && ((certain && field.key !== 'name') || !most(numbers));
     case 'count':
     case 'flag':
       return true;

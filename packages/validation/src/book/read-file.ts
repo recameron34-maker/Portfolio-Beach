@@ -21,6 +21,7 @@ import { nameByContents, nameByLists, namesOf } from './identity.js';
 import { learnIds, linkIds } from './ids.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { knownByLittle } from './known-by-little.js';
+import { OF_NO_NAMES, ofNoNames } from './list-of-nobody.js';
 import { FileNames } from './names.js';
 import { readOnItsSide, withWholeSides } from './on-its-side.js';
 import { OTHER_LIST, isHeadOfList, otherList } from './other-lists.js';
@@ -302,6 +303,7 @@ const KNOWN_AS_IT_IS = new Set([
   'by_party',
   AT_THE_BANK,
   CLIENT_PARTS,
+  OF_NO_NAMES,
   OF_OUR_OWN,
   OTHER_LIST,
 ]);
@@ -469,7 +471,8 @@ function recognizeDraft(
   const other =
     otherList(read, draft.recognition, context) ??
     (own === null ? null : notRead(table, draft.recognition.kind, own)) ??
-    knownByLittle(read, draft.recognition, context);
+    knownByLittle(read, draft.recognition, context) ??
+    ofNoNames(read, draft.recognition, context);
   if (other === null) return;
   draft.turned = null;
   draft.recognition = other;
@@ -880,7 +883,12 @@ export function readBookFile(input: BookReadInput): BookFileReading {
       const across =
         recognizeAcross(draft.table, contextOf(draft), names) ??
         recognizeGroups(draft.table, contextOf(draft), names);
-      if (across !== null) [draft.turned, draft.recognition] = [across.turned, across.recognition];
+      if (across !== null) {
+        const read = across.turned?.table ?? draft.table;
+        const ofNobody = ofNoNames(read, across.recognition, contextOf(draft));
+        [draft.turned, draft.recognition] =
+          ofNobody === null ? [across.turned, across.recognition] : [null, ofNobody];
+      }
     }
     // The sheet that lists the sponsors knows them better than the words in their names.
     if (!isEntryWorkbook) leaveOthers(draft, contextOf(draft), names);
