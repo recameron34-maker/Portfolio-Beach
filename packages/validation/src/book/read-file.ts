@@ -5,6 +5,7 @@ import { CLIENT_PARTS, partsOfClients } from './client-parts.js';
 import { namesAcross } from './across.js';
 import { apartByFigure } from './another-figure.js';
 import { AT_THE_BANK } from './bank-lines.js';
+import { casePage, pageOfBaseCase } from './base-cases.js';
 import { recognizeByClosing } from './by-closing.js';
 import { recognizeByFigure } from './by-figure.js';
 import { recognizeByGroup, recognizeByParty, withDifferences } from './by-group.js';
@@ -37,8 +38,9 @@ import { WITH_WHOM_CODE, namesPayees, onlyOthers } from './payees.js';
 import { readOnItsSide, withWholeSides } from './on-its-side.js';
 import { OTHER_LIST, isHeadOfList, otherList } from './other-lists.js';
 import { asList, hasRows, isPivot } from './pivot.js';
-import { isOfPlans } from './plan-words.js';
 import { withoutOthers } from './people-of-others.js';
+import { besideVehicles } from './plan-by-year.js';
+import { isOfPlans } from './plan-words.js';
 import { plannedSheet, withPlanned } from './planned.js';
 import { BOOK_ANSWERS } from './questions.js';
 import { askOfNames, recognizeAcross } from './read-across.js';
@@ -455,7 +457,9 @@ function recognizeOnPage(
   const { found } = draft;
   const isOver = draft.isOver === true;
   const isNamed = !isOver || areItsAccounts(tables);
-  const own = recognizePage(page, context, names, { isOver, isNamed });
+  const own =
+    casePage(page, context, names, { isOver, isNamed }) ??
+    recognizePage(page, context, names, { isOver, isNamed });
   const byFigure =
     found === null || own?.isSettled === true ? null : recognizeByFigure(found, context, names);
   if (own === null && byFigure === null && found === null && !isOver && draft.isBeside !== true) {
@@ -542,6 +546,13 @@ function recognizeDraft(
   const findings = [...spelled.findings, ...under.findings, ...ofYear];
   const table = withValuesSaid(dated, context.fileName);
   draft.table = table;
+  // The base case among others is a page of its own, and is read as one from here on.
+  const ofCase = pageOfBaseCase(table);
+  if (ofCase !== null && casePage(ofCase, context, names, { isOver: false, isNamed: true })) {
+    Object.assign(draft, { page: ofCase, found: table });
+    recognizeOnPage(draft, context, names, tables);
+    return;
+  }
   const byFigure =
     recognizeByClosing(table, context, names) ??
     recognizeByFigure(table, context, names) ??
@@ -658,7 +669,7 @@ function keepApart(draft: Draft): void {
 }
 
 /** Leaves out a sheet whose name or title says that its figures are planned, until a person says what they are. */
-function leavePlanned(draft: Draft, { fileName, only }: SheetContext): void {
+function leavePlanned(draft: Draft, { fileName, only, today }: SheetContext): void {
   const { recognition, table, entry, choice, titleRows } = draft;
   if (recognition === null || table === null || entry !== undefined) return;
   if (choice?.kind !== undefined) return;
@@ -667,7 +678,7 @@ function leavePlanned(draft: Draft, { fileName, only }: SheetContext): void {
   const isOpen = or !== undefined || recognition.finding?.code === RUNS_AHEAD;
   const [found] = [kind, ...(or === undefined ? [] : [or])].flatMap((one) => {
     const of = isOpen ? { ...recognition, kind: one, use: true } : recognition;
-    const finding = plannedSheet(table, of, { titleRows, fileName, only });
+    const finding = plannedSheet(table, of, { titleRows, fileName, only, today });
     return finding === null || (isOpen && finding.code !== 'planned') ? [] : [{ of, finding }];
   });
   if (found === undefined) return;
@@ -1149,6 +1160,16 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     saysMore.set(draft, sheet);
   }
   let read = drafts.map((draft) => (saysMore.has(draft) ? null : readPart(draft, file)));
+  const asPlanned = read.flatMap((one) => one?.sheet ?? []);
+  for (const [i, draft] of drafts.entries()) {
+    const sheet = read[i]?.sheet;
+    if (sheet === undefined || draft.table === null || draft.choice?.kind !== undefined) continue;
+    const finding = besideVehicles(sheet, asPlanned);
+    if (finding === null) continue;
+    draft.turned = null;
+    draft.recognition = notRead(draft.table, 'commitment_plan', finding);
+    read[i] = readPart(draft, file);
+  }
   // One table can have our position in a company and the company's own figures.
   if (!template && !isEntryWorkbook)
     ({ drafts, read } = withSecondKinds(drafts, read, {

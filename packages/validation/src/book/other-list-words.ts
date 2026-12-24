@@ -24,7 +24,9 @@ export type CellSign =
   /** A day for each week. */
   | 'weeks'
   /** The companies between a sponsor and what it bought: "Topco", "Midco", "Borrower". */
-  | 'layers';
+  | 'layers'
+  /** The accounts of our vehicles: "Sample Beach Primaries III, operating". */
+  | 'accounts';
 
 /** What a list is about, and how it shows. */
 export interface Subject {
@@ -271,6 +273,33 @@ export const SUBJECTS: readonly Subject[] = [
   {
     is: 'a list of bank accounts',
     so: 'The book keeps no bank accounts and not what is in them',
+    // The names alone say it, whatever the sheet is called.
+    cells: 'accounts',
+    need: 1,
+    beside: [
+      /^accounts?$|^account name$/,
+      /^(?:currency|ccy)$/,
+      /\bbalance\b|^(?:amount|value|cash|total)$/,
+    ],
+    rulesOut: [
+      'vehicle',
+      'holding',
+      'commitment',
+      'client_commitment',
+      'fund',
+      'company',
+      'sponsor',
+      'client',
+      'deal',
+      'mark',
+      'statement',
+      'quarter',
+    ],
+    takes: ['value', 'opening', 'currency'],
+  },
+  {
+    is: 'a list of bank accounts',
+    so: 'The book keeps no bank accounts and not what is in them',
     called: /\bcash by account\b|\b(?:bank|cash) balances?\b/,
     beside: [
       /^accounts?$|^account name$/,
@@ -413,6 +442,36 @@ export const SUBJECTS: readonly Subject[] = [
     // What an investment cost us stands on a list of investments, under "Cost" and nothing else.
     takes: ['amount', 'fee', 'expense', 'receivedDate'],
     unless: /^(?:fair value|value|nav|stage)$/,
+  },
+  {
+    is: 'a list of what fees come to',
+    so: 'The book keeps a fee with the day it was paid or in the call it was part of, and not what it is counted on',
+    tells:
+      /^(?:(?:management |advisory |performance |monitoring |net )?fees?) (?:amount|due|payable|charged|billed|accrued|this quarter|for the (?:quarter|period|year)|q[1-4](?: ?\d+)?)$/,
+    called:
+      /^(?:\w+ )?fees$|\b(?:management|advisory|monitoring|partnership|performance|incentive|manager) fees?\b.*\b(?:charged|billed|accrued|by (?:quarter|period|year|month|vehicle|fund)|calculation|calc|q[1-4]|fy ?\d+|20\d\d)\b|\bfee (?:calc\w*|billing|accruals?|run)\b|\bfees? (?:charged|billed|by (?:quarter|period|year|month|vehicle|fund))\b/,
+    beside: [
+      /^(?:fee )?(?:basis|base)(?: amount)?$|^(?:charged|calculated|billed|counted) on$/,
+      /^(?:(?:annual|yearly|fee) )?rate(?: p ?a)?$|^% (?:p ?a|per year|a year)$/,
+      /^(?:billing )?(?:quarter|period|month|year)$/,
+      /\bfees?\b/,
+      /^(?:ltm|ytd|12 months|full year|year to date)$/,
+    ],
+    // What each client committed, or each fund charges by its terms, is on record all the same.
+    rulesOut: [
+      'holding',
+      'vehicle',
+      'commitment',
+      'statement',
+      'mark',
+      'fund',
+      'company',
+      'sponsor',
+      'cash_flow',
+    ],
+    takes: ['cost', 'committed', 'fee', 'expense', 'feesInPeriod', 'managementFee', 'value'],
+    unless:
+      /^(?:date|(?:value|due|notice|payment|closing) date|paid(?: on)?|due|vintage|carry|carried interest|hurdle|pref(?:erred return)?)$/,
   },
   {
     is: 'a list of the customers of a company',

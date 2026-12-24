@@ -622,7 +622,7 @@ Growth | 40 | 40
     const reading = readSheets(drawnSheet('Plan by strategy', sheet));
     expect(reading.rows).toEqual([]);
     expect(saidLines(sheetOf(reading))).toEqual([
-      'warning: It plans commitments for each year and names no vehicle. A commitment plan is kept by vehicle and year, so nothing of it is read.',
+      'warning: It plans commitments for each year in parts (row 4 "Buyout" and row 5 "Growth"), and no line adds them up. A commitment plan has one figure for each vehicle and year: add a line "Total" under them and load the file again.',
     ]);
   });
 });

@@ -1,164 +1,179 @@
 import type { BookChoices } from '@pb/contracts';
 import { describe, expect, it } from 'vitest';
+import { accountOf, accountsAmong } from './bank-accounts.js';
 import { drawnSheet, readSheets, saidLines, sheetOf } from './fixtures.js';
+import type { BookFileReading } from './reading.js';
 
 /*
- * The account of a bank, a cash book and a credit line give a balance for each day, as the capital
- * account with a fund does (decision 0041, D51). The balance became the value of a company called
- * "Bank" or "Subscription line". What goes in and out of them, and the words around, tell them apart
- * (other-list-words.ts), and else the amounts do (bank-lines.ts).
+ * The bank accounts of our vehicles (decision 0041, D51). A sheet called Bank in a file of cash
+ * planning gave three vehicles, "Sample Harbour Primaries III, operating" the first of them. Every
+ * name and every figure here is made up.
  */
 
 const read = (
-  name: string,
+  tab: string,
   lines: string,
-  file = 'Book.xlsx',
+  fileName = 'Cash planning Q4 2026.xlsx',
   choices: BookChoices['sheets'] = [],
-): ReturnType<typeof sheetOf> => sheetOf(readSheets([drawnSheet(name, lines)], choices, file));
-/** What is said of one, with the words and the headings it is known by. */
-const KNOWN = /^note(?: [A-Z]+\d+)?: By .+ this is .+ (?:bank account|loan|interest)/;
+): BookFileReading => readSheets([drawnSheet(tab, lines)], choices, fileName);
+const vehicles = ({ rows }: BookFileReading): (string | null | undefined)[] =>
+  rows.map(({ values }) => values.vehicle);
 
-describe('a bank account or a loan with a balance for each day', () => {
+describe('a name with an account behind it', () => {
   it.each([
-    [
-      'Bank statement 2026-09',
-      `
-      Date       | Description              | Debit      | Credit     | Balance
-      2026-09-01 | Opening balance          |            |            | 2,410,220.14
-      2026-09-04 | WIRE OUT SAMPLE CAPITAL  | 361,875.00 |            | 2,048,345.14
-      2026-09-15 | WIRE IN TRIAL CEDAR      |            | 839,806.80 | 2,888,151.94
-      `,
-    ],
-    [
-      'Cash book',
-      `
-      Sample Beach Co-Invest II, L.P. - cash book, operating account (USD)
-      Date       | Paid to / received from | For             | Money in   | Money out  | Balance
-      2026-01-01 |                         | Opening balance |            |            | 1410220.14
-      2026-01-12 | Sample National Bank    | Sub line draw   | 4000000.00 |            | 5410220.14
-      2026-01-28 | Sample Capital LLC      | Management fee  |            | 361875.00  | 5048345.14
-      `,
-    ],
-    [
-      'Sub line',
-      `
-      Subscription line - Sample Beach Co-Invest II, L.P.
-      Date       | Draw    | Repayment | Balance | Purpose      | Rate set | Interest paid
-      2025-06-10 | 6000000 |           | 6000000 | Bridge Cedar | 6.31%    |
-      2025-08-29 |         | 6000000   | 0       | From call 5  |          | 84133.33
-      `,
-    ],
-    [
-      'Interest',
-      `
-      Sample Beach Co-Invest II, L.P. - interest on the subscription line, Q3 2026 (USD)
-      From       | To         | Days | Balance   | Rate  | Interest
-      2026-07-01 | 2026-07-22 | 21   | 4,000,000 | 6.35% | 14,817
-      2026-07-22 | 2026-08-19 | 28   | 6,000,000 | 6.35% | 29,633
-      `,
-    ],
-    [
-      'Sheet1',
-      `
-      Value date   | Withdrawals | Deposits   | Balance
-      2026-09-04   | 361,875.00  |            | 2,048,345.14
-      2026-09-15   |             | 839,806.80 | 2,888,151.94
-      `,
-    ],
-    [
-      'RCF',
-      `
-      Revolving credit facility
-      Quarter end | Drawn balance | Undrawn    | Balance
-      2026-06-30  | 4,000,000     | 21,000,000 | 4,000,000
-      2026-09-30  | 6,000,000     | 19,000,000 | 6,000,000
-      `,
-    ],
-    [
-      'Operating account',
-      `
-      Date       | Balance
-      2026-08-31 | 2,410,220
-      2026-09-30 | 2,852,107
-      `,
-    ],
-  ])('is no capital account: %s', (name, lines) => {
-    const sheet = read(name, lines);
-    expect(sheet).toMatchObject({ use: false, needs: [] });
-    expect(saidLines(sheet)[0]).toMatch(KNOWN);
+    ['Sample Harbour Primaries III, operating', 'Sample Harbour Primaries III'],
+    ['Sample Harbour Primaries III, euro', 'Sample Harbour Primaries III'],
+    ['Sample Harbour Co-Invest II operating account', 'Sample Harbour Co-Invest II'],
+    ['SBCI II - Main Account (USD)', 'SBCI II'],
+    ['SB Growth 2019 operating', 'SB Growth 2019'],
+    ['SAMPLE BEACH CO-INVEST I CAPITAL CALL ACCOUNT', 'SAMPLE BEACH CO-INVEST I'],
+    ['SBCI I distributions', 'SBCI I'],
+    ['Demo Teachers Mandate \u2013 escrow', 'Demo Teachers Mandate'],
+    ['Operating account, Sample Beach Co-Invest II', 'Sample Beach Co-Invest II'],
+    ['Escrow account of SBCI II', 'SBCI II'],
+  ])('is "%s"', (name, holder) => {
+    expect(accountOf(name)?.holder).toBe(holder);
   });
 
-  it('is read once a person says that it is an account with a fund', () => {
-    const lines = '\nDate | Debit | Credit | Balance\n2026-09-04 | 5,000,000 | | 5,000,000\n';
-    const sheet = read('Sheet1', lines, 'Book.xlsx', [
-      { sheet: 'Sheet1', use: true, kind: 'statement' },
-    ]);
-    expect(sheet).toMatchObject({ use: true, kind: 'statement' });
+  it.each([
+    'Sample Beach Co-Invest I',
+    'Sample Beach Co-Invest I, L.P.',
+    'Example Operating Partners III',
+    'Sample Escrow Services',
+    'Trial Collections',
+    'Sample Savings Bank',
+    'Demo Treasury',
+    'Operating',
+    'Operating account',
+    'Demo Cobalt Dental Group',
+    'Example Custody Holdings II',
+  ])('is not "%s"', (name) => {
+    expect(accountOf(name)).toBeNull();
+  });
+
+  it('needs the word of an account, or a heading that says so', () => {
+    const names = ['Sample Beach Co-Invest I EUR', 'Sample Beach Co-Invest I USD'];
+    expect(accountsAmong('Vehicle', names)).toBeNull();
+    expect(accountsAmong('Account', names)?.size).toBe(2);
+    expect(accountsAmong('Vehicle', [...names, 'SBCI II operating'])?.size).toBe(3);
+    // One among many vehicles is a name that somebody gave.
+    expect(accountsAmong('Account', ['SBCI I', 'SBCI II', 'SBCI II operating'])).toBeNull();
   });
 });
 
-describe('an account with a fund', () => {
+describe('a list of accounts', () => {
+  const BANK = `
+    Account | Currency | 30-Nov-26 | Comment
+    Sample Harbour Primaries III, operating | USD | 6,412,118.40 |
+    Sample Harbour Primaries III, euro | EUR | 301,550.00 |
+    Sample Harbour Co-Invest II, operating | USD | 1,024,777.12 | fee due in January
+  `;
+
+  it('gives no vehicles, whatever the tab and the file are called', () => {
+    for (const [tab, file] of [
+      ['Bank', 'Cash planning Q4 2026.xlsx'],
+      ['Sheet3', 'Book1.xlsx'],
+    ] as const) {
+      const reading = read(tab, BANK, file);
+      expect(reading.rows).toEqual([]);
+      const [said, ...more] = saidLines(sheetOf(reading, tab));
+      expect(more).toEqual([]);
+      expect(said).toContain('this is a list of bank accounts');
+      expect(said).toContain('The book keeps no bank accounts and not what is in them');
+    }
+  });
+
   it.each([
-    [
-      'with debits and credits, under words that say so',
-      `
-      Example Growth Partners III, L.P.: capital account of Sample Beach Fund of Funds V
-      Date       | Description  | Debit     | Credit    | Balance
-      2026-06-30 | Capital call |           | 1,200,000 | 16,200,000
-      2026-09-30 | Distribution | 250,000   |           | 15,950,000
-      `,
-    ],
-    [
-      'with debits and credits, under its name',
-      `
-      Example Growth Partners III, L.P.: transactions
-      Date       | Description  | Debit     | Credit    | Balance
-      2026-06-30 | Capital call |           | 1,200,000 | 16,200,000
-      2026-09-30 | Distribution | 250,000   |           | 15,950,000
-      `,
-    ],
-    [
-      'with its own words for what moved',
-      `
-      Example Growth Partners III
-      Date       | Contributions | Distributions | Balance
-      2026-06-30 | 1,200,000     | 0             | 16,200,000
-      2026-09-30 | 800,000       | 250,000       | 16,750,000
-      `,
-    ],
     [
       'with a balance alone',
       `
-      Example Growth Partners III
-      Quarter end | Balance
-      2026-06-30  | 16,200,000
-      2026-09-30  | 16,750,000
+      Account | Balance
+      SBCI II operating | 1,024,777.12
+      SBCI I distributions | 301,550.00
       `,
     ],
     [
-      'that is lent to and called a credit fund',
+      'under "Vehicle", with the bank',
       `
-      Example Credit Partners III
-      Quarter end | Paid in    | Closing balance
-      2026-06-30  | 15,000,000 | 16,200,000
-      2026-09-30  | 15,000,000 | 16,750,000
+      CASH AT 30 NOVEMBER 2026
+      VEHICLE | HELD AT | BALANCE
+      SAMPLE BEACH CO-INVEST II OPERATING ACCOUNT | PLACEHOLDER BANK | 1,024,777.12
+      SAMPLE BEACH PRIMARIES III OPERATING ACCOUNT | PLACEHOLDER BANK | 6,412,118.40
+      TOTAL | | 7,436,895.52
       `,
     ],
-  ])('stays one %s', (_, lines) => {
-    const sheet = read('Sheet1', lines);
-    expect(sheet).toMatchObject({ use: true, kind: 'statement' });
+    [
+      'with the account first',
+      `
+      Name | Amount | As of
+      Operating account, Sample Beach Co-Invest II | 1,024,777.12 | 2026-11-30
+      Escrow account, Sample Beach Co-Invest II | 250,000.00 | 2026-11-30
+      `,
+    ],
+  ])('gives none %s', (_, lines) => {
+    const reading = read('Sheet1', lines, 'Book1.xlsx');
+    expect(reading.rows).toEqual([]);
+    expect(saidLines(sheetOf(reading, 'Sheet1')).join(' ')).toContain('bank accounts');
+  });
+});
+
+describe('an account beside a payment', () => {
+  it('is read for the vehicle that has it, and that is said', () => {
+    const reading = read(
+      'October',
+      `
+      Value date | From account | Beneficiary | Amount | Ccy | Purpose
+      2026-10-02 | SB FoF III operating | Example Growth Partners IV | 1,850,000.00 | USD | Capital call 13
+      2026-10-05 | SBCI II operating | Trial Juniper Mid-Market III | 361,875.00 | USD | Capital call 2
+      `,
+      'Wire log October 2026.xlsx',
+    );
+    expect(vehicles(reading)).toEqual(['SB FoF III', 'SBCI II']);
+    expect(reading.rows[0]?.findings.map(({ message }) => message).join(' ')).toContain(
+      '"SB FoF III operating" is a bank account of "SB FoF III", and is read for it.',
+    );
+  });
+});
+
+describe('what is no list of accounts', () => {
+  it.each([
+    [
+      'vehicles with a sleeve for each currency',
+      `
+      Vehicle | Type | Currency | Final close
+      Sample Beach Co-Invest I USD | Co-investment | USD | 2021-12-31
+      Sample Beach Co-Invest I EUR | Co-investment | EUR | 2021-12-31
+      `,
+      ['Sample Beach Co-Invest I USD', 'Sample Beach Co-Invest I EUR'],
+    ],
+    [
+      'mandates under "Account"',
+      `
+      Account | Type | Currency | Final close
+      Demo Teachers Mandate | Separate account | USD | 2021-12-31
+      Sample Beach Co-Invest II | Co-investment | USD | 2022-12-31
+      `,
+      ['Demo Teachers Mandate', 'Sample Beach Co-Invest II'],
+    ],
+  ])('holds %s', (_, lines, expected) => {
+    expect(vehicles(read('Vehicles', lines, 'Vehicles.xlsx'))).toEqual(expected);
   });
 
-  it('stays one in a list of the balances of several', () => {
-    const sheet = read(
-      'Balances',
+  it('keeps the companies called after what an account is for', () => {
+    const reading = read(
+      'Holdings',
       `
-      Fund                        | As of      | Balance
-      Example Growth Partners III | 2026-09-30 | 16,750,000
-      Sample Buyout Fund V        | 2026-09-30 | 9,400,000
+      Company | Vehicle | Cost | Fair value | As of
+      Sample Escrow Services | Sample Beach Co-Invest I | 10,000,000 | 12,000,000 | 2026-09-30
+      Trial Collections II | Sample Beach Co-Invest I | 8,000,000 | 9,000,000 | 2026-09-30
+      Demo Operating Group | Sample Beach Co-Invest I | 8,000,000 | 9,000,000 | 2026-09-30
       `,
+      'Holdings.xlsx',
     );
-    expect(sheet.use).toBe(true);
-    expect(sheet.columns.map(({ field }) => field)).toContain('fund');
+    expect(reading.rows.map(({ values }) => values.company)).toEqual([
+      'Sample Escrow Services',
+      'Trial Collections II',
+      'Demo Operating Group',
+    ]);
   });
 });

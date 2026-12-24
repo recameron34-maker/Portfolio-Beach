@@ -1,5 +1,6 @@
 import type { BookKind } from '@pb/contracts';
 import type { Heading } from './headings.js';
+import { isShortOfCertain, saysHowLikely } from './how-likely.js';
 import {
   IS_MADE,
   OF_ITS_EXIT,
@@ -10,6 +11,7 @@ import {
   saysHowFar,
   stageOf,
 } from './in-pipeline.js';
+import { noClientBy } from './no-client.js';
 import { OWED, isUnpaid, makingOf } from './not-made.js';
 import { isHowItDoes } from './on-plan.js';
 import { isPlanned } from './plan-words.js';
@@ -166,11 +168,20 @@ function weigh(said: ReadonlySet<Says>, kind: BookKind): ((says: Says) => Verdic
  * are no proposals, and where no word of it tells how far a row is.
  */
 export function howFarBy(
-  heading: Pick<Heading, 'key'>,
+  heading: Pick<Heading, 'key' | 'text'>,
   texts: ReadonlySet<string>,
   kind: BookKind,
   lists: TermLists,
 ): ((text: string) => Verdict) | null {
+  // Certain or still to come: what has a probability is not made.
+  if (saysHowLikely(heading) && (canBeProposed(kind) || kind === 'client'))
+    return [...texts].some(isShortOfCertain)
+      ? (text) => (isShortOfCertain(text) ? 'open' : 'made')
+      : null;
+  if (kind === 'client') {
+    const isNone = noClientBy(heading, texts);
+    return isNone && ((text) => (isNone(text) ? 'open' : 'made'));
+  }
   if (!canBeProposed(kind) || !saysHowFar(heading)) return null;
   const each = new Map(
     [...texts].flatMap((text) =>
@@ -280,7 +291,9 @@ const askedOf = (kind: BookKind): typeof SIGNED | typeof HELD =>
 
 /** Why the column itself is not read, once it left rows out. */
 export const leavesOut = (kind: BookKind): string =>
-  `it says how far each row is, and what is not ${askedOf(kind).are} yet is left out`;
+  kind === 'client'
+    ? 'it says how far each row is, and who has not signed yet is left out'
+    : `it says how far each row is, and what is not ${askedOf(kind).are} yet is left out`;
 
 /** What to ask once for all rows whose status has no place. */
 export function askHowFar(

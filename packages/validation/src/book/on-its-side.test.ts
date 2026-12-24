@@ -349,7 +349,7 @@ Fair value | 9,500,000 | 2,000,000 | 4,000,000
     );
     expect(reading.rows.map(({ values }) => values.company)).toEqual(['Trial Cedar Holdings']);
     expect(skippedLines(sheetOf(reading)).slice(1)).toEqual([
-      '2: Its status is "Declined".',
+      '2: Its status in C4 is "Declined".',
       '2: Row 4, "Status", says "Planned", and what is planned or expected is not on record.',
     ]);
     expect(saidLines(sheetOf(reading))).toContain(

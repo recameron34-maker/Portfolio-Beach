@@ -302,8 +302,6 @@ describe('figures of a case or a model', () => {
     'Trial Oak Holdings | 9.0 | 11.0',
   ];
   it.each([
-    'EBITDA in the IC case by year end ($m)',
-    'EBITDA in the investment case ($m)',
     'EBITDA per IC model ($m)',
     'EBITDA, deal model ($m)',
     'LTM EBITDA, what we expect ($m)',
@@ -312,6 +310,15 @@ describe('figures of a case or a model', () => {
     expect(reading.rows).toEqual([]);
     expect(warnings(reading)[0]).toContain('What is planned or expected is not on record');
   });
+
+  it.each(['EBITDA in the IC case by year end ($m)', 'EBITDA in the investment case ($m)'])(
+    'are read as the base case where that is what they are: %s',
+    (title) => {
+      const reading = read(title, YEARS);
+      expect(kindsOf(reading)).toEqual(Array(4).fill('base_case_year'));
+      expect(sheetOf(reading).needs.map(({ field }) => field)).toContain('caseDate');
+    },
+  );
 
   it.each(['LTM EBITDA by year end ($m)', 'LTM EBITDA of the companies we hold ($m)'])(
     'and those that came true are: %s',

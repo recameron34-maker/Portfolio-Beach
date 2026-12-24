@@ -24,12 +24,12 @@ import {
 } from './contents.js';
 import type { Contents } from './contents.js';
 import { areCurrencies } from './corner-units.js';
-import { areCounted, cutOfBook, isHowMany } from './cuts.js';
+import { areCounted, cutOfBook, isHowMany, listsAddedUp } from './cuts.js';
 import { takeDayOfEach } from './day-of-each.js';
 import { oursAlone } from './deal-amounts.js';
 import { NOT_KEPT_YET } from './entry-workbook.js';
 import type { EntrySheet } from './entry-workbook.js';
-import { isOnlyEstimated, sayEstimates } from './estimates.js';
+import { isOnlyEstimated, leaveTimesAhead, sayEstimates } from './estimates.js';
 import { isAhead, whyAhead } from './still-to-come.js';
 import { DATED_KINDS } from './figures.js';
 import { COUNTS_ROWS, OF_OUR_HOLDING } from './heading-words.js';
@@ -911,6 +911,7 @@ class Trial {
     takeOurShare(kind, this.table, uses);
     takeNewValue(kind, this.table, uses, this.context.fileName);
     this.keepLatest(uses);
+    leaveTimesAhead(kind, uses, this.context.today);
     sayEstimates(uses);
     takeFinal(kind, uses);
     markReported(kind, this.table, uses);
@@ -1721,7 +1722,10 @@ function cutOf(
   best: Try | undefined,
 ): BookFinding | null {
   const read = best?.columns.filter(({ field }) => field !== null) ?? [];
-  const names = read.filter(({ field }) => IDENTITY[best?.kind ?? 'holding'].includes(field ?? ''));
+  const names = read.filter(
+    ({ field, column }) =>
+      IDENTITY[best?.kind ?? 'holding'].includes(field ?? '') && !listsAddedUp(table, column),
+  );
   if (best !== undefined && names.length > 0 && !NAMED_IN_CUTS.has(best.kind)) return null;
   const figures = holding.columns.filter(({ field }) => field !== null && ADDED_UP.has(field));
   const columns = (uses: readonly ColumnUse[]): TableColumn[] => uses.map(({ column }) => column);

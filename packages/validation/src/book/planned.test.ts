@@ -54,7 +54,6 @@ describe('a sheet whose figures are planned', () => {
   it.each([
     ['Cash flow forecast', ['Sample Beach Co-Invest I, USD', LEDGER, ...FLOWS], 'cash_flow'],
     ['2026 Budget', ['Trial Cedar Holdings', 'USD in thousands', ...QUARTERS], 'quarter'],
-    ['Base case', ['Trial Cedar Holdings', 'USD in thousands', ...QUARTERS], 'quarter'],
     ['Commitment plan', ['USD', ...COMMITMENTS], 'commitment'],
     ['FY2027B', ['Trial Cedar Holdings', 'USD in thousands', ...QUARTERS], 'quarter'],
     ['Underwriting', ['September 30, 2026, USD', ...HOLDINGS], 'holding'],
@@ -83,6 +82,16 @@ describe('a sheet whose figures are planned', () => {
     expect(saidLines(sheetOf(reading))[0]).toBe(
       `warning A1: The title in A1 says "${title}". What is planned or expected is not on record, so nothing on it is read. If these figures are the actual ones, say what its rows are and they are read.`,
     );
+  });
+
+  it('is read as the base case where it is one, and as nothing that was earned', () => {
+    const reading = read('Base case', 'Trial Cedar Holdings', 'USD in thousands', ...QUARTERS);
+    expect(reading.rows.map(({ kind }) => kind)).toEqual(['base_case_year', 'base_case_year']);
+    expect(values(reading, 'periodEnd', 'revenueLtm', 'caseDate')).toEqual([
+      '2026-03-31 | 110000000.00 | none',
+      '2026-06-30 | 105000000.00 | none',
+    ]);
+    expect(sheetOf(reading).needs.map(({ field }) => field)).toEqual(['caseDate']);
   });
 
   it('is known by the name of the file, where the sheet is the only one', () => {

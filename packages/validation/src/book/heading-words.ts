@@ -578,7 +578,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       'exit|exit date|date of exit|maturity|maturity date',
     ],
     exitMultiple: [
-      `exit multiple|exit ev multiple|exit ebitda multiple|exit ev ebitda|ev ebitda at exit|multiple at exit|${each(CASE, 'exit multiple')}`,
+      `exit multiple|exit ev multiple|exit ebitda multiple|exit ev ebitda|exit multiple ev ebitda|exit ev ebitda multiple|ev ebitda at exit|ev ebitda multiple at exit|multiple at exit|${each(CASE, 'exit multiple')}`,
       'ev ebitda|ebitda multiple',
     ],
     moic: [

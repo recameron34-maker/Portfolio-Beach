@@ -184,7 +184,9 @@ describe('a row whose name is none', () => {
         'Sample Cedar Dental',
         'Trial Falcon Logistics',
       ]);
-      expect(skippedLines(sheetOf(reading)).at(-1)).toMatch(/^6: .*\btotal\b/);
+      expect(skippedLines(sheetOf(reading)).at(-1)).toBe(
+        '6: It is a total of other rows, and is not compared with them here.',
+      );
     },
   );
 

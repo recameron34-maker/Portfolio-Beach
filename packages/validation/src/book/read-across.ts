@@ -18,16 +18,16 @@ import {
   isOfWhich,
   isSum,
   isTotal,
+  NO_FIGURE,
   notTheSum,
   sortLabelled,
   totalRow,
-  NO_FIGURE,
 } from './across-parts.js';
 import type { Apart, Figure, Labelled, Left, Named, Row } from './across-parts.js';
 import { SAID_OF_ITS_ROWS } from './by-figure.js';
 import type { ReadByFigure, Turned } from './by-figure.js';
 import { clientParts, partsNotRead, readTheWhole } from './client-parts.js';
-import { cellsUnder, isMoney, namedAt, whyNoRecord } from './columns.js';
+import { cellsUnder, columnWords, isMoney, namedAt, whyNoRecord } from './columns.js';
 import { contentsOf } from './contents.js';
 import type { Contents } from './contents.js';
 import { figureInTheCorner, isOverItsFigures } from './corner-figure.js';
@@ -64,6 +64,15 @@ import type { FileNames } from './names.js';
 import { withArticle } from './no-place.js';
 import { goBothWays } from './payments.js';
 import { isPivot } from './pivot.js';
+import {
+  areOfYears,
+  hasFigure,
+  ofCommitments,
+  saysBoth,
+  saysOfYear,
+  wholePlan,
+} from './plan-by-year.js';
+import type { WholePlan } from './plan-by-year.js';
 import { withPlanned } from './planned.js';
 import { cellsHeld, whyLeftOut } from './read-table.js';
 import type { BookCell } from './reading.js';
@@ -75,7 +84,8 @@ import { columnsRead, REASONS, rowText } from './rows.js';
 import { entryOfSheet } from './sheet-entry.js';
 import { factsAround, titlesOf } from './sheet-facts.js';
 import type { SheetFacts } from './sheet-facts.js';
-import { inSentence, listed, say } from './say.js';
+import { inSentence, listed, say, upper } from './say.js';
+import { groupedBy } from './sections.js';
 import { areSumsOfPeriods, byDay } from './sums-by-period.js';
 import { cellAt } from './table.js';
 import type { GridTable, SaidOver, TableColumn } from './table.js';
@@ -97,6 +107,7 @@ import {
   isNameWithYear,
   isOneCompany,
   isParty,
+  isVehicleName,
   namesNobody,
   partyAcross,
   partyOfNames,
@@ -129,9 +140,6 @@ const FIGURE_OF: Partial<Record<BookKind, string>> = {
 };
 /** Payments, in words that sum nothing up: "Flows by vehicle". */
 const OF_FLOWS = /\b(?:cash ?)?flows?\b/i;
-
-/** What is planned, where a table with years across is a plan. */
-const OF_COMMITMENTS = /\b(?:commitments?|pacing)\b/i;
 
 /** The columns of a table that is put together. */
 interface MadeUp {
@@ -172,6 +180,8 @@ class Across {
   private areYears = false;
   /** They are the days of some payments. */
   private areDays = false;
+  /** The row with the plan of one vehicle as a whole, where the others are its parts. */
+  private whole: { row: number; isSum: boolean } | null = null;
   private readonly left: Left[] = [];
   /** The columns that say what a row is of. */
   private readonly own: TableColumn[] = [];
@@ -235,7 +245,8 @@ class Across {
       }
       const at = { row: table.header, column: column.index };
       const isName = isNameWithYear(heading, this.file);
-      const year = isName || groups.length > 0 ? null : yearOf(heading);
+      const isOfGroup = groups.length > 0 && !areOfYears(groups);
+      const year = isName || isOfGroup ? null : yearOf(heading);
       if (year !== null) {
         years.push({ name: year, at, column, heading });
         continue;
@@ -442,9 +453,11 @@ class Across {
     const named = figureAround(words)?.named;
     const isOther =
       named?.is === 'figure' || (named?.is === 'moved' && named.what !== 'commitments');
-    const says = words.find(({ text }) => OF_A_PLAN.test(text));
-    const from = words.find(({ text }) => OF_COMMITMENTS.test(text));
-    if (isOther || says === undefined || from === undefined) return null;
+    const isPlan =
+      words.some(({ text }) => OF_A_PLAN.test(text)) ||
+      this.named.some((one) => this.saysOf(one).some((text) => saysOfYear(text) === 'planned'));
+    const from = ofCommitments(words);
+    if (isOther || !isPlan || from === undefined) return null;
     return {
       heading: readHeading('Planned commitments'),
       field: null,
@@ -701,6 +714,31 @@ class Across {
       valueNamed(this.at(row, types)?.text ?? '', flows) !== null;
     for (const [row, one] of sortLabelled(this.labelled(), settled, isNothing))
       this.rows.set(row, isIdle(row, one) ? { is: 'left', reason: NO_FIGURE } : one);
+    if (this.whole !== null) this.leaveParts(this.whole);
+  }
+
+  /** Reads the line of the whole plan alone. */
+  private leaveParts({ row: whole, isSum: isOfParts }: { row: number; isSum: boolean }): void {
+    const { table } = this;
+    const at = `row ${String(whole + 1)}`;
+    const why = isOfParts
+      ? `It is a part of the plan, and ${at} gives the whole.`
+      : `Only what is planned for each year is read, and ${at} gives that.`;
+    for (const [row, { is }] of this.rows) {
+      if (row === whole || is === 'left') continue;
+      const isBlank = !hasFigure(this.named.map(({ column }) => this.at(row, column)));
+      this.rows.set(row, { is: 'left', reason: isBlank ? NO_FIGURE : why });
+    }
+    if (this.rows.get(whole)?.is !== 'left') this.rows.set(whole, { is: 'record' });
+    this.ofRows.push(
+      say(
+        'plan_as_a_whole',
+        'note',
+        `Row ${String(whole + 1)}, "${this.label(whole)}", is read as the plan for each year.`,
+        null,
+        cellAt(table, whole, this.own[0]?.index ?? 0),
+      ),
+    );
   }
 
   /* ---- The table put together ---- */
@@ -764,7 +802,7 @@ class Across {
     this.question = notRead(table, null, finding);
   }
 
-  /** A plan of commitments has a row for each vehicle, and one alone. */
+  /** A plan of commitments has a row for each vehicle, and one alone, or it is of one as a whole. */
   private settlePlan(): Settled | ReadByFigure | null {
     const figure = this.planned();
     if (figure === null) return null;
@@ -772,15 +810,142 @@ class Across {
       recognition: notRead(this.table, 'commitment_plan', say('plan_by_year', 'warning', message)),
       turned: null,
     });
-    if (!this.partiesOfRows().has('vehicle'))
+    const areSaid = this.named.some((one) => this.saysOf(one).length > 0);
+    const both = areSaid ? undefined : this.words(true).find(({ text }) => saysBoth(text));
+    if (both !== undefined)
       return refuse(
-        'It plans commitments for each year and names no vehicle. A commitment plan is kept by vehicle and year, so nothing of it is read.',
+        `${upper(both.from)} says that some of it is actual and some planned, and no year says which, so none of it is read. Write "Actual" or "Plan" over each year and load the file again.`,
       );
-    if (this.namesAgain('vehicle'))
+    this.leaveYearsDone();
+    if (this.named.length === 0)
+      return refuse(
+        'It gives commitments for each year, and says of every year that it is done. What was committed is recorded once, on the day it was signed: add it as a list with a row for each commitment.',
+      );
+    const vehicles = this.vehiclesOfPlan();
+    if (vehicles === null) {
+      const whole = this.planAsAWhole();
+      if (whole === null)
+        return refuse(
+          'It plans commitments for each year and names no vehicle. A commitment plan is kept by vehicle and year, so nothing of it is read.',
+        );
+      if ('why' in whole) return refuse(whole.why);
+      this.whole = whole;
+      return { over: 'year', figure, isGuess: false };
+    }
+    if (this.namesAgain(vehicles))
       return refuse(
         'It plans commitments for each year with more than one row for a vehicle. A commitment plan has one figure for each vehicle and year, so it is not read. Add the rows of each vehicle up on one line.',
       );
     return { over: 'year', figure, isGuess: false };
+  }
+
+  /** The words over a year and of its own heading that say whether it is done. */
+  private saysOf({ column, heading }: Named): string[] {
+    const said = [...(column.heading.groups ?? []), heading.text];
+    return said.filter((text) => saysOfYear(text) !== null);
+  }
+
+  /** What was committed in a year that is done is no plan, whatever stands beside it. */
+  private leaveYearsDone(): void {
+    const done = this.named.filter((one) =>
+      this.saysOf(one).some((text) => saysOfYear(text) === 'done'),
+    );
+    this.named = this.named.filter((one) => !done.includes(one));
+    for (const one of done) {
+      const [words = ''] = this.saysOf(one);
+      const { column, heading } = one;
+      const reason = (): string => `"${words}" says that it is done, and only a plan is read here`;
+      this.left.push({ column, heading, reason, isLost: true, is: 'done' });
+    }
+  }
+
+  /** The years of a plan that are over, where others are not and nothing says which are done. */
+  private yearsOver(): BookFinding[] {
+    const { context, named, areYears } = this;
+    const now = context.today?.slice(0, 4);
+    if (!areYears || now === undefined) return [];
+    const over = named.filter((one) => one.name < now && this.saysOf(one).length === 0);
+    const [first] = over;
+    if (first === undefined || over.length === named.length) return [];
+    const isOne = over.length === 1;
+    const which = listed(over.map(({ name, column }) => `${column.letter} (${name})`));
+    return [
+      say(
+        'years_over',
+        'warning',
+        `Column${isOne ? '' : 's'} ${which} ${isOne ? 'is of a year that is' : 'are of years that are'} over, and ${isOne ? 'is' : 'are'} read as what was planned for ${isOne ? 'it' : 'them'}. Leave ${isOne ? 'the column' : 'them'} out if ${isOne ? 'it gives' : 'they give'} what was signed.`,
+        null,
+        first.column.cell,
+      ),
+    ];
+  }
+
+  /** What the board approved for a year is its plan, unless it was signed since. */
+  private yearsApproved(): BookFinding[] {
+    if (!this.areYears) return [];
+    return this.named.flatMap((one) => {
+      const words = this.saysOf(one).find((text) => /\bapproved\b/i.test(text));
+      const { column, name } = one;
+      return words === undefined
+        ? []
+        : [
+            say(
+              'year_approved',
+              'note',
+              `${upper(columnWords(column))} is read as planned for ${name}. Leave the column out if that is signed already.`,
+              null,
+              column.cell,
+            ),
+          ];
+    });
+  }
+
+  /** The column with the vehicles of a plan. Nobody but one of ours plans what to commit. */
+  private vehiclesOfPlan(): TableColumn | null {
+    const { own, file, context } = this;
+    const calledSo = (column: TableColumn): string | undefined =>
+      fieldsOfHeading('commitment_plan', column.heading).find(({ field }) => field === 'vehicle')
+        ?.strength;
+    const said = own.find(
+      (column) => this.partyOf(column) === 'vehicle' || calledSo(column) === 'strong',
+    );
+    if (said !== undefined) return said;
+    const could = own.find((column) => {
+      if (this.partyOf(column) !== null) return false;
+      const names = this.rowsWithFigures().map((row) => this.at(row, column)?.text.trim() ?? '');
+      const parts = names.filter((name) => !isTotal(name) && !isOfWhich(name));
+      const areVehicles = calledSo(column) !== undefined || partyOfNames(parts, file) === 'vehicle';
+      return (
+        areVehicles && parts.length > 0 && !parts.some((name) => groupedBy(name, context) !== null)
+      );
+    });
+    return could ?? null;
+  }
+
+  private rowsWithFigures(): number[] {
+    const { table, named, end } = this;
+    const rows: number[] = [];
+    for (let row = table.header + 1; row < end; row += 1)
+      if (hasFigure(named.map(({ column }) => this.at(row, column)))) rows.push(row);
+    return rows;
+  }
+
+  /** The plan of one vehicle as a whole, where the rows are its parts. */
+  private planAsAWhole(): WholePlan | null {
+    const { table, context, named, own } = this;
+    const { names } = factsAround(table, 'commitment_plan', context.fileName);
+    return wholePlan({
+      rows: this.rowsWithFigures(),
+      label: (row) => this.label(row),
+      words: (row) => own.flatMap((column) => this.at(row, column)?.text ?? []),
+      cells: (row) => named.map(({ column }) => this.at(row, column)),
+      years: named,
+      heading: own[0]?.heading ?? null,
+      areParts:
+        this.partiesOfRows().has('fund') ||
+        names.some(({ value }) => isVehicleName(readHeading(value))),
+      lists: context,
+    });
   }
 
   /** The day over each column, where they are days. */
@@ -894,13 +1059,12 @@ class Across {
       this.left.push({ column, heading, reason: () => IS_OPEN, isLost: false, is: 'of nobody' });
   }
 
-  /** Whether more rows with figures are of one of these names, or give none. */
-  private namesAgain(party: Party): boolean {
-    const column = this.own.find((one) => this.partyOf(one) === party);
+  /** Whether more rows with figures are of one of the names of a column, or give none. */
+  private namesAgain(column: TableColumn): boolean {
     const seen = new Set<string>();
     for (let row = this.table.header + 1; row < (this.total ?? this.end); row += 1) {
       const label = this.label(row);
-      if (isTotal(label) || isOfWhich(label) || column === undefined) continue;
+      if (isTotal(label) || isOfWhich(label)) continue;
       if (!this.named.some((one) => isValue(this.at(row, one.column)))) continue;
       const name = normalizeName(this.at(row, column)?.text ?? '');
       if (name === '' || seen.has(name)) return true;
@@ -1037,6 +1201,8 @@ class Across {
           ...sayInTheCorner(this.corner),
           ...this.columnsNotRead(columns, over, found),
           ...this.sumsApart(over),
+          ...this.yearsOver(),
+          ...this.yearsApproved(),
           ...worth,
           ...this.ofRows,
           ...second,
@@ -1155,8 +1321,9 @@ class Across {
     );
     // A day of figures is the one they are at, whatever stands over it, and a payment has its own.
     const asDays = readHeading(figure.areFlows ? 'Date' : 'As of');
+    // The words before the line of a whole plan are those of its parts.
     const ofRows = new Map(
-      own.map((column) => [
+      (this.whole === null ? own : []).map((column) => [
         column,
         column === days
           ? { ...column, heading: { ...asDays, text: column.heading.text } }
@@ -1250,7 +1417,7 @@ class Across {
   /** The totals of rows that are not what the names of the row add up to. */
   private sumsApart(over: Over): BookFinding[] {
     const { left, named } = this;
-    const others = left.filter(({ is }) => is === 'of nobody');
+    const others = left.filter(({ is }) => is === 'of nobody' || is === 'done');
     const all = [...named, ...others];
     return left.flatMap(({ is, column }) => {
       if (is !== 'a sum') return [];
@@ -1297,7 +1464,9 @@ class Across {
       for (const [row, { is }] of [...this.rows].sort(([a], [b]) => a - b)) {
         const isBlank = this.isNothing(this.at(row, column), figure);
         if (is === 'left' || (is === 'record' && isBlank)) continue;
-        const saying = is === 'record' ? own.filter((one) => one !== this.labels) : own;
+        const saying = own.filter(
+          (one) => is !== 'record' || (one !== this.labels && this.whole === null),
+        );
         const cells = new Map<number, Placed>(
           saying.map(({ index }) => [
             index,

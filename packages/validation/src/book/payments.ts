@@ -262,6 +262,8 @@ function speaksOfPayments(
   });
 }
 
+/** A list of payments that does not say when each was paid. */
+export const NO_PAYDAY = 'no_payday';
 /** Why the amounts of a list are payments that lack their day; null when nothing says so. */
 export function paidOnNoDay(
   table: GridTable,
@@ -278,7 +280,7 @@ export function paidOnNoDay(
       ? `it is called "${title?.trim() ?? ''}"`
       : `${placeOf(by.column)} says so of the lines`;
   return say(
-    'no_payday',
+    NO_PAYDAY,
     'warning',
     `The amounts look like payments, because ${why}, and not like ${WHAT[kind] ?? 'figures to date'}. No column gives the day each was paid, so nothing is read. Add the day on each line, or say that the rows are cash flows and give the day once for them all.${paidOnThat(tabAndFile(table, around.fileName))}`,
   );
