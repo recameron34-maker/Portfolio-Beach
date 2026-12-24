@@ -99,3 +99,96 @@ describe('names across the top beside a blank corner', () => {
     expect(records(reading, 'company', 'vehicle', 'value')).toHaveLength(4);
   });
 });
+
+describe('what each vehicle has in all', () => {
+  const NOBODY = 'It gives figures of our own vehicles and names no client they are of.';
+  const FRONT = `
+    Co-invest book at 30 September 2026 ($m)
+    Vehicle | Deals | Commitment | Cost | Fair value | MOIC
+    Sample Beach Co-Invest I | 3 | 52.5 | 51.75 | 84.45 | 1.6x
+    Sample Beach Co-Invest II | 2 | 55.0 | 53.0 | 53.0 | 1.0x
+    Demo Pension SMA | 1 | 12.0 | 11.4 | 11.4 | 1.0x
+    Total | 6 | 119.5 | 116.15 | 148.85 | 1.3x
+    `;
+
+  it.each([
+    ['on the front page of a book', 'Front', FRONT],
+    [
+      'where a grid adds up what each was given',
+      'Grid',
+      `
+      2026 allocation grid (US$ m)
+      |
+      Vehicle | Demo Quartz Coatings II | Sample Harbour Vet | Mock Cedar Packaging | Allocated | Dry powder
+      Trial Bluewater Co-Invest III | 12.0 | 20.0 | 15.0 | 47.0 | 38.5
+      Demo Teachers Mandate | 8.0 | - | 10.0 | 18.0 | 22.0
+      Sample Lagoon Programme II | - | 5.0 | - | 5.0 | 60.0
+      `,
+    ],
+    [
+      'where the sum stands first',
+      'Allocation',
+      `
+      Allocation by vehicle, USD m
+      Vehicle | Total | Trial Juniper | Trial Willow
+      Sample Beach Co-Invest I | 30.0 | 10.0 | 20.0
+      Demo Beach SMA | 8.0 | 8.0 | -
+      `,
+    ],
+    [
+      'where nothing but what is left stands beside it',
+      'DRY POWDER',
+      `
+      VEHICLE | COMMITMENTS | DRY POWDER
+      Sample Beach Co-Invest I | 250,000,000 | 30,000,000
+      Sample Beach Co-Invest II | 300,000,000 | 120,000,000
+      `,
+    ],
+  ])('is left out %s, and no client is asked for', (_, tab, lines) => {
+    const reading = read(lines, tab, 'Book Q3 2026.xlsx');
+    expect(reading.rows).toEqual([]);
+    expect(sheetOf(reading, tab).needs).toEqual([]);
+    expect(said(reading, tab)).toContain(NOBODY);
+  });
+
+  it.each([
+    [
+      'with nothing beside them',
+      'Commitments',
+      `
+      Vehicle | Commitment
+      Sample Lagoon Programme I | 60,000,000
+      Trial Bluewater Co-Invest II | 75,000,000
+      `,
+      ['client', 'commitmentDate'],
+    ],
+    [
+      'with the clients in a column',
+      'Clients',
+      `
+      Client | Vehicle | Commitment | Called | NAV
+      Sample Alder | Sample Lagoon Programme I | 60,000,000 | 40,000,000 | 50,000,000
+      Demo Birch | Trial Bluewater Co-Invest II | 75,000,000 | 10,000,000 | 9,000,000
+      `,
+      ['commitmentDate'],
+    ],
+    [
+      'with a name in the title that nobody else has',
+      'Overview',
+      `
+      Sample Alder: overview at 30 September 2026
+      Vehicle | Commitment | Called | NAV
+      Sample Lagoon Programme I | 60,000,000 | 40,000,000 | 50,000,000
+      Trial Bluewater Co-Invest II | 75,000,000 | 10,000,000 | 9,000,000
+      `,
+      ['client', 'commitmentDate'],
+    ],
+  ])('leaves alone what clients committed, %s', (_, tab, lines, asked) => {
+    const reading = read(lines, tab);
+    expect(reading.rows.map(({ kind }) => kind)).toEqual([
+      'client_commitment',
+      'client_commitment',
+    ]);
+    expect(sheetOf(reading, tab).needs.map(({ field }) => field)).toEqual(asked);
+  });
+});

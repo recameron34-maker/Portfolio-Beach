@@ -417,8 +417,8 @@ As of | 2026-09-30
     [holding('IC decision | Declined'), 'Its IC decision is "Declined".'],
     [holding('Status | Withdrawn'), 'Its status is "Withdrawn".'],
     [commitment('Status | Declined'), 'Its status is "Declined".'],
-    [commitment('Status | Subject to IC'), 'Its status is "Subject to IC".'],
-    [commitment('Deal stage | Term sheet'), 'Its deal stage is "Term sheet".'],
+    [commitment('Status | Subject to IC'), 'Its status in B3 is "Subject to IC".'],
+    [commitment('Deal stage | Term sheet'), 'Its deal stage in B3 is "Term sheet".'],
     [commitment('IC decision | Pending'), 'Its IC decision is "Pending".'],
   ])('leaves it out with what it says: %s', (lines, reason) => {
     const reading = readSheets(drawnSheet('Sheet1', lines));

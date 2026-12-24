@@ -62,7 +62,6 @@ import { sourcesAndUses } from './sources-and-uses.js';
 import { ALL_AHEAD, RUNS_AHEAD } from './still-to-come.js';
 import { plainTable, tableUnder, titlesOver } from './table.js';
 import type { GridTable } from './table.js';
-import { vehicleTotals } from './vehicles-in-total.js';
 import { withHalves, withWholeNames } from './whole-names.js';
 import { whichAcross } from './which-across.js';
 import { notRead } from './wide.js';
@@ -559,10 +558,7 @@ function recognizeDraft(
     onlyRates(read, draft.recognition, context) ??
     knownByLittle(read, draft.recognition, context) ??
     ofNoNames(read, draft.recognition, context) ??
-    onlyOthers(read, draft.recognition, isSaid) ??
-    (choice?.fixed?.client === undefined
-      ? vehicleTotals(read, draft.recognition, context, names)
-      : null);
+    onlyOthers(read, draft.recognition, isSaid);
   if (other === null) return;
   draft.turned = null;
   draft.recognition = other;
