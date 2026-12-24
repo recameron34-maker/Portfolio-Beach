@@ -314,7 +314,7 @@ class Wide {
   upToToday(found: Recognition | null): Recognition | null {
     const { table, context, kept } = this;
     const late = kept.filter(({ heading: { period } }) => isAhead(period, context.today));
-    if (found === null || found.kind === null || !found.use || late.length === 0) return found;
+    if (found?.use !== true || found.kind === null || late.length === 0) return found;
     const { kind } = found;
     const daysOf = (columns: readonly TableColumn[]): string[] =>
       columns.flatMap(({ heading: { period } }) => period ?? []);

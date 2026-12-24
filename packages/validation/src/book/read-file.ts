@@ -28,7 +28,7 @@ import { OF_NO_NAMES, ofNoNames } from './list-of-nobody.js';
 import { FileNames } from './names.js';
 import { readOnItsSide, withWholeSides } from './on-its-side.js';
 import { OTHER_LIST, isHeadOfList, otherList } from './other-lists.js';
-import { asList, hasRows } from './pivot.js';
+import { asList, hasRows, isPivot } from './pivot.js';
 import { isOfPlans } from './plan-words.js';
 import { withoutOthers } from './people-of-others.js';
 import { plannedSheet, withPlanned } from './planned.js';
@@ -1000,6 +1000,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     const byGroup =
       draft.choice?.kind === undefined &&
       !KNOWN_AS_IT_IS.has(draft.recognition.finding?.code ?? '') &&
+      !isPivot(table) &&
       !isPage(draft)
         ? (recognizeByParty(table, names) ??
           openNames(draft.recognition, table, contextOf(draft), names) ??

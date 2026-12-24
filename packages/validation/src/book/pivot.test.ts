@@ -109,6 +109,40 @@ Trial Meridian Growth Fund II | 35000000 | 25000000`;
     ]);
   });
 
+  it('is known for one with the vehicles across as well', () => {
+    const across = `Sum of Amount USD | Column Labels | | |
+Row Labels | Trial Bluewater Co-Invest II | Trial Bluewater Co-Invest III | Demo Teachers Mandate | Grand Total
+Contribution | -40500000 | -27500000 | -11000000 | -79000000
+Demo Quartz Coatings | | -20000000 | -5000000 | -25000000
+Mock Ferry Logistics | -22500000 | -7500000 | | -30000000
+Sample Orchard Dental | -18000000 | | -6000000 | -24000000
+Distribution | 4500000 | | 1500000 | 6000000
+Sample Orchard Dental | 4500000 | | 1500000 | 6000000
+Grand Total | -36000000 | -27500000 | -9500000 | -73000000`;
+    expect(saidLines(sheetOf(alone('Sheet2', across)))).toEqual([ELSEWHERE]);
+    const beside = readSheets([sheet('Book', TRACKER), sheet('Sheet2', across)]);
+    expect(saidLines(sheetOf(beside, 'Sheet2'))).toEqual([OF_ANOTHER]);
+  });
+
+  it('asks for the vehicle where none was chosen over it', () => {
+    const reading = alone(
+      'Sheet4',
+      `Vehicle | (All) | |
+
+Row Labels | Sum of Commitment | Sum of NAV | Count of Fund
+Buyout | 32000000 | 28000000 | 2
+Example Ridgeline Fund VI | 20000000 | 16200000 | 1
+Trial Northgate Buyout IV | 12000000 | 11800000 | 1
+Growth | 10000000 | 10900000 | 1
+Mock Alder Growth II | 10000000 | 10900000 | 1
+Grand Total | 42000000 | 38900000 | 3`,
+    );
+    const found = sheetOf(reading);
+    expect(found).toMatchObject({ use: true, kind: 'commitment', rowCount: 3 });
+    expect(found.needs.map(({ field }) => field)).toEqual(['asOf', 'vehicle']);
+    for (const { values } of reading.rows) expect(values).not.toHaveProperty('vehicle');
+  });
+
   it('is read where a page of words is all that stands beside it', () => {
     const cover = sheet('Cover', `Sample Beach\nHoldings at quarter end\nPrepared by the team`);
     const reading = readSheets([cover, sheet('Pivot', PIVOT)]);

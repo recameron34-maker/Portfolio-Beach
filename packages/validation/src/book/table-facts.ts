@@ -19,7 +19,9 @@ import type { BookField, BookFieldType } from './kinds.js';
 import { PAID_IN } from './ledger-lines.js';
 import { wordsOfName } from './names.js';
 import type { FileNames } from './names.js';
+import { isNoName } from './no-name.js';
 import { answerTo } from './questions.js';
+import type { BookGrid } from './reading.js';
 import type { Recognition } from './recognize.js';
 import { inSentence, listed, say, upper } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
@@ -313,6 +315,8 @@ class Taker {
       if (labelled === undefined || field.type === 'currency') continue;
       // "Net IRR" over a list is of all its rows together, and of none of them.
       if (OF_FIGURES.has(field.type) && !this.isOne) continue;
+      // "Vehicle: (All)" over a pivot table says that none was chosen, so one is asked for.
+      if (field.party !== undefined && isNoName(labelled.value)) continue;
       const { value, problem } = readCell(field, labelled.cell, PLAIN_STYLE, file);
       const { whole } = labelled;
       const isListed =
