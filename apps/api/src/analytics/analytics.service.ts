@@ -557,13 +557,13 @@ export function evaluateFlags(
     if (indebted !== null && indebted.netDebtToEbitda !== null) {
       const leverage = D(indebted.netDebtToEbitda);
       if (leverage.gt(t.netDebtToEbitdaMax)) {
-        // Two decimals unless the figure rounds onto the limit, when the message would read as equal.
+        // Two decimals unless the figure rounds onto the threshold, when the message would read as equal.
         const limit = t.netDebtToEbitdaMax.toFixed(2);
         const shown = leverage.toFixed(2) === limit ? leverage.toFixed(4) : leverage.toFixed(2);
         flags.push({
           code: 'leverage_above_max',
           severity: 'bad',
-          message: `Net debt to EBITDA of ${shown}x for ${fmtDate(indebted.periodEnd)} is above the ${limit}x limit`,
+          message: `Net debt to EBITDA of ${shown}x for ${fmtDate(indebted.periodEnd)} is above the threshold of ${limit}x`,
           value: indebted.netDebtToEbitda,
           threshold: str(t.netDebtToEbitdaMax),
         });
@@ -576,7 +576,7 @@ export function evaluateFlags(
         flags.push({
           code: 'ebitda_decline',
           severity: 'watch',
-          message: `EBITDA LTM for ${fmtDate(compared.periodEnd)} fell ${pct(yoy.neg())}% against the same quarter last year (limit ${pct(t.ebitdaYoYDeclinePct)}%)`,
+          message: `EBITDA LTM for ${fmtDate(compared.periodEnd)} fell ${pct(yoy.neg())}% against the same quarter last year (threshold ${pct(t.ebitdaYoYDeclinePct)}%)`,
           value: compared.ebitdaYoy,
           threshold: str(limit),
         });
@@ -602,7 +602,7 @@ export function evaluateFlags(
         flags.push({
           code: 'markdown',
           severity: 'watch',
-          message: `Locked fair value for ${fmtDate(locked.periodEnd)} is ${pct(change.neg())}% below ${fmtDate(previous.periodEnd)} (limit ${pct(t.markdownPct)}%)`,
+          message: `Locked fair value for ${fmtDate(locked.periodEnd)} is ${pct(change.neg())}% below ${fmtDate(previous.periodEnd)} (threshold ${pct(t.markdownPct)}%)`,
           value: str(change),
           threshold: str(limit),
         });

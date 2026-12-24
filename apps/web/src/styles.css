@@ -1506,15 +1506,17 @@ p:last-child {
   grid-template-columns: repeat(auto-fit, minmax(136px, 1fr));
   gap: var(--pb-space-2) var(--pb-space-3);
 }
-.pb-folded-filters-fields .fui-Dropdown {
+.pb-folded-filters-fields
+  :is(.fui-Dropdown, .fui-Combobox, .fui-Combobox__input, .fui-Input, .fui-Input__input) {
   width: 100%;
   min-width: 0;
 }
+/* A long value takes a second line: its text is an item of the button's grid, which no ellipsis
+   shortens, and it would push the arrow out of the field. */
 .pb-folded-filters-fields .fui-Dropdown__button {
+  grid-template-columns: [content] minmax(0, 1fr) [icon] auto [end];
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .pb-toolbar .pb-header-spacer {
   flex: 1;

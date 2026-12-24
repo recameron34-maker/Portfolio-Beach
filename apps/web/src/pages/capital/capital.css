@@ -10,10 +10,18 @@
 .pb-toolbar .pb-cap-filter.is-wide {
   width: 260px;
 }
+/* The first and the last day stay together where the row breaks. */
+.pb-cap-days {
+  display: flex;
+  gap: var(--pb-space-4);
+}
 @media (max-width: 760px) {
   .pb-toolbar .pb-cap-filter,
   .pb-toolbar .pb-cap-filter.is-wide {
     width: 100%;
+  }
+  .pb-cap-days {
+    display: contents;
   }
 }
 

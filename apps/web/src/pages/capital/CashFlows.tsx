@@ -157,8 +157,10 @@ function Filters({
         value={address.type ?? ''}
         onPick={(type) => narrowBy({ type })}
       />
-      <DayFilter label="From" day={address.from} onDay={(from) => narrowBy({ from })} />
-      <DayFilter label="To" day={address.to} onDay={(to) => narrowBy({ to })} />
+      <div className="pb-cap-days">
+        <DayFilter label="From" day={address.from} onDay={(from) => narrowBy({ from })} />
+        <DayFilter label="To" day={address.to} onDay={(to) => narrowBy({ to })} />
+      </div>
     </>
   );
   return (

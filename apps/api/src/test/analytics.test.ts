@@ -710,7 +710,7 @@ describe('late is judged by the quarter that is due (docs/04 M9, decision 0041 D
     const june = quarter('2026-06-30', { netDebt: '128000000.00' });
     expect(flagsOn('2026-12-22', september({ operating: [june, words] }))).toEqual([
       // What the last figures said is still the last that is known, and it names its quarter.
-      'leverage_above_max (bad): Net debt to EBITDA of 8.00x for Jun 30, 2026 is above the 6.00x limit',
+      'leverage_above_max (bad): Net debt to EBITDA of 8.00x for Jun 30, 2026 is above the threshold of 6.00x',
       'late_financials (watch): The figures for Sep 30, 2026 have been due since Dec 14, 2026, 75 days after the quarter ended; the newest approved ones are for Jun 30, 2026',
     ]);
     // One figure is enough for the quarter to have come.
@@ -725,9 +725,9 @@ describe('late is judged by the quarter that is due (docs/04 M9, decision 0041 D
     const before = quarter('2025-06-30', { ebitdaLtm: '24000000.00' });
     const june = quarter('2026-06-30', { netDebt: '128000000.00' });
     const leverage =
-      'leverage_above_max (bad): Net debt to EBITDA of 8.00x for Jun 30, 2026 is above the 6.00x limit';
+      'leverage_above_max (bad): Net debt to EBITDA of 8.00x for Jun 30, 2026 is above the threshold of 6.00x';
     const decline =
-      'ebitda_decline (watch): EBITDA LTM for Jun 30, 2026 fell 33.3% against the same quarter last year (limit 15.0%)';
+      'ebitda_decline (watch): EBITDA LTM for Jun 30, 2026 fell 33.3% against the same quarter last year (threshold 15.0%)';
     const withSeptember = (over: Partial<OperatingRow>, ...others: OperatingRow[]): string[] =>
       flagsOn(
         '2026-12-22',
@@ -939,7 +939,7 @@ describe('the markdown flag measures the change with the one value change rule',
       {
         code: 'markdown',
         severity: 'watch',
-        message: 'Locked fair value for Jun 30, 2025 is 30.0% below Mar 31, 2025 (limit 20.0%)',
+        message: 'Locked fair value for Jun 30, 2025 is 30.0% below Mar 31, 2025 (threshold 20.0%)',
         value: '-0.3',
         threshold: '-0.2',
       },
@@ -974,7 +974,7 @@ describe('the markdown flag measures the change with the one value change rule',
       lockedMark('2025-06-30', '700.00'),
     ]);
     expect(flag?.message).toBe(
-      'Locked fair value for Jun 30, 2025 is 30.0% below Apr 3, 2025 (limit 20.0%)',
+      'Locked fair value for Jun 30, 2025 is 30.0% below Apr 3, 2025 (threshold 20.0%)',
     );
   });
 

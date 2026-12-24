@@ -93,6 +93,9 @@ export async function expectToFit(page: Page, what: string): Promise<void> {
   expect(await seriousViolations(page), what).toEqual([]);
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await seriousViolations(page), `${what}, on a phone`).toEqual([]);
+  // The filters a phone keeps behind a button are part of the page as well.
+  for (const filters of await page.getByRole('button', { name: /^Filters/, expanded: false }).all())
+    await filters.click();
   const wider = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
