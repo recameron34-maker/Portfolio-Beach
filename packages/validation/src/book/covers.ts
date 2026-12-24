@@ -50,6 +50,8 @@ export interface Covers {
   name: string;
   /** The first day, where the heading names it. */
   start: string | null;
+  /** Said by nothing but the name of half a year: "H1 2026". */
+  isHalf?: true;
 }
 
 /** How many months run from one day to another, whether the first is counted or the day before it. */
@@ -75,12 +77,19 @@ const LEADS_TO_DAY = /^(?:to|through|thru|until|till)$/i;
 const ENDED = /^(?:for )?(?:the )?((?:quarter|month|half|year|period) (?:ended|ending|end))\b/i;
 
 const SMALL = /^(?:for|the|of|in|at|from|amounts?)$/i;
+/** Which of the figures of one time these are: what was, what was planned, or those of a year before. */
+const WHOSE =
+  /\b(?:actuals?|budget|bud|plan|forecast|fcst|var(?:iance)?|(?:prior|previous|last) year|py|ly|(?:this|last|prior|previous)(?= month))\b/gi;
+/** "H1 2026" and "1H26": half a year, by its name alone. */
+const HALF = /^(?:h[12]|[12]h|hy[12])(?![a-z])/i;
 
 interface Apart {
   /** The words without any date. */
   words: string[];
   /** What stands before the date as a part of it. */
   ended: string;
+  /** The date names half a year. */
+  isHalf: boolean;
 }
 
 /** The words of a heading outside its brackets, or inside them, without its dates. */
@@ -90,18 +99,19 @@ function apart(heading: Heading, inside: boolean): Apart {
     ? own.map(({ word }) => word)
     : wordsBeside({ ...heading, period: null, yearless: null }).split(' ');
   const rest = [...(timeAmong(words)?.rest ?? words)];
-  let ended = '';
+  let [ended, isHalf] = ['', false];
   for (const { at, length, text } of datesAmong(rest).reverse()) {
+    if (HALF.test(text)) isHalf = true;
     rest.splice(at, length);
     if (LEADS_TO_DAY.test(rest[at - 1] ?? '')) rest.splice(at - 1, 1);
     ended = ENDED.exec(text)?.[1] ?? ended;
   }
-  return { words: rest.filter((word) => /[\p{L}\d]/u.test(word)), ended };
+  return { words: rest.filter((word) => /[\p{L}\d]/u.test(word)), ended, isHalf };
 }
 
 /** What a heading says of how long the amounts under it run; null when it says nothing. */
 export function coversOf(heading: Heading): Covers | null {
-  const { words, ended } = apart(heading, false);
+  const { words, ended, isHalf } = apart(heading, false);
   const time = timeAmong(piecesOf(heading.text).map(({ word }) => word));
   const [start, end] = [time?.start ?? null, time === null ? null : oneDay(time.last.parts)];
   const said = (length: Length, isSure: boolean, left: readonly string[] = []): Covers => {
@@ -125,6 +135,10 @@ export function coversOf(heading: Heading): Covers | null {
     if (own !== undefined) return said(own, true, all === undefined ? words : []);
   }
   if (loose !== undefined) return said(loose, false);
+  if (isHalf) return { ...said('part', true, words), isHalf };
+  // "Month actual" beside "YTD actual": whose figures they are says nothing of how long they run.
+  if (LOOSELY.get(headingKey(words.join(' ').replace(WHOSE, ' '))) === 'month')
+    return said('month', true);
   for (let cut = Math.min(LONGEST, words.length - 1); cut > 0; cut -= 1)
     for (const [own, rest] of [
       [words.slice(-cut), words.slice(0, -cut)],

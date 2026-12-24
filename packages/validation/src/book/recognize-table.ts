@@ -2,7 +2,9 @@ import { ofTwelveMonths } from './how-long.js';
 import { recognize } from './recognize.js';
 import type { Recognition, SheetContext } from './recognize.js';
 import { withSecurities } from './securities.js';
+import { withEndsOfYears } from './single-quarters.js';
 import type { GridTable } from './table.js';
+import { withTermsApart } from './terms-in-words.js';
 import { underItsTitle } from './titled-figure.js';
 import { notRead, recognizeWide } from './wide.js';
 
@@ -16,8 +18,15 @@ export function recognizeTable(table: GridTable, context: SheetContext): Recogni
   if (titled !== null && titled.ofNobody !== null && context.kind === undefined)
     return notRead(table, null, titled.ofNobody);
   const read = titled?.table ?? table;
-  const found = withSecurities(
-    recognizeWide(read, context) ?? ofTwelveMonths(recognize(read, context), read, context),
+  const found = withEndsOfYears(
+    withTermsApart(
+      withSecurities(
+        recognizeWide(read, context) ?? ofTwelveMonths(recognize(read, context), read, context),
+        read,
+      ),
+      read,
+      context,
+    ),
     read,
   );
   return titled === null ? found : { ...found, notes: [titled.note, ...(found.notes ?? [])] };

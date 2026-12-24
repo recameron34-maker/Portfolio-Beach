@@ -252,7 +252,8 @@ export interface Whose {
 
 /** "Fund II", "SRCI IV (indicated)": a name of a row of vehicles, and of no company. */
 const isOneOfOurs = (name: string): boolean => {
-  const own = name.replace(/\s*\([^()]*\)\s*$/, '');
+  const bracket = name.trim().endsWith(')') ? name.lastIndexOf('(') : -1;
+  const own = (bracket > 0 ? name.slice(0, bracket) : name).trim();
   return !isCompanyLike(own) && (isNumbered(own) || isOurs(own) || isFundLike(own));
 };
 

@@ -28,6 +28,7 @@ import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { knownByLittle } from './known-by-little.js';
 import { besideTable, choicesFor, labelsBeside, nameOnSheet, ofThisHalf } from './labels-beside.js';
 import type { SheetPart } from './labels-beside.js';
+import { withLegend } from './legend.js';
 import { OF_NO_NAMES, ofNoNames } from './list-of-nobody.js';
 import { FileNames } from './names.js';
 import { WITH_WHOM_CODE, namesPayees, onlyOthers } from './payees.js';
@@ -71,6 +72,7 @@ import { notRead } from './wide.js';
 import type { FileContext } from './table-facts.js';
 import { Unlisted } from './unlisted.js';
 import { WorkbookFacts } from './workbook-facts.js';
+import { withYearAbove } from './year-above.js';
 import { joinYears, withYearColumn } from './year-beside.js';
 import { byItsYear } from './year-ends.js';
 import type { YearBeside } from './year-beside.js';
@@ -531,7 +533,10 @@ function recognizeDraft(
     return;
   }
   const list = asList(draft.table, context) ?? draft.table;
-  const { table: dated, findings } = byItsYear(list, context.fileName);
+  const spelled = withLegend(list);
+  const under = withYearAbove(spelled.table);
+  const { table: dated, findings: ofYear } = byItsYear(under.table, context.fileName);
+  const findings = [...spelled.findings, ...under.findings, ...ofYear];
   const table = withValuesSaid(dated, context.fileName);
   draft.table = table;
   const byFigure =
@@ -949,7 +954,8 @@ export function readBookFile(input: BookReadInput): BookFileReading {
   const isEntryWorkbook = isWorkbook(entries);
   // The portal's own workbook is read as it was filled in, with a word about a day that is ahead.
   const today = template || isEntryWorkbook ? undefined : input.today;
-  const context = { ...words, bookCurrency, answers: unlisted.answers, today };
+  const places = !template && !isEntryWorkbook;
+  const context = { ...words, bookCurrency, places, answers: unlisted.answers, today };
   const ofGrids = grids.flatMap((grid) => {
     const entry = entryDraft(grid, entries.get(grid), choices.get(grid.name));
     if (entry !== null) return [{ grid, drafts: entry }];
