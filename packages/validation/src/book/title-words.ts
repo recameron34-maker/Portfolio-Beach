@@ -62,6 +62,13 @@ const OF_FIGURES = keysOf(
     pairsOf('realized|unrealized', 'value|gain|return|investment|position|performance|proceeds'),
     pairsOf('key|operating|financial|performance|quarterly', 'metric|result|highlight|indicator'),
     pairsOf('key|operating|financial', 'figure|data|performance'),
+    'actual|actuals|budget|forecast|lbo|operating model|model output|per cim|adjusted|fy|full year',
+    pairsOf(
+      'base|management|sponsor|downside|upside|budget|bank|lender|operating|bull|bear',
+      'case',
+    ),
+    pairsOf('sponsor|management|operating', 'base case|budget|plan|forecast|model'),
+    'primary commitment|fund commitment|financial year|quarterly result|current trading',
   ].join('|'),
 );
 /** Words of figures that can end a name too: "Trial Metrics". Behind a whole name they are none of it. */

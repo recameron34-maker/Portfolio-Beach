@@ -2,7 +2,7 @@ import type { BookFinding, BookKind, BookParty, BookSheet } from '@pb/contracts'
 import { cellReference } from '@pb/xlsx';
 import { normalizeName } from '../linking.js';
 import type { ReadByFigure } from './by-figure.js';
-import { isCompanyLike, isDay, isFundLike, isNumber, isOurs } from './contents.js';
+import { isCompanyLike, isDay, isFundLike, isNumber, isNumbered, isOurs } from './contents.js';
 import { coversOf } from './covers.js';
 import { COUNTS_THEM } from './heading-words.js';
 import { fieldsOfHeading, headingKey, knownHeading, namesFigure, readHeading } from './headings.js';
@@ -12,6 +12,7 @@ import { isLabel, pairInside } from './labels.js';
 import { unmarked } from './measures.js';
 import { wordsOfName } from './names.js';
 import type { FileNames } from './names.js';
+import { noAccount } from './no-account.js';
 import { sampleOf } from './read-table.js';
 import type { BookCell, BookGrid } from './reading.js';
 import { recognize } from './recognize.js';
@@ -420,6 +421,8 @@ function partyOf(
   if (isOurs(value)) return 'vehicle';
   if (isFundLike(value)) return 'fund';
   if (isCompanyLike(value)) return 'company';
+  // "SBCI II" is one of a row of vehicles or funds, whatever its letters stand for.
+  if (isNumbered(value)) return null;
   // Over a table a name of no form is as often what the table is called.
   return !isGuessed || knownHeading(readHeading(value)) !== null ? null : 'company';
 }
@@ -488,7 +491,8 @@ const ofMany = (): BookFinding =>
     'note',
     'It adds up several investments, without a line for each, so there is nothing to record from it.',
   );
-const ofVehicle = (vehicle: string): BookFinding =>
+/** Why the figures of one of our vehicles, all its investments together, are not recorded. */
+export const ofVehicle = (vehicle: string): BookFinding =>
   say(
     'added_up',
     'warning',
@@ -573,6 +577,9 @@ export function recognizePage(
   });
   if (!isTold && isOfMany(row)) return refused(ofMany());
   if (kind === null) return null;
+  const read = columns.map(({ field }) => field);
+  const another = noAccount(table, context, kind, read);
+  if (another !== null) return refused(another);
   const labels = labelsAmong(
     kind,
     columns.flatMap(({ field }) => field ?? []),

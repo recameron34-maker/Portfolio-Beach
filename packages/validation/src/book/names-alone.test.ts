@@ -6,9 +6,6 @@ import { columnLines, drawnSheet, readSheets, rowLines, saidLines, sheetOf } fro
  * names alone. So a word such as "Owner" over the people of a checklist made vehicles of them.
  */
 
-const NOT_RECOGNIZED =
-  'warning: The headings do not say what the rows are, so nothing on this sheet is read. Say what they are to have them read.';
-
 describe('names that stand beside something else', () => {
   it('reads no vehicle from the people of a closing checklist', () => {
     const reading = readSheets(
@@ -24,8 +21,10 @@ Side letter agreed | Avery Sample | 2026-11-07 | Open
       ),
     );
     expect(rowLines(reading)).toEqual([]);
-    expect(sheetOf(reading)).toMatchObject({ use: false, kind: null, confidence: 'unsure' });
-    expect(saidLines(sheetOf(reading))).toEqual([NOT_RECOGNIZED]);
+    expect(sheetOf(reading)).toMatchObject({ use: false, kind: null, confidence: 'sure' });
+    expect(saidLines(sheetOf(reading))).toEqual([
+      'note A2: By the title ("Trial Heron Logistics closing checklist") and its headings "Item", "Owner" and "Due date" this is a list of tasks. Tasks are added by hand in My work, so nothing on it is read. If its rows are a record all the same, say what they are.',
+    ]);
   });
 
   it.each([

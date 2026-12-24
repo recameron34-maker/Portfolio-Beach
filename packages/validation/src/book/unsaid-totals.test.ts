@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { drawnSheet, readSheets } from './fixtures.js';
 
 /*
- * A total under a name of its own (decision 0041, D7 and D23): "Whole portfolio" with its date is
- * a row like the companies over it, and the book would hold everything twice.
+ * A total under a name that a company could have (decision 0041, D7 and D23): "Example Beach Group"
+ * with its date is a row like the companies over it, and the book would hold everything twice. One
+ * whose name can be no company's is left out (named-totals.test.ts).
  */
 
 /** What is said of each row that may be a total, by its number. */
@@ -17,7 +18,12 @@ const LEAVE = 'If it is their total, leave it out, or everything in it counts tw
 
 describe('a row that holds what the rows over it add up to', () => {
   it('is pointed out whatever it is called', () => {
-    for (const label of ['Whole portfolio', 'Fund I', 'Sample Beach Co-Invest I', 'Everything'])
+    for (const label of [
+      'Example Beach Group',
+      'Sample Beach Holdings',
+      'Trial Shore Company',
+      'Sample Shore',
+    ])
       expect(
         doubted(
           'Holdings',
@@ -45,17 +51,17 @@ describe('a row that holds what the rows over it add up to', () => {
         Vehicle                   | Company                | Paid in    | Value      | As of
         Sample Beach Co-Invest I  | Example Cedar Holdings | 12,000,000 | 15,000,000 | 2026-09-30
         Sample Beach Co-Invest I  | Example Birch Group    | 8,500,000  | 9,250,000  | 2026-09-30
-        Sample Beach Co-Invest I  | Fund level             | 20,500,000 | 24,250,000 | 2026-09-30
+        Sample Beach Co-Invest I  | Example Shore Group    | 20,500,000 | 24,250,000 | 2026-09-30
         Sample Beach Co-Invest II | Example Maple Partners | 5,310,000  | 5,500,000  | 2026-09-30
         Sample Beach Co-Invest II | Example Willow Group   | 4,000,000  | 4,100,000  | 2026-09-30
-        Sample Beach Co-Invest II | Second fund level      | 9,310,000  | 9,600,000  | 2026-09-30
-        Both vehicles             | Everything             | 29,810,000 | 33,850,000 | 2026-09-30
+        Sample Beach Co-Invest II | Trial Dune Group       | 9,310,000  | 9,600,000  | 2026-09-30
+        Both vehicles             | Sample Coast Group     | 29,810,000 | 33,850,000 | 2026-09-30
         `,
       ).map((words) => words.replace(/, in .*/, '')),
     ).toEqual([
-      '4 warning: "Fund level" holds exactly what rows 2 and 3 add up to',
-      '7 warning: "Second fund level" holds exactly what rows 5 and 6 add up to',
-      '8 warning: "Everything" holds exactly what rows 2, 3, 5 and 6 add up to',
+      '4 warning: "Example Shore Group" holds exactly what rows 2 and 3 add up to',
+      '7 warning: "Trial Dune Group" holds exactly what rows 5 and 6 add up to',
+      '8 warning: "Sample Coast Group" holds exactly what rows 2, 3, 5 and 6 add up to',
     ]);
   });
 
@@ -65,14 +71,14 @@ describe('a row that holds what the rows over it add up to', () => {
         'Holdings',
         `
         Company                | Vehicle                  | Paid in    | Value      | As of
-        Whole portfolio        | Sample Beach Co-Invest I | 25,810,000 | 29,750,000 | 2026-09-30
+        Example Beach Holdings | Sample Beach Co-Invest I | 25,810,000 | 29,750,000 | 2026-09-30
         Example Cedar Holdings | Sample Beach Co-Invest I | 12,000,000 | 15,000,000 | 2026-09-30
         Example Birch Group    | Sample Beach Co-Invest I | 8,500,000  | 9,250,000  | 2026-09-30
         Example Maple Partners | Sample Beach Co-Invest I | 5,310,000  | 5,500,000  | 2026-09-30
         `,
       ),
     ).toEqual([
-      `2 warning: "Whole portfolio" holds exactly what rows 3 to 5 add up to, in paid in to date and value. ${LEAVE}`,
+      `2 warning: "Example Beach Holdings" holds exactly what rows 3 to 5 add up to, in paid in to date and value. ${LEAVE}`,
     ]);
     expect(
       doubted(
@@ -100,11 +106,13 @@ describe('a row that holds what the rows over it add up to', () => {
         Example Cedar Holdings | Sample Beach Co-Invest I | 6,000,000  | 6,100,000  | 6,250,000
         Example Birch Group    | Sample Beach Co-Invest I | 8,000,000  | 8,300,000  | 8,100,000
         Example Maple Partners | Sample Beach Co-Invest I | 2,000,000  | 2,050,000  | 1,900,000
-        Whole portfolio        | Sample Beach Co-Invest I | 16,000,000 | 16,450,000 | 16,250,000
+        Example Beach Holdings | Sample Beach Co-Invest I | 16,000,000 | 16,450,000 | 16,250,000
         `,
       ).map((words) => words.replace(/ add up to.*/, '')),
     ).toEqual(
-      Array(3).fill('5 warning: "Whole portfolio" holds exactly what rows 2 to 4') as string[],
+      Array(3).fill(
+        '5 warning: "Example Beach Holdings" holds exactly what rows 2 to 4',
+      ) as string[],
     );
   });
 
