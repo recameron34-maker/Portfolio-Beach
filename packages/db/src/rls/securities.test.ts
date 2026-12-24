@@ -288,9 +288,10 @@ describe('securities held in a company', () => {
     });
 
     it('leaves the domains before it without plain words', async () => {
+      // What a limit is on came later (0103), with the words of each.
       const [before] = await handle.query<{ terms: number; worded: number }>(
         'select count(*)::int as terms, (count(*) filter (where plain_words is not null))::int as worded from core.taxonomy_term where domain <> all($1)',
-        [Object.keys(DOMAINS)],
+        [[...Object.keys(DOMAINS), 'limit_measure']],
       );
       expect(before?.terms).toBeGreaterThan(0);
       expect(before?.worded).toBe(0);

@@ -324,11 +324,12 @@ describe('a saved book', () => {
   });
 
   it('opens one saved before the securities (0060 to 0062) with every row as it was, and their tables empty', async () => {
-    const securities = ['0060', '0061', '0062'];
+    // And before the limits (0103), whose terms have their words in a column of the first of them.
+    const later = ['0060', '0061', '0062', '0103'];
     const db = keep(await createDb({ kind: 'pglite' }));
     await migrate(
       db,
-      all.filter((m) => !securities.includes(m.id)),
+      all.filter((m) => !later.includes(m.id)),
     );
     // The made-up book as it was then: no company with its classes.
     const {
@@ -357,6 +358,8 @@ describe('a saved book', () => {
       'mon.capital_table_line_history',
       'mon.class_list_statement',
       'mon.class_list_statement_history',
+      'mon.exposure_limit',
+      'mon.exposure_limit_history',
       'mon.holding_movement',
       'mon.holding_movement_history',
       'mon.security_class',
@@ -367,6 +370,8 @@ describe('a saved book', () => {
       'mon.security_right_history',
       'mon.vehicle_interest',
       'mon.vehicle_interest_history',
+      'mon.vehicle_reserve',
+      'mon.vehicle_reserve_history',
     ]);
     for (const table of made) expect(after.get(table), table).toBe('');
     const types = `select count(*)::int as n from core.taxonomy_term where domain = 'security_type'`;
@@ -531,6 +536,56 @@ describe('a saved book', () => {
         select id, '/portfolio', 'What is held', '{"status": "active"}' from core.app_user
          order by id limit 1 returning id, page, owner_id)
       insert into ops.first_view (user_id, page, view_id) select owner_id, page, id from kept`);
+    const again = keep(await openBook(await writeBook(opened), ready));
+    expect(await contentOf(again)).toEqual(await contentOf(opened));
+  });
+
+  it('opens one saved before sales, reserves and limits (0103) with nothing of it changed, and takes them from then on', async () => {
+    const db = keep(await createDb({ kind: 'pglite' }));
+    await migrate(
+      db,
+      all.filter((m) => m.id !== '0103'),
+    );
+    await loadSyntheticDataset(db, generateDataset({ profile: 'small', seed: 42 }));
+    // What was stated of two positions, one of them again: rows of the table that gets columns.
+    await db.exec(`insert into mon.position_statement (investment_id, as_of, source_kind, cost, value,
+        ownership, status)
+      select id, '2026-09-30', 'schedule', 1000000, 1500000, 0.1, status
+        from (select id from core.investment order by id limit 2) i
+        cross join (values ('record_status.superseded'), ('record_status.approved')) s (status);`);
+    const schemas = ['audit', 'core', 'deal', 'doc', 'mon', 'ops', 'rel', 'rpt', 'stg'];
+    const heldBy = await byColumnsOf(db, schemas);
+    const before = await heldBy(db);
+    expect(before.get('mon.position_statement')).toHaveLength(4);
+
+    const opened = keep(await openBook(await writeBook(db), ready));
+    expect(await heldBy(opened)).toEqual(before);
+    // Nobody has sold a part, kept anything back or set a limit, and the rules are those of a new book.
+    expect(
+      await one(
+        opened,
+        `select (select count(*)::int from mon.position_statement where num_nonnulls(share_sold,
+                   cost_sold, sale_flow_id, sale_notice_id) > 0) as sold,
+                (select count(*)::int from mon.vehicle_reserve) as kept,
+                (select count(*)::int from mon.exposure_limit) as limits,
+                (select count(*)::int from core.taxonomy_term where domain = 'limit_measure') as measures`,
+      ),
+    ).toEqual({ sold: 0, kept: 0, limits: 0, measures: 5 });
+    const rules = (of: DbHandle): Promise<unknown[]> =>
+      of.query(`select schemaname, tablename, policyname, cmd, permissive, roles, qual, with_check
+        from pg_policies order by 1, 2, 3`);
+    expect(await rules(opened)).toEqual(await rules(keep(await fresh())));
+
+    await opened.exec(`insert into mon.position_statement (investment_id, as_of, source_kind, cost,
+        share_sold, cost_sold, status)
+      select id, '2026-12-10', 'schedule', 500000, 0.5, 500000, 'record_status.approved'
+        from core.investment order by id limit 1;
+      insert into mon.vehicle_reserve (vehicle_id, as_of, amount, reason, status)
+      select id, '2026-12-10', 250000, 'Follow-on', 'record_status.approved'
+        from core.vehicle order by id limit 1;
+      insert into mon.exposure_limit (client_id, measure, as_of, share, status)
+      select id, 'limit_measure.company', '2026-12-10', 0.15, 'record_status.approved'
+        from core.client order by id limit 1;`);
     const again = keep(await openBook(await writeBook(opened), ready));
     expect(await contentOf(again)).toEqual(await contentOf(opened));
   });

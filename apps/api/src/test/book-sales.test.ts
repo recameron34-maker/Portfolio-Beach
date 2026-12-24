@@ -849,7 +849,7 @@ describe('a sale recorded in the app', () => {
     expect(await figuresOf('early', '2025-04-03')).toMatchObject({ nav: '7100000' });
     // What was left after it is no value of the quarter before.
     const vehicle = vehicleList
-      .parse(await get('/vehicles', { asOf: Q1 }))
+      .parse(await get('/vehicles'))
       .items.find((v) => v.name === VEHICLE)!;
     const seriesAt = async (asOf: string) =>
       vehicleDetail
