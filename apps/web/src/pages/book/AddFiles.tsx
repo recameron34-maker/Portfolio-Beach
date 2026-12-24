@@ -33,7 +33,6 @@ import {
   notInBook,
   readingSentence,
   readyRows,
-  thingsToSettle,
   whyNoRows,
 } from './book.js';
 import { CouldNotLoad, MayBeBehind, UntilKnown } from './CouldNotLoad.js';
@@ -51,6 +50,7 @@ import type { HeldFile, ReadingNow } from './held-files.js';
 import { isToKeep, offerOf, waitsToBeKept } from './keep-as.js';
 import { FilesToKeep } from './KeepFiles.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
+import { thingsToSettle } from './settle.js';
 import { whatStayed } from './take-back.js';
 import { TakeBacksWaiting } from './TakeBacksWaiting.js';
 import './book.css';

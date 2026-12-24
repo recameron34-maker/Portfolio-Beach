@@ -293,6 +293,20 @@
 .pb-book-asked > .pb-btn-quiet {
   margin-inline-start: calc(-1 * var(--pb-space-2));
 }
+/* Names that are nearly the same: the two of them, then the answer for this pair alone. */
+.pb-book-pairs > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pb-space-1) var(--pb-space-3);
+}
+.pb-book-pairs > li > span {
+  flex: 1 1 30ch;
+  min-width: 0;
+}
+.pb-book-pairs > li:focus {
+  outline: none;
+}
 .pb-book-question-answer > * {
   justify-self: start;
 }
@@ -307,6 +321,51 @@
   display: block;
   margin-bottom: var(--pb-space-1);
   font-size: var(--pb-text-md);
+}
+.pb-book-waits {
+  max-width: 72ch;
+  margin: 0 0 var(--pb-space-3);
+}
+.pb-book-next {
+  margin: 0 0 var(--pb-space-5);
+}
+.pb-book-settle-lead {
+  max-width: 72ch;
+  margin: 0 0 var(--pb-space-3);
+}
+/* The kinds of record in their groups: each opens with its name on the quiet surface. */
+.pb-record-kinds .pb-group-row > th,
+.pb-record-kinds tbody tr.pb-group-row:hover > th {
+  padding: var(--pb-cell-py) var(--pb-space-2);
+  background: var(--pb-surface-2);
+  border-bottom: 1px solid var(--pb-hairline);
+  text-align: left;
+}
+/* What is only looked at to check a large file, behind one line. */
+.pb-fold {
+  margin-top: var(--pb-space-5);
+  padding-top: var(--pb-space-3);
+  border-top: 1px solid var(--pb-hairline);
+}
+.pb-fold > summary {
+  padding-block: var(--pb-space-1);
+  border-radius: var(--pb-radius);
+  cursor: pointer;
+}
+.pb-fold > summary:hover {
+  background: var(--pb-primary-tint-8);
+}
+.pb-fold-title {
+  margin-inline: var(--pb-space-1) var(--pb-space-3);
+  font-weight: 600;
+}
+/* The sheets of a large file, one line under the other like the lines of a list. */
+.pb-fold-sheet {
+  margin-top: 0;
+  padding-block: var(--pb-space-1);
+}
+.pb-fold-sheet[open] {
+  padding-bottom: var(--pb-space-4);
 }
 /* Several reasons why rows cannot be added, a line each. */
 .pb-book-reasons {

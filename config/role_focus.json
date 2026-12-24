@@ -26,7 +26,7 @@
         "/sponsors"
       ],
       "tabs": {},
-      "home": ["tiles", "attention", "capital", "charts", "work", "dataHealth"],
+      "home": ["tiles", "attention", "capital", "charts"],
       "work": [
         {
           "to": "/data/add",

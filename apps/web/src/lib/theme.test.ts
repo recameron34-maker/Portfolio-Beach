@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -275,5 +275,26 @@ describe("Fluent's theme (decision 0036)", () => {
         theme.colorNeutralBackgroundInverted ?? '',
       ),
     ).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe('the styles', () => {
+  /** Every file of the app with this ending, tests left out. */
+  const sources = (ending: RegExp): string[] =>
+    readdirSync(resolve(__dirname, '..'), { recursive: true, encoding: 'utf8' })
+      .filter((name) => ending.test(name) && !name.includes('.test.'))
+      .map((name) => readFileSync(resolve(__dirname, '..', name), 'utf8'));
+
+  it('use no variable that nothing gives a value: what is drawn with one is not drawn at all', () => {
+    const styles = sources(/\.css$/).join('\n');
+    const given = new Set(
+      [styles, cssVariables(), ...sources(/\.tsx?$/)].flatMap((text) =>
+        [...text.matchAll(/(--pb-[a-z0-9-]+)(?=['"`]?\]?:)/g)].map(([, name]) => name),
+      ),
+    );
+    // One with a second value beside it is meant to be missing at times.
+    const used = [...styles.matchAll(/var\((--pb-[a-z0-9-]+)\)/g)].map(([, name]) => name);
+    expect(used.length).toBeGreaterThan(500);
+    expect([...new Set(used)].filter((name) => !given.has(name))).toEqual([]);
   });
 });

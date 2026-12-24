@@ -3,23 +3,26 @@ import { Link } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { EVERYTHING } from '@pb/contracts';
 import type { BookKind } from '@pb/contracts';
-import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
+import { BOOK_KIND_SPECS } from '@pb/validation';
 import { previewMode } from '../../app/env.js';
 import { meQuery } from '../../app/queries.js';
 import { TableWrap } from '../../components/TableWrap.js';
 import { EmptyLine, PageHeader } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
+import { joinList } from '../../lib/format.js';
 import { tableFile } from '../../lib/table-file.js';
 import { useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from './AddFilesLine.js';
 import { recordCountsQuery } from './api.js';
-import { canUse, count } from './book.js';
+import { canUse, count, lowerFirst } from './book.js';
 import { CouldNotLoad, UntilKnown } from './CouldNotLoad.js';
 import { DoublesLine } from './DoublesLine.js';
 import { DownloadButton } from './DownloadButton.js';
 import { everythingOnRecord } from './downloads.js';
+import { Folded } from './Folded.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
+import { RECORD_GROUPS } from './record-groups.js';
 import { RecordButton } from './RecordButton.js';
 import { TakeBacksWaiting } from './TakeBacksWaiting.js';
 import './book.css';
@@ -74,11 +77,58 @@ function KindLine({
   );
 }
 
+function KindHeads(): ReactNode {
+  return (
+    <thead>
+      <tr>
+        <th scope="col">Kind</th>
+        <th scope="col" className="num">
+          On record
+        </th>
+        <th scope="col">
+          <span className="pb-visually-hidden">Add one</span>
+        </th>
+      </tr>
+    </thead>
+  );
+}
+
+const ORDER = RECORD_GROUPS.flatMap(({ kinds }) => kinds);
+const NONE_YET = 'Nothing on record yet';
+/** Names enough to know what is in there; the others by their number. */
+const NAMED = 4;
+const noneWords = (kinds: readonly BookKind[]): string => {
+  const names = kinds.map((kind, at) => {
+    const { plural } = BOOK_KIND_SPECS[kind];
+    return at === 0 ? plural : lowerFirst(plural);
+  });
+  const more = names.length - NAMED;
+  return more < 2 ? joinList(names) : joinList([...names.slice(0, NAMED), `${String(more)} more`]);
+};
+
 function Kinds({ log }: { log: ActionLog }): ReactNode {
   const queryClient = useQueryClient();
   const counts = useQuery(recordCountsQuery);
   const onRecord = new Map(counts.data?.kinds.map((kind) => [kind.kind, kind.count]));
   const isEmpty = counts.data?.kinds.every((kind) => kind.count === 0) ?? false;
+  /** The kinds nothing is on record of, folded away once there is something of the others. */
+  const none =
+    counts.data === undefined || isEmpty
+      ? []
+      : ORDER.filter((kind) => (onRecord.get(kind) ?? 0) === 0);
+  const groups = RECORD_GROUPS.map(({ name, kinds }) => ({
+    name,
+    kinds: kinds.filter((kind) => !none.includes(kind)),
+  })).filter(({ kinds }) => kinds.length > 0);
+  const lineOf = (kind: BookKind): ReactNode => (
+    <KindLine
+      key={kind}
+      kind={kind}
+      records={onRecord.get(kind)}
+      isUnknown={counts.data === undefined && counts.isError}
+      onSaid={log.record}
+    />
+  );
   return (
     <>
       <PageHeader
@@ -117,34 +167,31 @@ function Kinds({ log }: { log: ActionLog }): ReactNode {
             ['What it holds', 'text', (kind) => BOOK_KIND_SPECS[kind].says],
             ['On record', 'count', (kind) => onRecord.get(kind)],
           ],
-          BOOK_KIND_ORDER,
+          groups.flatMap(({ kinds }) => kinds),
         )}
       >
-        <table className="pb-table" aria-label="Kinds of record">
-          <thead>
-            <tr>
-              <th scope="col">Kind</th>
-              <th scope="col" className="num">
-                On record
-              </th>
-              <th scope="col">
-                <span className="pb-visually-hidden">Add one</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {BOOK_KIND_ORDER.map((kind) => (
-              <KindLine
-                key={kind}
-                kind={kind}
-                records={onRecord.get(kind)}
-                isUnknown={counts.data === undefined && counts.isError}
-                onSaid={log.record}
-              />
-            ))}
-          </tbody>
+        <table className="pb-table pb-record-kinds" aria-label="Kinds of record">
+          <KindHeads />
+          {groups.map(({ name, kinds }) => (
+            <tbody key={name}>
+              <tr className="pb-group-row">
+                <th colSpan={3} scope="rowgroup">
+                  {name}
+                </th>
+              </tr>
+              {kinds.map(lineOf)}
+            </tbody>
+          ))}
         </table>
       </TableWrap>
+      {none.length === 0 ? null : (
+        <Folded title={NONE_YET} about={noneWords(none)}>
+          <table className="pb-table pb-record-kinds" aria-label={NONE_YET}>
+            <KindHeads />
+            <tbody>{none.map(lineOf)}</tbody>
+          </table>
+        </Folded>
+      )}
       {isEmpty ? null : (
         <p className="pb-note">
           For a model or a dashboard of your own there is another file, with what the portal works

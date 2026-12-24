@@ -791,10 +791,10 @@ describe('the list', () => {
       ['overdue', 'notice:late'],
       ['this_week', 'notice:today'],
       ['this_week', 'notice:soon'],
-      ['later', 'valuation:v-1'],
-      ['later', 'notice:far'],
       ['no_date', 'exception:old'],
       ['no_date', 'exception:new'],
+      ['later', 'valuation:v-1'],
+      ['later', 'notice:far'],
     ]);
     // The order the records are read in changes nothing.
     expect(listFor(many.toReversed(), ['operations']).lines).toEqual(lines);
@@ -885,7 +885,7 @@ describe('the list', () => {
   it('knows its own words', () => {
     expect(new Set(WORK_KINDS).size).toBe(WORK_KINDS.length);
     expect(new Set(WORK_STEPS).size).toBe(WORK_STEPS.length);
-    expect(WORK_GROUPS).toEqual(['overdue', 'this_week', 'later', 'no_date']);
+    expect(WORK_GROUPS).toEqual(['overdue', 'this_week', 'no_date', 'later']);
     // A value is due 75 days after June 30, which is a Saturday: the week it falls in counts.
     expect(workGroup(addDays('2025-06-30', 75), '2025-09-12')).toBe('this_week');
   });

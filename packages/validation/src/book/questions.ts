@@ -44,6 +44,20 @@ export const BOOK_ANSWERS = {
   paidOnce: answers('yes=Yes, each in one payment|no=No, leave them as they are'),
   /** Of notices that are close to one on record and say something of it otherwise: asked there too. */
   sameNotice: answers('yes=Yes, correct what is on record|no=No, both count'),
+  /**
+   * Of payments whose sign is the other one than the rest of their sheet has, by what they are
+   * said to be: the comparison asks them once for the sheet (apps/api/src/book/plan-flows.ts).
+   */
+  paidOtherWay: answers(
+    'recallable=Money that came back and can be called again|distribution=Money that came back for good|' +
+      'asType=Paid like the others, the sign is a slip',
+  ),
+  receivedOtherWay: answers(
+    'contribution=Money we paid back|asType=Received like the others, the sign is a slip',
+  ),
+  costOtherWay: answers('distribution=A refund|asType=Paid like the others, the sign is a slip'),
+  /** Of investments that only payments, values and other figures name (apps/api/src/book/unlisted.ts). */
+  openHeld: answers('yes=Open them|no=Not now'),
   /** Of rows whose status nobody can place, beside others that are signed or not: "With the lawyers". */
   standing: answers('yes=Yes, read them|no=No, leave them out'),
   /** Which figure a sheet with a column for each quarter gives. */

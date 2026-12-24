@@ -100,9 +100,9 @@ describe('a person who works every desk', () => {
     expect(focusOf(['deal_team', 'approver'])?.area).toBe('Approvals');
   });
 
-  it('starts with the figures, then what needs attention, and keeps every section', () => {
-    expect(whole.home[0]).toBe('tiles');
-    expect([...whole.home].sort()).toEqual([...HOME_SECTIONS].sort());
+  it('is of the portfolio on Home: the figures, then what needs attention', () => {
+    // Links to every page of the menu, and checks of the record, stood under it and said nothing new.
+    expect(whole.home).toEqual(['tiles', 'attention', 'capital', 'charts']);
   });
 
   it('leads to what the book still lacks right after the way to add files', () => {

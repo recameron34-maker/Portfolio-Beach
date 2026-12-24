@@ -37,7 +37,8 @@ interface Left {
   action?: ReactNode;
 }
 
-const FIRST_LINES = 10;
+/** How many lines of a long list are shown at first. */
+export const FIRST_LINES = 10;
 
 /** A list that shows its first lines, and the rest when asked. */
 export function LongList({

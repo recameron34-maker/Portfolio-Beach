@@ -28,6 +28,18 @@ export const isAboutTotals = (question: string): question is TotalsQuestion =>
   question === 'noneReceived' || question === 'paidOnce' || question === 'sameNotice';
 
 /**
+ * What is asked about payments whose sign is the other one than the rest of their sheet has
+ * (decision 0041, D52): what they are, once for all of them. The rows wait until it is answered.
+ */
+export type SignsQuestion = Extract<
+  BookQuestion,
+  'paidOtherWay' | 'receivedOtherWay' | 'costOtherWay'
+>;
+
+export const isAboutSigns = (question: string): question is SignsQuestion =>
+  question === 'paidOtherWay' || question === 'receivedOtherWay' || question === 'costOtherWay';
+
+/**
  * The list a question is answered from when it asks what a word of the file is: "sector:fintech"
  * asks which sector "fintech" is, and "sector:*" what the others are. Null for any other question.
  * The file reader makes these keys (packages/validation/src/book/terms.ts, askedOfList).

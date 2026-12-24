@@ -197,6 +197,8 @@ export class SmallStore {
   seat: PortalState['seat'] = { id: 'seat-1', name: 'Alex Example', role: 'editor' };
   signedIn = true;
   reachable = true;
+  /** False: every question is answered, and no save gets through. */
+  takesSaves = true;
   /** The next save is kept but its answer never arrives. */
   loseNextAnswer = false;
   refusal: Error | null = null;
@@ -277,6 +279,7 @@ export class SmallStore {
   }
   async save(base: number, bytes: Uint8Array, note: string): Promise<SaveAnswer> {
     this.ready();
+    if (!this.takesSaves) throw new UnreachableError();
     if (this.refusal !== null) throw this.refusal;
     this.saves += 1;
     await Promise.resolve();

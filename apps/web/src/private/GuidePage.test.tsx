@@ -151,6 +151,7 @@ describe('the guide of the private portal', () => {
 
   // A button that gets another name has to get it here too.
   it.each([
+    ['To settle', 'pages/book/Settle.tsx'],
     ['Add to the book', 'pages/book/Reading.tsx'],
     ['Send for review', 'pages/book/Reading.tsx'],
     ['Taken in before', 'pages/book/AddFiles.tsx'],

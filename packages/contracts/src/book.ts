@@ -137,6 +137,8 @@ export const bookNameChoice = z
     name: words(300),
     /** The record it means, or null when it is a new one. */
     recordId: uuid.nullable(),
+    /** The other name of the file that means the same; there is no record yet, so `recordId` is null. */
+    sameAs: words(300).optional(),
   })
   .strict();
 export type BookNameChoice = z.infer<typeof bookNameChoice>;
@@ -231,6 +233,12 @@ export const bookFinding = z.object({
   field: z.string().nullable(),
   /** The cell, as the spreadsheet names it ("F12"), when there is one. */
   cell: z.string().nullable(),
+  /** The other name of the file that this one is close to. */
+  otherName: z.string().optional(),
+  /** The row of the file that says something else, where the two cannot both be right. */
+  otherRow: z.object({ sheet: z.string(), row: z.number().int().min(1) }).optional(),
+  /** The question of the file whose answer settles it, by the field it is asked under. */
+  askedAs: z.string().optional(),
 });
 export type BookFinding = z.infer<typeof bookFinding>;
 
@@ -342,6 +350,20 @@ export const bookSheet = z.object({
       reason: z.string(),
       /** The rows it is about, when it is not about all of them. */
       rows: z.array(z.number().int()).optional(),
+      /** What it is asked about one by one: a row stands for each, and is left out of the answer for it. */
+      about: z
+        .array(
+          z.object({
+            name: z.string(),
+            sheet: z.string(),
+            row: z.number().int(),
+            /** How many rows of the file are about it. */
+            count: z.number().int(),
+            /** What speaks against it. */
+            doubt: z.string().optional(),
+          }),
+        )
+        .optional(),
     }),
   ),
   /** Rows not read as records, with the reason in plain words. */

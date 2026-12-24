@@ -83,7 +83,7 @@ export const workStep = z.enum([
 export type WorkStep = z.infer<typeof workStep>;
 
 /** Overdue, due by the end of the week, due after it, or without a date. */
-export const workGroup = z.enum(['overdue', 'this_week', 'later', 'no_date']);
+export const workGroup = z.enum(['overdue', 'this_week', 'no_date', 'later']);
 export type WorkGroup = z.infer<typeof workGroup>;
 
 export const workLine = z

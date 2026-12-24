@@ -44,6 +44,7 @@ async function bootstrap(): Promise<void> {
         // Used later, loaded now. By then the sign-in may have ended, and the private area gives
         // its files to nobody else; or a new release of the site has other names for them.
         import('./private/PrivateBar.js'),
+        import('./private/SavedLine.js'),
         import('./private/GuidePage.js'),
         import('./private/InvestorRelationsPage.js'),
         import('./private/RelationsPage.js'),

@@ -23,6 +23,20 @@ export interface RowView {
   of: (row: BookRow) => boolean;
 }
 
+/** Shows some of the rows: those of a view, or of a question that names them. */
+export type ShowRows = (view: string, rows?: readonly Pick<BookRow, 'sheet' | 'row'>[]) => void;
+
+/** The rows a question named, wherever they stand once the file is read again. */
+export const NAMED_ABOVE = 'named-above';
+export function namedAbove(rows: readonly Pick<BookRow, 'sheet' | 'row'>[]): RowView {
+  const places = new Set(rows.map(({ sheet, row }) => `${row}|${sheet}`));
+  return {
+    key: NAMED_ABOVE,
+    label: 'From the question',
+    of: ({ sheet, row }) => places.has(`${row}|${sheet}`),
+  };
+}
+
 const CHANGED: RowView = {
   key: 'changed',
   label: EFFECT_WORDS.changed,
@@ -165,6 +179,8 @@ export function saidOnce(rows: readonly BookRow[], needs: BookSheet['needs'] = [
 
 /** Brings a part of the page into view and gives it the focus: the keyboard goes on from there. */
 export function goTo(part: HTMLElement | null): void {
+  // What is folded away is opened for whoever is sent to it.
+  part?.closest('details')?.setAttribute('open', '');
   part?.scrollIntoView({ block: 'start' });
   part?.focus({ preventScroll: true });
 }

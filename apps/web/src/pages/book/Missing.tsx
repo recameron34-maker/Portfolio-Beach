@@ -24,13 +24,13 @@ import {
 import type { CheckRow } from '../../components/ui.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
-import { formatDate } from '../../lib/format.js';
+import { formatDate, joinList } from '../../lib/format.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from './AddFilesLine.js';
 import { DownloadButton } from './DownloadButton.js';
 import { whatIsMissing } from './downloads.js';
 import { gapRows, keyOf } from './gaps.js';
-import { LongList } from './LeftOut.js';
+import { FIRST_LINES, LongList } from './LeftOut.js';
 import { useMay } from './may.js';
 import {
   heldBackWords,
@@ -44,6 +44,7 @@ import {
 } from './missing-words.js';
 import { MissingLine } from './MissingLine.js';
 import type { OnSaid } from './MissingLine.js';
+import { lowerFirst } from './book.js';
 import { useNextPlace } from './next-place.js';
 import './book.css';
 
@@ -85,11 +86,20 @@ function rowOf({ need, ...line }: BookLine, holdsBack: readonly HeldBack[] | und
       };
 }
 
-/** What each needs, and how many have it: the count and what is not worked out for the others. */
+/** Fewer complete lines than this stand in the table with the others. */
+const LEAST_COMPLETE = 3;
+
+/**
+ * What each needs, and how many have it: the count and what is not worked out for the others. What
+ * all of them have is said in one sentence under what some lack, so the table has what to act on.
+ */
 function WhatTheBookHolds({ lines, gaps }: Pick<MissingData, 'lines' | 'gaps'>): ReactNode {
   const holdsBack = new Map<BookNeed, readonly HeldBack[]>(
     gaps.map((gap) => [gap.need, gap.holdsBack]),
   );
+  const complete = lines.filter(({ need }) => !holdsBack.has(need));
+  const isShort = complete.length >= LEAST_COMPLETE && complete.length < lines.length;
+  const shown = isShort ? lines.filter(({ need }) => holdsBack.has(need)) : lines;
   return (
     <Card testId="book-holds">
       <SectionHeader aside="How many have it, of those that need it">
@@ -98,8 +108,14 @@ function WhatTheBookHolds({ lines, gaps }: Pick<MissingData, 'lines' | 'gaps'>):
       <CheckList
         label="What the book holds"
         heads={['What each needs', 'Have it', 'Without it']}
-        rows={lines.map((line) => rowOf(line, holdsBack.get(line.need)))}
+        rows={shown.map((line) => rowOf(line, holdsBack.get(line.need)))}
       />
+      {isShort ? (
+        <p className="pb-meta" data-testid="book-complete">
+          Complete for all of them:{' '}
+          {joinList(complete.map(({ need }) => lowerFirst(NEED_WORDS[need])))}.
+        </p>
+      ) : null}
     </Card>
   );
 }
@@ -188,8 +204,13 @@ function WhatToAdd({ asOf, gaps }: Pick<MissingData, 'asOf' | 'gaps'>): ReactNod
   const log = useActionLog();
   const mayEnter = useMay('enter');
   const needed = gaps.filter(({ need }) => isNeeded(need));
-  /** Set once, so that nothing the person has folded or opened moves as the gaps close. */
-  const [first] = useState(needed[0]?.need);
+  /**
+   * The gap that holds back most is open where its list is short; a long one would hide the others.
+   * Set once, so that nothing the person has folded or opened moves as the gaps close.
+   */
+  const [first] = useState(
+    (needed[0]?.items.length ?? 0) > FIRST_LINES ? undefined : needed[0]?.need,
+  );
   const [from, setFrom] = useState<BookNeed | null>(null);
   const lines = gaps.reduce((sum, { items }) => sum + items.length, 0);
   useNextPlace(lines, [...(from === null ? [] : [summaryId(id, from)]), id]);

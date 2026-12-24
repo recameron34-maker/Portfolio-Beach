@@ -756,3 +756,10 @@ export function wholeWords(parts: readonly TotalPart[], done = false): string | 
     ? null
     : `Every row ${EVERY_ROW[only][done ? 1 : 0]}.`;
 }
+
+/** The line the totals of a large file stand behind: most people look at them once. */
+export const FOLDED_TOTALS = {
+  title: 'Control totals',
+  about: 'What each sheet holds, beside what your own source says.',
+  testId: 'folded-totals',
+};

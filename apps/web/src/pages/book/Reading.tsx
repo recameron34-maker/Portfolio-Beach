@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -15,6 +15,7 @@ import {
   SectionHeader,
 } from '../../components/ui.js';
 import { ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
+import { joinList, plural, upperFirst } from '../../lib/format.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { blockedTitle, useActionLog } from '../../lib/workflow.js';
 import { addedLine } from '../documents/documents.js';
@@ -35,12 +36,12 @@ import {
   readingSentence,
   readyRows,
   rowsText,
-  thingsToSettle,
   whyNoRows,
 } from './book.js';
 import { sayExcept, sayRowLeftOut, saySheetUsed } from './choices.js';
 import { UntilKnown } from './CouldNotLoad.js';
 import { useFileDrop } from './file-drop.js';
+import { Folded } from './Folded.js';
 import { useGoOn } from './go-on.js';
 import {
   bodyOf,
@@ -66,11 +67,20 @@ import { OwnDataOnly } from './OwnDataOnly.js';
 import { usePanelClose } from './panel-close.js';
 import { PaperBeside } from './Paper.js';
 import { RecordResult } from './RecordButton.js';
-import { FROM_ANSWER, READING_VIEWS, TO_CHECK, useShowRows } from './row-views.js';
+import {
+  FROM_ANSWER,
+  NAMED_ABOVE,
+  namedAbove,
+  READING_VIEWS,
+  TO_CHECK,
+  useShowRows,
+} from './row-views.js';
+import type { RowView } from './row-views.js';
 import { RowsSection } from './Rows.js';
 import { SettleSection } from './Settle.js';
+import { LARGE_FILE, thingsToSettle } from './settle.js';
 import { addedBefore, takeIn, whatIsLeft, whatStaysOpen } from './take-in.js';
-import { apartNote, isPartial, openTotals, reasonSubject } from './totals.js';
+import { apartNote, FOLDED_TOTALS, isPartial, openTotals, reasonSubject } from './totals.js';
 import type { TotalsNow } from './totals.js';
 import { TotalsSection } from './Totals.js';
 import { useTotals } from './use-totals.js';
@@ -431,6 +441,19 @@ function LeaveOutButton({
   );
 }
 
+/** What stands behind the one line of a large file, for the person to know whether to open it. */
+function whatIsFolded(reading: BookReading): string {
+  const sheets = reading.sheets.filter(({ use }) => use).length;
+  const skipped = reading.sheets.reduce((sum, sheet) => sum + sheet.skipped.length, 0);
+  return `${upperFirst(
+    joinList([
+      ...(reading.opens.length === 0 ? [] : [`${plural(reading.opens.length, 'record')} it opens`]),
+      `what each column of its ${plural(sheets, 'sheet')} is read as`,
+      ...(skipped === 0 ? [] : [`${plural(skipped, 'line')} left out`]),
+    ]),
+  )}.`;
+}
+
 /* ---- The page ---- */
 
 function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[] }): ReactNode {
@@ -438,6 +461,12 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
   const before = useBefore(reading, roles);
   const totals = useTotals(reading, file.expected);
   const [view, setView] = useState('all');
+  /** The rows a question above was asked to show. */
+  const [named, setNamed] = useState<RowView | null>(null);
+  const views = useMemo(
+    () => (named === null ? READING_VIEWS : [...READING_VIEWS, named]),
+    [named],
+  );
   const showRows = useShowRows();
   /** What came of a record that was added here, for a paper that lacked it. */
   const added = useActionLog();
@@ -481,6 +510,54 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
         {finding.message}
       </Notice>
     ));
+  const given =
+    totals === null ? null : (
+      <TotalsSection
+        now={totals}
+        sheets={reading.sheets}
+        where="reading"
+        partial={isPartial(reading)}
+        made={reading.rows.filter(isFromAnswer).length}
+        onGive={(said) => sayTotals(file.key, said)}
+      />
+    );
+  const rows =
+    reading.rows.length === 0 ? null : (
+      <RowsSection
+        title="Rows"
+        rows={reading.rows}
+        sheets={reading.sheets}
+        paper={paper}
+        by="effect"
+        views={views}
+        view={view}
+        onView={setView}
+        empty={{
+          new: 'No row is new',
+          changed: 'No row changes a record',
+          problem: 'Nothing is left to settle',
+          unchanged: 'No row is on record already',
+          [TO_CHECK]: 'No rate is left to check',
+          [FROM_ANSWER]: 'No payment is made from your answer',
+          [NAMED_ABOVE]: 'None of these rows is in the file any more',
+        }}
+        foot={(row) => <LeaveOutButton file={file} reading={reading} row={row} />}
+      />
+    );
+  const howRead = (
+    <>
+      <HowReadSection file={file} reading={reading} />
+      <LeftOutSection
+        sheets={reading.sheets}
+        rows={reading.rows}
+        paper={paper}
+        choices={file.choices}
+        onSay={(next) => say(file.key, next)}
+      />
+    </>
+  );
+  // Totals that differ from what the person gave stay in sight: a reason is asked for them.
+  const isApart = totals !== null && openTotals(reading, totals).length > 0;
   const read = (
     <KeepPlace>
       <TakenBefore file={file} reading={reading} before={before} roles={roles} />
@@ -490,53 +567,36 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
         file={file}
         reading={reading}
         settled={settled}
-        onShow={(rows) => {
-          setView(rows);
+        onShow={(key, asked) => {
+          setNamed(asked === undefined ? null : namedAbove(asked));
+          setView(asked === undefined ? key : NAMED_ABOVE);
           showRows();
         }}
         onSaid={added.record}
       />
-      {totals === null ? null : (
-        <TotalsSection
-          now={totals}
-          sheets={reading.sheets}
-          where="reading"
-          partial={isPartial(reading)}
-          made={reading.rows.filter(isFromAnswer).length}
-          onGive={(said) => sayTotals(file.key, said)}
-        />
+      {reading.rows.length > LARGE_FILE ? (
+        <>
+          {rows}
+          {given === null ? null : (
+            <Folded {...FOLDED_TOTALS} opens={isApart}>
+              {given}
+            </Folded>
+          )}
+          <Folded title="Check how it was read" about={whatIsFolded(reading)}>
+            <KeepCard file={file} />
+            <OpensSection opens={reading.opens} />
+            {howRead}
+          </Folded>
+        </>
+      ) : (
+        <>
+          {given}
+          <KeepCard file={file} />
+          <OpensSection opens={reading.opens} />
+          {rows}
+          {howRead}
+        </>
       )}
-      <KeepCard file={file} />
-      <OpensSection opens={reading.opens} />
-      {reading.rows.length === 0 ? null : (
-        <RowsSection
-          title="Rows"
-          rows={reading.rows}
-          sheets={reading.sheets}
-          paper={paper}
-          by="effect"
-          views={READING_VIEWS}
-          view={view}
-          onView={setView}
-          empty={{
-            new: 'No row is new',
-            changed: 'No row changes a record',
-            problem: 'Nothing is left to settle',
-            unchanged: 'No row is on record already',
-            [TO_CHECK]: 'No rate is left to check',
-            [FROM_ANSWER]: 'No payment is made from your answer',
-          }}
-          foot={(row) => <LeaveOutButton file={file} reading={reading} row={row} />}
-        />
-      )}
-      <HowReadSection file={file} reading={reading} />
-      <LeftOutSection
-        sheets={reading.sheets}
-        rows={reading.rows}
-        paper={paper}
-        choices={file.choices}
-        onSay={(next) => say(file.key, next)}
-      />
     </KeepPlace>
   );
   return (

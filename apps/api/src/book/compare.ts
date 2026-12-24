@@ -100,8 +100,10 @@ const askingOf = (
     const choice = sheets.find((one) => one.sheet === sheet);
     const said = answerTo(choice, question);
     const isApart = row !== undefined && choice?.except?.[question]?.includes(row) === true;
-    return said === 'yes' && isApart ? 'no' : said;
+    return said !== null && isApart ? 'no' : said;
   },
+  isApart: (sheet, question, row) =>
+    sheets.find((one) => one.sheet === sheet)?.except?.[question]?.includes(row) === true,
   declined: (holders) =>
     declinedBefore(
       tx,

@@ -312,10 +312,15 @@ describe('home dashboard', () => {
         'As of Jun 30, 2025. Emerson Marchetti, portfolio team. Figures cover the positions visible to you.',
       ),
     ).toBeInTheDocument();
-    const work = screen.getByTestId('home-work');
-    expect(tiles.compareDocumentPosition(work) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(work).getByText('Portfolio team')).toBeInTheDocument();
-    expect(within(work).getAllByRole('link')[0]).toHaveTextContent('Add files');
+    // Then the portfolio, and nothing that the menu says already.
+    const attention = screen.getByTestId('home-attention');
+    expect(
+      tiles.compareDocumentPosition(attention) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getByTestId('home-capital')).toBeInTheDocument();
+    expect(screen.getByTestId('home-exposure')).toBeInTheDocument();
+    expect(screen.queryByTestId('home-work')).toBeNull();
+    expect(screen.queryByText('Data health', { selector: 'h2' })).toBeNull();
   });
 
   it('shows a role only the sections it uses: investor relations has no capital activity or data health card', async () => {

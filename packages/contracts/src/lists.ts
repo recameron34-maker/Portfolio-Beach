@@ -413,6 +413,7 @@ export const LISTS = {
   'intake.rows': { ...ofFile('Staged rows'), filters: stagedRows },
   'file.totals': ofFile('Control totals', '/book/files/{id}'),
   'file.figures': ofFile('The book before and after', '/book/files/{id}'),
+  'file.left': ofFile('Rows to settle', '/book/files/{id}'),
   weekly_files: {
     title: 'Weekly files',
     route: '/intake/files',

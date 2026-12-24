@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { BookFinding, BookReading, BookRecord } from '@pb/contracts';
 import { bookReading } from '@pb/contracts';
 import { investmentsFor, recordLacked, withSubjects } from './about-paper.js';
-import { askedBy, thingsToSettle } from './book.js';
-import { rowsWithProblems } from './settle.js';
+import { askedBy } from './book.js';
+import { rowsWithProblems, thingsToSettle } from './settle.js';
 import { standInBook, STAND_IN_FILES } from './test-api.js';
 
 const book = standInBook();

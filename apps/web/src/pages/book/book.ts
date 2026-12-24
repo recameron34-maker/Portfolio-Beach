@@ -45,7 +45,7 @@ import {
 } from '../../lib/format.js';
 import type { FileColumn } from '../../lib/table-file.js';
 import { mayUse, routeRoles } from '../pipeline/pipeline.js';
-import { answersTo, isAboutTotals, listAsked, mayBeEmpty } from './answers.js';
+import { answersTo, listAsked } from './answers.js';
 import { asTyped } from './form-values.js';
 
 /*
@@ -427,7 +427,8 @@ export const standingOfFile = (rows: readonly Pick<BookRow, 'status'>[]): FileSt
 });
 
 /** Rows of a file that nobody has decided on yet. */
-const undecided = (counts: IntakeCounts): number => counts.new + counts.validated + counts.approved;
+export const undecided = (counts: IntakeCounts): number =>
+  counts.new + counts.validated + counts.approved;
 
 /** What became of a file besides its rows, where that is the first thing to say of it. */
 const OUTCOME_WORDS: Readonly<
@@ -842,6 +843,8 @@ export interface NeedItem {
   same?: string;
   /** The rows it is about, when it is not about all of them. */
   rows?: number[] | undefined;
+  /** What it is asked about one by one, wherever in the file its rows stand. */
+  about?: BookSheet['needs'][number]['about'];
 }
 
 /** What a sheet needs of the person: what the reading asks, and what these pages ask of a column. */
@@ -910,6 +913,8 @@ export interface NameItem {
   name: string;
   /** The records it is close to; none when it is close to another new name of the same file. */
   candidates: BookLink['candidates'];
+  /** The other new name of the file it is close to: it can be said to be that one. */
+  otherName?: string;
   /** What the reading says of two new names that are close. */
   reason?: string;
 }
@@ -979,7 +984,13 @@ export function askedBy(reading: Pick<BookReading, 'sheets' | 'rows'>): SettleIt
       const party = bookField(row.kind, finding.field)?.party;
       const name = row.values[finding.field] ?? null;
       if (party !== undefined && name !== null)
-        ask({ party, name, candidates: [], reason: finding.message });
+        ask({
+          party,
+          name,
+          candidates: [],
+          reason: finding.message,
+          ...(finding.otherName === undefined ? {} : { otherName: finding.otherName }),
+        });
     }
   }
   return items;
@@ -1044,22 +1055,27 @@ export const isAskedAbove = (
   needs: BookSheet['needs'],
   row: RowSays,
 ): boolean =>
+  (finding.askedAs !== undefined && needs.some((need) => need.field === finding.askedAs)) ||
   needs.some((need) => isAskedBy(finding, need, row.kind)) ||
   isWordAsked(finding, needs, row) ||
   (finding.code === 'asked' && needs.some((need) => answersTo(need.field) !== undefined));
 
+/** Asked once for the whole file: what its words mean, and whether investments only its figures name are opened. */
+const isAskedOfTheFile = ({ field }: SheetNeed): boolean =>
+  listAsked(field) !== null || field === 'openHeld';
+
 /**
- * What is asked that the rows of a sheet can wait for: what the sheet itself needs, and what the
- * words of the file mean, which is asked once under the first sheet that has them.
+ * What is asked that the rows of a sheet can wait for: what the sheet itself needs, and what is
+ * asked once for the file, under the first sheet that has it.
  */
 export function needsOver(
   sheets: readonly BookSheet[],
   sheet: BookSheet | undefined,
 ): BookSheet['needs'] {
-  const words = sheets
+  const ofTheFile = sheets
     .filter((one) => one !== sheet && one.use)
-    .flatMap((one) => one.needs.filter((need) => listAsked(need.field) !== null));
-  return [...(sheet?.needs ?? []), ...words];
+    .flatMap((one) => one.needs.filter(isAskedOfTheFile));
+  return [...(sheet?.needs ?? []), ...ofTheFile];
 }
 
 /**
@@ -1091,28 +1107,8 @@ export const isSheetLeftOut = (choices: BookChoices, sheet: string): boolean =>
   choices.sheets?.find((one) => one.sheet === sheet)?.use === false;
 
 /** What a reading still asks. About a sheet the person left out nothing is asked any more. */
-const stillAsked = (reading: BookReading, choices: BookChoices): SettleItem[] =>
+export const stillAsked = (reading: BookReading, choices: BookChoices): SettleItem[] =>
   askedBy(reading).filter((item) => item.is !== 'kind' || !isSheetLeftOut(choices, item.sheet));
-
-/** How many things a file still needs of the person, as its line says it: "2 things to settle". */
-export function thingsToSettle(reading: BookReading, choices: BookChoices): number {
-  const rows = reading.rows.filter((row) => hasOwnProblem(row, reading.sheets)).length;
-  return stillAsked(reading, choices).length + (rows > 0 ? 1 : 0);
-}
-
-/**
- * How many open questions hold no row back: a sheet nobody has said the rows of is not read, two
- * new names that are close are opened as two, a word that is in no list is left empty, and a
- * holding is added without what its totals leave open.
- */
-export const openAnyway = (reading: BookReading, choices: BookChoices): number =>
-  stillAsked(reading, choices).filter((item) => {
-    if (item.is === 'kind') return true;
-    if (item.is === 'name') return item.candidates.length === 0;
-    if (isAboutTotals(item.field)) return true;
-    const list = listAsked(item.field);
-    return list !== null && mayBeEmpty(list);
-  }).length;
 
 /* ---- What can be added ---- */
 
@@ -1280,3 +1276,7 @@ export function neededWords(kind: BookKind, fields = bookFieldsOf(kind)): string
     .map((group) => (group.length > 1 ? 'one of ' : '') + oneOfWords(kind, group));
   return joinList([...required, ...groups]);
 }
+
+/** The rows of a file taken in that wait for an answer: they could not be added as they are. */
+export const rowsToSettle = (file: BookFile): BookRow[] =>
+  file.rows.filter(({ status }) => status === 'flagged');

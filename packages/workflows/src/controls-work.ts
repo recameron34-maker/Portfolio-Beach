@@ -199,8 +199,8 @@ export interface WorkItem<A extends WorkAbout> {
 
 /* ---- The day and the week ---- */
 
-/** In the order they are read. */
-export const WORK_GROUPS = ['overdue', 'this_week', 'later', 'no_date'] as const;
+/** In the order they are read: what has no date waits already, and what comes later does not. */
+export const WORK_GROUPS = ['overdue', 'this_week', 'no_date', 'later'] as const;
 export type WorkGroup = (typeof WORK_GROUPS)[number];
 
 /** The Sunday the week ends on; on a Saturday or a Sunday, the week that comes counts as this one. */

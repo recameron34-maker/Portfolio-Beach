@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useParams, useSearch } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
@@ -6,7 +6,7 @@ import { Button } from '@fluentui/react-components';
 import { mayRecordKind } from '@pb/contracts';
 import type { BookCommandBody, BookFile, BookRow } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
-import { previewMode } from '../../app/env.js';
+import { previewMode, privateMode } from '../../app/env.js';
 import { fetchDocumentPaper, meQuery } from '../../app/queries.js';
 import { EmptyLine, Notice, PageHeader, PageSkeleton } from '../../components/ui.js';
 import { ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
@@ -37,6 +37,7 @@ import {
   lowerFirst,
   noticeTone,
   rowsText,
+  rowsToSettle,
   turnedDownBy,
 } from './book.js';
 import { CouldNotLoad, MayBeBehind, UntilKnown } from './CouldNotLoad.js';
@@ -44,25 +45,32 @@ import { DownloadButton } from './DownloadButton.js';
 import { controlTotals } from './downloads.js';
 import { FiguresSection } from './Figures.js';
 import { useFileDrop } from './file-drop.js';
-import { useHeldFiles } from './held-files.js';
+import { Folded } from './Folded.js';
 import { useIsHere } from './is-here.js';
 import { LeftOutSection, TotalsNotice } from './LeftOut.js';
+import { LeftToSettle } from './LeftToSettle.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import { usePanelClose } from './panel-close.js';
 import { PaperBeside } from './Paper.js';
 import { FILE_VIEWS, FROM_ANSWER, goTo, TO_CHECK } from './row-views.js';
 import { RowsSection } from './Rows.js';
+import { LARGE_FILE } from './settle.js';
 import { PanelRefusal } from './SidePanel.js';
 import { setAsideWords, takeBackTitle, takenBackWords } from './take-back.js';
 import { addedBefore } from './take-in.js';
 import { TAKE_BACK_ID, TakeBackSection } from './TakeBack.js';
-import { isPartial, openTotals, reasonSubject } from './totals.js';
+import { FOLDED_TOTALS, isPartial, openTotals, reasonSubject } from './totals.js';
 import type { Held } from './totals.js';
 import { TotalsSection } from './Totals.js';
 import { useKeptTotals, useTotals } from './use-totals.js';
 import './book.css';
 
 const STATUS_ID = 'book-file-status';
+
+/** Whether what was just added is saved, which only the private portal has to say. */
+const Saved = privateMode
+  ? lazy(async () => ({ default: (await import('../../private/SavedLine.js')).SavedLine }))
+  : null;
 
 /** What a command did, from the answer: counted from the rows it was for, never from what was asked. */
 function resultWords(before: BookFile, after: BookFile, body: BookCommandBody): string {
@@ -160,7 +168,8 @@ function FileCommands({
   const { rows } = addable(file.rows.filter(isWaiting), roles);
   const down = turnedDownBy(file.rows, roles);
   const mayAdd = canUse(roles, 'decide') && rows.length > 0;
-  if (!mayAdd && down.length === 0) return null;
+  // What only waits for an answer is turned down where it is said what settles it (LeftToSettle).
+  if (!mayAdd && down.every(({ status }) => status === 'flagged')) return null;
   const addWords = `Add ${rowsText(rows.length)}`;
   const downWords = `Turn down ${rowsText(down.length)}`;
   const outcome: Outcome = {
@@ -446,15 +455,25 @@ function CasesToConfirm({ file }: { file: BookFile }): ReactNode {
 }
 
 /** What still waits in the file and what moves it on, for the person who is reading. */
-function WhatIsLeft({ file, roles }: { file: BookFile; roles: readonly string[] }): ReactNode {
-  const held = useHeldFiles().find((one) => one.taken?.fileId === file.id && one.status === 'held');
+function WhatIsLeft({
+  file,
+  roles,
+  onDone,
+  onFailed,
+}: {
+  file: BookFile;
+  roles: readonly string[];
+  onDone: (words: string) => void;
+  onFailed: (words: string) => void;
+}): ReactNode {
+  const { pending, issue } = useCommands(file, { open: [], settled: () => Promise.resolve() });
   const { forApprover, forDealTeam } = addable(file.rows.filter(isWaiting), roles);
-  const toSettle = file.rows.filter((row) => row.status === 'flagged').length;
-  const one = toSettle === 1;
+  const toSettle = rowsToSettle(file);
   // What is settled is added from the file as it is taken in then: the rows here stay as they were.
-  const later = useOthersOfThisName(file, toSettle > 0 && canUse(roles, 'list')).find(
+  const later = useOthersOfThisName(file, toSettle.length > 0 && canUse(roles, 'list')).find(
     ({ receivedAt }) => receivedAt > file.receivedAt,
   );
+  const down = turnedDownBy(toSettle, roles);
   return (
     <>
       {forApprover.length === 0 ? null : (
@@ -474,31 +493,41 @@ function WhatIsLeft({ file, roles }: { file: BookFile; roles: readonly string[] 
         </Notice>
       )}
       <CasesToConfirm file={file} />
-      {toSettle === 0 ? null : (
-        <Notice tone="watch" testId="left-to-settle">
-          {rowsText(toSettle)} {one ? 'is' : 'are'} left to settle.{' '}
-          {held !== undefined ? (
-            <Link to="/data/add/$key" params={{ key: held.key }}>
-              Settle {one ? 'it' : 'them'}
-            </Link>
-          ) : later !== undefined ? (
-            <>
-              A file of this name was taken in later. What was settled there is added there and
-              stays open here
-              {canUse(roles, 'turnDownUnsettled') ? ': turn it down here once it is' : ''}.{' '}
-              <Link to="/data/files/$id" params={{ id: later.id }}>
-                Open the later one
-              </Link>
-            </>
-          ) : canUse(roles, 'take') ? (
-            <>
-              Add the file again, answer what it asks, and {one ? 'it is' : 'they are'} added.{' '}
-              <Link to="/data/add">Go to Add files</Link>
-            </>
-          ) : null}
-        </Notice>
-      )}
+      <LeftToSettle
+        file={file}
+        roles={roles}
+        later={later}
+        pending={pending}
+        onTurnDown={
+          down.length === 0
+            ? null
+            : (reason) =>
+                issue(
+                  {
+                    command: 'reject',
+                    rowIds: down.flatMap(({ id }) => (id === null ? [] : [id])),
+                    reason,
+                  },
+                  { done: onDone, failed: onFailed, ask: onFailed },
+                )
+        }
+      />
     </>
+  );
+}
+
+/** What comes after a file that is in the book, for whoever loads the next one. */
+function WhatNext({ file, roles }: { file: BookFile; roles: readonly string[] }): ReactNode {
+  const isIn = file.rows.some(
+    ({ status, takenBack }) => status === 'promoted' && takenBack !== true,
+  );
+  if (!isIn || file.source !== 'book' || !canUse(roles, 'take')) return null;
+  return (
+    <p className="pb-book-next" data-testid="what-next">
+      Next: <Link to="/analytics/performance">compare the totals</Link> with your own books, see{' '}
+      <Link to="/data/missing">what is missing</Link>, or{' '}
+      <Link to="/data/add">add the next file</Link>.
+    </p>
   );
 }
 
@@ -559,12 +588,33 @@ function TakenInFile({
     if (cameToTakeBack) goTo(document.getElementById(TAKE_BACK_ID));
   }, [cameToTakeBack]);
   const { documentId } = file;
+  const given =
+    totals === null ? null : (
+      <TotalsSection
+        now={totals}
+        sheets={file.sheets}
+        where="file"
+        partial={isPartial(file)}
+        made={file.rows.filter(isFromAnswer).length}
+        done={!open}
+        failed={kept.failed}
+        onGive={canUse(roles, 'total') && file.takenBack === undefined ? kept.give : null}
+        actions={
+          <DownloadButton
+            label="Download them"
+            file={controlTotals(file, fileSentence(file), totals)}
+            onSaid={log.record}
+          />
+        }
+      />
+    );
   // Asked for each time the paper is shown, so that each reading of it is on the audit trail.
   const original = useCallback(() => fetchDocumentPaper(documentId ?? ''), [documentId]);
   const rows = (
     <>
       <AddedFromAnother file={file} roles={roles} />
-      <WhatIsLeft file={file} roles={roles} />
+      <WhatIsLeft file={file} roles={roles} onDone={onDone} onFailed={onFailed} />
+      <WhatNext file={file} roles={roles} />
       {file.rows.some(isWaiting) ? <TotalsNotice sheets={file.sheets} /> : null}
       {file.findings.map((finding, at) => (
         <Notice key={at} tone={noticeTone(finding)}>
@@ -572,24 +622,12 @@ function TakenInFile({
         </Notice>
       ))}
       <FiguresSection file={file} />
-      {totals === null ? null : (
-        <TotalsSection
-          now={totals}
-          sheets={file.sheets}
-          where="file"
-          partial={isPartial(file)}
-          made={file.rows.filter(isFromAnswer).length}
-          done={!open}
-          failed={kept.failed}
-          onGive={canUse(roles, 'total') && file.takenBack === undefined ? kept.give : null}
-          actions={
-            <DownloadButton
-              label="Download them"
-              file={controlTotals(file, fileSentence(file), totals)}
-              onSaid={log.record}
-            />
-          }
-        />
+      {given !== null && file.rows.length > LARGE_FILE ? (
+        <Folded {...FOLDED_TOTALS} opens={apart.open.length > 0 || kept.failed !== null}>
+          {given}
+        </Folded>
+      ) : (
+        given
       )}
       <RowsSection
         title="Rows"
@@ -675,6 +713,11 @@ function TakenInFile({
       />
       <FileCommands file={file} roles={roles} apart={apart} onDone={onDone} onFailed={onFailed} />
       <ActionStatus latest={log.latest} testId={STATUS_ID} id={STATUS_ID} />
+      {Saved === null || log.latest === null ? null : (
+        <Suspense fallback={null}>
+          <Saved />
+        </Suspense>
+      )}
       {onAgain === null ? null : (
         <MayBeBehind onAgain={onAgain}>
           The portal did not answer when this file was looked at again, so its rows may stand

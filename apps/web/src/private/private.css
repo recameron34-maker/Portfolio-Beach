@@ -133,6 +133,27 @@
   color: var(--pb-bad-ink);
 }
 
+/* Beside what was just added: whether it is saved, so the tab is not closed too soon. */
+.pb-saved-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--pb-space-2);
+  max-width: 68ch;
+  margin: var(--pb-space-3) 0 0;
+  font-weight: 500;
+}
+.pb-saved-line::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--pb-watch);
+}
+.pb-saved-line[data-saved='true']::before {
+  background: var(--pb-good);
+}
+
 /* Over the page: what someone else saved. */
 .pb-private-news {
   margin-bottom: var(--pb-space-4);

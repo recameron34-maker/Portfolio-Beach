@@ -123,6 +123,8 @@ export interface RoleNav {
   more: NavLink[];
   /** The Data links that are not part of the role's own group. */
   data: NavLink[];
+  /** What is opened now and then, behind one line: the private portal alone has it so. */
+  seldom: NavLink[];
 }
 
 /**
@@ -130,6 +132,20 @@ export interface RoleNav {
  * and the schedule of the team.
  */
 const FIRST: ReadonlySet<string> = new Set(['/', '/work', '/schedule']);
+
+/**
+ * What the private portal has behind one line of its menu (decision 0041, D52): pages about the
+ * record itself and settings. With them in sight its menu was taller than a screen, and the line
+ * that leads to the versions and the team stood below its edge.
+ */
+const SELDOM: ReadonlySet<string> = new Set([
+  '/data/health',
+  '/data/dictionary',
+  '/data/taxonomy',
+  '/data/exceptions',
+  '/assistants',
+  '/admin/flags',
+]);
 
 /** The page an area opens on: its own, or the first of its tabs that this build has. */
 const openOn = (area: string): string =>
@@ -142,8 +158,25 @@ export function navFor(focus: RoleFocus | null): RoleNav {
     label: item.label,
     href: focus?.landing[item.to] ?? openOn(item.to),
   });
+  if (privateMode) {
+    const inSight = (item: { to: string }): boolean => !SELDOM.has(item.to);
+    const areas = orderByFocus(NAV_GROUPS, [...FIRST, ...(focus?.nav ?? [])]);
+    return {
+      area: null,
+      focus: areas.filter(inSight).map(link),
+      more: [],
+      data: DATA_GROUP.filter(inSight).map(link),
+      seldom: [...DATA_GROUP, ...NAV_GROUPS].filter((item) => !inSight(item)).map(link),
+    };
+  }
   if (focus === null)
-    return { area: null, focus: NAV_GROUPS.map(link), more: [], data: DATA_GROUP.map(link) };
+    return {
+      area: null,
+      focus: NAV_GROUPS.map(link),
+      more: [],
+      data: DATA_GROUP.map(link),
+      seldom: [],
+    };
   const every = [...NAV_GROUPS, ...DATA_GROUP];
   const own = focus.nav
     .map((to) => every.find((item) => item.to === to))
@@ -156,6 +189,7 @@ export function navFor(focus: RoleFocus | null): RoleNav {
     focus: [...first, ...own].map(link),
     more: rest(NAV_GROUPS),
     data: rest(DATA_GROUP),
+    seldom: [],
   };
 }
 

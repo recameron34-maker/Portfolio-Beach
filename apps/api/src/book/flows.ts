@@ -23,6 +23,10 @@ const COLUMNS: readonly (readonly [string, string])[] = [
 ];
 export const FLOW_FIELDS = [...COLUMNS.map(([field]) => field), 'amount'] as const;
 
+/** The column that holds one type of flow; null for a type that has none. */
+export const columnOf = (type: string): string | null =>
+  COLUMNS.find(([, held]) => held === type)?.[0] ?? null;
+
 /** One amount of a row. */
 export interface Part {
   field: string;
@@ -76,7 +80,7 @@ export function isTotal(values: BookValues): boolean | null {
 /* ---- What the signs of a sheet mean ---- */
 
 /** What the money did. One sheet writes each of the three with one sign. */
-type Sort = 'paid' | 'received' | 'cost';
+export type Sort = 'paid' | 'received' | 'cost';
 const goesOut = (type: string): boolean => D(asKept('', type, '1')).isNegative();
 export const sortOf = (type: string): Sort =>
   !goesOut(type) ? 'received' : type === CONTRIBUTION ? 'paid' : 'cost';
@@ -149,6 +153,12 @@ export class LedgerSigns {
       ? [signs.below, signs.above]
       : [signs.above, signs.below];
     return mine <= others ? others : 0;
+  }
+
+  /** Whether as many amounts of its sort have the one sign as the other, so that neither is the odd one. */
+  isEven(row: DraftRow, type: string): boolean {
+    const signs = this.sheets.get(row.sheet)?.signs[sortOf(type)];
+    return signs?.above === signs?.below;
   }
 
   /** Something received that is negative, where what was paid is negative too: by its sign it was paid. */
