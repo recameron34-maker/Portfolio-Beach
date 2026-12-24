@@ -478,7 +478,12 @@ function otherCaseSheet(places: readonly SaidAt[]): BookFinding | null {
 export function plannedSheet(
   table: GridTable,
   recognition: Recognition,
-  { titleRows, fileName, only }: { titleRows: number; fileName: string; only: boolean },
+  {
+    titleRows,
+    fileName,
+    only,
+    today,
+  }: { titleRows: number; fileName: string; only: boolean; today?: string | undefined },
 ): BookFinding | null {
   const { kind, use } = recognition;
   // Who is only expected to come in is no client yet, and a list of them has no figures.
@@ -507,6 +512,7 @@ export function plannedSheet(
       table,
       { kind, columns: recognition.columns },
       only ? places : places.slice(0, -1),
+      today,
     );
   const [text, says, cell] = said;
   const what = saysOf(text);

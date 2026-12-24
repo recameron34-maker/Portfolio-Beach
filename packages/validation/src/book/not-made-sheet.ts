@@ -1,11 +1,12 @@
 import type { BookFinding, BookKind } from '@pb/contracts';
 import { makingOfClients, noClientBy } from './no-client.js';
-import { ONCE_MADE, makingOf } from './not-made.js';
+import { ONCE_MADE, isOnlyApproved, isProForma, makingOf } from './not-made.js';
 import type { Making } from './not-made.js';
 import { isPlanned } from './plan-words.js';
 import type { BookCell } from './reading.js';
 import type { ColumnUse } from './recognize.js';
 import { say } from './say.js';
+import { isListAhead } from './still-to-come.js';
 import type { GridTable, TableColumn } from './table.js';
 import { isGap } from './values.js';
 
@@ -24,6 +25,9 @@ export const NO_RECORD: Partial<Record<BookKind, { why: string; made: string }>>
   holding: { why: 'What is not invested yet is not held', made: 'invested' },
   client: { why: 'Who has not signed yet is no client', made: 'clients' },
 };
+
+/** Why a book that is pro forma is none: "Pro forma portfolio after Project Cedar". */
+const AS_IF = 'Pro forma is how it would stand once something else is done';
 
 const ROWS_LOOKED_AT = 2000;
 const YES = /^(?:yes|y|true|x|[\u2713\u2714])$/i;
@@ -72,6 +76,19 @@ function isOfYears(table: GridTable, columns: readonly ColumnUse[]): boolean {
   return Math.max(...years.map(Number)) - Math.min(...years.map(Number)) > 1;
 }
 
+/** Whether a column gives the day each row was made on, and is called so: "Signed on", and not "Date" alone. */
+const hasOwnDay = (columns: readonly ColumnUse[], kind: BookKind): boolean =>
+  columns.some(
+    ({ field, strength, column: { heading } }) =>
+      (field === 'commitmentDate' || field === 'entryDate') &&
+      (strength === 'strong' || makingOf(heading.text, kind) === 'made'),
+  );
+
+/** The kinds that are made on one day, which a title can put ahead of today for all of them. */
+const MADE_ONCE: ReadonlySet<BookKind> = new Set(['commitment', 'client_commitment', 'holding']);
+/** What a title says that leaves open whether its rows were made: "Approved at IC", "Commitments 2027". */
+type Before = 'approved' | 'ahead';
+
 /** A text over a table or its name, how to say where it stands, and its cell. */
 type SaidAt = readonly [text: string, says: string, cell: string | null];
 
@@ -80,23 +97,33 @@ export function notMadeSheet(
   table: GridTable,
   { kind, columns }: { kind: BookKind; columns: readonly ColumnUse[] },
   places: readonly SaidAt[],
+  today: string | undefined,
 ): BookFinding | null {
   const none = NO_RECORD[kind];
   if (none === undefined) return null;
   // "Proposals" over investments with a value names what is proposed for them.
   const isMade = hasMoved(table, columns) || isOfYears(table, columns);
-  const sayingOf = (text: string): Making | null => {
+  const isOpen = MADE_ONCE.has(kind) && !isMade && !hasOwnDay(columns, kind);
+  const sayingOf = (text: string): Making | Before | null => {
     const making = kind === 'client' ? makingOfClients(text) : makingOf(text, kind);
-    return making === 'meant' && isMade ? null : making;
+    if (making !== null) return making === 'meant' && isMade ? null : making;
+    if (!isOpen) return null;
+    if (isOnlyApproved(text, kind)) return 'approved';
+    return isListAhead(text, today) ? 'ahead' : null;
   };
   const said = places.find(([text]) => sayingOf(text) !== null);
   if (said === undefined) return null;
   const [text, says, cell] = said;
   const making = sayingOf(text);
-  if (making === 'made' || tellsWhich(table, kind)) return null;
+  if (making === null || making === 'made' || tellsWhich(table, kind)) return null;
+  const before: Readonly<Record<string, string>> = {
+    approved: `Approved is not yet ${none.made}`,
+    ahead: 'That time has not come yet',
+  };
+  const why = isProForma(text) ? AS_IF : (before[making] ?? none.why);
   const message =
     making === 'both'
       ? `${says} "${text}", and nothing on the sheet says which of its rows are ${none.made}, so none is read. If all of them are, say what its rows are and they are read.`
-      : `${says} "${text}". ${none.why}, so nothing on it is read. If these are ${none.made}, say what its rows are and they are read.`;
+      : `${says} "${text}". ${why}, so nothing on it is read. If these are ${none.made}, say what its rows are and they are read.`;
   return say('planned', 'warning', message, null, cell);
 }

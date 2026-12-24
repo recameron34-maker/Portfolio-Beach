@@ -639,7 +639,7 @@ function keepApart(draft: Draft): void {
 }
 
 /** Leaves out a sheet whose name or title says that its figures are planned, until a person says what they are. */
-function leavePlanned(draft: Draft, { fileName, only }: SheetContext): void {
+function leavePlanned(draft: Draft, { fileName, only, today }: SheetContext): void {
   const { recognition, table, entry, choice, titleRows } = draft;
   if (recognition === null || table === null || entry !== undefined) return;
   if (choice?.kind !== undefined) return;
@@ -648,7 +648,7 @@ function leavePlanned(draft: Draft, { fileName, only }: SheetContext): void {
   const isOpen = or !== undefined || recognition.finding?.code === RUNS_AHEAD;
   const [found] = [kind, ...(or === undefined ? [] : [or])].flatMap((one) => {
     const of = isOpen ? { ...recognition, kind: one, use: true } : recognition;
-    const finding = plannedSheet(table, of, { titleRows, fileName, only });
+    const finding = plannedSheet(table, of, { titleRows, fileName, only, today });
     return finding === null || (isOpen && finding.code !== 'planned') ? [] : [{ of, finding }];
   });
   if (found === undefined) return;
