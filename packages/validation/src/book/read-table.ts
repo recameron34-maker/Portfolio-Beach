@@ -72,6 +72,7 @@ import { asOwed } from './taken-off.js';
 import { dayOrQuarter, labelOf, takeFacts } from './table-facts.js';
 import type { FileContext } from './table-facts.js';
 import { termOf, wordsOfList } from './terms.js';
+import { typesOfClasses } from './terms-in-words.js';
 import { totalsOf } from './totals.js';
 import { reportCurrencyOf, twinOf } from './two-currencies.js';
 import type { ReportCurrency } from './two-currencies.js';
@@ -448,6 +449,7 @@ class TableReader {
     );
     this.turnWhatIsTakenOff(drafts);
     this.takeSigns(drafts);
+    this.takeClassTypes(drafts);
     const currencies = this.settleCurrency(drafts, sorted.titles);
     this.askBlanks(this.isOfPositions ? takeFromParts(kind, drafts) : drafts);
     this.askTypes(drafts);
@@ -1029,8 +1031,10 @@ class TableReader {
     return reading;
   }
   /** Reads a cell; an ID as the name it stands for. */
-  private readOne({ field, style, use }: ReadColumn, cell: BookCell): CellReading {
+  private readOne({ field, style, use }: ReadColumn, whole: BookCell): CellReading {
     const { file } = this.input;
+    const cell = use.piece === undefined ? whole : use.piece(whole);
+    if (cell === null) return { value: null };
     if (use.part === 'mixed' && isSecurity(cell.text)) return { value: null };
     const behind = this.securityBehind(field, cell.text);
     if (behind !== null) {
@@ -1163,6 +1167,32 @@ class TableReader {
     if (said !== null) this.findings.push(said);
   }
 
+  /** Where no column gives the type of a security, the name of its class can. */
+  private takeClassTypes(drafts: readonly Draft[]): void {
+    const { kind, recognition, file } = this.input;
+    const field = bookField(kind, 'securityType');
+    if (field === undefined || this.fields.has(field.key) || recognition.plain === true) return;
+    const classOf = ({ values }: Draft): string | null =>
+      values.get('securityClass')?.value ?? null;
+    const found = typesOfClasses(
+      drafts.flatMap((draft) => classOf(draft) ?? []),
+      file,
+    );
+    if (found === null) return;
+    const { types, finding, asked } = found;
+    const isGiven = this.given.has(field.key);
+    // An answer is for the classes whose names do not say it, and for all of them where each does.
+    if (asked === null && isGiven) return;
+    for (const draft of drafts) {
+      const term = types.get(classOf(draft) ?? '');
+      const cell = draft.values.get('securityClass')?.cell ?? null;
+      if (term !== undefined) draft.values.set(field.key, { field, value: term.code, cell });
+    }
+    this.findings.push(finding);
+    this.forget(field.key);
+    if (asked !== null && !isGiven) this.need(field.key, field.label, asked);
+  }
+
   /** One record for every date a row has a figure at. */
   private draftsByDay(record: RecordRow, place: number): Draft[] {
     const { table, kind } = this.input;
@@ -1239,7 +1269,9 @@ class TableReader {
           ? this.readingAt(record.index, column)
           : this.readOne(column, carried.cell);
       const value = reading?.value ?? null;
-      const text = (carried?.cell ?? table.grid.rows[record.index]?.[index])?.text.trim() ?? '';
+      const whole = carried?.cell ?? table.grid.rows[record.index]?.[index];
+      const said = whole === undefined ? undefined : (column.use.piece?.(whole) ?? whole);
+      const text = said?.text.trim() ?? '';
       if (column.use.part === 'mixed' && isSecurity(text)) part = text;
       else part ??= this.securityBehind(field, text)?.security ?? null;
       if (reading !== undefined) this.judge(reading, column, { at, text, row }, findings);

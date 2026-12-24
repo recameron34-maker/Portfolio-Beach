@@ -108,6 +108,7 @@ import {
   whoseFund,
 } from './whose-fund.js';
 import { leaveOtherNumbers } from './whose-number.js';
+import type { BookCell } from './reading.js';
 
 /*
  * What a table holds and which of its columns is what (decision 0041, D7). Every kind is tried:
@@ -165,6 +166,8 @@ export interface ColumnUse {
   isSaid?: true;
   /** It names whoever a payment is with: the rows that are of no investment, zero-based, with the reason of each. */
   others?: ReadonlyMap<number, string>;
+  /** The part of a cell that gives the field, where one cell gives several; null where it has none. */
+  piece?: (cell: BookCell) => BookCell | null;
 }
 
 /** A question the rows of a sheet wait on, that is no field of its kind. */
