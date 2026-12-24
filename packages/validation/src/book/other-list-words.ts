@@ -444,6 +444,36 @@ export const SUBJECTS: readonly Subject[] = [
     unless: /^(?:fair value|value|nav|stage)$/,
   },
   {
+    is: 'a list of what fees come to',
+    so: 'The book keeps a fee with the day it was paid or in the call it was part of, and not what it is counted on',
+    tells:
+      /^(?:(?:management |advisory |performance |monitoring |net )?fees?) (?:amount|due|payable|charged|billed|accrued|this quarter|for the (?:quarter|period|year)|q[1-4](?: ?\d+)?)$/,
+    called:
+      /^(?:\w+ )?fees$|\b(?:management|advisory|monitoring|partnership|performance|incentive|manager) fees?\b.*\b(?:charged|billed|accrued|by (?:quarter|period|year|month|vehicle|fund)|calculation|calc|q[1-4]|fy ?\d+|20\d\d)\b|\bfee (?:calc\w*|billing|accruals?|run)\b|\bfees? (?:charged|billed|by (?:quarter|period|year|month|vehicle|fund))\b/,
+    beside: [
+      /^(?:fee )?(?:basis|base)(?: amount)?$|^(?:charged|calculated|billed|counted) on$/,
+      /^(?:(?:annual|yearly|fee) )?rate(?: p ?a)?$|^% (?:p ?a|per year|a year)$/,
+      /^(?:billing )?(?:quarter|period|month|year)$/,
+      /\bfees?\b/,
+      /^(?:ltm|ytd|12 months|full year|year to date)$/,
+    ],
+    // What each client committed, or each fund charges by its terms, is on record all the same.
+    rulesOut: [
+      'holding',
+      'vehicle',
+      'commitment',
+      'statement',
+      'mark',
+      'fund',
+      'company',
+      'sponsor',
+      'cash_flow',
+    ],
+    takes: ['cost', 'committed', 'fee', 'expense', 'feesInPeriod', 'managementFee', 'value'],
+    unless:
+      /^(?:date|(?:value|due|notice|payment|closing) date|paid(?: on)?|due|vintage|carry|carried interest|hurdle|pref(?:erred return)?)$/,
+  },
+  {
     is: 'a list of the customers of a company',
     so: 'The clients in the book are our own, and not the customers of a company',
     rows: /^(?:customers?|customer name|end customers?|kunden?|kundenname)$/,
