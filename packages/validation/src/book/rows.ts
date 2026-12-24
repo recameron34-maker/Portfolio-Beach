@@ -529,6 +529,8 @@ class Sorter {
   private hasNobody = false;
   /** The columns that say which rows are planned. */
   private readonly plans: readonly ReadonlyMap<number, string>[];
+  /** The rows of a list of payments that are with nobody we invest in. */
+  private readonly others: ReadonlyMap<number, string>;
   /** Totals of what is so far beside a total of what is not: each is over a part of the rows. */
   private besideOther: ReadonlySet<number> = new Set();
   /** How many rows are left out so far as planned, or as sums of others. */
@@ -568,6 +570,7 @@ class Sorter {
       kind === 'cash_flow' ? columns.find(({ field }) => field.key === 'amount') : undefined;
     this.flows = this.amount === undefined ? null : new FlowSums(this.flowType === null);
     this.plans = uses.flatMap(({ planned }) => planned ?? []);
+    this.others = new Map(uses.flatMap(({ others }) => [...(others ?? [])]));
     // The companies of a fund are a list of names until a sheet has figures of them.
     this.isList =
       !BOOK_KIND_SPECS[kind].figures || (kind === 'fund_holding' && this.money.length === 0);
@@ -702,6 +705,8 @@ class Sorter {
 
   /** A row whose names are none: "Calls expected", "Other investors". A person's choice of the column stands. */
   private ofNobody(row: number): ReturnType<typeof rowOfNobody> {
+    const other = this.others.get(row);
+    if (other !== undefined) return { reason: other, isOfFigures: false };
     const names = this.identity.flatMap(({ field: { key, party }, index, use }) => {
       const text = this.textOf(row, index);
       const isKnown =
@@ -1216,6 +1221,7 @@ class Sorter {
         this.skip(row, plain ? REASONS.total : (silent.reason ?? unsaid));
         if (silent.total !== null) this.out.totals.push(silent.total);
         since = this.out.records.length;
+        this.besideSince = this.beside.length;
         continue;
       }
       const ofNobody = this.ofNobody(row);
@@ -1707,12 +1713,12 @@ class Sorter {
         return exact === null ? sum : sum.plus(exact);
       }, this.between(from, to)(column));
     };
-  /** Whether a row adds up the records over it with rows that are left out for their day or their state. */
-  private isOfBoth(row: number, since: number): boolean {
+  /** Whether a row adds up the records over it with rows among them that are left out. */
+  private isOfBoth(row: number, since: number, leftOut: readonly number[]): boolean {
     const { records } = this.out;
     return [since, 0].some((from) => {
       const start = records[from - 1]?.index ?? -1;
-      const apart = this.apart.filter((one) => one > start);
+      const apart = leftOut.filter((one) => one > start);
       if (apart.length === 0 || records.length - from + apart.length < 2) return false;
       return this.addsUp(row, this.withRows(from, records.length, apart));
     });
@@ -1896,7 +1902,10 @@ class Sorter {
     if (other) return null;
     const covers = this.silentCover(row, since);
     if (covers.length > 1) return { total: { index: row, label: '', covers } };
-    if (this.isOfBoth(row, since)) return { total: null, reason: REASONS.totalApart };
+    if (this.isOfBoth(row, since, this.apart)) return { total: null, reason: REASONS.totalApart };
+    const beside = this.beside.slice(this.besideSince);
+    if (this.isOfBoth(row, since, beside) || this.isOfBoth(row, 0, this.beside))
+      return { total: null, reason: this.withOthers() };
     const { flows, amount } = this;
     const stated = amount === undefined ? null : this.input.exactOf(row, amount);
     if (flows === null || stated === null) return null;

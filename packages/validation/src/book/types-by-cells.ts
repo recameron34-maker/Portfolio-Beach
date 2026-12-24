@@ -40,12 +40,15 @@ function saysWhat(
   at: number,
   amounts: readonly number[],
   types: TermWords,
+  others?: ReadonlyMap<number, string>,
 ): boolean {
   const { grid, header, end, repeats } = table;
   let named = 0;
   for (let row = header + 1; row < end; row += 1) {
     const cells = grid.rows[row] ?? [];
     const text = cells[at]?.text ?? '';
+    // What is paid to an auditor is no payment of the list, and says so in words of its own.
+    if (others?.has(row) === true) continue;
     if (repeats.has(row) || amounts.every((amount) => amountIn(cells[amount]) === null)) continue;
     const isLine = cells.some(
       ({ kind, text: day }) => kind === 'date' || (kind === 'text' && dateParts(day) !== null),
@@ -87,10 +90,11 @@ export function typeByCells(
   if (amount === undefined) return null;
   const named = uses.find(({ field }) => field === 'flowType');
   if (named?.strength === 'given') return null;
+  const others = uses.find((use) => use.others !== undefined)?.others;
   const isOne = (use: ColumnUse): boolean => {
     const { numbers, dates, filled } = contentsOf(use);
     if (filled === 0 || numbers > 0 || dates > 0) return false;
-    return saysWhat(table, use.column.index, [amount.column.index], types);
+    return saysWhat(table, use.column.index, [amount.column.index], types, others);
   };
   // "Type" over instruments, beside a remark that says what moved.
   if (named !== undefined && isOne(named)) return null;

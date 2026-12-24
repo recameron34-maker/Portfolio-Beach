@@ -29,6 +29,7 @@ import { besideTable, choicesFor, labelsBeside, nameOnSheet } from './labels-bes
 import type { SheetPart } from './labels-beside.js';
 import { OF_NO_NAMES, ofNoNames } from './list-of-nobody.js';
 import { FileNames } from './names.js';
+import { WITH_WHOM_CODE, namesPayees, onlyOthers } from './payees.js';
 import { readOnItsSide, withWholeSides } from './on-its-side.js';
 import { OTHER_LIST, isHeadOfList, otherList } from './other-lists.js';
 import { isOfPlans } from './plan-words.js';
@@ -552,7 +553,8 @@ function recognizeDraft(
     (own === null ? null : notRead(table, draft.recognition.kind, own)) ??
     onlyRates(read, draft.recognition, context) ??
     knownByLittle(read, draft.recognition, context) ??
-    ofNoNames(read, draft.recognition, context);
+    ofNoNames(read, draft.recognition, context) ??
+    onlyOthers(read, draft.recognition, isSaid);
   if (other === null) return;
   draft.turned = null;
   draft.recognition = other;
@@ -576,7 +578,7 @@ function leaveOthers(draft: Draft, context: SheetContext, names: FileNames): voi
 /** The fields that say which investment some figures are of. */
 const PARTIES = ['fund', 'company', 'investmentNumber'] as const;
 /** What can be settled by the names on the other sheets: whose fund it is, whose total it is. */
-const AGAIN: ReadonlySet<string> = new Set(['which_kind', OF_OUR_OWN]);
+const AGAIN: ReadonlySet<string> = new Set(['which_kind', OF_OUR_OWN, WITH_WHOM_CODE]);
 
 /**
  * A sheet someone added to the entry workbook: what was summed up, left out or not sure. It is
@@ -969,7 +971,8 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     // A name alone over some figures is whose they are once another sheet lists it.
     const isOpen = draft.turned !== null || draft.recognition?.finding?.code === 'by_party';
     // Whose fund a list is of can be known from another sheet that names it.
-    const isAgain = AGAIN.has(draft.recognition?.finding?.code ?? '');
+    const isAgain =
+      AGAIN.has(draft.recognition?.finding?.code ?? '') || namesPayees(draft.recognition);
     const again = isAgain ? { ...contextOf(draft), known: names } : contextOf(draft);
     if (isOpen || (draft.page !== undefined && !isEntryWorkbook)) {
       const own = ofGrids.find((one) => one.drafts.includes(draft))?.drafts;
