@@ -21,6 +21,8 @@ const READ_IN_A_CORRECTION = [
   'core.commitment',
   'core.lp_commitment',
   'core.record_alias',
+  'rel.client_person',
+  'rel.client_record',
   'rpt.approved_statistic',
   'rpt.disclosure',
   'rpt.weekly_issue',
@@ -1060,6 +1062,9 @@ describe('migrations', () => {
       'ops.data_exception',
       'ops.schedule_entry',
       'ops.task',
+      'rel.client_answer',
+      'rel.client_person',
+      'rel.client_record',
       'rel.contact',
     ]);
     // Staged files and their rows carry the mark too, and stay readable: the page of a file says

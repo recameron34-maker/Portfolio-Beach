@@ -58,7 +58,9 @@ export const meansAll = (name: string): boolean => isMadeOf(name, ALL, OF_WHAT);
 
 /** A word for a currency that firms are called by as well. */
 const OF_FIRMS = 'sterling';
-const BESIDE_A_CURRENCY = setOf('denominated equivalent equiv exposure sleeve bucket book sum');
+const BESIDE_A_CURRENCY = setOf(
+  'denominated equivalent equiv exposure sleeve bucket book sum converted to into',
+);
 /** The currency that a name is, beside what the rows are: "EUR", "US dollar investments". Null for any other. */
 export function currencyAsName(name: string): string | null {
   const beside = [ALL, OF_WHAT, BESIDE_A_CURRENCY];

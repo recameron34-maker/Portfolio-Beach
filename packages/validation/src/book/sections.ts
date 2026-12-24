@@ -117,6 +117,14 @@ export const IDENTITY: Readonly<Record<BookKind, readonly string[]>> = {
   exchange_rate: ['currency'],
   security: ['company', 'investmentNumber'],
   security_right: ['company', 'investmentNumber'],
+  client_person: ['fullName'],
+  client_meeting: ['client'],
+  client_request: ['client'],
+  client_report: ['client'],
+  client_term: ['client'],
+  client_interest: ['client'],
+  client_date: ['client'],
+  client_answer: ['question'],
 };
 
 /** The fields that name an investment, or the fund it is in. */

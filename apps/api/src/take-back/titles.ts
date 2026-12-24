@@ -68,6 +68,9 @@ export async function namesOf(tx: Tx, ids: ReadonlySet<string>, zone: string): P
     union all select t.id::text, t.name from core.portfolio_company t where t.id in (select id from asked)
     union all select t.id::text, t.name from deal.opportunity t where t.id in (select id from asked)
     union all select t.id::text, t.full_name from rel.contact t where t.id in (select id from asked)
+    union all select t.id::text, t.full_name from rel.client_person t where t.id in (select id from asked)
+    union all select t.id::text, coalesce(t.subject, t.about) from rel.client_record t where t.id in (select id from asked)
+    union all select t.id::text, t.question from rel.client_answer t where t.id in (select id from asked)
     union all select t.id::text, t.title from doc.document t where t.id in (select id from asked)
     union all select t.id::text, t.short_name from mon.security_class t where t.id in (select id from asked)
     union all select i.id::text, concat_ws(' in ', coalesce(c.name, f.name, i.investment_number), v.name)
@@ -226,8 +229,15 @@ const SILENT: ReadonlySet<string> = new Set([
   'changed_by',
   'by_rule',
 ]);
-export const saysNothing = (column: string): boolean =>
-  SILENT.has(column) || column.endsWith('_by') || column.endsWith('_at');
+/** Columns with the name of somebody the team wrote down, and not of who did something here. */
+const WRITTEN: ReadonlySet<string> = new Set([
+  'core.client.looked_after_by',
+  'rel.client_answer.approved_by',
+  'rel.client_record.next_step_by',
+]);
+export const saysNothing = (table: string, column: string): boolean =>
+  SILENT.has(column) ||
+  ((column.endsWith('_by') || column.endsWith('_at')) && !WRITTEN.has(`${table}.${column}`));
 
 export function labelOf(column: string): string {
   const called = CALLED[column];

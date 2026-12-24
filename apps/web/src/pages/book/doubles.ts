@@ -14,7 +14,7 @@ import type {
 import { BOOK_KIND_SPECS, bookField } from '@pb/validation';
 import { joinList } from '../../lib/format.js';
 import { dayOf } from '../intake/intake.js';
-import { count, lowerFirst, valueText } from './book.js';
+import { count, currencyOf, lowerFirst, valueText } from './book.js';
 
 /*
  * What the pages say of two records that are one (decision 0041 D39). Pure: the API works out what
@@ -108,13 +108,20 @@ const labelOf = (kind: DoubleKind, field: string): string =>
 
 type Side = 'stays' | 'leaves';
 
+/** The currency one of the two has, by what is asked of each field that names one. */
+const currencyIn = (
+  { fields }: Pick<DoublePair, 'fields'>,
+  valueOf: (field: DoubleField) => string | null,
+): string | null =>
+  currencyOf({ values: Object.fromEntries(fields.map((one) => [one.field, valueOf(one)])) });
+
 /** One value of one side as its form shows it, in the currency that side has. */
 export function sideText(
   pair: Pick<DoublePair, 'kind' | 'fields'>,
   field: DoubleField,
   side: Side,
 ) {
-  const currency = pair.fields.find((one) => one.field === 'currency')?.[side] ?? null;
+  const currency = currencyIn(pair, (one) => one[side]);
   return valueText(bookField(pair.kind, field.field), field[side], currency);
 }
 
@@ -161,7 +168,7 @@ export const goesBackWords = (pair: Pick<DoublePair, 'kind' | 'fields'>): string
   pair.fields
     .filter(({ takes }) => takes)
     .map((field) => {
-      const currency = pair.fields.find((one) => one.field === 'currency')?.stays ?? null;
+      const currency = currencyIn(pair, (one) => (one.takes ? one.before : one.stays));
       const before =
         field.before === null
           ? 'no value'

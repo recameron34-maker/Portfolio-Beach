@@ -32,6 +32,7 @@ import {
   History16Regular,
   Home16Regular,
   Navigation20Regular,
+  People16Regular,
   PuzzlePiece16Regular,
   QuestionCircle16Regular,
   Scales16Regular,
@@ -54,7 +55,7 @@ import type { NavLink } from '../lib/role-focus.js';
 import { RoleFocusContext } from '../lib/role-focus-context.js';
 import { userLabel } from '../lib/roles.js';
 import { DeskContext } from '../private/desk-context.js';
-import { GUIDE_LINK, PRIVATE_LINKS, TEAM_LINK } from '../private/nav.js';
+import { GUIDE_LINK, PRIVATE_LINKS, RELATIONS_LINK, TEAM_LINK } from '../private/nav.js';
 import { DrawerSlide, useReducedMotion } from './motion.js';
 import { SearchBox } from './SearchBox.js';
 import { byRole, initialsOf, roleWords } from './people.js';
@@ -101,6 +102,7 @@ const NAV_ICONS: Record<string, ReactNode> = {
   '/data/weekly': <CalendarWorkWeek16Regular />,
   '/data/lookthrough': <Eye16Regular />,
   '/data/exceptions': <Warning16Regular />,
+  [RELATIONS_LINK.to]: <People16Regular />,
   [GUIDE_LINK.to]: <QuestionCircle16Regular />,
   [TEAM_LINK.to]: <History16Regular />,
 };

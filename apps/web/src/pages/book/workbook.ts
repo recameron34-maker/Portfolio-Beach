@@ -1,3 +1,4 @@
+import { isRelationKind } from '@pb/contracts';
 import type { BookKind, BookRecord } from '@pb/contracts';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, entryHeading, laterColumnsOf } from '@pb/validation';
 import type { BookField, LaterColumn } from '@pb/validation';
@@ -70,7 +71,11 @@ function cellOf(field: BookField, value: string | null): StyledCell {
 }
 
 /** Fields that workbook has no column for. A sheet gets one where a record of it holds such a field. */
-const NOT_ASKED: Readonly<Partial<Record<BookKind, readonly string[]>>> = { deal: ['note'] };
+const NOT_ASKED: Readonly<Partial<Record<BookKind, readonly string[]>>> = {
+  deal: ['note'],
+  // What investor relations knows of a client has a workbook of its own (decision 0041 D40).
+  client: BOOK_KIND_SPECS.client.fields.flatMap(({ key }) => (key === 'client' ? [] : key)),
+};
 /** Six digits of a colour of the brand, as a workbook writes them. */
 const ink = (hex: string): string => hex.slice(1).toUpperCase();
 /** How much a heading is needed, in the colours of the brand (docs/06). */
@@ -192,8 +197,9 @@ export function fieldsGiven(
 }
 
 export const bookSheets = (onRecord: OnRecord): StyledSheetInput[] =>
-  BOOK_KIND_ORDER.map((kind) => {
+  BOOK_KIND_ORDER.flatMap((kind) => {
     const records = onRecord[kind] ?? [];
+    if (records.length === 0 && isRelationKind(kind)) return [];
     const fields = fieldsGiven(kind, records);
     return sheetOfKind(
       kind,

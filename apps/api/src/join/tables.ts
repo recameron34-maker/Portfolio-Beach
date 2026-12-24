@@ -79,6 +79,8 @@ const LINKS: Readonly<Record<DoubleKind, readonly string[]>> = {
     'core.lp_commitment.client_id',
     'core.record_alias.client_id',
     'deal.allocation.client_id',
+    'rel.client_person.client_id',
+    'rel.client_record.client_id',
   ],
   contact: ['doc.expected_reminder.contact_id', 'rel.interaction_attendee.contact_id'],
 };
@@ -140,12 +142,32 @@ export const MEETINGS: Readonly<Record<DoubleKind, readonly Meeting[]>> = {
       then: 'never',
       where: 'investment_id is not null',
     },
+    // One address is one person of a client.
+    {
+      table: 'rel.client_person',
+      beside: ['email'],
+      then: 'alike',
+      where: 'email is not null',
+    },
   ],
   contact: [{ table: 'rel.interaction_attendee', beside: ['interaction_id'], then: 'stays' }],
 };
-/** What two rows have to say alike to be one figure. */
+/** What two rows have to say alike to be one: the same figure, or the same person. */
 export const SAYS: Readonly<Record<string, readonly string[]>> = {
   'mon.fund_holding_value': ['currency', 'cost', 'value', 'ownership'],
+  'rel.client_person': [
+    'full_name',
+    'firm',
+    'title',
+    'role_code',
+    'phone',
+    'city',
+    'advisory_committees',
+    'prefers',
+    'still_there',
+    'left_on',
+    'note',
+  ],
 };
 
 /** A table that keeps the other names of a kind. */
@@ -167,6 +189,8 @@ export interface FieldGroup {
   /** The key the choice goes by. */
   choice: string;
   fields: Readonly<Record<string, readonly string[]>>;
+  /** The columns of two days of which the second is never before the first: each is a choice by itself, unless those of the two records cross. */
+  inOrder?: readonly [first: string, second: string];
 }
 const each = (fields: Readonly<Record<string, string>>): FieldGroup[] =>
   Object.entries(fields).map(([field, column]) => ({
@@ -190,9 +214,12 @@ export const FIELDS: Readonly<Record<DoubleKind, readonly FieldGroup[]>> = {
       managementFee: 'management_fee',
       carriedInterest: 'carried_interest',
       preferredReturn: 'preferred_return',
-      investmentPeriodEnd: 'investment_period_end',
-      termEnd: 'term_end',
     }),
+    {
+      choice: 'termEnd',
+      fields: { investmentPeriodEnd: ['investment_period_end'], termEnd: ['term_end'] },
+      inOrder: ['investment_period_end', 'term_end'],
+    },
   ],
   company: [
     ...each({ sector: 'sector', geography: 'geography', description: 'description' }),
@@ -204,7 +231,30 @@ export const FIELDS: Readonly<Record<DoubleKind, readonly FieldGroup[]>> = {
       },
     },
   ],
-  client: [],
+  client: [
+    ...each({
+      status: 'status_code',
+      investorType: 'investor_type',
+      lookedAfterBy: 'looked_after_by',
+      standIn: 'stand_in',
+      consultant: 'consultant',
+      fiscalYearEnd: 'fiscal_year_end',
+      investsIn: 'invests_in',
+      howTheyDecide: 'how_they_decide',
+      noMarketing: 'no_marketing',
+      note: 'note',
+      source: 'source',
+    }),
+    { choice: 'city', fields: { city: ['city'], country: ['country'] } },
+    {
+      choice: 'smallestCommitment',
+      fields: {
+        reportingCurrency: ['reporting_currency'],
+        smallestCommitment: ['smallest_commitment'],
+        largestCommitment: ['largest_commitment'],
+      },
+    },
+  ],
   contact: each({ title: 'title' }),
 };
 /** Never empty, so they say nothing of whether the record has the rest of its group. */

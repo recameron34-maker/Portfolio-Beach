@@ -24,6 +24,7 @@ import {
 } from './contents.js';
 import type { Contents } from './contents.js';
 import { areCurrencies } from './corner-units.js';
+import { withCurrencies } from './currency-columns.js';
 import { areCounted, cutOfBook, isHowMany, listsAddedUp, isBesideFunds } from './cuts.js';
 import { takeDayOfEach } from './day-of-each.js';
 import { oursAlone } from './deal-amounts.js';
@@ -50,7 +51,7 @@ import { areOfFigures, comesBack, datedRows } from './history.js';
 import { isInPipeline } from './in-pipeline.js';
 import { takeInKind } from './in-kind.js';
 import { amountIn, isLedger, standApart, standTogether } from './ledger-form.js';
-import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
+import { READ_KINDS, BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { markReported } from './local-for-information.js';
 import { namesAre } from './names-alone.js';
 import { formOf } from './names-by-form.js';
@@ -149,6 +150,8 @@ export interface ColumnUse {
   unsettled?: true;
   /** The cells are values of the field, as far as they can be looked at. */
   bears?: boolean;
+  /** Only the cells say what it is, whatever stands over them. */
+  byCells?: true;
   /** The names are taken for companies or funds one by one: no heading says which. */
   either?: true;
   /** The day its heading gives, on a sheet with a column for each date. */
@@ -314,6 +317,15 @@ const SHOWS: Readonly<Record<BookKind, readonly (readonly string[])[]>> = {
     ],
   ],
   security_right: [['securityClass'], ['rightType'], ['summary']],
+  // Of investor relations: these are never looked for (READ_KINDS).
+  client_person: [],
+  client_meeting: [],
+  client_request: [],
+  client_report: [],
+  client_term: [],
+  client_interest: [],
+  client_date: [],
+  client_answer: [],
 };
 /**
  * What the heading has to say outright, unless the sheet is called by the kind: an "Exit date"
@@ -1861,7 +1873,10 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
     kind: found.kind,
     confidence: confidenceOf(found),
     use: true,
-    columns: found.columns,
+    columns:
+      context.entry === undefined
+        ? withCurrencies(found.kind, table, found.columns)
+        : found.columns,
     missing: found.missing,
     loose: found.loose,
     dated: datedBy(found.columns),
@@ -1872,7 +1887,7 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
   if (context.kind !== undefined) return taken(trial.of(context.kind));
 
   const dates = context.dates === true;
-  const tries = (dates ? DATED_KINDS : BOOK_KIND_ORDER).map((kind) => trial.of(kind));
+  const tries = (dates ? DATED_KINDS : READ_KINDS).map((kind) => trial.of(kind));
   const holding = tries.find(({ kind }) => kind === 'holding');
   const whose = holding === undefined ? null : whoseFund(table, holding.columns, context);
   const called = namedKinds(table, context);

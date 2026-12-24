@@ -52,7 +52,7 @@ export const OF_A_PERIOD: ReadonlySet<string> = new Set([
 /** A figure that is no amount of money: a share, a multiple, or a number of shares and what one costs. */
 export const isMeasure = ({ type }: BookField): boolean =>
   type === 'percent' || type === 'multiple' || type === 'quantity';
-const isDate = ({ type }: BookField): boolean => type === 'date' || type === 'quarter_end';
+export const isDate = ({ type }: BookField): boolean => type === 'date' || type === 'quarter_end';
 
 /** What a record is called where that is kept as free text, by its kind. */
 const NAMES_IN_TEXT: ReadonlySet<string> = new Set(['deal.name', 'contact.fullName']);

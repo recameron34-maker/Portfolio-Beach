@@ -1085,6 +1085,11 @@ export const clientVehicleShare = z.object({
 export const clientSummary = z.object({
   id: uuid,
   name: z.string(),
+  /**
+   * A client, a prospect or a former client (decision 0041 D40); null where nobody said, which is a
+   * client. Defaults to null on parse so answers recorded before the field existed still read.
+   */
+  status: z.string().nullable().default(null),
   reportingBases: z.array(z.string()),
   reportingCadence: z.string(),
   vehicles: z.array(clientVehicleShare),

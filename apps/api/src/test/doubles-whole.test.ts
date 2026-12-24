@@ -103,6 +103,9 @@ const ONE_MORE: Readonly<Record<string, string>> = {
          source_note, intake_row_id, entered_by, approved_by, approved_at)
       select u, u, 1, i.id, $1::uuid, '2016-03-31', 0.5, 'A test', u, u, u, now()
         from core.investment i, gen_random_uuid() u where i.portfolio_company_id = $1::uuid limit 1`,
+  'rel.client_person.client_id': `(client_id, full_name) values ($1, 'Alex Example')`,
+  'rel.client_record.client_id': `(client_id, kind, type_code, on_date, subject)
+      values ($1, 'meeting', 'client_contact_kind.meeting', '2016-03-31', 'Annual review')`,
   'ops.task.regarding_id': `(regarding_entity, regarding_id, title) values ('{table}', $1, 'Ask about it')`,
   'ops.data_exception.entity_id': `(source, entity, entity_id, rule_id, severity) values ('test', '{table}', $1, 'a-test', 'exception_severity.low')`,
   'ops.comment.entity_id': `(entity, entity_id, body, created_by) select '{table}', $1::uuid, 'They called', id from core.app_user limit 1`,

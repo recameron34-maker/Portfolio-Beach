@@ -62,6 +62,40 @@ Total | | 4.3 | 1.7 | 2.6 | 0.3`);
     expect(left).toEqual(['5: It is a total of other rows.']);
   });
 
+  it.each([
+    ['the headings', 'ledger', 'Amount (EUR) | Of which recallable (USD)', '1900000 | 600000'],
+    [
+      'the title and a heading',
+      'ledger (EUR)',
+      'Amount | o/w recallable (USD)',
+      '1900000 | 600000',
+    ],
+    ['the cells', 'ledger', 'Amount | Of which recallable', '\u20ac1,900,000 | US$600,000'],
+  ])(
+    'is not taken out of an amount in another currency, by %s',
+    (_by, title, headings, amounts) => {
+      const { rows, warned } = readList(`
+Example Ridgeline Fund VII, ${title}
+Date | Type | ${headings}
+2024-12-16 | Distribution | ${amounts}`);
+      expect(rows).toEqual(['2024-12-16 flowType distribution amount 1900000.00']);
+      expect(warned).toContain(
+        'In row 3 the part of the amount that can be called again, in column D, is in another currency than the amount. Nothing is converted on the way in, so all of the amount is read as a distribution and that part is left out. Give it in the currency of the amount to have it read.',
+      );
+    },
+  );
+
+  it('is taken out where the two only name one currency in two ways', () => {
+    const { rows, warned } = readList(`
+Example Ridgeline Fund VII, ledger (USD)
+Date | Type | Amount | Of which recallable ($)
+2024-12-16 | Distribution | 1900000 | 600000`);
+    expect(rows).toEqual([
+      '2024-12-16 flowType distribution amount 1900000.00 distribution 1300000.00 recallable 600000.00',
+    ]);
+    expect(warned).toBe('');
+  });
+
   it('stays apart where it can come on top, and where a line only says that it is so', () => {
     const top = readList(`
 Fund | Date | Type | Amount | Recallable

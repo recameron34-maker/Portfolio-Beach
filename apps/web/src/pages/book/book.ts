@@ -544,8 +544,12 @@ export function valueText(
   }
 }
 
-export const currencyOf = (row: Pick<BookRow, 'values'>): string | null =>
-  row.values.currency ?? null;
+/**
+ * The currency the amounts of a record are in. The sheets of investor relations name theirs apart
+ * from that of the book: what a client may commit, and the sizes it commits as it reports.
+ */
+export const currencyOf = ({ values }: Pick<BookRow, 'values'>): string | null =>
+  values.currency ?? values.inCurrency ?? values.reportingCurrency ?? null;
 
 /** What a change was and is, two amounts to the same places so that they compare. */
 export function changeText(
@@ -594,7 +598,7 @@ export const TOLD_BY: Readonly<Record<BookKind, readonly string[]>> = {
   sponsor: ['tier', 'geography'],
   fund: ['sponsor', 'vintage', 'strategy', 'managementFee', 'termEnd'],
   company: ['sector', 'geography', 'headOfficeCity'],
-  client: [],
+  client: ['status', 'investorType', 'lookedAfterBy'],
   client_commitment: ['committed', 'commitmentDate'],
   contact: ['title', 'sponsor', 'email'],
   deal: ['sponsor', 'dealType', 'stage', 'targetCommitment'],
@@ -605,6 +609,14 @@ export const TOLD_BY: Readonly<Record<BookKind, readonly string[]>> = {
   exchange_rate: ['date', 'dollars'],
   security: ['securityClass', 'securityType', 'sharesHeld', 'cost', 'costPerShare'],
   security_right: ['securityClass', 'rightType', 'summary'],
+  client_person: ['role', 'title', 'email', 'phone', 'stillThere'],
+  client_meeting: ['date', 'contactKind', 'about', 'nextStep', 'nextStepBy', 'nextStepDue'],
+  client_request: ['status', 'due', 'askedOn', 'askedBy', 'handledBy'],
+  client_report: ['reportKind', 'about', 'howOften', 'daysAfter', 'form', 'goesTo'],
+  client_term: ['about', 'topic', 'toDo', 'due', 'endsOn'],
+  client_interest: ['stage', 'likelyAmount', 'howSure', 'decisionExpected', 'nextStep'],
+  client_date: ['date', 'repeats', 'about'],
+  client_answer: ['answer', 'topic', 'approvedBy', 'lookAgainOn'],
 };
 
 /** The columns of a list of a kind: what the kind is told by, each only where something stands in it. */

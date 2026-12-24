@@ -17,9 +17,9 @@ import {
   writtenElsewhere,
 } from './catalog.js';
 import { asOnRecord, changedOnTrail, changesByEvents } from './events.js';
-import { goesBackTo } from './stack.js';
-import type { GoesBack, Step, TakenBack } from './stack.js';
-import { BOOKKEEPING, OUT_TABLE_NAMES, keyOf, mayBeTakenOut } from './tables.js';
+import { goesBackTo, ofRecord, standsSince } from './stack.js';
+import type { Correction, GoesBack, Step, TakenBack } from './stack.js';
+import { BOOKKEEPING, OUT_TABLE_NAMES, keyOf, mayBeTakenOut, partsOfKey } from './tables.js';
 import type { OutTableName, RowKey } from './tables.js';
 
 /*
@@ -68,7 +68,7 @@ export interface Written {
   elsewhere: readonly string[];
   /** Which file or form wrote at a time, of all of them. */
   fileAt: ReadonlyMap<number, string>;
-  corrections: readonly TakenBack[];
+  corrections: readonly Correction[];
   /** The joins in force: what one of them closed or left out counts as in the book (catalog.ts). */
   joins: readonly Joined[];
 }
@@ -87,14 +87,19 @@ async function timesOf(tx: Tx, fileId: string): Promise<Times> {
   const fileAt = new Map(events.rows.map(({ file, at }) => [Number(at), file]));
   const ofFile = (id: string): number[] =>
     [...fileAt].flatMap(([at, file]) => (file === id ? [at] : [])).sort((a, b) => a - b);
-  const done = await tx.execute<{ file: string; at: string }>(sql`
-    select c.intake_file_id::text as file, ${micros('c.updated_at')}::text as at
+  const done = await tx.execute<{ file: string; at: string; kept: string[] | null }>(sql`
+    select c.intake_file_id::text as file, ${micros('c.updated_at')}::text as at,
+        c.result -> 'kept' as kept
       from core.book_correction c where c.state = 'Done' and c.kind = 'take_back'`);
   const joins = await everyJoin(tx);
   return {
     times: ofFile(fileId),
     fileAt,
-    corrections: done.rows.map(({ file, at }) => ({ at: Number(at), of: new Set(ofFile(file)) })),
+    corrections: done.rows.map(({ file, at, kept }) => ({
+      at: Number(at),
+      of: new Set(ofFile(file)),
+      kept: new Set(kept),
+    })),
     joins: joins.filter(({ undoneAt }) => undoneAt === null),
     undone: joins.filter(({ undoneAt }) => undoneAt !== null),
   };
@@ -175,7 +180,7 @@ const saidOfItself = (table: OutTableName, times: readonly number[]): SQL => {
 
 interface Known {
   times: readonly number[];
-  corrections: readonly TakenBack[];
+  corrections: readonly Correction[];
   defaults: ReadonlyMap<string, string>;
 }
 const defaultOf = ({ defaults }: Known, table: string): string => defaults.get(table) ?? '{}';
@@ -307,7 +312,7 @@ async function stepsOf(
 /** What the changed columns of a record go back to; nothing is left of one that needs no change. */
 export function outcomeOf(
   steps: ReadonlyMap<string, readonly Step[]>,
-  { times, corrections }: Pick<Known, 'times' | 'corrections'>,
+  { times, corrections }: { times: readonly number[]; corrections: readonly TakenBack[] },
 ): Map<string, GoesBack> {
   const mine = new Set(times);
   const out = new Map<string, GoesBack>();
@@ -408,7 +413,8 @@ export async function gather(tx: Tx, fileId: string): Promise<Written> {
           all.filter((step) => !leftNothing.has(step.at)),
         ]),
       );
-      return { ...row, columns: outcomeOf(said, { times: mine, corrections }) };
+      const columns = outcomeOf(said, { times: mine, corrections: ofRecord(corrections, row.id) });
+      return { ...row, columns };
     });
     for (const row of byEvents.has(table) ? await asOnRecord(tx, table, rows, joins) : rows)
       if (row.columns.size > 0) changed.set(row.key, row);
@@ -447,4 +453,33 @@ export async function writtenWhen(
     for (const { id, at } of found.rows) out.set(keyOf(table, id), Number(at));
   }
   return out;
+}
+
+/**
+ * Since when a row says what it says today in all of some of its columns, for rows of these tables:
+ * since a file or a join gave it the last of them, or since it was written.
+ */
+export async function sayingSince(
+  tx: Tx,
+  { times, fileAt, corrections, joins }: Written,
+  keys: Iterable<RowKey>,
+): Promise<(key: RowKey, columns: readonly string[]) => number> {
+  const asked = [...new Set(keys)].map(partsOfKey);
+  const when = await writtenWhen(tx, asked);
+  const known: Known = { times, corrections, defaults: await defaultsOf(tx) };
+  const giving = new Set([...fileAt.keys(), ...joins.map(({ at }) => at)]);
+  const steps = new Map<RowKey, ReadonlyMap<string, readonly Step[]>>();
+  for (const table of await withHistory(tx)) {
+    const ids = asked.flatMap((row) => (row.table === table ? [row.id] : []));
+    if (ids.length === 0) continue;
+    for (const [id, own] of await stepsOf(tx, table, known, ids)) steps.set(keyOf(table, id), own);
+  }
+  return (key, columns) => {
+    const own = ofRecord(corrections, partsOfKey(key).id);
+    const given = columns.flatMap((column) => {
+      const at = standsSince(steps.get(key)?.get(column) ?? [], own);
+      return at !== null && giving.has(at) ? [at] : [];
+    });
+    return Math.max(when.get(key) ?? 0, ...given);
+  };
 }

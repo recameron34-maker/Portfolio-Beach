@@ -3,6 +3,8 @@ import type { Principal } from '@pb/adapters';
 import type { TakeBackResult } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import { forTheTrail } from '../audit/records.js';
+import type { Change } from '../audit/records.js';
 import { locatorIn } from '../book/staged.js';
 import { inChunks, updateEach } from '../common/batch.js';
 import { correctionStep } from '../common/correction-step.js';
@@ -90,7 +92,7 @@ interface Returning {
 }
 
 /** The values as one JSON text, each as the text it is: a figure keeps every decimal it has. */
-const patchOf = (columns: ReadonlyMap<string, Return>): string =>
+export const patchOf = (columns: ReadonlyMap<string, Return>): string =>
   `{${[...columns].map(([column, { to }]) => `${JSON.stringify(column)}:${to}`).join(',')}}`;
 
 async function putBack(tx: Tx, returns: Iterable<Returning>): Promise<void> {
@@ -235,24 +237,25 @@ async function file(
 const said = (json: string): unknown => (/^-?\d/.test(json) ? json : (JSON.parse(json) as unknown));
 
 /** A column that says something of the record, or whether it counts: what the trail gives both values of. */
-const onTrail = (column: string): boolean =>
+const onTrail = (table: string, column: string): boolean =>
   ['state', 'status'].includes(column) ||
-  !(saysNothing(column) || (BOOKKEEPING as readonly string[]).includes(column));
+  !(saysNothing(table, column) || (BOOKKEEPING as readonly string[]).includes(column));
 
-/** Facts for the trail with both of their values, under the names the other events use. */
+/** A column by the name the other events use for it. */
+export const fieldOf = (column: string): string =>
+  column.replaceAll(/_(\w)/g, (_, letter: string) => letter.toUpperCase());
+
+/** Facts of a record for the trail, with both of their values where the trail may have them. */
 export const factsOf = (
+  table: string,
   of: Iterable<readonly [column: string, before: unknown, after: unknown]>,
-): Record<string, { before: unknown; after: unknown }> =>
-  Object.fromEntries(
-    [...of].flatMap(([column, before, after]) =>
-      onTrail(column)
-        ? [
-            [
-              column.replaceAll(/_(\w)/g, (_, letter: string) => letter.toUpperCase()),
-              { before, after },
-            ],
-          ]
-        : [],
+): Record<string, Change | string[]> =>
+  forTheTrail(
+    table,
+    Object.fromEntries(
+      [...of].flatMap(([column, before, after]) =>
+        onTrail(table, column) ? [[fieldOf(column), { before, after }]] : [],
+      ),
     ),
   );
 
@@ -270,7 +273,10 @@ function eventsFor({ plan, reason, fileId, id }: Correction, figures: Figures): 
       reason,
       details: {
         ...from,
-        ...factsOf(Object.entries(figures.get(row.key) ?? {}).map(([c, was]) => [c, was, null])),
+        ...factsOf(
+          row.table,
+          Object.entries(figures.get(row.key) ?? {}).map(([c, was]) => [c, was, null]),
+        ),
       },
     })),
     ...[...plan.returns.values()].map(({ row, columns }) => ({
@@ -280,10 +286,11 @@ function eventsFor({ plan, reason, fileId, id }: Correction, figures: Figures): 
       reason,
       details: {
         ...from,
+        ...factsOf(
+          row.table,
+          [...columns].map(([c, { from: was, to }]) => [c, said(was), said(to)]),
+        ),
         fields: [...columns.keys()],
-        ...(row.table === 'rel.contact'
-          ? {}
-          : factsOf([...columns].map(([c, { from: was, to }]) => [c, said(was), said(to)]))),
       },
     })),
     ...plan.restored.map(({ table, id: rowId }) => ({
@@ -309,6 +316,10 @@ export function positionsTouched({ leaves, returns }: Plan): string[] {
     ),
   ];
 }
+
+/** The records on file that stay as the file had left them: what a later correction goes by (stack.ts). */
+const keptOf = ({ stays, written }: Plan): string[] =>
+  [...stays.keys()].flatMap((key) => written.changed.get(key)?.id ?? []);
 
 export async function carryOut(
   tx: Tx,
@@ -344,7 +355,7 @@ export async function carryOut(
         throw new Error(`a row of ${naming.table} still names one that was taken out`);
       await tx
         .update(schema.bookCorrection)
-        .set({ state: 'Done', result })
+        .set({ state: 'Done', result: { ...result, kept: keptOf(plan) } })
         .where(sql`${schema.bookCorrection.id} = ${id}::uuid`);
       return left;
     },

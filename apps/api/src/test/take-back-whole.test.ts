@@ -8,6 +8,7 @@ import { NOT_ASKED, namingOf } from '../take-back/catalog.js';
 import { OUT_TABLE_NAMES } from '../take-back/tables.js';
 import { bookAs, confirmCases, rowsReader } from './book-kit.js';
 import type { BookAs, GivenRow } from './book-kit.js';
+import { clientRows } from './client-rows.js';
 import { doublesAs } from './doubles-kit.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
@@ -59,7 +60,11 @@ const RATES: readonly GivenRow[] = [
 beforeAll(async () => {
   const full = await startHarness({ bookReader: rowsReader });
   given = await everythingOf(bookAs(full, 'ops.one'));
-  given.push(...statementsOf(given), ...RATES);
+  given.push(
+    ...statementsOf(given),
+    ...RATES,
+    ...clientRows.map((row) => ({ ...row, sheet: row.kind })),
+  );
   await full.close();
   h = await startEmpty();
   book = bookAs(h, 'owner.one');
@@ -89,6 +94,15 @@ const OTHERWISE: Readonly<Partial<Record<BookKind, BookValues>>> = {
   exchange_rate: { dollars: '1.2345' },
   security: { votesPerShare: '2', sharesOutstanding: '7625000' },
   security_right: { summary: NOTE },
+  client: { howTheyDecide: NOTE },
+  client_person: { title: NOTE },
+  client_meeting: { nextStep: NOTE },
+  client_request: { handledBy: NOTE },
+  client_report: { goesTo: NOTE },
+  client_term: { toDo: NOTE },
+  client_interest: { likelyAmount: '7654321.00' },
+  client_date: { note: NOTE },
+  client_answer: { answer: NOTE },
 };
 /** A payment and a notice of an investment that are not on record yet. */
 const added = (of: GivenRow | undefined): GivenRow[] => {

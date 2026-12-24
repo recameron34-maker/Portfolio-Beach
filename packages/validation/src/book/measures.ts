@@ -1,4 +1,4 @@
-import { currencyNamed } from './currencies.js';
+import { currencyNamed, currencyOfCell } from './currencies.js';
 import { headingKey, namesTwo, readHeading } from './headings.js';
 import type { Unit } from './values.js';
 
@@ -31,7 +31,8 @@ const AROUND_UNIT = new Set([
   ...headingKey(
     'all amounts figures values numbers are is unless otherwise noted stated indicated specified except ' +
       'per share data shown expressed presented reported reporting functional rounded nearest currency ' +
-      'unaudited currencies note notes as units unit local base total totals dollar omitted multiply multiplied times',
+      'unaudited currencies note notes as units unit local base total totals dollar omitted multiply multiplied times ' +
+      'equivalent version report',
   ).split(' '),
   ...'the to in of and or'.split(' '),
 ]);
@@ -99,6 +100,14 @@ export function measureOf(phrase: string): Measure | null {
   };
 }
 
+/** What a cell says that gives a currency, alone or with the unit of the amounts: "EUR", "EUR m"; null for any other. */
+export function measureOfCell(text: string): Measure | null {
+  const named = currencyOfCell(text);
+  if (named !== null) return { ...NO_MEASURE, currency: named };
+  const said = measureOf(text);
+  return (said?.currency ?? null) === null ? null : said;
+}
+
 const BRACKETED = /[([]([^()[\]]*)[)\]]/g;
 /** What parts a line. The comma inside a number does not: "25,000,000" says nothing of thousands. */
 const BETWEEN_PARTS = / - |[|;_\u2013\u2014]|(?<!\d),|,(?!\d)/;
@@ -115,23 +124,32 @@ function sidesOf(part: string): string[] {
 
 /** Where a sentence ends and another begins: "USD in thousands. Source: ledger.xlsx", and not "U.S. Dollars". */
 export const SENTENCE_END = /(?<=[\p{L}\d)]{3}|\s(?:m|mm|k|bn|mn))[.!?]\s+(?=\p{Lu})/u;
+/** What amounts are given at, behind the currency they are in: "in EUR at closing rates", "in USD at cost". */
+export function upToValue(part: string): string {
+  const [said = '', ...rest] = part.split(/\s(?:at|using)\s/i);
+  return rest.length > 0 && /\b(?:in|to|into)\s/i.test(said) ? said : part;
+}
 /** The parts of a line, what stands in brackets first. A rate is said of no amount, with its label or without. */
 function partsOf(text: string): string[] {
   const inside = [...text.matchAll(BRACKETED)].flatMap((found) =>
     (found[1] ?? '').split(BETWEEN_PARTS_INSIDE),
   );
   return [...inside, ...text.replace(BRACKETED, ' | ').split(BETWEEN_PARTS)]
+    .map(upToValue)
     .filter((part) => !OF_A_RATE.test(part))
     .flatMap((part) => part.split(SENTENCE_END))
     .flatMap(sidesOf)
     .filter((part) => part.trim() !== '' && !isPairOfCurrencies(part));
 }
 
+/** What stands before the currency or the unit of some amounts: "in", "converted to", "converted from US dollars to". */
+const LEADS_TO_ONE = /\b(?:in|(?:converted|translated)(?: from \S+(?: \S+)?)? (?:in)?to)\s/gi;
 /** The parts of a line that could be a unit: each part, what follows an "in", and words of both in one. */
 function* phrasesOf(text: string): Generator<string> {
   for (const part of partsOf(text)) {
     yield part;
-    for (const { index } of part.matchAll(/\bin\s/gi)) yield part.slice(index + 3);
+    for (const { index, 0: lead } of part.matchAll(LEADS_TO_ONE))
+      yield part.slice(index + lead.length);
   }
   // "$000s" and "USDm" are a currency and a unit in one word, and can be nothing else.
   for (const word of text.replace(BRACKETED, ' ').split(/\s+/)) {

@@ -91,50 +91,38 @@ async function byColumnsOf(
 /**
  * Where the steps begin that rest on all before them, so that no book has one of these without the
  * others: what My work reads (0096) follows the papers of a deal and the walls as they are asked
- * since 0068. What is taken back is marked in older tables (0092), and a person keeps the addresses
- * of the one they were joined with (0095): the columns the loader writes there.
+ * since 0068.
  */
 const LATER = '0092';
-const THEIR_COLUMNS = [
-  'taken_out_by',
-  'set_aside_at',
-  'set_aside_by',
-  'replaced_by_file_id',
-  'other_emails',
-];
 
-interface Lent {
-  table: string;
-  column: string;
-  type: string;
-}
+/** Every column of a table, with its type. */
+const columnsOf = (db: DbHandle): Promise<{ table: string; column: string; type: string }[]> =>
+  db.query(`select a.attrelid::regclass::text as "table", a.attname as "column",
+        format_type(a.atttypid, a.atttypmod) as type
+      from pg_attribute a join pg_class c on c.oid = a.attrelid
+      where c.relkind = 'r' and a.attnum > 0 and not a.attisdropped order by 1, 2`);
 
 /**
  * A book with these rows as a version saved it that had none of the steps `without`, and none of
- * the later ones either. The loader writes the columns of today, so the tables have those of the
- * missing steps while it runs: `lent` names the ones of `without`.
+ * the later ones either. The loader writes the columns of today, so the tables are lent those of the
+ * missing steps while it runs.
  */
 async function earlierBook(
   without: readonly string[],
   rows: Parameters<typeof loadSyntheticDataset>[1],
-  lent: readonly Lent[] = [],
 ): Promise<DbHandle> {
   const db = keep(await createDb({ kind: 'pglite' }));
   await migrate(
     db,
     all.filter((m) => m.id < LATER && !without.includes(m.id)),
   );
-  const later = await keep(await fresh()).query<{ table: string; column: string; type: string }>(
-    `select a.attrelid::regclass::text as "table", a.attname as "column",
-            format_type(a.atttypid, a.atttypmod) as type
-       from pg_attribute a join pg_class c on c.oid = a.attrelid
-      where c.relkind = 'r' and not a.attisdropped and a.attname = any($1) order by 1, 2`,
-    [THEIR_COLUMNS],
-  );
   const tables = new Set((await contentOf(db)).keys());
-  const columns = [...later.filter(({ table }) => tables.has(table)), ...lent];
+  const had = new Set((await columnsOf(db)).map(({ table, column }) => `${table}.${column}`));
+  const columns = (await columnsOf(keep(await fresh()))).filter(
+    ({ table, column }) => tables.has(table) && !had.has(`${table}.${column}`),
+  );
   expect(columns.length).toBeGreaterThan(20);
-  const each = (change: (of: Lent) => string): Promise<void> =>
+  const each = (change: (of: (typeof columns)[number]) => string): Promise<void> =>
     db.exec(columns.map((of) => `alter table ${of.table} ${change(of)};`).join('\n'));
   await each(({ column, type }) => `add column ${column} ${type}`);
   await loadSyntheticDataset(db, rows);
@@ -389,7 +377,7 @@ describe('a saved book', () => {
     const after = await contentOf(opened);
 
     // With the tables that later steps added, for what is taken back, for two papers about the same,
-    // for My work, for the schedule and for the views of a list that are kept.
+    // for My work, for the schedule, for the views of a list that are kept and for the clients.
     const made = [...after.keys()].filter((table) => !tables.has(table));
     expect(made).toEqual([
       'core.book_correction',
@@ -423,6 +411,12 @@ describe('a saved book', () => {
       'ops.kept_view',
       'ops.schedule_entry',
       'ops.schedule_person',
+      'rel.client_answer',
+      'rel.client_answer_history',
+      'rel.client_person',
+      'rel.client_person_history',
+      'rel.client_record',
+      'rel.client_record_history',
     ]);
     for (const table of made) expect(after.get(table), table).toBe('');
     // Their steps are on record, and the lists of a form have the words they need.
@@ -433,12 +427,7 @@ describe('a saved book', () => {
   });
 
   it('opens one saved before the papers of a deal and the notes by hand (0064) with nothing of it changed', async () => {
-    const db = await earlierBook(['0064'], generateDataset({ profile: 'small', seed: 42 }), [
-      { table: 'doc.document', column: 'opportunity_id', type: 'uuid' },
-      { table: 'rel.interaction', column: 'note', type: 'text' },
-      { table: 'rel.interaction', column: 'opportunity_id', type: 'uuid' },
-      { table: 'rel.interaction', column: 'investment_id', type: 'uuid' },
-    ]);
+    const db = await earlierBook(['0064'], generateDataset({ profile: 'small', seed: 42 }));
     // A paper of a position, one of a fund, and one about nothing on record.
     await db.exec(`insert into doc.document (source_system, source_item_id, file_name, folder, title,
         doc_type, investment_id, sponsor_fund_id, content_hash, size_bytes, received_at)

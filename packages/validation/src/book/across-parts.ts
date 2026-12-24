@@ -1,16 +1,13 @@
 import { D } from '@pb/calc';
 import type { BookFinding } from '@pb/contracts';
-import { columnWords } from './columns.js';
 import type { Heading } from './headings.js';
 import { amountIn } from './ledger-form.js';
 import type { BookCell } from './reading.js';
 import { REASONS, isTotalName, rowText } from './rows.js';
-import { say, spans, upper } from './say.js';
-import { cellAt } from './table.js';
 import type { GridTable, Place, TableColumn, WorthAt } from './table.js';
+import { currencyAsName, meansAll } from './total-names.js';
 import { roundingOf } from './totals.js';
 import { isValue } from './unfold.js';
-import { CALLED } from './whose.js';
 import type { Over } from './whose.js';
 
 /* What a table with names across the top is made of (decision 0041, D7). */
@@ -80,8 +77,9 @@ const CHECKS = /^(?:check|control|diff(?:erence)?|variance|rounding)\b/i;
 const ALL = /^(?:all|both|combined|together|sum)\b/i;
 /** Whether some words over a column say that it checks the others: "Check", "Difference". */
 export const isCheck = (words: string): boolean => CHECKS.test(words);
-/** Whether some words over a column say that it adds the others up: "Total", "Combined". */
-export const isSum = (words: string): boolean => isTotalName(words) || ALL.test(words);
+/** Whether some words over a column say that it adds the others up: "Total", "Combined", "USD equivalent". */
+export const isSum = (words: string): boolean =>
+  isTotalName(words) || ALL.test(words) || meansAll(words) || currencyAsName(words) !== null;
 
 const NOT_SETTLED =
   /\b(?:indicat\w*|expected|exp|anticipated|target(?:ed)?|planned|proposed|projected|forecast|est|estimated?|soft|verbal|pending|tb[acd])\b/i;
@@ -118,28 +116,6 @@ export function apartFrom(
     .gt(roundingOf([...figures, stated], '1'));
   const places = Math.max(...[...figures, stated].map(placesOf));
   return { stated, sum: sum.toFixed(places), figures, isApart };
-}
-
-/** What to say of a column that is not the sum of the names beside it, in the rows where it is not. */
-export function notTheSum(
-  table: GridTable,
-  column: TableColumn,
-  over: Over,
-  rows: readonly (Pick<Apart, 'stated' | 'sum'> & { row: number })[],
-): BookFinding[] {
-  const [first] = rows;
-  if (first === undefined) return [];
-  const where = `row${rows.length > 1 ? 's' : ''} ${spans(rows.map(({ row }) => row + 1))}`;
-  const there = rows.length > 1 ? `in row ${first.row + 1}` : 'there';
-  return [
-    say(
-      'total_disagrees',
-      'warning',
-      `${upper(columnWords(column))} is not the sum of the columns of the ${CALLED[over].many} in ${where}: it states ${first.stated} ${there}, and they add up to ${first.sum}. Check that no ${over} is missing.`,
-      null,
-      cellAt(table, first.row, column.index),
-    ),
-  ];
 }
 
 /* ---- Rows that begin with what they are of ---- */

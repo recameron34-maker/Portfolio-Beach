@@ -9,10 +9,12 @@ import { FUND_STAND_IN_DESCRIPTION } from '../portfolio/commitment-position.js';
 import { stageCode, stageNote } from '../pipeline/rows.js';
 import { FUND_TERMS, fundTermsOf } from '../portfolio/fund-terms.js';
 import type { NameGuard } from './names.js';
+import { CLIENT_COLUMNS, valuesHeld } from './client-columns.js';
 import { planKey, positionOf } from './model.js';
 import type {
   BaseCase,
   ClientCommitment,
+  ClientRecord,
   Commitment,
   Contact,
   Deal,
@@ -29,6 +31,7 @@ import type {
   Text,
   Walled,
 } from './model.js';
+import { loadClientRecords } from './records-clients.js';
 
 /*
  * The record as rows are compared with it. It is read whole and as the system actor, because a
@@ -54,6 +57,8 @@ export interface OnRecord {
   /** The exchange rate in force for each currency and day. */
   exchangeRates: readonly RateOnRecord[];
   contacts: readonly Contact[];
+  /** What investor relations keeps of its clients, of the kinds there are rows of. */
+  clientRecords: readonly ClientRecord[];
   deals: readonly Deal[];
   /**
    * The latest date others have stated each position at, by the id of its investment or commitment:
@@ -271,12 +276,9 @@ async function loadParties(
       { standsForFund: facts.description === FUND_STAND_IN_DESCRIPTION },
     ),
   );
-  const clients = (
-    await tx
-      .select({ id: schema.client.id, name: schema.client.name })
-      .from(schema.client)
-      .orderBy(asc(schema.client.name))
-  ).map((r) => party('client', r, { client: r.name }));
+  const clients = (await tx.select().from(schema.client).orderBy(asc(schema.client.name))).map(
+    (r) => party('client', r, { client: r.name, ...valuesHeld(CLIENT_COLUMNS, r) }),
+  );
 
   const find = {
     vehicle: byId(vehicles),
@@ -428,6 +430,11 @@ export function loadRecord(
         commitmentPlans: kinds.has('commitment_plan') ? await loadCommitmentPlans(stx) : [],
         exchangeRates: kinds.has('exchange_rate') ? await loadExchangeRates(stx) : [],
         contacts: kinds.has('contact') ? await loadContacts(stx, find) : [],
+        clientRecords: await loadClientRecords(
+          stx,
+          (id) => known(find.client, id, 'client'),
+          kinds,
+        ),
         // A deal follows its fund to another sponsor, so they are read for whatever may name one.
         deals: [...kinds].some((kind) => bookField(kind, 'sponsor') !== undefined)
           ? await loadDeals(stx, find)

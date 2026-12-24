@@ -875,8 +875,9 @@ describe('the trail of what was put on record', () => {
       `select table_schema || '.' || table_name as kind from information_schema.columns
         where column_name = 'currency'`,
     );
-    // The currency of a vehicle is what its figures are asked for in, and that of a rate what it is of.
-    const others = ['core.vehicle', 'core.exchange_rate'];
+    // The currency of a vehicle is what its figures are asked for in, and that of a rate what it is
+    // of. An event about a record of a client names what changed of it and gives no amount.
+    const others = ['core.vehicle', 'core.exchange_rate', 'rel.client_record'];
     const kinds = withCurrency.map(({ kind }) => kind).filter((kind) => !others.includes(kind));
     expect([...KEEPS_AMOUNTS].sort()).toEqual(kinds.filter(isNamed).sort());
   });

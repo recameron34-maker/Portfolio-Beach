@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { Fragment, useId } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
@@ -30,6 +30,7 @@ import {
   Subhead,
 } from './ui.js';
 import { CommitmentFigures, CommitmentHeads } from '../pages/capital/commitment-figures.js';
+import { hasNoFigures } from '../pages/reporting/relations.js';
 import { commitmentColumns, commitmentLines } from '../pages/capital/commitment-file.js';
 import { useListAddress } from '../lib/list-address.js';
 import { isBehind } from '../lib/pages.js';
@@ -304,6 +305,8 @@ export function ClientLookThrough({
     );
   }
   const { items, asOf } = q.data;
+  const shown = items.filter((client) => !hasNoFigures(client));
+  const others = items.filter(hasNoFigures);
   if (items.length === 0 && address.q === undefined) {
     return (
       <Card>
@@ -318,17 +321,17 @@ export function ClientLookThrough({
         testId="clients-asof"
         items={[
           `As of ${formatDate(asOf)}`,
-          plural(items.length, 'entitled client'),
-          ...inBookCurrency(items.some((c) => anyConverted(c.vehicles))),
+          plural(shown.length, 'entitled client'),
+          ...inBookCurrency(shown.some((c) => anyConverted(c.vehicles))),
         ]}
         note="Shares use approved figures and cover the positions visible to you."
       />
       <ListBar
         views={views}
         file={
-          items.length === 0
+          shown.length === 0
             ? null
-            : tableFile('clients', CLIENTS, items, { ...underFilters('clients', address), asOf })
+            : tableFile('clients', CLIENTS, shown, { ...underFilters('clients', address), asOf })
         }
         busy={isBehind(q)}
       >
@@ -340,7 +343,7 @@ export function ClientLookThrough({
           detail="Clear the search to see every client you may see."
         />
       ) : null}
-      {items.map((c) => (
+      {shown.map((c) => (
         <TablesOf key={c.id} id={c.id} name={c.name}>
           <ClientCard
             client={c}
@@ -354,6 +357,20 @@ export function ClientLookThrough({
           />
         </TablesOf>
       ))}
+      {others.length === 0 ? null : (
+        <p className="pb-meta pb-client-note" data-testid="clients-without-figures">
+          {'Prospects and former clients: '}
+          {others.map((c, at) => (
+            <Fragment key={c.id}>
+              {at === 0 ? '' : ', '}
+              <Link to="/reporting/clients/$id" params={{ id: c.id }}>
+                {c.name}
+              </Link>
+            </Fragment>
+          ))}
+          .
+        </p>
+      )}
       {note === undefined ? null : <p className="pb-meta pb-client-note">{note}</p>}
     </>
   );

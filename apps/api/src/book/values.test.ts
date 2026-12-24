@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BookKind, BookValues } from '@pb/contracts';
+import { BOOK_KIND_SPECS } from '@pb/validation';
 import { checkValues, missingFrom } from './values.js';
 
 const lists = new Map([
@@ -69,7 +70,8 @@ describe('the check of every value before it reaches the record', () => {
 
   it('gives every field of the kind, and a gap as a gap', () => {
     const { values, findings } = checkValues('client', { client: ' ' }, lists);
-    expect(values).toEqual({ client: null });
+    const gaps = BOOK_KIND_SPECS.client.fields.map(({ key }) => [key, null] as const);
+    expect(values).toEqual(Object.fromEntries(gaps));
     expect(findings).toEqual([]);
     expect(Object.keys(checkValues('sponsor', {}, lists).values)).toEqual([
       'sponsor',

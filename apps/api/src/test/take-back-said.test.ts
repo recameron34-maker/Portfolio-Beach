@@ -15,6 +15,7 @@ import {
   takeAndApprove,
 } from './book-kit.js';
 import type { BookAs, GivenRow } from './book-kit.js';
+import { clientRows } from './client-rows.js';
 import type { Harness } from './harness.js';
 import { differences, outcomeInList, takeBackAs, takeItBack, wholeBook } from './take-back-kit.js';
 import { startEmpty } from './whole-kit.js';
@@ -27,11 +28,13 @@ import { startEmpty } from './whole-kit.js';
 
 let h: Harness;
 let owner: BookAs;
+let head: BookAs;
 const by = { asker: 'owner.one', approver: 'head.one' };
 
 beforeAll(async () => {
   h = await startEmpty();
   owner = bookAs(h, 'owner.one');
+  head = bookAs(h, 'head.one');
   await takeAndApprove(owner, smallBook);
 }, 180_000);
 afterAll(async () => {
@@ -396,6 +399,7 @@ const CASES: Readonly<Record<string, Said>> = {
       },
     ],
   },
+  'what investor relations keeps of a client': { first: clientRows },
   'a fact of a fund': {
     first: [
       {
@@ -409,8 +413,20 @@ const CASES: Readonly<Record<string, Said>> = {
 const load = async (rows: readonly GivenRow[], name: string): Promise<string> => {
   const taken = await owner.take(rows, undefined, `${name}.xlsx`);
   expect(problemsOf(taken.rows)).toEqual([]);
-  await owner.command(taken.id, { command: 'approve', reason: `As ${name} says` });
+  const approve = { command: 'approve', reason: `As ${name} says` } as const;
+  const { status } = await owner.command(taken.id, approve);
+  // Another value of a day that has one waits for a second person.
+  if (status !== 'promoted') await head.command(taken.id, approve);
   return taken.id;
+};
+/** What a list says otherwise than the book. */
+const says = async (rows: readonly GivenRow[]): Promise<string[]> => {
+  const read = await owner.read(rows);
+  return [
+    ...problemsOf(read.rows),
+    ...read.rows.flatMap((row) => (row.effect === 'unchanged' ? [] : [row.effect])),
+    ...read.rows.flatMap(changesOf),
+  ];
 };
 /** Takes a file back, or the rest of it where later work rests on some. */
 const takeBack = async (id: string): Promise<void> => {
@@ -422,15 +438,6 @@ const takeBack = async (id: string): Promise<void> => {
 const OSPREY = { company: 'Trial Osprey Works', vehicle: CO_INVEST_TWO };
 
 describe('what a later file says too', () => {
-  const says = async (rows: readonly GivenRow[]): Promise<string[]> => {
-    const read = await owner.read(rows);
-    return [
-      ...problemsOf(read.rows),
-      ...read.rows.flatMap((row) => (row.effect === 'unchanged' ? [] : [row.effect])),
-      ...read.rows.flatMap(changesOf),
-    ];
-  };
-
   it.each(Object.entries(CASES))(
     'stays when the first file goes: %s',
     async (name, { before = [], first, second = first }) => {
@@ -465,6 +472,80 @@ describe('what a later file says too', () => {
       expect(await outcomeInList(h, one)).toBe('taken_back');
       expect(differences(base, await wholeBook(h))).toEqual([]);
       if (there !== null) await takeItBack(h, there, by);
+      expect(differences(start, await wholeBook(h))).toEqual([]);
+    },
+    200_000,
+  );
+});
+
+/*
+ * A list between two others says what the first one put right, and a third one says otherwise since.
+ * What it says lies under what the third gave, also once the first list was taken back.
+ */
+describe('what a list between two others says too', () => {
+  const FUND = { fund: 'Trial Heron Fund II', sponsor: 'Example Growth Partners' };
+  const FUND_OF_POOL = { fund: FUND_FOUR, sponsor: 'Example Growth Partners' };
+  const revenue = (revenueLtm: string): GivenRow => ({
+    kind: 'quarter',
+    values: { company: 'Trial Cedar Holdings', periodEnd: '2024-03-31', revenueLtm },
+  });
+  const value = (given: string): GivenRow => ({
+    kind: 'mark',
+    values: { ...HARBOR, asOf: '2024-03-31', value: given },
+  });
+  const paidIn = (given: string): GivenRow => ({
+    kind: 'holding',
+    values: { ...HARBOR, asOf: '2024-03-31', paidIn: given },
+  });
+  /** What is on record, what the first list and the second say of it, and what the third says. */
+  const CHANGED: Readonly<Record<string, readonly [GivenRow, GivenRow, GivenRow]>> = {
+    'a fact of a fund': [
+      { kind: 'fund', values: FUND },
+      { kind: 'fund', values: { ...FUND, vintage: '2019' } },
+      { kind: 'fund', values: { ...FUND, vintage: '2020' } },
+    ],
+    'the city of a company': [
+      { kind: 'company', values: { company: OSPREY.company, description: 'Makes doors' } },
+      { kind: 'company', values: { company: OSPREY.company, headOfficeCity: 'Oslo' } },
+      { kind: 'company', values: { company: OSPREY.company, headOfficeCity: 'Lisbon' } },
+    ],
+    'the sector that a list of holdings gives a company': [
+      { kind: 'company', values: { company: 'Sample Harbor Foods', headOfficeCity: 'Oslo' } },
+      { kind: 'holding', values: { ...HARBOR, sector: 'sector.industrials' } },
+      { kind: 'company', values: { company: 'Sample Harbor Foods', sector: 'sector.software' } },
+    ],
+    'the vintage that a list of commitments gives a fund': [
+      { kind: 'fund', values: { ...FUND_OF_POOL, sizeFinal: '900000000.00' } },
+      { kind: 'commitment', values: { ...POOLED, vintage: '2019' } },
+      { kind: 'fund', values: { ...FUND_OF_POOL, vintage: '2020' } },
+    ],
+    'the revenue of a quarter': [revenue('7000000'), revenue('7100000'), revenue('7200000')],
+    'the value of a day': [value('3000000.00'), value('3100000.00'), value('3200000.00')],
+    'a total of a day': [paidIn('1000000.00'), paidIn('1100000.00'), paidIn('1200000.00')],
+  };
+
+  it.each(Object.entries(CHANGED))(
+    'is there again once the third is taken back: %s',
+    async (_name, [was, said, since]) => {
+      const start = await wholeBook(h);
+      const before = await load([was], 'what was there');
+      const base = await wholeBook(h);
+      const more: GivenRow = { kind: 'client', values: { client: 'Trial Client of the first' } };
+      const first = await load([said, more], 'the first');
+      const second = await load([said], 'the second');
+      const third = await load([since], 'the third');
+
+      // The first list goes, but for what the second says too.
+      await takeBack(first);
+      expect(await outcomeInList(h, first)).toBe('partly_taken_back');
+      await takeBack(third);
+      expect(await says([said])).toEqual([]);
+
+      await takeBack(second);
+      await takeBack(first);
+      expect(await outcomeInList(h, first)).toBe('taken_back');
+      expect(differences(base, await wholeBook(h))).toEqual([]);
+      await takeBack(before);
       expect(differences(start, await wholeBook(h))).toEqual([]);
     },
     200_000,

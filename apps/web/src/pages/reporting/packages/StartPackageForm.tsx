@@ -19,6 +19,7 @@ import { dayOf } from '../../../lib/day.js';
 import { formatDate, formatQuarter } from '../../../lib/format.js';
 import { humanizeState } from '../../../lib/states.js';
 import type { ActionLog } from '../../../lib/workflow.js';
+import { hasNoFigures } from '../relations.js';
 import { useStartPackage } from './api.js';
 import {
   BASIS_NOT_ON_RECORD,
@@ -78,6 +79,8 @@ export function StartPackageForm({
   };
   const items = clients.data?.items ?? [];
   const client = items.find((c) => c.id === chosen.clientId);
+  // A prospect has nothing to report. The client a form was opened with stays, whatever it is now.
+  const choices = items.filter((c) => c === client || !hasNoFigures(c));
   const standing = startStanding(packages, chosen);
   const problems = startProblems(chosen, standing);
   const offRecord =
@@ -135,7 +138,7 @@ export function StartPackageForm({
               selectedOptions={chosen.clientId === '' ? [] : [chosen.clientId]}
               onOptionSelect={(_e, d) => set({ clientId: d.optionValue ?? '' })}
             >
-              {items.map((c) => (
+              {choices.map((c) => (
                 <Option key={c.id} value={c.id}>
                   {c.name}
                 </Option>
@@ -251,10 +254,11 @@ export function StartPackageForm({
             testId="package-clients-unavailable"
           />
         ) : null}
-        {clients.isSuccess && items.length === 0 ? (
+        {clients.isSuccess && choices.length === 0 ? (
           <p className="pb-notice pb-pkg-standing" data-testid="package-no-clients">
-            You are not entitled to any client yet, so there is none to start a package for. A
-            platform administrator sets client entitlements.
+            {items.length === 0
+              ? 'You are not entitled to any client yet, so there is none to start a package for. A platform administrator sets client entitlements.'
+              : 'Only prospects and former clients without a commitment are on record, so there is none to start a package for.'}
           </p>
         ) : null}
         <div className="pb-pkg-form-actions">

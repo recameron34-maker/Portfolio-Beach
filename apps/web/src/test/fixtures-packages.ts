@@ -476,6 +476,7 @@ export function packageClientsFixture(): ClientList {
   ): ClientList['items'][number] => ({
     id,
     name,
+    status: null,
     reportingBases,
     reportingCadence: 'quarterly',
     vehicles: [

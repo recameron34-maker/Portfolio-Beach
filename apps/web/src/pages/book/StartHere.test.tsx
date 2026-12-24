@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { isRelationKind } from '@pb/contracts';
 import type { Principal } from '@pb/contracts';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
 import { readWorkbook } from '@pb/xlsx';
@@ -127,11 +128,13 @@ describe('Home with nothing on record', () => {
     const { sheets } = await readWorkbook(downloads[0]?.content as Uint8Array, {
       inflateRaw: nodeInflateRaw,
     });
-    const kinds = BOOK_KIND_ORDER.map((kind) => BOOK_KIND_SPECS[kind].plural);
+    const all = BOOK_KIND_ORDER.map((kind) => BOOK_KIND_SPECS[kind].plural);
+    // What investor relations keeps of its clients has a workbook of its own (D40).
+    const kinds = BOOK_KIND_ORDER.filter((kind) => !isRelationKind(kind)).map(
+      (kind) => BOOK_KIND_SPECS[kind].plural,
+    );
     expect(
-      sheets
-        .filter(({ name }) => kinds.includes(name))
-        .map(({ name, rows }) => [name, rows.length]),
+      sheets.filter(({ name }) => all.includes(name)).map(({ name, rows }) => [name, rows.length]),
       // A line on what goes in it and the headings, with nothing under them.
     ).toEqual(kinds.map((name) => [name, 2]));
     expect(sheets[0]?.name).toBe('Read me');

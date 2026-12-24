@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { onlineManager } from '@tanstack/react-query';
-import { EVERYTHING } from '@pb/contracts';
+import { EVERYTHING, isRelationKind } from '@pb/contracts';
 import type { Principal } from '@pb/contracts';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
 import { ABOUT_SHEET } from '@pb/report-engine';
@@ -164,7 +164,10 @@ describe('Download everything as Excel', () => {
     } = await readWorkbook(file?.bytes ?? new Uint8Array(), { inflateRaw: nodeInflateRaw });
     // A line over the headings, the headings, then a row for each record.
     expect(sheets.map(({ name, rows }) => [name, rows.length - 2])).toEqual(
-      BOOK_KIND_ORDER.map((kind) => [plural(kind), api.records(kind).length]),
+      // What investor relations keeps has one where something of it is on record.
+      BOOK_KIND_ORDER.filter((kind) => !isRelationKind(kind) || api.records(kind).length > 0).map(
+        (kind) => [plural(kind), api.records(kind).length],
+      ),
     );
     const all = BOOK_KIND_ORDER.reduce((sum, kind) => sum + api.records(kind).length, 0);
     // In front of them, what the file is, as the trail was told before it was made.

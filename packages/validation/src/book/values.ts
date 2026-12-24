@@ -1249,7 +1249,11 @@ function readName({ text, kind }: BookCell, style: ColumnStyle): CellReading {
   return { value: name, notes: [{ code: 'mark_dropped', message }] };
 }
 
-function readText({ text, kind }: BookCell, { noteMarks }: ColumnStyle): CellReading {
+function readText(
+  field: BookField,
+  { text, kind }: BookCell,
+  { noteMarks }: ColumnStyle,
+): CellReading {
   if (kind === 'error') return errorCell(text);
   if (isGap(text) && !BY_SOMEONE.test(tidy(text).toLowerCase())) return GAP;
   const whole = text.trim();
@@ -1260,25 +1264,43 @@ function readText({ text, kind }: BookCell, { noteMarks }: ColumnStyle): CellRea
     return { value: name, notes: [{ code: 'mark_dropped', message }] };
   }
   if (whole.length <= LONGEST_TEXT) return { value: whole };
+  const more = `The text has ${whole.length} characters, more than the ${LONGEST_TEXT} the record holds`;
+  if (field.whole === true) return problem('too_long', `${more}. Make two rows of it.`);
   return {
     value: whole.slice(0, LONGEST_TEXT),
     notes: [
       {
         code: 'shortened',
-        message: `The text has ${whole.length} characters, more than the ${LONGEST_TEXT} the record holds: the end is left off.`,
+        message: `${more}: the end is left off.`,
       },
     ],
   };
 }
 
+/** The one address of a text: alone, as a link, or behind a name as a mail has it. */
+function addressIn(text: string): string | null {
+  const line = text.trim();
+  const address = (/<([^<>]*)>$/.exec(line)?.[1] ?? line).replace(/^mailto:/i, '').trim();
+  return /^[^\s@,;<>]+@[^\s@,;<>.]+(?:\.[^\s@,;<>.]+)+$/.test(address) && address.length <= 254
+    ? address
+    : null;
+}
+
+/** "Kim Example <kim@firm.example>" in its two parts; null for a name alone. */
+export function nameWithAddress(text: string): { name: string; address: string } | null {
+  const at = text.lastIndexOf('<');
+  const address = at < 0 ? null : addressIn(text.slice(at));
+  const name = text.slice(0, Math.max(at, 0)).replaceAll('"', '').trim();
+  return address === null || name === '' ? null : { name, address };
+}
+
 function readEmail({ text, kind }: BookCell): CellReading {
   if (kind === 'error') return errorCell(text);
   if (isGap(text)) return GAP;
-  const line = text.trim();
-  const address = (/<([^<>]*)>$/.exec(line)?.[1] ?? line).replace(/^mailto:/i, '').trim();
-  if (!/^[^\s@,;<>]+@[^\s@,;<>.]+(?:\.[^\s@,;<>.]+)+$/.test(address) || address.length > 254)
-    return problem('not_email', `${quoted(text)} is not one email address.`);
-  return { value: address };
+  const address = addressIn(text);
+  return address === null
+    ? problem('not_email', `${quoted(text)} is not one email address.`)
+    : { value: address };
 }
 
 function readCountry({ text, kind }: BookCell): CellReading {
@@ -1394,6 +1416,6 @@ export function readCell(
     case 'name':
       return readName(cell, style);
     case 'text':
-      return readText(cell, style);
+      return readText(field, cell, style);
   }
 }

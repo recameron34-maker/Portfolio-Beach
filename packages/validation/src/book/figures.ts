@@ -3,7 +3,7 @@ import { isMeasure, isMoney } from './columns.js';
 import { FLAG_REASONS, OF_ONE_PERIOD, OF_OUR_HOLDING } from './heading-words.js';
 import { datesAmong, fieldsOfHeading, headingKey, piecesOf, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
-import { BOOK_KIND_ORDER, bookField } from './kinds.js';
+import { READ_KINDS, bookField } from './kinds.js';
 import { isTakenBack } from './not-made.js';
 import { inSentence } from './say.js';
 import { tabAndFile } from './sheet-facts.js';
@@ -94,7 +94,7 @@ export const isCashHeld = (heading: Heading): boolean =>
 
 /** Whether a heading is over amounts, shares or multiples, and not over years or numbers of something. */
 export const isOfFigures = (heading: Heading): boolean =>
-  BOOK_KIND_ORDER.some((kind) =>
+  READ_KINDS.some((kind) =>
     fieldsOfHeading(kind, heading).some(({ field }) => {
       const found = field === null ? undefined : bookField(kind, field);
       return found !== undefined && (isMoney(found) || isMeasure(found));

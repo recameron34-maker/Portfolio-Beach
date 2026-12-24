@@ -43,7 +43,31 @@ describe('what a value goes back to', () => {
     expect(goesBackTo(story('1', [10, '2'], [20, '3']), of(10), [])).toEqual({
       what: 'keeps',
       since: 20,
+      gave: '2',
+      until: 20,
     });
+    // What the file gave it is told with when it ended, however often it was changed since.
+    const steps = story('1', [10, '2'], [20, '3'], [30, '4']);
+    expect(goesBackTo(steps, of(10), [])).toEqual({
+      what: 'keeps',
+      since: 30,
+      gave: '2',
+      until: 20,
+    });
+  });
+
+  it('is what a file gave that was taken back but for this record, where something rests on it', () => {
+    // A gave 2, a list said so too, B gave 3. A was taken back and this record stayed with the list.
+    const steps = story('1', [10, '2'], [20, '3']);
+    expect(goesBackTo(steps, of(20), [{ ...back(30, 10), stayed: true }])).toEqual({
+      what: 'back',
+      from: '3',
+      to: '2',
+    });
+    // Once the list is gone the rest of A can go too, and B goes back to what was there before.
+    expect(
+      goesBackTo(steps, of(20), [{ ...back(30, 10), stayed: true }, back(40, 10)]),
+    ).toMatchObject({ to: '1' });
   });
 
   it('goes further back when the file before it was taken back while the later value stood', () => {

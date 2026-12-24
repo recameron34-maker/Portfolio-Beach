@@ -44,6 +44,7 @@ import type {
 import { nameIsKnown } from './paper.js';
 import { PositionLinks } from './positions.js';
 import { BASE_CASE_PLANNERS } from './plan-base-cases.js';
+import { CLIENT_RECORD_PLANNERS } from './plan-client-records.js';
 import { COMMITMENT_PLAN_PLANNERS } from './plan-commitment-plan.js';
 import { EXCHANGE_RATE_PLANNERS } from './plan-exchange-rates.js';
 import { FLOW_PLANNERS } from './plan-flows.js';
@@ -146,6 +147,7 @@ export interface KindPlanner {
 
 const PLANNERS: Partial<Record<BookKind, KindPlanner>> = {
   ...PARTY_PLANNERS,
+  ...CLIENT_RECORD_PLANNERS,
   ...POSITION_PLANNERS,
   ...FLOW_PLANNERS,
   ...STATED_PLANNERS,
@@ -308,6 +310,9 @@ export class Plan {
         return finding(row, 'note', 'later_row_kept', message, from);
       }
       if (dates.theirs !== null && dates.mine !== null && dates.theirs < dates.mine)
+        takeBack(said.row, entity, field);
+      // A row that is not approved with this one says nothing against it: it may never be.
+      else if (this.input.taking !== undefined && !this.input.taking.has(said.row.no))
         takeBack(said.row, entity, field);
       else if (options.firm === true)
         return finding(row, 'error', 'rows_disagree', `${about}. Correct one of the two.`, from);

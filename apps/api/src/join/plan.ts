@@ -153,13 +153,24 @@ async function meetingsOf(
 
 const isSaid = (side: Side, column: string): boolean => side.values.has(column);
 
+/** Whether both days are known and the first of them is the earlier one. */
+export const isBefore = (day: string | null, other: string | null): boolean =>
+  day !== null && other !== null && day < other;
+
 function choicesOf(kind: DoubleKind, stays: Side, leaves: Side): Choice[] {
-  // Two sizes in one currency are two figures; in two currencies they are chosen with it.
+  // Two sizes in one currency are two figures; in two currencies they are chosen with it. So are two
+  // days that would cross: a term does not end before the investment period of the other one does.
+  const crosses = ([first, second]: readonly [string, string]): boolean =>
+    isBefore(said(leaves, second), said(stays, first)) ||
+    isBefore(said(stays, second), said(leaves, first));
   const apart = FIELDS[kind].flatMap((group): FieldGroup[] => {
     const [always] = Object.entries(group.fields).filter(([field]) => NEVER_EMPTY.has(field));
-    if (always === undefined) return [group];
-    const isSame = always[1].every((c) => stays.values.get(c) === leaves.values.get(c));
-    return isSame
+    if (always === undefined && group.inOrder === undefined) return [group];
+    const isApart =
+      group.inOrder === undefined
+        ? always?.[1].every((c) => stays.values.get(c) === leaves.values.get(c))
+        : !crosses(group.inOrder);
+    return isApart
       ? Object.entries(group.fields).map(([field, columns]) => ({
           choice: field,
           fields: { [field]: columns },

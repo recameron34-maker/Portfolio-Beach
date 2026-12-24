@@ -467,6 +467,11 @@
 .pb-book-row-what {
   min-width: 24ch;
 }
+/* Words somebody wrote, beside figures and days: they wrap, and never into a column of single words. */
+.pb-book-words {
+  min-width: 14ch;
+  max-width: 48ch;
+}
 /* A row's name opens what it holds: a link in looks, a button in fact, since the panel is on this
    page. It wraps like the text it is. */
 .pb-book-row-name {

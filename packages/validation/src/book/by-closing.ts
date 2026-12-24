@@ -28,11 +28,12 @@ import type { BookCell } from './reading.js';
 import { recognizeTable } from './recognize-table.js';
 import type { SheetContext } from './recognize.js';
 import { columnsRead, REASONS } from './rows.js';
-import { listed, say, spans, upper } from './say.js';
+import { listed, say } from './say.js';
 import { entryOfSheet } from './sheet-entry.js';
 import { isAhead } from './still-to-come.js';
-import { cellAt } from './table.js';
 import type { GridTable, Place, TableColumn } from './table.js';
+import { totalBeside } from './total-beside.js';
+import type { TotalBeside } from './total-beside.js';
 import { laidOut } from './turn.js';
 import type { Laid, Placed } from './turn.js';
 import { isValue } from './unfold.js';
@@ -371,34 +372,18 @@ class Closings {
     });
   }
 
-  /** The totals of clients that are not what the closings add up to. */
-  private apart(): BookFinding[] {
+  /** The columns that add up the closings, with what each says of its client. */
+  private totals(): TotalBeside[] {
     const { table, closings, left } = this;
-    return [...left].flatMap(([column, why]): BookFinding[] => {
-      if (why === ADDS_UP || column.heading.percent || this.areShares(column)) return [];
-      const rows = [...this.rows].flatMap(([row, { is }]) => {
-        const said =
-          is === 'record'
-            ? apartFrom(
-                this.at(row, column),
-                closings.map((one) => this.at(row, one.column)),
-              )
-            : null;
-        return said?.isApart === true ? [{ row, ...said }] : [];
-      });
-      const [first] = rows;
-      if (first === undefined) return [];
-      const where = `row${rows.length > 1 ? 's' : ''} ${spans(rows.map(({ row }) => row + 1))}`;
-      return [
-        say(
-          'total_disagrees',
-          'warning',
-          `${upper(columnWords(column))} is not the sum of the closings in ${where}: it states ${first.stated} ${rows.length > 1 ? `in row ${first.row + 1}` : 'there'}, and they add up to ${first.sum}. Check that no closing is missing.`,
-          null,
-          cellAt(table, first.row, column.index),
-        ),
-      ];
-    });
+    return [...left.keys()].flatMap((column) =>
+      column.heading.percent || this.areShares(column)
+        ? []
+        : totalBeside(table, this.rows, {
+            column,
+            of: { one: 'closing', many: 'the closings' },
+            parts: closings.map((one) => one.column),
+          }),
+    );
   }
 
   run(): ReadByFigure | null {
@@ -449,10 +434,10 @@ class Closings {
       recognition: {
         ...found,
         columns: uses,
-        notes: [layout, ...this.notRead(uses), ...this.apart(), ...(found.notes ?? [])],
+        notes: [layout, ...this.notRead(uses), ...(found.notes ?? [])],
       },
       turned: {
-        table: together,
+        table: { ...together, totals: this.totals() },
         // Each closing was on a day of its own, so one day is not asked for as if it were of them all.
         facts: (around) =>
           held.length > 1 && held.every(({ day }) => day === null)

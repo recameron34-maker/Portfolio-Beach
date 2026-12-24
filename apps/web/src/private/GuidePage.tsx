@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { EVERYTHING } from '@pb/contracts';
 import { Card, PageHeader, SectionHeader } from '../components/ui.js';
 import { MISSING } from '../lib/format.js';
-import { INVESTORS_LINK } from './nav.js';
+import { INVESTORS_LINK, RELATIONS_LINK } from './nav.js';
 import '../pages/book/book.css';
 import './private.css';
 
@@ -426,8 +426,11 @@ const PARTS: readonly Part[] = [
         name: 'Investor relations',
         does: (
           <>
-            <Link to={INVESTORS_LINK.to}>Prompts and a blank workbook</Link> with which that team
-            collects what stands about its clients in its own mail and files.
+            <Link to={RELATIONS_LINK.to}>Investor relations</Link> has what is due with the clients
+            and prospects, and the way to the page of each: its people, meetings, requests, reports,
+            special terms and dates.{' '}
+            <Link to={INVESTORS_LINK.to}>Prompts and a blank workbook</Link> help that team to
+            collect it from its own mail and files.
           </>
         ),
       },

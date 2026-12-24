@@ -762,6 +762,15 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     ],
     note: [`${NOTE}|source|source document|document|reference to document`],
   },
+  // Of investor relations: its sheets are known by their own headings alone (READ_KINDS).
+  client_person: {},
+  client_meeting: {},
+  client_request: {},
+  client_report: {},
+  client_term: {},
+  client_interest: {},
+  client_date: {},
+  client_answer: {},
 };
 
 /* ---- What is known and left out ---- */
@@ -1225,4 +1234,12 @@ export const SHEET_NAMES: Readonly<Record<BookKind, string>> = {
     'security|security held|share class|class of share|security class|class of security|security term|share class term|capital structure|capital stack|cap table|capitalization|capitalization table|share|shareholding|stock ledger',
   security_right:
     'security right|share right|class right|right|right of class|shareholder right|investor right|preferred right|right by class|share class right',
+  client_person: '',
+  client_meeting: '',
+  client_request: '',
+  client_report: '',
+  client_term: '',
+  client_interest: '',
+  client_date: '',
+  client_answer: '',
 };

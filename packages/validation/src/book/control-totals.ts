@@ -297,7 +297,9 @@ function countedRows({ sheets, rows }: CountedFile): CountedRow[] {
 
 const amountsOf = (kind: BookKind): string[] =>
   BOOK_KIND_SPECS[kind].fields.filter(isMoney).map(({ key }) => key);
-const currencyOf = ({ values }: CountedRow): string => values.currency ?? '';
+/** The currency of a row. What a client may commit, and what it is reported in, have a field of their own. */
+const currencyOf = ({ values }: CountedRow): string =>
+  values.currency ?? values.inCurrency ?? values.reportingCurrency ?? '';
 const hasAmount = ({ kind, values }: CountedRow): boolean =>
   amountsOf(kind).some((key) => (values[key] ?? null) !== null);
 const typeOf = ({ kind, values }: CountedRow): string => values[countedBy(kind).type ?? ''] ?? '';

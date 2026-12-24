@@ -2,7 +2,8 @@ import type { Principal } from '@pb/adapters';
 import type { DiligenceTemplates, IntakeFile, UnderwritingRevenueBounds } from '@pb/contracts';
 import type { Tx } from '@pb/db';
 import type { SettlementRule } from '@pb/workflows';
-import type { NamedKind } from '../audit/records.js';
+import { forTheTrail } from '../audit/records.js';
+import type { Change, NamedKind } from '../audit/records.js';
 import { ProblemError } from '../common/problem.js';
 import { systemStep } from '../common/system-step.js';
 import type { AuditEntry, AuditWriter } from '../db/db.service.js';
@@ -169,13 +170,14 @@ export class Work {
 
   /** One event for each row that brings facts of the record, with each fact before and after. */
   changeEvents(action: string, entity: NamedKind, id: string, facts: readonly NewFact[]): void {
-    const byRow = new Map<ApprovedRow, Record<string, unknown>>();
+    const byRow = new Map<ApprovedRow, Record<string, Change>>();
     for (const { write, row } of facts) {
       const details = byRow.get(row) ?? {};
       details[write.field] = { before: write.before, after: write.after };
       byRow.set(row, details);
     }
-    for (const [row, details] of byRow) this.event(action, entity, id, row, details);
+    for (const [row, details] of byRow)
+      this.event(action, entity, id, row, forTheTrail(entity, details));
   }
 
   /** For what is written by a part of the app that has its own events: they join the others, with the reason. */
@@ -210,6 +212,8 @@ function dependsOn(entity: Entity): Entity[] {
       return [entity.position];
     case 'contact':
       return [entity.sponsor];
+    case 'client_record':
+      return named(entity.client);
     case 'deal':
       return named(entity.sponsor, entity.fund);
     case 'security_class':

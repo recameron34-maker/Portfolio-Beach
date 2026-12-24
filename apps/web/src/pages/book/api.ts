@@ -28,6 +28,7 @@ import type {
   BookRecord,
   BookTotalsBody,
   BookUploadBody,
+  RelationKind,
   DoubleCommandBody,
   DoubleKind,
   DoublePair,
@@ -158,9 +159,16 @@ export const takenInQuery = queryOptions({
 /** The API looks for this many characters at most; a name cut short finds its record as well. */
 const MOST_SOUGHT = 200;
 
-const recordsPath = (kind: BookKind, q: string, cursor: string | null, limit: number): string => {
+const recordsPath = (
+  kind: BookKind,
+  q: string,
+  cursor: string | null,
+  limit: number,
+  client?: string,
+): string => {
   const params = new URLSearchParams({ limit: String(limit) });
   if (q !== '') params.set('q', q.slice(0, MOST_SOUGHT));
+  if (client !== undefined) params.set('client', client);
   if (cursor !== null) params.set('cursor', cursor);
   return `/api/v1/book/records/${kind}?${params.toString()}`;
 };
@@ -202,14 +210,17 @@ export const recordCountsQuery = queryOptions({
   retry: retryUnlessUnavailable,
 });
 
-/** Every record of a kind that goes by these words, or all of them, however many pages they take. */
-export async function everyRecord(kind: BookKind, q = ''): Promise<BookRecord[]> {
+/**
+ * Every record of a kind that goes by these words, or all of them, however many pages they take;
+ * with the id of a client, those about that client.
+ */
+export async function everyRecord(kind: BookKind, q = '', client?: string): Promise<BookRecord[]> {
   const records: BookRecord[] = [];
   const asked = new Set<string>();
   let cursor: string | null = null;
   do {
     const page: z.infer<typeof bookRecordList> = await api(
-      recordsPath(kind, q, cursor, BOOK_RECORDS_AT_ONCE),
+      recordsPath(kind, q, cursor, BOOK_RECORDS_AT_ONCE, client),
       bookRecordList,
     );
     records.push(...page.items);
@@ -227,6 +238,16 @@ export function everyRecordQuery(kind: BookKind) {
     ...ASKED_AT_ONCE,
     queryKey: ['book-records', kind, 'all'],
     queryFn: () => everyRecord(kind),
+    retry: retryUnlessUnavailable,
+  });
+}
+
+/** What is kept of one client: its people, the meetings with it, what it asked (decision 0041 D40). */
+export function recordsOfClientQuery(kind: RelationKind, client: string) {
+  return queryOptions({
+    ...ASKED_AT_ONCE,
+    queryKey: ['book-records', kind, 'of', client],
+    queryFn: () => everyRecord(kind, '', client),
     retry: retryUnlessUnavailable,
   });
 }

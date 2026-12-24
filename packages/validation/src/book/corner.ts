@@ -10,7 +10,7 @@ import {
 } from './headings.js';
 import { fieldOfLabel } from './labels.js';
 import { lineOver } from './line-over.js';
-import { BOOK_KIND_ORDER } from './kinds.js';
+import { READ_KINDS } from './kinds.js';
 import { isActual, isPlanned } from './plan-words.js';
 import { isOfSums } from './sections.js';
 import { isHowFar } from './title-words.js';
@@ -43,9 +43,7 @@ export function isName(text: string): boolean {
 
 /** Whether a label is over whose something is: "Vehicle", "Fund". */
 const namesParty = (label: string, value: string): boolean =>
-  BOOK_KIND_ORDER.some(
-    (kind) => fieldOfLabel(kind, readHeading(label), value)?.party !== undefined,
-  );
+  READ_KINDS.some((kind) => fieldOfLabel(kind, readHeading(label), value)?.party !== undefined);
 
 /**
  * Whether the words where a heading of names would stand are said of the rows under them: surely,

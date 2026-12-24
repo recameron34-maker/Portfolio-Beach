@@ -267,7 +267,7 @@ function changedAgain(plan: Plan, files: ReadonlyMap<string, OtherFile>): Map<Ro
   for (const [key, { columns, table }] of plan.written.changed) {
     if (table === 'mon.valuation_suggestion' || table === 'doc.document') continue;
     const [since] = [...columns].flatMap(([column, goes]) =>
-      goes.what === 'keeps' && !saysNothing(column) ? [goes.since] : [],
+      goes.what === 'keeps' && !saysNothing(table, column) ? [goes.since] : [],
     );
     if (since === undefined) continue;
     const fileId = plan.written.fileAt.get(since) ?? null;
@@ -304,7 +304,7 @@ function returnOf(
   return {
     title: title === null ? what : `${what}: ${title}`,
     changes: [...columns].flatMap(([column, { from, to }]) =>
-      saysNothing(column)
+      saysNothing(row.table, column)
         ? []
         : [
             {

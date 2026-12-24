@@ -384,6 +384,65 @@ describe('a later file', () => {
   });
 });
 
+describe('what a value goes back to', () => {
+  const holding = (values: BookValues): GivenRow => ({
+    kind: 'holding',
+    values: { vehicle: CO_INVEST, ...values },
+  });
+  const LINDEN = { investmentNumber: 'SB-031', company: 'Trial Linden Works' };
+  const IN_ONE = 'in Sample Beach Co-Invest I';
+  const ASK = { command: 'ask', reason: 'Not ours' } as const;
+
+  it('is a day that still goes with the others: an exit is never put before the investment', async () => {
+    const before = await wholeBook(h);
+    const first = await takeAndApprove(ops, [
+      holding({ ...LINDEN, entryDate: '2019-05-31', exitDate: '2023-06-30' }),
+    ]);
+    const second = await takeAndApprove(ops, [holding({ ...LINDEN, exitDate: '2024-06-28' })]);
+    const { digest } = await back.ask(second.id);
+    const third = await takeAndApprove(ops, [holding({ ...LINDEN, entryDate: '2023-12-29' })]);
+
+    // It was asked for before the third file came: nothing of it is done, and the reason is given.
+    const crossed = `Trial Linden Works ${IN_ONE} would have an exit date, Jun 30, 2023, before its investment date, Dec 29, 2023. Correct one of the two first, then take this file back.`;
+    expect(await refusal(head.send(second.id, { command: 'approve', digest }), 422)).toBe(crossed);
+    await back.send(second.id, { command: 'withdraw', digest }).expect(200);
+    const shown = await back.show(second.id);
+    expect(shown.stops).toBe(crossed);
+    expect(shown.goesBack.map(({ changes }) => changes)).toEqual([
+      [{ label: 'Exit date', now: 'Jun 28, 2024', before: 'Jun 30, 2023' }],
+    ]);
+    expect(await refusal(back.send(second.id, { ...ASK, digest }), 422)).toBe(crossed);
+
+    for (const { id } of [third, second, first]) await takeItBack(h, id);
+    expect(differences(before, await wholeBook(h))).toEqual([]);
+  });
+
+  it('is a number that nothing else has taken since', async () => {
+    const before = await wholeBook(h);
+    const entryDate = '2019-05-31';
+    const first = await takeAndApprove(ops, [holding({ ...LINDEN, entryDate })]);
+    const recordId = (await ops.records('holding', '?q=Trial%20Linden')).items[0]?.id ?? '';
+    const renumbered = await ops.enter({
+      kind: 'holding',
+      recordId,
+      values: { investmentNumber: 'SB-032' },
+    });
+    const second = await takeAndApprove(ops, [
+      holding({ investmentNumber: 'SB-031', company: 'Trial Maple Works', entryDate }),
+    ]);
+
+    const shown = await back.show(renumbered.id);
+    const has = `Trial Linden Works ${IN_ONE} cannot go back to the investment number SB-031: Trial Maple Works ${IN_ONE} has it by now. Correct that first, then take this file back.`;
+    expect(shown.stops).toBe(has);
+    expect(await refusal(back.send(renumbered.id, { ...ASK, digest: shown.digest }), 422)).toBe(
+      has,
+    );
+
+    for (const { id } of [second, renumbered, first]) await takeItBack(h, id);
+    expect(differences(before, await wholeBook(h))).toEqual([]);
+  });
+});
+
 describe('a file that waits', () => {
   it('is compared once more when what it is about was taken back, and says what it would do now', async () => {
     const added = await takeAndApprove(ops, [

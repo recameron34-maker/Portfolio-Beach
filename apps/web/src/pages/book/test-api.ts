@@ -914,6 +914,14 @@ const SAME_BY: Readonly<Record<BookKind, readonly string[]>> = {
   exchange_rate: cells('currency|date'),
   security: cells('company|vehicle|securityClass|termsFrom'),
   security_right: cells('company|vehicle|securityClass|rightType|summary'),
+  client_person: cells('client|email'),
+  client_meeting: cells('client|date|subject'),
+  client_request: cells('client|askedOn|subject'),
+  client_report: cells('client|reportKind|about'),
+  client_term: cells('client|topic|about'),
+  client_interest: cells('client|about'),
+  client_date: cells('client|date|subject'),
+  client_answer: ['question'],
 };
 
 const GUESSES: Readonly<Record<string, string>> = {
@@ -2116,7 +2124,9 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       ]
         .join(' ')
         .toLowerCase();
+    const client = of('client').find(({ id }) => id === params.get('client'))?.title;
     const found = of(kind)
+      .filter(({ values }) => !params.has('client') || values.client === client)
       .filter((one) => words.every((word) => names(one).includes(word)))
       .sort((a, b) => a.title.localeCompare(b.title));
     // Every field of the kind, a gap where nothing is on record.

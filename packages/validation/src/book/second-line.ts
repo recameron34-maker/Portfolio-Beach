@@ -12,7 +12,7 @@ import {
 } from './headings.js';
 import type { Heading } from './headings.js';
 import { saysHowFar } from './in-pipeline.js';
-import { BOOK_KIND_ORDER, bookField } from './kinds.js';
+import { READ_KINDS, bookField } from './kinds.js';
 import { FileNames } from './names.js';
 import type { BookCell, BookGrid } from './reading.js';
 import { mergedRanges, plainTable } from './table.js';
@@ -74,7 +74,7 @@ export const isOfAHolder = (heading: Heading): boolean =>
 
 /** Whose names a heading is over. "Programme" is over vehicles as well, and "Name" over anybody's. */
 function partiesOf(heading: Heading): BookParty[] {
-  const all = BOOK_KIND_ORDER.flatMap((kind) =>
+  const all = READ_KINDS.flatMap((kind) =>
     fieldsOfHeading(kind, heading).flatMap(({ field, strength }) => {
       const party = bookField(kind, field ?? '')?.party;
       return party === undefined ? [] : [{ party, strength }];
@@ -88,7 +88,7 @@ function partiesOf(heading: Heading): BookParty[] {
 /** Whether a heading is over the days of the rows: "Quarter end", "As of", "Date". */
 const isOverDays = (heading: Heading): boolean =>
   !isOtherDay(heading) &&
-  BOOK_KIND_ORDER.some((kind) =>
+  READ_KINDS.some((kind) =>
     fieldsOfHeading(kind, heading).some(({ field }) =>
       ['date', 'quarter_end'].includes(bookField(kind, field ?? '')?.type ?? ''),
     ),
@@ -96,7 +96,7 @@ const isOverDays = (heading: Heading): boolean =>
 
 /** Whether a heading is over words of a list: "Status", "Decision", "Sector". */
 const isOverTerms = (heading: Heading): boolean =>
-  BOOK_KIND_ORDER.some((kind) =>
+  READ_KINDS.some((kind) =>
     fieldsOfHeading(kind, heading).some(
       ({ field }) => bookField(kind, field ?? '')?.type === 'term',
     ),

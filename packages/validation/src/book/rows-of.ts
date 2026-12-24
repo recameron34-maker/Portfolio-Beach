@@ -14,7 +14,7 @@ import { wordsOf } from './heading-key.js';
 import { OF_NO_INVESTMENT, SAYS_HOW_SHOWN } from './heading-words.js';
 import { EITHER_INVESTMENT, fieldsOfHeading, headingKey, isWordOfHeadings } from './headings.js';
 import type { Heading } from './headings.js';
-import { BOOK_KIND_ORDER } from './kinds.js';
+import { READ_KINDS } from './kinds.js';
 import { lineOver } from './line-over.js';
 import { isTotalName } from './rows.js';
 import { listed } from './say.js';
@@ -102,9 +102,7 @@ export function byCells(contents: Contents, lists: TermLists): string | null {
 
 /** The fields of every kind a heading can be over. */
 const fieldsOf = (heading: Heading): string[] =>
-  BOOK_KIND_ORDER.flatMap((kind) =>
-    fieldsOfHeading(kind, heading).flatMap(({ field }) => field ?? []),
-  );
+  READ_KINDS.flatMap((kind) => fieldsOfHeading(kind, heading).flatMap(({ field }) => field ?? []));
 
 /** What a column tells the rows apart by, from its heading; null when nothing knows it. */
 function byHeading({ heading }: TableColumn, contents: Contents): string | null {

@@ -1,10 +1,11 @@
+import { isRelationKind } from '@pb/contracts';
 import type { BookKind, BookValues } from '@pb/contracts';
 import type { BookLists } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
 import { joinList } from '../common/format.js';
 import { partsOf } from './flows.js';
 import { FIGURE_KINDS, entityName, holderName } from './model.js';
-import type { DraftRow, Text } from './model.js';
+import type { DraftRow, Entity, Text } from './model.js';
 import { legible } from './values.js';
 
 /* One line that names a row or a record: the same words in a file, a form's list and the audit trail. */
@@ -20,6 +21,11 @@ function asWritten(kind: BookKind, values: Readonly<Record<string, Text>>): stri
   if (kind === 'fund_holding')
     return `${values.company ?? 'A company'} held by ${values.fund ?? 'a fund'}`;
   if (kind === 'exchange_rate') return values.currency ?? 'A currency';
+  if (isRelationKind(kind)) {
+    const { fullName, question, subject, about, client } = values;
+    const own = fullName ?? question ?? subject ?? (kind === 'client_interest' ? about : null);
+    return joined(own, client) || 'No name';
+  }
   const ofFund = FIGURE_KINDS.has(kind) && (values.company ?? null) === null;
   if (kind === 'commitment' || (ofFund && (values.fund ?? null) !== null))
     return joined(
@@ -52,6 +58,16 @@ const DATE_OF: Partial<Record<BookKind, string>> = {
   base_case_year: 'periodEnd',
   exchange_rate: 'date',
   security: 'termsFrom',
+  client_meeting: 'date',
+  client_request: 'askedOn',
+  client_date: 'date',
+};
+/** What a record of a client is, by the field that says it and the list it takes it from. */
+const SORT_OF: Partial<Record<BookKind, readonly [field: string, domain: string]>> = {
+  client_meeting: ['contactKind', 'client_contact_kind'],
+  client_report: ['reportKind', 'client_report_kind'],
+  client_term: ['topic', 'client_term_topic'],
+  client_interest: ['stage', 'client_interest_stage'],
 };
 
 /** What moved: every amount of the row by its type, or the type alone when there is none. */
@@ -65,8 +81,27 @@ function whatOf(kind: BookKind, values: BookValues, lists: BookLists): string | 
   if (kind === 'cash_flow') return flowTypes(values, lists);
   if (kind === 'notice') return label(lists, 'notice_type', values.noticeType ?? null);
   if (kind === 'security') return values.securityClass ?? null;
+  const [field, domain] = SORT_OF[kind] ?? [];
+  if (field !== undefined && domain !== undefined)
+    return joined(
+      label(lists, domain, values[field] ?? null),
+      kind === 'client_report' ? values.about : null,
+    );
   if (kind !== 'security_right') return null;
   return joined(values.securityClass, label(lists, 'right_type', values.rightType ?? null));
+}
+
+/**
+ * A new person, deal or record of a client goes by what the row itself says: another row of the
+ * file may call it otherwise, and may never be approved.
+ */
+function namedAsWritten(kind: BookKind, subject: Entity, values: BookValues): string | null {
+  if (subject.onRecord) return null;
+  if (subject.kind === 'contact') return values.fullName ?? null;
+  if (subject.kind === 'deal') return values.name ?? null;
+  return subject.kind === 'client_record'
+    ? asWritten(kind, { ...values, client: subject.client?.name ?? null })
+    : null;
 }
 
 export function titleOf(
@@ -82,7 +117,7 @@ export function titleOf(
         : asWritten(row.kind, values)
       : subject.kind === 'base_case'
         ? holderName(subject.position)
-        : entityName(subject);
+        : (namedAsWritten(row.kind, subject, values) ?? entityName(subject));
   const date = values[DATE_OF[row.kind] ?? ''] ?? null;
   const type = whatOf(row.kind, values, lists);
   const when =

@@ -18,6 +18,45 @@ import { asArray } from '../take-back/catalog.js';
  * all of the kinds.
  */
 
+/** What a value was and is, as an event of the trail tells it. */
+export interface Change {
+  before: unknown;
+  after: unknown;
+}
+
+/**
+ * What these say is about people, or the team's own words about a client. An event names such a
+ * field, and the words stay in the record and its history (SEC-9.3, decision 0041 D40).
+ */
+const NAMED_ONLY: Readonly<Record<string, 'all' | ReadonlySet<string>>> = {
+  'core.client': new Set([
+    'lookedAfterBy',
+    'standIn',
+    'consultant',
+    'howTheyDecide',
+    'note',
+    'source',
+  ]),
+  'rel.contact': 'all',
+  'rel.client_person': 'all',
+  'rel.client_record': 'all',
+  'rel.client_answer': 'all',
+};
+/** The changes of a record as its event keeps them: what each was and is, or its name alone. */
+export function forTheTrail(
+  table: string,
+  changes: Readonly<Record<string, Change>>,
+): Record<string, Change | string[]> {
+  const named = NAMED_ONLY[table];
+  const isNamed = (field: string): boolean => named === 'all' || named?.has(field) === true;
+  const all = Object.entries(changes);
+  const fields = all.flatMap(([field]) => (isNamed(field) ? [field] : []));
+  return {
+    ...Object.fromEntries(all.filter(([field]) => !isNamed(field))),
+    ...(fields.length === 0 ? {} : { fields }),
+  };
+}
+
 /** A position or a fund account by its id, with the name and the vehicle its page shows. */
 const PLACES = sql`place as (
   select i.id, i.investment_number as number, c.name, v.name as vehicle
@@ -159,6 +198,11 @@ const NAMES = {
     from deal.legal_term x
     join closed c on c.id = x.closing_id join core.taxonomy_term t on t.code = x.term_type`,
   'rel.contact': sql`select id, full_name, null from rel.contact`,
+  'rel.client_person': sql`select id, full_name, null from rel.client_person`,
+  'rel.client_record': sql`select r.id, concat_ws(', ', coalesce(r.subject, r.about, t.label), c.name), r.on_date
+    from rel.client_record r join core.client c on c.id = r.client_id
+    left join core.taxonomy_term t on t.code = r.type_code`,
+  'rel.client_answer': sql`select id, question, null from rel.client_answer`,
   'rel.interaction': sql`select x.id, initcap(x.type) || ' with ' || s.name, (x.occurred_at at time zone 'UTC')::date
     from rel.interaction x join core.sponsor s on s.id = x.sponsor_id`,
   // By the call they were on: who they are stands on its page.

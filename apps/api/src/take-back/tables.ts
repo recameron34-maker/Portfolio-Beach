@@ -1,4 +1,5 @@
 import type { BookKind } from '@pb/contracts';
+import { TABLE_OF_RELATION } from '../book/client-columns.js';
 
 /*
  * The tables an approval of the book writes (decision 0041 D39, migration 0092): what a row of each
@@ -58,6 +59,9 @@ export const OUT_TABLES = {
     slot: { of: 'rate', columns: ['currency', 'rate_date'] },
   },
   'rel.contact': { called: ['person', 'people'] },
+  'rel.client_person': { called: ['person at a client', 'people at clients'] },
+  'rel.client_record': { called: ['record of a client', 'records of clients'] },
+  'rel.client_answer': { called: ['answered question', 'answered questions'] },
   'deal.opportunity': { called: ['deal', 'deals'] },
   'deal.opportunity_stage_history': {
     called: null,
@@ -177,6 +181,7 @@ export const TABLE_OF: Readonly<Record<BookKind, OutTableName>> = {
   exchange_rate: 'core.exchange_rate',
   security: 'mon.security_class',
   security_right: 'mon.security_right',
+  ...TABLE_OF_RELATION,
 };
 
 /** Columns every table keeps about its rows, which say nothing of the record. */

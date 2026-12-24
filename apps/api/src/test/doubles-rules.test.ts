@@ -240,6 +240,80 @@ describe('what the two say differently', () => {
       sizeFinal: null,
     });
   });
+
+  it('is each day by itself while the two go together, and both days of one where they cross', async () => {
+    const [ONE, TWO] = ['Sample Heron Fund II', 'Heron Example Fund Two'];
+    const of = { sponsor: 'Sample Heron Partners', vintage: '2023' };
+    const pair = await twoOf(
+      'fund',
+      { fund: ONE, ...of, investmentPeriodEnd: '2028-06-30' },
+      { fund: TWO, ...of, termEnd: '2033-06-30' },
+    );
+    const choices = async (): Promise<unknown[]> => {
+      const shown = await team.show(pair);
+      return ['investmentPeriodEnd', 'termEnd'].map((field) => {
+        const { choice, takes } = fieldOf(shown, field) ?? {};
+        return [choice, takes];
+      });
+    };
+    expect(await choices()).toEqual([
+      [null, false],
+      [null, true],
+    ]);
+    // A term that ends before the other one's investment period does is no term of that fund.
+    await ops.enter({ kind: 'fund', recordId: pair[2], values: { termEnd: '2027-12-31' } });
+    expect(await choices()).toEqual([
+      ['termEnd', false],
+      ['termEnd', false],
+    ]);
+    await team.ask(pair, { takes: ['termEnd'] });
+    await head.approve(pair);
+    expect(await valuesOf('fund', ONE)).toMatchObject({
+      investmentPeriodEnd: null,
+      termEnd: '2027-12-31',
+    });
+    await settle(h, pair);
+    expect(await valuesOf('fund', ONE)).toMatchObject({
+      investmentPeriodEnd: '2028-06-30',
+      termEnd: null,
+    });
+  });
+
+  it('goes back as it was while the days still go together, and says so where they would cross', async () => {
+    const [ONE, TWO] = ['Sample Heron Fund III', 'Heron Example Fund Three'];
+    const of = { sponsor: 'Sample Heron Partners', vintage: '2024' };
+    const pair = await twoOf(
+      'fund',
+      { fund: ONE, ...of, termEnd: '2030-06-30' },
+      { fund: TWO, ...of, investmentPeriodEnd: '2025-06-30', termEnd: '2040-06-30' },
+    );
+    await settle(h, pair, { takes: ['termEnd'] });
+    await ops.enter({
+      kind: 'fund',
+      recordId: pair[1],
+      values: { investmentPeriodEnd: '2035-06-30' },
+    });
+    const { digest, stops } = await team.show(pair);
+    expect(stops).toEqual([
+      `The term of ${ONE} would end before its investment period does. Correct one of the two days first, then undo it.`,
+    ]);
+    const ask = { command: 'ask', reason: 'They are two', digest } as const;
+    expect(await refusal(team.send(pair, ask).expect(422))).toBe(stops[0]);
+
+    await ops.enter({
+      kind: 'fund',
+      recordId: pair[1],
+      values: { investmentPeriodEnd: '2028-06-30' },
+    });
+    expect((await team.show(pair)).notes).toEqual([
+      'Investment period end was given another value since, and that stays.',
+    ]);
+    await settle(h, pair);
+    expect(await valuesOf('fund', ONE)).toMatchObject({
+      investmentPeriodEnd: '2028-06-30',
+      termEnd: '2030-06-30',
+    });
+  });
 });
 
 describe('what stands in the way of a join', () => {

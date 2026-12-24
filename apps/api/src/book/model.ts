@@ -5,6 +5,7 @@ import type {
   BookKind,
   BookLink,
   BookValues,
+  RelationKind,
   UnderwritingCaseBody,
   UnderwritingCaseState,
 } from '@pb/contracts';
@@ -155,6 +156,14 @@ export interface Deal extends Kept {
   fund: Party | null;
 }
 
+/** What investor relations keeps of a client: a person, a talk, a request, a term, an answer (D40). */
+export interface ClientRecord extends Kept {
+  readonly kind: 'client_record';
+  readonly of: RelationKind;
+  /** Null for an answer, which is the firm's to every client. */
+  readonly client: Party | null;
+}
+
 /** A class of shares or notes of a company, as one investment in it knows it (docs/03). */
 export interface SecurityClass extends Kept {
   readonly kind: 'security_class';
@@ -174,6 +183,7 @@ export type Entity =
   | BaseCase
   | Contact
   | Deal
+  | ClientRecord
   | SecurityClass;
 
 /* ---- What a row would write ---- */
@@ -616,6 +626,20 @@ export function holderName(holder: Holder): string {
   return `${holder.company.name} in ${holder.vehicle.name}`;
 }
 
+/** What a record of a client is called: what it says first, and whose it is. */
+function clientRecordName({ of, client, facts: held, said: now }: ClientRecord): string {
+  const value = (field: string): Text => now.get(field)?.value ?? held[field] ?? null;
+  const own =
+    of === 'client_person'
+      ? value('fullName')
+      : of === 'client_answer'
+        ? value('question')
+        : of === 'client_interest'
+          ? value('about')
+          : value('subject');
+  return [own, client?.name].filter((part) => part !== null && part !== undefined).join(', ');
+}
+
 /** The words that name any record in a finding or a list. */
 export function entityName(entity: Entity): string {
   switch (entity.kind) {
@@ -632,6 +656,8 @@ export function entityName(entity: Entity): string {
       return entity.facts.fullName ?? entity.sponsor.name;
     case 'deal':
       return entity.facts.name ?? entity.sponsor.name;
+    case 'client_record':
+      return clientRecordName(entity);
     case 'security_class':
       return `${entity.name} of ${holderName(entity.position)}`;
     case 'vehicle':

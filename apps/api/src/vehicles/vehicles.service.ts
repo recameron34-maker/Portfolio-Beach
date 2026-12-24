@@ -330,6 +330,7 @@ export class VehiclesService {
           .select({
             id: schema.client.id,
             name: schema.client.name,
+            status: schema.client.statusCode,
             reportingBases: schema.client.reportingBases,
             reportingCadence: schema.client.reportingCadence,
           })
@@ -413,6 +414,7 @@ export class VehiclesService {
         return {
           id: c.id,
           name: c.name,
+          status: c.status,
           reportingBases: stringList(c.reportingBases),
           reportingCadence: c.reportingCadence,
           vehicles,
