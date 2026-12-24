@@ -429,6 +429,11 @@ describe('who reads what, before and after the walls are asked once for a query'
     const others = migrations.filter((m) => !/pb\.(?:sees_all_walled|record_visible)/.test(m.sql));
     db = await createDb({ kind: 'pglite' });
     await migrate(db, others);
+    // The book is written with every column a table has now, one that such a later step adds as well.
+    const added = migrations
+      .filter((m) => m.id > RULES && !others.includes(m))
+      .flatMap((m) => m.sql.match(/^alter table [^;]+\badd column [^;]+;/gm) ?? []);
+    await db.exec(added.join('\n'));
     await loadSyntheticDataset(db, book);
     await db.exec(more());
     rulesBefore = await rules();

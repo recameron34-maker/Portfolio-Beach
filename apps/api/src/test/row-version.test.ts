@@ -7,6 +7,7 @@ import {
   IF_MATCH_CASES,
   ROUTES,
   disclosureLibrary,
+  papersByManager,
   problemDetails,
   rowVersionEtag,
   statisticRegister,
@@ -117,6 +118,7 @@ const VALID_BODY: Readonly<Record<string, object>> = {
   'POST /api/v1/approved-statistics/{id}/commands': { command: 'approve' },
   'POST /api/v1/tasks/{id}/commands': { command: 'done' },
   'POST /api/v1/schedule-entries/{id}/commands': { command: 'cancel' },
+  'POST /api/v1/remembered-labels/{id}/commands': { command: 'approve' },
 };
 
 /**
@@ -209,6 +211,16 @@ describe('the routes the contract marks ifMatch', () => {
         lastDay: h.dataset.asOf,
       })
       .expect(201);
+    // Nor a label that is remembered: one is proposed for the manager of that position.
+    const trial = {
+      ...{ at: h.dataset.asOf, tried: 0, silent: 0, right: 0, same: 0, more: [] },
+      ...{ unread: 0, beyond: 0 },
+    };
+    await h.runtime.db.query(
+      `insert into doc.remembered_label (sponsor_id, paper_kind, label, label_words, reads_as, field, trial, proposed_by, proposed_at)
+       values ($1, 'capital_account', 'Trial closing line', 'trial closing line', 'Ending capital balance', 'value', $2::jsonb, $3, now())`,
+      [position.sponsorId, JSON.stringify(trial), reviewer.id],
+    );
   });
   afterAll(async () => {
     await h.close();
@@ -260,8 +272,8 @@ describe('the routes the contract marks ifMatch', () => {
    * Where each guarded record kind is read, and the table a seeded one comes from. A base case is
    * read with the other versions of its position, so its read is found by the position
    * (`parent`) and answers the versions in a list (`list`), each with its own row version; a
-   * version of the disclosure library is read in the library, and a task in the list of tasks
-   * (`rows` finds every version in it).
+   * version of the disclosure library is read in the library, a task in the list of tasks and a
+   * label with the papers of its manager (`rows` finds every version in it).
    */
   const READS: Readonly<
     Record<
@@ -308,6 +320,11 @@ describe('the routes the contract marks ifMatch', () => {
       rows: (body) => taskPage.parse(body).items,
     },
     schedule_entry: { path: '/api/v1/schedule-entries/{id}', table: 'ops.schedule_entry' },
+    label: {
+      path: '/api/v1/data/labels',
+      table: 'doc.remembered_label',
+      rows: (body) => papersByManager.parse(body).labels,
+    },
   };
 
   it('tag the record they guard: its read answers the row version as the ETag a command may carry back', async () => {
@@ -365,7 +382,7 @@ describe('the routes the contract marks ifMatch', () => {
       const text = readFileSync(`${src}/${file}`, 'utf8');
       if (!text.includes('ifMatchVersions(')) continue;
       const answers = text.match(
-        /\): Promise<(ValuationRow|ValuationDetail|CapitalNoticeControlDetail|TradeTicketRow|WireInstructionDetail|ChangeRequestRow|ChangeRequestDetail|OpportunityDetail|ClosingDetail|ReportPackageDetail|UnderwritingCaseVersion|ValuationSuggestionRow|DisclosureVersion|ApprovedStatistic|TaskRow|ScheduleEntryRow)> \{/g,
+        /\): Promise<(ValuationRow|ValuationDetail|CapitalNoticeControlDetail|TradeTicketRow|WireInstructionDetail|ChangeRequestRow|ChangeRequestDetail|OpportunityDetail|ClosingDetail|ReportPackageDetail|UnderwritingCaseVersion|ValuationSuggestionRow|DisclosureVersion|ApprovedStatistic|TaskRow|ScheduleEntryRow|RememberedLabel)> \{/g,
       );
       expect(text.split('withEtag(').length - 1, file).toBe(answers?.length ?? 0);
     }
