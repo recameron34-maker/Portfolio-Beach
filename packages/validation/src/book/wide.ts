@@ -28,6 +28,7 @@ import { noRecordsReason, recognize } from './recognize.js';
 import type { Asked, ColumnUse, Recognition, SheetContext } from './recognize.js';
 import { say } from './say.js';
 import { DAY_OF } from './sections.js';
+import { quartersAcross } from './single-quarters.js';
 import { allAhead, isAhead, runsAhead, whyAhead } from './still-to-come.js';
 import { whyMoved } from './moved-between.js';
 import { takeOfEachPeriod } from './of-each-period.js';
@@ -38,6 +39,7 @@ import {
   isSoFar,
   saysOtherwise,
 } from './sums-by-period.js';
+import { rowsUnder } from './table.js';
 import type { GridTable, TableColumn } from './table.js';
 import { noneNamed, nowhereByDate, rowsByDate, wordsUnderDates } from './under-dates.js';
 import type { UnderDates } from './under-dates.js';
@@ -544,7 +546,9 @@ class Wide {
     if (first === undefined) return null;
     const answer = answered(this.context, 'months');
     if (answer === 'twelve') return null;
-    const short = shortOfAYear(this.around, () => [this.days()]);
+    const short =
+      shortOfAYear(this.around, () => [this.days()]) ??
+      quartersAcross(this.table, rowsUnder(this.table));
     if (short === null && answer === null) {
       const { letter, heading } = first.column;
       const days = new Set(open.flatMap(({ of }) => of ?? []));

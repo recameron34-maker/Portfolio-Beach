@@ -61,9 +61,11 @@ import type { Filled, PositionLine } from './positions.js';
 import { counted, inSentence, listed, say, spans, upper } from './say.js';
 import { DAY_OF, IDENTITY, askNames } from './sections.js';
 import { OF_POSITIONS, isSecurity, withoutSecurity } from './securities.js';
+import { OVER_A_YEAR } from './figures.js';
 import { columnOfFinal, estimatesIn } from './final-line.js';
 import type { Fact, SheetFacts } from './sheet-facts.js';
 import { against, isSaidIn, trustOf } from './sheet-facts.js';
+import { quartersDown } from './single-quarters.js';
 import { RUNS_AHEAD, ownDaysOf, stillToCome, whyAhead } from './still-to-come.js';
 import type { DayOfRow } from './still-to-come.js';
 import { IN_THE_HEADINGS, cellAt, cornerOf, rowAt } from './table.js';
@@ -442,9 +444,11 @@ class TableReader {
     this.unplaced = sorted.unplaced;
     if (recognition.plain !== true) this.yearless = this.cellsWithoutYear(sorted.records);
     this.askYears(sorted.open);
-    const drafts = this.withoutEstimates(
-      this.withoutMethods(
-        this.withClosing(sorted.records.flatMap((one, i) => this.draftsOf(one, i))),
+    const drafts = this.withoutQuarters(
+      this.withoutEstimates(
+        this.withoutMethods(
+          this.withClosing(sorted.records.flatMap((one, i) => this.draftsOf(one, i))),
+        ),
       ),
     );
     this.turnWhatIsTakenOff(drafts);
@@ -1092,6 +1096,40 @@ class TableReader {
     return drafts.filter(({ values, row, index }) => {
       if (!isOpeningAlone((field) => values.get(field)?.value ?? null)) return true;
       this.without.push({ row, reason: NOT_IN, text: rowText(table.grid.rows[index] ?? []) });
+      return false;
+    });
+  }
+
+  /** The lines of company figures without the revenue and the EBITDA of one quarter. */
+  private withoutQuarters(drafts: Draft[]): Draft[] {
+    const { kind, table, recognition } = this.input;
+    const period = this.fields.get(DAY_OF.quarter ?? '')?.[0];
+    if (kind !== 'quarter' || recognition.plain === true || period === undefined) return drafts;
+    if ([...OVER_A_YEAR].some((key) => this.given.has(key))) return drafts;
+    const found = quartersDown(
+      drafts.map(({ row, index, values }) => ({
+        row,
+        period: table.grid.rows[index]?.[period.index]?.text ?? '',
+        who: values.get('company')?.value ?? '',
+        values,
+      })),
+    );
+    if (found === null) return drafts;
+    this.findings.push(found.finding);
+    // The debt at the end of a quarter stays, unless the line of its twelve months gives it too.
+    const saysAsMuch = (line: Draft, other: Draft): boolean =>
+      !found.rows.has(other.row) &&
+      [...line.values].every(
+        ([key, { value }]) => value === null || value === other.values.get(key)?.value,
+      );
+    return drafts.filter((line) => {
+      const { row, index, values } = line;
+      if (!found.rows.has(row)) return true;
+      for (const key of OVER_A_YEAR) values.delete(key);
+      const states = statesFigure(kind, (key) => (values.get(key)?.value ?? null) !== null);
+      if (states && !drafts.some((other) => saysAsMuch(line, other))) return true;
+      const text = rowText(table.grid.rows[index] ?? []);
+      this.without.push({ row, reason: found.reason, text });
       return false;
     });
   }

@@ -81,6 +81,8 @@ function daysOfEach(table: GridTable, { columns }: Recognition): Iterable<string
 /** Figures of less than twelve months: why each is left out, and what is said when nothing else is given. */
 export interface Short {
   reason: string;
+  /** What the figures left out cover, where some of them are read; "less" where nothing says more. */
+  others?: string;
   nothingLeft: (fields: readonly string[]) => BookFinding;
 }
 

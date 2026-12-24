@@ -36,6 +36,7 @@ import { say, spans, upper } from './say.js';
 import { DAY_OF, IDENTITY, askNames } from './sections.js';
 import { factsAround, isSaidIn } from './sheet-facts.js';
 import type { Fact, SheetFacts } from './sheet-facts.js';
+import { quartersAcross } from './single-quarters.js';
 import { areAddedUp, areSumsOfPeriods, byDay, isSoFar, saysOtherwise } from './sums-by-period.js';
 import { NOT_EVERY_GROUP, isMoney } from './columns.js';
 import type { GridTable, Place, TableColumn } from './table.js';
@@ -420,6 +421,10 @@ class ByFigure {
 
     const answer = answered(this.context, 'months');
     if (answer === 'twelve') return { units };
+    const lines = units.flatMap(({ places }) =>
+      over.flatMap(({ column }) => places.get(column.index)?.row ?? []),
+    );
+    this.short ??= quartersAcross(this.table, [...new Set(lines)]);
     if (answer === 'quarter' || this.short !== null)
       return this.withoutQuarters(uses, units, open, isOpen);
     return {
@@ -495,7 +500,7 @@ class ByFigure {
         say(
           'one_quarter',
           'note',
-          `${only}: the other figures cover ${this.short === null ? 'one quarter, as you answered' : 'less'}, and the record keeps the last twelve months.`,
+          `${only}: the other figures cover ${this.short === null ? 'one quarter, as you answered' : (this.short.others ?? 'less')}, and the record keeps the last twelve months.`,
         ),
       );
     }
