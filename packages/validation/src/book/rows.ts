@@ -123,6 +123,8 @@ export interface SortInput {
   exactOf: (row: number, column: ReadColumn) => string | null;
   /** Every row is a record but a plain total, and a blank cell is blank. */
   plain: boolean;
+  /** Rows of a day that has not come, zero-based, with the reason of each. */
+  ahead?: ReadonlyMap<number, string> | undefined;
 }
 
 export const REASONS = {
@@ -505,7 +507,7 @@ class Sorter {
   /** Totals of what is so far beside a total of what is not: each is over a part of the rows. */
   private besideOther: ReadonlySet<number> = new Set();
   /** How many rows are left out so far as planned, or as sums of others. */
-  private apart = 0;
+  private readonly apart: number[] = [];
   /** The column that says which security a row is, beside the companies or among them. */
   private readonly security: number | null;
   private readonly mixed: number | null;
@@ -589,7 +591,10 @@ class Sorter {
       return isRow(sort)
         ? { is: 'aside', reason: REASONS.leftOut }
         : { is: 'skip', reason: REASONS.leftOut, isRecord: this.holdsRecord(sort) };
-    const planned = sort.is === 'record' ? (this.whyPlanned(row) ?? this.whyOpen(row)) : null;
+    const planned =
+      sort.is === 'record'
+        ? (this.whyPlanned(row) ?? this.input.ahead?.get(row) ?? this.whyOpen(row))
+        : null;
     return planned === null ? sort : { is: 'aside', reason: planned, isApart: true };
   }
 
@@ -1084,7 +1089,7 @@ class Sorter {
       if (aside !== null) {
         this.skip(row, aside.reason);
         this.out.leftOut.push(this.recordAt(row, open, carried.get(row)));
-        if (aside.isApart === true) this.apart += 1;
+        if (aside.isApart === true) this.apart.push(row);
         // The securities under a company are its own when the row of the company is left out.
         this.headingsOver(row, this.under(open).facts);
         opened = false;
@@ -1112,7 +1117,7 @@ class Sorter {
       const silent = plain ? this.calledTotal(row, since) : this.silentTotal(row, since);
       if (silent !== null) {
         const unsaid = silent.total === null ? REASONS.workedOut : REASONS.silentTotal;
-        this.skip(row, plain ? REASONS.total : unsaid);
+        this.skip(row, plain ? REASONS.total : (silent.reason ?? unsaid));
         if (silent.total !== null) this.out.totals.push(silent.total);
         since = this.out.records.length;
         continue;
@@ -1541,11 +1546,15 @@ class Sorter {
       }
       const ends = [...this.stops.slice(stops, stops + STOPS_TRIED), count];
       const to = ends.find((end) => this.addsUp(row, this.between(from, end)));
-      if (to === undefined && from === 0 && this.addsUp(row, this.withBeside(0, count, 0))) {
+      if (
+        to === undefined &&
+        from === 0 &&
+        this.addsUp(row, this.withRows(0, count, this.beside))
+      ) {
         this.skip(row, this.withOthers());
         continue;
       }
-      if (to === undefined && this.apart > 0) {
+      if (to === undefined && this.apart.length > 0) {
         this.skip(row, REASONS.totalApart);
         continue;
       }
@@ -1580,17 +1589,26 @@ class Sorter {
     (column: number): Amount =>
       places.reduce((sum, place) => sum.plus(this.between(place, place + 1)(column)), ZERO);
 
-  /** The sums over some records and the cash and other assets listed with them. */
-  private readonly withBeside =
-    (from: number, to: number, besideFrom: number) =>
+  /** The sums over some records and rows that are none: the cash and other assets listed with them. */
+  private readonly withRows =
+    (from: number, to: number, rows: readonly number[]) =>
     (column: number): Amount => {
-      const { money, beside } = this;
-      const read = money[column];
-      return beside.slice(besideFrom).reduce((sum, row) => {
+      const read = this.money[column];
+      return rows.reduce((sum, row) => {
         const exact = read === undefined ? null : this.input.exactOf(row, read);
         return exact === null ? sum : sum.plus(exact);
       }, this.between(from, to)(column));
     };
+  /** Whether a row adds up the records over it with rows that are left out for their day or their state. */
+  private isOfBoth(row: number, since: number): boolean {
+    const { records } = this.out;
+    return [since, 0].some((from) => {
+      const start = records[from - 1]?.index ?? -1;
+      const apart = this.apart.filter((one) => one > start);
+      if (apart.length === 0 || records.length - from + apart.length < 2) return false;
+      return this.addsUp(row, this.withRows(from, records.length, apart));
+    });
+  }
 
   /** Files a total with the records it adds up, or keeps it for later where they are under it. */
   private takeTotal(
@@ -1618,8 +1636,8 @@ class Sorter {
     if (exact === undefined) {
       if (this.takeFlows(row, total, named, since)) return 'filed';
       const withOthers =
-        this.addsUp(row, this.withBeside(since, count, this.besideSince)) ||
-        this.addsUp(row, this.withBeside(0, count, 0));
+        this.addsUp(row, this.withRows(since, count, this.beside.slice(this.besideSince))) ||
+        this.addsUp(row, this.withRows(0, count, this.beside));
       if (withOthers || beside === true) {
         this.skip(row, withOthers ? this.withOthers() : REASONS.notInvested);
         return 'filed';
@@ -1630,7 +1648,7 @@ class Sorter {
         return 'ahead';
       }
       // What planned rows add up to is no sum of the ones on record, and neither is a total of both.
-      if (isPlanned(rest, true, this.input.kind) || (this.apart > 0 && isTold)) {
+      if (isPlanned(rest, true, this.input.kind) || (this.apart.length > 0 && isTold)) {
         this.skip(row, REASONS.totalApart);
         return 'filed';
       }
@@ -1717,7 +1735,7 @@ class Sorter {
     const isTold = types.size > 0 && (rest === '' || named !== undefined);
     const cover =
       flows.coverOf(stated, types, among) ??
-      (isTold && first !== undefined && this.apart === 0
+      (isTold && first !== undefined && this.apart.length === 0
         ? flows.ofTypes(stated, types, first)
         : null);
     if (cover === null) {
@@ -1756,7 +1774,10 @@ class Sorter {
    * What a row is that holds amounts, no word of what they are, and exactly the sum of rows above
    * it: a total, or in a ledger the net of its flows, which is no sum. Null when it is neither.
    */
-  private silentTotal(row: number, since: number): { total: TotalRow | null } | null {
+  private silentTotal(
+    row: number,
+    since: number,
+  ): { total: TotalRow | null; reason?: string } | null {
     if (this.identity.length === 0 && this.describing.length === 0) return null;
     const { columns } = this.input;
     // A multiple or a return beside the sums is worked out like them.
@@ -1767,6 +1788,7 @@ class Sorter {
     if (other) return null;
     const covers = this.silentCover(row, since);
     if (covers.length > 1) return { total: { index: row, label: '', covers } };
+    if (this.isOfBoth(row, since)) return { total: null, reason: REASONS.totalApart };
     const { flows, amount } = this;
     const stated = amount === undefined ? null : this.input.exactOf(row, amount);
     if (flows === null || stated === null) return null;
@@ -1789,7 +1811,10 @@ class Sorter {
    * record, so the word alone does not tell: it names a vehicle, or it adds up the rows it names or
    * the ones over it. "Total Sample Beach I" is no company, and "Total Cedar Systems" is.
    */
-  private calledTotal(row: number, since: number): { total: TotalRow | null } | null {
+  private calledTotal(
+    row: number,
+    since: number,
+  ): { total: TotalRow | null; reason?: string } | null {
     const { describing, out } = this;
     const at = describing.find(({ index }) => TOTAL.test(this.textOf(row, index)))?.index;
     if (at === undefined || this.isList) return null;
