@@ -84,6 +84,7 @@ import {
 } from './payments.js';
 import { takePayees } from './payees.js';
 import { takePeople } from './main-contact.js';
+import { leaveTotals, overVehicles } from './over-vehicles.js';
 import { partsOfNames } from './people.js';
 import { isPivot, leavePivot, PIVOT_OF_OTHERS } from './pivot.js';
 import type { BookQuestion } from './questions.js';
@@ -1943,6 +1944,13 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
     ? stakeOfFund(table, choice.columns, context.fileName)
     : null;
   if (stake !== null) return nothing('sure', stake);
+  const where =
+    choice.kind === 'client_commitment' ? overVehicles(table, choice.columns, context) : null;
+  if (where !== null) {
+    const clients = trial.of('client');
+    leaveTotals(clients.columns, choice.columns, where);
+    return taken(clients);
+  }
   const split =
     choice.kind === 'client_commitment' ? splitOf(table, choice.columns, context) : null;
   if (split !== null) {
