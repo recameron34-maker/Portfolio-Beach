@@ -29,6 +29,7 @@ import { isFundLike, isNumbered, isOneVehicle } from './contents.js';
 import { countryNameOf } from './countries.js';
 import { isInTotals } from './counted-by.js';
 import { bookCurrencyOf, currencyOfCell, isSameCurrency } from './currencies.js';
+import { currenciesOfRows, KEPT_IN_ONE } from './currency-in-title.js';
 import { OF_THE_FIGURES, fillFrom, withoutFigures } from './details.js';
 import type { Detail } from './details.js';
 import { UNSAVED_FORMULA } from './grids.js';
@@ -442,6 +443,8 @@ class TableReader {
   private readonly partly = new Set<string>();
   /** What the names on the rows say of the amounts, by the name. */
   private readonly inNames = new Map<string, NameSays | null>();
+  /** The currency in the name of a vehicle or a fund, by the name. */
+  private readonly keptIn = new Map<string, string | undefined>();
 
   constructor(private readonly input: TableInput) {
     const { table, kind, recognition, facts, choice, file } = input;
@@ -513,7 +516,8 @@ class TableReader {
     this.takeSigns(drafts);
     this.takeClassTypes(drafts);
     const list = this.asInFile(all, sorted);
-    const currencies = this.settleCurrency(drafts, { list, titles: sorted.titles });
+    const ofFirst = [...sorted.titles, ...sorted.ofFirst];
+    const currencies = this.settleCurrency(drafts, { list, titles: ofFirst });
     this.readInFull(drafts);
     this.askBlanks(this.isOfPositions ? takeFromParts(kind, drafts) : drafts);
     this.askTypes(drafts);
@@ -535,8 +539,7 @@ class TableReader {
       bookCurrency: this.input.file.bookCurrency,
     });
     const openOf = openUnder(together, drafts);
-    const recallable = splitRecallable(kind, table, recognition.columns, lines);
-    if (recallable !== null) this.findings.push(recallable);
+    this.findings.push(...splitRecallable(kind, table, recognition.columns, lines));
     // A column that gives two fields is shown with the first.
     const byColumn = new Map([...this.read.columns].reverse().map((one) => [one.index, one]));
     return {
@@ -818,12 +821,15 @@ class TableReader {
   }
 
   /** Puts with each row left out what it would have recorded, for the sums of the sheet. */
-  private saidLeftOut({ leftOut, titles }: SortedRows, list: ListSaid): (row: Skipped) => Skipped {
+  private saidLeftOut(
+    { leftOut, titles, ofFirst }: SortedRows,
+    list: ListSaid,
+  ): (row: Skipped) => Skipped {
     if (leftOut.length === 0) return (row) => row;
     const { kind } = this.input;
     const apart = this.apart();
     const drafts = leftOut.flatMap((record, i) => apart.draftsOf(record, i));
-    apart.settleCurrency(drafts, { list, titles });
+    apart.settleCurrency(drafts, { list, titles: [...titles, ...ofFirst] });
     const says = new Map<number, BookValues[]>();
     for (const { row, values } of drafts) {
       const kept = [...values].flatMap(([key, { field, value }]) =>
@@ -1548,13 +1554,33 @@ class TableReader {
     return refused(`The rates are headed "${heading?.text ?? ''}" and this row is of ${own}`, cell);
   }
 
-  /** A currency behind a name in the cells of a row: "Sample Beach Co-Invest II (EUR)". */
+  /** A currency beside a name in the cells of a row, or in it: "Sample Beach Co-Invest II (EUR)". */
   private currencyInName(values: ReadonlyMap<string, Filled>): RowSaid['name'] {
     if (this.input.recognition.plain === true) return undefined;
     for (const { field, value, cell } of values.values()) {
       if (field.party === undefined || value === null || cell === null) continue;
-      const code = this.besideName(value)?.currency ?? null;
-      if (code !== null) return { code, cell };
+      const inside = KEPT_IN_ONE.has(field.party) ? this.insideName(value) : undefined;
+      const code = this.besideName(value)?.currency ?? inside;
+      if (code !== undefined) return { code, cell };
+    }
+    return undefined;
+  }
+
+  /** The currency in the name of a vehicle or a fund: "Sample Beach Co-Invest II EUR". */
+  private insideName(name: string): string | undefined {
+    if (!this.keptIn.has(name)) this.keptIn.set(name, currenciesOfRows(name)[0]);
+    return this.keptIn.get(name);
+  }
+
+  /** What is said of all the investments: around the table, or by the name of their one vehicle, which a cover can give. */
+  private saidOfRows(): Fact | undefined {
+    const { kind, facts, recognition } = this.input;
+    if (facts.ofRows !== undefined || recognition.plain === true) return facts.ofRows;
+    for (const [key, { value: name, from }] of [...this.given, ...this.taken]) {
+      if (!KEPT_IN_ONE.has(bookField(kind, key)?.party)) continue;
+      const value = this.besideName(name)?.currency ?? this.insideName(name);
+      if (value !== undefined)
+        return { value, from: from === YOUR_ANSWER ? 'the name you gave' : from };
     }
     return undefined;
   }
@@ -2019,6 +2045,7 @@ class TableReader {
       titles: all.filter(({ isOver }) => isOver === true),
       isOfFirst: ofAll === undefined || ofAll.butNotAll === true,
       open: unread.currency,
+      ofRows: this.saidOfRows(),
       elsewhere: this.input.facts.elsewhere,
       local: beside !== null || (column?.heading.flags.has('local') ?? false),
       report,

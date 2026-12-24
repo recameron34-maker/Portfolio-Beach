@@ -35,6 +35,8 @@ export interface Subject {
   is: string;
   /** What the portal has to do with it: a sentence without its end. */
   so: string;
+  /** The same where the list has a column of each of these, as the record of it does. */
+  ifEachRowHas?: { these: readonly ('dates' | 'currencies' | 'numbers')[]; so: string };
   /** A heading over the words that say what each row is, in the singular: "Task". It settles the subject. */
   rows?: RegExp;
   /** A heading that only such a list has, whatever stands under it: "Market cap". It settles it too. */
@@ -767,6 +769,10 @@ export const SUBJECTS: readonly Subject[] = [
     // One whose rows are records is known for it. This is for the other shapes: a column for each day.
     is: 'a list of exchange rates',
     so: 'Exchange rates are read only from rows that each have a day, a currency and a rate',
+    ifEachRowHas: {
+      these: ['dates', 'currencies', 'numbers'],
+      so: 'Rates of interest can look the same',
+    },
     rulesOut: READ_KINDS.filter((kind) => kind !== 'exchange_rate'),
     called:
       /\b(?:exchange|fx|currency|conversion|foreign exchange) rates?\b|^(?:fx|rates|rates used)$|\bwechselkurse?\b|\bdevisenkurse?\b|\btaux de change\b/,

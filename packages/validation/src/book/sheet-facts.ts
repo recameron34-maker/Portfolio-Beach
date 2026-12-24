@@ -2,6 +2,12 @@ import { daysInMonth, parseIso } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
 import { datesIn, MADE, nameAmong, nameApart, spanOf, upToDay, wordsIn } from './beside-name.js';
 import { dayOfCase } from './case-day.js';
+import {
+  currenciesOfRows,
+  KEPT_IN_ONE,
+  measureOfLine,
+  measureOfPair,
+} from './currency-in-title.js';
 import { isFundLike, isNumber, isOneVehicle, isOurs, isVehicleLike } from './contents.js';
 import {
   dayIn,
@@ -112,6 +118,8 @@ export interface SheetFacts {
   currency: Fact | null;
   /** Every currency that is stated, the one above first. */
   currencies: readonly StatedCurrency[];
+  /** One said of the investments or the vehicle, which their amounts need not be in: "EUR holdings". */
+  ofRows?: Fact;
   /** A unit that something else is said against, or that only some rows are said to be in. */
   apart?: Fact & { against: string };
   /**
@@ -582,6 +590,7 @@ export function factsAround(
   };
 
   const titled: NamedFact[] = [];
+  let ofRows: Fact | undefined;
   for (const { label, value, from, cell, isOver } of pairs) {
     if (MADE_LABEL.test(label)) continue;
     // "All amounts in USD thousands. Source: ledger.xlsx" says the unit before its label.
@@ -592,7 +601,7 @@ export function factsAround(
     const field = fieldOfLabel(kind, heading, value.text);
     const text = value.text.trim();
     if (PIVOT_FILTER.test(text)) continue;
-    const said = measureBeside(label, text);
+    const said = measureBeside(label, text) ?? measureOfPair(label, text);
     if (said !== null) {
       measure(said, text, from, isOver);
       continue;
@@ -638,6 +647,8 @@ export function factsAround(
     const isOfBlock = beside.length > 0 && (isNobody || namesFigure(readHeading(own)));
     if (!isOfBlock)
       labelled.set(field.key, { value: own, whole: text, from, cell: { ...value, text: own } });
+    const [kept] = KEPT_IN_ONE.has(field.party) ? currenciesOfRows(own) : [];
+    if (kept !== undefined) ofRows ??= { value: kept, from };
     const words = beside.join('; ');
     measure(measureIn(words), words, from, isOver);
     readDays({ ...line, text: words }, kind, '', found);
@@ -646,9 +657,15 @@ export function factsAround(
   const phrases: NamedFact[] = [];
   const inside: Fact[] = [];
   for (const line of lines) {
-    measure(measureIn(line.text), line.text, line.from, line.isOver);
+    const said = measureOfLine(line.text);
+    measure(said, line.text, line.from, line.isOver);
     readDays(line, kind, '', found);
     if (line.where === 'note') continue;
+    const { from } = line;
+    const [own, another] =
+      said.currency === null && said.noCurrency === null ? currenciesOfRows(line.text) : [];
+    if (another !== undefined) unread.currency ??= { value: line.text.trim(), from };
+    else if (own !== undefined) ofRows ??= { value: own, from };
     if (line.where === 'title')
       inside.push(...inBrackets(line.text).map((value) => ({ value, from: line.from })));
     for (const { name: value, whole, isOfSheet } of namesIn(line)) {
@@ -695,6 +712,7 @@ export function factsAround(
     ...(first === undefined || other === undefined ? {} : { apart: against(other, first) }),
     currency,
     currencies,
+    ...(ofRows === undefined ? {} : { ofRows }),
     unread,
     labelled,
     names,

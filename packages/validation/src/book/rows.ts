@@ -114,6 +114,8 @@ export interface SortedRows {
   unnamed: { row: number; text: string }[];
   /** The cells of the titles that are the headings of the first rows, as later groups have theirs. */
   titles: string[];
+  /** The cell of a title that says what the first rows alone are in, as the next block has its own. */
+  ofFirst: string[];
   /** Quarters and days alone over groups whose year nothing gives. */
   open: YearsOpen | null;
   /** The column headed as the companies' whose names are the vehicles that hold each. */
@@ -504,6 +506,7 @@ class Sorter {
     totals: [],
     unnamed: [],
     titles: [],
+    ofFirst: [],
     open: null,
     turned: null,
     unplaced: new Map(),
@@ -2160,6 +2163,7 @@ class Sorter {
     }
     const records = sorts.flatMap(({ row, sort }) => (sort.is === 'record' ? [row] : []));
     const titles = next === null ? [] : this.namedTitles(next);
+    if (next !== null) this.out.ofFirst = this.titleOfBlock(headings, next);
     const first = this.filed(titles, headings, records, found);
     this.dateGroups(lines, sorts, found);
     this.sayOnlyNames(sorts, found);
@@ -2172,6 +2176,26 @@ class Sorter {
     const column = this.input.columns.find(({ index }) => index === at);
     const cell = cellAt(this.input.table, row, at);
     return { index: row, line, cell, inColumn: column?.field.key ?? null, under, next };
+  }
+
+  /**
+   * The title that says what the first rows are in, where a line over later ones says it of those
+   * and has the headings under it once more: "Holdings (USD)" and "Holdings (EUR)" are two blocks,
+   * and neither speaks of the other.
+   */
+  private titleOfBlock(headings: readonly HeadingRow[], first: number): string[] {
+    const { table } = this.input;
+    const inOne = headings.filter(({ line }) => line.said.currency !== null);
+    const isBlock = inOne.some(({ index, next }) =>
+      [...table.repeats].some((row) => row > index && row < next),
+    );
+    if (!isBlock || inOne.some(({ next }) => next === first)) return [];
+    const said = range(table.top, table.headerTop).flatMap((row) =>
+      this.filled(row).flatMap((column) =>
+        lineOver(this.textOf(row, column)).said.currency === null ? [] : cellAt(table, row, column),
+      ),
+    );
+    return said.slice(-1);
   }
 
   /** The lines over the table that hold a name, which can be the heading of the first rows. */

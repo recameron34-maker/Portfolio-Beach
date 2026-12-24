@@ -364,7 +364,11 @@ const quoted = (text: string): string =>
   `"${text.length > LONGEST_SAID ? `${text.slice(0, LONGEST_SAID).trimEnd()}...` : text}"`;
 
 /** By what a list is known, and what becomes of it. */
-function saidOf({ subject, by, line, cell }: Found): string {
+function saidOf({ subject, by, line, cell }: Found, columns: readonly Looked[]): string {
+  const { is, so, ifEachRowHas: whole } = subject;
+  const isWhole = (these: readonly ('dates' | 'currencies' | 'numbers')[]): boolean =>
+    these.every((what) => columns.some(({ holds }) => holds[what] > 0));
+  const why = whole !== undefined && isWhole(whole.these) ? whole.so : so;
   // What settles it was found first, and is said as it stands on the sheet, from left to right.
   const said = by.slice(0, HEADINGS_SAID).sort((a, b) => a.column.index - b.column.index);
   const headings = said.map(({ column }) => quoted(column.heading.text));
@@ -375,7 +379,7 @@ function saidOf({ subject, by, line, cell }: Found): string {
       : [`its ${headings.length === 1 ? 'heading' : 'headings'} ${listed(headings)}`]),
     ...(cell === null ? [] : [`${quoted(cell.text)} in ${namedAt(cell.column)}`]),
   ];
-  return `By ${listed(known)} this is ${subject.is}. ${subject.so}, so nothing on it is read. If its rows are a record all the same, say what they are.`;
+  return `By ${listed(known)} this is ${is}. ${why}, so nothing on it is read. If its rows are a record all the same, say what they are.`;
 }
 
 /** What a table is called: by the lines over it, by its tab, and by the file it is all of. */
@@ -428,5 +432,5 @@ export function otherList(
   }
   if (best === null) return null;
   const at = (best.by[0] ?? best.cell)?.column.cell ?? null;
-  return notRead(table, null, say(OTHER_LIST, 'note', saidOf(best), null, at));
+  return notRead(table, null, say(OTHER_LIST, 'note', saidOf(best, columns), null, at));
 }

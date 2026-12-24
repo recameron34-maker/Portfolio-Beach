@@ -287,6 +287,16 @@ describe('fieldOfHeading', () => {
   });
 });
 
+describe('a remark over a table', () => {
+  // Each time in it was taken off in turn and each rest looked up twice: twelve took six seconds.
+  it('is not taken apart time by time', () => {
+    const remark = 'Values are given as of the quarter end in the currency of the fund. '.repeat(
+      40,
+    );
+    expect(fieldOfHeading('quarter', readHeading(remark))).toBeNull();
+  });
+});
+
 describe('kindOfSheetName', () => {
   it('knows what a sheet is called when it is called something', () => {
     const cases: [string, BookKind | null][] = [

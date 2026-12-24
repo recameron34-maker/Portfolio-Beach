@@ -398,7 +398,8 @@ const isAskedAbout = (row: DraftRow): boolean =>
 
 /**
  * Whether the reader's question stays. The record answers it where the file only leaves the
- * currency open, and never against what a name or another sheet says of the investment.
+ * currency open, and never against what a name or another sheet says of the investment. Where the
+ * two say the same, the vehicle of a new investment is answer enough.
  */
 function isLeftOpen(row: DraftRow, about: About | null): boolean {
   const isAsked = row.findings.some(
@@ -406,8 +407,9 @@ function isLeftOpen(row: DraftRow, about: About | null): boolean {
       severity === 'error' && (code === UNSURE || field === 'currency'),
   );
   if (!isAsked) return false;
-  if (row.unsaid?.by !== 'asked' || about?.isSaid !== true) return true;
-  return (row.unsaid.named ?? about.currency) !== about.currency;
+  if (row.unsaid?.by !== 'asked' || about === null) return true;
+  const { named } = row.unsaid;
+  return named === undefined ? !about.isSaid : named !== about.currency;
 }
 
 /** What the reader said of a currency it could not tell. */

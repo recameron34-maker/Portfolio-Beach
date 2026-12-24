@@ -196,6 +196,163 @@ describe('a file that names no currency at all', () => {
   });
 });
 
+describe('a sheet that names no currency beside one that does', () => {
+  const holdings = (tab: string, row: readonly string[]): Sheets => ({ [tab]: [HEADINGS, row] });
+
+  it('is in the currency of what its rows are about, and says so', async () => {
+    const reading = await look({
+      ...holdings('Values Q2 (EUR)', [ALDER, EUROS, '2024-06-28', '12800000']),
+      ...values(alder('13000000')),
+    });
+    expect(reading.rows.map(told)).toEqual([['EUR new'], ['EUR new', taken('EUR')]]);
+    expect(saidOf(reading.sheets[1])).toEqual({
+      fixed: [['EUR', 'what its rows are about, because the sheet names none']],
+      asks: [],
+      says: [
+        'Nothing on this sheet names a currency, so its amounts are read as EUR, the currency of what they are about. The sheet "Values Q2 (EUR)" says EUR.',
+      ],
+    });
+  });
+
+  it('gives each row its own where they differ, also in the file as it is kept', async () => {
+    const sheets = {
+      ...holdings('Values Q2 (USD)', [OAK, DOLLARS, '2024-06-28', '6400000']),
+      ...values(alder('13000000'), oak('6500000'), heath('5200000')),
+    };
+    const said = {
+      fixed: [['', 'what each row is about, because the sheet names none']],
+      asks: [],
+      says: [
+        'Nothing on this sheet names a currency, so its amounts are read as EUR, GBP and USD, each in the currency of what it is about. The sheet "Values Q2 (USD)" says USD.',
+      ],
+    };
+    expect(saidOf((await look(sheets)).sheets[1])).toEqual(said);
+    expect(saidOf((await take(sheets, 'Beside.xlsx')).sheets[1])).toEqual(said);
+  });
+});
+
+describe('a sheet whose rows wait for something else', () => {
+  const HEADS = ['Client', 'Vehicle', 'Commitment'] as const;
+
+  it('says what they are all in once each is linked, though a day is missing', async () => {
+    const reading = await look({
+      'Client commitments': [
+        HEADS,
+        ['Sample Pension A', EUROS, '4000000'],
+        ['Sample Pension B', DOLLARS, '3000000'],
+      ],
+    });
+    expect(reading.rows.map(({ values: v, effect }) => [v.currency, effect])).toEqual([
+      ['EUR', 'problem'],
+      ['USD', 'problem'],
+    ]);
+    expect(saidOf(reading.sheets[0])).toEqual({
+      fixed: [['', 'what each row is about, because the file names none']],
+      asks: [],
+      says: [
+        'The file names no currency, so its amounts are read as EUR and USD, each in the currency of what it is about.',
+      ],
+    });
+  });
+
+  it('says nothing for a row about something nobody knows', async () => {
+    const reading = await look(
+      values(alder('13000000'), ['Trial Nobody Works', DOLLARS, '2024-09-30', '1000000']),
+    );
+    expect(reading.rows.map(({ effect }) => effect)).toEqual(['new', 'problem']);
+    expect(saidOf(reading.sheets[0]).says).toEqual([
+      'The file names no currency, so its amounts are read as EUR, the currency of what they are about.',
+    ]);
+  });
+});
+
+describe('a currency in the name of a tab', () => {
+  const FIELDS = ['Company', 'Vehicle', 'Sponsor', 'Deal type', 'Entry date', 'As of', 'Value'];
+  const opened = (company: string, vehicle: string): string[] => [
+    company,
+    vehicle,
+    'Example Tide Partners',
+    'Co-investment (equity)',
+    '2022-03-31',
+    '2024-09-30',
+    '6000000',
+  ];
+  const HERON = opened('Trial Heron Works', 'Sample Shore Co-Invest I');
+  const OSPREY = opened('Trial Osprey Works', 'Sample Shore Co-Invest II');
+
+  it('is what the amounts of that tab are in, beside another tab in dollars', async () => {
+    const reading = await look({
+      'Holdings USD': [FIELDS, HERON],
+      'Holdings EUR': [FIELDS, OSPREY],
+    });
+    expect(problemsOf(reading.rows)).toEqual([]);
+    expect(reading.rows.map(({ values: v, effect }) => [v.company, v.currency, effect])).toEqual([
+      ['Trial Heron Works', 'USD', 'new'],
+      ['Trial Osprey Works', 'EUR', 'new'],
+    ]);
+    expect(reading.sheets.map((sheet) => saidOf(sheet).fixed)).toEqual([
+      [['USD', 'the name of the sheet']],
+      [['EUR', 'the name of the sheet']],
+    ]);
+  });
+
+  it('is refused over an investment kept in another', async () => {
+    const reading = await look({ 'Holdings USD': [HEADINGS, alder('13000000')] });
+    expect(problemsOf(reading.rows)[0]).toMatch(/This is in USD, and .* is kept in EUR\./);
+  });
+
+  it('is asked about in front, unless the record says what the investments are in', async () => {
+    const ofNew = await look({ 'EUR holdings': [FIELDS, OSPREY] });
+    expect(saidOf(ofNew.sheets[0]).asks).toEqual([
+      'The name of the sheet says EUR, and nothing here says what the amounts are in.',
+    ]);
+    const onRecord = await look({ 'EUR holdings': [HEADINGS, alder('13000000')] });
+    expect(onRecord.rows.map(told)).toEqual([['EUR changed', taken('EUR')]]);
+    expect(saidOf(onRecord.sheets[0]).asks).toEqual([]);
+  });
+
+  it('is what a new investment is in where its vehicle is kept in the same, and asked about where not', async () => {
+    const heldBy = (vehicle: string) =>
+      look({ 'EUR holdings': [FIELDS, opened('Trial Osprey Works', vehicle)] });
+    const inEuros = await heldBy(EUROS);
+    expect(inEuros.rows.map(told)).toEqual([['EUR new', taken('EUR', 'vehicle')]]);
+    expect(saidOf(inEuros.sheets[0]).asks).toEqual([]);
+    const inDollars = await heldBy(DOLLARS);
+    expect(inDollars.rows.map(({ values: v, effect }) => [v.currency, effect])).toEqual([
+      [null, 'problem'],
+    ]);
+    expect(saidOf(inDollars.sheets[0]).asks).toHaveLength(1);
+  });
+
+  it('is settled for each vehicle that another sheet gives the same currency for', async () => {
+    const [inDollars, inEuros] = [
+      'Sample Shore Co-Invest III USD',
+      'Sample Shore Co-Invest III EUR',
+    ];
+    const holdings = {
+      Holdings: [
+        FIELDS,
+        opened('Trial Heron Works', inDollars),
+        opened('Trial Osprey Works', inEuros),
+      ],
+    };
+    const alone = await look(holdings);
+    expect(alone.rows.map(({ values: v }) => v.currency)).toEqual(['USD', null]);
+    const together = await look({
+      Vehicles: [
+        ['Vehicle', 'Type', 'Currency'],
+        [inDollars, 'Co-invest fund', 'USD'],
+        [inEuros, 'Co-invest fund', 'EUR'],
+      ],
+      ...holdings,
+    });
+    expect(problemsOf(together.rows)).toEqual([]);
+    expect(
+      together.rows.flatMap(({ kind, values: v }) => (kind === 'holding' ? [v.currency] : [])),
+    ).toEqual(['USD', 'EUR']);
+  });
+});
+
 describe('every other sheet with amounts, where it names no currency', () => {
   it('is in that of the record each row is about', async () => {
     await takeAndApprove(ops, [

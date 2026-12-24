@@ -419,6 +419,51 @@ describe('a title that names one currency over a column of several', () => {
   });
 });
 
+describe('two blocks of a sheet, each under a title and headings of its own', () => {
+  const HEADINGS = 'Company | Vehicle | Cost | Fair value | As of';
+  const ALDER = `Sample Alder Software | ${VEHICLE} | 10,000,000 | 12,000,000 | 2026-09-30`;
+  const BIRCH = `Trial Birch Holdings | ${VEHICLE} | 20,000,000 | 26,000,000 | 2026-09-30`;
+  const LARCH = `Mock Larch Aerospace | ${VEHICLE} | 4,000,000 | 4,400,000 | 2026-09-30`;
+  const blocks = (...lines: string[]): BookFileReading =>
+    readSheets(drawnSheet('Data', `\n${lines.join('\n')}\n`));
+
+  it('are each in the currency of its own title', () => {
+    for (const [first, second] of [
+      ['Holdings (USD)', 'Holdings (EUR)'],
+      ['Holdings USD', 'Holdings EUR'],
+      ['Holdings: USD', 'Holdings: EUR'],
+      ['USD', 'EUR'],
+    ]) {
+      const reading = blocks(first ?? '', HEADINGS, BIRCH, '', second ?? '', HEADINGS, ALDER);
+      expect(currencies(reading), first).toEqual(['USD', 'EUR']);
+      expect(asked(reading), first).toEqual([]);
+    }
+  });
+
+  it('are asked about under a title over them all', () => {
+    for (const lines of [
+      // Over the title of the first block stands one of the whole sheet.
+      ['All amounts in USD', 'Holdings (USD)', HEADINGS, BIRCH, '', 'Holdings (EUR)', HEADINGS],
+      // The first rows have a heading too, so the title is over all of them.
+      ['Portfolio (USD)', HEADINGS, 'USD investments', BIRCH, 'EUR investments', HEADINGS],
+      // The headings do not come again, so the lines are over groups of one list.
+      ['Portfolio (USD)', HEADINGS, BIRCH, 'EUR investments'],
+    ])
+      expect(currencies(blocks(...lines, ALDER)), lines.join('/')).toEqual(['USD', 'none, asked']);
+  });
+
+  it('keep the total of each block', () => {
+    const total = (cost: string, value: string): string => `Total | | ${cost} | ${value} |`;
+    const reading = blocks(
+      ...['Holdings (USD)', HEADINGS, BIRCH, total('20,000,000', '26,000,000'), ''],
+      ...['Holdings (EUR)', HEADINGS, ALDER, LARCH, total('14,000,000', '16,400,000')],
+    );
+    expect(currencies(reading)).toEqual(['USD', 'EUR', 'EUR']);
+    expect(asked(reading)).toEqual([]);
+    expect(sheetOf(reading).totals.map(({ agrees }) => agrees)).toEqual([true, true, true, true]);
+  });
+});
+
 describe('a total in another currency than its rows', () => {
   it('is not held against them, and no row is said to be missing', () => {
     const under = `Total USD | | | 25,000,000 | 31,500,000 |

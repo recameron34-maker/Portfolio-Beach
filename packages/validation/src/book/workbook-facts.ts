@@ -1,6 +1,7 @@
 import type { BookKind } from '@pb/contracts';
 import { datesIn, spanOf, upToDay } from './beside-name.js';
 import { isOurs, isVehicleLike } from './contents.js';
+import { measureOfLine } from './currency-in-title.js';
 import { MADE_LABEL, UNIT_LABEL } from './heading-words.js';
 import { headingKey, kindOfSheetName, oneDay, readHeading, timeAmong } from './headings.js';
 import { pairInside } from './labels.js';
@@ -12,6 +13,7 @@ import {
   SENTENCE_END,
   UNIT_WORDS,
   unmarked,
+  upToValue,
 } from './measures.js';
 import type { Measure } from './measures.js';
 import { wordsOfName } from './names.js';
@@ -102,9 +104,10 @@ const OF_ALL: ReadonlySet<string> = new Set(
 /** Words that only hold a line together. */
 const BETWEEN: ReadonlySet<string> = new Set(
   (
-    'the to in of and or are is be were was as at on per for by from with a an this these our each ' +
+    'the to in into of and or are is be were was as at on per for by from with a an this these our each ' +
     'both throughout here below above otherwise also shown stated expressed presented reported given ' +
-    'quoted written displayed denominated nearest rounded full whole actual us unaudited audited ' +
+    'quoted written displayed denominated converted translated nearest rounded full whole actual us ' +
+    'unaudited audited ' +
     'estimated preliminary final quarter month months year half period ended ending end date day ' +
     'which that ' +
     'sind ist zum per en les tous toutes'
@@ -268,7 +271,7 @@ interface Said {
 /** The measure of a part of a line; a rate, an amount and how something is rounded are none. */
 function measureOfPart(text: string): Measure {
   if (ROUNDED.test(text) || OF_A_RATE.test(text) || AN_AMOUNT.test(text)) return NO_MEASURE;
-  if (!IN_FULL.test(text)) return measureIn(text);
+  if (!IN_FULL.test(text)) return measureOfLine(text);
   // "Payments in full USD" is "Payments in USD", and "USD in full" is USD.
   const { currency } = measureIn(
     text
@@ -360,19 +363,26 @@ function saidIn(sentence: string, { from, sheets, isTitle }: At, label = ''): Sa
   const isPlain = left === '' || LEAVES_NOTHING_OUT.test(left);
   const except = isPlain ? OF_ALL_SHEETS : namedByAll(partsOf(left).map(subjectIn), sheets);
   const isKnown = except !== null && !isOfAll(except);
+  // In a list of the sheets a line is the name of one, and speaks of that alone: "Holdings (EUR)".
+  const key = headingKey(whole);
+  const ofOwn =
+    sheets.has(key) && subjectIn(whole).length > 0
+      ? { kinds: OF_ALL_SHEETS.kinds, sheets: new Set([key]) }
+      : null;
   const said: Said[] = [];
   // What a part is about can stand in the one before it: "Positions at 30 September 2026, USD million".
   let phrases = label === '' ? [] : [subjectIn(label)];
   let isCarried = phrases.length > 0;
   for (const part of partsOf(own)) {
-    const { days, rest } = daysIn(part, whole);
+    const { days, rest: all } = daysIn(part, whole);
+    const rest = upToValue(all);
     const measure = measureOfPart(rest);
     const says = days.length > 0 || Object.values(measure).some((one) => one !== null);
     const here = subjectIn(rest);
     if (here.length > 0) phrases = isCarried ? [...phrases, here] : [here];
     isCarried = !says;
     if (!says) continue;
-    const of = namedByAll(phrases, sheets);
+    const of = ofOwn ?? namedByAll(phrases, sheets);
     // "Returns at 30 September 2026, USD m" is said of a table under it, and its day of them all.
     const isOfTable =
       of === null &&
