@@ -36,6 +36,11 @@ export const isBaseCase = (text: string): boolean => BASE.test(text);
 /** Whether some words name another case and not that one. */
 export const isOtherCase = (text: string): boolean =>
   !isBaseCase(text) && (ITS_CASE.test(text) || CALLED_SHORT.test(text.trim()));
+/** Whether some texts are the cases of one plan and nothing else: "Downside", "Base", "Upside". */
+export const areCases = (texts: ReadonlySet<string>): boolean =>
+  texts.size > 1 &&
+  [...texts].some(isBaseCase) &&
+  [...texts].every((text) => isBaseCase(text) || isOtherCase(text));
 
 /** Words the way headings have them, so that the plural of one is the same word. */
 export const wordSet = (words: string): ReadonlySet<string> =>

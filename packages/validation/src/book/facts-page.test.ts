@@ -413,13 +413,13 @@ As of | 2026-09-30
 `;
 
   it.each([
-    [holding('Status | Declined'), 'Its status is "Declined".'],
-    [holding('IC decision | Declined'), 'Its IC decision is "Declined".'],
-    [holding('Status | Withdrawn'), 'Its status is "Withdrawn".'],
-    [commitment('Status | Declined'), 'Its status is "Declined".'],
-    [commitment('Status | Subject to IC'), 'Its status is "Subject to IC".'],
-    [commitment('Deal stage | Term sheet'), 'Its deal stage is "Term sheet".'],
-    [commitment('IC decision | Pending'), 'Its IC decision is "Pending".'],
+    [holding('Status | Declined'), 'Its status in B3 is "Declined".'],
+    [holding('IC decision | Declined'), 'Its IC decision in B3 is "Declined".'],
+    [holding('Status | Withdrawn'), 'Its status in B3 is "Withdrawn".'],
+    [commitment('Status | Declined'), 'Its status in B3 is "Declined".'],
+    [commitment('Status | Subject to IC'), 'Its status in B3 is "Subject to IC".'],
+    [commitment('Deal stage | Term sheet'), 'Its deal stage in B3 is "Term sheet".'],
+    [commitment('IC decision | Pending'), 'Its IC decision in B3 is "Pending".'],
   ])('leaves it out with what it says: %s', (lines, reason) => {
     const reading = readSheets(drawnSheet('Sheet1', lines));
     expect(rowLines(reading)).toEqual([]);

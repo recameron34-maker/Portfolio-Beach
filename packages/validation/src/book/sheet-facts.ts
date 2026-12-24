@@ -1,7 +1,8 @@
 import { daysInMonth, parseIso } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
 import { datesIn, MADE, nameAmong, nameApart, spanOf, upToDay, wordsIn } from './beside-name.js';
-import { isFundLike, isNumber, isVehicleLike } from './contents.js';
+import { dayOfCase } from './case-day.js';
+import { isFundLike, isNumber, isOneVehicle, isOurs, isVehicleLike } from './contents.js';
 import {
   dayIn,
   fieldsOfHeading,
@@ -580,6 +581,7 @@ export function factsAround(
     if (said.noCurrency !== null) unread.currency ??= { value: said.noCurrency, from };
   };
 
+  const titled: NamedFact[] = [];
   for (const { label, value, from, cell, isOver } of pairs) {
     if (MADE_LABEL.test(label)) continue;
     // "All amounts in USD thousands. Source: ledger.xlsx" says the unit before its label.
@@ -615,7 +617,16 @@ export function factsAround(
     }
     // "Cost ($000)" beside a figure says what the figure is, not what the rows are.
     if (field === null || DAY_FIELDS.has(field.key) || labelled.has(field.key)) continue;
-    if (field.type === 'amount' || field.type === 'signed') continue;
+    if (field.type === 'amount' || field.type === 'signed') {
+      // "Commitment plan: Sample Harbor Fund V ($m)" is a title, and names whose it is behind the colon.
+      const { name, beside, isNobody } = nameApart(text);
+      const isTitle = isOver && value.kind === 'text' && !isNobody && isOurs(name);
+      if (isTitle && isOneVehicle(name)) {
+        titled.push({ value: name, from });
+        readDays({ ...line, text: beside.join('; ') }, kind, '', found);
+      }
+      continue;
+    }
     if (field.party === undefined || value.kind !== 'text') {
       labelled.set(field.key, { value: text, from, cell: value });
       continue;
@@ -630,7 +641,7 @@ export function factsAround(
     measure(measureIn(words), words, from, isOver);
     readDays({ ...line, text: words }, kind, '', found);
   }
-  const names: NamedFact[] = [];
+  const names: NamedFact[] = [...titled];
   const phrases: NamedFact[] = [];
   const inside: Fact[] = [];
   for (const line of lines) {
@@ -659,6 +670,12 @@ export function factsAround(
     ...lines,
   ]);
   const { start, open, otherDays, years } = found;
+  const days = PLACES.flatMap((place) => found[place]);
+  const ofCase = dayOfCase(kind, lines, [...days, ...otherDays]);
+  if (ofCase !== null && !labelled.has('caseDate')) {
+    const cell: BookCell = { text: ofCase.value, kind: 'date', percent: false };
+    labelled.set('caseDate', { ...ofCase, cell });
+  }
   // One place that says it is enough, and two over one table cannot both be true.
   const [first] = units;
   const other =
@@ -667,7 +684,7 @@ export function factsAround(
   const [currency = null] = currencies;
   if (currency !== null) delete unread.currency;
   return {
-    days: PLACES.flatMap((place) => found[place]),
+    days,
     start,
     open,
     otherDays,

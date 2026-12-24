@@ -1,6 +1,7 @@
 import { dateWords, isQuarterEnd } from '@pb/calc';
 import type { BookFinding, BookKind } from '@pb/contracts';
 import { addedByDate } from './added-by-date.js';
+import { caseByYear, isCaseByYear } from './base-cases.js';
 import { contentsOf } from './contents.js';
 import type { Contents } from './contents.js';
 import {
@@ -28,7 +29,7 @@ import { tellsApart } from './planned.js';
 import { noRecordsOf, recognize } from './recognize.js';
 import type { Asked, ColumnUse, Recognition, SheetContext } from './recognize.js';
 import { say } from './say.js';
-import { DAY_OF } from './sections.js';
+import { dateOver } from './sections.js';
 import { quartersAcross } from './single-quarters.js';
 import { allAhead, isAhead, runsAhead, whyAhead } from './still-to-come.js';
 import { whyMoved } from './moved-between.js';
@@ -332,7 +333,8 @@ class Wide {
       columns.flatMap(({ heading: { period } }) => period ?? []);
     const filled = late.filter(({ index }) => (this.contents.get(index)?.numbers ?? 0) > 0);
     const come = kept.filter((column) => !late.includes(column));
-    if (come.length === 0) return notRead(table, kind, allAhead(daysOf(late)));
+    if (come.length === 0)
+      return notRead(table, kind, allAhead(daysOf(late).map((day) => ({ day }))));
     if (filled.length > 0 && context.kind === undefined && !tellsApart(table, true))
       return { ...notRead(table, kind, runsAhead(daysOf(filled))), confidence: 'unsure' };
     const reasons = new Map(
@@ -420,8 +422,8 @@ class Wide {
     const asList = list === null ? whole : { ...list, confidence: whole.confidence };
     const base = [asList, whole].find((one) => readsAllOf(alone, one)) ?? alone;
     const { kind } = base;
-    if (kind === null || !base.use || DAY_OF[kind] === undefined) return base;
-    const day = bookField(kind, DAY_OF[kind] ?? '');
+    if (kind === null || !base.use || dateOver(kind) === undefined) return base;
+    const day = bookField(kind, dateOver(kind) ?? '');
 
     const uses = new Map<number, ColumnUse>();
     const said = new Map<string, BookFinding>();
@@ -627,10 +629,20 @@ function withFigure(column: TableColumn, figure: Heading): TableColumn {
 
 /** Reads a table with a column for each date, or null when it is none. */
 export function recognizeWide(table: GridTable, context: SheetContext): Recognition | null {
+  const planned = caseByYear(table, context);
+  if (planned !== null) {
+    const read = readWide(planned.table, planned.context);
+    if (read !== null && isCaseByYear(read)) return read;
+  }
+  return readWide(table, context);
+}
+
+function readWide(table: GridTable, context: SheetContext): Recognition | null {
   const { kind } = context;
-  if (kind !== undefined && DAY_OF[kind] === undefined && kind !== 'cash_flow') return null;
+  if (kind !== undefined && dateOver(kind) === undefined && kind !== 'cash_flow') return null;
   const days = new Set(table.columns.flatMap(({ heading }) => heading.period ?? []));
   if (days.size < 2) return null;
   const wide = new Wide(table, context);
-  return wide.upToToday(wide.read());
+  // What was planned for a year that is still to come is what a base case is for.
+  return kind === 'base_case_year' ? wide.read() : wide.upToToday(wide.read());
 }

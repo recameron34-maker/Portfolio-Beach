@@ -13,13 +13,13 @@ describe('why a column is not read', () => {
   it('never says that a record has no place for what is only not known by that name', () => {
     expect(
       saysOf(`
-        Company | Vehicle | As of | Cost | Value | Why | LTM revenue
-        Sample Alder Software | Sample Beach Co-Invest I | 2026-09-30 | 12000000 | 15000000 | New contract | 48000000
-        Trial Birch Holdings | Sample Beach Co-Invest I | 2026-09-30 | 8000000 | 7000000 | Lost a customer | 31000000
+        Company | Vehicle | As of | Cost | Value | Traffic light | Shares held
+        Sample Alder Software | Sample Beach Co-Invest I | 2026-09-30 | 12000000 | 15000000 | Green | 480000
+        Trial Birch Holdings | Sample Beach Co-Invest I | 2026-09-30 | 8000000 | 7000000 | Amber | 310000
       `),
     ).toEqual([
-      'warning F1: Column F, "Why", is not read: nothing this portal keeps of a holding goes by that name. Choose what it is if it belongs on record. It holds 2 cells.',
-      'warning G1: Column G, "LTM revenue", is not read: a holding has no place for it. It holds 2 cells.',
+      'warning F1: Column F, "Traffic light", is not read: nothing this portal keeps of a holding goes by that name. Choose what it is if it belongs on record. It holds 2 cells.',
+      'warning G1: Column G, "Shares held", is not read: a holding has no place for it. It holds 2 cells.',
     ]);
   });
 

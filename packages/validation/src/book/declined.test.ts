@@ -122,6 +122,8 @@ describe('what a status says is not made yet', () => {
     ['Screening', 'In diligence', 'Due diligence', 'Term sheet', 'LOI signed'],
     ['In documentation', 'Signing', 'Signed, not closed', 'Pending signature', 'Closing Q1 2027'],
     ['Approved, not signed', 'Approved, pending documentation', 'Approved, yet to be signed'],
+    // An approval is no signature, whoever gave it.
+    ['Approved', 'IC approved'],
     ['Soft circle', 'Indicative interest', 'Exploring', 'In discussions'],
     ['Offered', 'Requested', 'Reserved', 'In legal', 'Legal review'],
     ['Passed', 'Dead', 'Dropped', 'Not pursued'],
@@ -139,7 +141,7 @@ describe('what a status says is not made yet', () => {
 
   it('is one where it is made, or where nothing says that it is not', () => {
     for (const words of [
-      ['Closed', 'Signed', 'Approved', 'IC approved', 'Committed', 'Final close', 'First close'],
+      ['Closed', 'Signed', 'Committed', 'Final close', 'First close'],
       ['Closed, subject to post-closing adjustments', 'Closed Q1 2026', 'Closed after IC'],
       ['Active', 'Open', 'Investing', 'Harvesting', 'Fully realized', 'Under review', 'On hold'],
     ]) {

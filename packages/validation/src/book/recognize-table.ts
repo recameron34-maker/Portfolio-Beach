@@ -1,3 +1,4 @@
+import { recognizeCases } from './base-cases.js';
 import { ofTwelveMonths } from './how-long.js';
 import { recognize } from './recognize.js';
 import type { Recognition, SheetContext } from './recognize.js';
@@ -21,7 +22,9 @@ export function recognizeTable(table: GridTable, context: SheetContext): Recogni
   const found = withEndsOfYears(
     withTermsApart(
       withSecurities(
-        recognizeWide(read, context) ?? ofTwelveMonths(recognize(read, context), read, context),
+        recognizeCases(read, context) ??
+          recognizeWide(read, context) ??
+          ofTwelveMonths(recognize(read, context), read, context),
         read,
       ),
       read,

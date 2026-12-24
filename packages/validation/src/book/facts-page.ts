@@ -2,7 +2,15 @@ import type { BookFinding, BookKind, BookParty, BookSheet } from '@pb/contracts'
 import { cellReference } from '@pb/xlsx';
 import { normalizeName } from '../linking.js';
 import type { ReadByFigure } from './by-figure.js';
-import { isCompanyLike, isDay, isFundLike, isNumber, isNumbered, isOurs } from './contents.js';
+import {
+  isCompanyLike,
+  isDay,
+  isFundLike,
+  isNumber,
+  isNumbered,
+  isOurs,
+  isProjectName,
+} from './contents.js';
 import { coversOf } from './covers.js';
 import { COUNTS_THEM } from './heading-words.js';
 import { fieldsOfHeading, headingKey, knownHeading, namesFigure, readHeading } from './headings.js';
@@ -55,6 +63,8 @@ export interface FactsPage {
   under: BookSheet['skipped'];
   /** A heading over its values says which time they are for, so it is an account: "Since inception". */
   isTimed: boolean;
+  /** It is the column of the base case among others, with what is said of those. */
+  otherCases?: BookFinding;
 }
 
 /** So many labels with a value make a page. Fewer stand over many a table. */
@@ -452,8 +462,12 @@ function namesOver(page: FactsPage, fileName: string, names: FileNames, isNamed:
     given.add(party);
     found.push({ party, fact });
   }
-  const facts = [...around.names];
-  for (const fact of facts.sort((a, b) => trustOf(a) - trustOf(b))) {
+  // "Project Crane: Example Granite Foods" is the name of a deal, and then the company's own.
+  const isLater = ({ value }: NamedFact): number => Number(isProjectName(value));
+  const facts = [...around.names].sort(
+    (a, b) => trustOf(a) - trustOf(b) || isLater(a) - isLater(b),
+  );
+  for (const fact of facts) {
     const party = partyOf(fact, names, isGuessed);
     if (party === null || given.has(party)) continue;
     // The sheet is called "Ivy" and a label says "Demo Ivy Packaging": that is its name.
