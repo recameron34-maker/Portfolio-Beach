@@ -97,12 +97,18 @@ export function isWhichQuarter(timed: readonly Heading[], all: readonly Heading[
   );
 }
 
-/** The columns whose headings say how long their amounts run. */
-export function covering(columns: readonly TableColumn[]): Map<TableColumn, Covers> {
+/**
+ * The columns whose headings say how long their amounts run. "H1 2026" is less than the year of a
+ * company's results, and beside the days of payments it is their sum.
+ */
+export function covering(
+  columns: readonly TableColumn[],
+  ofCompany = true,
+): Map<TableColumn, Covers> {
   const all = new Map<TableColumn, Covers>();
   for (const column of columns) {
     const covers = coversOf(column.heading);
-    if (covers !== null) all.set(column, covers);
+    if (covers !== null && (ofCompany || covers.isHalf !== true)) all.set(column, covers);
   }
   // "Quarter" can be the number of one, unless a column beside it runs for another time.
   const sure = new Set([...all.values()].flatMap(({ isSure, name }) => (isSure ? [name] : [])));

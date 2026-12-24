@@ -50,6 +50,8 @@ export interface Covers {
   name: string;
   /** The first day, where the heading names it. */
   start: string | null;
+  /** Said by nothing but the name of half a year: "H1 2026". */
+  isHalf?: true;
 }
 
 /** How many months run from one day to another, whether the first is counted or the day before it. */
@@ -133,7 +135,7 @@ export function coversOf(heading: Heading): Covers | null {
     if (own !== undefined) return said(own, true, all === undefined ? words : []);
   }
   if (loose !== undefined) return said(loose, false);
-  if (isHalf) return said('part', true, words);
+  if (isHalf) return { ...said('part', true, words), isHalf };
   // "Month actual" beside "YTD actual": whose figures they are says nothing of how long they run.
   if (LOOSELY.get(headingKey(words.join(' ').replace(WHOSE, ' '))) === 'month')
     return said('month', true);

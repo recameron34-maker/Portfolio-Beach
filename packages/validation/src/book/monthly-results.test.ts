@@ -191,3 +191,19 @@ Sample Alder Software | 30 Sep 2026 | 6,100                   | 1,420           
     ]);
   });
 });
+
+describe('half a year over what was paid', () => {
+  it.each(['H1 2026', '1H26', 'Total'])(
+    'is the sum of its days, and makes no holding of a payment: %s',
+    (total) => {
+      const { rows } = read(`
+Sample Lagoon Programme II, paid and received, first half 2026, USD 000
+Fund                          | Type        | 15-Jan-26 | 27-Feb-26 | 31-Mar-26 | 12-May-26 | 30-Jun-26 | ${total}
+Example Northgate Buyout VII  | Called      | 1,850     |           |           | 2,400     |           | 4,250
+                              | Distributed |           |           | 3,100     |           |           | 3,100
+Trial Meridian Growth Fund II | Called      |           | 1,200     |           |           | 975       | 2,175
+`);
+      expect(rows.filter(({ kind }) => kind !== 'cash_flow')).toEqual([]);
+    },
+  );
+});
