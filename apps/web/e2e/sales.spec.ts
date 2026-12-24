@@ -1,13 +1,13 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { loadDataset, seriousViolations, signInAs } from './fixtures.js';
+import { expectToFit, loadDataset, seriousViolations, signInAs } from './fixtures.js';
 
 /**
  * "Record a sale" over the real API (decision 0041, D27; docs/18 section 1): a part of an
  * investment is sold at a desk, with what it had cost offered in proportion, and the same figures
- * then stand on its page, among the realizations and in capital activity; the form also fits a
- * phone. The position is one that no other journey reads the figures of, and only a part of it is
- * sold, so it stays one of those held.
+ * then stand on its page, among the realizations and in capital activity; the form and the pages
+ * also fit a phone. The position is one that no other journey reads the figures of, and only a part
+ * of it is sold, so it stays one of those held.
  */
 const d = loadDataset();
 const NUMBER = 'INV-0005';
@@ -27,7 +27,7 @@ const wider = (page: Page): Promise<number> =>
 test('a part of an investment is sold, and its figures stand wherever a sale is looked for', async ({
   page,
 }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   await signInAs(page, 'ops.one', d);
   await page.goto(`/portfolio/${position?.id ?? ''}`);
   await page.getByRole('button', { name: 'Record a sale' }).click();
@@ -70,8 +70,11 @@ test('a part of an investment is sold, and its figures stand wherever a sale is 
     '1.24x',
     '$21.8M',
   ]);
-  await expect(card).toContainText('What is left is held at a cost of $21.8M.');
   await expect(page.getByTestId('detail-banner')).toContainText('Active');
+  // Opened anew, the page says the same, and fits a phone.
+  await page.reload();
+  await expect(card).toContainText('What is left is held at a cost of $21.8M.');
+  await expectToFit(page, 'an investment with a part sold');
 
   await page.goto('/analytics/realizations');
   const parts = page.getByRole('table', { name: 'Parts sold' });
@@ -80,7 +83,7 @@ test('a part of an investment is sold, and its figures stand wherever a sale is 
   await expect(sold).toContainText('1.24x');
   // It is still held, so it is not among what was realized.
   await expect(page.getByRole('table', { name: 'Realized positions' })).not.toContainText(NUMBER);
-  expect(await seriousViolations(page), 'Realizations with a part sold').toEqual([]);
+  await expectToFit(page, 'Realizations with a part sold');
 
   // What is still to come waits in capital activity as a distribution notice of its day.
   await page.goto('/capital-activity');
