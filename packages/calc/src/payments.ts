@@ -146,12 +146,12 @@ const countsBefore = (a: StatedTotals, b: StatedTotals): boolean =>
     : a.asOf > b.asOf;
 
 /** The statement that counts on a date among those that pass: the latest one dated on or before it. */
-export function latestStatement(
-  statements: readonly StatedTotals[],
+export function latestStatement<S extends StatedTotals>(
+  statements: readonly S[],
   asOf: IsoDate,
-  passes: (said: StatedTotals) => boolean,
-): StatedTotals | null {
-  let best: StatedTotals | null = null;
+  passes: (said: S) => boolean,
+): S | null {
+  let best: S | null = null;
   for (const said of statements) {
     if (said.asOf > asOf || !passes(said)) continue;
     if (best === null || countsBefore(said, best)) best = said;
@@ -197,12 +197,18 @@ const inAmounts = (said: StatedTotals): Said => ({
   distributions: read(said.distributions),
 });
 
-/** The statement in force on a date: the latest that says what was paid in. */
+/** The statement in force on a date as it was handed in: the latest that says what was paid in. */
+export const saidInForce = <S extends StatedTotals>(
+  statements: readonly S[],
+  asOf: IsoDate,
+): S | null => latestStatement(statements, asOf, saysPaidIn);
+
+/** The same as the rules read it. */
 export function statementInForce(
   statements: readonly StatedTotals[],
   asOf: IsoDate,
 ): StatementInForce | null {
-  const said = latestStatement(statements, asOf, saysPaidIn);
+  const said = saidInForce(statements, asOf);
   const paidIn = said === null ? null : statedPaidIn(said);
   if (said === null || paidIn === null) return null;
   return {

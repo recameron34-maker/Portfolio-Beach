@@ -69,6 +69,7 @@ import {
   pooledNavWords,
   salesAmong,
 } from '../../lib/value-words.js';
+import { FigureTraces, TracedTile } from '../trace/FigureTraces.js';
 import { RecordComments } from '../work/Comments.js';
 import { RecordTasks } from '../work/Tasks.js';
 import {
@@ -254,54 +255,70 @@ function VehicleTiles({ vehicle }: { vehicle: VehicleDetail }): ReactNode {
   const m = vehicle.metrics;
   const ids = { capital: useId(), returns: useId() };
   return (
-    <div className="pb-tiles-groups" data-testid="vehicle-tiles">
-      <div role="group" aria-labelledby={ids.capital} className="pb-tiles-group">
-        <span className="pb-tiles-group-label" id={ids.capital}>
-          Capital
-        </span>
-        <div ref={balanceTiles} className="pb-tiles pb-vehicles-tiles">
-          <StatTile
-            label="Positions"
-            value={String(m.count)}
-            hint={`${vehicle.activeInvestments} active`}
-          />
-          <StatTile
-            label="Invested"
-            value={formatMoneyM(m.invested)}
-            hint="Contributions to date"
-          />
-          <StatTile label="Distributions" value={formatMoneyM(m.distributions)} />
-          <StatTile
-            label="NAV"
-            value={formatMoneyM(m.nav)}
-            {...pooledNavWords(salesAmong(vehicle.positions))}
-          />
+    <FigureTraces of="vehicle" id={vehicle.id}>
+      <div className="pb-tiles-groups" data-testid="vehicle-tiles">
+        <div role="group" aria-labelledby={ids.capital} className="pb-tiles-group">
+          <span className="pb-tiles-group-label" id={ids.capital}>
+            Capital
+          </span>
+          <div ref={balanceTiles} className="pb-tiles pb-vehicles-tiles">
+            <StatTile
+              label="Positions"
+              value={String(m.count)}
+              hint={`${vehicle.activeInvestments} active`}
+            />
+            <TracedTile
+              figure="invested"
+              label="Invested"
+              value={formatMoneyM(m.invested)}
+              hint="Contributions to date"
+            />
+            <TracedTile
+              figure="distributions"
+              label="Distributions"
+              value={formatMoneyM(m.distributions)}
+            />
+            <TracedTile
+              figure="nav"
+              label="NAV"
+              value={formatMoneyM(m.nav)}
+              {...pooledNavWords(salesAmong(vehicle.positions))}
+            />
+          </div>
+        </div>
+        <div role="group" aria-labelledby={ids.returns} className="pb-tiles-group">
+          <span className="pb-tiles-group-label" id={ids.returns}>
+            Returns
+          </span>
+          <div ref={balanceTiles} className="pb-tiles pb-vehicles-tiles">
+            <TracedTile
+              figure="dpi"
+              label="DPI"
+              value={formatMoic(m.dpi)}
+              hint="Distributions / invested"
+            />
+            <TracedTile
+              figure="tvpi"
+              label="TVPI"
+              value={formatMoic(m.tvpi)}
+              hint="(Distributions + NAV) / invested"
+            />
+            <TracedTile
+              figure="grossMoic"
+              label="Gross MOIC"
+              value={formatMoic(m.grossMoic)}
+              hint="Before fees and carry"
+            />
+            <TracedTile
+              figure="grossIrr"
+              label="Gross IRR"
+              value={irrDisplay(m)}
+              hint={irrFlagHint(m.irrFlag) ?? POOLED_IRR_BASIS}
+            />
+          </div>
         </div>
       </div>
-      <div role="group" aria-labelledby={ids.returns} className="pb-tiles-group">
-        <span className="pb-tiles-group-label" id={ids.returns}>
-          Returns
-        </span>
-        <div ref={balanceTiles} className="pb-tiles pb-vehicles-tiles">
-          <StatTile label="DPI" value={formatMoic(m.dpi)} hint="Distributions / invested" />
-          <StatTile
-            label="TVPI"
-            value={formatMoic(m.tvpi)}
-            hint="(Distributions + NAV) / invested"
-          />
-          <StatTile
-            label="Gross MOIC"
-            value={formatMoic(m.grossMoic)}
-            hint="Before fees and carry"
-          />
-          <StatTile
-            label="Gross IRR"
-            value={irrDisplay(m)}
-            hint={irrFlagHint(m.irrFlag) ?? POOLED_IRR_BASIS}
-          />
-        </div>
-      </div>
-    </div>
+    </FigureTraces>
   );
 }
 

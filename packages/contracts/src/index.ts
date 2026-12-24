@@ -43,6 +43,8 @@ export * from './calendar.js';
 export * from './schedule.js';
 export * from './work-roles.js';
 export * from './routes-work.js';
+export * from './figures.js';
+export * from './routes-figures.js';
 export {
   CSV_MEDIA_TYPE,
   DECK_MEDIA_TYPE,

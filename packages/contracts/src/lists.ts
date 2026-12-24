@@ -483,6 +483,10 @@ export const LISTS = {
   'vehicle.fund_commitments': ofVehicle('Fund commitments'),
   'vehicle.client_commitments': ofVehicle('Client commitments'),
   'vehicle.plan': ofVehicle('Commitments against plan', '/analytics/pacing'),
+  // What a figure is made of (decision 0041, D28): of the whole, of a vehicle and of a position.
+  'portfolio.figure': { title: 'Parts of a figure', route: '/figures/trace' },
+  'vehicle.figure': ofVehicle('Parts of a figure', '/figures/trace'),
+  'deal.figure': ofInvestment('Parts of a figure', '/figures/trace'),
   'sponsor.funds': ofSponsor('Funds'),
   'sponsor.positions': ofSponsor('Our positions'),
   'sponsor.commitments': ofSponsor('Commitments'),

@@ -277,6 +277,42 @@ check('viewer: data health renders', true);
     `${groups} groups for ${gaps.length} gaps, offered: ${offered.join(', ') || 'nothing'}`,
   );
 }
+{
+  // Where a figure comes from (decision 0041, D28): a total of Home opens its positions, a position
+  // its payments, and back, all of it as the API answered this viewer.
+  await page.goto(`${origin}/#/`);
+  const before = (await misses()).length;
+  const asked = '/api/v1/figures/trace?of=portfolio&positions=active&figure=invested';
+  const { lines = [] } = recorded('viewer.one', asked).json ?? {};
+  await page
+    .getByTestId('home-tiles')
+    .getByRole('group', { name: 'Invested capital', exact: true })
+    .getByRole('button')
+    .click();
+  const panel = page.getByRole('dialog');
+  const parts = panel.getByRole('table', { name: 'What each position has in it' });
+  await parts.waitFor();
+  const listed = await panel.innerText();
+  check(
+    'where a figure comes from: a total of Home lists every position it is made of, the walled one in none of it',
+    lines.length > 1 &&
+      listed.includes(`${lines.length} active positions`) &&
+      (await parts.locator('tbody tr').count()) === Math.min(lines.length, 40) &&
+      !listed.includes(walledName),
+    `${lines.length} recorded`,
+  );
+  await parts.getByRole('button', { name: lines[0]?.position?.companyName }).first().click();
+  const payments = panel.getByRole('table', { name: 'What Invested is made of' });
+  await payments.waitFor();
+  const paid = await payments.innerText();
+  await panel.getByRole('button', { name: 'Back to Invested' }).click();
+  await parts.waitFor();
+  check(
+    'where a figure comes from: a position of the total opens its payments and leads back to the total',
+    paid.includes('Contribution') && (await misses()).length === before,
+    paid.slice(0, 200),
+  );
+}
 await page.goto(`${origin}/#/data/dictionary`);
 await page.getByRole('table', { name: 'Definitions' }).waitFor();
 check('viewer: data dictionary renders', true);

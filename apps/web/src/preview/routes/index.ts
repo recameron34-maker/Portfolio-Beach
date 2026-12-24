@@ -65,6 +65,7 @@ import {
   runsRoute,
 } from './extraction.js';
 import { auditEvidenceRoute, everythingRoute, recordExportRoute } from './exports.js';
+import { figureTraceRoute } from './figures.js';
 import { flagRoute } from './flags.js';
 import {
   intakeCommandRoute,
@@ -166,8 +167,8 @@ export type { SimContext, SimRoute } from './common.js';
  * runs, the data exceptions, the documents, the expected documents, the extraction batches and
  * runs, the monitoring board) or that it seeds from the recordings and changes in the session
  * (the valuation detail, the wire register, the trade tickets, the change requests, the pipeline,
- * the closings, the one-pager of a position a simulated close created, the base case of a
- * position, whose comparison is worked out here on every read, a sale of a company at a value
+ * the closings, the one-pager of a position a simulated close created and what its figures are
+ * made of, the base case of a position, whose comparison is worked out here on every read, a sale of a company at a value
  * somebody types, the valuation suggestions, the reporting packages and the weekly issues, which
  * are never recorded, the disclosure library, seeded from the recorded one, the tasks and the
  * comments of the session, and My work, which gathers what the others answer), the search over all
@@ -221,6 +222,7 @@ export const SIM_ROUTES: readonly SimRoute[] = [
   createLegalTermRoute,
   legalTermCommandRoute,
   investmentDetailRoute,
+  figureTraceRoute,
   intakeExportsRoute,
   intakeImportRoute,
   intakeFilesRoute,

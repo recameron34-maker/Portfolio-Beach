@@ -185,8 +185,19 @@ export interface PositionValue {
    * later day of a payment that the mark, or the totals it was brought to the date by, had counted.
    */
   holds: AddedAfter;
+  /** What moved since that mark is counted over these days (`trace.ts`); null with no mark behind the value. */
+  movedOver: MovedOver | null;
   /** It was sold, was never paid as far as the record goes, and nobody says what is still owed. */
   proceedsMissing: boolean;
+}
+
+/** The days over which what moved since a mark is counted, one for each of the two totals. */
+export interface MovedOver {
+  /** What the mark holds; what moved after it is counted. */
+  after: AddedAfter;
+  upTo: AddedAfter;
+  /** Where stated totals tell what moved, each payment on record after this day is counted by itself. */
+  totalsHold: AddedAfter;
 }
 
 /** No payment that is still to be made is in a value that rests on no mark. */
@@ -254,6 +265,11 @@ function valueFrom(
     holds: {
       paidIn: laterOf(since.upTo.paidIn, toCome.paidIn),
       received: laterOf(since.upTo.received, toCome.received),
+    },
+    movedOver: {
+      after: { paidIn: held.paidIn, received: held.received },
+      upTo: since.upTo,
+      totalsHold: payments.addedAfter ?? since.upTo,
     },
     proceedsMissing: false,
   };
@@ -427,6 +443,7 @@ function valueAfterSale(
     endsAnIrr: true,
     ahead: NOTHING_AHEAD,
     holds,
+    movedOver: null,
     proceedsMissing: false,
   };
   const locked = marks.filter((m) => m.state === 'Locked');
@@ -601,6 +618,7 @@ function readOn(input: PositionOnDateInput): {
     endsAnIrr: true,
     ahead: NOTHING_AHEAD,
     holds: heldByTotals(payments, asOf),
+    movedOver: null,
     proceedsMissing: false,
   };
   return { record, payments, worth: unmarked };

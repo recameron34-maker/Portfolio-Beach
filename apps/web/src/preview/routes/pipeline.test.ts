@@ -4,6 +4,7 @@ import {
   diligenceTemplateFor,
   documentDetail,
   documentPage,
+  figureTrace,
   investmentDetail,
   investmentPage,
   opportunityDetail,
@@ -11,7 +12,13 @@ import {
   opportunityPage,
   problemDetails,
 } from '@pb/contracts';
-import type { ClosingDetail, DealStage, OpportunityDetail, OpportunityRow } from '@pb/contracts';
+import type {
+  ClosingDetail,
+  DealStage,
+  FigureTrace,
+  OpportunityDetail,
+  OpportunityRow,
+} from '@pb/contracts';
 import { dealStageMachine, forbiddenPairs, opportunityMatches } from '@pb/workflows';
 import type { OpportunitySearch } from '@pb/workflows';
 import definitions from '../../../../../config/definitions.json';
@@ -1632,14 +1639,22 @@ describe('a walled deal that converts (SEC-5.3)', () => {
         .parse((await send(f, who.externalId, 'GET', '/api/v1/investments?limit=100')).json)
         .items.map((i) => i.id);
 
+    // What its figures are made of (decision 0041, D28) follows the position.
+    const trace = `/api/v1/figures/trace?of=position&id=${investmentId}&figure=nav`;
+
     for (const who of [USERS.all, USERS.dealWall, USERS.head]) {
       expect((await send(f, who.externalId, 'GET', position)).status, who.externalId).toBe(200);
+      expect((await send(f, who.externalId, 'GET', trace)).status, who.externalId).toBe(200);
       expect(await grid(who)).toContain(investmentId);
     }
     for (const who of [USERS.viewer, USERS.deal, USERS.ops]) {
       const hidden = await send(f, who.externalId, 'GET', position);
       expect(hidden.status, who.externalId).toBe(404);
       expect(problemOf(hidden)).toEqual({ code: 'not-found', detail: 'Investment not found' });
+      expect(problemOf(await send(f, who.externalId, 'GET', trace))).toEqual({
+        code: 'not-found',
+        detail: 'Investment not found',
+      });
       expect(await grid(who)).not.toContain(investmentId);
       // Its closing follows the deal too.
       expect((await send(f, who.externalId, 'GET', `/api/v1/closings/${closingId}`)).status).toBe(
@@ -1694,6 +1709,37 @@ describe('a walled deal that converts (SEC-5.3)', () => {
 });
 
 describe('the positions a closed deal becomes (docs/18 section 4)', () => {
+  it('says of each figure of one that nothing is on record for it yet', async () => {
+    const { f } = setup();
+    const w = walker(f);
+    const id = (await w.create('Tern')).id;
+    await w.toApproved(id);
+    await w.confirm(id, await w.openClosing(id));
+    const closed = await w.advance(CAST.ops, id);
+    const trace = async (figure: string): Promise<FigureTrace> =>
+      figureTrace.parse(
+        (
+          await send(
+            f,
+            USERS.viewer.externalId,
+            'GET',
+            `/api/v1/figures/trace?of=position&id=${closed.investmentId ?? ''}&figure=${figure}`,
+          )
+        ).json,
+      );
+    const nav = await trace('nav');
+    expect(nav).toMatchObject({ value: null, lines: [], withNothing: 0, asOf: AS_OF });
+    expect(nav.of).toMatchObject({ kind: 'position', position: { id: closed.investmentId } });
+    expect((await trace('grossMoic')).lines).toEqual(
+      ['distributions', 'nav', 'invested'].map((figure) => ({
+        kind: 'figure',
+        figure,
+        amount: null,
+      })),
+    );
+    expect(window.__pbPreviewMisses).toEqual([]);
+  });
+
   it('opens one for each vehicle that received something, names the largest and leads each back to the deal', async () => {
     const { f } = setup();
     const w = walker(f);

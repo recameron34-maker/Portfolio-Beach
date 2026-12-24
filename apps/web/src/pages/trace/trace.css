@@ -1,0 +1,38 @@
+/* What a figure is made of (decision 0041, D28): the panel's own few rules. The panel, the table
+   and the notes are the shared ones. */
+
+.pb-trace:focus {
+  outline: none;
+}
+.pb-trace > .pb-stat-value {
+  margin: 0 0 var(--pb-space-2);
+}
+.pb-trace > .pb-notice {
+  margin: 0 0 var(--pb-space-2);
+}
+.pb-trace > .pb-subhead {
+  margin-top: var(--pb-space-5);
+}
+.pb-trace .pb-table td:first-child {
+  overflow-wrap: anywhere;
+}
+/* A list that is scrolled sideways has room for whole names, so none is cut letter by letter. */
+.pb-trace .pb-table-wrap[data-overflow-x] td:first-child {
+  min-width: 8.5rem;
+}
+
+/* A name that opens its own list in the same panel: a link's look, on a button. */
+.pb-trace-follow {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--pb-accent-ink);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline rgba(var(--pb-accent-ink-rgb), 0.35) 1px;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.pb-trace-follow:hover {
+  text-decoration-color: var(--pb-accent-ink);
+}

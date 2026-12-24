@@ -16,7 +16,6 @@ import {
   PageContext,
   PageSkeleton,
   SectionHeader,
-  StatTile,
 } from '../../components/ui.js';
 import {
   formatDate,
@@ -41,6 +40,7 @@ import { useNarrowScreen } from '../../lib/media.js';
 import { tableFile } from '../../lib/table-file.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
+import { FigureTraces, TracedTile } from '../trace/FigureTraces.js';
 import { CASH_YEARS, LARGEST } from './analytics-files.js';
 
 /**
@@ -277,24 +277,47 @@ export function PerformanceAnalyticsTab(): ReactNode {
           'Active and realized',
         ]}
       />
-      <div ref={balanceTiles} className="pb-tiles" data-testid="performance-tiles">
-        <StatTile label="Invested" value={formatMoneyM(t.invested)} hint="Contributions to date" />
-        <StatTile label="Distributions" value={formatMoneyM(t.distributions)} />
-        <StatTile
-          label="NAV"
-          value={formatMoneyM(t.nav)}
-          {...pooledNavWords(salesInNav(summary))}
-        />
-        <StatTile label="DPI" value={formatMoic(t.dpi)} hint="Distributions / invested" />
-        <StatTile label="RVPI" value={formatMoic(t.rvpi)} hint="NAV / invested" />
-        <StatTile label="TVPI" value={formatMoic(t.tvpi)} hint="Total value / invested" />
-        <StatTile label="Gross MOIC" value={formatMoic(t.grossMoic)} />
-        <StatTile
-          label="Gross IRR"
-          value={irrDisplay(t)}
-          hint={irrFlagHint(t.irrFlag) ?? POOLED_IRR_BASIS}
-        />
-      </div>
+      <FigureTraces of="portfolio">
+        <div ref={balanceTiles} className="pb-tiles" data-testid="performance-tiles">
+          <TracedTile
+            figure="invested"
+            label="Invested"
+            value={formatMoneyM(t.invested)}
+            hint="Contributions to date"
+          />
+          <TracedTile
+            figure="distributions"
+            label="Distributions"
+            value={formatMoneyM(t.distributions)}
+          />
+          <TracedTile
+            figure="nav"
+            label="NAV"
+            value={formatMoneyM(t.nav)}
+            {...pooledNavWords(salesInNav(summary))}
+          />
+          <TracedTile
+            figure="dpi"
+            label="DPI"
+            value={formatMoic(t.dpi)}
+            hint="Distributions / invested"
+          />
+          <TracedTile figure="rvpi" label="RVPI" value={formatMoic(t.rvpi)} hint="NAV / invested" />
+          <TracedTile
+            figure="tvpi"
+            label="TVPI"
+            value={formatMoic(t.tvpi)}
+            hint="Total value / invested"
+          />
+          <TracedTile figure="grossMoic" label="Gross MOIC" value={formatMoic(t.grossMoic)} />
+          <TracedTile
+            figure="grossIrr"
+            label="Gross IRR"
+            value={irrDisplay(t)}
+            hint={irrFlagHint(t.irrFlag) ?? POOLED_IRR_BASIS}
+          />
+        </div>
+      </FigureTraces>
       <CoverageNote metrics={t} />
       <NavTrendCard points={summary.navSeries} testId="performance-nav-series" />
       <CashFlowsCard summary={summary} />

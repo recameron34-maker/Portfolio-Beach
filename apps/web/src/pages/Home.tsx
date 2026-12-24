@@ -59,6 +59,7 @@ import { attentionFile } from './capital/notice-files.js';
 import { dataCheckRows } from './data-display.js';
 import { NextStepsCard } from './notes/NextStepsCard.js';
 import { FLAGGED } from './portfolio/watchlist-files.js';
+import { FigureTraces, TracedTile } from './trace/FigureTraces.js';
 import { balanceTiles } from '../lib/tiles.js';
 import { checkedCount, cleanTitle, cleanWords, WHERE_ON_RECORD } from '../lib/watch-words.js';
 
@@ -85,20 +86,23 @@ function Tiles({ summary }: { summary: AnalyticsSummary }): ReactNode {
   // Seven cells: one row from about 1100px, four and three below that, two on a phone. Each hint
   // names the figure's basis; how the figure is worked out is under the pointer.
   return (
-    <>
+    <FigureTraces of="portfolio" positions="active">
       <div ref={balanceTiles} className="pb-tiles pb-home-figures" data-testid="home-tiles">
         <StatTile label="Active positions" value={String(summary.activeInvestments)} />
-        <StatTile
+        <TracedTile
+          figure="invested"
           label="Invested capital"
           value={formatMoneyM(a.invested)}
           hint="Active positions"
         />
-        <StatTile
+        <TracedTile
+          figure="nav"
+          positions="all"
           label="Current NAV"
           value={formatMoneyM(summary.totals.nav)}
           hint={sales === null ? 'Locked marks' : `Includes ${sales}`}
           title={NAV_BASIS}
-          figure={
+          beside={
             navPoints.length >= 2 ? (
               <Sparkline
                 values={navPoints}
@@ -107,25 +111,29 @@ function Tiles({ summary }: { summary: AnalyticsSummary }): ReactNode {
             ) : undefined
           }
         />
-        <StatTile
+        <TracedTile
+          figure="grossMoic"
           label="Gross MOIC"
           value={formatMoic(a.grossMoic)}
           hint="Pooled"
           title="(distributions + NAV) / invested"
         />
-        <StatTile
+        <TracedTile
+          figure="dpi"
           label="DPI"
           value={formatMoic(a.dpi)}
           hint="Pooled"
           title="Distributions / invested"
         />
-        <StatTile
+        <TracedTile
+          figure="tvpi"
           label="TVPI"
           value={formatMoic(a.tvpi)}
           hint="Pooled"
           title="Total value / invested"
         />
-        <StatTile
+        <TracedTile
+          figure="grossIrr"
           label="Gross IRR"
           value={irrDisplay(a)}
           hint={irrFlagHint(a.irrFlag) ?? 'Pooled, XIRR'}
@@ -134,7 +142,7 @@ function Tiles({ summary }: { summary: AnalyticsSummary }): ReactNode {
       </div>
       <CoverageNote metrics={a} />
       {a.coverage === null ? null : <NextToAdd />}
-    </>
+    </FigureTraces>
   );
 }
 

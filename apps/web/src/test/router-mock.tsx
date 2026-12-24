@@ -7,12 +7,16 @@ export const navigate: Mock = vi.fn();
 
 type Search = Record<string, unknown>;
 
-/** Where the page is: its path, and what the address says after its question mark. */
+/**
+ * Where the page is: its path, what the address says after its question mark, and the name of its
+ * place in the browser's history.
+ */
 interface Place {
   pathname: string;
   search: Search;
+  state: { __TSR_key?: string };
 }
-const START: Place = { pathname: '/', search: {} };
+const START: Place = { pathname: '/', search: {}, state: {} };
 let place = START;
 const readers = new Set<() => void>();
 export function setPlace(next: Partial<Place>): void {

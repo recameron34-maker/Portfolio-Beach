@@ -1098,6 +1098,34 @@ p:last-child {
   letter-spacing: 0;
   color: var(--pb-muted-strong);
 }
+/* A figure that opens what it is made of: the same figure, with a quiet dotted line under it that
+   takes the accent under the pointer. The touch reaches past the digits on every side. */
+.pb-stat-open {
+  position: relative;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: left;
+  text-decoration: underline dotted var(--pb-border-strong) 1px;
+  text-underline-offset: 5px;
+  cursor: pointer;
+}
+.pb-stat-open::after {
+  content: '';
+  position: absolute;
+  inset: -4px -8px;
+}
+.pb-stat-open:hover {
+  text-decoration: underline solid var(--pb-accent-ink) 1px;
+}
+@media (pointer: coarse), (max-width: 760px) {
+  .pb-stat-open::after {
+    inset: -9px -8px;
+  }
+}
 .pb-stat-hint {
   font-size: var(--pb-text-sm);
   line-height: var(--pb-text-sm-lh);

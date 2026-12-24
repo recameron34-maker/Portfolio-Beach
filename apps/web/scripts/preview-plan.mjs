@@ -31,6 +31,22 @@ export const PUBLIC_PATHS = ['/health/live', '/health/ready', '/api/v1/auth/mock
  */
 export const VALUATION_DETAIL_INVESTMENTS = 10;
 
+/**
+ * The figures that a page or a list of one leads to (traceQuery): every one of a pool, and of a
+ * position the ones its own page shows and those its multiple is made of.
+ */
+export const POOL_FIGURES = [
+  'invested',
+  'distributions',
+  'nav',
+  'grossMoic',
+  'dpi',
+  'rvpi',
+  'tvpi',
+  'grossIrr',
+];
+export const POSITION_FIGURES = ['invested', 'distributions', 'nav', 'grossMoic', 'grossIrr'];
+
 /** How many years of the team schedule are recorded: the one the book ends in and the two after it. */
 export const CALENDAR_YEARS = 3;
 /** A year in one answer, the most the calendar gives; recordedFrom of src/preview/routes/schedule.ts. */
@@ -119,6 +135,8 @@ export function buildPlan(dataset, { dealTypes }) {
     .filter((v) => detailedInvestments.has(v.investmentId))
     .map((v) => v.id);
   const idsOf = (rows) => (rows ?? []).map((r) => r.id);
+  const traces = (figures, of) =>
+    figures.map((figure) => withQuery('/api/v1/figures/trace', { ...of, figure }));
   const investmentLists = [];
   for (const limit of INVESTMENT_LIMITS) {
     for (const dealType of [undefined, ...dealTypes]) {
@@ -290,6 +308,18 @@ export function buildPlan(dataset, { dealTypes }) {
       {
         name: 'vehicle detail',
         paths: dataset.vehicles.map((v) => segment('/api/v1/vehicles', v.id)),
+      },
+      // Where a figure comes from (decision 0041, D28): what Home, Analytics, a vehicle and a
+      // position show, and what each list leads on to.
+      {
+        name: 'where a figure comes from',
+        paths: [
+          ...[undefined, 'active', 'realized'].flatMap((positions) =>
+            traces(POOL_FIGURES, { of: 'portfolio', positions }),
+          ),
+          ...dataset.vehicles.flatMap(({ id }) => traces(POOL_FIGURES, { of: 'vehicle', id })),
+          ...investmentIds.flatMap((id) => traces(POSITION_FIGURES, { of: 'position', id })),
+        ],
       },
       {
         name: 'sponsor detail',

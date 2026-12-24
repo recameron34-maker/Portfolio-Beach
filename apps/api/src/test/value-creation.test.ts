@@ -1243,6 +1243,7 @@ describe('the mark index sets a mark beside the payments it counts (docs/08 sect
         ],
         valuations: [
           {
+            id: 'mark',
             periodEnd,
             fairValue,
             version: 1,
@@ -1251,12 +1252,14 @@ describe('the mark index sets a mark beside the payments it counts (docs/08 sect
           },
         ],
         flows: [
-          ...paid.map(([flowDate, amount]) => ({
+          ...paid.map(([flowDate, amount], i) => ({
+            id: `paid ${i}`,
             flowDate,
             flowType: 'flow_type.contribution',
             amount: `-${amount}`,
           })),
-          ...received.map(([flowDate, amount]) => ({
+          ...received.map(([flowDate, amount], i) => ({
+            id: `received ${i}`,
             flowDate,
             flowType: 'flow_type.distribution',
             amount,

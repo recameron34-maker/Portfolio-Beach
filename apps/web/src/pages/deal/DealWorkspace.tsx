@@ -42,6 +42,7 @@ import {
 } from '../../lib/value-words.js';
 import { isOverCalled } from '../capital/notices.js';
 import { canReadClasses, holdsClasses } from '../securities/api.js';
+import { FigureTraces, TracedTile } from '../trace/FigureTraces.js';
 import './deal.css';
 import { balanceTiles } from '../../lib/tiles.js';
 
@@ -149,7 +150,8 @@ function DealTiles({
               : `Commitment of ${formatDate(row?.commitmentDate ?? null)}`,
           )}
         />
-        <StatTile
+        <TracedTile
+          figure="invested"
           label="Called"
           value={formatMoneyM(row?.called ?? null)}
           hint={ofFlows(row?.called ?? null, basis ?? 'Contributions to date')}
@@ -164,14 +166,15 @@ function DealTiles({
           }
           tone={overCalled ? 'watch' : undefined}
         />
-        <StatTile label="NAV" value={formatMoneyM(d.nav)} hint={navHint} />
+        <TracedTile figure="nav" label="NAV" value={formatMoneyM(d.nav)} hint={navHint} />
       </div>
     );
   }
   const unpaid = openReasons(d).invested;
   const paid = paidInBasis(d, [d.invested, d.distributions]) ?? unpaid;
   const irr = (
-    <StatTile
+    <TracedTile
+      figure="grossIrr"
       label="Gross IRR"
       value={irrDisplay(d)}
       hint={irrFlagHint(d.irrFlag) ?? irrBasis(d.reported)}
@@ -181,13 +184,14 @@ function DealTiles({
     const quarter = latest === null ? undefined : `As of ${formatDate(latest.periodEnd)}`;
     return (
       <div ref={balanceTiles} className="pb-tiles pb-deal-tiles" data-testid="deal-tiles">
-        <StatTile
+        <TracedTile
+          figure="invested"
           label="Funded"
           value={formatMoneyM(d.invested)}
           hint={paid ?? 'Contributions to date'}
         />
         <StatTile label="Par" value={formatMoneyM(latest?.parValue ?? null)} hint={quarter} />
-        <StatTile label="Fair value" value={formatMoneyM(d.nav)} hint={navHint} />
+        <TracedTile figure="nav" label="Fair value" value={formatMoneyM(d.nav)} hint={navHint} />
         <StatTile
           label="Current yield"
           value={formatPct(latest?.currentYield ?? null, 2)}
@@ -199,9 +203,15 @@ function DealTiles({
   }
   return (
     <div ref={balanceTiles} className="pb-tiles pb-deal-tiles" data-testid="deal-tiles">
-      <StatTile label="Invested capital" value={formatMoneyM(d.invested)} hint={paid} />
-      <StatTile label="Current NAV" value={formatMoneyM(d.nav)} hint={navHint} />
-      <StatTile
+      <TracedTile
+        figure="invested"
+        label="Invested capital"
+        value={formatMoneyM(d.invested)}
+        hint={paid}
+      />
+      <TracedTile figure="nav" label="Current NAV" value={formatMoneyM(d.nav)} hint={navHint} />
+      <TracedTile
+        figure="grossMoic"
         label="Gross MOIC"
         value={formatMoic(d.grossMoic)}
         hint={noMoicReason(d) ?? unpaid}
@@ -264,7 +274,9 @@ export function DealWorkspace(): ReactNode {
     <>
       <DealBanner detail={d} actions={<InvestmentActions detail={d} onSaid={log.record} />} />
       <RecordResult log={log} />
-      <DealTiles detail={d} commitment={commitment} />
+      <FigureTraces of="position" id={d.id}>
+        <DealTiles detail={d} commitment={commitment} />
+      </FigureTraces>
       <TabNav
         label="Deal workspace"
         className="pb-deal-tabs"

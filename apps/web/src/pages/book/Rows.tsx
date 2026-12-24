@@ -682,6 +682,7 @@ export function RowsSection({
   onView,
   empty,
   foot,
+  openAt,
 }: {
   title: string;
   /** What a paper with one record on it is headed by. */
@@ -701,13 +702,15 @@ export function RowsSection({
   empty: Readonly<Record<string, string>>;
   /** The commands for one row, at the foot of its panel. They close it with usePanelClose. */
   foot?: ((row: BookRow) => ReactNode) | undefined;
+  /** The row to begin with, by its id: the one a figure of another page came from. */
+  openAt?: string | undefined;
 }): ReactNode {
   const [search, setSearch] = useState('');
-  const [open, setOpen] = useState<string | null>(null);
+  const all = useMemo(() => named(rows), [rows]);
+  const [open, setOpen] = useState(() => all.find(({ row }) => row.id === openAt)?.key ?? null);
   const isBesidePaper = usePaper()?.isBeside === true;
   const sought = useDeferredValue(search);
   const section = useRef<HTMLDivElement>(null);
-  const all = useMemo(() => named(rows), [rows]);
   const groups = useMemo(() => {
     const bySheet = new Map<string, NamedRow[]>();
     for (const entry of all) {

@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { TRACED_FIGURES } from '@pb/contracts';
+import type { TracedFigure } from '@pb/contracts';
 // @ts-expect-error TS7016: the plan is plain JavaScript shared with the build scripts; its shape is declared below
 import * as untypedPlan from '../../scripts/preview-plan.mjs';
 import {
@@ -40,6 +42,7 @@ import {
   sponsorQuery,
   sponsorsQuery,
   taxonomyQuery,
+  traceQuery,
   valuationsQuery,
   vehicleQuery,
   vehiclesQuery,
@@ -91,6 +94,8 @@ interface PlanModule {
   ACTIVE_FILTERS: readonly (string | undefined)[];
   CALENDAR_YEARS: number;
   INVESTMENT_LIMITS: readonly number[];
+  POOL_FIGURES: readonly TracedFigure[];
+  POSITION_FIGURES: readonly TracedFigure[];
   VALUATION_DETAIL_INVESTMENTS: number;
   WHOLE_LISTS: readonly string[];
   buildPlan: (
@@ -120,6 +125,8 @@ const {
   INVESTMENT_LIMITS,
   VALUATION_DETAIL_INVESTMENTS,
   WHOLE_LISTS,
+  POOL_FIGURES,
+  POSITION_FIGURES,
   buildPlan,
   dealTypeCodes,
   keyFor: planKeyFor,
@@ -209,6 +216,31 @@ const simulatedGet = (path: string): boolean => {
 };
 
 describe('the recording plan', () => {
+  // The shim answers this path itself for a position of the session, so nothing else would notice
+  // that a figure of the book has no recording.
+  it('holds what each figure of a page is made of, and what its own list leads on to', async () => {
+    expect([...POOL_FIGURES].sort()).toEqual([...TRACED_FIGURES].sort());
+    const asked = [
+      ...POOL_FIGURES.flatMap((figure) => [
+        traceQuery({ of: 'portfolio', positions: 'all', figure }),
+        traceQuery({ of: 'portfolio', positions: 'active', figure }),
+        traceQuery({ of: 'portfolio', positions: 'realized', figure }),
+        traceQuery({ of: 'vehicle', id: VEH, figure }),
+        traceQuery({ of: 'vehicle', id: VEH, positions: 'all', figure }),
+      ]),
+      ...POSITION_FIGURES.flatMap((figure) => [
+        traceQuery({ of: 'position', id: INV, figure }),
+        traceQuery({ of: 'position', id: LATER, positions: 'active', figure }),
+      ]),
+    ];
+    const missing: string[] = [];
+    for (const query of asked) {
+      const path = await pathOf(query);
+      if (!planned.has(keyOf(path))) missing.push(path);
+    }
+    expect(missing).toEqual([]);
+  });
+
   it('normalizes keys exactly as the shim does', () => {
     const cases: [string, string, string, string][] = [
       ['u', 'get', '/api/v1/investments', '?limit=100&active=true&dealType=deal_type.x'],

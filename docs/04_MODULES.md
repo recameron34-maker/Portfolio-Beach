@@ -230,7 +230,8 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 ## M13. Analytics (Power BI and in-app)
 **Features:** reporting schema (views) for Power BI with row-level security matching app roles; five report areas (Portfolio, Pipeline, Sponsor, Vehicle, Client); in-app charts for the same core views so the prototype does not need Power BI.
 **Prototype scope:** in-app analytics + reporting views; PBIP project *(post-merge)*.
-**Depends on:** M9. **AC:** reporting views return only rows the querying role may see (test).
+**Where a figure comes from (decision 0041, D28):** each figure of a position, of a vehicle, of Home, of Performance and of Realizations opens a panel that lists what it is made of: the positions of a pool and what each has in it, the sums of a multiple, and for one position each payment, each stated total and the Locked value with the row, the page, the form or the notice it came from, each of which opens. `GET /figures/trace` answers for all of them from the functions the figures come from.
+**Depends on:** M9. **AC:** reporting views return only rows the querying role may see (test); the lines of a figure add up to it exactly for every figure of the synthetic book, and hold nothing of a record the reader may not see (test).
 
 ## M14. Reporting Automation and Report QA
 **Purpose:** repeatable client and internal reports without manual rebuilds.

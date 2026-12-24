@@ -12,7 +12,7 @@ const pages = readdirSync(src, { recursive: true, encoding: 'utf8' })
 const shown = new Set(
   pages
     .flatMap((page) => [
-      ...page.matchAll(/<StatTile\b[^>]*?\blabel="([^"]+)"/g),
+      ...page.matchAll(/<(?:Stat|Traced)Tile\b[^>]*?\blabel="([^"]+)"/g),
       ...page.matchAll(/<th[^>]*\bclassName="num\b[^"]*"[^>]*>\s*([^<>{}]+?)\s*<\/th>/g),
     ])
     .map((found) => (found[1] ?? '').replaceAll('&apos;', "'")),

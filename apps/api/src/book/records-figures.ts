@@ -59,6 +59,26 @@ const isAt = (table: { investmentId: PgColumn; commitmentId: PgColumn }): SQL =>
 export const sortBy = (then: PgColumn | SQL): SQL =>
   sql`lower(concat_ws(' ', place.company, place.fund, place.vehicle, place.client)) || ' ' || ${then}::text`;
 
+/**
+ * Where a value came from: the words sealed with it, and the row of the statement of that day,
+ * which may be what stated it: then both say the same source. The statement of a fund hangs on the
+ * commitment, and its value on the position that carries it. The table is named with each column of
+ * it: a query of this table alone writes them bare, and inside it they would be the statement's.
+ */
+export const VALUE_ORIGIN = {
+  source: sql<Text>`${val.inputs} ->> 'source'`,
+  locator: sql<Text>`(
+    select stated.source_locator from ${ps} stated
+     where (stated.investment_id = ${val}.investment_id
+         or stated.commitment_id = (
+           select k.id from core.commitment k where k.position_id = ${val}.investment_id))
+       and stated.as_of = ${val}.period_end
+       and stated.source_kind = 'capital_account'
+       and stated.status = 'record_status.approved'
+     order by stated.updated_at desc, stated.id
+     limit 1)`,
+};
+
 /** Read by the extraction of the document hub: a paper of the book says which file and which page. */
 const FROM_DOCUMENT = 'Read from a document';
 
@@ -102,19 +122,7 @@ export const FIGURE_RECORDS = {
         id: val.id,
         sort: list.sort,
         updatedAt: val.updatedAt,
-        source: sql<Text>`${val.inputs} ->> 'source'`,
-        // The statement of that day, which may be what stated it: then both say the same source.
-        // One of a fund hangs on the commitment, and its value on the position that carries it.
-        locator: sql<Text>`(
-          select stated.source_locator from ${ps} stated
-           where (stated.investment_id = ${val.investmentId}
-               or stated.commitment_id = (
-                 select k.id from core.commitment k where k.position_id = ${val.investmentId}))
-             and stated.as_of = ${val.periodEnd}
-             and stated.source_kind = 'capital_account'
-             and stated.status = 'record_status.approved'
-           order by stated.updated_at desc, stated.id
-           limit 1)`,
+        ...VALUE_ORIGIN,
         ...AT,
         asOf: val.periodEnd,
         value: val.fairValue,

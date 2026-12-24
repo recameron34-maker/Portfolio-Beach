@@ -158,6 +158,18 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
         open: 'Payments are known only as totals without their dates, a payment or a value is missing, or no rate fits the payments. It shows NM, not meaningful, while less than a year lies between the first payment and the last payment or value, or where more than one rate fits',
       },
       {
+        name: 'Paid in, with fees',
+        also: [],
+        is: 'What was paid in to date together with the fees and expenses paid beside it: what an IRR counts as paid',
+        open: null,
+      },
+      {
+        name: 'Value at the end',
+        also: [],
+        is: 'The last approved value, which an IRR ends with, and the day it is counted on',
+        open: 'The payments alone make the IRR, because a sale is paid or more came back than the value held, or no value is approved',
+      },
+      {
         name: 'Holding period',
         also: [],
         is: 'Years of 365 days from the first contribution to the exit, for an investment that was sold. Where payments are not all on record, from the investment date somebody gave',

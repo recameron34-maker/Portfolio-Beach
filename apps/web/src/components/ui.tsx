@@ -111,6 +111,7 @@ export function StatTile({
   wide = false,
   title,
   describedBy,
+  onOpen,
 }: {
   label: string;
   value: string;
@@ -123,11 +124,26 @@ export function StatTile({
   title?: string | undefined;
   /** The id of a line beside the strip that says why the figure is missing, said once for several. */
   describedBy?: string | undefined;
+  /** Opens what the figure is made of: the figure itself is the button for it. */
+  onOpen?: (() => void) | undefined;
 }): ReactNode {
   const missing = value === MISSING || value === 'NM';
-  const number = (
-    <span className={missing ? 'pb-stat-value is-missing' : 'pb-stat-value'}>{value}</span>
-  );
+  const look = missing ? 'pb-stat-value is-missing' : 'pb-stat-value';
+  const opens = value === MISSING ? 'See what is on record for it' : 'See what it is made of';
+  const number =
+    onOpen === undefined ? (
+      <span className={look}>{value}</span>
+    ) : (
+      <button
+        type="button"
+        className={`${look} pb-stat-open`}
+        aria-haspopup="dialog"
+        title={title === undefined ? opens : `${title}. ${opens}`}
+        onClick={onOpen}
+      >
+        {value}
+      </button>
+    );
   return (
     <div
       className={wide ? 'pb-stat-tile is-wide' : 'pb-stat-tile'}

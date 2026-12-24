@@ -28,34 +28,46 @@ import { tableFile } from '../../lib/table-file.js';
 import { openReasons, owedOn, saleBasis, stillOwed } from '../../lib/value-words.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { POSITIONS } from '../book/nothing-on-record.js';
+import { FigureTraces, TracedTile } from '../trace/FigureTraces.js';
 import { realizedColumns, somethingOwed } from './analytics-files.js';
 import { REALIZED_POSITIONS } from './constants.js';
 import { balanceTiles } from '../../lib/tiles.js';
 
 function RealizedTiles({ realized, count }: { realized: PooledMetrics; count: number }): ReactNode {
   return (
-    <>
+    <FigureTraces of="portfolio" positions="realized">
       <div ref={balanceTiles} className="pb-tiles" data-testid="realizations-tiles">
         <StatTile label="Realized positions" value={String(count)} />
-        <StatTile label="Invested" value={formatMoneyM(realized.invested)} />
-        <StatTile label="Distributions" value={formatMoneyM(realized.distributions)} />
+        <TracedTile figure="invested" label="Invested" value={formatMoneyM(realized.invested)} />
+        <TracedTile
+          figure="distributions"
+          label="Distributions"
+          value={formatMoneyM(realized.distributions)}
+        />
         {stillOwed(realized.nav) === null ? null : (
-          <StatTile
+          <TracedTile
+            figure="nav"
             label="Still owed"
             value={formatMoneyM(realized.nav)}
             hint="Counted in the gross MOIC"
           />
         )}
-        <StatTile label="DPI" value={formatMoic(realized.dpi)} hint="Distributions / invested" />
-        <StatTile label="Gross MOIC" value={formatMoic(realized.grossMoic)} />
-        <StatTile
+        <TracedTile
+          figure="dpi"
+          label="DPI"
+          value={formatMoic(realized.dpi)}
+          hint="Distributions / invested"
+        />
+        <TracedTile figure="grossMoic" label="Gross MOIC" value={formatMoic(realized.grossMoic)} />
+        <TracedTile
+          figure="grossIrr"
           label="Gross IRR"
           value={irrDisplay(realized)}
           hint={irrFlagHint(realized.irrFlag) ?? 'Pooled cash flows, XIRR'}
         />
       </div>
       <CoverageNote metrics={realized} />
-    </>
+    </FigureTraces>
   );
 }
 

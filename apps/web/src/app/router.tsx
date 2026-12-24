@@ -287,7 +287,14 @@ const adminAccessRoute = child('/admin/access', AccessPage);
 const adminHealthRoute = child('/admin/health', HealthPage);
 const dataAddRoute = child('/data/add', AddFilesPage);
 const dataAddFileRoute = child('/data/add/$key', ReadingPage);
-const dataFileRoute = child('/data/files/$id', FileTakenInPage);
+/** A file taken in; `row` in the search opens one of its rows, for a page that says where a figure is from. */
+const dataFileRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/data/files/$id',
+  component: FileTakenInPage,
+  validateSearch: (search: Record<string, unknown>): { row?: string } =>
+    typeof search.row === 'string' ? { row: search.row } : {},
+});
 const dataRecordsRoute = child('/data/records', RecordsPage);
 const dataRecordListRoute = child('/data/records/$kind', RecordListPage);
 const dataMissingRoute = child('/data/missing', MissingPage);

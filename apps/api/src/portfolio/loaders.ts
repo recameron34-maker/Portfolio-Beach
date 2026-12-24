@@ -151,13 +151,14 @@ async function positionsOfCommitments(
 export async function loadPositionFlows(
   tx: Tx,
   ids: readonly string[],
-): Promise<Map<string, FlowRow[]>> {
-  const flows = new Map<string, FlowRow[]>();
+): Promise<Map<string, RecordedFlow[]>> {
+  const flows = new Map<string, RecordedFlow[]>();
   if (ids.length === 0) return flows;
   const positionOf = await positionsOfCommitments(tx, ids);
   const byPosition = inArray(schema.cashFlow.investmentId, [...ids]);
   const flowRows = await tx
     .select({
+      id: schema.cashFlow.id,
       investmentId: schema.cashFlow.investmentId,
       commitmentId: schema.cashFlow.commitmentId,
       flowDate: schema.cashFlow.flowDate,
@@ -188,7 +189,7 @@ export async function loadPositionFlows(
           ? undefined
           : positionOf.get(f.commitmentId);
     if (owner === undefined) continue;
-    const row = { flowDate: f.flowDate, flowType: f.flowType, amount: f.amount };
+    const row = { id: f.id, flowDate: f.flowDate, flowType: f.flowType, amount: f.amount };
     const list = flows.get(owner);
     if (list === undefined) flows.set(owner, [row]);
     else list.push(row);
@@ -223,6 +224,10 @@ export async function loadPositionStatements(
   return out;
 }
 
+/** A payment and a value with the record each is: what a figure is followed back to (figures/). */
+export type RecordedFlow = FlowRow & { id: string };
+export type RecordedValuation = ValuationRow & { id: string };
+
 /** What is on record of a position's payments and value: approved flows and statements, and every valuation version. */
 export type OnRecord = Pick<LoadedPosition, 'flows' | 'statements' | 'valuations'>;
 
@@ -235,12 +240,13 @@ export async function loadPositionRecords(
   tx: Tx,
   ids: readonly string[],
 ): Promise<(id: string) => OnRecord> {
-  const valuations = new Map<string, ValuationRow[]>();
+  const valuations = new Map<string, RecordedValuation[]>();
   if (ids.length === 0) return () => ({ flows: [], statements: [], valuations: [] });
   const flows = await loadPositionFlows(tx, ids);
   const statements = await loadPositionStatements(tx, ids);
   const valRows = await tx
     .select({
+      id: schema.valuation.id,
       investmentId: schema.valuation.investmentId,
       periodEnd: schema.valuation.periodEnd,
       version: schema.valuation.version,
@@ -304,9 +310,9 @@ export type InvestmentFigures = Omit<InvestmentSummary, 'grossIrr' | 'irrFlag'>;
 export interface LoadedPosition<Summary = InvestmentSummary> {
   row: InvestmentBaseRow;
   summary: Summary;
-  flows: FlowRow[];
+  flows: RecordedFlow[];
   statements: StatementRow[];
-  valuations: ValuationRow[];
+  valuations: RecordedValuation[];
 }
 
 /** The same as it stands on record, before any figure is worked out. */

@@ -75,8 +75,9 @@ const PARTS: readonly Part[] = [
             Set what <Link to="/analytics/performance">Performance</Link> shows for all investments,
             and what the page of each <Link to="/portfolio/vehicles">vehicle</Link> shows, beside
             your own totals. They are as of today; the chart NAV by quarter has the NAV at each
-            quarter&apos;s end. Where they differ, <Link to="/data/records">Records</Link> says
-            where each record came from.
+            quarter&apos;s end. Where they differ, choose the figure there: it opens a list of what
+            it is made of, down to each payment and each value, with the row or the page it came
+            from.
           </>
         ),
       },

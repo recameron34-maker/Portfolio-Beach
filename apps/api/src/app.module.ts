@@ -65,6 +65,8 @@ import { ExtractionReviewService } from './extraction/review.service.js';
 import { ExtractionRunner } from './extraction/runner.js';
 import { HIGHLIGHT_STYLE, loadHighlightStyle } from './extraction/settings.js';
 import { ExceptionsService } from './exceptions/exceptions.service.js';
+import { FiguresController } from './figures/figures.controller.js';
+import { FiguresService } from './figures/figures.service.js';
 import { FlagsController } from './flags/flags.controller.js';
 import { FlagsService } from './flags/flags.service.js';
 import { HealthController } from './health/health.controller.js';
@@ -130,6 +132,7 @@ export const CONTROLLERS = [
   PortfolioController,
   DataController,
   MissingController,
+  FiguresController,
   PerformanceController,
   UnderwritingController,
   SecuritiesController,
@@ -200,6 +203,7 @@ export class AppModule implements NestModule {
         FlagsService,
         PortfolioService,
         MissingService,
+        FiguresService,
         PerformanceService,
         UnderwritingService,
         SecuritiesService,

@@ -20,6 +20,7 @@ import {
   extractionRunDetail,
   extractionRunPage,
   featureFlagList,
+  figureTrace,
   healthReady,
   intakeExportList,
   intakeFileDetail,
@@ -65,6 +66,7 @@ import { api, ApiError, withFilters } from '../api/client.js';
 import { everyRow } from '../lib/pages.js';
 import type { ListPage } from '../lib/pages.js';
 import { retryUnlessUnavailable } from '../lib/unavailable.js';
+import type { FigureOf } from '../lib/left-open.js';
 import { getCredential } from './session.js';
 
 export const meQuery = queryOptions({
@@ -190,6 +192,24 @@ export const analyticsQuery = queryOptions({
   queryKey: ['analytics-summary'],
   queryFn: () => api('/api/v1/analytics/summary', analyticsSummary),
 });
+/**
+ * What a figure of a position, of a vehicle or of the whole is made of (decision 0041, D28). One
+ * position has no others beside it and a pool is of all of its own unless told, so neither is asked.
+ */
+export function traceQuery({ of, id, positions, figure }: FigureOf) {
+  const asked = {
+    of,
+    id,
+    positions: of === 'position' || positions === 'all' ? undefined : positions,
+    figure,
+  };
+  return queryOptions({
+    queryKey: ['figure-trace', asked],
+    queryFn: () => api(withFilters('/api/v1/figures/trace', asked), figureTrace),
+    retry: false,
+    staleTime: AUDITED_READ_STALE_MS,
+  });
+}
 export const watchlistQuery = queryOptions({
   queryKey: ['watchlist'],
   queryFn: () => api('/api/v1/monitoring/watchlist', watchlist),

@@ -13,6 +13,7 @@ import { mockBookApi } from '../../test/book-api.js';
 import type { BookApi } from '../../test/book-api.js';
 import { sentPosts, sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
+import { setSearch } from '../../test/router-mock.js';
 import { waitingFixture } from '../monitoring/fixtures.js';
 import { arriveWith } from './arrival.js';
 import { changesLocked } from './book.js';
@@ -102,6 +103,27 @@ describe('A file taken in', () => {
     renderWithQuery(<FileTakenInPage />);
     await screen.findByTestId('rows');
     expect(screen.queryByText('41 rows added to the book.')).toBeNull();
+  });
+
+  // Where a figure comes from (decision 0041, D28): a page that lists it names the row.
+  it('opens the row that its address names, and none for one that is not in the file', async () => {
+    api.signIn(['operations']);
+    const body = { fileName: STAND_IN_FILES.holdings, contentBase64: 'AAAA' };
+    const file = api.answer('POST', '/api/v1/book/files', body)?.body as BookFile;
+    const row = file.rows[2]!;
+    at.id = file.id;
+    setSearch({ row: row.id });
+    renderWithQuery(<FileTakenInPage />);
+    const panel = await screen.findByRole('dialog');
+    expect(within(panel).getByRole('heading', { level: 2 })).toHaveTextContent(row.title);
+    // It is a row like any other: the next one follows.
+    await userEvent.click(within(panel).getByRole('button', { name: 'Next row' }));
+    expect(within(panel).getByRole('heading', { level: 2 })).toHaveTextContent(file.rows[3]!.title);
+    cleanup();
+    setSearch({ row: 'a1a1a1a1-0000-4000-8000-00000000ffff' });
+    renderWithQuery(<FileTakenInPage />);
+    await screen.findByTestId('rows');
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('shows a paper by its figures and the words they stand in', async () => {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link, useParams } from '@tanstack/react-router';
+import { Link, useParams, useSearch } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@fluentui/react-components';
 import { mayRecordKind } from '@pb/contracts';
@@ -446,10 +446,13 @@ function WhatIsLeft({ file, roles }: { file: BookFile; roles: readonly string[] 
 function TakenInFile({
   file,
   roles,
+  openAt,
   onAgain,
 }: {
   file: BookFile;
   roles: readonly string[];
+  /** The row the address names: its panel is open at once. */
+  openAt: string | undefined;
   /** Asks for it again; null while what is shown is as it stands. */
   onAgain: (() => void) | null;
 }): ReactNode {
@@ -530,6 +533,7 @@ function TakenInFile({
         views={FILE_VIEWS}
         view={view}
         onView={setView}
+        openAt={openAt}
         empty={{
           changed: 'No row changes what was on record',
           waiting: 'No row is waiting',
@@ -609,6 +613,7 @@ function TakenInFile({
 
 function FileTakenIn(): ReactNode {
   const { id } = useParams({ from: '/app/data/files/$id' });
+  const { row } = useSearch({ from: '/app/data/files/$id' });
   const me = useQuery(meQuery);
   const file = useQuery(bookFileQuery(id));
   useFileDrop(null);
@@ -648,6 +653,7 @@ function FileTakenIn(): ReactNode {
       key={file.data.id}
       file={file.data}
       roles={me.data.roles}
+      openAt={row}
       onAgain={file.isError ? () => void file.refetch() : null}
     />
   );
