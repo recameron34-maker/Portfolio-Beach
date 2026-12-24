@@ -27,6 +27,7 @@ Sample Beach Co-Invest I | Demo Ivy Packaging | 13200000 | 15800000 | 2026-09-30
 Sample Beach Co-Invest I | Sample Cedar Logistics | 17800000 | 35600000 | 2026-09-30
 Sample Beach Co-Invest II | Demo Ginkgo Health | 20400000 | 33800000 | 2026-09-30`;
 const OF_ANOTHER = 'note: It is a pivot table: it adds up rows that stand on another sheet.';
+const OF_ITS_SHEET = 'note: It is a pivot table: it adds up rows that stand on this sheet as well.';
 
 const ELSEWHERE =
   'note: It is a pivot table: it adds up rows that are not in this file, so nothing on it is read. If it has a line for each investment, say what they are to have them read.';
@@ -58,6 +59,36 @@ describe('a pivot table that is all its file has', () => {
       'Average of MOIC',
     ]);
     expect(found.totals.every(({ agrees }) => agrees)).toBe(true);
+  });
+
+  /** The companies under who manages them, which no word on the sheet says. */
+  const BY_MANAGER = `Row Labels | Sum of Cost (USD) | Sum of FMV (USD)
+Mock Harborview Capital | 31000000 | 51400000
+Demo Ivy Packaging | 13200000 | 15800000
+Sample Cedar Logistics | 17800000 | 35600000
+Trial Meridian Partners | 20400000 | 33800000
+Demo Ginkgo Health | 20400000 | 33800000
+Grand Total | 51400000 | 85200000`;
+
+  it('takes the lines over its groups for sums where its own total has them once', () => {
+    const reading = alone('Pivot', BY_MANAGER);
+    expect(reading.rows.map(({ values }) => values.company)).toEqual([
+      'Demo Ivy Packaging',
+      'Sample Cedar Logistics',
+      'Demo Ginkgo Health',
+    ]);
+    const sections = sheetOf(reading).needs.find(({ field }) => field === 'sections');
+    expect(sections?.reason).toBe(
+      'Rows 2 and 5 ("Mock Harborview Capital" and "Trial Meridian Partners") stand over a group of rows, and nothing says what a name there is of.',
+    );
+    const said = readSheets(sheet('Pivot', BY_MANAGER), [
+      { sheet: 'Pivot', use: true, kind: 'holding', fixed: { sections: 'sponsor' } },
+    ]);
+    expect(said.rows.map(({ values }) => values.sponsor)).toEqual([
+      'Mock Harborview Capital',
+      'Mock Harborview Capital',
+      'Trial Meridian Partners',
+    ]);
   });
 
   it('is read under another tab, with its unit beside the figure', () => {
@@ -124,6 +155,22 @@ Grand Total | -36000000 | -27500000 | -9500000 | -73000000`;
     expect(saidLines(sheetOf(beside, 'Sheet2'))).toEqual([OF_ANOTHER]);
   });
 
+  it('has a company on each line, and not one for them all, once a person says what it holds', () => {
+    const lines = `Sum of FMV | Column Labels | |
+Row Labels | Sample Beach Co-Invest I | Sample Beach Co-Invest II | Grand Total
+Demo Ivy Packaging | 10000000 | 15000000 | 25000000
+Trial Elm Insurance Services | 5000000 | | 5000000
+Grand Total | 15000000 | 15000000 | 30000000`;
+    expect(saidLines(sheetOf(alone('Pivot', lines)))).toEqual([ELSEWHERE]);
+    const said = readSheets(sheet('Pivot', lines), [{ sheet: 'Pivot', use: true, kind: 'mark' }]);
+    expect(sheetOf(said).needs.map(({ field }) => field)).toEqual(['asOf']);
+    expect(said.rows.map(({ values }) => [values.company, values.vehicle, values.value])).toEqual([
+      ['Demo Ivy Packaging', 'Sample Beach Co-Invest I', '10000000.00'],
+      ['Trial Elm Insurance Services', 'Sample Beach Co-Invest I', '5000000.00'],
+      ['Demo Ivy Packaging', 'Sample Beach Co-Invest II', '15000000.00'],
+    ]);
+  });
+
   it('asks for the vehicle where none was chosen over it', () => {
     const reading = alone(
       'Sheet4',
@@ -143,6 +190,18 @@ Grand Total | 42000000 | 38900000 | 3`,
     for (const { values } of reading.rows) expect(values).not.toHaveProperty('vehicle');
   });
 
+  it('asks nothing of a filter over it that leaves nothing out', () => {
+    for (const filter of ['Sector | (All)', 'Status | (Multiple Items)', 'Currency | (All)']) {
+      const lines = PIVOT.replace('Status | Unrealised', filter);
+      const reading = alone('Pivot', lines);
+      expect(reading.rows, filter).toHaveLength(6);
+      expect(
+        sheetOf(reading).needs.map(({ field }) => field),
+        filter,
+      ).toEqual(['scale']);
+    }
+  });
+
   it('is read where a page of words is all that stands beside it', () => {
     const cover = sheet('Cover', `Sample Beach\nHoldings at quarter end\nPrepared by the team`);
     const reading = readSheets([cover, sheet('Pivot', PIVOT)]);
@@ -157,6 +216,43 @@ describe('a pivot table beside the rows it adds up', () => {
       expect(reading.rows, tab).toHaveLength(3);
       expect(saidLines(sheetOf(reading, tab)), tab).toEqual([OF_ANOTHER]);
     }
+  });
+
+  it('is left out where those stand on the same sheet, beside it or over it', () => {
+    const ROWS = `Vehicle | Company | FMV (USD) | As of | | Row Labels | Sum of FMV
+Sample Beach Co-Invest I | Demo Ivy Packaging | 15800000 | 2026-09-30 | | Demo Ginkgo Health | 33800000
+Sample Beach Co-Invest I | Sample Cedar Logistics | 35600000 | 2026-09-30 | | Demo Ivy Packaging | 15800000
+Sample Beach Co-Invest II | Demo Ginkgo Health | 33800000 | 2026-09-30 | | Sample Cedar Logistics | 35600000
+ | | | | | Grand Total | 85200000`;
+    const UNDER = `${TRACKER}
+
+Row Labels | Sum of FMV (USD)
+Demo Ginkgo Health | 33800000
+Demo Ivy Packaging | 15800000
+Sample Cedar Logistics | 35600000
+Grand Total | 85200000`;
+    for (const lines of [ROWS, UNDER]) {
+      const reading = alone('Book', lines);
+      expect(reading.rows).toHaveLength(3);
+      const [, pivot] = reading.sheets;
+      expect(pivot).toMatchObject({ use: false, needs: [] });
+      expect(saidLines(pivot ?? sheetOf(reading))).toEqual([OF_ITS_SHEET]);
+    }
+  });
+
+  it('is read as a list where only another pivot stands beside it', () => {
+    const two = `Row Labels | Sum of Cost (USD) | Sum of FMV (USD) | | Row Labels | Sum of FMV (USD)
+Demo Ivy Packaging | 13200000 | 15800000 | | Healthcare | 33800000
+Demo Ginkgo Health | 20400000 | 33800000 | | Industrials | 15800000
+Grand Total | 33600000 | 49600000 | | Grand Total | 49600000`;
+    const reading = alone('Pivot', two);
+    expect(reading.rows.map(({ values }) => values.company)).toEqual([
+      'Demo Ivy Packaging',
+      'Demo Ginkgo Health',
+    ]);
+    expect(saidLines(sheetOf(reading, 'Pivot, from column E'))).toEqual([
+      'note: It is a pivot table: it adds its figures up by sector, without a line for each investment, so there is nothing to record from it.',
+    ]);
   });
 
   it('is read once a person says what it holds', () => {

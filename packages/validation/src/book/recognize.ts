@@ -225,6 +225,8 @@ export interface SheetContext extends TermLists {
   only: boolean;
   /** No other sheet of the file has rows that this one could add up or check. */
   alone?: boolean;
+  /** Another table of its own sheet has rows that this one, a pivot, adds up. */
+  beside?: boolean;
   bookCurrency: string;
   /** The kind a person gave. */
   kind?: BookKind | undefined;
