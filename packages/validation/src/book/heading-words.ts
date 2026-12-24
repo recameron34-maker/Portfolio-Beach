@@ -51,7 +51,7 @@ const OF_FIGURES =
   'nav|value|valuation|fmv|fv|fair value|market value|mark|data|pricing|price|statement|financials|balance|information';
 const AS_OF =
   `${each(OF_FIGURES, 'date|as of|as of date')}|` +
-  'as of|as of date|reporting date|report date|valuation date|period end|period end date|quarter end|quarter end date|statement date|nav date|mark date|measurement date|date of valuation|balance date|position date|effective date|fair value date|fmv date|value as of|data as of|reporting period|reporting quarter|valued as of|valued on|stichtag|date de valorisation';
+  'as of|as of date|reporting date|report date|reference date|valuation date|period end|period end date|quarter end|quarter end date|statement date|nav date|mark date|measurement date|date of valuation|balance date|position date|effective date|fair value date|fmv date|value as of|data as of|reporting period|reporting quarter|valued as of|valued on|stichtag|date de valorisation';
 /** A column of days under one of these is of the commitment, and one of "Y" is not. */
 const SIGNED_ON =
   'admitted|date admitted|admitted on|signed|date signed on|signed on|subscribed|date subscribed|subscribed on|countersigned|date countersigned|countersigned on|accepted|date accepted|accepted on|executed|date executed|executed on|when';
@@ -296,7 +296,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
   },
   quarter: {
     periodEnd: [
-      `${AS_OF}|test date|testing date|covenant date|covenant test date|calculation date|reference date|quarter|quarter ended|period|period ended|period ending|fiscal quarter|fiscal period|financial period|financial date|financials as of|ltm as of|ltm period|ltm date|ltm end|ltm period end|quartal|trimestre`,
+      `${AS_OF}|test date|testing date|covenant date|covenant test date|calculation date|quarter|quarter ended|period|period ended|period ending|fiscal quarter|fiscal period|financial period|financial date|financials as of|ltm as of|ltm period|ltm date|ltm end|ltm period end|quartal|trimestre`,
       `date|month|month end|end|${YEARS}`,
     ],
     revenueLtm: [
