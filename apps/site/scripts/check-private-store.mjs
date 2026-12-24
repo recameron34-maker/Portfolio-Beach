@@ -11,6 +11,14 @@ import { startPrivateWorker } from './lib/private-worker.mjs';
 const MB = 1024 * 1024;
 const started = Date.now();
 const log = (line) => process.stdout.write(`${line}\n`);
+// The store keeps the last version of every hour as well, so a run that goes over the end of one
+// finds a version more than the last 50. It waits for the new hour instead.
+const HOUR = 3_600_000;
+const left = HOUR - (Date.now() % HOUR);
+if (left < 120_000) {
+  log(`the hour ends in ${String(Math.ceil(left / 1000))} s: waiting for the next one`);
+  await new Promise((done) => setTimeout(done, left));
+}
 const office = await startPrivateWorker();
 try {
   const cookie = await office.signIn();
