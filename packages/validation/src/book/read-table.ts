@@ -90,6 +90,7 @@ import { dayOrQuarter, labelOf, takeFacts } from './table-facts.js';
 import type { FileContext } from './table-facts.js';
 import { termOf, wordsOfList } from './terms.js';
 import { typesOfClasses } from './terms-in-words.js';
+import { heldBeside } from './total-beside.js';
 import { totalsOf, totalsSaid } from './totals.js';
 import type { AddedTogether } from './totals.js';
 import { reportCurrencyOf, twinOf } from './two-currencies.js';
@@ -357,17 +358,26 @@ function openUnder(
   const open = new Set(
     drafts.flatMap(({ record, unsaid }) => (unsaid === undefined ? [] : record)),
   );
-  /** By record, the widest total over it; null where that adds it to an amount in a named currency. */
-  const under = new Map<number, string | null>();
-  for (const { cell, records } of [...totals].sort((a, b) => a.records.length - b.records.length)) {
-    const isNamed = records.some((record) => !open.has(record));
-    for (const record of records)
-      if (under.get(record) !== null) under.set(record, isNamed ? null : cell);
+  /** By record, all that some totals add it to, one under the rows and one beside them alike. */
+  const under = new Map<number, { cell: string; records: number[]; isNamed: boolean }>();
+  for (const { cell, records } of [...totals].sort((a, b) => b.records.length - a.records.length)) {
+    const [group = { cell, records: [], isNamed: false }, ...others] = new Set(
+      records.flatMap((record) => under.get(record) ?? []),
+    );
+    const more = [
+      ...records.filter((record) => !under.has(record)),
+      ...others.flatMap((one) => one.records),
+    ];
+    for (const record of more) {
+      group.isNamed ||= !open.has(record);
+      group.records.push(record);
+      under.set(record, group);
+    }
   }
   return ({ record, unsaid }) => {
     const total = under.get(record);
-    if (unsaid === undefined || total === null) return {};
-    return { unsaid: total === undefined ? unsaid : { ...unsaid, total } };
+    if (unsaid === undefined || total?.isNamed === true) return {};
+    return { unsaid: total === undefined ? unsaid : { ...unsaid, total: total.cell } };
   };
 }
 
@@ -538,7 +548,11 @@ class TableReader {
       within,
       bookCurrency: this.input.file.bookCurrency,
     });
-    const openOf = openUnder(together, drafts);
+    const amounts = drafts.flatMap(({ record, said: { amounts: own } }) =>
+      own.map(({ cell }) => [cell, { record, currency: currencies.get(record) ?? null }] as const),
+    );
+    const beside = heldBeside(table.totals ?? [], new Map(amounts));
+    const openOf = openUnder([...together, ...beside.together], drafts);
     this.findings.push(...splitRecallable(kind, table, recognition.columns, lines));
     // A column that gives two fields is shown with the first.
     const byColumn = new Map([...this.read.columns].reverse().map((one) => [one.index, one]));
@@ -557,7 +571,13 @@ class TableReader {
           (a, b) => a.row - b.row,
         ),
         totals,
-        findings: [...tableNotes(table), ...this.findings, ...sorted.findings, ...findings],
+        findings: [
+          ...tableNotes(table),
+          ...this.findings,
+          ...sorted.findings,
+          ...findings,
+          ...beside.findings,
+        ],
         rowCount: sorted.records.length - added.length,
       },
       rows: withUnsaidTotals(
@@ -816,7 +836,10 @@ class TableReader {
     }
     return {
       rows: drafts.map(({ said }) => said),
-      totals: totalsSaid(table, sorted, this.read.columns, this.exactOf, this.signOf),
+      totals: [
+        ...totalsSaid(table, sorted, this.read.columns, this.exactOf, this.signOf),
+        ...(table.totals ?? []).flatMap((one) => one.rows),
+      ],
     };
   }
 

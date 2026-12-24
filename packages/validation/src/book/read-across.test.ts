@@ -509,7 +509,10 @@ describe('what the headings with the names say more', () => {
     const sheet = CLIENTS.replace(', US$ millions', '')
       .replace('FoF IV |', 'FoF IV ($m) |')
       .replace('FoF V |', 'FoF V (EUR m) |')
-      .replace('Co-Invest II |', 'Co-Invest II ($m) |');
+      .replace('Co-Invest II |', 'Co-Invest II ($m) |')
+      // The total is in dollars, at 1.25 for a euro.
+      .replace('| 125.0', '| 143.75')
+      .replace('| 150.0', '| 168.75');
     expect(rowLines(readSheets(drawnSheet('Matrix', sheet)))).toEqual([
       '4 client_commitment: client Trial Teachers Pension Plan A4, vehicle Sample Beach FoF IV B3, committed 50000000.00 B4, currency USD',
       '5 client_commitment: client Demo University Endowment A5, vehicle Sample Beach FoF IV B3, committed 15000000.00 B5, currency USD',

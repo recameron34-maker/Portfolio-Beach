@@ -47,6 +47,8 @@ export interface NamedTotal {
   isSum: boolean;
   /** Only the dollar sign of its format names it. */
   isPlain: boolean;
+  /** It stands beside the amounts and not under them. */
+  isBeside?: true;
 }
 
 /** What every amount without a currency of its own is in. */
@@ -84,12 +86,16 @@ function nearest(
     (a, b) => Number(isSum(b)) - Number(isSum(a)) || a.cells.length - b.cells.length,
   );
   for (const total of inOrder) {
-    const { cell, named, isPlain } = total;
+    const { cell, named, isPlain, isBeside } = total;
     for (const { cell: amount } of total.cells) {
       if (isSum(total)) summed.add(amount);
       // Beside the sum of its rows another total is the same once more, in another currency.
       if (named === null || found.has(amount) || (!isSum(total) && summed.has(amount))) continue;
-      if (silent.has(amount)) found.set(amount, { named, cell, isSum: isSum(total), isPlain });
+      if (silent.has(amount))
+        found.set(amount, {
+          ...{ named, cell, isSum: isSum(total), isPlain },
+          ...(isBeside === true ? { isBeside } : {}),
+        });
     }
   }
   return found;
@@ -181,15 +187,17 @@ function inOne(
   const which = name === undefined ? 'because the file names none' : `as ${from} says`;
   const ask = `Are the amounts all in one currency already, or each in its own? One would be ${currency}, ${which}.`;
   if (sum !== undefined) {
-    const { cell } = sum.total;
-    if (name !== undefined && isShown(others, mixed)) {
+    const { cell, isBeside } = sum.total;
+    // A heading over each column stands as near its amounts as the one over their total.
+    const isNamed = titles.length > 0 || (name !== undefined && isBeside !== true);
+    if (isNamed && isShown(others, mixed)) {
       const shows = titles.length > 0 ? ` and the total in cell ${cell} shows` : '';
       return known(`as ${from} says${shows}, which adds them all up`);
     }
     return {
       ...{ is: 'asked', currency, waits },
       against: `, and the total in cell ${cell} adds up amounts in several currencies`,
-      question: `The total in cell ${cell} adds up rows in ${listed(sum.among)}, and amounts in different currencies have no sum. ${ask}`,
+      question: `The total in cell ${cell} adds up ${isBeside === true ? 'columns' : 'rows'} in ${listed(sum.among)}, and amounts in different currencies have no sum. ${ask}`,
     };
   }
   const words =

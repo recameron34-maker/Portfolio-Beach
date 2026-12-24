@@ -492,7 +492,10 @@ export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
       // One that is not their sum can be of them all converted, or of one row more than is here.
       if (total !== undefined && !agree(total.named, bookCurrency))
         return leftOpen(
-          hold(`${saysSo(ofTotal(total))}, and it is not the sum of the rows over it`, true),
+          hold(
+            `${saysSo(ofTotal(total))}, and it is not the sum of the ${total.isBeside === true ? 'amounts beside it' : 'rows over it'}`,
+            true,
+          ),
           total.named,
         );
       return {

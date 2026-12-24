@@ -19,7 +19,6 @@ import {
   isSum,
   isTotal,
   NO_FIGURE,
-  notTheSum,
   sortLabelled,
   totalRow,
 } from './across-parts.js';
@@ -100,6 +99,8 @@ import { areSumsOfPeriods, byDay } from './sums-by-period.js';
 import { cellAt, placeAt } from './table.js';
 import type { GridTable, SaidOver, TableColumn, WorthAt } from './table.js';
 import { valueNamed, wordsOfList } from './terms.js';
+import { heldBeside, totalBeside } from './total-beside.js';
+import type { TotalBeside } from './total-beside.js';
 import { laidOut } from './turn.js';
 import type { Laid, Placed } from './turn.js';
 import { typeOfLines } from './types-by-cells.js';
@@ -1262,7 +1263,7 @@ class Across {
       return isNamed ? (isTaken ? figures : undefined) : columns.ofRows.get(column);
     };
     const turned: Turned = {
-      table: together,
+      table: { ...together, totals: this.totals(over) },
       // The type of some payments is in the title: "Distributions by vehicle".
       facts: (around) => ({
         ...around,
@@ -1297,7 +1298,6 @@ class Across {
           layout,
           ...sayInTheCorner(this.corner),
           ...this.columnsNotRead(columns, over, found),
-          ...this.sumsApart(over),
           ...this.yearsOver(),
           ...this.yearsApproved(),
           ...worth,
@@ -1357,7 +1357,7 @@ class Across {
         given: { ...context.given, ...taken },
         left: this.rowsLeft(),
         titles: [...this.over, ...titlesOf(table)],
-        notes: [...sayInTheCorner(this.corner), ...this.sumsApart('client')],
+        notes: [...sayInTheCorner(this.corner), ...heldBeside(this.totals('client')).findings],
       },
       context,
       file,
@@ -1536,21 +1536,20 @@ class Across {
     return [...ofColumns, ...notKnown.map((row) => sayNotKnown(table, named, row, kind))];
   }
 
-  /** The totals of rows that are not what the names of the row add up to. */
-  private sumsApart(over: Over): BookFinding[] {
-    const { left, named } = this;
+  /** The columns that add up the names, with what each says of its row. */
+  private totals(over: Over): TotalBeside[] {
+    const { left, named, table } = this;
     const others = left.filter(({ is }) => is === 'of nobody' || is === 'done');
-    const all = [...named, ...others];
-    return left.flatMap(({ is, column }) => {
-      if (is !== 'a sum') return [];
-      const rows: { row: number; stated: string; sum: string }[] = [];
-      for (const [row, one] of this.rows) {
-        const said = one.is === 'record' ? this.apart(row, column, named) : null;
-        if (said?.isApart === true && this.apart(row, column, all)?.isApart === true)
-          rows.push({ row, ...said });
-      }
-      return notTheSum(this.table, column, over, rows);
-    });
+    return left.flatMap(({ is, column }) =>
+      is === 'a sum'
+        ? totalBeside(table, this.rows, {
+            column,
+            of: { one: over, many: `the columns of the ${CALLED[over].many}` },
+            parts: named.map((one) => one.column),
+            others: others.map((one) => one.column),
+          })
+        : [],
+    );
   }
 
   /** The rows of the table that is put together: those of the sheet once for every name. */
