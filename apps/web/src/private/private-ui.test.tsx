@@ -14,6 +14,7 @@ import { leavePortal } from './leave.js';
 import { createPortalFetch } from './portal-fetch.js';
 import { LockScreen, PrivatePortal } from './PrivatePortal.js';
 import { ConfirmOwn, PrivateBar, PrivateNotices, SeatSwitch } from './PrivateBar.js';
+import { SavedLine } from './SavedLine.js';
 import { RefusedError, SignedOutError, UnreachableError } from './server.js';
 import type { PrivateServer } from './server.js';
 import { PortalStart } from './start.js';
@@ -495,6 +496,78 @@ describe('while the portal is open', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(again).toHaveBeenCalledTimes(1);
+  });
+
+  it('says on the page that changes are not saved once a second try did not get through either', async () => {
+    const trouble = {
+      kind: 'unreachable',
+      why: 'The private store does not answer.',
+      tries: 1,
+      isSave: false,
+    } as const;
+    // One try that failed is most often a moment without a connection.
+    const { unmount } = show(await deskSaying({ trouble, unsaved: 1 }), <PrivateNotices />);
+    expect(screen.queryByTestId('not-saved-yet')).toBeNull();
+    unmount();
+    const desk = await deskSaying({ trouble: { ...trouble, tries: 2 }, unsaved: 2 });
+    const again = vi.spyOn(desk, 'tryAgain').mockResolvedValue();
+    const silent = show(desk, <PrivateNotices />);
+    const notice = screen.getByTestId('not-saved-yet');
+    expect(notice).toHaveTextContent(
+      'Your last 2 changes are not saved yet and are only in this tab. The private store does not answer. Saving is tried again by itself: keep this tab open, or download a copy under Versions and team.',
+    );
+    expect(notice).not.toHaveTextContent('IT team');
+    await userEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(again).toHaveBeenCalledTimes(1);
+    silent.unmount();
+    // Where the store answers and only the save does not arrive, uploads are what is stopped.
+    show(
+      await deskSaying({ trouble: { ...trouble, tries: 2, isSave: true }, unsaved: 1 }),
+      <PrivateNotices />,
+    );
+    expect(screen.getByTestId('not-saved-yet')).toHaveTextContent(
+      `The private store can be read from here, but the last save did not reach it. Some company networks stop uploads: if this stays, ask your IT team to allow uploads to ${window.location.host}.`,
+    );
+  });
+
+  it('says nothing over the page while nothing waits to be saved', async () => {
+    const trouble = {
+      kind: 'unreachable',
+      why: 'The private store does not answer.',
+      tries: 4,
+      isSave: false,
+    } as const;
+    show(await deskSaying({ trouble, unsaved: 0 }), <PrivateNotices />);
+    expect(screen.queryByTestId('not-saved-yet')).toBeNull();
+  });
+
+  it('says under what was just added whether it is saved, and when the tab can be closed', async () => {
+    const store = new SmallStore();
+    const desk = await deskOver(store);
+    show(desk, <SavedLine />);
+    // Nothing was ever saved and nothing waits: there is nothing to say.
+    expect(screen.queryByTestId('saved-line')).toBeNull();
+    await act(async () => {
+      await desk.request(write);
+    });
+    expect(screen.getByTestId('saved-line')).toHaveTextContent(
+      'Saving to your private store. Keep this tab open until it says saved.',
+    );
+    store.reachable = false;
+    await act(() => desk.saveNow());
+    expect(screen.getByTestId('saved-line')).toHaveTextContent('Not saved yet.');
+    store.reachable = true;
+    await act(() => desk.saveNow());
+    expect(screen.getByTestId('saved-line')).toHaveTextContent(
+      /^Saved on .+\. You can close this tab\.$/,
+    );
+  });
+
+  it('says nothing about saving to who saves nothing', async () => {
+    const seat = { id: 'seat-9', name: 'Kim Reader', role: 'reader' } as const;
+    const book = { version: 3, base: 2, at: 1_000, by: 'Alex Example', note: '', bytes: 4 };
+    show(await deskSaying({ seat, book }), <SavedLine />);
+    expect(screen.queryByTestId('saved-line')).toBeNull();
   });
 
   it('says on the page what the store refuses, how to keep the work, and tries again', async () => {

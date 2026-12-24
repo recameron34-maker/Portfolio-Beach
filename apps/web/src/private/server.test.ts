@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { PrivateServer, RefusedError, SignedOutError, UnreachableError } from './server.js';
+import {
+  ANSWER_MS,
+  PrivateServer,
+  RefusedError,
+  saveWithin,
+  SignedOutError,
+  UnreachableError,
+} from './server.js';
 
 const book = { version: 3, base: 2, at: 1_000, by: 'Zoë Sample', note: 'Société', bytes: 4 };
 const area = 'https://site.example/secret/team/';
@@ -100,9 +107,6 @@ describe('the private store as the page speaks to it', () => {
     const full = await failure(() => json(507, { error: 'There is no room left.' }));
     expect(full).toBeInstanceOf(RefusedError);
     expect((full as Error).message).toBe('There is no room left.');
-    expect(await failure(() => json(403, 'x'))).toMatchObject({
-      message: 'The private store refused this.',
-    });
     for (const answer of [
       () => new Response('<html>', { status: 502 }),
       () => json(429, { error: 'Too many requests.' }),
@@ -112,6 +116,75 @@ describe('the private store as the page speaks to it', () => {
       },
     ])
       expect(await failure(answer)).toBeInstanceOf(UnreachableError);
+  });
+
+  it('says when something else answered in the place of the store, as a network that stops uploads does', async () => {
+    const page = (status: number): Response =>
+      new Response('<html>Upload blocked</html>', {
+        status,
+        headers: { 'content-type': 'text/html' },
+      });
+    const saving = (answer: () => Response): Promise<unknown> =>
+      answering(answer)
+        .server.save(2, new Uint8Array([9]), '1 row')
+        .catch((error: unknown) => error);
+    // The store never saw it, so it is no refusal of the store: it is tried again. The same page
+    // with the status of a good answer is no save either.
+    for (const status of [403, 200]) {
+      const failed = await saving(() => page(status));
+      expect(failed).toBeInstanceOf(UnreachableError);
+      expect((failed as Error).message).toBe(
+        `Something between this browser and the private store answered in its place (status ${String(status)}).`,
+      );
+    }
+    // What the store itself says stays its own sentence.
+    expect(
+      await saving(() => json(413, { error: 'The book is larger than the store takes.' })),
+    ).toMatchObject({ message: 'The book is larger than the store takes.' });
+  });
+
+  it('does not wait for ever for an answer, and longer for a large book than for a small one', async () => {
+    vi.useFakeTimers();
+    // The browser's own clock for it cannot be moved by a test.
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      const late = new AbortController();
+      setTimeout(() => {
+        late.abort(new DOMException('Too late', 'TimeoutError'));
+      }, ms);
+      return late.signal;
+    });
+    try {
+      // As a browser does: a request ends when its signal says so, and only then.
+      const server = new PrivateServer(
+        area,
+        ((_url: string, init?: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            const signal = init?.signal;
+            signal?.addEventListener('abort', () => {
+              reject(signal.reason as Error);
+            });
+          })) as unknown as typeof fetch,
+      );
+      const said: unknown[] = [];
+      const asking = server.state().catch((error: unknown) => said.push(error));
+      await vi.advanceTimersByTimeAsync(ANSWER_MS);
+      await asking;
+      expect(said[0]).toBeInstanceOf(UnreachableError);
+      expect((said[0] as Error).message).toBe('The private store did not answer in time.');
+      const bytes = new Uint8Array(5_000_000);
+      expect(saveWithin(bytes.length)).toBeGreaterThan(ANSWER_MS);
+      const saving = server
+        .save(2, bytes, '5,000 rows')
+        .catch((error: unknown) => said.push(error));
+      await vi.advanceTimersByTimeAsync(ANSWER_MS);
+      expect(said).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(saveWithin(bytes.length) - ANSWER_MS);
+      await saving;
+      expect(said[1]).toBeInstanceOf(UnreachableError);
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
   });
 
   it('ends the sign-in without following where the answer leads, and says when that did not work', async () => {
