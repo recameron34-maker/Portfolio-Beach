@@ -1,9 +1,11 @@
 import type { BookFinding, BookKind } from '@pb/contracts';
 import { isClientLike } from './client-names.js';
 import { haveAccounts } from './clients-across.js';
+import { areClosings } from './closings.js';
 import { columnWords } from './columns.js';
 import { contentsOf, isNumbered, isOurs, mostAre } from './contents.js';
 import type { FileNames } from './names.js';
+import { isNoName } from './no-name.js';
 import { OTHER_LIST, plainWords } from './other-lists.js';
 import { NO_PAYDAY, arePayments } from './payments.js';
 import { recognize } from './recognize.js';
@@ -131,7 +133,8 @@ export function accountsOfClients(
     );
   };
   const isCalled = (one: ColumnUse, words: RegExp): boolean =>
-    textsOf(one).size > 0 && words.test(plainWords(one.column.heading.text));
+    [...textsOf(one)].some((text) => !isNoName(text)) &&
+    words.test(plainWords(one.column.heading.text));
 
   const itsNames = columns.filter(({ field }) => field !== null && NAMES_INVESTMENT.has(field));
   if (itsNames.some((one) => !areClients(one))) return null;
@@ -163,6 +166,18 @@ export function accountsOfClients(
     const { column } = theirs;
     const [name = ''] = textsOf(theirs);
     const message = `${upper(columnWords(column))} names clients, such as "${name}". ${SO}`;
+    return notRead(table, null, say(OTHER_LIST, 'note', message, null, column.cell));
+  }
+  // What each closing of a vehicle came to is of all its clients together.
+  const closings = columns.find((one) => areClosings([...textsOf(one)]));
+  if (
+    closings !== undefined &&
+    itsNames.length === 0 &&
+    facts().names.every(({ value }) => isOurs(value) || isNoName(value))
+  ) {
+    const { column } = closings;
+    const [name = ''] = textsOf(closings);
+    const message = `${upper(columnWords(column))} gives the closings of a vehicle, such as "${name}", and each amount is of all clients together. The book keeps what each of them committed, ${NOTHING}`;
     return notRead(table, null, say(OTHER_LIST, 'note', message, null, column.cell));
   }
   // "Net IRR to clients" says it of a sheet where no title of the same kind names an investment.

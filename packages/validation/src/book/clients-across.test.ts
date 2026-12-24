@@ -385,6 +385,55 @@ describe('the accounts of clients, with their names across', () => {
   });
 });
 
+describe('what stands beside clients and closings and is neither', () => {
+  it('leaves out what each closing came to, with the number of clients beside it', () => {
+    for (const clients of ['Clients', 'Investors']) {
+      const reading = read(
+        'Closings',
+        `
+        Closings of Sample Beach Co-Invest III
+        Closing | Date | Amount ($m) | ${clients}
+        First close | 2024-03-28 | 115.0 | 3
+        Second close | 2024-09-27 | 55.0 | 2
+        Final close | 2025-03-31 | 20.0 | 1
+        `,
+      );
+      expect(reading.rows).toEqual([]);
+      expect(said(reading, 'Closings')).toContain(
+        'Column A, "Closing", gives the closings of a vehicle, such as "First close", and each amount is of all clients together.',
+      );
+    }
+  });
+
+  it('does not take the funds that share a deal for clients of ours', () => {
+    const reading = read(
+      'Syndicate',
+      `
+      Investor commitments, Trial Cedar Holdings, USD m
+      Tranche | Example Growth Partners IV | Trial Capital | Demo Ventures Fund II | Total
+      Common | 10.0 | 15.0 | 5.0 | 30.0
+      Preferred | 20.0 | 25.0 | 10.0 | 55.0
+      `,
+    );
+    expect(reading.rows).toEqual([]);
+  });
+
+  it('keeps a client that is called a fund', () => {
+    const reading = read(
+      'Commitments',
+      `
+      Investor commitments by vehicle, USD m
+      Vehicle | Placeholder Pension | Sample Sovereign Fund | Trial Family Office | Total
+      Sample Beach Co-Invest I | 10.0 | 15.0 | 5.0 | 30.0
+      Sample Beach Co-Invest II | 20.0 | 25.0 | 10.0 | 55.0
+      `,
+    );
+    expect(new Set(reading.rows.map(({ values: { client } }) => client))).toEqual(
+      new Set(['Placeholder Pension', 'Sample Sovereign Fund', 'Trial Family Office']),
+    );
+  });
+});
+
 describe('tables that are none of these', () => {
   const kindOf = (tab: string, lines: string): string | null => sheetOf(read(tab, lines), tab).kind;
 
