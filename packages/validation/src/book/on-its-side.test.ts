@@ -50,7 +50,15 @@ Rating | Green | Red | Green | Red
 describe('a sheet with a column for each investment', () => {
   it('is read as one record for each, with every row as what it is labelled', () => {
     const reading = readSheets(drawnSheet('Side by side', FOUR));
-    expect(rowLines(reading)).toEqual([
+    const lines = rowLines(reading);
+    // Its rows are of our position, and one of them is of the company: an entry of its own.
+    expect(lines.filter((line) => line.startsWith('2 quarter'))).toEqual([
+      '2 quarter: company Sample Alder Software B2, vehicle Sample Beach Co-Invest II B3, revenueLtm 201000000.00 B13, periodEnd 2026-09-30, currency USD',
+      '2 quarter: company Sample Birch Dental C2, vehicle Sample Beach Co-Invest II C3, revenueLtm 312400000.00 C13, periodEnd 2026-09-30, currency USD',
+      '2 quarter: company Mock Larch Aerospace D2, vehicle Sample Beach Co-Invest II D3, revenueLtm 540200000.00 D13, periodEnd 2026-09-30, currency USD',
+      '2 quarter: company Trial Dogwood Foods E2, vehicle Sample Beach Co-Invest I E3, revenueLtm 146000000.00 E13, periodEnd 2026-09-30, currency USD',
+    ]);
+    expect(lines.filter((line) => !line.startsWith('2 quarter'))).toEqual([
       '2 holding: company Sample Alder Software B2, vehicle Sample Beach Co-Invest II B3, sponsor Example Ridge Partners B4, sector sector.software B5, entryDate 2021-03-15 B6, paidIn 22000000.00 B8, distributions 0.00 B9, value 37300000.00 B10, asOf 2026-09-30, currency USD',
       '2 holding: company Sample Birch Dental C2, vehicle Sample Beach Co-Invest II C3, sponsor Example Harbor Capital C4, sector sector.healthcare C5, entryDate 2021-11-02 C6, paidIn 25000000.00 C8, distributions 0.00 C9, value 17200000.00 C10, asOf 2026-09-30, currency USD',
       '2 holding: company Mock Larch Aerospace D2, vehicle Sample Beach Co-Invest II D3, sponsor Mock Lantern Capital D4, sector sector.industrials D5, entryDate 2021-07-30 D6, paidIn 28000000.00 D8, distributions 9500000.00 D9, value 61400000.00 D10, asOf 2026-09-30, currency USD',
@@ -73,9 +81,9 @@ describe('a sheet with a column for each investment', () => {
     expect(saidLines(sheet)).toEqual([
       'note B2: It has a column for each investment (B "Sample Alder Software", C "Sample Birch Dental" and 2 more), and is read as if each of them were a row, with the words in column A as the headings.',
       'warning A2: The name over each column is read as the company. Check that this is right.',
-      'warning A13: Row 13, "LTM revenue", is not read: a holding has no place for it. It holds 4 cells.',
       'warning A14: Row 14, "Rating", is not read: nothing this portal keeps of a holding goes by that name. Choose what it is if it belongs on record. It holds 4 cells.',
       'note: Amounts are read in millions, as the title in A2 says.',
+      'note: Row 13 ("LTM revenue") is of the company and not of our investment. "Side by side, company figures" reads it from the same rows.',
     ]);
     expect(skippedLines(sheet)).toEqual([
       '1: It stands over the table.',
@@ -91,7 +99,8 @@ describe('a sheet with a column for each investment', () => {
     const facts = lines.filter((line) => !line.startsWith('Operating')).join('\n');
     const title = '\nSide by side at 30-Sep-26, $m\n';
     expect(recordsOf(`${title}${facts}\n`)).toEqual(recordsOf(`${title}${turned(facts).trim()}\n`));
-    expect(recordsOf(`${title}${facts}\n`)).toHaveLength(4);
+    // Our position in each of the four, and the company's own figures beside it.
+    expect(recordsOf(`${title}${facts}\n`)).toHaveLength(8);
   });
 
   it('takes a name, a vehicle or a day that is merged over several of them for each', () => {

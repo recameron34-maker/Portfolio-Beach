@@ -1,6 +1,7 @@
 import { D } from '@pb/calc';
 import type { Decimal } from '@pb/calc';
 import type { BookFinding, BookKind, BookScale } from '@pb/contracts';
+import { accountsAmong } from './bank-accounts.js';
 import { bookField } from './kinds.js';
 import type { BookField } from './kinds.js';
 import { UNIT_WORDS } from './measures.js';
@@ -296,7 +297,9 @@ export const columnWords = (column: TableColumn): string =>
     : `${placeOf(column)}, "${column.heading.text}",`;
 /** And for a reason that ends in it: 'column F ("NAV")'. */
 export const namedAt = (column: TableColumn): string =>
-  column.isMadeUp === true ? placeOf(column) : `${placeOf(column)} ("${column.heading.text}")`;
+  column.heading.text === '' || column.isMadeUp === true
+    ? placeOf(column)
+    : `${placeOf(column)} ("${column.heading.text}")`;
 /** Why a column is not read whose field another one gives. */
 export const givenAlready = (kind: BookKind, by: TableColumn, field: string): string =>
   `${namedAt(by)} gives the ${inSentence(bookField(kind, field)?.label ?? field)} already`;
@@ -469,6 +472,13 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
     };
     if (flip) style.flip = true;
     if (field.type === 'name' && marksTellApart(cells())) style.keepMarks = true;
+    if (field.key === 'vehicle') {
+      const accounts = accountsAmong(
+        heading.text,
+        Array.from(cells(), ({ text }) => text.trim()).filter((text) => !isGap(text)),
+      );
+      if (accounts !== null) style.accounts = accounts;
+    }
     if (NAMES_IN_TEXT.has(`${kind}.${field.key}`)) {
       const marks = marksOfNames(
         table,

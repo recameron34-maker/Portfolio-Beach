@@ -24,7 +24,7 @@ import {
 } from './contents.js';
 import type { Contents } from './contents.js';
 import { areCurrencies } from './corner-units.js';
-import { areCounted, cutOfBook, isHowMany } from './cuts.js';
+import { areCounted, cutOfBook, isHowMany, listsAddedUp } from './cuts.js';
 import { takeDayOfEach } from './day-of-each.js';
 import { oursAlone } from './deal-amounts.js';
 import { NOT_KEPT_YET } from './entry-workbook.js';
@@ -47,6 +47,7 @@ import {
 import type { HeadingMatch } from './headings.js';
 import { areOfFigures, comesBack, datedRows } from './history.js';
 import { isInPipeline } from './in-pipeline.js';
+import { takeInKind } from './in-kind.js';
 import { amountIn, isLedger, standApart, standTogether } from './ledger-form.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { markReported } from './local-for-information.js';
@@ -894,6 +895,7 @@ class Trial {
       );
       takeWays(this.table, uses, ({ column }) => this.contentsOf(column));
       this.takeTypes(uses);
+      notes.push(...takeInKind(this.table, uses, ({ column }) => this.contentsOf(column)));
       notes.push(...takeOwnDays(uses, ({ column }) => this.contentsOf(column)));
       readEachOnce(kind, this.table, uses, ({ column }) => this.contentsOf(column));
       this.leaveParts(uses);
@@ -1743,7 +1745,10 @@ function cutOf(
   best: Try | undefined,
 ): BookFinding | null {
   const read = best?.columns.filter(({ field }) => field !== null) ?? [];
-  const names = read.filter(({ field }) => IDENTITY[best?.kind ?? 'holding'].includes(field ?? ''));
+  const names = read.filter(
+    ({ field, column }) =>
+      IDENTITY[best?.kind ?? 'holding'].includes(field ?? '') && !listsAddedUp(table, column),
+  );
   if (best !== undefined && names.length > 0 && !NAMED_IN_CUTS.has(best.kind)) return null;
   const figures = holding.columns.filter(({ field }) => field !== null && ADDED_UP.has(field));
   const columns = (uses: readonly ColumnUse[]): TableColumn[] => uses.map(({ column }) => column);

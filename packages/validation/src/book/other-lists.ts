@@ -1,5 +1,6 @@
 import type { BookKind } from '@pb/contracts';
 import { foldAccents } from '../linking.js';
+import { accountsAmong } from './bank-accounts.js';
 import { AT_THE_BANK } from './bank-lines.js';
 import { isClientLike } from './client-names.js';
 import { cellsUnder, isMoney, namedAt } from './columns.js';
@@ -206,6 +207,16 @@ function cellsThatTell(list: List, sign: CellSign): Found['cell'] {
       return cellsLike(list, LAYER);
     case 'holders':
       return cellsLike(list, HOLDERS, mostly);
+    case 'accounts': {
+      const looked = columns.find(
+        ({ column, holds }) => accountsAmong(column.heading.text, holds.texts) !== null,
+      );
+      // Beside a company or a fund an account says from where it is held or paid.
+      const isBeside = columns.some(
+        (one) => one !== looked && NAMES_INVESTMENT.has(one.use?.field ?? ''),
+      );
+      return looked === undefined || isBeside ? null : firstOf([looked], 1);
+    }
     case 'currencies':
       return mostly(names.holds.currencies, names.holds) ? firstOf([names], 1) : null;
     case 'crosses':
