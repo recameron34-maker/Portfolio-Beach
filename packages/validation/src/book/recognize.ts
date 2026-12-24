@@ -92,6 +92,7 @@ import type { GridTable, TableColumn } from './table.js';
 import { wordsOfList } from './terms.js';
 import type { TermLists, TermWords } from './terms.js';
 import { findSale } from './sold-on.js';
+import { saysSharesHeld } from './shares-held.js';
 import { splitOf } from './split-by-vehicle.js';
 import { leaveDayOfStage } from './stands-at.js';
 import { LEFT_FOR, sidesOf } from './two-currencies.js';
@@ -109,6 +110,7 @@ import {
   whoseFund,
 } from './whose-fund.js';
 import { leaveOtherNumbers } from './whose-number.js';
+import { areWorthOfFunds } from './worth-of-funds.js';
 import type { BookCell } from './reading.js';
 
 /*
@@ -432,6 +434,16 @@ class Trial {
     return found;
   }
 
+  /** Whether "Value" stands beside its day, and no line says which payment it is. */
+  private isValueOfADay(column: TableColumn): boolean {
+    const { columns } = this.table;
+    if (!isOfAValue(column, columns)) return false;
+    const domain = bookField('cash_flow', 'flowType')?.domain ?? '';
+    const types = wordsOfList(this.context, domain);
+    const others = columns.filter(({ heading }) => heading.core !== 'value');
+    return typeOfLines(this.table, others, [column.index], types) === null;
+  }
+
   /** How well one kind explains the table. */
   of(kind: BookKind): Try {
     const { columns } = this.table;
@@ -536,7 +548,7 @@ class Trial {
       }
       const isBlank = use.column.heading.text === '';
       const heading = at === 0 && isBlank && this.areDays(use.column) ? A_DATE : use.column.heading;
-      const isApart = kind === 'cash_flow' && isOfAValue(use.column, this.table.columns);
+      const isApart = kind === 'cash_flow' && this.isValueOfADay(use.column);
       const matches =
         heading.text === '' || isApart
           ? []
@@ -1337,6 +1349,7 @@ interface Around {
   named: BookKind | null;
   dates: boolean;
   ofFunds: boolean;
+  titles: readonly string[];
 }
 
 /** The kind of the two it is, 'ask' when only a person can say, or null to let the headings decide. */
@@ -1409,6 +1422,7 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
       other,
       (flow, account, { table, named, trial }) => {
         if (isLedger(table, flow.columns)) return 'cash_flow';
+        if (other === 'mark' && saysSharesHeld(table)) return other;
         if (other === 'holding' && listsHoldings(table, flow.columns, account.columns))
           return other;
         if (movesBalance(table, flow.columns)) return 'cash_flow';
@@ -1550,6 +1564,17 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
     (_, commitment) =>
       has(commitment, 'value', 'paidIn', 'unfunded', 'distributions') ? 'commitment' : null,
   ],
+  ...(['fund', 'vehicle'] as const).map((other): readonly [BookKind, BookKind, Rule] => [
+    'mark',
+    other,
+    (mark, listed, { table, titles }) => {
+      // With more to say of each fund than its value the list is one of funds, as its headings have it.
+      const isClose = Math.abs(mark.score - listed.score) < CLOSE;
+      return isClose && areWorthOfFunds(table, mark.columns, listed.columns, titles)
+        ? 'mark'
+        : null;
+    },
+  ]),
   ['client', 'client_commitment', () => 'client_commitment'],
   [
     'cash_flow',
@@ -1804,7 +1829,8 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
   const fund = tries.find(({ kind, possible }) => kind === 'fund' && possible);
   if (fund !== undefined && ACCOUNTS.has(best.kind))
     if (isSponsorsRecord(table, best.columns, context.titles)) return taken(fund);
-  const around: Around = { table, trial, named, dates, ofFunds: context.ofFunds === true };
+  const { ofFunds = false, titles } = context;
+  const around: Around = { table, trial, named, dates, ofFunds, titles };
   let choice = best;
   // Whose the companies are comes before what is said of them.
   const unlessOpen = (found: Try): Recognition | null =>

@@ -342,7 +342,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     vehicle: [VEHICLE, OUR_VEHICLE],
     asOf: [
       `${AS_OF}|end date|period ended|period ending|quarter ended|statement period`,
-      'date|to|through|quarter|period|end|last statement|last valuation',
+      'date|to|through|quarter|period|end|last statement|last valuation|year end|fiscal year end|financial year end',
     ],
     periodStart: [
       'period start|period start date|start of period|period begin|start date|begin date',

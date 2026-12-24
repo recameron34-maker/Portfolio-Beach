@@ -87,3 +87,10 @@ export function ofWorkbook(grids: readonly BookGrid[]): ReadonlyMap<BookParty, F
   }
   return new Map([...names].flatMap(([party, fact]) => (fact === null ? [] : [[party, fact]])));
 }
+
+/**
+ * Whether a sheet says that it is of several of our vehicles, and so not of the one the cover names:
+ * "Funds held by our other vehicles".
+ */
+export const isOfSeveral = (titles: readonly string[]): boolean =>
+  titles.some((title) => /\bvehicles\b/i.test(title));

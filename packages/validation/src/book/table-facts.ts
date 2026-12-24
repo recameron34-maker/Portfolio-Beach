@@ -25,13 +25,14 @@ import { answerTo } from './questions.js';
 import type { BookGrid } from './reading.js';
 import type { Recognition } from './recognize.js';
 import { inSentence, listed, say, upper } from './say.js';
+import { isOfSeveral } from './of-workbook.js';
 import { DAY_OF, IDENTITY } from './sections.js';
 import { tabAndFile, titlesOf, trustOf } from './sheet-facts.js';
 import type { Fact, NamedFact, OpenDay, SheetFacts } from './sheet-facts.js';
 import { signsOfHeading } from './sign-words.js';
 import { stageOfList } from './stands-at.js';
 import { askDay, isAhead, ownDaysOf } from './still-to-come.js';
-import { filledIn, rowsUnder } from './table.js';
+import { filledIn, rowsUnder, titlesOver } from './table.js';
 import type { GridTable } from './table.js';
 import { termIn, wordsOfList } from './terms.js';
 import { isAssetOf } from './one-asset.js';
@@ -402,7 +403,10 @@ class Taker {
   private bestOf(party: BookParty, could: readonly Fact[]): Fact | undefined {
     const near = could.filter((fact) => trustOf(fact) < 2);
     if (near.length > 0) return onlyName(near);
-    return this.input.file.workbook?.get(party) ?? onlyName(could);
+    const { file, table } = this.input;
+    const titles = titlesOver(table).flat();
+    const isOfOthers = party === 'vehicle' && isOfSeveral(titles.map(({ cell }) => cell.text));
+    return (isOfOthers ? undefined : file.workbook?.get(party)) ?? onlyName(could);
   }
 
   /**
