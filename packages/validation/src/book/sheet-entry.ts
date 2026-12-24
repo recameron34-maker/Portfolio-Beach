@@ -29,7 +29,8 @@ export function entryOfSheet(
     const why = text === '' ? REASONS.empty : reason;
     if (!skipped.has(row)) skipped.set(row, { row: row + 1, reason: why, text });
   };
-  for (let row = table.top; row < table.headerTop; row += 1) skip(row, REASONS.title);
+  for (let row = table.top; row < table.headerTop; row += 1)
+    if (table.saidOfNames?.has(row) !== true) skip(row, REASONS.title);
   for (const [row, reason] of left) skip(row, reason);
   for (const { row, reason } of sheet.skipped) skip(row - 1, reason);
   const entries = new Map(together.columns.map((column, i) => [column, sheet.columns[i]]));

@@ -17,7 +17,8 @@ import { dateParts } from './values.js';
 /** Words over a table, or over a column, that say its figures are of one period each. */
 const BY_PERIOD =
   /\b(?:by|per|each|every|for each|in each) (?:calendar |fiscal )?(?:quarter|month|year|half[- ]?year|period)\b|\b(?:quarterly|monthly|yearly|annual)\b/i;
-const OF_ALL_TIME = /\b(?:to[- ]?date|cumulative|since inception|itd|so far|running total)\b/i;
+export const OF_ALL_TIME =
+  /\b(?:to[- ]?date|cumulative|since inception|itd|so far|running total)\b/i;
 
 const SO_FAR = /\b(?:ytd|year[- ]to[- ]date|so far)\b/i;
 
