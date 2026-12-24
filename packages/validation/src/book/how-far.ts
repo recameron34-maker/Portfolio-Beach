@@ -10,6 +10,7 @@ import {
   saysHowFar,
   stageOf,
 } from './in-pipeline.js';
+import { noClientBy } from './no-client.js';
 import { OWED, isUnpaid, makingOf } from './not-made.js';
 import { isHowItDoes } from './on-plan.js';
 import { isPlanned } from './plan-words.js';
@@ -171,6 +172,10 @@ export function howFarBy(
   kind: BookKind,
   lists: TermLists,
 ): ((text: string) => Verdict) | null {
+  if (kind === 'client') {
+    const isNone = noClientBy(heading, texts);
+    return isNone && ((text) => (isNone(text) ? 'open' : 'made'));
+  }
   if (!canBeProposed(kind) || !saysHowFar(heading)) return null;
   const each = new Map(
     [...texts].flatMap((text) =>
@@ -280,7 +285,9 @@ const askedOf = (kind: BookKind): typeof SIGNED | typeof HELD =>
 
 /** Why the column itself is not read, once it left rows out. */
 export const leavesOut = (kind: BookKind): string =>
-  `it says how far each row is, and what is not ${askedOf(kind).are} yet is left out`;
+  kind === 'client'
+    ? 'it says how far each row is, and who has not signed yet is left out'
+    : `it says how far each row is, and what is not ${askedOf(kind).are} yet is left out`;
 
 /** What to ask once for all rows whose status has no place. */
 export function askHowFar(

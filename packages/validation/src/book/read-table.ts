@@ -59,12 +59,12 @@ import { tellsApart } from './planned.js';
 import { cellsOf, positionsOf, takeFromParts } from './positions.js';
 import type { Filled, PositionLine } from './positions.js';
 import { counted, inSentence, listed, say, spans, upper } from './say.js';
-import { DAY_OF, IDENTITY, askNames } from './sections.js';
+import { DAY_OF, IDENTITY, askNames, dateOver } from './sections.js';
 import { OF_POSITIONS, isSecurity, withoutSecurity } from './securities.js';
 import { columnOfFinal, estimatesIn } from './final-line.js';
 import type { Fact, SheetFacts } from './sheet-facts.js';
 import { against, isSaidIn, trustOf } from './sheet-facts.js';
-import { RUNS_AHEAD, ownDaysOf, stillToCome, whyAhead } from './still-to-come.js';
+import { RUNS_AHEAD, ownDaysOf, stillToCome, timeAhead, whyAhead } from './still-to-come.js';
 import type { DayOfRow } from './still-to-come.js';
 import { IN_THE_HEADINGS, cellAt, cornerOf, rowAt } from './table.js';
 import type { GridTable, TableColumn } from './table.js';
@@ -550,11 +550,16 @@ class TableReader {
   private daysOf(records: readonly RecordRow[]): DayOfRow[] {
     const { table, kind, file } = this.input;
     const own = ownDaysOf(kind).filter((field) => !this.given.has(field));
-    const dayOf = (record: RecordRow, key: string): Pick<DayOfRow, 'day' | 'isAcross'> | null => {
+    type OfRow = Pick<DayOfRow, 'day' | 'said' | 'isAcross'>;
+    const dayOf = (record: RecordRow, key: string): OfRow | null => {
       for (const column of this.fields.get(key) ?? []) {
         const day = this.valueOn(record, column);
         const isAcross = !record.carried.has(column.index) && this.isOverRow(record, column);
         if (day !== null) return { day, isAcross };
+        // "Closing: Q1 2027" names no day to record, and says all the same that it is still to come.
+        const { text = '' } = table.grid.rows[record.index]?.[column.index] ?? {};
+        const time = timeAhead(text, file.today);
+        if (time !== null) return { ...time, isAcross };
       }
       const over = record.sections.find((section) => section.field === key);
       const field = bookField(kind, key);
@@ -873,7 +878,7 @@ class TableReader {
   /** Asks once for the year of the days over the columns or the groups of rows, when nothing gives it. */
   private askYears(overGroups: YearsOpen | null): void {
     const { kind, years } = this.input;
-    const day = bookField(kind, DAY_OF[kind] ?? '');
+    const day = bookField(kind, dateOver(kind) ?? '');
     const isByColumn = this.days.some(isUnplaced) || this.read.columns.some(isInHeadings);
     const inCells: YearsOpen | null =
       this.upTo === null && this.yearless.length > 0
@@ -923,7 +928,7 @@ class TableReader {
     const around = { ...facts, names: facts.names.filter((name) => !isSaidIn(name, titles)) };
     const hasOwn = (field: string): boolean =>
       this.fields.has(field) ||
-      (this.days.length > 0 && field === day) ||
+      (this.days.length > 0 && field === dateOver(kind)) ||
       this.given.has(field) ||
       inSections.has(field) ||
       // A deal without a name of its own is called what the company or the fund is.
@@ -1167,7 +1172,7 @@ class TableReader {
   private draftsByDay(record: RecordRow, place: number): Draft[] {
     const { table, kind } = this.input;
     const { columns } = this.read;
-    const day = bookField(kind, DAY_OF[kind] ?? '');
+    const day = bookField(kind, dateOver(kind) ?? '');
     const shared = columns.filter(({ use }) => use.of === undefined);
     const blank: string[] = [];
     const drafts = this.days.flatMap((value) => {

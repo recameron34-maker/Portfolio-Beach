@@ -128,6 +128,12 @@ export const DAY_OF: Partial<Record<BookKind, string>> = {
   quarter: 'periodEnd',
   fund_holding: 'asOf',
 };
+/**
+ * The date that figures stand under where a sheet has a column for each. The years of a base case
+ * are no day its figures are of, so nothing but the columns over them gives it.
+ */
+export const dateOver = (kind: BookKind): string | undefined =>
+  kind === 'base_case_year' ? 'periodEnd' : DAY_OF[kind];
 
 /** A name without the numeral at its end: "Sample Beach II" and "Sample Beach III" are one family. */
 const family = (name: string): string | null => {

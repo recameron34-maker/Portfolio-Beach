@@ -1,3 +1,4 @@
+import { recognizeCases } from './base-cases.js';
 import { ofTwelveMonths } from './how-long.js';
 import { recognize } from './recognize.js';
 import type { Recognition, SheetContext } from './recognize.js';
@@ -17,7 +18,9 @@ export function recognizeTable(table: GridTable, context: SheetContext): Recogni
     return notRead(table, null, titled.ofNobody);
   const read = titled?.table ?? table;
   const found = withSecurities(
-    recognizeWide(read, context) ?? ofTwelveMonths(recognize(read, context), read, context),
+    recognizeCases(read, context) ??
+      recognizeWide(read, context) ??
+      ofTwelveMonths(recognize(read, context), read, context),
     read,
   );
   return titled === null ? found : { ...found, notes: [titled.note, ...(found.notes ?? [])] };

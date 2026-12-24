@@ -26,6 +26,8 @@ import type { NamedLine } from './named-totals.js';
 import { isNameAlone } from './names-in-title.js';
 import { outlineRows } from './outline.js';
 import type { Outline, OutlineLine } from './outline.js';
+import { underProspects } from './no-client.js';
+import type { NoClient } from './no-client.js';
 import { isTotal } from './no-name.js';
 import { rowOfNobody } from './no-names.js';
 import { NO_PAYMENT, isBroughtForward, valueAtTheEnd } from './no-payment.js';
@@ -500,6 +502,8 @@ class Sorter {
   private readonly isProposed: boolean;
   /** What says of each row whether it was made, with the column it stands in. */
   private readonly proposals: readonly (readonly [TableColumn, (text: string) => Verdict])[];
+  /** The rows of a list of clients under a line that says "Prospects". */
+  private readonly noClients: ReadonlyMap<number, NoClient>;
   /** The column of a ledger that says what each line is, with the words for that. */
   private readonly flowType: number | null;
   private readonly types: TermWords | null;
@@ -552,7 +556,13 @@ class Sorter {
     );
     this.isProposed = canBeProposed(kind);
     this.statuses = uses.flatMap((use) => (kind !== 'deal' && isStatus(use) ? [use.column] : []));
-    this.proposals = this.statuses.flatMap((column) => {
+    this.noClients = kind === 'client' ? underProspects(table) : new Map();
+    // On a list of clients any column can say who is only a prospect: "Type", "Relationship".
+    const saysIt =
+      kind === 'client'
+        ? uses.flatMap((use) => (use.field === null && use.strength !== 'given' ? use.column : []))
+        : this.statuses;
+    this.proposals = saysIt.flatMap((column) => {
       const texts = new Set([...cellsUnder(table, column)].map(({ text }) => text.trim()));
       const verdictOf = howFarBy(column.heading, texts, kind, input.context);
       return verdictOf === null ? [] : [[column, verdictOf] as const];
@@ -611,6 +621,8 @@ class Sorter {
       return isRow(sort)
         ? { is: 'aside', reason: REASONS.leftOut }
         : { is: 'skip', reason: REASONS.leftOut, isRecord: this.holdsRecord(sort) };
+    const noClient = isRow(sort) || sort.is === 'alone' ? this.noClients.get(row) : undefined;
+    if (noClient !== undefined) return noClient;
     const planned =
       sort.is === 'record'
         ? (this.whyPlanned(row) ?? this.input.ahead?.get(row) ?? this.whyOpen(row))
@@ -639,7 +651,7 @@ class Sorter {
       const status = this.cell(row, index)?.text.trim() ?? '';
       const isOpen = this.isProposed && DECISION.has(heading.key) && UNDECIDED.test(status);
       if (!isOpen && !SET_ASIDE.test(status)) continue;
-      return { is: 'aside', reason: statusIs({ heading }, status) };
+      return { is: 'aside', reason: statusIs({ heading }, status, this.elsewhere(row, index)) };
     }
     // One such word alone says it right under the headings, and is a name anywhere else.
     if (

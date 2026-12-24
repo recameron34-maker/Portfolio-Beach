@@ -6,6 +6,7 @@ import { notMadeSheet, tellsWhich } from './not-made-sheet.js';
 import { OWED, isUnpaid, makingOf } from './not-made.js';
 import {
   NOT_ON_RECORD,
+  areCases,
   canBePlanned,
   isActual,
   isBaseCase,
@@ -111,12 +112,15 @@ function sayingOf(
 
 /** "Case", "Scenario name": what a column is called that says which case each of its rows is. */
 const WHICH_CASE = /^(?:\w+ )?(?:case|scenario)(?: (?:name|type))?$/;
-/** What a column of a plan says of the rows of another case: any but the base case where one is called that. */
+/**
+ * What a column of a plan says of the rows of another case: any but the base case where one is
+ * called that. Where it holds the cases and nothing else, it can stand under any heading or none.
+ */
 function otherCaseOf(
   { heading }: TableColumn,
   texts: ReadonlySet<string>,
 ): ((text: string) => boolean) | null {
-  if (!WHICH_CASE.test(heading.key)) return null;
+  if (!WHICH_CASE.test(heading.key) && !areCases(texts)) return null;
   return [...texts].some(isBaseCase) ? (text) => !isBaseCase(text) : isOtherCase;
 }
 
@@ -477,7 +481,9 @@ export function plannedSheet(
   { titleRows, fileName, only }: { titleRows: number; fileName: string; only: boolean },
 ): BookFinding | null {
   const { kind, use } = recognition;
-  if (kind === null || !use || !(canBePlanned(kind) || isOfPlans(kind))) return null;
+  // Who is only expected to come in is no client yet, and a list of them has no figures.
+  const isOfClients = kind === 'client';
+  if (kind === null || !use || !(canBePlanned(kind) || isOfPlans(kind) || isOfClients)) return null;
   const above = Array.from({ length: Math.min(titleRows, table.top) }, (_, row) =>
     filledIn(table.grid, row),
   );
@@ -495,7 +501,7 @@ export function plannedSheet(
   ];
   // A file of several sheets is called by one of them, and has the base case on another.
   if (isOfPlans(kind)) return otherCaseSheet(only ? places : places.slice(0, -1));
-  const said = places.find(([text]) => saysOf(text) !== null);
+  const said = isOfClients ? undefined : places.find(([text]) => saysOf(text) !== null);
   if (said === undefined)
     return notMadeSheet(
       table,

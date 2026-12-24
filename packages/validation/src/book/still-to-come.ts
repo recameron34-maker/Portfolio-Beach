@@ -2,7 +2,7 @@ import { containingQuarterEnd, dateWords } from '@pb/calc';
 import type { BookFinding, BookKind } from '@pb/contracts';
 import { say } from './say.js';
 import { DAY_OF } from './sections.js';
-import { isUnplaced } from './values.js';
+import { dateParts, isUnplaced, letteredPeriod } from './values.js';
 
 /*
  * What has not happened yet (decision 0041, D51). A payment of next month, a value at a day that
@@ -16,21 +16,27 @@ import { isUnplaced } from './values.js';
 export const isAhead = (day: string | null | undefined, today: string | undefined): boolean =>
   today !== undefined && day !== null && day !== undefined && !isUnplaced(day) && day > today;
 
-const notCome = (day: string): string => `${dateWords(day)}, which has not come yet`;
-const ofFigures = (day: string): string => `Its figures are of ${notCome(day)}.`;
-const ofPromise = (day: string): string => `It is dated ${notCome(day)}, so nothing is committed.`;
+/** The words for a day, which a cell can give as a time that names none: "Q1 2027". */
+interface When {
+  day: string;
+  said?: string | undefined;
+}
+const whenOf = ({ day, said }: When): string => (said === undefined ? dateWords(day) : `"${said}"`);
+
+const notCome = (when: string): string => `${when}, which has not come yet`;
+const ofFigures = (when: string): string => `Its figures are of ${notCome(when)}.`;
+const ofPromise = (when: string): string =>
+  `It is dated ${notCome(when)}, so nothing is committed.`;
 
 /** The days that have to have come before a row is on record, and what is said of one that has not. */
-const OWN_DAYS: Partial<Record<BookKind, Readonly<Record<string, (day: string) => string>>>> = {
-  cash_flow: { date: (day) => `It is dated ${notCome(day)}, so nothing was paid.` },
-  quarter: {
-    periodEnd: (day) => `Its period ends on ${dateWords(day)}, and has not ended yet.`,
-  },
+const OWN_DAYS: Partial<Record<BookKind, Readonly<Record<string, (when: string) => string>>>> = {
+  cash_flow: { date: (when) => `It is dated ${notCome(when)}, so nothing was paid.` },
+  quarter: { periodEnd: (when) => `Its period ends on ${when}, and has not ended yet.` },
   mark: { asOf: ofFigures },
   statement: { asOf: ofFigures },
   fund_holding: { asOf: ofFigures },
   holding: {
-    entryDate: (day) => `Its investment date is ${notCome(day)}, so it is not held.`,
+    entryDate: (when) => `Its investment date is ${notCome(when)}, so it is not held.`,
     asOf: ofFigures,
   },
   commitment: { commitmentDate: ofPromise, asOf: ofFigures },
@@ -47,20 +53,55 @@ const mainDayOf = (kind: BookKind): string | undefined =>
 export const whyAhead = (kind: BookKind | null, day: string): string =>
   kind === 'quarter'
     ? `it ends on ${dateWords(day)}, and has not ended yet`
-    : `it is of ${notCome(day)}`;
+    : `it is of ${notCome(dateWords(day))}`;
 
 /** The question about the day of figures that are said to be of one that has not come. */
 export const askDay = (from: string, day: string, what: string): string =>
-  `${from} says ${notCome(day)}. Which ${what} are the figures of? If it is that one, give it here again.`;
+  `${from} says ${notCome(dateWords(day))}. Which ${what} are the figures of? If it is that one, give it here again.`;
+
+/* ---- A time that names no day ---- */
+
+/** What stands beside a time and says no other: "expected", "early", "(tbc)". */
+const BESIDE_A_TIME =
+  /\b(?:expected|exp|estimated|est|anticipated|target(?:ed)?|planned|scheduled|likely|early|mid|late|end|start|beginning|by|in|on|of|the|around|about|approx|approximately|circa|ca|tbc|tbd|signing|closing|close)\b\.?|[~?()]/gi;
+/** The months that a time has, by how it is written; a year has twelve. */
+const MONTHS_OF: readonly (readonly [RegExp, number])[] = [
+  [/\dq|\bq ?\d|\bquarter\b/i, 3],
+  [/\b\d ?h(?![a-z])|\bh ?\d|\bhalf\b/i, 6],
+  [/[a-z]{3}/i, 1],
+];
+/** The first day of a time, from its last: "Q1 2027" begins on January 1. */
+function firstDayOf(end: string, months: number): string {
+  const [year = 0, month = 0] = end.split('-').map(Number);
+  const at = year * 12 + month - months;
+  return `${String(Math.floor(at / 12))}-${String((at % 12) + 1).padStart(2, '0')}-01`;
+}
+
+/**
+ * A time that a cell gives in place of a day and that has not begun: "Q1 2027", "expected January
+ * 2027". The quarter that today is in has begun, so what is dated in it can have happened.
+ */
+export function timeAhead(text: string, today: string | undefined): Required<When> | null {
+  const plain = text
+    .replace(BESIDE_A_TIME, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[\s:-]+|[\s:-]+$/g, '');
+  const parts = dateParts(plain) ?? letteredPeriod(plain)?.parts ?? null;
+  if (parts === null) return null;
+  const { period, dayFirst, monthFirst } = parts;
+  const months = MONTHS_OF.find(([written]) => written.test(plain))?.[1] ?? 12;
+  const days = period === null ? [dayFirst, monthFirst] : [firstDayOf(period, months)];
+  const [day] = days.flatMap((one) => one ?? []).sort();
+  return day !== undefined && isAhead(day, today) ? { day, said: text.trim() } : null;
+}
 
 /** One of the days of a row that have to have come. */
-export interface DayOfRow {
+export interface DayOfRow extends When {
   /** The row of the table, zero-based. */
   row: number;
   /** The row of the sheet it stands on, which gives several where names stand across. */
   line: number;
   field: string;
-  day: string;
   /** What the row is of, for telling a slip on one of them from figures that run on for all. */
   of: string;
   /** Whether it stands in the headings over the figures, and not on the row or on a line over it. */
@@ -83,12 +124,13 @@ export const ALL_AHEAD = 'to_come';
 export const RUNS_AHEAD = 'runs_ahead';
 
 /** What is said of a sheet on which nothing has happened yet. */
-export function allAhead(days: readonly string[]): BookFinding {
-  const [first = ''] = [...days].sort();
+export function allAhead(days: readonly When[]): BookFinding {
+  const [first = { day: '' }] = [...days].sort((a, b) => (a.day < b.day ? -1 : 1));
+  const when = `${first.said === undefined ? 'on' : 'in'} ${whenOf(first)}`;
   return say(
     ALL_AHEAD,
     'warning',
-    `All there is to read on it is dated after today, the first on ${dateWords(first)}, so none of it has happened yet and nothing is read. If a date is wrong, correct it in the file and add the file again.`,
+    `All there is to read on it is dated after today, the first ${when}, so none of it has happened yet and nothing is read. If a date is wrong, correct it in the file and add the file again.`,
   );
 }
 
@@ -139,8 +181,9 @@ export function stillToCome(
   const ahead = days.filter(({ day }) => isAhead(day, today));
   if (says === undefined || today === undefined || ahead.length === 0) return NOTHING;
   const rows = new Map<number, string>();
-  for (const { row, field, day } of ahead)
-    if (!rows.has(row)) rows.set(row, says[field]?.(day) ?? ofFigures(day));
+  for (const one of ahead)
+    if (!rows.has(one.row))
+      rows.set(one.row, says[one.field]?.(whenOf(one)) ?? ofFigures(whenOf(one)));
   const isPaid = kind === 'cash_flow';
   const main = days.filter(({ field }) => field === mainDayOf(kind));
   if (rows.size === count) {
@@ -148,7 +191,7 @@ export function stillToCome(
     const isOne = day !== undefined && another === undefined && main.length === count;
     return isOne && !isPaid && isAhead(day, today)
       ? { is: 'one day', day }
-      : { is: 'sheet', finding: allAhead(ahead.map((one) => one.day)) };
+      : { is: 'sheet', finding: allAhead(ahead) };
   }
   const late = main.filter(({ day }) => isAhead(day, today));
   const isOpen = late.some(({ isAcross }) => isAcross) || (!isPaid && runsOn(main, today));

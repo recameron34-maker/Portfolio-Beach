@@ -1,4 +1,5 @@
 import type { BookFinding, BookKind } from '@pb/contracts';
+import { makingOfClients, noClientBy } from './no-client.js';
 import { ONCE_MADE, makingOf } from './not-made.js';
 import type { Making } from './not-made.js';
 import { isPlanned } from './plan-words.js';
@@ -21,6 +22,7 @@ export const NO_RECORD: Partial<Record<BookKind, { why: string; made: string }>>
   commitment: { why: 'What is not signed yet is no commitment', made: 'signed' },
   client_commitment: { why: 'What is not signed yet is no commitment', made: 'signed' },
   holding: { why: 'What is not invested yet is not held', made: 'invested' },
+  client: { why: 'Who has not signed yet is no client', made: 'clients' },
 };
 
 const ROWS_LOOKED_AT = 2000;
@@ -36,6 +38,11 @@ function saysWhich(table: GridTable, column: TableColumn, kind: BookKind): boole
       return is === 'text' && !isGap(text) ? [text.trim()] : [];
     }),
   );
+  // Who is a prospect is said of some of them, and the others are the clients we have.
+  if (kind === 'client') {
+    const isNone = noClientBy(column.heading, texts);
+    return isNone !== null && ![...texts].every(isNone);
+  }
   // "Paid?" over yes and no.
   if (makingOf(column.heading.text, kind) === 'made')
     return [...texts].some((text) => YES.test(text));
@@ -79,7 +86,7 @@ export function notMadeSheet(
   // "Proposals" over investments with a value names what is proposed for them.
   const isMade = hasMoved(table, columns) || isOfYears(table, columns);
   const sayingOf = (text: string): Making | null => {
-    const making = makingOf(text, kind);
+    const making = kind === 'client' ? makingOfClients(text) : makingOf(text, kind);
     return making === 'meant' && isMade ? null : making;
   };
   const said = places.find(([text]) => sayingOf(text) !== null);

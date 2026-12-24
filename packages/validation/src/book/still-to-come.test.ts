@@ -2,6 +2,7 @@ import type { BookSheetChoice } from '@pb/contracts';
 import { describe, expect, it } from 'vitest';
 import { drawnSheet, readSheets, saidLines, sheetOf, skippedLines } from './fixtures.js';
 import type { BookFileReading } from './reading.js';
+import { timeAhead } from './still-to-come.js';
 
 /*
  * What is dated after today (decision 0041, D51): a payment of next month, a value at a day that
@@ -468,6 +469,82 @@ describe('periods across the top that have not all ended', () => {
     ]);
     expect(reading.rows).toEqual([]);
     expect(saidLines(sheetOf(reading))).toEqual([NONE_TOLD]);
+  });
+});
+
+describe('a time that names no day', () => {
+  it.each([
+    ['Q1 2027', '2027-01-01'],
+    ['expected Q1 2027', '2027-01-01'],
+    ['Q2 2027 (tbc)', '2027-04-01'],
+    ['Q1 2027E', '2027-01-01'],
+    ["Q3'27", '2027-07-01'],
+    ['3Q27', '2027-07-01'],
+    ['H2 2027', '2027-07-01'],
+    ['1H27', '2027-01-01'],
+    ['March 2027', '2027-03-01'],
+    ['by March 2027', '2027-03-01'],
+    ['early 2027', '2027-01-01'],
+    ['2028', '2028-01-01'],
+    ['15 January 2027 (tbc)', '2027-01-15'],
+  ])('has not come: %s', (text, day) => {
+    expect(timeAhead(text, TODAY)).toEqual({ day, said: text });
+  });
+
+  it.each([
+    'Q4 2026',
+    'December 2026',
+    'Dec-26',
+    'H2 2026',
+    '2026',
+    '2016',
+    'tbc',
+    'n/a',
+    'Closed',
+    'Not yet',
+    'Exit Q1 2027',
+    'Q1/Q2 2027',
+    '2027-2028',
+    '3.5',
+    '100',
+    '2,027',
+    '',
+  ])('may have come, or is no time: %s', (text) => {
+    expect(timeAhead(text, TODAY)).toBeNull();
+  });
+
+  it('is of nobody where nothing says what day it is', () => {
+    expect(timeAhead('Q1 2027', undefined)).toBeNull();
+  });
+
+  const LIST = [
+    'Company | Vehicle | Investment date | Cost | Fair value',
+    'Trial Cedar Holdings | Sample Beach Co-Invest I | 2024-03-15 | 20000000 | 28000000',
+    'Demo Quartz Coatings | Sample Beach Co-Invest I | Q4 2026 | 12000000 | 12000000',
+    'Example Granite Foods | Sample Beach Co-Invest I | expected Q1 2027 | 15000000 | ',
+  ];
+
+  it('leaves out the investment that is to close then, and no other', () => {
+    const reading = read('Investments', LIST);
+    expect(values(reading, 'company')).toEqual(['Trial Cedar Holdings', 'Demo Quartz Coatings']);
+    expect(skippedLines(sheetOf(reading))).toEqual([
+      '4: Its investment date is "expected Q1 2027", which has not come yet, so it is not held.',
+    ]);
+  });
+
+  it('leaves out a page of one that is to close', () => {
+    const reading = read('Overview', [
+      'Trial Water Testing',
+      '',
+      'Company | Trial Water Testing',
+      'Vehicle | Sample Beach Co-Invest I',
+      'Investment date | Q1 2027',
+      'Cost | $15.0m',
+    ]);
+    expect(reading.rows).toEqual([]);
+    expect(saidLines(sheetOf(reading)).join('\n')).toContain(
+      'All there is to read on it is dated after today, the first in "Q1 2027", so none of it has happened yet and nothing is read.',
+    );
   });
 });
 

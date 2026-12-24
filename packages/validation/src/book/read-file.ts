@@ -3,6 +3,7 @@ import { accountsOfClients } from './accounts-of-clients.js';
 import { CLIENT_PARTS, partsOfClients } from './client-parts.js';
 import { namesAcross } from './across.js';
 import { AT_THE_BANK } from './bank-lines.js';
+import { casePage, pageOfBaseCase } from './base-cases.js';
 import { recognizeByFigure } from './by-figure.js';
 import { recognizeByGroup, recognizeByParty, withDifferences } from './by-group.js';
 import type { ReadByFigure, Turned } from './by-figure.js';
@@ -433,7 +434,9 @@ function recognizeOnPage(
   const { found } = draft;
   const isOver = draft.isOver === true;
   const isNamed = !isOver || areItsAccounts(tables);
-  const own = recognizePage(page, context, names, { isOver, isNamed });
+  const own =
+    casePage(page, context, names, { isOver, isNamed }) ??
+    recognizePage(page, context, names, { isOver, isNamed });
   const byFigure =
     found === null || own?.isSettled === true ? null : recognizeByFigure(found, context, names);
   if (own === null && byFigure === null && found === null && !isOver && draft.isBeside !== true) {
@@ -512,6 +515,13 @@ function recognizeDraft(
   }
   const { table, findings } = byItsYear(draft.table, context.fileName);
   draft.table = table;
+  // The base case among others is a page of its own, and is read as one from here on.
+  const ofCase = pageOfBaseCase(table);
+  if (ofCase !== null && casePage(ofCase, context, names, { isOver: false, isNamed: true })) {
+    Object.assign(draft, { page: ofCase, found: table });
+    recognizeOnPage(draft, context, names, tables);
+    return;
+  }
   const byFigure =
     recognizeByFigure(table, context, names) ??
     recognizeAcross(table, context, names) ??

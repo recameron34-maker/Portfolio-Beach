@@ -213,6 +213,11 @@ export function isVehicleLike(name: string): boolean {
 
 /** "Beach I", "Trial 2": the name of one of a row of vehicles or funds, and of no company. */
 export const isNumbered = (name: string): boolean => /\s(?:[ivx]{1,5}|\d{1,2})$/i.test(name);
+/**
+ * Whether a name is what a deal is called before it is public: "Project Crane". Beside another
+ * name in one title, that other one is the company.
+ */
+export const isProjectName = (name: string): boolean => /^project\s/i.test(name.trim());
 
 const OUR_FORM =
   /\b(?:co-?\s?invest(?:ments?)?|vehicle|spv|cv|sma|managed account|separate account|sidecar|fund of funds|fof|program(?:me)?|primaries)\b/;

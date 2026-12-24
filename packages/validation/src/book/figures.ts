@@ -169,7 +169,7 @@ export function figureAround(words: readonly Words[]): { named: Named; from: Wor
 /* ---- How long a figure is of ---- */
 
 const A_YEAR =
-  /^(?:(?:fy|cy|fiscal|calendar|full|years?|twelve|12)\b.*|(?:fy|cy)?\s?'?\d{2}(?:\d{2})?a?)$/i;
+  /^(?:(?:fy|cy|fiscal|calendar|full|years?|twelve|12)\b.*|(?:fy|cy)?\s?'?\d{2}(?:\d{2})?[abefp]?)$/i;
 const TWELVE_MONTHS = /\b(?:twelve|12) months?\b/i;
 
 /** Whether some words say a figure is of the last twelve months. */

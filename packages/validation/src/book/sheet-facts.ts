@@ -1,6 +1,7 @@
 import { daysInMonth, parseIso } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
 import { datesIn, MADE, nameAmong, nameApart, spanOf, upToDay, wordsIn } from './beside-name.js';
+import { dayOfCase } from './case-day.js';
 import { isFundLike, isNumber, isOneVehicle, isOurs, isVehicleLike } from './contents.js';
 import {
   dayIn,
@@ -654,6 +655,12 @@ export function factsAround(
     ...lines,
   ]);
   const { start, open, otherDays, years } = found;
+  const days = PLACES.flatMap((place) => found[place]);
+  const ofCase = dayOfCase(kind, lines, [...days, ...otherDays]);
+  if (ofCase !== null && !labelled.has('caseDate')) {
+    const cell: BookCell = { text: ofCase.value, kind: 'date', percent: false };
+    labelled.set('caseDate', { ...ofCase, cell });
+  }
   // One place that says it is enough, and two over one table cannot both be true.
   const [first] = units;
   const other =
@@ -662,7 +669,7 @@ export function factsAround(
   const [currency = null] = currencies;
   if (currency !== null) delete unread.currency;
   return {
-    days: PLACES.flatMap((place) => found[place]),
+    days,
     start,
     open,
     otherDays,

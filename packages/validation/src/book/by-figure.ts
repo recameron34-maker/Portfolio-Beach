@@ -2,6 +2,7 @@ import { isQuarterEnd } from '@pb/calc';
 import type { BookFinding, BookKind, BookSheet } from '@pb/contracts';
 import { cellReference } from '@pb/xlsx';
 import { areTheirs, namesAcross } from './across.js';
+import { caseByYear, isCaseByYear } from './base-cases.js';
 import { withDifferences } from './by-group.js';
 import { placeOf } from './columns.js';
 import { isFundLike, isOurs, isVehicleLike, mostAre } from './contents.js';
@@ -34,7 +35,7 @@ import { recognize } from './recognize.js';
 import type { Asked, ColumnUse, Recognition, SheetContext } from './recognize.js';
 import { REASONS, rowText } from './rows.js';
 import { say, spans, upper } from './say.js';
-import { DAY_OF, IDENTITY, askNames } from './sections.js';
+import { IDENTITY, askNames, dateOver } from './sections.js';
 import { factsAround, isSaidIn } from './sheet-facts.js';
 import type { Fact, SheetFacts } from './sheet-facts.js';
 import { areAddedUp, areSumsOfPeriods, byDay, isSoFar, saysOtherwise } from './sums-by-period.js';
@@ -158,7 +159,7 @@ class ByFigure {
     const read = found.columns.map(({ field }) => field);
     const another = noAccount(table, context, kind, read);
     if (another !== null) return { recognition: notRead(table, null, another), turned: null };
-    if (kind === null || DAY_OF[kind] === undefined) return null;
+    if (kind === null || dateOver(kind) === undefined) return null;
     if (!use) {
       const own = table.columns.map((column) => unread(column, ''));
       return { recognition: { ...found, columns: own }, turned: null };
@@ -270,7 +271,7 @@ class ByFigure {
       recognition: {
         ...found,
         columns: read,
-        missing: found.missing.filter((key) => key !== DAY_OF[kind] && key !== nameField),
+        missing: found.missing.filter((key) => key !== dateOver(kind) && key !== nameField),
         loose: found.loose.filter((key) => !OVER_A_YEAR.has(key) && key !== nameField),
         dated: null,
         notes: this.notes,
@@ -353,7 +354,7 @@ class ByFigure {
   /** The date over the figures or beside them is the day of the record. */
   private settleDay(kind: BookKind, uses: Map<number, ColumnUse>): void {
     const { day } = this.side;
-    const field = DAY_OF[kind] ?? '';
+    const field = dateOver(kind) ?? '';
     if (day === null || uses.get(day.index)?.strength === 'given') return;
     for (const use of uses.values())
       if (use.field === field)
@@ -799,7 +800,7 @@ class ByFigure {
     },
   ): BookSheet {
     const { table, rows, side } = this;
-    const dayField = DAY_OF[kind] ?? null;
+    const dayField = dateOver(kind) ?? null;
     const fieldOf = (column: TableColumn): string | null => {
       if (column === rows.day)
         return side.day === null ? null : (uses.get(side.day.index)?.field ?? null);
@@ -874,8 +875,21 @@ export function recognizeByFigure(
   context: SheetContext,
   names: FileNames,
 ): ReadByFigure | null {
+  const planned = caseByYear(table, context);
+  if (planned !== null) {
+    const read = readByFigure(planned.table, planned.context, names);
+    if (read !== null && isCaseByYear(read.recognition)) return read;
+  }
+  return readByFigure(table, context, names);
+}
+
+function readByFigure(
+  table: GridTable,
+  context: SheetContext,
+  names: FileNames,
+): ReadByFigure | null {
   const { kind, given = {} } = context;
-  if (kind !== undefined && DAY_OF[kind] === undefined && kind !== 'cash_flow') return null;
+  if (kind !== undefined && dateOver(kind) === undefined && kind !== 'cash_flow') return null;
   if (kind === undefined && isPlanByYear(table, wordsAround(table, context.fileName, context.only)))
     return null;
   const across = namesAcross(table.grid, table);

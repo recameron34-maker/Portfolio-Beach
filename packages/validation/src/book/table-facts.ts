@@ -11,6 +11,7 @@ import {
   isNumbered,
   isOneVehicle,
   isOurs,
+  isProjectName,
   isVehicleLike,
 } from './contents.js';
 import { firstWord } from './headings.js';
@@ -405,7 +406,9 @@ class Taker {
    */
   private companyOver(): Fact | undefined {
     const names = this.free().filter(({ value }) => !isNumbered(value));
-    const title = names.find((fact) => trustOf(fact) === 0);
+    // "Project Crane: Example Granite Foods" is the name of a deal, and then the company's own.
+    const inTitle = names.filter((fact) => trustOf(fact) === 0);
+    const title = inTitle.find(({ value }) => !isProjectName(value)) ?? inTitle[0];
     return (
       title ??
       this.bestOf(
