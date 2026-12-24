@@ -226,10 +226,15 @@ function endsInOrder(plan: Plan, row: DraftRow, party: Party): void {
   }
 }
 
+/** A fund that invests again what came back passes the whole of it, and none does so twice over. */
+const MOST_INVESTED = 2;
+
 /** How much of a fund is invested is true of a day: without one nobody can tell how old it is. */
 function investedOnADay(plan: Plan, row: DraftRow, fund: Party): void {
+  plan.share(row, 'investedShare', MOST_INVESTED);
   plan.notYet(row, 'investedAsOf');
-  if ((row.values.investedShare ?? null) === null || factNow(fund, 'investedAsOf') !== null) return;
+  if ((row.values.investedShare ?? null) === null) return;
+  if (factNow(fund, 'investedAsOf', row) !== null) return;
   const message =
     'No day is given for the share invested, so nobody can tell how old it is. Give it in "Invested as of".';
   finding(row, 'warning', 'no_day_of_share', message, 'investedAsOf');

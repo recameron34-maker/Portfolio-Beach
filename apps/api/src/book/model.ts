@@ -561,10 +561,14 @@ export const beginning = (holder: Holder): { field: string; basis: string; label
 export const FIRST_ON_RECORD = 'first_on_record';
 export const STATED = 'stated';
 
-/** What the rows of the file say of a fact, else what is on record. */
-export function factNow(entity: Entity, field: string): Text {
+/**
+ * What the rows of the file say of a fact, else what is on record. A row with an error says nothing
+ * to the others; where the question is about that row itself, give it, and what it says counts.
+ */
+export function factNow(entity: Entity, field: string, row?: DraftRow): Text {
   const said = entity.said.get(field);
-  return said !== undefined && !hasError(said.row) ? said.value : (entity.facts[field] ?? null);
+  const counts = said !== undefined && (said.row === row || !hasError(said.row));
+  return counts ? said.value : (entity.facts[field] ?? null);
 }
 
 /** The date a position began as somebody stated it; null while it is only the first date known. */

@@ -390,14 +390,14 @@ export class Plan {
   }
 
   /** A share is some part of the whole: 12.5 for 12.5% would be kept as twelve times all of it. */
-  share(row: DraftRow, field: string): void {
+  share(row: DraftRow, field: string, most = 1): void {
     const share = row.values[field] ?? null;
-    if (share !== null && (D(share).isNegative() || D(share).gt(1)))
+    if (share !== null && (D(share).isNegative() || D(share).gt(most)))
       finding(
         row,
         'error',
         'share',
-        `The ${labelOf(row, field).toLowerCase()} must be between 0 and 1, where 1 is all of it.`,
+        `The ${labelOf(row, field).toLowerCase()} must be between 0 and ${String(most)}, where 1 is all of it.`,
         field,
       );
   }

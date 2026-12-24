@@ -314,6 +314,20 @@ describe('when a manager comes back', () => {
       'warning: No day is given for the share invested, so nobody can tell how old it is. Give it in "Invested as of".',
     ]);
   });
+
+  it('refuses a share invested of more than twice the fund, or of less than nothing', async () => {
+    for (const investedShare of ['45', '2.01', '-0.1']) {
+      const reading = await ops.read([
+        {
+          kind: 'fund',
+          values: { fund: FUND_FOUR, sponsor: GROWTH, investedShare, investedAsOf: '2025-03-31' },
+        },
+      ]);
+      expect(says(reading.rows[0]), investedShare).toEqual([
+        'error: The share invested must be between 0 and 2, where 1 is all of it.',
+      ]);
+    }
+  });
 });
 
 describe('a deal that was over before it was brought in', () => {
@@ -481,6 +495,12 @@ describe('a deal that was over before it was brought in', () => {
         'IC',
       ],
       [
+        'On its way to the committee',
+        { stage: 'deal_stage.diligence', decidedOn: '2025-08-20' },
+        ['note: decision_to_come'],
+        'Diligence',
+      ],
+      [
         'Passed and taken',
         { stage: 'deal_stage.passed', outcome: 'deal_outcome.taken', ...day },
         ['error: stage_against_outcome'],
@@ -538,12 +558,18 @@ describe('a deal that was over before it was brought in', () => {
       old('Project Example Three', {
         outcome: 'deal_outcome.taken',
         decidedOn: '2024-01-15',
+        passReason: 'pass_reason.timing',
       }),
     ]);
-    expect(problemsOf(reading.rows)).toEqual([
-      'Sheet 1 2: The deal was taken, and a pass reason is given. Take one of the two out.',
-      'Sheet 1 3: The deal was passed, and an amount received is given. Take one of the two out.',
-      'Sheet 1 4: The decision date (Jan 15, 2024) is before the day the deal came in (Feb 1, 2024). Correct one of the two.',
+    const decided =
+      'error: The decision date (Jan 15, 2024) is before the day the deal came in (Feb 1, 2024). Correct one of the two.';
+    const reason =
+      'error: The deal was taken, and a pass reason is given. Take one of the two out.';
+    // Every one of them is said at once, and none that a day or a reason is missing that is given.
+    expect(reading.rows.map((row) => says(row))).toEqual([
+      [reason],
+      ['error: The deal was passed, and an amount received is given. Take one of the two out.'],
+      [decided, reason],
     ]);
   });
 
@@ -677,6 +703,11 @@ describe('a deal that was over before it was brought in', () => {
     const dated = await ops.read([old('Project Example Live', { decidedOn: '2024-04-01' })]);
     expect(says(dated.rows[0])).toEqual([
       'warning: This deal is still open here, so its decision date is not kept. It is answered on its page.',
+    ]);
+    // The day a committee is to meet is no answer, and nobody has to look at it.
+    const planned = await ops.read([old('Project Example Live', { decidedOn: '2025-08-20' })]);
+    expect(says(planned.rows[0])).toEqual([
+      'note: Aug 20, 2025 has not come yet, so it is not kept as the decision date. The day is recorded with the decision.',
     ]);
   });
 
