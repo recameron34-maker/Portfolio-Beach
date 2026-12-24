@@ -90,7 +90,7 @@ interface Returning {
 }
 
 /** The values as one JSON text, each as the text it is: a figure keeps every decimal it has. */
-const patchOf = (columns: ReadonlyMap<string, Return>): string =>
+export const patchOf = (columns: ReadonlyMap<string, Return>): string =>
   `{${[...columns].map(([column, { to }]) => `${JSON.stringify(column)}:${to}`).join(',')}}`;
 
 async function putBack(tx: Tx, returns: Iterable<Returning>): Promise<void> {

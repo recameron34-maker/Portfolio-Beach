@@ -9,9 +9,9 @@ import { keyOf, partsOfKey } from '../take-back/tables.js';
 import type { RowKey } from '../take-back/tables.js';
 import { linksIn, moved as movedShape, place, touchedBy } from './moved.js';
 import type { Moved } from './moved.js';
-import { takenBy } from './plan.js';
+import { isBefore, takenBy } from './plan.js';
 import type { Moving } from './plan.js';
-import { idList, leftOutOf, listOf, said, sidesOf, wallsOf } from './read.js';
+import { idList, leftOutOf, listOf, said, sidesOf, textOf, wallsOf } from './read.js';
 import type { Side } from './read.js';
 import { FIELDS, NAMES_IN, NEVER_EMPTY, RECORD_TABLE, linkName, linksOf } from './tables.js';
 
@@ -24,7 +24,7 @@ import { FIELDS, NAMES_IN, NEVER_EMPTY, RECORD_TABLE, linkName, linksOf } from '
  */
 
 export interface PartStop {
-  because: 'walls' | 'name' | 'both' | 'newer' | 'joined';
+  because: 'walls' | 'name' | 'both' | 'newer' | 'joined' | 'crosses';
   /** The rows that say so. */
   rows: readonly { table: string; id: string }[];
 }
@@ -93,7 +93,8 @@ const MADE_ALONG = new Set([
 
 /**
  * What the join filled in goes back; another value since is somebody's word, and stays. What was
- * chosen as one goes back as one: a size does not stay behind in another currency.
+ * chosen as one goes back as one: a size does not stay behind in another currency. Two days are each
+ * a value by itself.
  */
 function goesBack(
   kind: DoubleKind,
@@ -104,15 +105,17 @@ function goesBack(
   const returns = new Map<string, string | null>();
   const kept: string[] = [];
   const isAsFilled = (c: string): boolean => stays.values.get(c) === leaves.values.get(c);
-  for (const { fields } of FIELDS[kind]) {
-    const mine = Object.entries(fields).filter(([, columns]) => columns.some((c) => c in took));
+  for (const { fields, inOrder } of FIELDS[kind]) {
+    const taken = Object.entries(fields).filter(([, columns]) => columns.some((c) => c in took));
     const rest = Object.entries(fields).flatMap(([field, columns]) =>
       NEVER_EMPTY.has(field) ? columns : [],
     );
-    if (mine.length === 0) continue;
-    if ([...mine.flatMap(([, columns]) => columns), ...rest].every(isAsFilled))
-      for (const c of mine.flatMap(([, columns]) => columns)) returns.set(c, took[c] ?? null);
-    else kept.push(...mine.map(([field]) => field));
+    for (const mine of inOrder === undefined ? [taken] : taken.map((one) => [one])) {
+      if (mine.length === 0) continue;
+      if ([...mine.flatMap(([, columns]) => columns), ...rest].every(isAsFilled))
+        for (const c of mine.flatMap(([, columns]) => columns)) returns.set(c, took[c] ?? null);
+      else kept.push(...mine.map(([field]) => field));
+    }
   }
   return { returns, kept };
 }
@@ -190,6 +193,10 @@ export async function planPart(tx: Tx, join: JoinDone): Promise<PartPlan> {
              where a.id in ${idList(added)} and a.taken_out_by is null order by a.alias`)
         ).rows.map((row) => ({ table: kept.table, ...row }));
   const { returns, kept: changedSince } = goesBack(kind, moved, stays, leaves);
+  const after = (column: string): string | null =>
+    returns.has(column) ? textOf(returns.get(column) ?? undefined) : said(stays, column);
+  for (const { inOrder: [first, second] = ['', ''] } of FIELDS[kind])
+    if (isBefore(after(second), after(first))) stops.push({ because: 'crosses', rows: [] });
   const others = listOf(stays, 'other_emails');
   const gave = new Set([said(leaves, 'email'), ...listOf(leaves, 'other_emails')]);
   // The one that stays goes by now what the other comes back with: its name, or a person's address.

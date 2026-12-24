@@ -236,6 +236,10 @@ function Commands({
               ? 'Withdraw it, and ask again for what is shown here.'
               : 'Refuse it, and have it asked for again.'}
         </Notice>
+      ) : stops !== null ? (
+        <Notice tone="watch" testId="take-back-stops">
+          {stops}
+        </Notice>
       ) : null}
       {isOwn && !changed ? <OwnRequest testId="take-back-own" /> : null}
       <p className="pb-actions">
@@ -247,7 +251,7 @@ function Commands({
           <span className="pb-meta">{APPROVER_DECIDES}</span>
         ) : (
           <>
-            {changed ? null : (
+            {changed || stops !== null ? null : (
               <Button
                 appearance="primary"
                 disabledFocusable={pending}

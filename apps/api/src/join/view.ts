@@ -346,6 +346,8 @@ export async function viewOfPart(tx: Tx, plan: PartPlan, zone: string): Promise<
           return kind === 'contact'
             ? 'The main address of the one that stays is one that came with the other. Make another of the addresses the main one first, then undo it.'
             : `${leaves.name} is the name of both now. Give the one that stays its own name back first, then undo it.`;
+        case 'crosses':
+          return `The term of ${stays.name} would end before its investment period does. Correct one of the two days first, then undo it.`;
         case 'newer':
           return `Something new is on record for ${stays.name} since they were joined (${titled(keysOf(rows), read)}). Nobody can say for which of the two, so take that back first, or leave them joined.`;
       }

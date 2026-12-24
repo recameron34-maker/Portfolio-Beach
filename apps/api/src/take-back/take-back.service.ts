@@ -29,6 +29,7 @@ import { NOT_FOUND, countsByFile, filesHeldBack } from '../intake/stage.js';
 import { closedFor } from '../join/closed.js';
 import { SuggestionDerivationService } from '../suggestions/derivation.service.js';
 import { asArray, micros, named, writtenAt } from './catalog.js';
+import { whatIsInTheWay } from './fits.js';
 import { planOf } from './plan.js';
 import type { Plan } from './plan.js';
 import { TABLE_OF } from './tables.js';
@@ -96,7 +97,12 @@ export class TakeBackService {
   async show(principal: Principal, requestId: string, fileId: string): Promise<TakeBack> {
     requireUuid(fileId, NOT_FOUND);
     return this.db.run(principal, requestId, async (tx) =>
-      answer(tx, principal, await look(tx, fileId), this.adapters.clock.zone),
+      answer(
+        tx,
+        principal,
+        await look(tx, fileId, this.adapters.clock.zone),
+        this.adapters.clock.zone,
+      ),
     );
   }
 
@@ -110,12 +116,13 @@ export class TakeBackService {
     try {
       return await this.db.run(principal, requestId, async (tx, audit) => {
         await lockBook(tx);
-        const now = await look(tx, fileId);
+        const { zone } = this.adapters.clock;
+        const now = await look(tx, fileId, zone);
         const at = new Date(this.adapters.clock.now());
         if (body.command === 'ask') await this.ask(tx, audit, principal, now, body, at);
         else await this.decide(tx, audit, principal, now, { ...body, command: body.command }, at);
-        const then = body.command === 'approve' ? await look(tx, fileId) : now;
-        return answer(tx, principal, then, this.adapters.clock.zone);
+        const then = body.command === 'approve' ? await look(tx, fileId, zone) : now;
+        return answer(tx, principal, then, zone);
       });
     } catch (error) {
       // The place of what goes back was taken by something no row of the file knows of.
@@ -359,7 +366,7 @@ async function factsOf(tx: Tx, fileId: string): Promise<FileFacts> {
   return { ...file, hidden: total - file.read };
 }
 
-async function look(tx: Tx, fileId: string): Promise<Look> {
+async function look(tx: Tx, fileId: string, zone: string): Promise<Look> {
   const file = await factsOf(tx, fileId);
   if (file.hidden > 0) return { file, plan: null, stops: HIDDEN };
   if (file.inTheBook === 0 && !file.isPart) return { file, plan: null, stops: whyNothing(file) };
@@ -368,7 +375,11 @@ async function look(tx: Tx, fileId: string): Promise<Look> {
   // One that found everything as it stood moves nothing, and is taken back all the same: until then
   // what it says holds on to the records of whichever file wrote them.
   const moves = plan.leaves.size + plan.returns.size + plan.restored.length;
-  return { file, plan, stops: moves === 0 && isRestedOn(plan) ? ALL_RESTED_ON : null };
+  const stops =
+    moves === 0 && isRestedOn(plan)
+      ? ALL_RESTED_ON
+      : await whatIsInTheWay(tx, plan, await loadLists(tx), zone);
+  return { file, plan, stops };
 }
 
 /** The request about a file that waits for a decision. */
