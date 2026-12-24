@@ -1,4 +1,4 @@
-import type { BookKind, BookPiece } from '@pb/contracts';
+import type { BookKind, BookPiece, BookSheet } from '@pb/contracts';
 import { bookFieldsOf } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
 
@@ -27,6 +27,13 @@ const MAIN: Readonly<Partial<Record<BookKind, readonly string[]>>> = {
   quarter: ['periodEnd', 'revenueLtm', 'ebitdaLtm'],
 };
 export const mainFields = (kind: BookKind): readonly string[] => MAIN[kind] ?? [];
+
+/**
+ * Whether a sheet of a workbook was read as the page it is laid out as: its figures stand beside
+ * their labels, each in a cell of its own, and under no heading.
+ */
+export const isLaidOut = ({ columns }: Pick<BookSheet, 'columns'>): boolean =>
+  columns.some(({ cell }) => cell !== undefined);
 
 const DATES: ReadonlySet<BookFieldType> = new Set(['date', 'quarter_end']);
 const FIGURES: ReadonlySet<BookFieldType> = new Set([

@@ -98,6 +98,8 @@ describe('a statement in a workbook', () => {
     });
     // A paper is shown page by page beside its figures, and a sheet has its cells.
     const [row] = reading.rows;
+    // The row of a sheet that a record is of is the one its main figure stands on.
+    expect(row?.row).toBe(13);
     expect(Object.keys(row ?? {})).toEqual(['sheet', 'row', 'kind', 'values', 'cells', 'findings']);
   });
 

@@ -43,7 +43,7 @@ export type { TypedAnswer } from './book/answer.js';
 export { BOOK_ANSWERS, answerTo, scaleOf } from './book/questions.js';
 export type { BookAnswer, BookQuestion } from './book/questions.js';
 export { pageOfPlace, pageOfRow, samePlace } from './book/places.js';
-export { fieldsFromPage, mainFields, takesPiece } from './book/from-page.js';
+export { fieldsFromPage, isLaidOut, mainFields, takesPiece } from './book/from-page.js';
 export { askedOfList } from './book/terms.js';
 export { Unlisted } from './book/unlisted.js';
 export { dateParts, placesOfQuantity, tooManyFor } from './book/values.js';

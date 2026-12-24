@@ -378,6 +378,8 @@ function lettersOf(kind: BookKind): ReadonlyMap<string, string> {
 
 /** A company of a fund's report with what is said of it. */
 interface OfCompany extends HeldCompany {
+  /** Its own row on a sheet; its place in the list of a paper. */
+  row: number;
   /** Its name, where the paper has it. */
   named: Fact;
   facts: Fact[];
@@ -788,7 +790,18 @@ class PaperSheet {
     this.askMissing(values);
     this.sayGaps(kept);
     this.sayOthers(this.beside);
-    return [this.row(1, values, this.beside)];
+    return [this.row(this.rowOfMain(values), values, this.beside)];
+  }
+
+  /**
+   * The row of a sheet that the figure it is about stands on: that is what a person looks for in
+   * the workbook. The lines of a page have no numbers to look for.
+   */
+  private rowOfMain(values: ReadonlyMap<string, Placed>): number {
+    if (!this.isSheet) return 1;
+    const inOrder = [...mainFields(this.kind).toReversed(), ...values.keys()];
+    const rows = inOrder.map((key) => rowOf(values.get(key)?.cell ?? null));
+    return rows.find((row) => row !== null) ?? 1;
   }
 
   /** What the money is for, behind the note a person pointed at. */
@@ -1004,10 +1017,11 @@ class PaperSheet {
       });
       const name = { ...gap(), value: company, page: at.page, quote: at.quote };
       const heading = bookField(this.kind, 'company')?.label ?? '';
+      const row = rowOf(this.cellOf(name)) ?? index + 1;
       return {
-        ...one,
+        ...{ ...one, row },
         named: located({ key: 'company', heading, type: 'name', figure: name, field: 'company' }),
-        facts: saidOf(one, (field, figure) => this.termOf(field, figure, index + 1)).map(located),
+        facts: saidOf(one, (field, figure) => this.termOf(field, figure, row)).map(located),
       };
     });
   }
@@ -1039,9 +1053,9 @@ class PaperSheet {
       (fact) => fact.field !== null && isOpen(fact) && (isDated || fact.field !== 'asOf'),
     );
     const kept = new Set(this.lookAt([...shared, ...own]));
-    const rows = this.companies.map((one, index) => {
+    const rows = this.companies.map((one) => {
       const facts = [...shared, ...one.facts.filter(isOpen)].filter((fact) => kept.has(fact));
-      return this.companyRow(one, facts, { row: index + 1, currency });
+      return this.companyRow(one, facts, currency);
     });
     this.sayChecks();
     // What keeps a row from being taken in is said on the row.
@@ -1062,9 +1076,9 @@ class PaperSheet {
 
   /** One company with what is said of it and of all of them. Its securities are added up. */
   private companyRow(
-    { named, securities }: OfCompany,
+    { named, securities, row }: OfCompany,
     facts: readonly Fact[],
-    { row, currency }: { row: number; currency: string },
+    currency: string,
   ): BookReadRow {
     const values = new Map([['company', placed(named.figure.value ?? '', named)]]);
     const isDated = facts.some(({ field, figure }) => isOfADay(field) && figure.value !== null);
@@ -1161,13 +1175,17 @@ class PaperSheet {
       if (says === undefined || comes === undefined || says === null || comes === null) return [];
       const total = { field: of, label, stated: says, added: comes, agrees };
       if (!this.isSheet) return [{ row: index + 1, page, ...total }];
-      const at = parseCellReference(this.cellOf(stated) ?? '')?.row ?? index;
-      return [{ row: at + 1, ...total }];
+      return [{ row: rowOf(this.cellOf(stated)) ?? index + 1, ...total }];
     });
   }
 }
 
 const pageOf = ({ page }: ReadFigure): { page?: number } => (page === null ? {} : { page });
+/** The row of a cell as a spreadsheet counts it; null for a place that is none. */
+const rowOf = (place: string | null): number | null => {
+  const at = parseCellReference(place ?? '');
+  return at === null ? null : at.row + 1;
+};
 /** Whether a figure says something of one day. */
 const isOfADay = (field: string | null): boolean => field !== null && OF_A_DAY.includes(field);
 /** Whether what is open about it keeps it out of the record until a person has looked. */

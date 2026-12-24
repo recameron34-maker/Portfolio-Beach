@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BookPiece } from '@pb/contracts';
-import { fieldsFromPage, mainFields, takesPiece } from './from-page.js';
+import { fieldsFromPage, isLaidOut, mainFields, takesPiece } from './from-page.js';
 import type { BookFieldType } from './kinds.js';
 
 const keysOf = (kind: Parameters<typeof fieldsFromPage>[0]): string[] =>
@@ -26,6 +26,21 @@ describe('what a page of a paper can give a record', () => {
 
   it('is what holds for every company of a list, and not what each has of its own', () => {
     expect(keysOf('fund_holding')).toEqual(['fund', 'sponsor', 'asOf', 'currency']);
+  });
+});
+
+describe('a sheet that is laid out as a page', () => {
+  it('is one whose figures have a cell each, beside their words', () => {
+    const column = {
+      letter: 'B',
+      heading: 'Value',
+      field: 'value',
+      scale: '1' as const,
+      samples: [],
+    };
+    expect(isLaidOut({ columns: [column] })).toBe(false);
+    expect(isLaidOut({ columns: [column, { ...column, letter: 'C', cell: 'B13' }] })).toBe(true);
+    expect(isLaidOut({ columns: [] })).toBe(false);
   });
 });
 
