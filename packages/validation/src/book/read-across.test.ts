@@ -161,8 +161,30 @@ Sample Beach FoF V | 20.0 | 5.0 | 25.0
     ]);
   });
 
+  it('makes no vehicle of closings, which are commitments of the clients one by one', () => {
+    const reading = readSheets(
+      drawnSheet(
+        'Matrix',
+        `
+Client commitments, USD m | | | |
+ | | | |
+Client | First close | Second close | Final close | Total
+Trial Teachers Pension Plan | 60.0 | 10.0 | 5.0 | 75.0
+Demo University Endowment | 20.0 | 5.0 | 1.0 | 26.0
+`,
+      ),
+    );
+    expect(rowLines(reading)).toEqual([
+      '4 client_commitment: client Trial Teachers Pension Plan A4, closingNumber 1 B3, commitmentDate none, committed 60000000.00 B4, currency USD',
+      '5 client_commitment: client Demo University Endowment A5, closingNumber 1 B3, commitmentDate none, committed 20000000.00 B5, currency USD',
+      '4 client_commitment: client Trial Teachers Pension Plan A4, closingNumber 2 C3, commitmentDate none, committed 10000000.00 C4, currency USD',
+      '5 client_commitment: client Demo University Endowment A5, closingNumber 2 C3, commitmentDate none, committed 5000000.00 C5, currency USD',
+      '4 client_commitment: client Trial Teachers Pension Plan A4, closingNumber 3 D3, commitmentDate none, committed 5000000.00 D4, currency USD',
+      '5 client_commitment: client Demo University Endowment A5, closingNumber 3 D3, commitmentDate none, committed 1000000.00 D5, currency USD',
+    ]);
+  });
+
   it.each([
-    ['closings', 'Client commitments, USD m', 'First close | Second close | Final close'],
     ['strategies', 'Client commitments by strategy, USD m', 'Buyout | Growth | Secondaries'],
     ['years', 'Client commitments, USD m', '2024 | 2025 | 2026'],
   ])('makes no vehicle of %s', (_, title, names) => {

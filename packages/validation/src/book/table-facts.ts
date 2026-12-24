@@ -563,7 +563,7 @@ class Taker {
       const { columns } = this.input.recognition;
       const maybe = columns.find(({ couldBe }) => couldBe?.field === wanted.key)?.couldBe;
       const none = `No column gives it, and a ${one} that is not on record yet needs one.`;
-      this.need(wanted, maybe?.asked ?? none);
+      this.need(wanted, maybe?.asked ?? this.input.facts.asks?.[wanted.key] ?? none);
     }
   }
 }

@@ -43,7 +43,9 @@ const FLOWS = keysOf(
     'called capital|called|distributed|proceeds|net contribution|net distribution|fund flow|' +
     'investment activity|call and distribution|capital call and distribution',
 );
-const PROMISES = keysOf('commitment|new commitment|commitment made|capital commitment');
+const PROMISES = keysOf(
+  'commitment|new commitment|commitment made|capital commitment|re-up|reup|re-up commitment',
+);
 /** Words that only sum up, and so say nothing of what is summed. */
 const SAYS_NOTHING = keysOf('total|weight|age|rank|line|number|growth');
 

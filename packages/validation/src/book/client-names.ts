@@ -13,6 +13,7 @@ const CLIENT_FORM: readonly RegExp[] = [
   /\b(?:endowments?|foundation|family office|superannuation|sovereign wealth(?: fund)?)(?:,? (?:inc|trust|ltd|limited|llc|lp)\.?)?$/,
   /\b(?:life|mutual|insurance|assurance|reinsurance) (?:insurance |assurance )?(?:company|society|co)\b/,
   /\b(?:life|mutual) (?:insurance|assurance|reinsurance)$/,
+  /\bpensions?$/,
   /\b(?:pensionskasse|pensionsfonds|versorgungswerk|versorgungsanstalt|stiftung|pensioenfonds|fonds de pension|caisse de retraite|fondation)\b/,
 ];
 

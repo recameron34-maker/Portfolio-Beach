@@ -24,7 +24,7 @@ import {
 } from './columns.js';
 import type { ColumnsRead, ReadColumn } from './columns.js';
 import { nameApart } from './beside-name.js';
-import { isFundLike, isOneVehicle } from './contents.js';
+import { isFundLike, isNumbered, isOneVehicle } from './contents.js';
 import { countryNameOf } from './countries.js';
 import { isInTotals } from './counted-by.js';
 import { bookCurrencyOf } from './currencies.js';
@@ -921,9 +921,9 @@ class TableReader {
     const inSections = new Set(
       records.flatMap(({ sections }) => sections.map(({ field }) => field)),
     );
-    // Rows over the first line with a day are still of none.
-    if (day !== undefined && !records.every((record) => isOver(record, day)))
-      inSections.delete(day);
+    // Rows over the first line with a day, or with the type of some payments, are still of none.
+    for (const field of ['flowType', ...(day === undefined ? [] : [day])])
+      if (!records.every((record) => isOver(record, field))) inSections.delete(field);
     // A title that is the heading of the first rows is said of those.
     const around = { ...facts, names: facts.names.filter((name) => !isSaidIn(name, titles)) };
     const hasOwn = (field: string): boolean =>
@@ -1693,14 +1693,16 @@ class TableReader {
     ] as const) {
       const [column] = this.fields.get(from) ?? [];
       if (column === undefined || this.fields.has(to) || this.given.has(from)) continue;
-      const { strength, either, column: at } = column.use;
+      const { strength, either, column: at, others } = column.use;
       if (strength === 'given' || (either !== true && !EITHER_INVESTMENT.has(at.heading.key)))
         continue;
       const filled = values.get(from);
       const name = filled?.value ?? null;
       if (filled === undefined || name === null) continue;
       const known = file.names.has(to, name);
-      if (!known && (file.names.has(from, name) || !isOther(name))) continue;
+      // Whoever is paid goes by a number only as a fund: "Demo Orchard Europe IV".
+      const isOne = isOther(name) || (others !== undefined && isNumbered(name));
+      if (!known && (file.names.has(from, name) || !isOne)) continue;
       const field = bookField(kind, to);
       if (field === undefined) continue;
       values.delete(from);

@@ -57,6 +57,7 @@ import type { Moved } from './moved-between.js';
 import type { FileNames } from './names.js';
 import { countCarry } from './net-of-carry.js';
 import { leaveNextFund } from './next-fund.js';
+import { takeNewValue } from './new-value.js';
 import { TICKS, whyNoAmount } from './no-amounts.js';
 import { columnOfNobody } from './no-names.js';
 import { sayWhereCostGoes, whyNoPlace, withArticle } from './no-place.js';
@@ -78,6 +79,7 @@ import {
   onOrdinaryDays,
   paidOnNoDay,
 } from './payments.js';
+import { takePayees } from './payees.js';
 import { partsOfNames } from './people.js';
 import type { BookQuestion } from './questions.js';
 import { byCells, VEHICLE } from './rows-of.js';
@@ -105,6 +107,7 @@ import {
   stakeOfFund,
   whoseFund,
 } from './whose-fund.js';
+import { leaveOtherNumbers } from './whose-number.js';
 
 /*
  * What a table holds and which of its columns is what (decision 0041, D7). Every kind is tried:
@@ -160,6 +163,8 @@ export interface ColumnUse {
   couldBe?: { field: string; asked: string };
   /** Why it is not read is said already, of the columns of the sheet it was put together from. */
   isSaid?: true;
+  /** It names whoever a payment is with: the rows that are of no investment, zero-based, with the reason of each. */
+  others?: ReadonlyMap<number, string>;
 }
 
 /** A question the rows of a sheet wait on, that is no field of its kind. */
@@ -858,6 +863,10 @@ class Trial {
       sayWhereCostGoes(uses);
     }
     if (kind === 'cash_flow') {
+      const known = { names: this.context.known, types: this.typesOfFlows() };
+      notes.push(
+        ...takePayees(kind, this.table, uses, ({ column }) => this.contentsOf(column), known),
+      );
       takeWays(this.table, uses, ({ column }) => this.contentsOf(column));
       this.takeTypes(uses);
       notes.push(...takeOwnDays(uses, ({ column }) => this.contentsOf(column)));
@@ -865,12 +874,14 @@ class Trial {
       this.leaveParts(uses);
       this.goByTypes(uses);
     }
+    leaveOtherNumbers(kind, this.table, uses, this.context.known);
     if (kind === 'contact') this.joinNames(uses);
     if (kind === 'holding') findSale(this.table, uses);
     if (kind === 'fund') leaveNextFund(uses);
     if (kind === 'deal') leaveDayOfStage(this.table, uses, this.context);
     notes.push(...takeOwnMultiple(kind, this.table, uses));
     takeOurShare(kind, this.table, uses);
+    takeNewValue(kind, this.table, uses, this.context.fileName);
     this.keepLatest(uses);
     sayEstimates(uses);
     takeFinal(kind, uses);
