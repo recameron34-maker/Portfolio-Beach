@@ -28,8 +28,9 @@ import { OF_NO_NAMES, ofNoNames } from './list-of-nobody.js';
 import { FileNames } from './names.js';
 import { readOnItsSide, withWholeSides } from './on-its-side.js';
 import { OTHER_LIST, isHeadOfList, otherList } from './other-lists.js';
-import { isOfPlans } from './plan-words.js';
 import { withoutOthers } from './people-of-others.js';
+import { besideVehicles } from './plan-by-year.js';
+import { isOfPlans } from './plan-words.js';
 import { plannedSheet, withPlanned } from './planned.js';
 import { BOOK_ANSWERS } from './questions.js';
 import { askOfNames, recognizeAcross } from './read-across.js';
@@ -1042,6 +1043,16 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     saysMore.set(draft, sheet);
   }
   const read = drafts.map((draft) => (saysMore.has(draft) ? null : readDraft(draft, file)));
+  const asPlanned = read.flatMap((one) => one?.sheet ?? []);
+  for (const [i, draft] of drafts.entries()) {
+    const sheet = read[i]?.sheet;
+    if (sheet === undefined || draft.table === null || draft.choice?.kind !== undefined) continue;
+    const finding = besideVehicles(sheet, asPlanned);
+    if (finding === null) continue;
+    draft.turned = null;
+    draft.recognition = notRead(draft.table, 'commitment_plan', finding);
+    read[i] = readDraft(draft, file);
+  }
   const hasFigures = read.some((one) => one?.rows.some(({ kind }) => kind === 'holding') === true);
   file.details.settle(hasFigures);
   const rows = drafts.flatMap((draft, i) => {

@@ -20,6 +20,7 @@ import { fieldOfLabel } from './labels.js';
 import type { FileNames } from './names.js';
 import { noAccount } from './no-account.js';
 import { readOnItsSide } from './on-its-side.js';
+import { isPlanByYear } from './plan-by-year.js';
 import {
   NO_FIGURE_AT_ALL,
   cellsHeld,
@@ -875,6 +876,8 @@ export function recognizeByFigure(
 ): ReadByFigure | null {
   const { kind, given = {} } = context;
   if (kind !== undefined && DAY_OF[kind] === undefined && kind !== 'cash_flow') return null;
+  if (kind === undefined && isPlanByYear(table, wordsAround(table, context.fileName, context.only)))
+    return null;
   const across = namesAcross(table.grid, table);
   const isOfNames = across.length === 1;
   const sections = answered(context, 'sections');

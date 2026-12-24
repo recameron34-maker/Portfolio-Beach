@@ -31,7 +31,7 @@ export interface Left {
   reason: (over: Over) => string;
   /** Something is lost with it. */
   isLost: boolean;
-  is: 'a check' | 'a share' | 'a sum' | 'of nobody' | 'given once';
+  is: 'a check' | 'a share' | 'a sum' | 'of nobody' | 'given once' | 'done';
 }
 
 /** What the figures under the names are. */
@@ -136,7 +136,7 @@ export function notTheSum(
 
 /* ---- Rows that begin with what they are of ---- */
 
-const NO_FIGURE = 'It has no figure under any name.';
+export const NO_FIGURE = 'It has no figure under any name.';
 const UNDER_THE_TOTAL = 'It stands under the total.';
 const A_PART = 'It is a part of the rows over it.';
 /** What begins a line that says more of the ones over it: "of which signed". */
