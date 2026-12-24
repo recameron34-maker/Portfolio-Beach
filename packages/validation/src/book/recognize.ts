@@ -83,6 +83,7 @@ import {
   paidOnNoDay,
 } from './payments.js';
 import { takePayees } from './payees.js';
+import { takePeople } from './main-contact.js';
 import { partsOfNames } from './people.js';
 import { isPivot, leavePivot, PIVOT_OF_OTHERS } from './pivot.js';
 import type { BookQuestion } from './questions.js';
@@ -902,6 +903,7 @@ class Trial {
     }
     leaveOtherNumbers(kind, this.table, uses, this.context.known);
     if (kind === 'contact') this.joinNames(uses);
+    takePeople(kind, this.table, uses);
     if (kind === 'holding') findSale(this.table, uses);
     if (kind === 'fund') leaveNextFund(uses);
     if (kind === 'deal') leaveDayOfStage(this.table, uses, this.context);
@@ -1539,6 +1541,17 @@ const TOLD_APART: readonly (readonly [BookKind, BookKind, Rule])[] = [
     'security',
     (schedule) => (has(schedule, 'value', 'paidIn', 'committed') ? other : 'security'),
   ]),
+  // A list of sponsors can name whom to call at each. What the sheet is called says which it is.
+  [
+    'contact',
+    'sponsor',
+    (_, sponsor, { named }) => {
+      if (named === 'contact') return 'contact';
+      return named === 'sponsor' && has(sponsor, 'tier', 'geography', 'strategy')
+        ? 'sponsor'
+        : null;
+    },
+  ],
   // A look through a fund lists what the fund holds, with figures that are not ours. Either could
   // have a fund, a company, a cost and a value, and what we hold ourselves is the commoner sheet.
   [

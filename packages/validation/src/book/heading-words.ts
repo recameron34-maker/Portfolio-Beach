@@ -502,15 +502,18 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
   },
   contact: {
     fullName: [
-      'name|full name|contact|contact name|contact person|person|person name|individual|name of contact',
+      `name|full name|contact|contact name|contact person|person|person name|individual|name of contact|contact 1|contact name 1|name 1|${each('main|key|primary|lead|principal|our|day to day', 'contact|contact name|contact person')}`,
     ],
     sponsor: [
       `${SPONSOR}|firm|firm name|organization|organization name|company|company name|employer|institution|affiliation`,
       'account|account name|business|partner',
     ],
-    email: ['email|email address|work email|business email|primary email|email 1', 'mail|address'],
+    email: [
+      `email|email address|work email|business email|primary email|email 1|${each('contact|contact person|main contact|key contact|primary contact|lead contact', 'email|email address')}`,
+      'mail|address',
+    ],
     title: [
-      'title|job title|role|position|job|designation|job function|position title',
+      `title|job title|role|position|job|designation|job function|position title|${each('contact|contact person|main contact|key contact|primary contact|lead contact', 'title|role|position')}`,
       'function|seniority',
     ],
   },
