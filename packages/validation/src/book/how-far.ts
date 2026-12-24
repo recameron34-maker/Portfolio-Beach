@@ -1,5 +1,6 @@
 import type { BookKind } from '@pb/contracts';
 import type { Heading } from './headings.js';
+import { isShortOfCertain, saysHowLikely } from './how-likely.js';
 import {
   IS_MADE,
   OF_ITS_EXIT,
@@ -167,11 +168,16 @@ function weigh(said: ReadonlySet<Says>, kind: BookKind): ((says: Says) => Verdic
  * are no proposals, and where no word of it tells how far a row is.
  */
 export function howFarBy(
-  heading: Pick<Heading, 'key'>,
+  heading: Pick<Heading, 'key' | 'text'>,
   texts: ReadonlySet<string>,
   kind: BookKind,
   lists: TermLists,
 ): ((text: string) => Verdict) | null {
+  // Certain or still to come: what has a probability is not made.
+  if (saysHowLikely(heading) && (canBeProposed(kind) || kind === 'client'))
+    return [...texts].some(isShortOfCertain)
+      ? (text) => (isShortOfCertain(text) ? 'open' : 'made')
+      : null;
   if (kind === 'client') {
     const isNone = noClientBy(heading, texts);
     return isNone && ((text) => (isNone(text) ? 'open' : 'made'));

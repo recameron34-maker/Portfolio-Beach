@@ -7,6 +7,7 @@ import { currencyNamed } from './currencies.js';
 import { datesAmong, headingKey, onlyDay, piecesOf, readHeading } from './headings.js';
 import { howFarBy, isLineOfGap } from './how-far.js';
 import type { Unplaced, Verdict } from './how-far.js';
+import { saysHowLikely } from './how-likely.js';
 import { canBeProposed, saysHowFar } from './in-pipeline.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
@@ -281,7 +282,7 @@ const UNDECIDED =
 const isStatus = ({ field, column: { heading }, strength }: ColumnUse): boolean =>
   (field === null || field === 'note') &&
   strength !== 'given' &&
-  (STATUS.has(heading.key) || saysHowFar(heading));
+  (STATUS.has(heading.key) || saysHowFar(heading) || saysHowLikely(heading));
 const statusIs = (
   { heading }: Pick<TableColumn, 'heading'>,
   status: string,
@@ -751,13 +752,16 @@ class Sorter {
   /** Why a row is a proposal: its status says so, and nothing was paid on it or is worth anything yet. */
   private whyOpen(row: number): string | null {
     for (const [column, verdictOf] of this.proposals) {
-      const status = this.cell(row, column.index)?.text.trim() ?? '';
+      const { text = '', kind, percent } = this.cell(row, column.index) ?? {};
+      const status = text.trim();
       const verdict = verdictOf(status);
       if (verdict === 'made') continue;
       if (this.wasMade(row)) continue;
       if (verdict === 'open' || this.input.standing === 'no') {
         this.out.weighed.add(column);
-        return statusIs(column, status, this.elsewhere(row, column.index));
+        const isShare = kind === 'number' && percent === true;
+        const shown = isShare ? `${D(status).times('100').toFixed()}%` : status;
+        return statusIs(column, shown, this.elsewhere(row, column.index));
       }
       if (this.input.standing !== 'yes') this.out.unplaced.set(row, { column, status });
     }

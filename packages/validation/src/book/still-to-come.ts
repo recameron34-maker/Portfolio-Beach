@@ -1,6 +1,6 @@
 import { containingQuarterEnd, dateWords } from '@pb/calc';
 import type { BookFinding, BookKind } from '@pb/contracts';
-import { say } from './say.js';
+import { inSentence, say } from './say.js';
 import { DAY_OF } from './sections.js';
 import { dateParts, isUnplaced, letteredPeriod } from './values.js';
 
@@ -42,6 +42,14 @@ const OWN_DAYS: Partial<Record<BookKind, Readonly<Record<string, (when: string) 
   commitment: { commitmentDate: ofPromise, asOf: ofFigures },
   client_commitment: { commitmentDate: ofPromise },
 };
+
+/** What of a row lies ahead, and what that makes of it. */
+function whyOf(kind: BookKind, { field, called, ...when }: DayOfRow): string {
+  const day = whenOf(when);
+  if (called === undefined) return OWN_DAYS[kind]?.[field]?.(day) ?? ofFigures(day);
+  const so = kind === 'holding' ? 'it is not held' : 'nothing is committed';
+  return `Its ${inSentence(called)} is ${notCome(day)}, so ${so}.`;
+}
 
 /** The fields of a kind that hold such a day. */
 export const ownDaysOf = (kind: BookKind): readonly string[] => Object.keys(OWN_DAYS[kind] ?? {});
@@ -104,6 +112,8 @@ export interface DayOfRow extends When {
   field: string;
   /** What the row is of, for telling a slip on one of them from figures that run on for all. */
   of: string;
+  /** The heading of a column that says when the row should be made: "Expected closing". */
+  called?: string | undefined;
   /** Whether it stands in the headings over the figures, and not on the row or on a line over it. */
   isAcross: boolean;
 }
@@ -124,9 +134,16 @@ export const ALL_AHEAD = 'to_come';
 export const RUNS_AHEAD = 'runs_ahead';
 
 /** What is said of a sheet on which nothing has happened yet. */
-export function allAhead(days: readonly When[]): BookFinding {
+export function allAhead(days: readonly (When & Pick<DayOfRow, 'called'>)[]): BookFinding {
   const [first = { day: '' }] = [...days].sort((a, b) => (a.day < b.day ? -1 : 1));
   const when = `${first.said === undefined ? 'on' : 'in'} ${whenOf(first)}`;
+  const { called } = first;
+  if (called !== undefined && days.every((one) => one.called === called))
+    return say(
+      ALL_AHEAD,
+      'warning',
+      `By its "${called}", every row on it is still to close, the first ${when}, so nothing is read. If one has closed already, write that day in the file and add the file again.`,
+    );
   return say(
     ALL_AHEAD,
     'warning',
@@ -177,13 +194,10 @@ export function stillToCome(
     isTold: () => boolean;
   },
 ): StillToCome {
-  const says = OWN_DAYS[kind];
   const ahead = days.filter(({ day }) => isAhead(day, today));
-  if (says === undefined || today === undefined || ahead.length === 0) return NOTHING;
+  if (today === undefined || ahead.length === 0) return NOTHING;
   const rows = new Map<number, string>();
-  for (const one of ahead)
-    if (!rows.has(one.row))
-      rows.set(one.row, says[one.field]?.(whenOf(one)) ?? ofFigures(whenOf(one)));
+  for (const one of ahead) if (!rows.has(one.row)) rows.set(one.row, whyOf(kind, one));
   const isPaid = kind === 'cash_flow';
   const main = days.filter(({ field }) => field === mainDayOf(kind));
   if (rows.size === count) {

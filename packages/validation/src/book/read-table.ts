@@ -35,6 +35,7 @@ import { EXCHANGE_RATE } from './heading-words.js';
 import { EITHER_INVESTMENT } from './headings.js';
 import { askHowFar, leavesOut, waitsForAnswer } from './how-far.js';
 import type { Unplaced } from './how-far.js';
+import { saysWhenItCloses } from './how-likely.js';
 import { BOOK_KIND_SPECS, bookField, opensAlone, statesFigure } from './kinds.js';
 import type { BookField } from './kinds.js';
 import { isSameVehicle } from './names.js';
@@ -42,6 +43,7 @@ import { measureIn, UNIT_WORDS, unmarked } from './measures.js';
 import type { Measure } from './measures.js';
 import { nameOfNobody } from './no-names.js';
 import { orChoose } from './no-place.js';
+import { ONCE_MADE } from './not-made.js';
 import { noteOfOtherCase, oddAmounts, oddShares } from './odd-figures.js';
 import type { ReadFigure } from './odd-figures.js';
 import { takeOwnSigns } from './own-signs.js';
@@ -64,7 +66,14 @@ import { OF_POSITIONS, isSecurity, withoutSecurity } from './securities.js';
 import { columnOfFinal, estimatesIn } from './final-line.js';
 import type { Fact, SheetFacts } from './sheet-facts.js';
 import { against, isSaidIn, trustOf } from './sheet-facts.js';
-import { RUNS_AHEAD, ownDaysOf, stillToCome, timeAhead, whyAhead } from './still-to-come.js';
+import {
+  RUNS_AHEAD,
+  isAhead,
+  ownDaysOf,
+  stillToCome,
+  timeAhead,
+  whyAhead,
+} from './still-to-come.js';
 import type { DayOfRow } from './still-to-come.js';
 import { IN_THE_HEADINGS, cellAt, cornerOf, rowAt } from './table.js';
 import type { GridTable, TableColumn } from './table.js';
@@ -323,6 +332,8 @@ const isOver = ({ sections }: RecordRow, key: string): boolean =>
 
 /** Whether a column of days is put together from the headings over the figures. */
 const isInHeadings = ({ use }: ReadColumn): boolean => use.column.place === IN_THE_HEADINGS;
+/** The day an investment or a commitment was made on, by the field that keeps it. */
+const isDone = (field: string): boolean => field === 'entryDate' || field === 'commitmentDate';
 
 /** Whether a row gives a field: a cell that cannot be read was filled in all the same. */
 const givenBy =
@@ -569,17 +580,42 @@ class TableReader {
       return day === null ? null : { day, isAcross: false };
     };
     return records.flatMap((record) => {
-      const days = own.flatMap((field) => {
+      const { index: row } = record;
+      const line = table.origin?.row(row) ?? row;
+      const given = own.flatMap((field) => {
         const found = dayOf(record, field);
-        const { index: row } = record;
-        const line = table.origin?.row(row) ?? row;
         return found === null ? [] : [{ row, line, field, ...found }];
       });
+      const isHad = given.some(({ field, day }) => isDone(field) && !isAhead(day, file.today));
+      const toClose = isHad ? null : this.closesAhead(record);
+      const days = toClose === null ? given : [...given, { row, line, ...toClose }];
       if (days.length === 0) return [];
       const names = IDENTITY[kind].flatMap((key) => this.fields.get(key) ?? []);
       const of = JSON.stringify(names.map((column) => this.valueOn(record, column)));
       return days.map((day) => ({ ...day, of }));
     });
+  }
+  /** The day a row should be closed on, by a column that gives it, where that lies ahead and nothing moved yet. */
+  private closesAhead(
+    record: RecordRow,
+  ): Pick<DayOfRow, 'field' | 'day' | 'said' | 'called' | 'isAcross'> | null {
+    const { table, kind, file, recognition } = this.input;
+    const isMade = [...ONCE_MADE].some((key) =>
+      (this.fields.get(key) ?? []).some((column) =>
+        /[1-9]/.test(this.valueOn(record, column) ?? ''),
+      ),
+    );
+    if (isMade || [...this.given.keys()].some(isDone)) return null;
+    for (const { column, field, strength } of recognition.columns) {
+      if (field !== null || strength === 'given' || !saysWhenItCloses(column.heading, kind))
+        continue;
+      const { kind: is = 'empty', text = '' } = table.grid.rows[record.index]?.[column.index] ?? {};
+      const day = is === 'date' && isAhead(text, file.today) ? { day: text } : null;
+      const time = is === 'date' ? day : timeAhead(text, file.today);
+      if (time !== null)
+        return { ...time, field: 'closing', called: column.heading.text, isAcross: false };
+    }
+    return null;
   }
   /** Whether what a column gives a row stands in the headings over it: so in a table put together. */
   private isOverRow({ index }: RecordRow, column: ReadColumn): boolean {

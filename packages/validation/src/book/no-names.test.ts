@@ -166,14 +166,12 @@ describe('a row whose name is none', () => {
     expect(saidLines(sheetOf(reading)).join('\n')).not.toContain('Check that no row is missing');
   });
 
-  it.each([
-    ['Total incl. approved, not funded', 'a total'],
-    ['Total incl. cash', 'a total'],
-    ['Grand total with approved', 'a total'],
-  ])('is no holding: %s', (name, what) => {
-    const reading = read(
-      'Holdings',
-      `
+  it.each(['Total incl. approved, not funded', 'Total incl. cash', 'Grand total with approved'])(
+    'is no holding: %s',
+    (name) => {
+      const reading = read(
+        'Holdings',
+        `
       Sample Harbour Co-Invest III: holdings at 30 September 2026 (USD)
       Company | Cost | Fair value
       Sample Cedar Dental | 12,500,000 | 21,250,000
@@ -181,10 +179,16 @@ describe('a row whose name is none', () => {
       Total | 27,500,000 | 37,750,000
       ${name} | 35,000,000 | 45,000,000
       `,
-    );
-    expect(namesOn(reading, 'company')).toEqual(['Sample Cedar Dental', 'Trial Falcon Logistics']);
-    expect(skippedLines(sheetOf(reading)).at(-1)).toBe(`6: "${name}" is ${what} and no name.`);
-  });
+      );
+      expect(namesOn(reading, 'company')).toEqual([
+        'Sample Cedar Dental',
+        'Trial Falcon Logistics',
+      ]);
+      expect(skippedLines(sheetOf(reading)).at(-1)).toBe(
+        '6: It is a total of other rows, and is not compared with them here.',
+      );
+    },
+  );
 
   it.each([
     ['2026', '2150000', 'a number'],
