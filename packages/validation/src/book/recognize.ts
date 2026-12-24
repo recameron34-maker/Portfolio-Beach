@@ -1826,7 +1826,11 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
       : whose?.is === 'ours' && called === 'fund_holding'
         ? 'holding'
         : called;
-  const [best, ...others] = rank(tries, named);
+  // What one of our own vehicles holds is no fund of a sponsor's, whatever else the list says of it.
+  const [best, ...others] = rank(
+    whose?.is === 'ours' ? tries.filter(({ kind }) => kind !== 'fund_holding') : tries,
+    named,
+  );
   // A sponsor's fund has a place for the fees of our own vehicles, and a vehicle has none.
   const vehicle = tries.find(({ kind }) => kind === 'vehicle');
   if (best?.kind === 'fund' && vehicle?.possible === true)
