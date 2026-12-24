@@ -1,14 +1,21 @@
-import { D } from '@pb/calc';
 import type { BookFinding, BookSheet } from '@pb/contracts';
-import { normalizeName } from '../linking.js';
-import { withoutDays } from './beside-name.js';
-import { isCompanyLike, isFundLike, isNumbered, isVehicleLike } from './contents.js';
-import { isSameVehicle, wordsOfName } from './names.js';
+import { daysApart } from './days-apart.js';
 import { NO_PAYMENT } from './no-payment.js';
+import { sumsOn } from './paid-in-parts.js';
+import type { Sum } from './paid-in-parts.js';
+import {
+  areSisters,
+  isOfAnother,
+  isSameWay,
+  listsOf,
+  nameOf,
+  samenessOf,
+  textOf,
+} from './payment-lists.js';
+import type { Amount, List, PaidTwiceInput, Part, Payment, Standing } from './payment-lists.js';
 import type { BookReadRow } from './reading.js';
 import { REASONS } from './rows.js';
 import { listed, moneyWords, say } from './say.js';
-import { isOfSheet } from './sheet-words.js';
 
 /*
  * The same payments on two sheets of one file (decision 0041, D51): on the list of all of them and
@@ -24,42 +31,6 @@ import { isOfSheet } from './sheet-words.js';
  * share their deals in halves, nothing is left out.
  */
 
-type Amount = ReturnType<typeof D>;
-const ZERO = D('0');
-
-type Way = 'out' | 'in';
-/** One amount of a payment. A row can have one for each type. */
-interface Part {
-  date: string;
-  amount: Amount;
-  way: Way | null;
-  /** The way is read from the sign, which some lists write the other way round. */
-  isBySign: boolean;
-}
-interface Payment {
-  row: BookReadRow;
-  parts: readonly Part[];
-}
-interface Standing {
-  payment: Payment;
-  part: Part;
-}
-/** A sheet of payments. */
-interface List {
-  sheet: BookSheet;
-  payments: readonly Payment[];
-  byDay: ReadonlyMap<string, readonly Standing[]>;
-  /** How far its amounts are rounded: 100,000 where they are in millions with one digit, 0 in full. */
-  step: Amount;
-  /** Its currency is said nowhere, and the one of the book stands in for it. */
-  isBookCurrency: boolean;
-  /** What it is called, its tab first and then the titles over it, without the days in them. */
-  names: readonly string[];
-  /** How much it says of each payment, for the one of two sheets that is read. */
-  says: number;
-  /** A person said that it holds payments. */
-  isChosen: boolean;
-}
 /** A payment, and the one of another sheet that it is. */
 interface Same {
   payment: Payment;
@@ -70,214 +41,13 @@ interface Same {
   isRounded: boolean;
 }
 
-export interface PaidTwiceInput {
-  sheets: readonly BookSheet[];
-  rows: readonly BookReadRow[];
-  /** Whether a person said that a sheet holds payments: then it is read as it is. */
-  isChosen: (sheet: string) => boolean;
-  /** What a sheet is called: its tab, then the titles over its table. */
-  namesOf: (sheet: string) => readonly string[];
-  /** A row of a sheet on one line. */
-  lineOf: (sheet: string, row: number) => string;
-  /** Told of each row that is left out, so that no question is asked for it. */
-  leave: (sheet: string, row: number) => void;
-}
-
-/* ---- The payments of a sheet ---- */
-
-const BY_COLUMN = [
-  ['contribution', 'out'],
-  ['distribution', 'in'],
-  ['recallable', 'in'],
-  ['fee', 'out'],
-  ['expense', 'out'],
-] as const;
-const OUT = new Set(['flow_type.contribution', 'flow_type.fee', 'flow_type.expense']);
-
-function partsOf({ values }: BookReadRow): Part[] {
-  const { date = null, amount = null, flowType = null } = values;
-  if (typeof date !== 'string') return [];
-  const partOf = (given: unknown, way: Way | null): Part[] => {
-    const value = typeof given === 'string' ? D(given) : ZERO;
-    const bySign = value.isNegative() ? 'out' : 'in';
-    return value.isZero()
-      ? []
-      : [{ date, amount: value.abs(), way: way ?? bySign, isBySign: way === null }];
-  };
-  const columns = BY_COLUMN.flatMap(([field, way]) => partOf(values[field], way));
-  if (columns.length > 0) return columns;
-  return partOf(amount, flowType === null ? null : OUT.has(String(flowType)) ? 'out' : 'in');
-}
-
-const textOf = ({ row: { values } }: Payment, field: string): string | null => {
-  const value = values[field] ?? null;
-  return typeof value === 'string' ? value : null;
-};
-const NAMES = ['company', 'fund'] as const;
-const nameOf = (payment: Payment): string | null =>
-  textOf(payment, 'company') ?? textOf(payment, 'fund');
-
-/** How far the amounts of a sheet in thousands or millions are rounded. */
-function stepOf({ scale, columns }: BookSheet, payments: readonly Payment[]): Amount {
-  let step = columns.reduce((most, one) => {
-    const unit = D(one.scale);
-    return unit.gt(most) ? unit : most;
-  }, D(scale));
-  const amounts = payments.flatMap(({ parts }) => parts.map(({ amount }) => amount));
-  while (step.gt(1) && amounts.some((amount) => !amount.mod(step).isZero())) step = step.div(10);
-  return step.gt(1) ? step : ZERO;
-}
-
-const BOOK_CURRENCY = /^the currency of the book\b/;
-
-/**
- * What a sheet is worth reading for: whose its payments are before all else, then their currency,
- * then what they come to exactly, then what each was for.
- */
-function saysOf({ payments, isBookCurrency, step }: Omit<List, 'says'>): number {
-  const own = payments.reduce(
-    (sum, payment) =>
-      sum +
-      ((nameOf(payment) ?? textOf(payment, 'investmentNumber')) === null ? 0 : 100) +
-      (payment.parts.some(({ isBySign }) => !isBySign) ? 10 : 0) +
-      ['vehicle', 'client', 'fund', 'investmentNumber', 'note'].filter(
-        (field) => textOf(payment, field) !== null,
-      ).length,
-    0,
-  );
-  return own / payments.length + (isBookCurrency ? 0 : 50) + (step.isZero() ? 20 : 0);
-}
-
-function listOf(sheet: BookSheet, rows: readonly BookReadRow[], input: PaidTwiceInput): List {
-  const read = rows.map((row) => ({ row, parts: partsOf(row) }));
-  // Without a type a sign tells the way only where the sheet has both, or writes money paid as such.
-  const isSigned = read.some(({ parts }) =>
-    parts.some(({ way, isBySign }) => isBySign && way === 'out'),
-  );
-  const payments: Payment[] = read
-    .filter(({ parts }) => parts.length > 0)
-    .map(({ row, parts }) => ({
-      row,
-      parts: parts.map((part) => (part.isBySign && !isSigned ? { ...part, way: null } : part)),
-    }));
-  const byDay = new Map<string, Standing[]>();
-  for (const payment of payments)
-    for (const part of payment.parts) {
-      const known = byDay.get(part.date);
-      if (known === undefined) byDay.set(part.date, [{ payment, part }]);
-      else known.push({ payment, part });
-    }
-  const list = {
-    sheet,
-    payments,
-    byDay,
-    step: stepOf(sheet, payments),
-    isBookCurrency: sheet.fixed.some(
-      ({ field, from }) => field === 'currency' && BOOK_CURRENCY.test(from),
-    ),
-    names: input.namesOf(sheet.name).map(withoutDays),
-    isChosen: input.isChosen(sheet.name),
-  };
-  return { ...list, says: saysOf(list) };
-}
-
-/* ---- Names ---- */
-
-/**
- * Whether one name is the other, written shorter: "Cedar" for "Trial Cedar Holdings". A letter or
- * a number more makes it a sister: "Fund VI" is not "Fund VI-A".
- */
-function isSameName(one: string, other: string): boolean {
-  if (normalizeName(one) === normalizeName(other) || isSameVehicle(one, other)) return true;
-  const [short = [], long = []] = [one, other].map(wordsOfName).sort((a, b) => a.length - b.length);
-  return (
-    short.every((word) => long.includes(word)) &&
-    !isOfSheet(short.join(' ')) &&
-    !long.some((word) => !short.includes(word) && /^(?:\d+|[a-z]|[ivx]+)$/.test(word))
-  );
-}
-
-/** The tabs a workbook comes with. */
-const NEW_TAB = /^(?:sheet|tab|tabelle|feuil|hoja|foglio|blad)\s?\d*$/i;
-/** Whether a name says nothing of its own beside a list: every word is of sheets, or the list has it. */
-const isKnownOn = (name: string, { payments }: List): boolean =>
-  isOfSheet(name) ||
-  NEW_TAB.test(name) ||
-  payments.some((payment) =>
-    [...NAMES, 'vehicle', 'client'].some((field) => {
-      const own = textOf(payment, field);
-      return own !== null && isSameName(name, own);
-    }),
-  );
-
-const isVehicle = (name: string): boolean => isVehicleLike(name) || isNumbered(name);
-/**
- * Whether two lists are of two vehicles, by what their tabs are called: "Co-Invest I" beside
- * "Co-Invest II". "maybe" where only one has a name, or the names could be of anything.
- */
-function areSisters(list: List, other: List): 'yes' | 'maybe' | 'no' {
-  const own = list.names.slice(0, 1).find((name) => !isKnownOn(name, other));
-  const another = other.names.slice(0, 1).find((name) => !isKnownOn(name, list));
-  if (own !== undefined && another !== undefined) {
-    if (isSameName(own, another)) return 'no';
-    return isVehicle(own) && isVehicle(another) ? 'yes' : 'maybe';
-  }
-  return [own, another].some((name) => name !== undefined && isVehicle(name)) ? 'maybe' : 'no';
-}
-/** Whether a list that names nobody is called by a name that is not on the other. */
-const isOfAnother = ({ names: [tab, ...titles] }: List, other: List): boolean =>
-  (tab !== undefined && !isKnownOn(tab, other)) ||
-  titles.some(
-    (title) =>
-      (isCompanyLike(title) || isFundLike(title) || isVehicleLike(title)) &&
-      !isKnownOn(title, other),
-  );
-
-/* ---- The same payment ---- */
-
-/** Whether two payments of one day and one amount can be one, and whether both say whose it is. */
-function sameness(
-  [one, list]: [Payment, List],
-  [other, on]: [Payment, List],
-): 'named' | 'open' | null {
-  const both = (field: string): [string | null, string | null] => [
-    textOf(one, field),
-    textOf(other, field),
-  ];
-  const [vehicle, second] = both('vehicle');
-  if (vehicle !== null && second !== null && !isSameVehicle(vehicle, second)) return null;
-  // What a client pays in is another payment than what the vehicle pays on.
-  const [client, partner] = both('client');
-  if (client !== partner && (client === null || partner === null || !isSameName(client, partner)))
-    return null;
-  const [currency, foreign] = both('currency');
-  if (currency !== foreign && !list.isBookCurrency && !on.isBookCurrency) return null;
-
-  const [number, id] = both('investmentNumber');
-  const pairs = NAMES.map(both).filter(([a, b]) => a !== null && b !== null);
-  if (pairs.length > 0)
-    return pairs.every(([a, b]) => isSameName(a ?? '', b ?? '')) ? 'named' : null;
-  const [name, called] = [nameOf(one), nameOf(other)];
-  if (name !== null && called !== null) return isSameName(name, called) ? 'named' : null;
-  if (number !== null && id !== null)
-    return normalizeName(number) === normalizeName(id) ? 'named' : null;
-  if (name === null && called === null) return number === null && id === null ? null : 'open';
-  // The page of a deal can say whose it is in its tab alone.
-  const isCalled = ({ names }: List, who: string): boolean =>
-    names.some((words) => !isOfSheet(words) && isSameName(words, who));
-  return isCalled(name === null ? list : on, name ?? called ?? '') ? 'named' : 'open';
-}
-
 const isEqual = (one: Amount, other: Amount): boolean => one.eq(other);
 
 /** The payments of a list that stand on another one as well, each with the one it is. */
 function sameOn(list: List, other: List, isTurned: boolean): Same[] {
   const half = (list.step.gt(other.step) ? list.step : other.step).div(2);
   const isNear = (one: Amount, two: Amount): boolean => one.minus(two).abs().lte(half);
-  const isSameWay = (one: Part, two: Part): boolean =>
-    one.way === null ||
-    two.way === null ||
-    (one.way === two.way) !== (isTurned && (one.isBySign || two.isBySign));
+  const sameness = samenessOf(list, other);
   const taken = new Set<Part>();
   const found = new Map<Payment, Same>();
   const look = (wanted: 'named' | 'open', isSame: typeof isEqual): void => {
@@ -292,8 +62,8 @@ function sameOn(list: List, other: List, isTurned: boolean): Same[] {
               !taken.has(one.part) &&
               partners.every((known) => known.part !== one.part) &&
               isSame(part.amount, one.part.amount) &&
-              isSameWay(part, one.part) &&
-              sameness([payment, list], [one.payment, other]) === wanted,
+              isSameWay(part, one.part, isTurned) &&
+              sameness(payment, one.payment) === wanted,
           );
         if (partner !== undefined) partners.push(partner);
       }
@@ -365,6 +135,30 @@ function standOn(same: readonly Same[], of: number): string {
   return `${who} ${count === 1 ? 'stands' : 'stand'} on ${sheets} as well, with the same ${count === 1 ? 'day' : 'days'} and ${amounts}`;
 }
 
+/** The same of payments whose parts are on other sheets. */
+function inParts(sums: readonly Sum[], of: number): string {
+  const count = sums.length;
+  const all = of === 1 ? 'Its payment' : `Its ${of} payments`;
+  const who = count === of ? all : `${count} of its ${of} payments`;
+  const on = new Set(sums.flatMap(({ parts }) => parts.map(({ row }) => row.sheet)));
+  return `${who} ${count === 1 ? 'stands' : 'stand'} in parts on ${listed([...on].map((name) => `"${name}"`))}, which add up to ${count === 1 ? 'it' : 'them'}`;
+}
+/** So many rows are named for the parts of one payment. */
+const ROWS_SAID = 6;
+/** Where the parts of a payment are: "rows 3 and 4 of "Detail"". */
+function placesOf({ parts }: Sum): string {
+  const on = new Map<string, Set<number>>();
+  for (const { row } of parts) on.set(row.sheet, (on.get(row.sheet) ?? new Set()).add(row.row));
+  if ([...on.values()].reduce((sum, rows) => sum + rows.size, 0) > ROWS_SAID)
+    return `${parts.length} payments on ${listed([...on.keys()].map((name) => `"${name}"`))} add`;
+  const places = [...on].map(
+    ([name, rows]) =>
+      `${rows.size === 1 ? 'row' : 'rows'} ${listed([...rows].map(String))} of "${name}"`,
+  );
+  const isOne = on.size === 1 && [...on.values()].every(({ size }) => size === 1);
+  return `${listed(places)} ${isOne ? 'adds' : 'add'}`;
+}
+
 /** What is asked of a sheet, without what no row of it lacks any more. */
 const stillAsked = ({ needs }: BookSheet, rows: readonly BookReadRow[]): BookSheet['needs'] =>
   needs.filter(
@@ -376,6 +170,8 @@ const stillAsked = ({ needs }: BookSheet, rows: readonly BookReadRow[]): BookShe
 interface Judged {
   left: readonly Same[];
   said: readonly Same[];
+  /** The payments whose parts are on other sheets, in the same two. */
+  sums: { left: readonly Sum[]; said: readonly Sum[] };
   rest: readonly BookReadRow[];
   /** What is said besides. */
   more: readonly BookFinding[];
@@ -386,20 +182,23 @@ export function withoutRepeats(input: PaidTwiceInput): {
   sheets: BookSheet[];
   rows: BookReadRow[];
 } {
+  const listOf = listsOf(input);
   const rowsOf = new Map<string, BookReadRow[]>();
   for (const row of input.rows)
     if (row.kind === 'cash_flow') rowsOf.set(row.sheet, [...(rowsOf.get(row.sheet) ?? []), row]);
   const lists = input.sheets
     .flatMap((sheet) => {
       const own = sheet.use && sheet.kind === 'cash_flow' ? (rowsOf.get(sheet.name) ?? []) : [];
-      const list = listOf(sheet, own, input);
+      const list = listOf(sheet, own);
       return list.payments.length === 0 ? [] : [list];
     })
     .sort((a, b) => b.says - a.says || b.payments.length - a.payments.length);
 
   const kept: List[] = [];
-  const changed = new Map<string, BookSheet>();
   const gone = new Set<BookReadRow>();
+  const twice = new Map<string, { left: Same[]; said: Same[]; before: ReadonlySet<string> }>();
+  const restOf = ({ sheet }: List): BookReadRow[] =>
+    (rowsOf.get(sheet.name) ?? []).filter((row) => !gone.has(row));
   for (const list of lists) {
     const [left, said]: [Same[], Same[]] = [[], []];
     for (const other of kept) {
@@ -407,41 +206,111 @@ export function withoutRepeats(input: PaidTwiceInput): {
       const payments = list.payments.filter((payment) => !known.has(payment));
       if (payments.length === 0) break;
       const found = judge({ ...list, payments }, other);
-      const isRead = list.isChosen || other.isChosen;
-      left.push(...(isRead ? [] : found.left));
-      said.push(...found.said, ...(isRead ? found.left : []));
+      left.push(...(list.isChosen ? [] : found.left));
+      said.push(...found.said, ...(list.isChosen ? found.left : []));
     }
     for (const { payment } of left) gone.add(payment.row);
-    const rest = (rowsOf.get(list.sheet.name) ?? []).filter((row) => !gone.has(row));
-    if (left.length > 0 || said.length > 0) {
-      const more = slipsIn(list, kept, left);
-      changed.set(list.sheet.name, entryOf(list, { left, said, rest, more }, input));
-    }
-    if (rest.length > 0) kept.push(listOf(list.sheet, rest, input));
+    twice.set(list.sheet.name, {
+      left,
+      said,
+      before: new Set(kept.map(({ sheet }) => sheet.name)),
+    });
+    const rest = restOf(list);
+    if (rest.length > 0) kept.push(listOf(list.sheet, rest));
   }
+
+  const both = new Set(
+    [...twice.values()].flatMap(({ said }) =>
+      said.flatMap(({ payment, as }) => [payment.row, as.row]),
+    ),
+  );
+  const { read, sums } = withoutSums(kept, both, (row) => gone.add(row));
+  const changed = new Map(
+    lists.flatMap((list): [string, BookSheet][] => {
+      const { name } = list.sheet;
+      const { left = [], said = [], before = new Set<string>() } = twice.get(name) ?? {};
+      const own = sums.get(name) ?? { left: [], said: [] };
+      const others = read.filter(({ sheet }) => before.has(sheet.name));
+      const known = new Set([
+        ...[...left, ...said].flatMap(({ payment, as }) => [payment.row, as.row]),
+        ...[...own.left, ...own.said].flatMap(({ payment, parts }) =>
+          [payment, ...parts].map(({ row }) => row),
+        ),
+      ]);
+      const isKnown = (row: BookReadRow): boolean => known.has(row);
+      const more = [
+        ...(left.length > 1 && isMost(left.length, list.payments.length)
+          ? slipsIn(list, others, isKnown)
+          : []),
+        ...daysApart(list, others, isKnown, PAID_TWICE),
+      ];
+      if ([left, said, own.left, own.said, more].every(({ length }) => length === 0)) return [];
+      const judged = { left, said, sums: own, rest: restOf(list), more };
+      return [[name, entryOf(list, judged, input)]];
+    }),
+  );
   return {
     sheets: input.sheets.map((sheet) => changed.get(sheet.name) ?? sheet),
     rows: input.rows.filter((row) => !gone.has(row)),
   };
 }
 
+type Sums = ReturnType<typeof sumsOn>;
+/**
+ * The lists without the payments whose parts are on others. Once such a part is itself left out
+ * for its own parts, those are the ones to add up, so it is looked again until nothing is found.
+ */
+function withoutSums(
+  lists: readonly List[],
+  known: ReadonlySet<BookReadRow>,
+  leave: (row: BookReadRow) => void,
+): { read: List[]; sums: Map<string, Sums> } {
+  let read = [...lists];
+  const sums = new Map<string, Sums>();
+  for (let isNew = true; isNew;) {
+    isNew = false;
+    for (const { sheet } of lists) {
+      const list = read.find((one) => one.sheet === sheet);
+      if (list === undefined) continue;
+      const others = read.filter((one) => one !== list);
+      const found = sumsOn(list, others, (row) => known.has(row));
+      sums.set(sheet.name, {
+        left: [...(sums.get(sheet.name)?.left ?? []), ...found.left],
+        said: found.said,
+      });
+      if (found.left.length === 0) continue;
+      isNew = true;
+      const left = new Set(found.left.map(({ payment }) => payment));
+      for (const { row } of left) leave(row);
+      const payments = list.payments.filter((payment) => !left.has(payment));
+      const byDay = new Map(
+        [...list.byDay].map(([day, all]) => [day, all.filter(({ payment }) => !left.has(payment))]),
+      );
+      read = read.flatMap((one) =>
+        one !== list ? one : payments.length === 0 ? [] : { ...one, payments, byDay },
+      );
+    }
+  }
+  return { read, sums };
+}
+
 /** Payments of a sheet that is on another almost in full, where the two give another amount. */
-function slipsIn(list: List, kept: readonly List[], left: readonly Same[]): BookFinding[] {
-  if (left.length < 2 || !isMost(left.length, list.payments.length)) return [];
-  const [own, theirs] = [
-    new Set(left.map(({ payment }) => payment)),
-    new Set(left.map(({ as }) => as)),
-  ];
+function slipsIn(
+  list: List,
+  kept: readonly List[],
+  isKnown: (row: BookReadRow) => boolean,
+): BookFinding[] {
+  const sameness = new Map(kept.map((other) => [other, samenessOf(list, other)]));
   return list.payments.flatMap((payment) => {
     const [part] = payment.parts;
-    if (own.has(payment) || part === undefined) return [];
+    if (isKnown(payment.row) || part === undefined) return [];
     for (const other of kept) {
       const near = other.byDay
         .get(part.date)
         ?.find(
           (one) =>
-            !theirs.has(one.payment) &&
-            sameness([payment, list], [one.payment, other]) === 'named' &&
+            !isKnown(one.payment.row) &&
+            sameness.get(other)?.(payment, one.payment) === 'named' &&
             (part.way === null || one.part.way === null || part.way === one.part.way),
         );
       if (near === undefined) continue;
@@ -459,7 +328,7 @@ const ON_ITS_OWN: ReadonlySet<string> = new Set([REASONS.valueAtDate, NO_PAYMENT
 /** The entry of a sheet whose payments, or some of them, stand on another as well. */
 function entryOf(
   { sheet, payments, step }: List,
-  { left, said, rest, more }: Judged,
+  { left, said, sums, rest, more }: Judged,
   { lineOf, leave }: PaidTwiceInput,
 ): BookSheet {
   const findings = [...more];
@@ -468,12 +337,21 @@ function entryOf(
     const message = `${standOn(said, payments.length)}, and both are read. If ${they} the same, leave ${them} out on one of the two.`;
     findings.push(say(PAID_TWICE, 'warning', message));
   }
-  if (left.length === 0) return { ...sheet, findings: [...sheet.findings, ...findings] };
+  if (sums.said.length > 0) {
+    const [they, them] = sums.said.length === 1 ? ['it is', 'it'] : ['they are', 'them'];
+    const message = `${inParts(sums.said, payments.length)}, and all of it is read. If ${they} the same money, leave ${them} out on one of the sheets.`;
+    findings.push(say(PAID_TWICE, 'warning', message));
+  }
+  const all = [...left, ...sums.left];
+  if (all.length === 0) return { ...sheet, findings: [...sheet.findings, ...findings] };
 
-  for (const { payment } of left) leave(sheet.name, payment.row.row);
-  const stand = standOn(left, payments.length);
-  const isOne = left.length === 1;
-  const isInFull = step.isZero() && left.some((one) => one.isRounded);
+  for (const { payment } of all) leave(sheet.name, payment.row.row);
+  const stand = [
+    ...(left.length === 0 ? [] : [standOn(left, payments.length)]),
+    ...(sums.left.length === 0 ? [] : [inParts(sums.left, payments.length)]),
+  ].join(', and ');
+  const isOne = all.length === 1;
+  const isInFull = step.isZero() && all.some((one) => one.isRounded);
   const rounded = isInFull ? ' The amounts are in full here, and rounded there.' : '';
   if (rest.length === 0) {
     const [are, own] = isOne
@@ -481,7 +359,7 @@ function entryOf(
       : ['they are', 'they are payments of their own'];
     const message = `${stand}, so ${are} read once, from there.${rounded} If ${own}, say that this sheet holds cash flows.`;
     // Where only the days and the amounts tell, or the exact amount is lost, it is worth a look.
-    const isSure = left.every((one) => one.isNamed) && rounded === '';
+    const isSure = left.every(({ isNamed }) => isNamed) && rounded === '';
     return {
       ...sheet,
       use: false,
@@ -502,18 +380,23 @@ function entryOf(
     };
   }
   const read = new Set(rest.map(({ row }) => row));
-  const lines = new Map(left.map((one) => [one.payment.row.row, one.as.row]));
+  const lines = new Map([
+    ...left.map(({ payment, as: { row } }): [number, string] => [
+      payment.row.row,
+      `It stands on "${row.sheet}" as well, in row ${row.row}, and is read once, from there.`,
+    ]),
+    ...sums.left.map((sum): [number, string] => [
+      sum.payment.row.row,
+      `It is what ${placesOf(sum)} up to, and is read once, from there.`,
+    ]),
+  ]);
   for (const row of read) lines.delete(row);
   return {
     ...sheet,
     needs: stillAsked(sheet, rest),
     skipped: [
       ...sheet.skipped,
-      ...[...lines].map(([row, as]) => ({
-        row,
-        reason: `It stands on "${as.sheet}" as well, in row ${as.row}, and is read once, from there.`,
-        text: lineOf(sheet.name, row),
-      })),
+      ...[...lines].map(([row, reason]) => ({ row, reason, text: lineOf(sheet.name, row) })),
     ].sort((a, b) => a.row - b.row),
     findings: [
       ...sheet.findings,

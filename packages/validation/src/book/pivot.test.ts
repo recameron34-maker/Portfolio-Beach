@@ -196,6 +196,33 @@ describe('a check', () => {
     }
   });
 
+  it.each([
+    'Check | This file | Administrator | Difference\nCost, Co-Invest I | 66.5 | 66.5 | 0.0\nCost, Co-Invest II | 75.0 | 75.0 | 0.0',
+    'Check | Pack | Ledger | Diff\nCommitment | 113,576 | 113,576 | 0\nCalled | 77,946 | 77,946 | 0',
+    'Company | Our value | Administrator | Variance\nTrial Cedar Labs | 28.9 | 28.9 | 0.0\nDemo Lakeside Hotels | 22.4 | 22.1 | 0.3',
+    'Control | Expected | Actual | OK?\nRows | 14 | 14 | Yes\nTotal cost | 141.5 | 141.5 | Yes',
+    'Test | Result\nCost ties to the ledger | OK\nFMV ties to the statement | OK',
+  ])('sets one figure against another, in whatever file: %s', (lines) => {
+    for (const tab of ['Checks', 'Reconciliation']) {
+      const reading = alone(tab, lines);
+      expect(reading.rows, tab).toEqual([]);
+      expect(sheetOf(reading).needs, tab).toEqual([]);
+      expect(saidLines(sheetOf(reading)), tab).toEqual([
+        'note: It checks figures against each other and holds no records.',
+      ]);
+    }
+  });
+
+  it('is no more than a name over a list of positions, or over payments with a check beside them', () => {
+    const list = alone('Check', TRACKER);
+    expect(sheetOf(list)).toMatchObject({ use: true, kind: 'holding', rowCount: 3 });
+    const payments = `Date | Company | Vehicle | Type | Amount (USD) | Match
+2026-02-17 | Trial Cedar Labs | Sample Beach Co-Invest I | Contribution | 4,000,000 | OK
+2026-05-29 | Trial Cedar Labs | Sample Beach Co-Invest I | Distribution | 1,250,000 | OK`;
+    const paid = alone('Recon', payments);
+    expect(sheetOf(paid)).toMatchObject({ use: true, kind: 'cash_flow', rowCount: 2 });
+  });
+
   it('stays out beside the sheets it checks', () => {
     const checks =
       'Check | Result | Difference\nCost ties to the ledger | OK | 0\nFMV ties | OK | 0';

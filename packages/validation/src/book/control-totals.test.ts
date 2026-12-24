@@ -330,12 +330,13 @@ describe('the control totals of a file', () => {
   });
 
   it('says what the payments of a sheet are, when all of them are of one type', () => {
+    // Of another company than the payments beside it: a payment on two sheets is read once.
     const calls = drawnSheet(
       'Calls',
       `
-      Company                | Vehicle                  | Date       | Type         | Amount     | Currency
-      Example Cedar Holdings | Sample Beach Co-Invest I | 2021-03-15 | Contribution | 10,000,000 | USD
-      Example Cedar Holdings | Sample Beach Co-Invest I | 2024-05-02 | Contribution | 2,000,000  | USD
+      Company             | Vehicle                  | Date       | Type         | Amount     | Currency
+      Example Birch Group | Sample Beach Co-Invest I | 2021-03-15 | Contribution | 10,000,000 | USD
+      Example Birch Group | Sample Beach Co-Invest I | 2024-05-02 | Contribution | 2,000,000  | USD
       `,
     );
     const totals = totalsOf([calls, FLOWS, HOLDINGS]).of();

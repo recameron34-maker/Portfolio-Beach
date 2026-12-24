@@ -48,6 +48,7 @@ import {
 import type { HeadingMatch } from './headings.js';
 import { areOfFigures, comesBack, datedRows } from './history.js';
 import { isInPipeline } from './in-pipeline.js';
+import { takeInKind } from './in-kind.js';
 import { amountIn, isLedger, standApart, standTogether } from './ledger-form.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { markReported } from './local-for-information.js';
@@ -897,6 +898,7 @@ class Trial {
       );
       takeWays(this.table, uses, ({ column }) => this.contentsOf(column));
       this.takeTypes(uses);
+      notes.push(...takeInKind(this.table, uses, ({ column }) => this.contentsOf(column)));
       notes.push(...takeOwnDays(uses, ({ column }) => this.contentsOf(column)));
       readEachOnce(kind, this.table, uses, ({ column }) => this.contentsOf(column));
       this.leaveParts(uses);
@@ -1279,6 +1281,13 @@ const manyOf = (kind: BookKind): string => BOOK_KIND_SPECS[kind].plural.toLowerC
 
 /* ---- Between the kinds ---- */
 
+const IS_CHECK = /^(?:checks?|control totals?|reconciliations?|recon|tie ?outs?)$/i;
+/** What is said of a check that is all its file has. */
+const CHECK_ALONE = 'It checks figures against each other and holds no records.';
+/** What stands over the difference of two figures, or over whether they are the same. */
+const COMPARES =
+  /^(?:diff(?:erence|s)?|delta|variance|results?|ok|match(?:es)?|ties?(?: out)?|pass(?:ed)?)\??$/i;
+
 /** Sheets that say themselves they hold no records. Some say it of the other sheets, and mean nothing without them. */
 const NO_RECORDS: readonly (readonly [RegExp, string, 'of others'?])[] = [
   [
@@ -1290,11 +1299,7 @@ const NO_RECORDS: readonly (readonly [RegExp, string, 'of others'?])[] = [
     'It is a list the other sheets look things up in, and holds no records.',
   ],
   [/\bpivot\b/i, PIVOT_OF_OTHERS, 'of others'],
-  [
-    /^(?:checks?|control totals?|reconciliations?|recon|tie ?outs?)$/i,
-    'It checks the other sheets and holds no records of its own.',
-    'of others',
-  ],
+  [IS_CHECK, 'It checks the other sheets and holds no records of its own.', 'of others'],
 ];
 
 /** What stands over a list of sheets, files and rows, and over no list of investments. */
@@ -1321,6 +1326,26 @@ export function noRecordsReason(sheetName: string, isAlone = false): string | nu
   );
   return said?.[1] ?? null;
 }
+
+/**
+ * Why the sheet of a table holds no records. A check of two figures is one in whatever file it
+ * stands, and an IRR worked out by hand has its payments by day (decision 0041, D51).
+ */
+export function noRecordsOf(table: GridTable, { alone }: SheetContext): string | null {
+  const name = table.grid.name.trim();
+  const isAlone =
+    alone === true &&
+    IS_CHECK.test(name) &&
+    table.columns.some(({ heading }) => COMPARES.test(heading.text.trim())) &&
+    ![...contentsOf(table).values()].some(({ dates, filled }) => dates * 2 > filled);
+  return noRecordsReason(name, alone) ?? (isAlone ? CHECK_ALONE : null);
+}
+
+/** Whether a sheet is a check, so that "Expected | Actual" over its figures asks for no day. */
+export const isCheck = (table: GridTable, context: SheetContext): boolean =>
+  context.kind === undefined &&
+  IS_CHECK.test(table.grid.name.trim()) &&
+  noRecordsOf(table, context) !== null;
 
 /** What the words around a table say it holds: the sheet's name, a title, then the file's own name. */
 export function namedKinds(
@@ -1854,7 +1879,7 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
   if (isPivot(table)) return nothing('sure', leavePivot(table, context));
   // "List" beside other sheets is where they look things up, and alone in its file it is the list.
   const isList = context.only && best !== undefined && /^lists?$/i.test(table.grid.name.trim());
-  const reason = isList ? null : noRecordsReason(table.grid.name, context.alone);
+  const reason = isList ? null : noRecordsOf(table, context);
   if (reason !== null && (best === undefined || best.score < NAMED_SO * 3))
     return nothing('sure', say('no_records', 'note', reason));
   if (whose?.is === 'theirs' && best !== undefined) {
