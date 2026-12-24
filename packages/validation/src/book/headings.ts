@@ -1,4 +1,5 @@
 import type { BookKind } from '@pb/contracts';
+import { withoutAfter } from './after-a-day.js';
 import { headingKey, keyOf, wordsOf } from './heading-key.js';
 import { byNumber, byParts, isSlip, loosely } from './heading-parts.js';
 import type { Look } from './heading-parts.js';
@@ -189,7 +190,10 @@ export function fieldsOfHeading(kind: BookKind, heading: Heading): readonly Head
     meanings.set(heading, known);
   }
   let found = known.get(kind);
-  if (found === undefined) known.set(kind, (found = byLastWord(matchesOf(kind, heading), heading)));
+  if (found === undefined) {
+    found = withoutAfter(heading.text, byLastWord(matchesOf(kind, heading), heading));
+    known.set(kind, found);
+  }
   return found;
 }
 

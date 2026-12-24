@@ -134,15 +134,35 @@ Date | Company | Vehicle | Dividend | Interest
     ]);
   });
 
-  it('leaves a part that is only told of alone', () => {
+  it('takes the part that can be called again out of the distribution it is in', () => {
     const { rows } = readList(`
 Date | Fund | Vehicle | Distribution | Of which recallable
 2026-01-23 | Example Growth Partners III | Sample Beach Fund II | 2450000 | 450000
 2026-05-18 | Trial Buyout Fund IV | Sample Beach Fund II | 1800000 | 0`);
-    expect(rows.map((row) => row.split(' ').slice(0, 3).join(' '))).toEqual([
-      '2026-01-23 distribution 2450000.00',
+    expect(rows).toEqual([
+      '2026-01-23 distribution 2000000.00 recallable 450000.00',
       '2026-05-18 distribution 1800000.00',
     ]);
+  });
+});
+
+describe('the net of a call and a distribution', () => {
+  it.each([
+    ['Gross call', 'Less: distribution', 'Net wire'],
+    ['Call', 'Distribution netted', 'To wire'],
+    ['Capital call', 'Offset by distribution', 'Net amount due'],
+  ])('proves that both columns are money that moved: %s, %s', (call, back, net) => {
+    const { rows, asked, said } = readList(`
+Sample Beach Fund of Funds III, L.P. (USD)
+Due date | Fund | ${call} | ${back} | ${net}
+2026-08-14 | Example Growth Partners IV | 1540000 | (900000) | 640000
+2026-09-03 | Demo Summit Buyout V | 1000000 | 0 | 1000000`);
+    expect(rows.map((row) => row.replace('-900000', '900000'))).toEqual([
+      '2026-08-14 contribution 1540000.00 distribution 900000.00',
+      '2026-09-03 contribution 1000000.00 distribution 0.00',
+    ]);
+    expect(asked).toEqual([]);
+    expect(said).toContain(`"${net}", is not read: it is the net of the columns beside it.`);
   });
 });
 
@@ -275,6 +295,63 @@ Date | Company | Vehicle | Paid | Received | Net invested
       '2022-11-03 contribution 12000000.00',
       '2023-06-30 distribution 925000.00',
       '2024-06-30 distribution 1000000.00',
+    ]);
+  });
+});
+
+describe('what was called and what was paid out on one line', () => {
+  const lines = (net: readonly string[]): string => `
+Sample Alder Fund II | 2026-02-12 | 1400000 | | ${net[0]}
+Example Rowan Fund IV | 2026-04-30 | 600000 | 2700000 | ${net[1]}
+Trial Linden Fund III | 2026-06-15 | 500000 | 100000 | ${net[2]}`;
+  const PAID = [
+    '2026-02-12 contribution 1400000.00',
+    '2026-04-30 contribution 600000.00 distribution 2700000.00',
+    '2026-06-15 contribution 500000.00 distribution 100000.00',
+  ];
+
+  it('is a call and a distribution, and the net of both is no payment', () => {
+    for (const [headings, net] of [
+      ['Called | Distributed | Net to pay / (receive)', ['1400000', '(2100000)', '400000']],
+      ['Capital call | Distribution | Net amount', ['1400000', '-2100000', '400000']],
+      ['Drawn | Received | Net cash', ['-1400000', '2100000', '-400000']],
+      ['Contributions | Distributions | Wired', ['1400000', '-2100000', '400000']],
+    ] as const) {
+      const { rows, said } = readList(`Fund | Date | ${headings}${lines(net)}`, 'Notices');
+      expect(rows, headings).toEqual(PAID);
+      expect(said, headings).toContain('it is the net of the columns beside it');
+    }
+  });
+
+  it('is so where the net stands before them', () => {
+    const { rows, said } = readList(`
+Fund | Date | Net paid | Contribution | Distribution
+Sample Alder Fund II | 2026-02-12 | 1400000 | 1400000 |
+Example Rowan Fund IV | 2026-04-30 | -2100000 | 600000 | 2700000
+Trial Linden Fund III | 2026-06-15 | 400000 | 500000 | 100000`);
+    expect(rows).toEqual(PAID);
+    expect(said).toContain('Column C, "Net paid", is not read: it is the net of the columns');
+  });
+
+  it('takes nothing for a net that is none', () => {
+    // A tax taken off, a fee on top, and calls and distributions that have nothing to do with a third.
+    const taxed = readList(`
+Fund | Date | Net received | Gross distribution | Withholding tax
+Sample Alder Fund II | 2026-02-12 | 1350000 | 1400000 | 50000
+Example Rowan Fund IV | 2026-04-30 | 580000 | 600000 | 20000`);
+    expect(taxed.rows).toEqual([
+      '2026-02-12 distribution 1350000.00',
+      '2026-04-30 distribution 580000.00',
+    ]);
+    const { rows } = readList(`
+Fund | Date | Contribution | Distribution | Recallable
+Sample Alder Fund II | 2026-02-12 | 1400000 | |
+Example Rowan Fund IV | 2026-04-30 | | 2700000 | 600000
+Trial Linden Fund III | 2026-06-15 | 500000 | 100000 | 100000`);
+    expect(rows).toEqual([
+      '2026-02-12 contribution 1400000.00',
+      '2026-04-30 distribution 2700000.00 recallable 600000.00',
+      '2026-06-15 contribution 500000.00 distribution 100000.00 recallable 100000.00',
     ]);
   });
 });

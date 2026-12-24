@@ -50,6 +50,7 @@ import { BOOK_ANSWERS, answerTo, scaleOf } from './questions.js';
 import type { BookQuestion } from './questions.js';
 import { cityAndCountry } from './cities.js';
 import type { BookCell, BookReadRow } from './reading.js';
+import { splitRecallable } from './recallable-part.js';
 import type { ColumnUse, Recognition } from './recognize.js';
 import { settleCurrencies } from './row-currency.js';
 import type { RowSaid } from './row-currency.js';
@@ -478,6 +479,8 @@ class TableReader {
       (record) => currencies.get(record) ?? null,
       within,
     );
+    const recallable = splitRecallable(kind, table, recognition.columns, lines);
+    if (recallable !== null) this.findings.push(recallable);
     // A column that gives two fields is shown with the first.
     const byColumn = new Map([...this.read.columns].reverse().map((one) => [one.index, one]));
     return {
@@ -1593,6 +1596,12 @@ class TableReader {
     { at, text, row }: Place,
     findings: BookFinding[],
   ): void {
+    // The column an amount stands in says what it is, and the words beside it are only a remark.
+    const isRemark =
+      field.key === 'flowType' &&
+      !this.fields.has('amount') &&
+      (this.fields.has('contribution') || this.fields.has('distribution'));
+    if (isRemark && code === 'unknown_term') return;
     findings.push(say(code, this.weightOf(field), message, field.key, at));
     if (code === 'unknown_term')
       this.input.file.unlisted.meet(field, text, this.input.table.name, row);

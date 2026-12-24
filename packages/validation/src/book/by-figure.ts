@@ -7,10 +7,12 @@ import { placeOf } from './columns.js';
 import { isFundLike, isOurs, isVehicleLike, mostAre } from './contents.js';
 import { coversOf } from './covers.js';
 import type { Length } from './covers.js';
+import { areDaysOfPayments } from './days-of-payments.js';
+import type { DayOver } from './days-of-payments.js';
 import { GIVES_NAME, figureRows, isSomebody, sentence } from './figure-rows.js';
 import type { FigureRows, OverRows } from './figure-rows.js';
-import { OVER_A_YEAR, figureOf, saysLtm, wordsAround } from './figures.js';
-import type { Words } from './figures.js';
+import { OVER_A_YEAR, figureOf, isPaid, saysLtm, wordsAround } from './figures.js';
+import type { Named, Words } from './figures.js';
 import { ONE_QUARTER } from './heading-words.js';
 import { isOtherDay, readHeading, wordsBeside } from './headings.js';
 import { shortOfAYear } from './how-long.js';
@@ -115,6 +117,10 @@ interface Kept extends Unit {
   row: number;
 }
 
+/** Whether a row gives what was called or paid out, or names no figure. */
+const isOfPayments = (one: Named | null): boolean =>
+  one === null || one.is === 'moved' || (one.is === 'figure' && isPaid(one.heading));
+
 class ByFigure {
   private readonly side: Unfolded;
   private readonly isDated: boolean;
@@ -140,10 +146,19 @@ class ByFigure {
     return this.table.grid.rows[row]?.[column];
   }
 
+  /** The day over each column that has one. */
+  private days(): DayOver[] {
+    return this.rows.values.flatMap(({ column: { index, heading } }) =>
+      heading.period === null ? [] : [{ day: heading.period, index }],
+    );
+  }
+
   run(): ReadByFigure | null {
     const { table, context, side } = this;
     const { names, kept, day, figures } = side;
     const named = figures.map(({ heading }) => figureOf(heading));
+    // Each amount under a day on which money moved is a payment, and no sum of a period.
+    if (named.every(isOfPayments) && areDaysOfPayments(table, this.days())) return null;
     const moved = named.find((one) => one?.is === 'moved');
     if (moved?.is === 'moved' && !named.some((one) => one?.is === 'figure')) {
       // With a date on each line it is the ledger itself.

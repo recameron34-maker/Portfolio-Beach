@@ -87,6 +87,36 @@ describe('the lines between two balances of an account', () => {
   });
 });
 
+describe('the share of the sponsor between two balances', () => {
+  const account = (share: string, first: string, second: string): string => `
+    Sample Beach Fund of Funds II, capital accounts at 30 September 2026 (USD)
+    Fund | Opening | Calls | Dists | Fees | Marks | ${share} | Closing
+    Example Growth Partners IV | 15000000 | 1000000 | 0 | -100000 | 600000 | ${first} | 16400000
+    Trial Summit Buyout V | 10000000 | 0 | -2000000 | -50000 | 400000 | ${second} | 8300000`;
+
+  it.each([
+    ['Carry', '-100000', '-50000'],
+    ['Carry', '100000', '50000'],
+    ['Accrued carried interest', '-100000', '-50000'],
+    ['Accrued carried interest', '100000', '50000'],
+  ])('is taken off the marks, and is no fee: %s of %s', (share, first, second) => {
+    const read = readList(account(share, first, second));
+    expect(read.rows).toEqual([
+      'opening 15000000.00 contributionsInPeriod 1000000.00 distributionsInPeriod 0.00 feesInPeriod -100000.00 gainInPeriod 500000.00 value 16400000.00 asOf 2026-09-30',
+      'opening 10000000.00 contributionsInPeriod 0.00 distributionsInPeriod -2000000.00 feesInPeriod -50000.00 gainInPeriod 350000.00 value 8300000.00 asOf 2026-09-30',
+    ]);
+    expect(read.said).toContain(
+      `Column G ("${share}") is counted with the gain: the account comes to its closing balance only so.`,
+    );
+  });
+
+  it('takes nothing for a line of the account where the amounts do not come out', () => {
+    const read = readList(account('Carry', '-90000', '-50000'));
+    expect(read.said).not.toContain('is counted with the gain');
+    expect(read.rows.join()).not.toContain('gainInPeriod 510000.00');
+  });
+});
+
 describe('the values of two days, and what moved in the quarter', () => {
   it('leaves what came in since for no total to date, where the headings give a day alone', () => {
     const read = readList(
