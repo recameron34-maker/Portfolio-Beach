@@ -179,13 +179,6 @@ export const TABLE_OF: Readonly<Record<BookKind, OutTableName>> = {
   security_right: 'mon.security_right',
 };
 
-/** When a position or a commitment began, and how that is known: one fact in two columns (docs/03). */
-export const BEGAN = {
-  'core.investment': { day: 'entry_date', basis: 'entry_date_basis' },
-  'core.commitment': { day: 'commitment_date', basis: 'date_basis' },
-} as const satisfies Partial<Record<OutTableName, { day: string; basis: string }>>;
-export const hasBegun = (table: string): table is keyof typeof BEGAN => table in BEGAN;
-
 /** Columns every table keeps about its rows, which say nothing of the record. */
 export const BOOKKEEPING = [
   'created_at',
