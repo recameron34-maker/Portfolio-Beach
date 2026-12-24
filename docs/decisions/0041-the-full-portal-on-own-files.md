@@ -323,6 +323,7 @@ Set aside: a stored list of what is open, which would have to be kept true by ev
 - **What is taken.** A PNG, JPEG or WebP picture of up to 1 MB, told by its first bytes and not by what the file calls itself. No SVG: a drawing can carry a program, which runs for whoever opens it at the portal's own address (SEC-10.3). A picture on a white ground takes the colour of the page behind it.
 - **Who changes it.** The owner alone, like the name of the firm. The store keeps one logo, who gave it and when. It is no part of the book: going back to an earlier version leaves it as it is, and a downloaded copy does not hold it.
 - **Set aside:** a file in `config/local/` (nothing of that folder reaches the website, which is built from the public repository), and the logo on the covers of reports and packages, which can follow when the owner wants it there.
+- **The logos of others,** of sponsors and of companies, come from a file the owner adds, and are matched by name in the browser: decision 0044.
 
 **D47. A day is the day where the portal is, and what happened is kept in UTC.** One saved book was opened in UTC and in Chicago on 2026-12-23, and its pages read the same in both. That was the fault: the whole product counted its days by UTC, so in Chicago it was tomorrow in the portal from six or seven in the evening. Home said so, a file added now was taken in the next day, a notice due tomorrow was due today, and on the last evening of a quarter the next one was offered first. No return was wrong, because every figure rests on dates.
 
