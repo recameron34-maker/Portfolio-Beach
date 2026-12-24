@@ -306,6 +306,21 @@ p:last-child {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The line that opens what is used now and then: an item of the menu, without the marker. */
+.pb-nav-seldom {
+  display: block;
+}
+.pb-nav-seldom > summary {
+  list-style: none;
+  color: var(--pb-muted-strong);
+  cursor: pointer;
+}
+.pb-nav-seldom > summary::-webkit-details-marker {
+  display: none;
+}
+.pb-nav-seldom > .pb-nav-item {
+  margin-top: 2px;
+}
 .pb-nav-item:hover .pb-nav-icon {
   color: var(--pb-text);
 }
@@ -1587,6 +1602,22 @@ p:last-child {
   background: transparent;
   cursor: default;
 }
+/* A link that is the next step, where a button would be: the look of the main button. */
+.pb-link-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 var(--pb-space-4);
+  border-radius: var(--pb-radius);
+  background: var(--pb-brand-primary);
+  color: var(--pb-bg);
+  font-weight: 600;
+  text-decoration: none;
+}
+.pb-link-button:hover {
+  color: var(--pb-bg);
+  text-decoration: underline;
+}
 /* One choice of a few, side by side: the chosen one (aria-pressed) tinted, in ink and bold. */
 .pb-segmented {
   display: inline-flex;
@@ -2543,7 +2574,7 @@ p:last-child {
   height: 100%;
   padding-inline: var(--pb-space-2);
   font-weight: 600;
-  background: var(--pb-surface);
+  background: var(--pb-surface-2);
 }
 .pb-grid .ag-row {
   cursor: pointer;

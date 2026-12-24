@@ -56,6 +56,7 @@ import { tableFile } from '../lib/table-file.js';
 import { largestByNav } from './analytics/helpers.js';
 import { NextToAdd } from './book/NextToAdd.js';
 import { POSITIONS, useNoneOnRecord } from './book/nothing-on-record.js';
+import { RowsWaiting } from './book/RowsWaiting.js';
 import { StartHere } from './book/StartHere.js';
 import { attentionFile } from './capital/notice-files.js';
 import { dataCheckRows } from './data-display.js';
@@ -563,6 +564,7 @@ export function HomePage(): ReactNode {
           ) : undefined
         }
       />
+      <RowsWaiting />
       {start.isNone ? <StartHere /> : null}
       <NextStepsCard />
       {homeRows(sections).map((row) =>

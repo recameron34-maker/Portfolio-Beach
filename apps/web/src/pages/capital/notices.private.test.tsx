@@ -111,7 +111,7 @@ describe('capital notices in the private portal', () => {
     saysNothingOfTickets(card);
   });
 
-  it('stay open work until they are paid, with whoever can put the payment on record', async () => {
+  it('stay open work until they are paid, with the way to put the payment on record', async () => {
     const waiting = workLine({
       kind: 'notice',
       step: 'record_payment',
@@ -132,7 +132,8 @@ describe('capital notices in the private portal', () => {
     expect(line).toHaveTextContent('Call for investment of $2.5M');
     expect(line).toHaveTextContent('No payment on record');
     expect(line).toHaveTextContent('Overdue by 2 days');
-    expect(line).toHaveTextContent('Operations or deal team or approver (your role)');
+    // The owner works every desk, so whose desk it is says nothing.
+    expect(line).not.toHaveTextContent('Operations');
     expect(within(line).getAllByRole('link').at(-1)).toHaveTextContent('Record the payment');
     saysNothingOfTickets(line);
     saysNothingOfTickets(screen.getByTestId('deal-tasks'));

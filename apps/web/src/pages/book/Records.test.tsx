@@ -16,6 +16,7 @@ import { EXPORT_MADE } from '../../test/downloads.js';
 import { sentPosts, sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { RecordsPage } from './Records.js';
+import { RECORD_GROUPS } from './record-groups.js';
 
 vi.mock('@tanstack/react-router', async () =>
   (await import('../../test/router-mock.js')).routerMock(),
@@ -62,14 +63,47 @@ afterEach(() => {
 });
 
 describe('Records', () => {
+  it('has every kind in one group, and each group in the order of its records', () => {
+    const grouped = RECORD_GROUPS.flatMap(({ kinds }) => kinds);
+    expect([...grouped].sort()).toEqual([...BOOK_KIND_ORDER].sort());
+  });
+
+  it('folds away the kinds nothing is on record of, and keeps the way to add one', async () => {
+    const api = show();
+    const more = await screen.findByTestId('folded');
+    expect(more).not.toHaveAttribute('open');
+    const none = BOOK_KIND_ORDER.filter((kind) => api.records(kind).length === 0);
+    expect(none.length).toBeGreaterThan(2);
+    expect(more.querySelector('summary')).toHaveTextContent('Nothing on record yet');
+    const table = within(more).getByRole('table', { name: 'Nothing on record yet', hidden: true });
+    const names = [...table.querySelectorAll('a')].map((link) => link.textContent);
+    expect([...names].sort()).toEqual(none.map(plural).sort());
+    expect(
+      within(table).getAllByRole('button', { name: /^Add /, hidden: true }).length,
+    ).toBeGreaterThan(0);
+    // The groups above have only what there is something of.
+    const above = screen.getByRole('table', { name: 'Kinds of record' });
+    expect(within(above).queryByRole('link', { name: plural(none[0] ?? 'vehicle') })).toBeNull();
+  });
+
   it('lists every kind with what it is, how many are on record, and the way in', async () => {
     const api = show();
     const table = await screen.findByRole('table', { name: 'Kinds of record' });
+    const there = BOOK_KIND_ORDER.filter((kind) => api.records(kind).length > 0);
+    const groups = RECORD_GROUPS.map(({ name, kinds }) => ({
+      name,
+      kinds: kinds.filter((kind) => there.includes(kind)),
+    })).filter(({ kinds }) => kinds.length > 0);
+    await waitFor(() =>
+      expect(
+        within(table)
+          .getAllByRole('link')
+          .map((link) => link.textContent),
+      ).toEqual(groups.flatMap(({ kinds }) => kinds.map(plural))),
+    );
     expect(
-      within(table)
-        .getAllByRole('link')
-        .map((link) => link.textContent),
-    ).toEqual(BOOK_KIND_ORDER.map(plural));
+      [...table.querySelectorAll('th[scope="rowgroup"]')].map((head) => head.textContent),
+    ).toEqual(groups.map(({ name }) => name));
     expect(screen.getByRole('link', { name: 'Holdings' })).toHaveAttribute(
       'href',
       '/data/records/holding',

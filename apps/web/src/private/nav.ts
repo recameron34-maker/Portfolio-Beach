@@ -15,5 +15,7 @@ export const INVESTORS_LINK = {
 /** Saved versions, who has access, and what they did. */
 export const TEAM_LINK = { label: 'Versions and team', to: '/team', href: '/team' } as const;
 
-/** The pages only the private portal has (decision 0041), as its menu lists them. */
+/** The pages only the private portal has (decision 0041). */
 export const PRIVATE_LINKS = [RELATIONS_LINK, GUIDE_LINK, TEAM_LINK] as const;
+/** Those about the portal itself, a group of its menu; investor relations stands with the areas. */
+export const PORTAL_LINKS = [GUIDE_LINK, TEAM_LINK] as const;

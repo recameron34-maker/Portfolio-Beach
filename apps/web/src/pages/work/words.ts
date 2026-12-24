@@ -145,6 +145,13 @@ export function titleOf({ kind, step, facts }: Pick<WorkLine, 'kind' | 'step' | 
   }
 }
 
+/** What a kind says in one line, where there are many of it: its lines, and how many they are. */
+export const allTogether = (lines: readonly Pick<WorkLine, 'facts'>[]): string =>
+  `${plural(
+    lines.reduce((sum, { facts }) => sum + (facts.count ?? 0), 0),
+    'late document',
+  )} to ask for, from ${plural(lines.length, 'manager')}`;
+
 /** What is known of the payment of a notice that is still open, by its due date. */
 const PAYMENT_NOTES = {
   to_confirm: TO_CONFIRM,

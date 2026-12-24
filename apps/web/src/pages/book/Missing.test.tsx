@@ -129,6 +129,17 @@ describe('what the book holds', () => {
     ]);
   });
 
+  it('says what is complete in one line, once there is something to add', async () => {
+    const data = missingFixture(['value']);
+    await show(data);
+    const table = screen.getByRole('table', { name: 'What the book holds' });
+    const [, ...rows] = within(table).getAllByRole('row');
+    expect(rows.map((row) => row.firstElementChild?.textContent)).toEqual(['Value']);
+    expect(screen.getByTestId('book-complete')).toHaveTextContent(
+      'Complete for all of them: every payment with its date, what was received, date of the investment,',
+    );
+  });
+
   it('says so in one sentence when nothing is missing', async () => {
     await show(missingFixture([]));
     expect(screen.getByTestId('nothing-missing')).toHaveTextContent(
@@ -320,8 +331,13 @@ describe('what to add', () => {
       name: `Trial Parcel ${String(at + 1)}`,
     }));
     await show({ ...data, gaps: data.gaps.map((gap) => ({ ...gap, items })) });
+    // A long one stays folded, so the whole of what is missing is seen at once.
+    expect(isOpen('company')).toBe(false);
+    const title = group('company').querySelector('summary');
+    if (title === null) throw new Error('a gap has a title');
+    fireEvent.click(title);
     expect(linesOf('company')).toHaveLength(10);
-    await userEvent.click(screen.getByRole('button', { name: 'Show 30 more' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Show 30 more', hidden: true }));
     expect(linesOf('company')).toHaveLength(40);
   });
 });

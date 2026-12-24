@@ -69,17 +69,17 @@ describe('Home, for a book with gaps', () => {
   it('says what to add next under the figures it holds back: the first three, and where', async () => {
     await home();
     const card = await screen.findByTestId('next-to-add');
-    const list = await within(card).findByRole('list', { name: 'What to add next' });
+    // One line under the figures, so the page goes on with the portfolio.
+    expect(card.tagName).toBe('P');
+    expect(card).toHaveTextContent('What to add next: ');
     expect(
-      within(list)
-        .getAllByRole('listitem')
-        .map((line) => [...line.children].map((part) => part.textContent).join(' | ')),
+      [...card.querySelectorAll('.pb-meta-list > span')].map((one) => one.textContent),
     ).toEqual([
-      'Every payment with its date3 positions | No total paid in, total received, multiple, IRR or holding period',
-      'Value2 positions and 1 commitment | No value, multiple or IRR',
-      'Date of the investment2 positions | No holding period, vintage not known, not counted before the first date on record',
+      'Every payment with its date (3 positions)',
+      'Value (2 positions and 1 commitment)',
+      'Date of the investment (2 positions)',
     ]);
-    expect(within(card).getByRole('link', { name: 'What is missing' })).toHaveAttribute(
+    expect(within(card).getByRole('link', { name: 'What to add next' })).toHaveAttribute(
       'href',
       '/data/missing',
     );
@@ -93,8 +93,7 @@ describe('Home, for a book with gaps', () => {
   it('leaves out what is useful and not needed, and says nothing when that alone is left', async () => {
     await home({ missing: missingFixture(['value', 'base_case', 'fund_terms', 'securities']) });
     const card = await screen.findByTestId('next-to-add');
-    await waitFor(() => expect(within(card).getAllByRole('listitem')).toHaveLength(1));
-    expect(card).toHaveTextContent('Value');
+    expect(card).toHaveTextContent(/^What to add next: Value \(.*\)$/);
     cleanup();
     vi.restoreAllMocks();
     await home({ missing: missingFixture(['base_case', 'fund_terms', 'securities']) });

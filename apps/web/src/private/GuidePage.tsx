@@ -48,14 +48,23 @@ const PARTS: readonly Part[] = [
       },
       {
         name: 'Settle what it asks',
-        does: 'A name that could be two, or a column that could be read two ways, is asked about once. The portal does not guess.',
+        does: (
+          <>
+            Under <b>To settle</b> stands what the file leaves open, in a few questions: a name
+            written in two ways, an amount with the other sign, a word that is in no list. One
+            answer holds for every row it is about. The portal does not guess. You can add what is
+            ready first: the rest waits, and adding the same file again asks about it. Nothing is
+            added twice.
+          </>
+        ),
       },
       {
         name: 'Add it to the book',
         does: (
           <>
             Choose <b>Add to the book</b>, or <b>Send for review</b>: the file then waits on the
-            same page, under <b>Taken in before</b>, until somebody opens it and adds its rows.
+            same page, under <b>Taken in before</b>, until somebody opens it and adds its rows. The
+            next page says when your work is saved and the tab can be closed, and what to do next.
           </>
         ),
       },

@@ -46,6 +46,13 @@ const FIRST = 5;
 /** Folding away one or two lines saves nobody anything. */
 const LEAST_FOLDED = 3;
 
+/**
+ * What says enough in one line where there is a lot of it: a book that was just filled lacks the
+ * papers of every manager, and five of them in full would stand before all that can be done.
+ */
+const IN_ONE_LINE: ReadonlySet<WorkKind> = new Set(['late_documents']);
+export const isInOneLine = (kind: WorkKind): boolean => IN_ONE_LINE.has(kind);
+
 export type Row = { line: WorkLine } | { fold: WorkKind; more: number; open: boolean };
 
 /**
@@ -61,11 +68,15 @@ export function rowsOf(lines: readonly WorkLine[], opened: ReadonlySet<WorkKind>
     const at = (seen.get(kind) ?? 0) + 1;
     seen.set(kind, at);
     const all = total.get(kind) ?? 0;
-    const more = all - FIRST;
+    const first = isInOneLine(kind) && all > FIRST ? 0 : FIRST;
+    const more = all - first;
     if (more < LEAST_FOLDED) return [{ line }];
     const open = opened.has(kind);
-    if (!open && at > FIRST) return [];
-    return at === (open ? all : FIRST) ? [{ line }, { fold: kind, more, open }] : [{ line }];
+    const fold = { fold: kind, more, open };
+    if (open) return at === all ? [{ line }, fold] : [{ line }];
+    if (first === 0) return at === 1 ? [fold] : [];
+    if (at > first) return [];
+    return at === first ? [{ line }, fold] : [{ line }];
   });
 }
 

@@ -38,13 +38,16 @@ describe('the address of My work', () => {
 describe('the groups', () => {
   it('are in the order of the day, and only those with something in them', () => {
     const lines = [
+      workLine({ id: id(4), when: 'later' }),
       workLine({ id: id(1), when: 'no_date' }),
       workLine({ id: id(2), when: 'overdue' }),
       workLine({ id: id(3), when: 'overdue' }),
     ];
     expect(groupsOf(lines).map((group) => [group.when, group.lines.length])).toEqual([
       ['overdue', 2],
+      // It waits already, and what comes later does not.
       ['no_date', 1],
+      ['later', 1],
     ]);
     expect(groupsOf([])).toEqual([]);
   });
@@ -65,6 +68,23 @@ describe('the groups', () => {
   it('fold nothing away to save a line or two', () => {
     expect(rowsOf(values(7), new Set())).toHaveLength(7);
     expect(rowsOf(values(8), new Set())).toHaveLength(6);
+  });
+
+  it('say the late papers of many managers in one line: a book just filled lacks them all', () => {
+    const late = (n: number) =>
+      Array.from({ length: n }, (_, i) =>
+        workLine({ kind: 'late_documents', id: id(i), facts: { ...workLine().facts, count: 2 } }),
+      );
+    const task = workLine({ kind: 'task', id: id(99) });
+    expect(rowsOf([...late(43), task], new Set())).toEqual([
+      { fold: 'late_documents', more: 43, open: false },
+      { line: task },
+    ]);
+    const opened = rowsOf([...late(43), task], new Set(['late_documents']));
+    expect(opened).toHaveLength(45);
+    expect(opened[43]).toEqual({ fold: 'late_documents', more: 43, open: true });
+    // A few are lines like any other.
+    expect(rowsOf(late(5), new Set())).toHaveLength(5);
   });
 });
 
