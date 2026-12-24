@@ -14,6 +14,7 @@ import { factsAround, saysCapitalAccount, titlesOf, trustOf } from './sheet-fact
 import type { Fact } from './sheet-facts.js';
 import { cellAt, filledIn, rowsUnder, titlesOver } from './table.js';
 import type { GridTable } from './table.js';
+import { levelIn, areOfAll } from './together.js';
 import { ofEach } from './under-dates.js';
 
 /*
@@ -29,6 +30,7 @@ const OF_ONE: ReadonlySet<BookKind> = new Set<BookKind>([
   'mark',
   'holding',
   'commitment',
+  'quarter',
 ]);
 /** Words that say the figures are of an account, whose fund is then only missing. */
 const OF_AN_ACCOUNT = /\b(?:account statements?|statements? of (?:our )?accounts?)\b/i;
@@ -39,7 +41,7 @@ const OF_ALL =
 const IN_A_NOTE = /^level (?:[123]|i{1,3}|one|two|three)\b/i;
 /** A row that says how many are held: "Companies held", "Active investments". */
 const HOW_MANY_HELD =
-  /^(?:(?:portfolio|active|current|open|unrealized|remaining) )*(?:companies|investments|positions|holdings|funds|deals)(?: (?:held|owned|active|remaining|in (?:the )?portfolio))?$/i;
+  /^(?:(?:portfolio|active|current|open|unrealized|remaining) )*(?:companies|investments|positions|holdings|funds|deals)(?: (?:held|owned|active|remaining|(?:in|of) (?:the |this )?(?:portfolio|sample|book|total|average|aggregate)))?$/i;
 /** The labels over a table that say whose its figures are. */
 const WHOSE: ReadonlySet<string> = new Set([
   'vehicle',
@@ -118,6 +120,19 @@ const together = (what: string, says: string, whose: string, cell: string | null
     cell,
   );
 
+/** Why the results of companies are of none of them: a title, the tab or a row that counts them says so. */
+function ofAllCompanies(table: GridTable, labels: readonly Label[]): BookFinding | null {
+  const what = 'several companies together';
+  const count = labels.find(({ text, isCount }) => isCount && HOW_MANY_HELD.test(text));
+  const title = titlesOver(table)
+    .flat()
+    .find(({ cell: { kind: is, text } }) => is === 'text' && areOfAll(text));
+  if (title !== undefined) return together(what, `the title in ${title.at}`, '', title.at);
+  if (count !== undefined)
+    return together(what, `"${count.text}" in ${count.cell}`, '', count.cell);
+  return areOfAll(table.grid.name) ? together(what, 'the name of the sheet', '', null) : null;
+}
+
 /**
  * Why a table of figures by date holds no record, or null when they can be of an investment.
  * `found` is what it would be read as, from `read` where the table was put together again, and
@@ -133,13 +148,23 @@ export function ownTotals(
   if (!use || kind === null || !OF_ONE.has(kind)) return null;
   if (columns.some(({ field }) => field !== null && IDENTITY[kind].includes(field))) return null;
   if (columns.some(({ field }) => field === 'client')) return null;
-  if (hasNamesOver(table) || hasNamesLeft(read, columns)) return null;
+  if (hasNamesOver(table)) return null;
+  const level = levelIn(table, columns);
+  if (level !== null)
+    return together(
+      'several investments together',
+      `"${level.text}" in column ${level.column.letter} ("${level.column.heading.text}")`,
+      '',
+      level.column.cell,
+    );
+  if (hasNamesLeft(read, columns)) return null;
   const said = [...titlesOf(table), table.grid.name];
   if (said.some((text) => saysCapitalAccount(text) || OF_AN_ACCOUNT.test(text))) return null;
 
   const labels = labelsOf(table);
+  const isOfCompanies = kind === 'quarter';
   const investors = labels.find(({ text }) => isOfInvestors(text));
-  if (investors !== undefined)
+  if (investors !== undefined && !isOfCompanies)
     return together(
       'a vehicle as a whole',
       `"${investors.text}" in ${investors.cell}`,
@@ -174,6 +199,9 @@ export function ownTotals(
   const isWord =
     onTab !== undefined && said.slice(0, -1).some((text) => hasWords(text, onTab.value));
   const isOfFile = own !== undefined && trustOf(own) === 2;
+
+  // What a company earned is of none of our vehicles, and its page can name the one that holds it.
+  if (isOfCompanies) return ofAllCompanies(table, labels);
 
   const byVehicle = columns.find(({ field }) => field === 'vehicle');
   if (byVehicle !== undefined) {
