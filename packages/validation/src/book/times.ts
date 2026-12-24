@@ -139,14 +139,18 @@ export function inTheirTimes(
   };
   const dayOf = (column: TableColumn): string =>
     dayNamed(column.heading, covers.get(column) ?? null) ?? '';
+  /** "YTD 2025" of a company belongs to the quarters of its year, and not to those of the year after. */
+  const yearOf = ({ heading: { isYear, period } }: TableColumn): string =>
+    ofCompany && isYear ? (period ?? '').slice(0, 4) : '';
   const groups = new Map<string, ValueColumn[]>();
   for (const { column, name } of values) {
+    const year = dayOf(column) === '' ? yearOf(column) : '';
     // All since the start, beside quarters, is up to the last of them.
     const latest = values
-      .filter((other) => other.name === name)
+      .filter((other) => other.name === name && dayOf(other.column).startsWith(year))
       .reduce((last, other) => (dayOf(other.column) > dayOf(last) ? other.column : last), column);
     const dated = dayOf(column) === '' ? latest : column;
-    const key = `${name ?? ''}\n${dayOf(dated)}`;
+    const key = `${name ?? ''}\n${dayOf(dated) === '' ? year : dayOf(dated)}`;
     groups.set(key, [...(groups.get(key) ?? []), { column, name, time: null, dated }]);
   }
   return [...groups.values()].flatMap((group) => {

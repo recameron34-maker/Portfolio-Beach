@@ -25,7 +25,7 @@ export const BOOK_ANSWERS = {
   decimalMark: answers('point=A point: 1,250.50|comma=A comma: 1.250,50'),
   percentStyle: answers('points=12.5 means 12.5%|fraction=0.125 means 12.5%'),
   /** Of a figure over time whose heading does not say how much time: the record keeps twelve months. */
-  months: answers('twelve=The last twelve months|quarter=One quarter'),
+  months: answers('twelve=The last twelve months|quarter=One quarter, or another part of a year'),
   /** What the headings over groups of rows name. */
   sections: answers(
     'vehicle=The vehicle|sponsor=The sponsor|fund=The sponsor fund|client=The client|company=The company|' +

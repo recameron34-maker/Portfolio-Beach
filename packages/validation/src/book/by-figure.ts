@@ -29,6 +29,7 @@ import {
   whyLeftOut,
 } from './read-table.js';
 import type { BookCell } from './reading.js';
+import { namesAQuarter } from './part-of-a-year.js';
 import { recognize } from './recognize.js';
 import type { Asked, ColumnUse, Recognition, SheetContext } from './recognize.js';
 import { REASONS, rowText } from './rows.js';
@@ -432,10 +433,18 @@ class ByFigure {
       ask: (records) => {
         const [first] = records.filter((unit) => open.some((use) => isOpen(unit, use)));
         if (first === undefined) return undefined;
-        return askMonths(this.namesAQuarter(first, open), (field, { row }) => {
-          const unit = records[row - 1];
-          return unit !== undefined && open.some((use) => use.field === field && isOpen(unit, use));
-        });
+        const { value, day } = first;
+        const named = value.heading.period === null ? day?.says : value.heading.text;
+        return askMonths(
+          this.timeOf(first, open),
+          (field, { row }) => {
+            const unit = records[row - 1];
+            return (
+              unit !== undefined && open.some((use) => use.field === field && isOpen(unit, use))
+            );
+          },
+          named !== undefined && !namesAQuarter(named),
+        );
       },
     };
   }
@@ -444,10 +453,11 @@ class ByFigure {
     return place === undefined ? undefined : this.cellOf(place);
   }
 
-  /** Where a figure is said to be of a quarter: over its column, beside it, or nowhere. */
-  private namesAQuarter({ value, day, places }: Unit, open: readonly ColumnUse[]): string {
+  /** Where the time of a figure is said: over its column, beside it, or nowhere. */
+  private timeOf({ value, day, places }: Unit, open: readonly ColumnUse[]): string {
     const { heading, letter } = value;
-    if (heading.period !== null) return `Column ${letter}, "${heading.text}", names a quarter`;
+    if (heading.period !== null)
+      return `Column ${letter}, "${heading.text}", names a ${namesAQuarter(heading.text) ? 'quarter' : 'date'}`;
     if (day !== null) {
       const at = this.side.day === null ? undefined : places.get(this.side.day.index);
       const cell = at === undefined ? 'The date' : `Cell ${cellReference(at)}`;

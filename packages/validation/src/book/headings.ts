@@ -15,6 +15,7 @@ import {
   LEFT_OUT,
   LEFT_OUT_EVERYWHERE,
   OF_ONE_PERIOD,
+  PART_OF_A_YEAR,
   RUNNING,
   SHARED,
   SHEET_NAMES,
@@ -24,6 +25,7 @@ import type { NamedParty } from './heading-words.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
 import { withoutFirstDay } from './opening-day.js';
+import { apartFromTime } from './part-of-a-year.js';
 import { signsOfHeading } from './sign-words.js';
 import { lastTime } from './values.js';
 
@@ -258,6 +260,8 @@ function matchesOf(kind: BookKind, heading: Heading): readonly HeadingMatch[] {
   const words = dictionaryOf(kind);
   const whole = heading.key === '' ? undefined : words.get(heading.key);
   if (whole !== undefined) return whole;
+  const timed = overTime(kind, heading);
+  if (timed !== null) return timed;
   const cores = coresOf(heading);
   const known = cores.map(lookIn(kind)).filter((matches) => matches !== undefined);
   // A heading some other kind knows is no slip of the pen: "Fair value" is not "Firm value".
@@ -293,6 +297,16 @@ function matchesOf(kind: BookKind, heading: Heading): readonly HeadingMatch[] {
     found = loosely(found);
   }
   return found;
+}
+/** The results of a company, which are kept for twelve months, where the heading says how long they run. */
+const RESULTS: ReadonlySet<string> = new Set(['revenueLtm', 'ebitdaLtm']);
+function overTime(kind: BookKind, heading: Heading): readonly HeadingMatch[] | null {
+  if (kind !== 'quarter' || heading.key.split(' ').includes('ltm')) return null;
+  const apart = apartFromTime(heading.text);
+  if (apart === null) return null;
+  const found = matchesOf(kind, readHeading(apart.rest));
+  if (!RESULTS.has(found[0]?.field ?? '')) return null;
+  return apart.covers === 'year' ? found : [leftOut(PART_OF_A_YEAR)];
 }
 function isMoney(kind: BookKind, field: string | null | undefined): boolean {
   const type = bookField(kind, field ?? '')?.type;
@@ -360,7 +374,8 @@ function howKnown(heading: Heading): Certainty {
     if (!TITLES.has(core) && known.some(({ strength }) => strength === 'strong')) return 'certain';
     best = 'loose';
   }
-  return best ?? (byParts(heading, look, fields).length > 0 ? 'loose' : null);
+  if (best !== null || byParts(heading, look, fields).length > 0) return 'loose';
+  return overTime('quarter', heading) === null ? null : 'loose';
 }
 
 /**
