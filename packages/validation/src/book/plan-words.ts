@@ -2,6 +2,7 @@ import type { BookKind } from '@pb/contracts';
 import { headingKey, readHeading } from './headings.js';
 import { BOOK_KIND_SPECS } from './kinds.js';
 import type { LineOver } from './line-over.js';
+import { isHowItDoes } from './on-plan.js';
 
 /*
  * The words people have for figures nobody has yet, and for the ones that came true (decision
@@ -103,7 +104,7 @@ const COULD_AWAIT =
  */
 export function isPlanned(text: string, isLoose = false, kind?: BookKind): boolean {
   const plain = text.trim();
-  if (plain === '' || plain.length > LONGEST_SAID) return false;
+  if (plain === '' || plain.length > LONGEST_SAID || isHowItDoes(kind, plain)) return false;
   const awaited = kind === undefined || !COULD_AWAIT.test(plain) ? undefined : AWAITED[kind];
   const missing = NOT_YET.exec(plain)?.[1]?.toLowerCase() ?? '';
   if (awaited?.missing.has(missing) === true) return true;

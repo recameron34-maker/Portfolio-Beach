@@ -103,7 +103,7 @@ function sidesOf(part: string): string[] {
 }
 
 /** Where a sentence ends and another begins: "USD in thousands. Source: ledger.xlsx", and not "U.S. Dollars". */
-export const SENTENCE_END = /(?<=[\p{L}\d)]{3})[.!?]\s+(?=\p{Lu})/u;
+export const SENTENCE_END = /(?<=[\p{L}\d)]{3}|\s(?:m|mm|k|bn|mn))[.!?]\s+(?=\p{Lu})/u;
 /** The parts of a line, what stands in brackets first. A rate is said of no amount, with its label or without. */
 function partsOf(text: string): string[] {
   const inside = [...text.matchAll(BRACKETED)].flatMap((found) =>

@@ -296,7 +296,8 @@ function checkLead<Line extends PositionLine>(lead: Line, parts: readonly Line[]
     const sum = own.reduce((all, one) => all.plus(one), D('0'));
     if (sum.eq(value)) continue;
     const label = inSentence(field.label);
-    const message = `Row ${lead.row} gives a ${label} of ${moneyWords(value)}, and its securities on ${rowsOf(parts)} add up to ${moneyWords(sum.toFixed(2))}. Leave out row ${lead.row} or the rows under it, whichever is wrong.`;
+    const where = parts.every(({ row }) => row < lead.row) ? 'over' : 'under';
+    const message = `Row ${lead.row} gives a ${label} of ${moneyWords(value)}, and its securities on ${rowsOf(parts)} add up to ${moneyWords(sum.toFixed(2))}. Leave out row ${lead.row} or the rows ${where} it, whichever is wrong.`;
     return [say('lines_disagree', 'error', message, key, cell)];
   }
   return [];

@@ -203,7 +203,7 @@ export function isFundLike(name: string): boolean {
 }
 
 const VEHICLE_FORM =
-  /\b(?:funds?|co-?\s?invest(?:ments?)?|vehicle|spv|cv|continuation|sma|managed account|separate account|feeder|parallel|program(?:me)?|sidecar|l\.?p\.?|fof)\b/;
+  /\b(?:funds?|co-?\s?invest(?:ments?)?|vehicle|spv|cv|continuation|sma|managed account|separate account|feeder|parallel|program(?:me)?|primaries|sidecar|l\.?p\.?|fof)\b/;
 
 /** Whether a name has the form of one of our own vehicles: "Sample Beach Co-Invest I", "Trial SMA". */
 export function isVehicleLike(name: string): boolean {
@@ -215,7 +215,7 @@ export function isVehicleLike(name: string): boolean {
 export const isNumbered = (name: string): boolean => /\s(?:[ivx]{1,5}|\d{1,2})$/i.test(name);
 
 const OUR_FORM =
-  /\b(?:co-?\s?invest(?:ments?)?|vehicle|spv|cv|sma|managed account|separate account|sidecar|fund of funds|fof|program(?:me)?)\b/;
+  /\b(?:co-?\s?invest(?:ments?)?|vehicle|spv|cv|sma|managed account|separate account|sidecar|fund of funds|fof|program(?:me)?|primaries)\b/;
 /** Whether a name can be one of our vehicles and hardly a sponsor's fund: "Sample Beach Co-Invest I, L.P." */
 export const isOurs = (name: string): boolean => OUR_FORM.test(foldAccents(name));
 

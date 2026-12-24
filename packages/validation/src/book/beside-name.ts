@@ -71,13 +71,19 @@ export function spanOf(text: string, words: readonly string[]): [number, number]
   return [-1, -1];
 }
 
+/** How many months lead up to a day: "for the twelve months to", "9 months ended". */
+const SO_MANY_MONTHS = /^(?:three|six|nine|twelve|[369]|12)$/i;
 /** A text up to a day, without the words that only lead up to it: "as of", "for the quarter ended". */
 export function upToDay(text: string, start: number): string {
   const before = text.slice(0, start).split(' ');
+  let isOfMonths = false;
   for (;;) {
     const last = before.at(-1);
     const word = unmarked(last ?? '', ',(') || 'of';
-    if (last === undefined || !(LEADS_TO_DAY.test(word) || MADE.test(word))) break;
+    const leads =
+      LEADS_TO_DAY.test(word) || MADE.test(word) || (isOfMonths && SO_MANY_MONTHS.test(word));
+    if (last === undefined || !leads) break;
+    isOfMonths = /^months?$/i.test(word);
     before.pop();
   }
   return before.join(' ');
@@ -160,8 +166,17 @@ function dayAtEnd(text: string): number | null {
   return OF_ITS_HISTORY.test(before.trimEnd()) ? null : before.length;
 }
 
+/**
+ * Where an amount begins that ends a line, with the word for it: "Commitment 25,000,000" behind
+ * the vehicle that made it. The comma inside a number parts nothing.
+ */
+const AMOUNT_AT_END =
+  /(?:[.,;:]| [-\u2013\u2014])? (?:(?:total|our|original) )?(?:commitment|committed|fund size|size)(?: of)?:? (?:[a-z]{3} |[a-z]{0,2}[$\u20ac\u00a3] ?)?\d[\d.,]*(?: ?(?:k|m|mm|mn|bn|million|billion))?$/i;
+
 /** Where what is no part of the name begins at the end of a line, or null. */
 function besideAtEnd(text: string): number | null {
+  const amount = AMOUNT_AT_END.exec(text);
+  if (amount !== null) return amount.index;
   const bracket = /[([]([^()[\]]*)[)\]]$/.exec(text);
   if (bracket !== null) {
     const inside = bracket[1] ?? '';

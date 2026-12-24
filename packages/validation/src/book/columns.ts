@@ -6,6 +6,7 @@ import { countryOf } from './countries.js';
 import { bookField } from './kinds.js';
 import type { BookField } from './kinds.js';
 import { UNIT_WORDS } from './measures.js';
+import { marksOfNames } from './note-marks.js';
 import type { BookCell } from './reading.js';
 import type { ColumnUse } from './recognize.js';
 import { inSentence, listed, moneyWords, say, spans, upper } from './say.js';
@@ -51,6 +52,9 @@ export const OF_A_PERIOD: ReadonlySet<string> = new Set([
 export const isMeasure = ({ type }: BookField): boolean =>
   type === 'percent' || type === 'multiple' || type === 'quantity';
 const isDate = ({ type }: BookField): boolean => type === 'date' || type === 'quarter_end';
+
+/** What a record is called where that is kept as free text, by its kind. */
+const NAMES_IN_TEXT: ReadonlySet<string> = new Set(['deal.name', 'contact.fullName']);
 
 /** The cells under a heading, repeated headings and blanks left out. */
 export function* cellsUnder(table: GridTable, { index }: TableColumn): Generator<BookCell> {
@@ -429,6 +433,13 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
     if (flip) style.flip = true;
     if (field.type === 'name' && marksTellApart(cells())) style.keepMarks = true;
     if (field.type === 'country' && someArePlaces(cells())) style.places = true;
+    if (NAMES_IN_TEXT.has(`${kind}.${field.key}`)) {
+      const marks = marksOfNames(
+        table,
+        Array.from(cells(), ({ text }) => text),
+      );
+      if (marks.size > 0) style.noteMarks = marks;
+    }
     columns.push({ use, index, letter, field, style, unit: isMoney(field) ? heading.unit : null });
   }
 
