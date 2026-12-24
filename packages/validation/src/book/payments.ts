@@ -6,10 +6,12 @@ import { datesAmong, headingKey, piecesOf } from './headings.js';
 import { areOfFigures, closesMonth, comesBack, datedRows } from './history.js';
 import { RUNNING } from './heading-words.js';
 import { amountIn } from './ledger-form.js';
+import { paidOnThat } from './names-around.js';
 import { WHAT_IS_LEFT } from './one-payment.js';
 import { isPayday } from './paydays.js';
 import type { ColumnUse } from './recognize.js';
 import { say } from './say.js';
+import { tabAndFile } from './sheet-facts.js';
 import { areSumsOfPeriods, byDay } from './sums-by-period.js';
 import type { GridTable } from './table.js';
 import { termKey, termOf } from './terms.js';
@@ -265,7 +267,7 @@ export function paidOnNoDay(
   table: GridTable,
   kind: BookKind,
   flow: readonly ColumnUse[],
-  around: { names: readonly string[]; types: TermWords },
+  around: { names: readonly string[]; types: TermWords; fileName: string },
 ): BookFinding | null {
   if (columnOf(flow, 'date') !== undefined || placesOf(flow, ...MONEY).length === 0) return null;
   const by = speaksOfPayments(table, flow, around.types);
@@ -278,7 +280,7 @@ export function paidOnNoDay(
   return say(
     'no_payday',
     'warning',
-    `The amounts look like payments, because ${why}, and not like ${WHAT[kind] ?? 'figures to date'}. No column gives the day each was paid, so nothing is read. Add the day on each line, or say that the rows are cash flows and give the day once for them all.`,
+    `The amounts look like payments, because ${why}, and not like ${WHAT[kind] ?? 'figures to date'}. No column gives the day each was paid, so nothing is read. Add the day on each line, or say that the rows are cash flows and give the day once for them all.${paidOnThat(tabAndFile(table, around.fileName))}`,
   );
 }
 const WHAT: Partial<Record<BookKind, string>> = {

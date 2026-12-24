@@ -777,7 +777,7 @@ const FILES: readonly Kept[] = [
         I Gross IRR: statedIrr
         asOf is 2026-06-30, from the title in A1
         currency is USD, from the title in A1
-        asks for vehicle: No column and no title gives the vehicle. The title in A1 says "Example Growth Partners" and the name of the file says "Example Growth": is it one of these?
+        asks for vehicle: No column gives the vehicle. The title in A1 says "Example Growth Partners" and the name of the file says "Example Growth": is it one of these?
         not row 1: It stands over the table.
         not row 2: It is empty.
         not row 4: It is a heading over the rows under it, and says how far they are, not what they are of.
