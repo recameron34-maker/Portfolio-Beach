@@ -231,6 +231,41 @@ describe('a sheet that names no currency beside one that does', () => {
   });
 });
 
+describe('a sheet whose rows wait for something else', () => {
+  const HEADS = ['Client', 'Vehicle', 'Commitment'] as const;
+
+  it('says what they are all in once each is linked, though a day is missing', async () => {
+    const reading = await look({
+      'Client commitments': [
+        HEADS,
+        ['Sample Pension A', EUROS, '4000000'],
+        ['Sample Pension B', DOLLARS, '3000000'],
+      ],
+    });
+    expect(reading.rows.map(({ values: v, effect }) => [v.currency, effect])).toEqual([
+      ['EUR', 'problem'],
+      ['USD', 'problem'],
+    ]);
+    expect(saidOf(reading.sheets[0])).toEqual({
+      fixed: [['', 'what each row is about, because the file names none']],
+      asks: [],
+      says: [
+        'The file names no currency, so its amounts are read as EUR and USD, each in the currency of what it is about.',
+      ],
+    });
+  });
+
+  it('says nothing for a row about something nobody knows', async () => {
+    const reading = await look(
+      values(alder('13000000'), ['Trial Nobody Works', DOLLARS, '2024-09-30', '1000000']),
+    );
+    expect(reading.rows.map(({ effect }) => effect)).toEqual(['new', 'problem']);
+    expect(saidOf(reading.sheets[0]).says).toEqual([
+      'The file names no currency, so its amounts are read as EUR, the currency of what they are about.',
+    ]);
+  });
+});
+
 describe('a currency in the name of a tab', () => {
   const FIELDS = ['Company', 'Vehicle', 'Sponsor', 'Deal type', 'Entry date', 'As of', 'Value'];
   const opened = (company: string, vehicle: string): string[] => [

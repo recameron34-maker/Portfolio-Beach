@@ -1,3 +1,4 @@
+import { BOOK_PARTIES } from '@pb/contracts';
 import type { BookSheet } from '@pb/contracts';
 import { joinList } from '../common/format.js';
 import type { PlannedRow } from './model.js';
@@ -10,7 +11,7 @@ import type { PlannedRow } from './model.js';
  */
 
 /** A row as it is compared, or as it is kept (staged.ts). */
-type SettledRow = Pick<PlannedRow, 'sheet' | 'unsaid' | 'values' | 'effect' | 'findings'>;
+type SettledRow = Pick<PlannedRow, 'sheet' | 'unsaid' | 'values' | 'findings'>;
 
 /**
  * As the readers write it: `BOOK_CURRENCY` of @pb/validation, the same of a sheet beside one that
@@ -32,12 +33,21 @@ export const withCurrenciesTaken = (
     return own.length === 0 ? sheet : answered(inTheirOwn(sheet, own), rows);
   });
 
+/** The fields that say what a row is about. */
+const NAMES_IT: ReadonlySet<string> = new Set([...BOOK_PARTIES, 'investmentNumber']);
+
+/** Whether that is known. A row that only waits for a day, say, is in the currency of what it is about. */
+const isLinked = ({ findings }: SettledRow): boolean =>
+  !findings.some(
+    ({ severity, field }) => severity === 'error' && (field === null || NAMES_IT.has(field)),
+  );
+
 /** The sheet, where rows that nothing names a currency for are in another one than the book. */
 function inTheirOwn(sheet: BookSheet, own: readonly SettledRow[]): BookSheet {
   const taken = own.filter(
     (row) =>
       (row.unsaid?.by === 'book' || row.unsaid?.by === 'total') &&
-      (row.effect !== 'problem' || says(row, 'currency_taken')),
+      (isLinked(row) || says(row, 'currency_taken')),
   );
   if (!taken.some((row) => says(row, 'currency_taken'))) return sheet;
   const currencies = [...new Set(taken.flatMap(({ values }) => values.currency ?? []))].sort();
