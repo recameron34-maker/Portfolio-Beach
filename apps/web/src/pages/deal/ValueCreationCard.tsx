@@ -19,6 +19,7 @@ import {
   StatTile,
   Subhead,
   Toolbar,
+  WithWholeAmounts,
 } from '../../components/ui.js';
 import { AmountsCurrency, amountsIn } from '../../lib/amounts.js';
 import { BOOK_CURRENCY, headedIn } from '../../lib/currency-words.js';
@@ -103,13 +104,15 @@ function OursLine({ p, currency }: { p: ValueCreationPosition; currency: string 
   const reason = p.gain === null ? openReasons(p).grossMoic : gainReason(p);
   return (
     <p className="pb-deal-narrative" data-testid="deal-value-creation-ours">
-      {words(
-        g !== null
-          ? `Our gain on this position is ${formatMoneyM(p.gain)}: at our entry stake of ${formatPct(p.stake)}, ${formatSignedMoneyM(g.ebitdaGrowth)} from EBITDA growth, ${formatSignedMoneyM(g.multipleExpansion)} from multiple expansion and ${formatSignedMoneyM(g.debtPaydown)} from debt paydown, and ${formatSignedMoneyM(g.other)} from mark and timing (our mark against the company's value, fees, the timing of cash flows, follow-on investments and realizations).`
-          : p.gain === null
-            ? `Our gain on this position is not calculable${reason ? `: ${reason}.` : '.'}`
-            : `Our gain on this position is ${formatMoneyM(p.gain)}. It is not split by driver${reason ? `: ${reason}.` : '.'}`,
-      )}
+      <WithWholeAmounts
+        text={words(
+          g !== null
+            ? `Our gain on this position is ${formatMoneyM(p.gain)}: at our entry stake of ${formatPct(p.stake)}, ${formatSignedMoneyM(g.ebitdaGrowth)} from EBITDA growth, ${formatSignedMoneyM(g.multipleExpansion)} from multiple expansion and ${formatSignedMoneyM(g.debtPaydown)} from debt paydown, and ${formatSignedMoneyM(g.other)} from mark and timing (our mark against the company's value, fees, the timing of cash flows, follow-on investments and realizations).`
+            : p.gain === null
+              ? `Our gain on this position is not calculable${reason ? `: ${reason}.` : '.'}`
+              : `Our gain on this position is ${formatMoneyM(p.gain)}. It is not split by driver${reason ? `: ${reason}.` : '.'}`,
+        )}
+      />
     </p>
   );
 }

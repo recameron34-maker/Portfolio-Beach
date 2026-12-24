@@ -312,6 +312,29 @@ describe('deal workspace: value creation card', () => {
     );
   });
 
+  // A browser may end a line between a minus sign and the letters behind it, and "-" with
+  // "EUR 2.3M" on the next line reads as a gain. "-$2.3M" it keeps whole by itself.
+  it('keeps each amount of the sentence on one line with its sign and its currency', async () => {
+    const shown = { investmentId: VC_ID.kelp, position: kelp() };
+    mockApi({
+      [pathOf(VC_ID.kelp)]: ok(investmentValueCreationFixture({ ...shown, currency: 'EUR' })),
+    });
+    const { unmount } = renderWithQuery(
+      <ValueCreationBlock id={VC_ID.kelp} company="Kelp Forest Foods" />,
+    );
+    const ours = await screen.findByTestId('deal-value-creation-ours');
+    expect(ours).toHaveTextContent(
+      '+EUR 6.0M from EBITDA growth, -EUR 2.3M from multiple expansion',
+    );
+    const whole = [...ours.querySelectorAll('.pb-nowrap')].map((amount) => amount.textContent);
+    expect(whole).toEqual(['EUR 1.0M', '+EUR 6.0M', '-EUR 2.3M', '+EUR 2.7M', '-EUR 5.3M']);
+    unmount();
+
+    mockApi({ [pathOf(VC_ID.kelp)]: ok(investmentValueCreationFixture(shown)) });
+    renderWithQuery(<ValueCreationBlock id={VC_ID.kelp} company="Kelp Forest Foods" />);
+    expect((await screen.findByTestId('deal-value-creation-ours')).children).toHaveLength(0);
+  });
+
   it('shows the placeholder with the reason when the bridge is not calculable, never zeros', async () => {
     mockApi({
       [pathOf(VC_ID.tidepool)]: ok(

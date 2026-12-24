@@ -152,6 +152,26 @@ export function StatTile({
   );
 }
 
+/** An amount written with the code of its currency, and its sign: "-EUR 3.4M". */
+const AMOUNT_WITH_CODE = /([+-]?[A-Z]{3} \d[\d,.]*[KMB]?)/;
+
+/**
+ * A sentence whose amounts each stay on one line. A browser may end a line between a minus sign
+ * and letters, and "-" with "EUR 3.4M" on the next line reads as a gain. It keeps "-$3.4M" whole
+ * by itself, so a sentence in dollars is the plain text it was.
+ */
+export function WithWholeAmounts({ text }: { text: string }): ReactNode {
+  return text.split(AMOUNT_WITH_CODE).map((part, i) =>
+    i % 2 === 0 ? (
+      part
+    ) : (
+      <span key={i} className="pb-nowrap">
+        {part}
+      </span>
+    ),
+  );
+}
+
 /** A right-aligned numeric table cell; the missing placeholder and NM render muted. */
 export function NumCell({
   children,
