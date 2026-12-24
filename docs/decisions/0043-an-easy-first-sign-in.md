@@ -10,9 +10,9 @@ The private portal (decision 0041) opened with a key of 43 characters and the si
 
 > I also want to be able to login easily the first time to set things all up without using the "owner password" i want this to be accessible for people but still secure if that makes sense
 
-And, in short: the password they use already should be enough to get things running. The "owner password" is the key of 43 characters. The password they use already is the one they made up for the Lab, the older part of the private area.
+And: the password they use already should be enough to get things running. The "owner password" is the key of 43 characters. The password they use already is the one they made up for the Lab, the older part of the private area.
 
-What the portal protects is a book with the whole portfolio in it. A short password by itself is not enough for that: people guess it, reuse it and are asked for it by false pages.
+What the portal protects is a book with the whole portfolio in it. No password is enough for that by itself: passwords are guessed, used in two places and asked for by false pages.
 
 ## Options considered
 
@@ -28,7 +28,7 @@ What the portal protects is a book with the whole portfolio in it. A short passw
 3. **The password sets up an authenticator only on a portal nobody has come into yet:** no other person, no paired authenticator, no name of a firm, nothing saved. Where any of that exists and the owner has no authenticator, the page asks for the full key. So whoever learns the password cannot replace a lost phone with their own.
 4. **The code to scan is drawn by the page itself.** The key never goes to another service, and stands under the code for a phone that cannot scan it, with a link for a page opened on the phone. Setting up lasts 15 minutes instead of five, because some have to install the app first, and while it lasts a mistyped code makes nobody wait: the key is on the page, so there is nothing to guess.
 5. **An invitation is a link.** The code stands behind its `#`, which a browser sends to no server and which the page takes out of the address bar at once. The portal writes the message to send, with three steps.
-6. **Guesses at the password are counted,** because it may be short: five wrong ones from one address pause that address for 15 minutes, ten for two hours, then every five for a day. After 100 in a day from everybody together, nobody's password is looked at until the day is over. The pause is said before a password is looked at, so it never tells that one was right. Kept is a digest of the address, for a week, never the address.
+6. **Guesses at the password are counted,** as they should be with any password: five wrong ones from one address pause that address for 15 minutes, ten for two hours, then every five for a day. After 100 in a day from everybody together, nobody's password is looked at until the day is over. The pause is said before a password is looked at, so it never tells that one was right. Kept is a digest of the address, for a week, never the address.
 7. **A stranger does not keep the owner out.** The full key and the links of colleagues are never paused by wrong passwords. Sign-ins begun with a password are kept apart from those begun with the key, and so are the six digits entered after each. In a network of its own, IPv6 counts by the first half of the address.
 8. **The Lab stays as it is.** Its key, its sessions and its week do not open the portal. It is only asked whether a password is the owner's, which counts nothing and opens nothing there.
 
@@ -36,7 +36,7 @@ What the portal protects is a book with the whole portfolio in it. A short passw
 
 - **Accepted risk: the empty portal.** Until the owner has set it up, whoever guesses the password could do so first. There is nothing in it then, and the owner notices, because the page asks for six digits they never had. The README says how to take it back. It ends with the first sign-in.
 - **Accepted risk: the limit for everybody.** Somebody with many addresses can use up the 100 wrong passwords of a day, and the owner then needs the full key. The next part gives places the portal knows a count of their own.
-- **Accepted risk: two short secrets.** Whoever has the password still needs the six digits: at most five tries in a row, then pauses of five minutes that double up to a day.
+- **Accepted risk: a password that got out.** Whoever has it still needs the six digits: at most five tries in a row, then pauses of five minutes that double up to a day.
 - Two tables more in the private store (`tries`, `begun`), both made with `CREATE TABLE IF NOT EXISTS`; no table that is there changes. The password stands where the short code of the store stood, in the same shape. One that was set for a week before this and has not run out still counts.
 - No role, no permission and no paid service. Cloudflare's settings hold one secret more, if the owner wants it.
 - The words "PE access code", "PE owner code" and "short code" are gone from the pages: there is a password, an access code and a full key.

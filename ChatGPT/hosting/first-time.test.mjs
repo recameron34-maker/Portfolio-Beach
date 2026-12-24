@@ -1,4 +1,4 @@
-// The first time (decision 0043): the owner starts with their own short password and no long key,
+// The first time (decision 0043): the owner starts with their own password and no long key,
 // a colleague with a link; both pair an authenticator by scanning one code. Beside each thing that
 // opens stands what must not: the password alone opens an empty portal, once, and nothing else.
 import test from 'node:test';

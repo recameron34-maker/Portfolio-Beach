@@ -1,8 +1,8 @@
 /* eslint-disable @typescript-eslint/explicit-module-boundary-types -- Worker and Node share the sign-in. */
 // The owner's own password for the portal (decision 0043). It takes the place of the key of 43
-// characters as the first step, and never of the second one, the six digits. People guess at a
-// short password, so wrong ones are counted here: for each address they come from, so that a
-// stranger's do not keep the owner out, and for everybody together.
+// characters as the first step, and never of the second one, the six digits. Passwords are
+// guessed at, so wrong ones are counted here: for each address they come from, so that a stranger's
+// do not keep the owner out, and for everybody together.
 import { digest, proof, random } from '../quick.mjs';
 
 const hour = 3600000;

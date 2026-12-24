@@ -3293,3 +3293,18 @@ The second reviews of the parts that were live ended while the sales part was be
 **Verified.** The numbers of the last run are in the pull request. Of the same 711 sheets the reader now reads 376 and offers 1,759 records. Four people with fresh eyes go through every one of the files before the second part is released, and their counts stand in that pull request.
 
 **Left open.** Tables with the vehicles, clients, companies, funds, years or days across the top are still left out with words: the second part. The reader has no clock, so a day still to come raises no doubt. Revenue by quarter that does not say how long it covers is still read as twelve months, with a request to check it. A vehicle of ours that is called like any sponsor's fund, with nothing else on the sheet that says it is ours, gets a question it did not get before. Names already on record cannot help the reader yet.
+
+### Session 78 (2026-12-24): issue 86, an easy first sign-in (decision 0043)
+
+The owner wants to come in the first time without the key of 43 characters, and wants it easy for colleagues and still safe.
+
+**Built.**
+- *The owner, the first time:* on a portal nobody has come into yet, their own password is enough to begin. The page draws one code to scan with an authenticator app, asks for the six digits, and the portal is open. The same step takes the name of the firm.
+- *The owner, from then on:* the password and the six digits. The password alone opens nothing, sets up no second phone and shows no key.
+- *Colleagues:* an invitation is a message with a link and three steps, ready to copy. The code in it stands behind the `#`, which reaches no server.
+- *Guesses:* wrong passwords are counted for each address and for everybody together, and never hold up the full key or a colleague's link.
+- *Where it is explained:* `ChatGPT/hosting/README.md`, "Signing in", also with what to do when the site does not know the password.
+
+**Verified.** The numbers stand in the pull request. The code to scan was read back off the screen in a browser, and in the tests by a reader written apart from the maker.
+
+**Left open.** Passkeys, and a place the portal knows, so that the limit for everybody cannot keep the owner's password out: the next part.
