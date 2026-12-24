@@ -1,0 +1,90 @@
+import type { BookFinding, BookKind } from '@pb/contracts';
+import { ONCE_MADE, makingOf } from './not-made.js';
+import type { Making } from './not-made.js';
+import type { BookCell } from './reading.js';
+import type { ColumnUse } from './recognize.js';
+import { say } from './say.js';
+import type { GridTable, TableColumn } from './table.js';
+import { isGap } from './values.js';
+
+/*
+ * A sheet of what was never made (decision 0041, D51): "Approved by the committee, not funded
+ * yet", "Soft circles for the final closing", "Payments to come". Its rows look like investments
+ * held, commitments signed and calls paid, and none of them is one, so none is read. Where a
+ * column says of each row how far it is, that decides, and not the words over all of them.
+ */
+
+/** Why a row that was not made is none of its kind, and what would make it one. */
+const NO_RECORD: Partial<Record<BookKind, { why: string; made: string }>> = {
+  cash_flow: { why: 'What is not paid yet is no payment', made: 'paid' },
+  commitment: { why: 'What is not signed yet is no commitment', made: 'signed' },
+  client_commitment: { why: 'What is not signed yet is no commitment', made: 'signed' },
+  holding: { why: 'What is not invested yet is not held', made: 'invested' },
+};
+
+const ROWS_LOOKED_AT = 2000;
+const YES = /^(?:yes|y|true|x|[\u2713\u2714])$/i;
+const rowsOf = ({ grid, header, end }: GridTable): readonly (readonly BookCell[])[] =>
+  grid.rows.slice(header + 1, Math.min(end, header + 1 + ROWS_LOOKED_AT));
+
+/** Whether a column says how far each row is, and that some were made: "Closed", "Verbal", "In diligence". */
+function saysWhich(table: GridTable, column: TableColumn, kind: BookKind): boolean {
+  const texts = new Set(
+    rowsOf(table).flatMap((row) => {
+      const { kind: is, text } = row[column.index] ?? { kind: 'empty', text: '' };
+      return is === 'text' && !isGap(text) ? [text.trim()] : [];
+    }),
+  );
+  // "Paid?" over yes and no.
+  if (makingOf(column.heading.text, kind) === 'made')
+    return [...texts].some((text) => YES.test(text));
+  const said = [...texts].flatMap((text) => makingOf(text, kind) ?? []);
+  return said.includes('made') && said.length * 2 >= texts.size;
+}
+
+/** Whether some row has a value, or money that has moved, by a column that is read. */
+const hasMoved = (table: GridTable, columns: readonly ColumnUse[]): boolean =>
+  columns.some(
+    ({ field, column: { index } }) =>
+      field !== null &&
+      ONCE_MADE.has(field) &&
+      rowsOf(table).some((row) => /[1-9]/.test(row[index]?.text ?? '')),
+  );
+
+/** Calls that are open are of a few months. Payments of years under "Open" are of investments still held. */
+function isOfYears(table: GridTable, columns: readonly ColumnUse[]): boolean {
+  const at = columns.find(({ field }) => field === 'date')?.column.index;
+  if (at === undefined) return false;
+  const years = rowsOf(table).flatMap((row) => /\b20\d\d\b/.exec(row[at]?.text ?? '')?.[0] ?? []);
+  return Math.max(...years.map(Number)) - Math.min(...years.map(Number)) > 1;
+}
+
+/** A text over a table or its name, how to say where it stands, and its cell. */
+type SaidAt = readonly [text: string, says: string, cell: string | null];
+
+/** What to say of a sheet whose nearest title or name says that its rows were not made, or that some were not. */
+export function notMadeSheet(
+  table: GridTable,
+  { kind, columns }: { kind: BookKind; columns: readonly ColumnUse[] },
+  places: readonly SaidAt[],
+): BookFinding | null {
+  const none = NO_RECORD[kind];
+  if (none === undefined) return null;
+  // "Proposals" over investments with a value names what is proposed for them.
+  const isMade = hasMoved(table, columns) || isOfYears(table, columns);
+  const sayingOf = (text: string): Making | null => {
+    const making = makingOf(text, kind);
+    return making === 'meant' && isMade ? null : making;
+  };
+  const said = places.find(([text]) => sayingOf(text) !== null);
+  if (said === undefined) return null;
+  const [text, says, cell] = said;
+  const making = sayingOf(text);
+  if (making === 'made' || table.columns.some((column) => saysWhich(table, column, kind)))
+    return null;
+  const message =
+    making === 'both'
+      ? `${says} "${text}", and nothing on the sheet says which of its rows are ${none.made}, so none is read. If all of them are, say what its rows are and they are read.`
+      : `${says} "${text}". ${none.why}, so nothing on it is read. If these are ${none.made}, say what its rows are and they are read.`;
+  return say('planned', 'warning', message, null, cell);
+}

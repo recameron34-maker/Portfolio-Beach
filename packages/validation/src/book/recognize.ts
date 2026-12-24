@@ -181,6 +181,8 @@ export interface Recognition {
   dated: { value: string; cell: string } | null;
   /** Why it is not read, or what to settle. */
   finding: BookFinding | null;
+  /** The other kind its rows could be, where a person is asked which. */
+  or?: BookKind;
   /** The rows say more of the investments another sheet has the figures of, and hold none themselves. */
   details?: true;
   /** Every row is a record and a blank cell is blank: a sheet of the portal's own workbook. */
@@ -1785,6 +1787,7 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
       return taken(choice, {
         confidence: 'unsure',
         use: false,
+        or: other.kind,
         finding: say(
           'which_kind',
           'warning',

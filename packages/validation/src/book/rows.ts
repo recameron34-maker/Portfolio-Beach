@@ -24,6 +24,7 @@ import { isNameAlone } from './names-in-title.js';
 import { outlineRows } from './outline.js';
 import type { Outline, OutlineLine } from './outline.js';
 import { NO_PAYMENT, isBroughtForward, valueAtTheEnd } from './no-payment.js';
+import { ONCE_MADE } from './not-made.js';
 import { groupsTold, placesInState, runOver, stateIn, totalsBeside } from './part-totals.js';
 import { firmsFromAbove } from './people.js';
 import { NOT_ON_RECORD, isOfPlans, isPlanned, planOf } from './plan-words.js';
@@ -258,8 +259,6 @@ const DECISION = new Set(
 );
 const UNDECIDED =
   /^(?:open|pending|tb[acd]|to be (?:decided|confirmed|discussed)|undecided|not (?:yet )?decided|(?:under|in) review|deferred|postponed|on hold|offen|ausstehend|vertagt|en attente)$/i;
-/** What a row has once it is made: money that has moved, or a value. */
-const ONCE_MADE: ReadonlySet<string> = new Set(['paidIn', 'distributions', 'value']);
 /** Whether a column gives the status of each row. One that a person left out says nothing. */
 const isStatus = ({ field, column: { heading }, strength }: ColumnUse): boolean =>
   field === null && strength !== 'given' && (STATUS.has(heading.key) || saysHowFar(heading));
