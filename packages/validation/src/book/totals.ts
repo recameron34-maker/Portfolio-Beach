@@ -136,6 +136,8 @@ export interface TotalSaid {
   named: string | null;
   /** Only a dollar sign of its format names it, which is how a cell looks until someone changes it. */
   isPlain: boolean;
+  /** It stands beside what it adds up, in a table with a column for each name, and not under it. */
+  isBeside?: true;
 }
 
 /** Every amount that the totals of a sheet state, for what it says of the currency of its rows. */

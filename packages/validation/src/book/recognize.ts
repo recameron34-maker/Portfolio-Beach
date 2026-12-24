@@ -24,6 +24,7 @@ import {
 } from './contents.js';
 import type { Contents } from './contents.js';
 import { areCurrencies } from './corner-units.js';
+import { withCurrencies } from './currency-columns.js';
 import { areCounted, cutOfBook, isHowMany, listsAddedUp, isBesideFunds } from './cuts.js';
 import { takeDayOfEach } from './day-of-each.js';
 import { oursAlone } from './deal-amounts.js';
@@ -149,6 +150,8 @@ export interface ColumnUse {
   unsettled?: true;
   /** The cells are values of the field, as far as they can be looked at. */
   bears?: boolean;
+  /** Only the cells say what it is, whatever stands over them. */
+  byCells?: true;
   /** The names are taken for companies or funds one by one: no heading says which. */
   either?: true;
   /** The day its heading gives, on a sheet with a column for each date. */
@@ -1870,7 +1873,10 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
     kind: found.kind,
     confidence: confidenceOf(found),
     use: true,
-    columns: found.columns,
+    columns:
+      context.entry === undefined
+        ? withCurrencies(found.kind, table, found.columns)
+        : found.columns,
     missing: found.missing,
     loose: found.loose,
     dated: datedBy(found.columns),

@@ -18,6 +18,7 @@ import {
   isMeasure,
   isMoney,
   isPageScale,
+  namedAt,
   NOT_EVERY_GROUP,
   placeOf,
   readColumns,
@@ -29,7 +30,9 @@ import { isFundLike, isNumbered, isOneVehicle } from './contents.js';
 import { countryNameOf } from './countries.js';
 import { isInTotals } from './counted-by.js';
 import { bookCurrencyOf, currencyOfCell, isSameCurrency } from './currencies.js';
-import { currenciesOfRows, KEPT_IN_ONE } from './currency-in-title.js';
+import { currencyColumns } from './currency-columns.js';
+import type { CurrencyColumns } from './currency-columns.js';
+import { currenciesOfRows, currencyOfType, KEPT_IN_ONE } from './currency-in-title.js';
 import { OF_THE_FIGURES, fillFrom, withoutFigures } from './details.js';
 import type { Detail } from './details.js';
 import { UNSAVED_FORMULA } from './grids.js';
@@ -41,7 +44,7 @@ import { isOfSale, saysWhenItCloses } from './how-likely.js';
 import { BOOK_KIND_SPECS, bookField, opensAlone, statesFigure } from './kinds.js';
 import type { BookField } from './kinds.js';
 import { isSameVehicle } from './names.js';
-import { measureIn, UNIT_WORDS, unmarked } from './measures.js';
+import { measureIn, measureOfCell, UNIT_WORDS, unmarked } from './measures.js';
 import type { Measure } from './measures.js';
 import { isCalledAsCurrency, nameOfNobody } from './no-names.js';
 import { orChoose } from './no-place.js';
@@ -58,7 +61,7 @@ import { GIVEN_IN_REASON, currencyOverRates } from './rate-words.js';
 import type { BookCell, BookReadRow } from './reading.js';
 import { splitRecallable } from './recallable-part.js';
 import type { ColumnUse, Recognition } from './recognize.js';
-import type { ListSaid } from './one-currency.js';
+import type { CodesColumn, ListSaid } from './one-currency.js';
 import { settleCurrencies } from './row-currency.js';
 import type { RowSaid } from './row-currency.js';
 import { isTotalName, rowText, sortRows } from './rows.js';
@@ -91,6 +94,7 @@ import { dayOrQuarter, labelOf, takeFacts } from './table-facts.js';
 import type { FileContext } from './table-facts.js';
 import { termOf, wordsOfList } from './terms.js';
 import { typesOfClasses } from './terms-in-words.js';
+import { heldBeside } from './total-beside.js';
 import { totalsOf, totalsSaid } from './totals.js';
 import type { AddedTogether } from './totals.js';
 import { reportCurrencyOf, twinOf } from './two-currencies.js';
@@ -344,6 +348,8 @@ interface UnitSaid {
 }
 /** A name with nothing behind it cannot say more, and most rows have such a one. */
 const COULD_SAY_MORE = /[([,;:|]| [-\u2013\u2014] | in /;
+/** The lists of what a payment is. */
+const OF_PAYMENTS: ReadonlySet<string | undefined> = new Set(['flow_type', 'notice_type']);
 
 /** Whether a line over the group of a row gives it a field. */
 const isOver = ({ sections }: RecordRow, key: string): boolean =>
@@ -366,17 +372,26 @@ function openUnder(
   const open = new Set(
     drafts.flatMap(({ record, unsaid }) => (unsaid === undefined ? [] : record)),
   );
-  /** By record, the widest total over it; null where that adds it to an amount in a named currency. */
-  const under = new Map<number, string | null>();
-  for (const { cell, records } of [...totals].sort((a, b) => a.records.length - b.records.length)) {
-    const isNamed = records.some((record) => !open.has(record));
-    for (const record of records)
-      if (under.get(record) !== null) under.set(record, isNamed ? null : cell);
+  /** By record, all that some totals add it to, one under the rows and one beside them alike. */
+  const under = new Map<number, { cell: string; records: number[]; isNamed: boolean }>();
+  for (const { cell, records } of [...totals].sort((a, b) => b.records.length - a.records.length)) {
+    const [group = { cell, records: [], isNamed: false }, ...others] = new Set(
+      records.flatMap((record) => under.get(record) ?? []),
+    );
+    const more = [
+      ...records.filter((record) => !under.has(record)),
+      ...others.flatMap((one) => one.records),
+    ];
+    for (const record of more) {
+      group.isNamed ||= !open.has(record);
+      group.records.push(record);
+      under.set(record, group);
+    }
   }
   return ({ record, unsaid }) => {
     const total = under.get(record);
-    if (unsaid === undefined || total === null) return {};
-    return { unsaid: total === undefined ? unsaid : { ...unsaid, total } };
+    if (unsaid === undefined || total?.isNamed === true) return {};
+    return { unsaid: total === undefined ? unsaid : { ...unsaid, total: total.cell } };
   };
 }
 
@@ -454,6 +469,14 @@ class TableReader {
   private readonly inNames = new Map<string, NameSays | null>();
   /** The currency in the name of a vehicle or a fund, by the name. */
   private readonly keptIn = new Map<string, string | undefined>();
+  /** What the cells that give a currency say of the amounts, by the cell. */
+  private readonly inCodes = new Map<string, NameSays | null>();
+  /** The currency in the type of a payment, by the type. */
+  private readonly inTypes = new Map<string, string | null>();
+  /** The column that gives the rows their currency, once it is looked for. */
+  private codes: ReadColumn | null | undefined;
+  /** The columns of nothing but currencies. */
+  private readonly inCurrencies: CurrencyColumns;
 
   constructor(private readonly input: TableInput) {
     const { table, kind, recognition, facts, choice, file } = input;
@@ -477,6 +500,10 @@ class TableReader {
       answers,
       file: file.writing,
     });
+    this.inCurrencies =
+      recognition.plain === true
+        ? { own: null, other: null }
+        : currencyColumns(kind, table, recognition.columns);
     this.days = [
       ...new Set(
         this.read.columns.flatMap(({ use }) => (use.undated === true ? [] : (use.of ?? []))),
@@ -547,7 +574,11 @@ class TableReader {
       within,
       bookCurrency: this.input.file.bookCurrency,
     });
-    const openOf = openUnder(together, drafts);
+    const amounts = drafts.flatMap(({ record, said: { amounts: own } }) =>
+      own.map(({ cell }) => [cell, { record, currency: currencies.get(record) ?? null }] as const),
+    );
+    const beside = heldBeside(table.totals ?? [], new Map(amounts));
+    const openOf = openUnder([...together, ...beside.together], drafts);
     this.findings.push(...splitRecallable(kind, table, recognition.columns, lines));
     // A column that gives two fields is shown with the first.
     const byColumn = new Map([...this.read.columns].reverse().map((one) => [one.index, one]));
@@ -566,7 +597,13 @@ class TableReader {
           (a, b) => a.row - b.row,
         ),
         totals,
-        findings: [...tableNotes(table), ...this.findings, ...sorted.findings, ...findings],
+        findings: [
+          ...tableNotes(table),
+          ...this.findings,
+          ...sorted.findings,
+          ...findings,
+          ...beside.findings,
+        ],
         rowCount: sorted.records.length - added.length,
       },
       rows: withUnsaidTotals(
@@ -588,7 +625,7 @@ class TableReader {
 
   private sorted(): SortedRows {
     const { table, kind, recognition, facts, choice, file } = this.input;
-    return sortRows({
+    const sorted = sortRows({
       table,
       kind,
       columns: this.read.columns,
@@ -607,6 +644,22 @@ class TableReader {
       plain: recognition.plain === true,
       ahead: this.input.ahead,
     });
+    if (this.inCurrencies.other === null) return sorted;
+    const filled = (rows: readonly RecordRow[]): RecordRow[] =>
+      rows.map((row) => this.withCurrency(row));
+    return { ...sorted, records: filled(sorted.records), leftOut: filled(sorted.leftOut) };
+  }
+
+  /** A row whose cell for the currency is blank, with the one beside it that says a currency. */
+  private withCurrency(record: RecordRow): RecordRow {
+    const { own, other } = this.inCurrencies;
+    const { index: row, carried } = record;
+    if (own === null || other?.codes.has(row) !== true) return record;
+    const { index } = own.use.column;
+    const cell = this.input.table.grid.rows[row]?.[other.use.column.index];
+    if (own.codes.has(row) || carried.has(index) || cell === undefined) return record;
+    const at = cellAt(this.input.table, row, other.use.column.index);
+    return { ...record, carried: new Map([...carried, [index, { cell, at }]]) };
   }
 
   /**
@@ -761,6 +814,23 @@ class TableReader {
     return { ...facts, unit: null, apart: { value, from, against: others } };
   }
 
+  /**
+   * The column that gives each row its currency: that of the codes, or without one that of the
+   * types, where some of them name the currency of their amount: "Capital call (EUR)".
+   */
+  private ofCodes(): ReadColumn | null {
+    if (this.codes !== undefined) return this.codes;
+    const { grid, header, end } = this.input.table;
+    const isInType = ({ field, index }: ReadColumn): boolean =>
+      OF_PAYMENTS.has(field.domain) &&
+      grid.rows
+        .slice(header + 1, end)
+        .some((row) => this.currencyIn(row[index]?.text ?? '') !== null);
+    const [codes = this.read.columns.find(isInType) ?? null] = this.fields.get('currency') ?? [];
+    this.codes = codes;
+    return codes;
+  }
+
   /** Reads the column headed as the companies' as their vehicles, whose names stand under each company. */
   private withVehicles({ use: { column } }: ReadColumn): TableReader {
     const { recognition } = this.input;
@@ -779,18 +849,23 @@ class TableReader {
     });
   }
 
-  /** The unit that the heading over a row says its amounts are in, or a name on it. */
+  /** The unit that the heading over a row says its amounts are in, or a name on it, or the cell of its currency. */
   private unitOver({ unit, index, carried }: RecordRow): UnitSaid | null {
     if (unit !== null) return { ...unit, from: `the heading in ${unit.cell}` };
     const { table, recognition } = this.input;
     if (recognition.plain === true) return null;
     for (const { field, index: column } of this.read.columns) {
-      if (field.party === undefined) continue;
-      const cell = carried.get(column)?.cell ?? table.grid.rows[index]?.[column];
-      const said = this.besideName(cell?.text ?? '');
+      const isCurrency = field.type === 'currency';
+      if (field.party === undefined && !isCurrency) continue;
+      const text = (carried.get(column)?.cell ?? table.grid.rows[index]?.[column])?.text ?? '';
+      const said = isCurrency ? this.inCurrency(text) : this.besideName(text);
       if (said === null || (said.unit === null && said.oddUnit === null)) continue;
-      const from = `the name in cell ${carried.get(column)?.at ?? cellAt(table, index, column)}`;
-      return { named: said.unit, words: said.words, from };
+      const cell = `cell ${carried.get(column)?.at ?? cellAt(table, index, column)}`;
+      return {
+        named: said.unit,
+        words: said.words,
+        from: isCurrency ? cell : `the name in ${cell}`,
+      };
     }
     return null;
   }
@@ -825,7 +900,10 @@ class TableReader {
     }
     return {
       rows: drafts.map(({ said }) => said),
-      totals: totalsSaid(table, sorted, this.read.columns, this.exactOf, this.signOf),
+      totals: [
+        ...totalsSaid(table, sorted, this.read.columns, this.exactOf, this.signOf),
+        ...(table.totals ?? []).flatMap((one) => one.rows),
+      ],
     };
   }
 
@@ -865,6 +943,20 @@ class TableReader {
       const words = beside.map((part) => unmarked(part, ' ()[]')).join(', ');
       said = isNobody || words === '' ? null : { ...measureIn(beside.join('; ')), words };
       this.inNames.set(name, said);
+    }
+    return said;
+  }
+
+  /**
+   * What a cell says that gives the currency of a row: "EUR", or its unit as well, "EUR m". Of a
+   * rate "JPY 1,000" says how many units it is the dollars of, and is told as no currency.
+   */
+  private inCurrency(text: string): NameSays | null {
+    let said = this.inCodes.get(text);
+    if (said === undefined) {
+      const isNone = isGap(text) || this.input.kind === 'exchange_rate';
+      const measure = isNone ? null : measureOfCell(text);
+      this.inCodes.set(text, (said = measure && { ...measure, words: text.trim() }));
     }
     return said;
   }
@@ -1175,6 +1267,8 @@ class TableReader {
     const cell = use.piece === undefined ? whole : use.piece(whole);
     if (cell === null) return { value: null };
     if (use.part === 'mixed' && isSecurity(cell.text)) return { value: null };
+    const code = field.type === 'currency' ? (this.inCurrency(cell.text)?.currency ?? null) : null;
+    if (code !== null) return readCell(field, { ...cell, text: code }, style, file);
     const behind = this.securityBehind(field, cell.text);
     if (behind !== null) {
       const { name, security } = behind;
@@ -1459,8 +1553,11 @@ class TableReader {
       if (column.use.part === 'mixed' && isSecurity(text)) part = text;
       else part ??= this.securityBehind(field, text)?.security ?? null;
       if (reading !== undefined) this.judge(reading, column, { at, text, row }, findings);
-      if (field.type === 'currency' && this.fields.has(field.key))
-        currency = { code: value, cell: own, unread: reading?.problem !== undefined };
+      if (field.type === 'currency' && this.fields.has(field.key)) {
+        const other = this.inCurrencies.other?.codes.get(record.index);
+        const differs = value !== null && other !== undefined && !isSameCurrency(value, other);
+        currency = { code: value, cell: at, unread: reading?.problem !== undefined, differs };
+      } else if (column === this.ofCodes()) currency = { code: this.currencyIn(text), cell: at };
       // What one share costs is in a currency like any amount, and so is the face amount of a note.
       const isShares = field.type === 'quantity' && field.counts === undefined;
       const inMoney = isShares && column.use.column.heading.currency !== null;
@@ -1533,6 +1630,14 @@ class TableReader {
         beside: this.currencyBeside(record),
       },
     };
+  }
+
+  /** The currency that the type of a payment names. */
+  private currencyIn(type: string): string | null {
+    if (this.input.recognition.plain === true) return null;
+    let code = this.inTypes.get(type);
+    if (code === undefined) this.inTypes.set(type, (code = currencyOfType(type)));
+    return code;
   }
 
   /** A rate the sheet says is in another currency than the dollar is none the record keeps. */
@@ -2064,7 +2169,9 @@ class TableReader {
       for (const draft of inMoney) this.takeOwnCurrency(draft);
       return codes;
     }
-    const column = this.fields.get('currency')?.[0]?.use.column;
+    const codesIn = this.ofCodes();
+    const column = codesIn?.use.column;
+    const isByCells = codesIn?.use.byCells === true;
     const beside = this.localBeside();
     const { bookCurrency } = this.input.file;
     const report = reportCurrencyOf(
@@ -2094,7 +2201,11 @@ class TableReader {
       list,
       rates: rates && columnWords(rates.column),
       answer: this.given.get('amountsIn')?.value ?? null,
-      column: column && { words: columnWords(column), cell: column.cell },
+      column: column && {
+        ...{ words: columnWords(column), cell: column.cell },
+        isOfSome: isByCells || codesIn?.field.type !== 'currency',
+        ...this.againstCodes(),
+      },
       isOfAmounts: this.input.recognition.plain === true,
     });
     this.sayOwn(inMoney, rows, { local: beside, report });
@@ -2120,6 +2231,28 @@ class TableReader {
     if (whetherOne !== null) this.need('amountsIn', 'Currency of the amounts', whetherOne);
     this.findings.push(...findings);
     return codes;
+  }
+
+  /**
+   * What speaks against the column of the currencies being that of the amounts: another one that
+   * says a different currency, or that no heading says what either is.
+   */
+  private againstCodes(): Pick<CodesColumn, 'against' | 'beside' | 'instead'> {
+    const { own, other } = this.inCurrencies;
+    if (other !== null) {
+      const { column } = other.use;
+      const [value = '', ...more] = new Set(other.codes.values());
+      const from = namedAt(column);
+      return more.length === 0
+        ? { beside: { value, from } }
+        : {
+            against: `${from} says ${listed([value, ...more].sort())}`,
+            instead: `If they are in what ${placeOf(column)} says, choose it as the currency.`,
+          };
+    }
+    return own === null || own.isCalled
+      ? {}
+      : { against: 'no heading says what currency the amounts are in' };
   }
 
   /** "Commitment (local)" beside "Commitment (USD)", which is the one read. */

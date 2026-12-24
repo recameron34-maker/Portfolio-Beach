@@ -1,16 +1,15 @@
 import type { BookFinding, BookKind } from '@pb/contracts';
 import { D } from '@pb/calc';
 import { placeOf } from './columns.js';
-import { currencyNamed, isSameCurrency } from './currencies.js';
+import { isSameCurrency } from './currencies.js';
 import { bookField } from './kinds.js';
 import { amountIn } from './ledger-form.js';
 import type { Filled } from './positions.js';
-import type { BookCell } from './reading.js';
 import type { ColumnUse } from './recognize.js';
 import { say, spans } from './say.js';
 import { rowAt } from './table.js';
 import type { GridTable } from './table.js';
-import { numberParts } from './values.js';
+import { signOf } from './total-beside.js';
 
 /*
  * The part of a distribution that can be called again (decision 0041, D51). A ledger writes
@@ -55,12 +54,6 @@ export const paidOutIn = (uses: readonly ColumnUse[]): ColumnUse | undefined =>
   uses.find(({ field }) => field === 'distribution') ??
   uses.find(({ field }) => field === 'amount');
 
-/** The currency a cell names itself, beside its number or in the way it is shown. */
-const namedIn = (cell: BookCell | undefined): string | null =>
-  cell?.kind === 'text'
-    ? (numberParts(cell.text)?.currency ?? null)
-    : currencyNamed(cell?.shown?.currency ?? '');
-
 const inRows = (rows: readonly number[]): string =>
   `In ${rows.length === 1 ? 'row' : 'rows'} ${spans(rows)}`;
 
@@ -92,9 +85,10 @@ export function splitRecallable(
     if (typeof paid?.value !== 'string' || (isTyped && type?.value !== DISTRIBUTION)) continue;
     if (typeof written !== 'string' || typeof again !== 'string') continue;
     if (D(written).isZero() || D(again).isZero()) continue;
+    const { typed, shown } = signOf(cells[part.index]);
     const [currency, its] = [
       values.get('currency')?.value,
-      namedIn(cells[part.index]) ?? part.heading.currency,
+      typed ?? shown ?? part.heading.currency,
     ];
     if (typeof currency === 'string' && its !== null && !isSameCurrency(its, currency)) {
       apart.push(rowAt(table, index));

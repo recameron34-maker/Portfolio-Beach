@@ -484,6 +484,32 @@ describe('a total over rows that name no currency', () => {
     expect(problemsOf(dollars.rows)[0]).toMatch(/This is in USD, and .* is kept in EUR\./);
   });
 
+  it('is the same beside a column for each vehicle, on a row or at the foot', async () => {
+    const byVehicle = (...rows: readonly (readonly string[])[]): Sheets => ({
+      'Client commitments': [['Client', EUROS, DOLLARS, 'Total'], ...rows],
+    });
+    const day = { commitmentDate: '2024-03-28' };
+    const held = async (sheets: Sheets): Promise<string[]> => {
+      const choices = { sheets: [{ sheet: 'Client commitments', use: true, fixed: day }] };
+      const { rows } = await look(sheets, choices);
+      return rows.map(({ values: v, effect }) => `${v.vehicle} ${v.currency} ${effect}`);
+    };
+    const client = 'Demo Harbor Endowment';
+    const other = 'Mock Ridge Foundation';
+    // Ten million euros and twenty million dollars are not thirty of anything.
+    const added = await held(byVehicle([client, '10000000', '20000000', '30000000']));
+    expect(added).toEqual([`${EUROS} USD problem`, `${DOLLARS} USD new`]);
+    const foot = [
+      [client, '10000000', '', '10000000'],
+      [other, '', '20000000', '20000000'],
+      ['Total', '10000000', '20000000', '30000000'],
+    ];
+    expect(await held(byVehicle(...foot))).toEqual([`${EUROS} USD problem`, `${DOLLARS} USD new`]);
+    // At 1.08 dollars for a euro the total is of dollars, and each amount is in its own currency.
+    const converted = await held(byVehicle([client, '10000000', '20000000', '30800000']));
+    expect(converted).toEqual([`${EUROS} EUR new`, `${DOLLARS} USD new`]);
+  });
+
   it('counts the rows that were taken in before', async () => {
     const company = 'Trial Elm Works';
     const march = values(

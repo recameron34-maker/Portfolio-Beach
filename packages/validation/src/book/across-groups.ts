@@ -3,7 +3,7 @@ import type { BookFinding, BookKind, BookSheet } from '@pb/contracts';
 import { cellReference, columnLetters } from '@pb/xlsx';
 import { blocksAt, levelsOf } from './across-blocks.js';
 import type { Beside, Block, Blocks, Part } from './across-blocks.js';
-import { apartFrom, cellOf, notTheSum, sortLabelled } from './across-parts.js';
+import { apartFrom, cellOf, sortLabelled } from './across-parts.js';
 import type { Labelled, Row } from './across-parts.js';
 import { isAmount as isAmountUnder, withoutSums } from './across-sums.js';
 import { SAID_OF_ITS_ROWS } from './by-figure.js';
@@ -35,6 +35,8 @@ import { counted, listed, say, spans } from './say.js';
 import { factsAround, titlesOf } from './sheet-facts.js';
 import { cellAt, placeAt, titlesOver } from './table.js';
 import type { GridTable, TableColumn, WorthAt } from './table.js';
+import { totalBeside } from './total-beside.js';
+import type { TotalBeside } from './total-beside.js';
 import { laidOut } from './turn.js';
 import type { Laid, Placed } from './turn.js';
 import { isValue } from './unfold.js';
@@ -520,33 +522,25 @@ class AcrossGroups {
     return [...ofShared, ...ofParts, ...ofBeside];
   }
 
-  /** The totals of rows that are not what the names of the row add up to. */
-  private sumsApart(read: Read): BookFinding[] {
+  /** The columns that add up the names, with what each says of its row. */
+  private totals(read: Read): TotalBeside[] {
     const { blocks, table } = this;
     const [all] = this.rows.values();
     if (this.areLists || all === undefined) return [];
     const others = blocks.beside.filter(({ is }) => is === 'of nobody');
     return blocks.beside.flatMap(({ is, columns }) =>
-      [...columns].flatMap(([column, part]) => {
-        if (is !== 'a sum' || part === null || !isAmount(fieldOf(read, part))) return [];
-        const own = blocks.names.map((block) => block.columns.get(part));
-        const ofNobody = others.flatMap((one) =>
-          [...one.columns].flatMap(([other, of]) => (of === part ? [other] : [])),
-        );
-        const rows = [...all].flatMap(([row, one]) => {
-          if (one.is !== 'record') return [];
-          const compare = (parts: readonly (TableColumn | undefined)[]) =>
-            apartFrom(
-              this.at(row, column),
-              parts.map((of) => this.at(row, of)),
-            );
-          const said = compare(own);
-          const isApart =
-            said?.isApart === true && compare([...own, ...ofNobody])?.isApart === true;
-          return isApart ? [{ row, ...said }] : [];
-        });
-        return notTheSum(table, column, read.party, rows);
-      }),
+      [...columns].flatMap(([column, part]) =>
+        is !== 'a sum' || part === null || !isAmount(fieldOf(read, part))
+          ? []
+          : totalBeside(table, all, {
+              column,
+              of: { one: read.party, many: `the columns of the ${CALLED[read.party].many}` },
+              parts: blocks.names.flatMap((block) => block.columns.get(part) ?? []),
+              others: others.flatMap((one) =>
+                [...one.columns].flatMap(([other, of]) => (of === part ? [other] : [])),
+              ),
+            }),
+      ),
     );
   }
 
@@ -681,20 +675,19 @@ class AcrossGroups {
           this.layout(read),
           ...sayInTheCorner(this.corner),
           ...this.columnsNotRead(read),
-          ...this.sumsApart(read),
           ...values,
           ...(found.notes ?? []),
         ],
         worth: this.worth,
       },
-      turned: this.turned(read),
+      turned: this.turned(read, this.totals(read)),
     };
   }
 
-  private turned(read: Together): Turned {
+  private turned(read: Together, totals: readonly TotalBeside[] = []): Turned {
     const { around } = this.blocks;
     return {
-      table: read.together,
+      table: { ...read.together, totals },
       around,
       facts: (facts) => ({ ...facts, titles: titlesOf(around) }),
       entry: (sheet) => this.entryOf(sheet, read),

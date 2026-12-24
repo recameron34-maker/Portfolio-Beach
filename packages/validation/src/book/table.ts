@@ -17,6 +17,7 @@ import {
 import type { Heading } from './headings.js';
 import { isActual, isPlanned } from './plan-words.js';
 import type { BookCell, BookGrid } from './reading.js';
+import type { TotalBeside } from './total-beside.js';
 import { numberParts } from './values.js';
 
 /*
@@ -84,6 +85,8 @@ export interface GridTable {
   titleRows?: number | undefined;
   /** What stands over it on the sheet, where it was put together from a table laid out another way. */
   titles?: readonly (readonly PlacedCell[])[];
+  /** The columns of the sheet that add up its amounts, where those had a column for each name. */
+  totals?: readonly TotalBeside[];
 }
 
 /** What the column of the days is called where they stand in the headings over the figures. */

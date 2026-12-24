@@ -112,6 +112,12 @@ function isOfRows(words: readonly string[], at: number, to: number): boolean {
   return said.length === 0 || saysWhat(said.join(' ')) || IS_CODE.test(own);
 }
 
+/** What the type of a payment says its amount is in: "Capital call (EUR)", "EUR distribution"; null for none or two. */
+export function currencyOfType(type: string): string | null {
+  const [one = null, another] = currenciesOfRows(type);
+  return measureOfLine(type).currency ?? (another === undefined ? one : null);
+}
+
 /** The currencies that a line, or a name, says some investments or a vehicle are in. */
 export function currenciesOfRows(text: string): string[] {
   const named = new Set<string>();
