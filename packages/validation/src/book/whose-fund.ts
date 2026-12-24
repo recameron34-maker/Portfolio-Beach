@@ -3,6 +3,7 @@ import { columnWords } from './columns.js';
 import { contentsOf, isCompanyLike, isFundLike, isNumbered, isOurs, mostAre } from './contents.js';
 import { areCounted, isHowMany } from './cuts.js';
 import { fieldsOfHeading, headingKey, readHeading } from './headings.js';
+import type { Heading } from './headings.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { lineOver } from './line-over.js';
 import { pairInside } from './labels.js';
@@ -108,7 +109,7 @@ export const areOfSponsors = (funds: Iterable<string>, sponsors: Iterable<string
 };
 
 /** The question whose fund it is, for a list that would be read as `kind` if it is ours. */
-export function askWhose({ says, count, cell, beside }: OpenFund, kind: BookKind): BookFinding {
+export function askWhoseFund({ says, count, cell, beside }: OpenFund, kind: BookKind): BookFinding {
   const own = kind === 'fund_holding' ? 'holding' : kind;
   const holds = `say that the sheet holds "${BOOK_KIND_SPECS[own].plural}"`;
   const [which, ours, theirs] =
@@ -146,6 +147,13 @@ function givesTerms(table: GridTable, fileName: string): boolean {
   const { labelled } = factsAround(table, 'fund', fileName);
   return TERMS.filter((term) => labelled.has(term)).length >= 2;
 }
+
+/** Whether a label says what we have promised a fund: "Our commitment", "Unfunded". */
+export const isCommitment = (heading: Heading): boolean =>
+  fieldsOfHeading('commitment', heading).some(
+    ({ field, strength }) =>
+      strength === 'strong' && (field === 'committed' || field === 'unfunded'),
+  );
 
 /** What is known of the file around the table. */
 export interface AroundTheList {
@@ -223,16 +231,19 @@ export function whoseFund(
     if (table.columns.some(({ heading }) => OF_OUR_MARKS.test(heading.text))) return null;
     if (housesOf(named).length < 2 && !isBesideSponsor && !isKnown) return null;
     const shown = quoted([...new Set(named)].slice(0, NAMES_SHOWN));
-    const where =
-      holder === undefined
+    const { column } = holder ?? company;
+    const isInColumn = holder !== undefined && column.isMadeUp !== true;
+    const where = isInColumn
+      ? `Column ${column.letter}, "${column.heading.text}", names`
+      : holder === undefined
         ? 'The headings over the rows name'
-        : `Column ${holder.column.letter}, "${holder.column.heading.text}", names`;
-    const { cell } = (holder ?? company).column;
+        : 'The names over the columns are';
+    const { cell } = column;
     const isOurFigure = uses.some(
-      ({ field, column }) =>
-        (field === 'cost' || field === 'value') && /^our\b/i.test(column.heading.text),
+      ({ field, column: { heading } }) =>
+        (field === 'cost' || field === 'value') && /^our\b/i.test(heading.text),
     );
-    const beside = isOurFigure && holder !== undefined ? `column ${holder.column.letter}` : null;
+    const beside = isOurFigure && isInColumn ? `column ${column.letter}` : null;
     return { is: 'open', says: `${where} ${shown}`, count: new Set(named).size, cell, beside };
   }
   if (holder !== undefined) return null;
@@ -251,7 +262,9 @@ export function whoseFund(
     ({ value }) => isFundLike(value) && houseOf(value) !== '' && !isVehicle(value),
   );
   if (isOfAFund && givesTerms(table, fileName)) return theirs();
-  if (labelled !== undefined && isLabelledOurs(labelled, titles)) return null;
+  // "Our vehicle" and "Our commitment" under the name of a fund are of our account with it.
+  if (labelled !== undefined && isLabelledOurs(labelled, titles))
+    return isOfAFund && titles.some((text) => isCommitment(readHeading(text))) ? theirs() : null;
   if (isOverOurs) {
     const isInFunds = over.some(({ value }) => FUND_OF_FUNDS.test(value));
     return isInFunds && isSaid(INSIDE_FUNDS) ? theirs() : null;

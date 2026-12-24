@@ -582,8 +582,9 @@ class Outliner {
     const members = lowest.flatMap(({ under }) => under.map((row) => this.nameOf(row, own)));
     const isOfVehicles = party === 'vehicle';
     const heads = this.headsOf(own, groups);
-    if (!isOfVehicles && proofs >= PROOFS.named) {
-      const names = lowest.map(({ row }) => this.nameOf(row, own));
+    const names = lowest.map(({ row }) => this.nameOf(row, own));
+    const isTold = !isOfVehicles && this.isToldByTotal(lowest);
+    if (!isOfVehicles && (isTold || proofs >= PROOFS.named)) {
       if (this.areHeldBy(own, names, members))
         return { ...NOTHING, heads, turned: own.use.strength === 'given' ? null : own };
       const isOne = (name: string): boolean => this.isRecord(name, party);
@@ -595,7 +596,27 @@ class Outliner {
         return { ...NOTHING, heads: this.headsOf(own, higher), parts: new Map(parts) };
       }
     }
-    return proofs >= (isOfVehicles ? PROOFS.named : PROOFS.alone) ? { ...NOTHING, heads } : null;
+    // A fund over its parallel funds has their sum too, and is no vehicle that holds them.
+    const isAsGood = isTold && !(party === 'fund' && names.some(isFundLike));
+    const isProven = isAsGood || proofs >= (isOfVehicles ? PROOFS.named : PROOFS.alone);
+    return isProven ? { ...NOTHING, heads } : null;
+  }
+
+  /**
+   * Whether the total of the table is that of the rows in the groups alone. Of all rows it would
+   * be more than twice as much, so the table says itself that the rows over them are sums
+   * (decision 0041, D51).
+   */
+  private isToldByTotal(lowest: readonly Group[]): boolean {
+    const total = this.input.lines.findLast(({ is }) => is === 'total');
+    if (total === undefined) return false;
+    const under = lowest.flatMap((group) => group.under);
+    const beside = lowest.flatMap((group) => group.beside);
+    const hasFigure = this.money.some((column) => {
+      const amount = this.amountOf(total.row, column);
+      return amount !== null && !amount.isZero();
+    });
+    return hasFigure && this.agrees({ row: total.row, under, beside });
   }
 
   /** Says which rows give exactly the sum of the rows under them, and are read all the same. */

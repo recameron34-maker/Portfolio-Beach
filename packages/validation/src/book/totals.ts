@@ -7,7 +7,7 @@ import { readHeading } from './headings.js';
 import { HALF_A_CENT, roundingLeft } from './rounding.js';
 import type { SortedRows, TotalRow } from './rows.js';
 import { inSentence, listed, moneyWords, say } from './say.js';
-import { cellAt, rowAt } from './table.js';
+import { cellAt, labelAt, rowAt } from './table.js';
 import type { GridTable } from './table.js';
 import { currencyAsName } from './total-names.js';
 
@@ -228,7 +228,8 @@ export function totalsOf(
     const inIts = isOther ? bookCurrencyOf(named, bookCurrency) : isOfOne ? own : undefined;
     const said = { stated: D(stated).toFixed(2), added: added.toFixed(2) };
     compared.push({
-      ...{ row: rowAt(table, index), field: column.field.key, label, ...said, agrees },
+      ...{ row: rowAt(table, index), cell, field: column.field.key },
+      ...{ label: labelAt(table, index, label), ...said, agrees },
       ...(inIts === undefined ? {} : { currency: inIts }),
     });
     const summed = figures.flatMap((figure) => (isNil(figure) ? [] : figure.place));

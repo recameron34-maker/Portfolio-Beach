@@ -1,4 +1,4 @@
-import type { BookFinding, BookSheet } from '@pb/contracts';
+import type { BookFinding, BookKind, BookSheet } from '@pb/contracts';
 import { cellReference } from '@pb/xlsx';
 import { normalizeName } from '../linking.js';
 import { accountsIn, innerBalances, withBalances } from './balances.js';
@@ -245,6 +245,19 @@ const isOfCompany = (heading: Heading): boolean =>
 const isBalance = (heading: Heading): boolean =>
   figureOf(heading)?.is === 'figure' &&
   !fieldsOfHeading('statement', heading).some(({ field }) => OF_A_PERIOD.has(field ?? ''));
+
+/** Whether a field gives the name of somebody, or the number of an investment. */
+const saysWhose = (kind: BookKind, key: string | null | undefined): boolean => {
+  const field = typeof key === 'string' ? bookField(kind, key) : undefined;
+  return field?.party !== undefined || field?.key === 'investmentNumber';
+};
+/** Whether a cell is what a column of names is called: "Vehicle", which stands before the name of one. */
+const isOverNames = (heading: Heading): boolean =>
+  DATED_KINDS.some((kind) =>
+    fieldsOfHeading(kind, heading).some(
+      ({ field, strength }) => strength === 'strong' && saysWhose(kind, field),
+    ),
+  );
 
 /** Whether a name is one of an investment: listed as one in the file, or with the form of one. */
 export const isSomebody = (name: string, names: FileNames): boolean =>
@@ -540,7 +553,7 @@ class Finder {
     const { given } = this.input;
     const others = this.input.table.columns.filter((column) => column !== label);
     const { kept, reasons } = datedColumns(others);
-    const covers = covering(others);
+    const covers = covering(others, this.ofCompany);
     // One of several times is no reason to leave a column out: its balances are the record's too.
     const isShort = (column: TableColumn): boolean =>
       covers.has(column) && [PART_OF_A_YEAR, SAME_DAY].includes(reasons.get(column) ?? '');
@@ -649,17 +662,21 @@ class Finder {
   /** Whether a column says whose figures a row gives. */
   private saysWho(column: TableColumn, label: TableColumn): boolean {
     const { heading, letter, index } = column;
-    if (heading.text === '') {
-      // Without a heading it is the names when it stands before the figures' own, and a remark after them.
-      const texts = [...(this.contents.get(index)?.texts ?? [])];
+    const texts = [...(this.contents.get(index)?.texts ?? [])];
+    // Without a heading it is the names when it stands before the figures' own, and a remark after them.
+    if (heading.text === '')
       return index < label.index && texts.some((text) => !this.namesNobody(text));
-    }
     const given = this.input.given[letter];
+    // "Vehicle" under "Company" is the label of the name beside it, as "Company" is.
+    const holdsLabels = texts.some((text) => {
+      const own = this.read(text);
+      return own.core !== heading.core && isOverNames(own);
+    });
+    if (holdsLabels && typeof given !== 'string') return false;
     return DATED_KINDS.some((kind) =>
-      [given, ...fieldsOfHeading(kind, heading).map(({ field }) => field)].some((field) => {
-        const known = typeof field === 'string' ? bookField(kind, field) : undefined;
-        return known?.party !== undefined || known?.key === 'investmentNumber';
-      }),
+      [given, ...fieldsOfHeading(kind, heading).map(({ field }) => field)].some((field) =>
+        saysWhose(kind, field),
+      ),
     );
   }
 

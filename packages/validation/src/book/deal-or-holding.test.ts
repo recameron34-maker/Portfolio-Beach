@@ -91,6 +91,26 @@ Trial Larkspur Ventures III | Trial Larkspur Ventures | Sample Beach Primaries I
     expect(rowLines(reading)).toHaveLength(2);
   });
 
+  it('stays one beside a few that are not made yet, and is none among more of those', () => {
+    const list = (...stages: string[]): BookFileReading =>
+      read(
+        [
+          'Fund | Manager | Vehicle | Status | Commitment ($m)',
+          ...stages.map(
+            (stage, i) =>
+              `Example Growth Partners ${['IV', 'V', 'VI', 'VII', 'VIII'][i] ?? ''} | Example Growth Partners | Sample Beach Primaries III | ${stage} | 25.0`,
+          ),
+        ].join('\n'),
+        'List of names',
+      );
+    const register = list('Closed', 'Closed', 'Closed', 'Diligence', 'IC');
+    expect(sheetOf(register).kind).toBe('commitment');
+    expect(register.rows.map(({ row }) => row)).toEqual([2, 3, 4]);
+    const pipeline = list('Closed', 'Passed', 'Diligence', 'IC', 'Closed');
+    expect(sheetOf(pipeline).kind).toBe('deal');
+    expect(pipeline.rows).toHaveLength(5);
+  });
+
   it('stays one where what the fund has called stands beside it', () => {
     const reading = read(
       `Fund | Vehicle | Commitment ($m) | Paid in ($m) | Unfunded ($m) | Stage | As of
@@ -103,6 +123,26 @@ Trial Larkspur Ventures III | Sample Beach Primaries III | 10.0 | 4.0 | 6.0 | Sc
 });
 
 describe('an investment we hold', () => {
+  it.each(['Cost', 'Paid in', 'Total'])(
+    'is one where a list has a company and its %s, and no list of companies',
+    (figure) => {
+      const reading = readSheets(
+        drawnSheet(
+          'Data',
+          `
+Sample Beach Co-Invest I: cost at September 30, 2026 (USD)
+Company | ${figure}
+Trial Cedar Holdings | 14000000
+Mock Birch Foods Inc | 3000000
+`,
+        ),
+      );
+      expect(sheetOf(reading).use).toBe(true);
+      expect(rowLines(reading)).toHaveLength(2);
+      expect(new Set(reading.rows.map(({ kind }) => kind)).has('company')).toBe(false);
+    },
+  );
+
   it.each([
     ['the stage is the one of the company', 'Stage', 'Growth', 'Buyout'],
     ['the deal is closed', 'Stage', 'Closed', 'Closed'],

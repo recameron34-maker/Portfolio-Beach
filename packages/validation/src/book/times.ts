@@ -97,12 +97,18 @@ export function isWhichQuarter(timed: readonly Heading[], all: readonly Heading[
   );
 }
 
-/** The columns whose headings say how long their amounts run. */
-export function covering(columns: readonly TableColumn[]): Map<TableColumn, Covers> {
+/**
+ * The columns whose headings say how long their amounts run. "H1 2026" is less than the year of a
+ * company's results, and beside the days of payments it is their sum.
+ */
+export function covering(
+  columns: readonly TableColumn[],
+  ofCompany = true,
+): Map<TableColumn, Covers> {
   const all = new Map<TableColumn, Covers>();
   for (const column of columns) {
     const covers = coversOf(column.heading);
-    if (covers !== null) all.set(column, covers);
+    if (covers !== null && (ofCompany || covers.isHalf !== true)) all.set(column, covers);
   }
   // "Quarter" can be the number of one, unless a column beside it runs for another time.
   const sure = new Set([...all.values()].flatMap(({ isSure, name }) => (isSure ? [name] : [])));
@@ -139,14 +145,18 @@ export function inTheirTimes(
   };
   const dayOf = (column: TableColumn): string =>
     dayNamed(column.heading, covers.get(column) ?? null) ?? '';
+  /** "YTD 2025" of a company belongs to the quarters of its year, and not to those of the year after. */
+  const yearOf = ({ heading: { isYear, period } }: TableColumn): string =>
+    ofCompany && isYear ? (period ?? '').slice(0, 4) : '';
   const groups = new Map<string, ValueColumn[]>();
   for (const { column, name } of values) {
+    const year = dayOf(column) === '' ? yearOf(column) : '';
     // All since the start, beside quarters, is up to the last of them.
     const latest = values
-      .filter((other) => other.name === name)
+      .filter((other) => other.name === name && dayOf(other.column).startsWith(year))
       .reduce((last, other) => (dayOf(other.column) > dayOf(last) ? other.column : last), column);
     const dated = dayOf(column) === '' ? latest : column;
-    const key = `${name ?? ''}\n${dayOf(dated)}`;
+    const key = `${name ?? ''}\n${dayOf(dated) === '' ? year : dayOf(dated)}`;
     groups.set(key, [...(groups.get(key) ?? []), { column, name, time: null, dated }]);
   }
   return [...groups.values()].flatMap((group) => {

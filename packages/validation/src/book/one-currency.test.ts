@@ -61,6 +61,32 @@ const asked = (reading: BookFileReading): string[] =>
   sheetOf(reading).needs.map(({ field, reason }) => `${field}: ${reason}`);
 const SUM = 'Total | | | 36,100,000 | 44,600,000 |';
 
+describe('a cover that says what the amounts of its workbook are in', () => {
+  const book = (says: string, choices: BookSheetChoice[] = []): BookFileReading =>
+    readSheets([drawnSheet('Cover', `\n${VEHICLE}\n${says}\n`), list()], choices);
+  const ALL = 'All amounts in US dollars';
+
+  it('asks beside a column of other currencies, as a title of the sheet does', () => {
+    const reading = book(ALL);
+    expect(currencies(reading)).toEqual(['none, asked', 'USD', 'none, asked']);
+    expect(sheetOf(reading, 'Holdings').needs.map(({ field }) => field)).toEqual(['amountsIn']);
+  });
+
+  it('is taken at its word, or leaves each in its own, as a person says', () => {
+    expect(currencies(book(ALL, answered({ amountsIn: 'one' })))).toEqual(['USD', 'USD', 'USD']);
+    expect(currencies(book(ALL, answered({ amountsIn: 'each' })))).toEqual(['EUR', 'USD', 'GBP']);
+  });
+
+  it.each(['All amounts in USD unless otherwise stated', 'Amounts in local currency'])(
+    'leaves each in its own where it says so itself: %s',
+    (says) => {
+      const reading = book(says);
+      expect(currencies(reading)).toEqual(['EUR', 'USD', 'GBP']);
+      expect(sheetOf(reading, 'Holdings').needs).toEqual([]);
+    },
+  );
+});
+
 describe('a total that names the currency of rows that name none', () => {
   it.each([
     ['in brackets', 'Total (EUR) | | 14,000,000 | 16,400,000 |'],

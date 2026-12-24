@@ -41,7 +41,9 @@ const totals = (reading: BookFileReading): string[] =>
   );
 const TOTAL = 'It is a total of other rows.';
 const NET = 'It is worked out from other rows.';
-const VALUE = 'It gives a value at a date, which is no cash flow.';
+const BALANCE = 'It gives a value at a date, which is no cash flow.';
+/** It names no investment, so it says how to add it. */
+const VALUE = `${BALANCE} Add it on a sheet of its own, with the investment, the date and the value.`;
 
 describe('totals under a ledger', () => {
   it('are compared with the flows of the types their words name', () => {
@@ -313,14 +315,14 @@ describe('lines of a ledger that are no flow', () => {
     );
     expect(sheetOf(reading)).toMatchObject({ kind: 'cash_flow', confidence: 'sure', rowCount: 5 });
     expect(skippedLines(sheetOf(reading))).toEqual([
-      `2: ${VALUE}`,
-      `8: ${VALUE}`,
+      `2: ${BALANCE}`,
+      `8: ${BALANCE}`,
       `9: ${TOTAL}`,
       `10: ${TOTAL}`,
       `11: ${VALUE}`,
       `12: ${VALUE}`,
       '13: It gives a commitment, which is no cash flow.',
-      `14: ${VALUE}`,
+      `14: ${BALANCE}`,
     ]);
     expect(sheetOf(reading).needs).toEqual([]);
   });

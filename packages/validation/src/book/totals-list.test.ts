@@ -469,6 +469,29 @@ Notices (2 rows)
     ]);
   });
 
+  it('is of the only sheet of a file that also gives the figures of its companies', () => {
+    const only = totalsOf([
+      drawnSheet(
+        'Monitoring',
+        `
+        Company                | Vehicle                  | As of      | Cost ($)   | Value ($)  | LTM EBITDA ($)
+        Example Cedar Holdings | Sample Beach Co-Invest I | 2026-09-30 | 12,000,000 | 15,000,000 | 30,100,000
+        Example Birch Group    | Sample Beach Co-Invest I | 2026-09-30 | 8,000,000  | 9,250,000  | 14,600,000
+        `,
+      ),
+    ]);
+    expect(only.of().map(({ sheet }) => sheet)).toEqual([
+      'Monitoring',
+      'Monitoring, company figures',
+    ]);
+    expect(read('| Column | Source |\n|---|---|\n| Cost | 20,000,000 |', only)).toEqual([
+      'Monitoring cost USD = 20,000,000',
+    ]);
+    expect(
+      read('| Sheet | Column | Source |\n|---|---|---|\n| Book | Cost | 20,000,000 |', only),
+    ).toEqual(['Monitoring cost USD = 20,000,000']);
+  });
+
   it('finds nothing in words', () => {
     const nothing = { given: [], unplaced: [], elsewhere: [], unread: [] };
     expect(readTotalsList('All sheets agree with the source.', totals)).toEqual(nothing);

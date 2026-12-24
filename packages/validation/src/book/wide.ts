@@ -1,6 +1,7 @@
 import { dateWords, isQuarterEnd } from '@pb/calc';
 import type { BookFinding, BookKind } from '@pb/contracts';
 import { addedByDate } from './added-by-date.js';
+import { caseByYear, isCaseByYear } from './base-cases.js';
 import { contentsOf } from './contents.js';
 import type { Contents } from './contents.js';
 import {
@@ -23,11 +24,16 @@ import { bookField } from './kinds.js';
 import type { BookField } from './kinds.js';
 import { answerTo } from './questions.js';
 import type { BookQuestion } from './questions.js';
-import { noRecordsReason, recognize } from './recognize.js';
+import { namesAQuarter } from './part-of-a-year.js';
+import { tellsApart } from './planned.js';
+import { noRecordsOf, recognize } from './recognize.js';
 import type { Asked, ColumnUse, Recognition, SheetContext } from './recognize.js';
 import { say } from './say.js';
-import { DAY_OF } from './sections.js';
+import { dateOver } from './sections.js';
+import { quartersAcross } from './single-quarters.js';
+import { allAhead, isAhead, runsAhead, whyAhead } from './still-to-come.js';
 import { whyMoved } from './moved-between.js';
+import { takeOfEachPeriod } from './of-each-period.js';
 import {
   alongRows,
   areAddedUp,
@@ -35,10 +41,12 @@ import {
   isSoFar,
   saysOtherwise,
 } from './sums-by-period.js';
+import { rowsUnder } from './table.js';
 import type { GridTable, TableColumn } from './table.js';
 import { noneNamed, nowhereByDate, rowsByDate, wordsUnderDates } from './under-dates.js';
 import type { UnderDates } from './under-dates.js';
 import { isUnplaced } from './values.js';
+import { sayNotFinal, wordsBehindDays } from './word-behind-day.js';
 
 /*
  * A sheet with a column for each date (decision 0041, D7): one figure, or a few, of many
@@ -104,7 +112,7 @@ export const notRead = (
 });
 
 /** What the name of a sheet or a title calls commitments that nobody has made yet. */
-const OF_A_PLAN =
+export const OF_A_PLAN =
   /\b(?:plan|plans|planned|planning|pacing|budget|forecast|projected|target|targets)\b/i;
 
 /** The entry of a sheet whose figures are sums over a period of what happens on a day. */
@@ -134,13 +142,22 @@ export function movedByPeriod(table: GridTable, what: 'cash flows' | 'commitment
   );
 }
 
-/** The question about figures over a period that do not say how long it is. */
-export const askMonths = (what: string, about: NonNullable<Asked['about']>): Asked => ({
+/**
+ * The question about figures over a period that do not say how long it is. A heading that names a
+ * quarter leaves two answers; a date alone can end a month or the year so far as well.
+ */
+export const askMonths = (
+  what: string,
+  about: NonNullable<Asked['about']>,
+  isDate = false,
+): Asked => ({
   question: 'months',
   label: 'Revenue and EBITDA cover',
-  reason: `${what}, and nothing says whether its revenue is of that quarter alone or of the twelve months to its end. The record keeps twelve months.`,
+  reason: isDate
+    ? `${what}, and nothing says whether its revenue covers the twelve months to it or less, such as the month, the quarter or the year to date. The record keeps twelve months.`
+    : `${what}, and nothing says whether its revenue is of that quarter alone or of the twelve months to its end. The record keeps twelve months.`,
   fields: [...OVER_A_YEAR],
-  message: 'It is not settled whether the figure covers twelve months or one quarter.',
+  message: `It is not settled whether the figure covers twelve months or ${isDate ? 'less' : 'one quarter'}.`,
   about,
 });
 
@@ -165,6 +182,12 @@ function areRatios(table: GridTable, columns: readonly TableColumn[]): boolean {
 const labelOf = (named: Named | null): string | null =>
   named?.is === 'figure' ? named.label : null;
 
+const NOT_SAID_ACTUAL =
+  'the headings beside it say which figures are actual, this one does not, and they run past today';
+/** "FY24A", "Q3 2026 Actual", "LTM Sep-26": figures that came true. */
+const saysActual = ({ heading: { text } }: TableColumn): boolean =>
+  /\bactuals?\b|\d\d ?A\b/i.test(text) || saysLtm(text);
+
 class Wide {
   private readonly contents: ReadonlyMap<number, Contents>;
   private readonly around: readonly Words[];
@@ -180,6 +203,8 @@ class Wide {
   constructor(
     private readonly table: GridTable,
     private readonly context: SheetContext,
+    /** The columns that are left out for the day over them, with the reason of each. */
+    late: ReadonlyMap<TableColumn, string> = new Map(),
   ) {
     this.contents = contentsOf(table);
     this.around = wordsAround(table, context.fileName, context.only);
@@ -188,9 +213,15 @@ class Wide {
       return numbers * 2 > filled;
     });
     const { kept, reasons } = datedColumns(table.columns);
+    const unknown = wordsBehindDays(kept.filter((column) => !this.isGiven(column)));
     // "Called in Q3" between the balances of two quarter ends is no balance of the later one.
-    this.kept = kept.filter((column) => this.isGiven(column) || !this.moved.has(column.index));
-    this.reasons = reasons;
+    this.kept = kept.filter(
+      (column) =>
+        !late.has(column) &&
+        !unknown.has(column) &&
+        (this.isGiven(column) || !this.moved.has(column.index)),
+    );
+    this.reasons = new Map([...reasons, ...unknown, ...late]);
     this.plain = table.columns.filter(({ heading }) => heading.period === null);
     this.once = this.plain.filter(({ heading }) => isAmount(heading));
   }
@@ -217,7 +248,7 @@ class Wide {
     const { table, context, kept, around, plain } = this;
     if (context.kind !== undefined || answered(context, 'figure') !== null) return null;
     // The name of the sheet says already that it holds no records: a pivot table.
-    if (noRecordsReason(table.grid.name) !== null) return null;
+    if (noRecordsOf(table, context) !== null) return null;
     if (plain.some((column) => this.isGiven(column))) return null;
     return { table, context, dated: kept, beside: plain, around };
   }
@@ -287,6 +318,32 @@ class Wide {
     if (rows === 'cash flows') return movedByPeriod(table, rows);
     if (rows !== null) return notRead(table, null, rows);
     return this.readWith(figure?.named ?? null, figure?.from ?? null, bare.length > 0);
+  }
+
+  /**
+   * The same without the columns of a day after today (decision 0041, D51). Where some of them hold
+   * figures and no heading tells the ones that came true, nothing says where what happened ends.
+   */
+  upToToday(found: Recognition | null): Recognition | null {
+    const { table, context, kept } = this;
+    const late = kept.filter(({ heading: { period } }) => isAhead(period, context.today));
+    if (found?.use !== true || found.kind === null || late.length === 0) return found;
+    const { kind } = found;
+    const daysOf = (columns: readonly TableColumn[]): string[] =>
+      columns.flatMap(({ heading: { period } }) => period ?? []);
+    const filled = late.filter(({ index }) => (this.contents.get(index)?.numbers ?? 0) > 0);
+    const come = kept.filter((column) => !late.includes(column));
+    if (come.length === 0)
+      return notRead(table, kind, allAhead(daysOf(late).map((day) => ({ day }))));
+    if (filled.length > 0 && context.kind === undefined && !tellsApart(table, true))
+      return { ...notRead(table, kind, runsAhead(daysOf(filled))), confidence: 'unsure' };
+    const reasons = new Map(
+      late.map((column) => [column, whyAhead(kind, column.heading.period ?? '')] as const),
+    );
+    // Beside "FY24A" the year that is not marked is not said to be actual.
+    if (filled.length > 0 && come.some(saysActual))
+      for (const column of come) if (!saysActual(column)) reasons.set(column, NOT_SAID_ACTUAL);
+    return new Wide(table, context, reasons).read();
   }
 
   /** Whether "Paid in" over dates is what was paid in each period, where nobody says otherwise. */
@@ -365,8 +422,8 @@ class Wide {
     const asList = list === null ? whole : { ...list, confidence: whole.confidence };
     const base = [asList, whole].find((one) => readsAllOf(alone, one)) ?? alone;
     const { kind } = base;
-    if (kind === null || !base.use || DAY_OF[kind] === undefined) return base;
-    const day = bookField(kind, DAY_OF[kind] ?? '');
+    if (kind === null || !base.use || dateOver(kind) === undefined) return base;
+    const day = bookField(kind, dateOver(kind) ?? '');
 
     const uses = new Map<number, ColumnUse>();
     const said = new Map<string, BookFinding>();
@@ -400,6 +457,7 @@ class Wide {
     }
 
     const columns = table.columns.map((column) => uses.get(column.index) ?? unread(column, ''));
+    const ofEach = takeOfEachPeriod(table, kind, columns);
     const asked: Asked[] = [];
     const settled = this.settleMonths(columns, named, asked);
     if (settled !== null) return settled;
@@ -420,7 +478,9 @@ class Wide {
       notes: [
         this.sayByDate(named, from),
         ...said.values(),
+        ...ofEach,
         ...given.flatMap((use) => sayLatest(use, latest)),
+        ...sayNotFinal(columns),
       ],
       asked,
     };
@@ -504,14 +564,17 @@ class Wide {
     if (first === undefined) return null;
     const answer = answered(this.context, 'months');
     if (answer === 'twelve') return null;
-    const short = shortOfAYear(this.around, () => [this.days()]);
+    const short =
+      shortOfAYear(this.around, () => [this.days()]) ??
+      quartersAcross(this.table, rowsUnder(this.table));
     if (short === null && answer === null) {
       const { letter, heading } = first.column;
       const days = new Set(open.flatMap(({ of }) => of ?? []));
       asked.push(
         askMonths(
-          `Column ${letter}, "${heading.text}", names a quarter`,
+          `Column ${letter}, "${heading.text}", names a ${namesAQuarter(heading.text) ? 'quarter' : 'date'}`,
           (_, { day }) => day !== null && days.has(day),
+          !namesAQuarter(heading.text),
         ),
       );
       return null;
@@ -566,8 +629,20 @@ function withFigure(column: TableColumn, figure: Heading): TableColumn {
 
 /** Reads a table with a column for each date, or null when it is none. */
 export function recognizeWide(table: GridTable, context: SheetContext): Recognition | null {
+  const planned = caseByYear(table, context);
+  if (planned !== null) {
+    const read = readWide(planned.table, planned.context);
+    if (read !== null && isCaseByYear(read)) return read;
+  }
+  return readWide(table, context);
+}
+
+function readWide(table: GridTable, context: SheetContext): Recognition | null {
   const { kind } = context;
-  if (kind !== undefined && DAY_OF[kind] === undefined && kind !== 'cash_flow') return null;
+  if (kind !== undefined && dateOver(kind) === undefined && kind !== 'cash_flow') return null;
   const days = new Set(table.columns.flatMap(({ heading }) => heading.period ?? []));
-  return days.size < 2 ? null : new Wide(table, context).read();
+  if (days.size < 2) return null;
+  const wide = new Wide(table, context);
+  // What was planned for a year that is still to come is what a base case is for.
+  return kind === 'base_case_year' ? wide.read() : wide.upToToday(wide.read());
 }

@@ -37,6 +37,12 @@ const AROUND_UNIT = new Set([
 ]);
 /** Where a unit ends and what it does not hold for begins: "USD in thousands except per share data". */
 const EXCEPTIONS = /\b(?:except|excluding|unless|other than)\b/i;
+/** What lets some of the rows be in another currency: "USD 000s unless noted" (decision 0041, D51). */
+const ALLOWS_ANOTHER = /\b(?:unless|except (?:where|when|as|if))\b/i;
+export const allowsAnother = (text: string): boolean => ALLOWS_ANOTHER.test(text);
+/** The currency of each of some funds beside a unit: "millions of each fund's currency". */
+const WHOSE_CURRENCY =
+  /\b(?:of|in) (?:each|every|the|its|their) (?:[\p{L}'\u2019]+ ){0,3}currenc(?:y|ies)\b/iu;
 /** "Rounded to the nearest thousand" says how exact the amounts are, and not what they are written in. */
 const ROUNDED = /\bnearest\b/i;
 /** Units amounts are hardly ever written in, and that the reader does not apply. */
@@ -46,7 +52,7 @@ export const NO_ONE_CURRENCY =
   /\b(?:local|own|original|native|respective|various|different|several|multiple|mixed|foreign|transaction|investment|deal|fund|reporting|base|functional|home) (?:currency|currencies|ccy)\b(?! (?:bond|credit|debt|emerging|fund|income))|\bcurrency of (?:the|each|every)\b/i;
 /** Of those words, the ones that leave each amount in the currency of what it is about, and not in the report's. */
 export const EACH_IN_ITS_OWN =
-  /\b(?:local|own|original|native|respective|various|different|several|multiple|mixed|transaction|investment|deal)\b|\bcurrency of (?:each|every)\b/i;
+  /\b(?:local|own|original|native|respective|various|different|several|multiple|mixed|transaction|investment|deal)\b|\bcurrency of (?:each|every)\b|\b(?:each|every|its|their) (?:[\p{L}'\u2019]+ ){0,3}currenc(?:y|ies)\b/iu;
 /** A rate between two currencies, which is what no amount is in. */
 export const OF_A_RATE =
   /\b(?:fx|exchange|conversion|translation|spot) rates?\b|\brates? of exchange\b/i;
@@ -77,7 +83,9 @@ const isAroundUnit = (core: string): boolean =>
 export function measureOf(phrase: string): Measure | null {
   const text = unmarked(phrase.split(EXCEPTIONS)[0] ?? '', ' .,;:');
   const isOdd = ODD_UNIT.test(text);
-  const { unit, currency, core, flags } = readHeading(text.replace(ODD_UNIT, ' '));
+  const { unit, currency, core, flags } = readHeading(
+    text.replace(ODD_UNIT, ' ').replace(WHOSE_CURRENCY, ' in local currency'),
+  );
   // "USD / EUR" and "local currency" are both of no one currency.
   const isOpen =
     currency === null && flags.has('local') && (/\bcurrenc/i.test(text) || NAMES_MONEY.test(text));

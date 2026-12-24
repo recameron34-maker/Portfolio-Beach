@@ -1,6 +1,6 @@
 import type { BookKind } from '@pb/contracts';
 import type { Contents } from './contents.js';
-import { MONEY_MOVED } from './heading-words.js';
+import { MONEY_MOVED, OF_TWELVE_MONTHS } from './heading-words.js';
 import { headingKey } from './heading-key.js';
 import type { HeadingMatch } from './headings.js';
 
@@ -46,6 +46,9 @@ const MOVES: ReadonlySet<string> = new Set([
   'expense',
 ]);
 
+/** Twelve months, over the day each of them ends. */
+const MONTHS_UP_TO: ReadonlySet<string> = new Set(OF_TWELVE_MONTHS.split('|').map(headingKey));
+
 /** Money that came in, which is no day an investment was made on. */
 const CAME_IN = /\b(?:received|receipt|in|credited|credit)\b/;
 
@@ -59,6 +62,9 @@ export function overDays(
   // "Funded" beside each investment is the day it was made.
   if (kind === 'holding' && isPayday(key) && !CAME_IN.test(key) && areDays(contents))
     return [{ field: 'entryDate', strength: 'weak' }];
+  // "LTM to" over days is where those months end, and over figures it is no day.
+  if (kind === 'quarter' && matches.length === 0 && MONTHS_UP_TO.has(key) && areDays(contents))
+    return [{ field: 'periodEnd', strength: 'strong' }];
   if (kind !== 'cash_flow' || !areDays(contents)) return matches;
   const date = matches.find(({ field }) => field === 'date');
   if (date?.strength === 'strong') return matches;
@@ -69,7 +75,9 @@ export function overDays(
 }
 
 /** Words of a day, by how long before or after the money moved it can be. */
-const NEAR_IT = /\b(?:received|receipt|transaction|effective|activity|distribution|distributed)\b/;
+const NEAR_IT = /\b(?:received|receipt|effective|activity|distribution|distributed)\b/;
+/** The day a system keeps the line under: the money moved on it, or on an effective day beside it. */
+const KEPT_UNDER = /\b(?:transaction|txn|trx|trans)\b/;
 const ENTERED = /\b(?:posting|booking|book|accounting|gl|trade|process|entry)\b/;
 const DUE = /\b(?:due|payable)\b/;
 const BEFORE_IT =
@@ -88,5 +96,6 @@ export function afterPayday(key: string): number {
   if (BEFORE_IT.test(key)) return 4;
   if (OF_A_PERIOD.test(key)) return 5;
   if (NEAR_IT.test(key)) return 0.5;
+  if (KEPT_UNDER.test(key)) return 0.75;
   return key === PLAIN ? 1 : 0;
 }

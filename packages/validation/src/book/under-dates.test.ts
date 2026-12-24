@@ -269,8 +269,8 @@ describe('figures under dates that no record keeps', () => {
     ]);
     expect(saidLines(sheetOf(reading))).toEqual([
       'note A2: It has a row for each figure: the figures of one company at one date are read together, as one row.',
-      'warning: Row 3 ("ARR") is not read: a company quarter has no place for it.',
-      'warning: Row 4 ("Customers") is not read: a company quarter has no place for it.',
+      'warning: Row 3 ("ARR") is not read: nothing this portal keeps of a company quarter goes by that name.',
+      'warning: Row 4 ("Customers") is not read: nothing this portal keeps of a company quarter goes by that name.',
       'note: Amounts are read in millions, as the title in A1 says.',
     ]);
     expect(skippedLines(sheetOf(reading))).toHaveLength(3);

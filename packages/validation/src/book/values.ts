@@ -11,13 +11,15 @@ import {
 } from '@pb/calc';
 import { foldAccents } from '../linking.js';
 import { WORKBOOK_SIGNIFICANT_DIGITS, dateOfDayNumber, plainDecimalOf } from '../holdings/cells.js';
+import type { Account } from './bank-accounts.js';
+import { regionOf } from './city-regions.js';
 import { countryNameOf, countryOf } from './countries.js';
 import { bookCurrencyOf, currencyNamed, currencyOfCell, isSameCurrency } from './currencies.js';
 import { UNSAVED_FORMULA } from './grids.js';
 import type { BookField } from './kinds.js';
 import type { BookCell } from './reading.js';
 import { moneyWords } from './say.js';
-import { listQuestion, questionOfOthers, termKey, termOf, wordsOfList } from './terms.js';
+import { listQuestion, questionOfOthers, termKey, valueNamed, wordsOfList } from './terms.js';
 import type { Term, TermLists } from './terms.js';
 
 /*
@@ -45,6 +47,8 @@ export interface ColumnStyle {
   flip?: true;
   /** Two names of the column differ only by a mark such as "(1)", so the mark is part of the name. */
   keepMarks?: true;
+  /** Accounts of vehicles, by their names, each of which is read for the vehicle that has it. */
+  accounts?: ReadonlyMap<string, Account>;
   /** Marks behind a name in free text that the sheet has a note to, so they are none of the name. */
   noteMarks?: ReadonlySet<string>;
   /** The day that "Q3" in a cell is counted back from, where the sheet gives one. */
@@ -82,6 +86,8 @@ export interface CellReading {
 
 export interface ValueContext extends TermLists {
   bookCurrency: string;
+  /** A city stands for its region. Not in the portal's own workbook, which gives the regions to choose from. */
+  places?: boolean;
 }
 
 const GAP: CellReading = Object.freeze({ value: null });
@@ -1219,6 +1225,11 @@ function readName({ text, kind }: BookCell, style: ColumnStyle): CellReading {
   const line = text.trim().replace(/\s+/g, ' ');
   if (line.length > LONGEST_NAME)
     return problem('too_long', `${quoted(line)} is too long to be a name. Is it a note?`);
+  const account = style.accounts?.get(text.trim());
+  if (account !== undefined) {
+    const message = `"${line}" is a bank account of "${account.holder}", and is read for it.`;
+    return { value: account.holder, notes: [{ code: 'account_of', message }] };
+  }
   let name = line;
   let marks = 0;
   for (;;) {
@@ -1296,6 +1307,9 @@ function asSaid(what: string, term: Term | null): CellReading {
 }
 
 const NONE = 'none';
+/** The list of regions, whose values a city has as well. */
+const REGIONS = 'geography';
+const OF_ITS_CITY = 'The cell names a city, and what is read is the region it lies in.';
 
 function readTerm(field: BookField, { text, kind }: BookCell, context: ValueContext): CellReading {
   if (kind === 'error') return errorCell(text);
@@ -1306,8 +1320,11 @@ function readTerm(field: BookField, { text, kind }: BookCell, context: ValueCont
   const answer = context.answers?.get(listQuestion(domain, text) ?? '');
   if (answer !== undefined) return asSaid(quoted(text), answer);
   const list = context.lists.get(domain) ?? [];
-  const term = termOf(text, words);
+  const term = valueNamed(text, words);
   if (term === null) {
+    const place = context.places === true && domain === REGIONS ? regionOf(text, words) : null;
+    if (place !== null)
+      return { value: place.code, notes: [{ code: 'read_as', once: true, message: OF_ITS_CITY }] };
     const others = context.answers?.get(questionOfOthers(domain));
     if (others !== undefined) return asSaid('What is not on the list', others);
     const has =

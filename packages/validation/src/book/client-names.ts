@@ -12,6 +12,8 @@ const CLIENT_FORM: readonly RegExp[] = [
   /\bteachers\b(?! (?:college|online|software))|\b(?:municipal|public|state|county|city|federal|civil) (?:employees|workers|servants)\b|\bfirefighters\b/,
   /\b(?:endowments?|foundation|family office|superannuation|sovereign wealth(?: fund)?)(?:,? (?:inc|trust|ltd|limited|llc|lp)\.?)?$/,
   /\b(?:life|mutual|insurance|assurance|reinsurance) (?:insurance |assurance )?(?:company|society|co)\b/,
+  /\b(?:life|mutual) (?:insurance|assurance|reinsurance)$/,
+  /\bpensions?$/,
   /\b(?:pensionskasse|pensionsfonds|versorgungswerk|versorgungsanstalt|stiftung|pensioenfonds|fonds de pension|caisse de retraite|fondation)\b/,
 ];
 

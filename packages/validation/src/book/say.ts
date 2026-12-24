@@ -16,8 +16,11 @@ export function listed(words: readonly string[], joint: 'and' | 'or' = 'and'): s
   return words.length < 2 ? last : `${words.slice(0, -1).join(', ')} ${joint} ${last}`;
 }
 
-/** Row numbers as a sentence has them: "4", "4 to 6 and 9". Long lists are cut. */
-export function spans(numbers: readonly number[]): string {
+/** Row numbers as a sentence has them: "4", "4 to 6 and 9", or what stands for each. Long lists are cut. */
+export function spans(
+  numbers: readonly number[],
+  shown: (number: number) => string = String,
+): string {
   const runs: [number, number][] = [];
   for (const number of [...numbers].sort((a, b) => a - b)) {
     const run = runs.at(-1);
@@ -25,8 +28,8 @@ export function spans(numbers: readonly number[]): string {
     else runs.push([number, number]);
   }
   const words = runs.flatMap(([from, to]) => {
-    if (from === to) return [String(from)];
-    return to === from + 1 ? [String(from), String(to)] : [`${from} to ${to}`];
+    if (from === to) return [shown(from)];
+    return to === from + 1 ? [shown(from), shown(to)] : [`${shown(from)} to ${shown(to)}`];
   });
   return words.length > 6 ? `${words.slice(0, 5).join(', ')} and more` : listed(words);
 }

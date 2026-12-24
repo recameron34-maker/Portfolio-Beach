@@ -149,6 +149,34 @@ describe('a list of share classes', () => {
     ]);
   });
 
+  it('takes "Security" for the class where the title says of which company they are', () => {
+    const reading = readSheets(
+      gridOf('Classes', [
+        ['Trial Cedar Labs, Inc. as of September 30, 2026 (USD)'],
+        ['Security', 'Type', 'Shares held by us', 'Cost', 'Shares outstanding', 'Rank'],
+        ['Common', 'Common', '-', '-', '12400000', '4'],
+        ['Series A Preferred', 'Preferred', '-', '-', '3100000', '3'],
+        ['Series B Preferred', 'Preferred', '1171875', '7500000', '4250000', '2'],
+      ]),
+    );
+    expect(columnLines(sheetOf(reading))[0]).toBe('A Security: securityClass');
+    expect(
+      valuesOf(reading).map(({ company, securityClass, sharesHeld }) => ({
+        company,
+        securityClass,
+        sharesHeld,
+      })),
+    ).toEqual([
+      { company: 'Trial Cedar Labs, Inc.', securityClass: 'Common' },
+      { company: 'Trial Cedar Labs, Inc.', securityClass: 'Series A Preferred' },
+      {
+        company: 'Trial Cedar Labs, Inc.',
+        securityClass: 'Series B Preferred',
+        sharesHeld: '1171875',
+      },
+    ]);
+  });
+
   it('asks whose the shares are when a sheet counts them and does not say: a table of the company has them all', () => {
     const asks = (heads: readonly string[], cells: readonly string[]): string[] =>
       sheetOf(
