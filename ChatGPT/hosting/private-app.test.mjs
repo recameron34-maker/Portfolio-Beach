@@ -68,20 +68,24 @@ test('who takes too long over the second step is told that, not that their code 
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const at = office();
   t.after(at.close);
-  const first = await at.form('/secret/team/app/unlock', { code: at.owner });
-  const cookie = first.headers.get('set-cookie').split(';')[0];
-  t.mock.timers.tick(5 * 60000);
-  for (const late of [
-    await at.form('/secret/team/verify', { otp: '123456' }, cookie),
-    // A browser has forgotten the cookie by then.
-    await at.form('/secret/team/verify', { otp: '123456' }),
-    await at.ask('GET', '/secret/team/verify', { cookie }),
-  ]) {
-    assert.equal(late.status, 401);
-    const page = await late.text();
-    assert.match(page, /within five minutes\. Start again with your code/);
-    assert.doesNotMatch(page, /revoked/);
-    assert.match(page, /action="\/secret\/team\/app\/unlock"/);
+  // A quarter of an hour to set up an authenticator, five minutes to look at it.
+  for (const minutes of [15, 5]) {
+    if (minutes === 5) await at.signIn(at.owner);
+    const first = await at.form('/secret/team/app/unlock', { code: at.owner });
+    const cookie = first.headers.get('set-cookie').split(';')[0];
+    t.mock.timers.tick(minutes * 60000);
+    for (const late of [
+      await at.form('/secret/team/verify', { otp: '123456' }, cookie),
+      // A browser has forgotten the cookie by then.
+      await at.form('/secret/team/verify', { otp: '123456' }),
+      await at.ask('GET', '/secret/team/verify', { cookie }),
+    ]) {
+      assert.equal(late.status, 401);
+      const page = await late.text();
+      assert.match(page, /can no longer be finished: it took too long, you began another one/);
+      assert.doesNotMatch(page, /expired or been removed/);
+      assert.match(page, /action="\/secret\/team\/app\/unlock"/);
+    }
   }
 });
 
@@ -106,11 +110,11 @@ test('a setup key stays while a sign-in runs, and who has to start again is told
   assert.equal(mistyped.status, 422);
   assert.equal(keyIn(await mistyped.text()), key);
   assert.equal(keyIn(await setup(cookie)), key);
-  // Installing the app and typing the key took longer than the five minutes there are.
-  t.mock.timers.tick(6 * 60000);
+  // Installing the app took longer than the quarter of an hour there is.
+  t.mock.timers.tick(16 * 60000);
   const page = await setup(await start());
   assert.notEqual(keyIn(page), key);
-  assert.match(page, /had to start again, this key is a new one: remove the entry you made before/);
+  assert.match(page, /had to start again, the code is a new one: remove the entry you made before/);
 });
 
 test('whoever has a code of the team does not get past the six digits by trying', async (t) => {
@@ -160,7 +164,7 @@ test('whoever has a code of the team does not get past the six digits by trying'
   assert.match(await early.text(), /Wait 1 minute[^s]/);
 });
 
-test('wrong short codes pause the short code only, and the page says that the full one works', async (t) => {
+test('wrong passwords pause the password only, and the page says that the full key works', async (t) => {
   const at = office();
   t.after(at.close);
   await at.signIn(at.owner);
@@ -172,7 +176,7 @@ test('wrong short codes pause the short code only, and the page says that the fu
     answer = await at.form('/secret/team/app/unlock', { code: 'B' + guess });
   assert.equal(answer.status, 429);
   assert.equal(answer.headers.get('retry-after'), '900');
-  assert.match(await answer.text(), /Wait 15 minutes, or use your full code/);
+  assert.match(await answer.text(), /Wait 15 minutes, or use your full key/);
   assert.equal((await at.form('/secret/team/app/unlock', { code: 'A7' })).status, 429);
   assert.equal((await at.form('/secret/team/app/unlock', { code: at.owner })).status, 303);
 });
