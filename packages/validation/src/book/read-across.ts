@@ -72,7 +72,7 @@ import { inSentence, listed, say } from './say.js';
 import { areSumsOfPeriods, byDay } from './sums-by-period.js';
 import { cellAt } from './table.js';
 import type { GridTable, SaidOver, TableColumn } from './table.js';
-import { wordsOfList } from './terms.js';
+import { valueNamed, wordsOfList } from './terms.js';
 import { laidOut } from './turn.js';
 import type { Laid, Placed } from './turn.js';
 import { typeOfLines } from './types-by-cells.js';
@@ -641,9 +641,12 @@ class Across {
     }
     const isNothing = (cell: BookCell | undefined): boolean => this.isNothing(cell, figure);
     const types = this.areDays ? this.types() : null;
-    // "Distributed" with nothing on any day is no heading of the lines under it.
+    const flows = wordsOfList(context, 'flow_type');
+    // "Distributed" with nothing on any day is no heading of the lines under it, as a fund's name is.
     const isIdle = (row: number, { is }: Row): boolean =>
-      is === 'every' && types !== null && isValue(this.at(row, types)) && !isTotal(this.label(row));
+      is === 'every' &&
+      types !== null &&
+      valueNamed(this.at(row, types)?.text ?? '', flows) !== null;
     for (const [row, one] of sortLabelled(this.labelled(), settled, isNothing))
       this.rows.set(row, isIdle(row, one) ? { is: 'left', reason: NO_FIGURE } : one);
   }

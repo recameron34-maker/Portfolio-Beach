@@ -18,6 +18,8 @@ export const NO_PAYMENT = {
   before: 'It is what was brought forward from before the list begins, and no payment of that day.',
   notYet: 'It gives neither a day nor an amount, so nothing has been paid on it.',
   gain: 'It gives a gain or a loss, which is no payment. If money was paid out, write "Distribution" beside it in the file.',
+  signed:
+    'It says that something was signed or closed, and no money moved by that. If some was paid, write "Contribution" beside it in the file.',
   atTheEnd:
     'It is the last amount of a list with a return worked out under it, on the last day of a quarter, so it is what the investment is worth and no money received. If it was received, write "Distribution" beside it in the file.',
 } as const;
@@ -28,6 +30,11 @@ const A_YEAR = /\b(?:19|20)\d\d\b/g;
 /** Whether the words of a line say that it stands for all that moved before the list begins. */
 export const isBroughtForward = (text: string): boolean =>
   BROUGHT_FORWARD.test(foldAccents(text).replace(A_YEAR, ' ').trim());
+
+const SIGNED =
+  /\b(?:signed|signing|executed|countersigned)\b|^(?:first|second|third|final|last|initial|interim) clos(?:e|ing)(?: of (?:the )?(?:fund|vehicle))?$|^(?:commitment|commitment letter|side letter|term sheet|loi)(?: (?:sent|made|approved|agreed))?$/i;
+/** Whether the words of a line say that something was signed or a fund was closed, and nothing else. */
+export const isSigned = (text: string): boolean => SIGNED.test(foldAccents(text).trim());
 
 /** What a return is called where one is worked out under or over a list. */
 const RETURN_WORDS = /\b(?:x?irr|moic|tvpi|money multiple)\b/i;

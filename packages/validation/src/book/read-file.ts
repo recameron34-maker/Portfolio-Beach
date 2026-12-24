@@ -24,6 +24,7 @@ import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { knownByLittle } from './known-by-little.js';
 import { besideTable, choicesFor, labelsBeside, nameOnSheet } from './labels-beside.js';
 import type { SheetPart } from './labels-beside.js';
+import { withLegend } from './legend.js';
 import { OF_NO_NAMES, ofNoNames } from './list-of-nobody.js';
 import { FileNames } from './names.js';
 import { readOnItsSide, withWholeSides } from './on-its-side.js';
@@ -58,6 +59,7 @@ import { notRead } from './wide.js';
 import type { FileContext } from './table-facts.js';
 import { Unlisted } from './unlisted.js';
 import { WorkbookFacts } from './workbook-facts.js';
+import { withYearAbove } from './year-above.js';
 import { joinYears, withYearColumn } from './year-beside.js';
 import { byItsYear } from './year-ends.js';
 import type { YearBeside } from './year-beside.js';
@@ -509,7 +511,10 @@ function recognizeDraft(
     draft.recognition = { ...recognize(draft.table, own), plain: true };
     return;
   }
-  const { table, findings } = byItsYear(draft.table, context.fileName);
+  const spelled = withLegend(draft.table);
+  const dated = withYearAbove(spelled.table);
+  const { table, findings: ofYear } = byItsYear(dated.table, context.fileName);
+  const findings = [...spelled.findings, ...dated.findings, ...ofYear];
   draft.table = table;
   const byFigure =
     recognizeByFigure(table, context, names) ??

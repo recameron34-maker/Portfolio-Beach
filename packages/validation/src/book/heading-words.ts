@@ -272,11 +272,11 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       'value|total|gross amount|net|principal|call distribution|contribution distribution|in out|transaction',
     ],
     contribution: [
-      'contribution|capital contribution|capital call|call|called|capital called|drawdown|drawn|paid in|paid in capital|cash out|outflow|cash outflow|funding|funded|amount called|amount invested|invested|contributed|contributed capital|capital contributed|amount contributed|capital drawn|drawn capital|capital in|einzahlung|appel de fonds',
+      'contribution|capital contribution|capital call|call|called|capital called|drawdown|drawn|paid in|paid in capital|cash out|outflow|cash outflow|funding|funded|amount called|amount invested|invested|contributed|contributed capital|capital contributed|amount contributed|capital drawn|drawn capital|capital in|paid to fund|paid to the fund|paid to manager|paid by us|paid in by us|we paid|we put in|put in|money put in|einzahlung|appel de fonds',
       'investment|investment amount|purchase|paid|cost',
     ],
     distribution: [
-      'distribution|capital distribution|distributed|proceeds|distribution received|cash in|inflow|cash inflow|cash distribution|realization|realized proceeds|amount distributed|distributed capital|capital distributed|cash received|capital returned|returned capital|capital out|exit proceeds|sale proceeds|auszahlung|ausschuettung|ausschuttung',
+      'distribution|capital distribution|distributed|proceeds|distribution received|cash in|inflow|cash inflow|cash distribution|realization|realized proceeds|amount distributed|distributed capital|capital distributed|cash received|capital returned|returned capital|capital out|exit proceeds|sale proceeds|back to us|paid back|paid back to us|money back|cash back|came back|returned to us|repaid to us|paid to us|sent back|money returned|we received|we got back|received back|received from fund|received from the fund|received from manager|auszahlung|ausschuettung|ausschuttung',
       'return|receipt|sale|received|return of capital|dividend|dividend income|interest|interest income|income|gain|realized gain|capital gain',
     ],
     fee: ['fee|management fee|fee paid|fee and expense|management fee and expense'],

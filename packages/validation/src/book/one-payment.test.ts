@@ -278,3 +278,60 @@ Date | Company | Vehicle | Paid | Received | Net invested
     ]);
   });
 });
+
+describe('what was called and what was paid out on one line', () => {
+  const lines = (net: readonly string[]): string => `
+Sample Alder Fund II | 2026-02-12 | 1400000 | | ${net[0]}
+Example Rowan Fund IV | 2026-04-30 | 600000 | 2700000 | ${net[1]}
+Trial Linden Fund III | 2026-06-15 | 500000 | 100000 | ${net[2]}`;
+  const PAID = [
+    '2026-02-12 contribution 1400000.00',
+    '2026-04-30 contribution 600000.00 distribution 2700000.00',
+    '2026-06-15 contribution 500000.00 distribution 100000.00',
+  ];
+
+  it('is a call and a distribution, and the net of both is no payment', () => {
+    for (const [headings, net] of [
+      ['Called | Distributed | Net to pay / (receive)', ['1400000', '(2100000)', '400000']],
+      ['Capital call | Distribution | Net amount', ['1400000', '-2100000', '400000']],
+      ['Drawn | Received | Net cash', ['-1400000', '2100000', '-400000']],
+      ['Contributions | Distributions | Wired', ['1400000', '-2100000', '400000']],
+    ] as const) {
+      const { rows, said } = readList(`Fund | Date | ${headings}${lines(net)}`, 'Notices');
+      expect(rows, headings).toEqual(PAID);
+      expect(said, headings).toContain('it is the net of the columns beside it');
+    }
+  });
+
+  it('is so where the net stands before them', () => {
+    const { rows, said } = readList(`
+Fund | Date | Net paid | Contribution | Distribution
+Sample Alder Fund II | 2026-02-12 | 1400000 | 1400000 |
+Example Rowan Fund IV | 2026-04-30 | -2100000 | 600000 | 2700000
+Trial Linden Fund III | 2026-06-15 | 400000 | 500000 | 100000`);
+    expect(rows).toEqual(PAID);
+    expect(said).toContain('Column C, "Net paid", is not read: it is the net of the columns');
+  });
+
+  it('takes nothing for a net that is none', () => {
+    // A tax taken off, a fee on top, and calls and distributions that have nothing to do with a third.
+    const taxed = readList(`
+Fund | Date | Net received | Gross distribution | Withholding tax
+Sample Alder Fund II | 2026-02-12 | 1350000 | 1400000 | 50000
+Example Rowan Fund IV | 2026-04-30 | 580000 | 600000 | 20000`);
+    expect(taxed.rows).toEqual([
+      '2026-02-12 distribution 1350000.00',
+      '2026-04-30 distribution 580000.00',
+    ]);
+    const { rows } = readList(`
+Fund | Date | Contribution | Distribution | Recallable
+Sample Alder Fund II | 2026-02-12 | 1400000 | |
+Example Rowan Fund IV | 2026-04-30 | | 2700000 | 600000
+Trial Linden Fund III | 2026-06-15 | 500000 | 100000 | 100000`);
+    expect(rows).toEqual([
+      '2026-02-12 contribution 1400000.00',
+      '2026-04-30 distribution 2700000.00 recallable 600000.00',
+      '2026-06-15 contribution 500000.00 distribution 100000.00 recallable 100000.00',
+    ]);
+  });
+});

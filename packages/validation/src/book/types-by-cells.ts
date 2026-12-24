@@ -4,7 +4,7 @@ import { oneDay } from './headings.js';
 import { closesMonth } from './history.js';
 import { isValueNow, ledgerLineOf } from './ledger-lines.js';
 import { amountIn } from './ledger-form.js';
-import { isBroughtForward } from './no-payment.js';
+import { isBroughtForward, isSigned } from './no-payment.js';
 import type { ColumnUse } from './recognize.js';
 import type { GridTable, TableColumn } from './table.js';
 import { termOf, valueNamed } from './terms.js';
@@ -25,11 +25,14 @@ const HOW_FAR: ReadonlySet<string> = new Set(
     .map(headingKey),
 );
 
+/** The plain words for what moved: "Distribution received" is a type, whatever stands beside it. */
+const MOVES = /\b(?:contributions?|distributions?|capital calls?|drawdowns?|dividends?)\b/i;
+
 /** What one cell says of its line: a type of payment, something else a ledger has, or neither. */
 function saidOf(text: string, types: TermWords): 'type' | 'line' | null {
   if (termOf(text, types) !== null) return 'type';
-  if (isValueNow(text) || isBroughtForward(text)) return 'line';
-  if (valueNamed(text, types) !== null) return 'line';
+  if (isValueNow(text) || isBroughtForward(text) || isSigned(text)) return 'line';
+  if (valueNamed(text, types) !== null) return MOVES.test(text) ? 'type' : 'line';
   const line = ledgerLineOf(text, types);
   return line === null || (line.is === 'total' && line.rest !== '') ? null : 'line';
 }

@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import { readList } from './payment-fixtures.js';
+
+/*
+ * A log of wires is of everybody who is paid, and a signature is no payment (decision 0041, D51).
+ * Every name and every figure here is made up.
+ */
+
+describe('a log of wires', () => {
+  it.each([
+    ['Outgoing wires, October 2026', 'Beneficiary', 'Ref'],
+    ['October 2026', 'Beneficiary', 'Wire ref'],
+    ['Payments September 2026', 'Payee', 'Bank ref'],
+    ['Wire transfer report', 'Payee', 'Reference'],
+  ])('is left out for what it is: %s, %s', (title, whom, ref) => {
+    const { as, said } = readList(
+      `
+${title}
+Value date | From account | ${whom} | Amount | Ccy | Purpose | Approved 1 | ${ref}
+2026-10-02 | FoF III operating | Example Growth Partners IV | 1850000 | USD | Capital call 13 | DA | W-1
+2026-10-05 | CI II operating | Placeholder Audit LLP | 36000 | USD | Q3 review | DA | W-2
+2026-10-08 | CI I distributions | Sample Teachers Plan | 4120000 | USD | Distribution 10 | DA | W-3`,
+      'October',
+    );
+    expect(as).toBeNull();
+    // Without a word of wires over it, it is said that no fund and no company stands beside them.
+    expect(said).toMatch(/what moved on a bank account|needs the fund or the company it was with/);
+  });
+
+  it('is a list of cash flows where each line names its fund or its company', () => {
+    for (const heading of ['Fund', 'Company']) {
+      const { as, rows } = readList(
+        `
+Outgoing wires, October 2026
+Value date | ${heading} | Vehicle | Type | Amount | Bank ref
+2026-10-02 | Example Growth Partners IV | Sample Fund of Funds III | Capital call | 1850000 | W-1
+2026-10-26 | Example Ridgeline Fund VI | Sample Fund of Funds III | Capital call | 1400000 | W-2`,
+        'October',
+      );
+      expect(as).toBe('cash_flow');
+      expect(rows[0]).toBe('2026-10-02 flowType contribution amount 1850000.00');
+    }
+  });
+});
+
+describe('a line that says something was signed or closed', () => {
+  const list = (first: string, second: string): string => `
+What happened after 30 September 2026
+Date | What | Vehicle | Company | Amount
+2026-10-30 | ${first} | Sample Co-Invest Fund III | Example Granite Foods | 20000000
+2026-11-19 | ${second} | Sample Co-Invest Fund III | Trial Marble Foods | 17500000
+2026-11-30 | Distribution received | Sample Co-Invest Fund II | Demo Cobalt Dental | 2600000`;
+
+  it.each([
+    ['First close of fund', 'Commitment letter signed'],
+    ['Final closing', 'Side letter signed'],
+    ['Commitment approved', 'Subscription agreement signed'],
+  ])('is no payment: %s, %s', (first, second) => {
+    const { rows, left, asked } = readList(list(first, second));
+    expect(rows).toEqual(['2026-11-30 flowType distribution amount 2600000.00']);
+    expect(left.join()).toContain('something was signed or closed, and no money moved by that');
+    expect(asked).toEqual([]);
+  });
+
+  it('is one where the line says what was paid', () => {
+    const { rows } = readList(list('Initial funding', 'Capital call'));
+    expect(rows).toHaveLength(3);
+  });
+});
+
+describe('plain words for money that came back', () => {
+  it.each([
+    ['Call', 'Back to us'],
+    ['Called', 'Paid back'],
+    ['Invested', 'Received'],
+    ['Paid in', 'Money back'],
+    ['Paid to fund', 'Received from fund'],
+    ['We paid', 'We received'],
+  ])('are read beside what was paid: %s, %s', (out, back) => {
+    const { rows, asked } = readList(`
+Example Curlew Fund VII, L.P. in Demo Headland Fund of Funds II (USD)
+Date | Event | ${out} | ${back}
+2025-11-20 | Call 1 | 750000 |
+2026-03-12 | Call 2 | 812500 |
+2026-06-18 | Second close, money back | | 412500`);
+    expect(rows).toEqual([
+      '2025-11-20 flowType contribution contribution 750000.00',
+      '2026-03-12 flowType contribution contribution 812500.00',
+      '2026-06-18 flowType distribution distribution 412500.00',
+    ]);
+    expect(asked).toEqual([]);
+  });
+});
