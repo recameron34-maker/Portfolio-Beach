@@ -1,14 +1,13 @@
-import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { alignedQuarterEnd } from '@pb/calc';
 import { investmentPage } from '@pb/contracts';
-import type { BookKind, BookValues } from '@pb/contracts';
+import type { BookValues } from '@pb/contracts';
 import { BOOK_KIND_ORDER } from '@pb/validation';
-import { DEAL_ENTRY_STAGES, dealStageCode } from '@pb/workflows';
 import { bookAs, confirmCases, effectsOf, problemsOf, rowsReader } from './book-kit.js';
 import type { BookAs, GivenRow } from './book-kit.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
+import { everythingOf, laterCases, recordsOf, startEmpty } from './whole-kit.js';
 
 /*
  * A whole portfolio, taken out of one book kind by kind and put into an empty one (decision 0041,
@@ -22,62 +21,12 @@ let to: BookAs;
 /** What the first book holds, as its forms show it. */
 let given: GivenRow[] = [];
 
-const recordsOf = async (book: BookAs, kind: BookKind): Promise<BookValues[]> => {
-  const { items, nextCursor } = await book.records(kind, '?limit=200');
-  expect(nextCursor).toBeNull();
-  return items.map(({ values }) => values);
-};
-
-/**
- * What the committee decided of a deal is not brought in from another book (docs/18 section 4):
- * such a deal comes in at IC, and is approved here.
- */
-const ENTRIES = new Set<string | null | undefined>(DEAL_ENTRY_STAGES.map(dealStageCode));
-const asBroughtIn = (kind: BookKind, values: BookValues): BookValues =>
-  kind === 'deal' && !ENTRIES.has(values.stage)
-    ? { ...values, stage: dealStageCode('IC') }
-    : values;
-
-/**
- * An investment has one draft of a base case at a time (docs/18 section 13), so a later case of
- * the same file waits, with its plan, until the first is confirmed.
- */
-const laterCases = (rows: readonly GivenRow[]): GivenRow[] => {
-  const of = ({ values }: GivenRow): string => `${values.company} in ${values.vehicle}`;
-  const first = new Map<string, string>();
-  for (const row of rows) {
-    const [date, known] = [row.values.caseDate ?? '', first.get(of(row))];
-    if (row.kind === 'base_case' && (known === undefined || date < known)) first.set(of(row), date);
-  }
-  return rows.filter(
-    (row) =>
-      (row.kind === 'base_case' || row.kind === 'base_case_year') &&
-      row.values.caseDate !== first.get(of(row)),
-  );
-};
-
 beforeAll(async () => {
   full = await startHarness({ bookReader: rowsReader });
-  empty = await startHarness({
-    emptyBook: true,
-    bookReader: rowsReader,
-    // Who loads a whole book also records its base cases, as the owner of the private portal does.
-    extraUsers: () => [
-      {
-        id: randomUUID(),
-        externalId: 'owner.one',
-        displayName: 'Test owner',
-        email: 'owner@portfolio-beach.example',
-        roles: ['operations' as const, 'deal_team' as const],
-        clientIds: [],
-      },
-    ],
-  });
+  empty = await startEmpty();
   from = bookAs(full, 'ops.one');
   to = bookAs(empty, 'owner.one');
-  for (const kind of BOOK_KIND_ORDER)
-    for (const values of await recordsOf(from, kind))
-      given.push({ kind, sheet: kind, values: asBroughtIn(kind, values) });
+  given = await everythingOf(from);
 }, 120_000);
 afterAll(async () => {
   await full.close();

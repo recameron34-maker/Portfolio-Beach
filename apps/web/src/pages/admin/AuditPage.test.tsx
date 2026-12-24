@@ -1,16 +1,22 @@
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { auditPage, evidenceLines, evidenceText } from '@pb/contracts';
-import type { AuditChoices, AuditEventRow, AuditEvidence, AuditPage as Trail } from '@pb/contracts';
+import type {
+  AuditChoices,
+  AuditEventRow,
+  AuditEvidence,
+  AuditPage as Trail,
+  Principal,
+} from '@pb/contracts';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import type { MockResponse } from '../../test/api-mock.js';
 import { downloadOf, EXPORT_MADE } from '../../test/downloads.js';
 import { sentPosts, sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { navigate, searchNow, setSearch } from '../../test/router-mock.js';
-import { auditPageFixture } from '../assistants/test-support.js';
+import { auditPageFixture, principalFixture } from '../assistants/test-support.js';
 import { AuditPage } from './AuditPage.js';
 
 vi.mock('@tanstack/react-router', async () =>
@@ -167,6 +173,36 @@ describe('the audit trail in words', () => {
     const [, positions, evidence] = within(await table()).getAllByRole('row');
     expect(positions).toHaveTextContent('List downloadedPositions, 1204 rows');
     expect(evidence).toHaveTextContent(`List downloadedAudit trail, 1 rowSHA-256 ${sha256}`);
+  });
+
+  it('leads from two records that were joined to the page where that is undone', async () => {
+    const pair = {
+      kind: 'sponsor' as const,
+      stays: '10000000-0000-4000-8000-000000000035',
+      leaves: '10000000-0000-4000-8000-000000000036',
+    };
+    const joined: AuditEventRow = {
+      ...SWITCHED,
+      id: '47',
+      action: 'record.join',
+      entity: 'core.sponsor',
+      entityId: pair.stays,
+      record: { name: 'Example Growth Partners', date: null },
+      pair,
+    };
+    const readAs = (role: Principal['roles'][number]): Promise<void> =>
+      open(ok(auditPageFixture({ items: [joined] })), {
+        '/api/v1/auth/me': ok(principalFixture({ roles: [role] })),
+      });
+    await readAs('auditor');
+    const link = await within(await table()).findByRole('link', { name: 'Open the two' });
+    expect(link).toHaveAttribute('href', `/data/doubles/sponsor/${pair.stays}/${pair.leaves}`);
+    cleanup();
+    // Somebody who runs the platform reads the trail and not the records of the book.
+    await readAs('platform_admin');
+    const again = await table();
+    await act(() => new Promise((answered) => setTimeout(answered, 0)));
+    expect(within(again).queryByRole('link', { name: 'Open the two' })).toBeNull();
   });
 
   it('says that nothing has happened yet, or nothing under the filters, and shows everything again', async () => {

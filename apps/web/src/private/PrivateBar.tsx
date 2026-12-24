@@ -78,16 +78,20 @@ export function SeatSwitch(): ReactNode {
  * is that person from the second seat, and is offered it here. Anyone else reads the page's own
  * sentence.
  */
-export function ConfirmOwn({ otherwise }: { otherwise: string }): ReactNode {
+export function ConfirmOwn({
+  otherwise,
+  own = 'You entered these figures. To confirm them yourself, take a second look: the audit trail says that you did.',
+}: {
+  otherwise: string;
+  /** What the owner is told, where it is not about figures. */
+  own?: string | undefined;
+}): ReactNode {
   const { seat } = useDeskView();
   const { second, change } = useSecondLook();
   if (seat.role !== 'owner' || second) return second ? null : otherwise;
   return (
     <>
-      <span>
-        You entered these figures. To confirm them yourself, take a second look: the audit trail
-        says that you did.
-      </span>{' '}
+      <span>{own}</span>{' '}
       <Button
         size="small"
         onClick={() => {

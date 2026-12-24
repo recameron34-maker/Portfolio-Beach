@@ -18,13 +18,14 @@ export const answersTo = (question: string): readonly BookAnswer[] | undefined =
 
 /**
  * What is asked about the totals of some rows (decision 0041, D23): whether nothing came back, and
- * whether each was paid in once. The API asks it, about the rows it names; a yes can be taken back
- * for some of them, and no row waits for it.
+ * whether each was paid in once. In the same way it is asked of notices that are close to one on
+ * record whether each is that one, put right (D39). The API asks it, about the rows it names; a yes
+ * can be taken back for some of them, and no row waits for it.
  */
-export type TotalsQuestion = Extract<BookQuestion, 'noneReceived' | 'paidOnce'>;
+export type TotalsQuestion = Extract<BookQuestion, 'noneReceived' | 'paidOnce' | 'sameNotice'>;
 
 export const isAboutTotals = (question: string): question is TotalsQuestion =>
-  question === 'noneReceived' || question === 'paidOnce';
+  question === 'noneReceived' || question === 'paidOnce' || question === 'sameNotice';
 
 /**
  * The list a question is answered from when it asks what a word of the file is: "sector:fintech"

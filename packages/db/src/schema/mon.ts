@@ -11,7 +11,7 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { approvalColumns, lineageColumns, standardColumns } from './columns.js';
+import { approvalColumns, lineageColumns, standardColumns, takenOut } from './columns.js';
 
 export const mon = pgSchema('mon');
 
@@ -102,6 +102,7 @@ export const quarterlyPerformance = mon.table('quarterly_performance', {
   ...lineageColumns,
   ...approvalColumns,
   calcVersion: text('calc_version'),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -178,6 +179,7 @@ export const valuation = mon.table('valuation', {
   approvedAt: timestamp('approved_at', { withTimezone: true }),
   reopenReason: text('reopen_reason'),
   calcVersion: text('calc_version'),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -191,6 +193,7 @@ export const valuationApproval = mon.table('valuation_approval', {
   at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   createdBy: uuid('created_by'),
+  ...takenOut,
 });
 
 export const capitalNotice = mon.table('capital_notice', {
@@ -219,6 +222,7 @@ export const capitalNotice = mon.table('capital_notice', {
    * record is this notice's own (docs/18 section 3).
    */
   fundedBy: uuid('funded_by'),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -273,6 +277,7 @@ export const tradeTicket = mon.table('trade_ticket', {
   approvedAt: timestamp('approved_at', { withTimezone: true }),
   state: tradeTicketState('state').notNull().default('Drafted'),
   withdrawnReason: text('withdrawn_reason'),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -312,6 +317,7 @@ export const cashFlow = mon.table('cash_flow', {
   status: text('status').notNull().default('record_status.draft'),
   ...lineageColumns,
   ...approvalColumns,
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -350,6 +356,7 @@ export const positionStatement = mon.table('position_statement', {
   status: text('status').notNull().default('record_status.draft'),
   ...lineageColumns,
   ...approvalColumns,
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -369,6 +376,7 @@ export const fundHoldingValue = mon.table('fund_holding_value', {
   status: text('status').notNull().default('record_status.draft'),
   ...lineageColumns,
   ...approvalColumns,
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -385,6 +393,7 @@ export const pacingPlan = mon.table('pacing_plan', {
   status: text('status').notNull().default('record_status.draft'),
   ...lineageColumns,
   ...approvalColumns,
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -443,6 +452,7 @@ export const underwritingCase = mon.table('underwriting_case', {
   /** Never the person who last changed the figures (SEC-5.6). */
   confirmedBy: uuid('confirmed_by'),
   confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -458,6 +468,7 @@ export const underwritingCasePoint = mon.table('underwriting_case_point', {
   revenueLtm: money('revenue_ltm'),
   ebitdaLtm: money('ebitda_ltm'),
   netDebt: money('net_debt'),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -507,6 +518,7 @@ export const valuationSuggestion = mon.table('valuation_suggestion', {
   supersededReason: text('superseded_reason'),
   /** The suggestion written in its place (the first two reasons only). */
   supersededById: uuid('superseded_by_id'),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -527,6 +539,7 @@ export const securityClass = mon.table('security_class', {
   securityType: text('security_type').notNull(),
   /** The staged row its first version was promoted from. */
   intakeRowId: uuid('intake_row_id').notNull(),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -639,6 +652,7 @@ export const securityClassVersion = mon.table('security_class_version', {
   /** What the person who gave the terms wrote beside them. */
   note: text('note'),
   ...securityRecordSource,
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -662,6 +676,7 @@ export const securityRight = mon.table('security_right', {
   /** What the person who gave the right wrote beside it. */
   note: text('note'),
   ...securityRecordSource,
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -681,6 +696,7 @@ export const capitalTable = mon.table('capital_table', {
   /** The unissued option pool on the date. */
   reservedUnissuedOptions: shareCount('reserved_unissued_options'),
   ...securityRecordSource,
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -701,6 +717,7 @@ export const capitalTableLine = mon.table('capital_table_line', {
   heldByManagement: shareCount('held_by_management'),
   heldByCoInvestors: shareCount('held_by_co_investors'),
   heldByOthers: shareCount('held_by_others'),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -774,6 +791,7 @@ export const holdingMovement = mon.table('holding_movement', {
   /** The record key of the capital event of the same position that the movement belongs to. */
   capitalEventKey: uuid('capital_event_key'),
   ...securityRecordSource,
+  ...takenOut,
   ...standardColumns,
 });
 

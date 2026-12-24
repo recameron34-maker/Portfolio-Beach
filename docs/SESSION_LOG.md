@@ -3315,3 +3315,10 @@ The owner wants to come in the first time without the key of 43 characters, and 
 - *Rules in every prompt:* only what a mail, a meeting or a file says, each row with its source, nothing guessed, no text of mails, no bank or identity details, nothing private about a person.
 - *Verified:* the page's tests, and a filled copy of the workbook read by the portal: the client commitments are taken, every other sheet is named and left out, and nothing on it becomes a wrong record.
 - *Open:* the pages and tables that keep the other nine sheets (`docs/handoff/plan-86/people.md`). They are to read exactly this workbook.
+
+### Session 80 (2026-12-24): issue 86, taking back what was added by mistake (decision 0041 D39, pull request 131)
+
+- *Built:* **Take this file back** on every approved file and form: the page says what leaves the book, what goes back to what it said before, and what stays because later work rests on it. One person asks with a reason, somebody else decides, and nothing is deleted. **Entered twice** joins two sponsors, funds, companies, clients or people, and can be undone. A later paper about the same holding and day replaces the earlier one, and both are kept (migrations 0092, 0095 and 0099).
+- *Somebody who works alone* decides from the second look, as with every other approval. The walk through the private portal does exactly that in each browser: it adds the workbook, takes it back, finds the book empty, adds it again and goes on from there.
+- *Verified:* a book saved by the live version opens with it, and every list answers. A second AI agent read the part and tried it; what it found is in the commits after `dce1741`. The numbers stand in the pull request.
+- *Open:* one row of a larger file cannot be taken back alone. A file of 7,800 rows takes about half a minute.

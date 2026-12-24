@@ -392,6 +392,14 @@ describe('the simulated document index (docs/04 M3) over the bundled set and the
       'sponsorFundId',
     ]);
     expect((await classify('ops.one', { command: 'classify' })).status).toBe(400);
+    // No two papers of the demo are about the same, so none is said to replace another.
+    const compared = await classify('ops.one', {
+      command: 'compare',
+      otherId: classified?.id,
+      answer: 'replaces',
+    });
+    expect(compared.status).toBe(422);
+    expect(problemOf(compared).detail).toMatch(/^These two are not compared:/);
     const done = await classify('ops.one', valid);
     expect(done.status, done.text).toBe(200);
     const after = documentDetail.parse(done.json);

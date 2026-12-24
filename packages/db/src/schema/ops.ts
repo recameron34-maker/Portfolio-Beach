@@ -11,7 +11,7 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { standardColumns } from './columns.js';
+import { standardColumns, takenOut } from './columns.js';
 
 export const ops = pgSchema('ops');
 
@@ -49,6 +49,7 @@ export const task = ops.table('task', {
   closingNote: text('closing_note'),
   closedBy: uuid('closed_by'),
   closedAt: timestamp('closed_at', { withTimezone: true }),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -60,6 +61,7 @@ export const comment = ops.table('comment', {
   body: text('body').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   createdBy: uuid('created_by').notNull(),
+  ...takenOut,
 });
 
 /** Who a comment names; it waits in their work until they open the record. */
@@ -94,6 +96,7 @@ export const scheduleEntry = ops.table('schedule_entry', {
   leftOut: date('left_out').array().notNull().default([]),
   cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
   cancelledBy: uuid('cancelled_by'),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -117,6 +120,7 @@ export const dataException = ops.table('data_exception', {
   state: text('state').notNull().default('open'),
   externalTicket: text('external_ticket'),
   candidates: jsonb('candidates').notNull().default([]),
+  ...takenOut,
   ...standardColumns,
 });
 

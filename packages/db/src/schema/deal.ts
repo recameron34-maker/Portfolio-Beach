@@ -9,7 +9,7 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { standardColumns } from './columns.js';
+import { standardColumns, takenOut } from './columns.js';
 
 export const deal = pgSchema('deal');
 
@@ -59,6 +59,7 @@ export const opportunity = deal.table('opportunity', {
   /** Set on close; unique, so one opportunity becomes at most one position. */
   investmentId: uuid('investment_id').unique(),
   scenarioTag: text('scenario_tag'),
+  ...takenOut,
   ...standardColumns,
 });
 
@@ -72,6 +73,7 @@ export const opportunityStageHistory = deal.table('opportunity_stage_history', {
   reason: text('reason'),
   changedBy: uuid('changed_by').notNull(),
   changedAt: timestamp('changed_at', { withTimezone: true }).notNull().defaultNow(),
+  ...takenOut,
 });
 
 /** The diligence gate: tasks from config/diligence_templates.json per deal type. */
@@ -88,6 +90,7 @@ export const diligenceTask = deal.table('diligence_task', {
   requiredForIc: boolean('required_for_ic').notNull().default(false),
   evidenceDocumentId: uuid('evidence_document_id'),
   waivedReason: text('waived_reason'),
+  ...takenOut,
   ...standardColumns,
 });
 

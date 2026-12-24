@@ -22,6 +22,7 @@ import {
   caseWork,
   changeRequestWork,
   closingWork,
+  correctionWork,
   diligenceWork,
   disclosureWork,
   documentWork,
@@ -60,6 +61,7 @@ import { fundOfPosition, loadLate } from '../documents/expected.js';
 import { d as document, loadDocuments } from '../documents/rows.js';
 import { documentSettingsOf } from '../documents/settings.js';
 import { loadRuns, run } from '../extraction/rows.js';
+import { pairsAsked } from '../join/doubles.service.js';
 import { storedChangeLog } from '../packages/packages.service.js';
 import { allocationsOf, loadAllocationTotals } from '../pipeline/allocations.js';
 import { heldOn, loadInvestmentRows } from '../portfolio/loaders.js';
@@ -67,6 +69,7 @@ import { statedEntryDate } from '../portfolio/metrics.js';
 import { NOTE_ENTITY, occurredOn, onRecord } from '../relationships/interactions.js';
 import { aboutSubject } from '../relationships/subject.js';
 import { pageSuggestions, suggestion } from '../suggestions/rows.js';
+import { takeBacksAsked } from '../take-back/take-back.service.js';
 import { loadComments } from './comments.service.js';
 import { givenToOf, isShutOut } from './records.js';
 import type { WorkDays, WorkSettings } from './settings.js';
@@ -413,6 +416,36 @@ async function files(tx: Tx, { zone }: WorkRead): Promise<(FoundWork | null)[]> 
       rolesOfFile(intakeSource.parse(one.source)),
     ),
   );
+}
+
+/** What somebody asked to take back, to join or to make two again. */
+async function corrections(tx: Tx, { reader, zone }: WorkRead): Promise<(FoundWork | null)[]> {
+  const files = await takeBacksAsked(tx, reader.id);
+  const pairs = await pairsAsked(tx, reader.id);
+  return [
+    ...files.map(({ fileId, fileName, askerId, askedBy, askedAt }) =>
+      correctionWork<RecordRef>({
+        id: fileId,
+        what: 'take_back',
+        fileName,
+        pair: null,
+        askedBy: askerId,
+        askerName: askedBy,
+        since: dayIn(askedAt, zone),
+      }),
+    ),
+    ...pairs.map(({ item, of, request }) =>
+      correctionWork<RecordRef>({
+        id: of.id,
+        what: request.what,
+        fileName: null,
+        pair: item,
+        askedBy: of.askedBy,
+        askerName: request.askedBy,
+        since: dayIn(of.askedAt, zone),
+      }),
+    ),
+  ];
 }
 
 async function runs(tx: Tx, at: WorkRead): Promise<(FoundWork | null)[]> {
@@ -838,6 +871,7 @@ export const WORK_SOURCES: readonly Source[] = [
   { kinds: ['suggestion'], ofPosition: true, read: suggestions },
   { kinds: ['base_case'], ofPosition: true, read: baseCases },
   { kinds: ['file'], ofPosition: false, read: files },
+  { kinds: ['correction'], ofPosition: false, read: corrections },
   { kinds: ['extraction'], ofPosition: true, read: runs },
   { kinds: ['document'], ofPosition: true, read: documents },
   { kinds: ['late_documents'], ofPosition: true, read: latePapers },

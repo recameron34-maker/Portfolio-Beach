@@ -11,8 +11,11 @@ import { formatDate } from '../../lib/format.js';
 import { isReason, MIN_REASON_LENGTH } from '../../lib/workflow.js';
 import { oneRecordQuery, useEnterRecord } from './api.js';
 import { lowerFirst, nameKey } from './book.js';
+import { alsoCalled } from './doubles.js';
+import { ToDoubles } from './DoublesLine.js';
 import { useIsHere } from './is-here.js';
 import { useLeaveQuestion } from './leave-question.js';
+import { Origins, ToOrigins } from './Origins.js';
 import { usePanelClose } from './panel-close.js';
 import {
   enteredWords,
@@ -64,7 +67,7 @@ function SourceOf({
   );
 }
 
-/** What a record on record is told by: its sort, where it came from last, and when. */
+/** What a record on record is told by: its sort, where it came from last, when, and what else it goes by. */
 export function AboutRecord({
   kind,
   record,
@@ -84,6 +87,7 @@ export function AboutRecord({
         </span>
       )}
       {record.updatedAt === null ? null : <span>{formatDate(dayOf(record.updatedAt))}</span>}
+      {record.otherNames === undefined ? null : <span>{alsoCalled(kind, record.otherNames)}</span>}
     </span>
   );
 }
@@ -291,6 +295,14 @@ export function RecordPanel({
           </>
         )
       }
+      head={
+        record === null ? undefined : (
+          <>
+            <ToOrigins kind={kind} recordId={record.id} />
+            <ToDoubles kind={kind} recordId={record.id} mayClose={mayClose} />
+          </>
+        )
+      }
       wide={fieldsShown(kind, fixed, record).length > MANY_FIELDS}
       mayClose={mayClose}
       onClosed={onClosed}
@@ -373,6 +385,7 @@ export function RecordPanel({
         }}
         onSubmit={submit}
       />
+      {record === null ? null : <Origins kind={kind} recordId={record.id} mayClose={mayClose} />}
     </SidePanel>
   );
 }

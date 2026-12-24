@@ -40,6 +40,8 @@ export const BOOK_ANSWERS = {
    */
   noneReceived: answers('yes=There were none so far|no=There were some, not in this file'),
   paidOnce: answers('yes=Yes, each in one payment|no=No, leave them as they are'),
+  /** Of notices that are close to one on record and say something of it otherwise: asked there too. */
+  sameNotice: answers('yes=Yes, correct what is on record|no=No, both count'),
   /** Which figure a sheet with a column for each quarter gives. */
   figure: answers(
     'revenueLtm=Revenue, last twelve months|ebitdaLtm=EBITDA, last twelve months|ev=Enterprise value|' +

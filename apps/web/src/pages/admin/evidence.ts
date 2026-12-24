@@ -57,7 +57,10 @@ export async function takeEvidence(
   });
   const lines = events.flatMap((event) =>
     evidenceLines(event).map((cells) =>
-      [...cells, whatWasDone(event.action)].map((value) => ({ kind: 'text' as const, value })),
+      [...cells, whatWasDone(event.action, event.entity)].map((value) => ({
+        kind: 'text' as const,
+        value,
+      })),
     ),
   );
   return handOver(

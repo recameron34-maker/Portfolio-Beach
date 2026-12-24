@@ -34,6 +34,8 @@ import {
   valueText,
 } from './book.js';
 import { CouldNotLoad, UntilKnown } from './CouldNotLoad.js';
+import { alsoCalled, foundBy } from './doubles.js';
+import { Origins } from './Origins.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import { RecordButton } from './RecordButton.js';
 import { AboutRecord, RecordPanel } from './RecordPanel.js';
@@ -69,7 +71,14 @@ function RecordView({
           value: valueText(field, record.values[field.key], record.values.currency ?? null),
         }))}
       />
+      <Origins kind={kind} recordId={record.id} />
     </SidePanel>
+  );
+}
+
+function FoundBy({ kind, names }: { kind: BookKind; names: readonly string[] }): ReactNode {
+  return names.length === 0 ? null : (
+    <span className="pb-book-under">{alsoCalled(kind, names)}</span>
   );
 }
 
@@ -77,6 +86,7 @@ function RecordView({
 function RecordTable({
   kind,
   records,
+  sought,
   open,
   stop,
   busy,
@@ -84,6 +94,8 @@ function RecordTable({
 }: {
   kind: BookKind;
   records: readonly BookRecord[];
+  /** What was looked for: a record found by another name of it says so. */
+  sought: string;
   /** The record whose panel is open. */
   open: string | null;
   /** The record Tab stops at: the arrow keys go to the others. */
@@ -123,6 +135,7 @@ function RecordTable({
                 >
                   {record.title}
                 </button>
+                <FoundBy kind={kind} names={foundBy(record, sought)} />
               </td>
               {columns.map((field) => (
                 <td key={field.key} className={isFigure(field) ? 'num' : 'pb-nowrap'}>
@@ -238,6 +251,7 @@ function RecordList({ kind, roles }: { kind: BookKind; roles: readonly string[] 
           <RecordTable
             kind={kind}
             records={records}
+            sought={sought}
             open={open?.id ?? null}
             stop={stop}
             busy={isSearching}

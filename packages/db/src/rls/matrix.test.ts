@@ -882,7 +882,10 @@ describe('RLS access matrix', () => {
           if (allowed) {
             await expect(attempt).rejects.toBeInstanceOf(Rollback);
           } else {
-            await expectDbRejection(attempt, /row-level security|permission denied/);
+            await expectDbRejection(
+              attempt,
+              wc.guardSays?.[actor] ?? /row-level security|permission denied/,
+            );
           }
         });
       }
