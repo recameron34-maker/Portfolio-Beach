@@ -187,8 +187,8 @@ export function isOfAYear(text: string): boolean {
 /* ---- Headings that are only a date ---- */
 
 const BESIDE_A_DAY = keysOf(
-  'as of|ltm|quarter|period|year|month|end|actual|fiscal|fy|cy|calendar|full|reported|audited|unaudited|final|restated|' +
-    'current|current quarter|latest',
+  'as of|as|ltm|quarter|period|year|month|end|actual|fiscal|fy|cy|calendar|full|reported|audited|unaudited|final|restated|' +
+    'current|current quarter|latest|preliminary|prelim|provisional|draft',
 );
 /** Whether a heading holds a date and nothing that says what stands under it. */
 export const isOnlyDay = ({ core, period }: Heading): boolean =>

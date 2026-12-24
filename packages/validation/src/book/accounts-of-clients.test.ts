@@ -326,9 +326,9 @@ Sample Teachers Pension Plan | Public pension | 2015
 Demo University Endowment | Endowment | 2018`,
   ],
   [
-    'vehicle',
+    'client_commitment',
     2,
-    'the vehicles of a client',
+    'what a client committed to each vehicle',
     'By vehicle',
     `Sample Teachers Pension Plan: accounts by vehicle | |
 Vehicle | Vintage | Commitment

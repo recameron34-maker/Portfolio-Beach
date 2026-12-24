@@ -1405,7 +1405,7 @@ export const recognizeAcross = (
   names: FileNames,
 ): ReadByFigure | null =>
   // One that checks the others is known by its name.
-  context.kind === undefined && noRecordsReason(table.grid.name) !== null
+  context.kind === undefined && noRecordsReason(table.grid.name, context.alone) !== null
     ? null
     : new Across(table, context, names).run();
 

@@ -45,6 +45,7 @@ import { nameOfNobody } from './no-names.js';
 import { orChoose } from './no-place.js';
 import { ONCE_MADE } from './not-made.js';
 import { noteOfOtherCase, oddAmounts, oddShares } from './odd-figures.js';
+import { TYPED_IN_FULL, typedInFull } from './typed-in-full.js';
 import type { ReadFigure } from './odd-figures.js';
 import { takeOwnSigns } from './own-signs.js';
 import { BOOK_ANSWERS, answerTo, scaleOf } from './questions.js';
@@ -457,6 +458,7 @@ class TableReader {
         this.withClosing(sorted.records.flatMap((one, i) => this.draftsOf(one, i))),
       ),
     );
+    this.readInFull(drafts);
     this.turnWhatIsTakenOff(drafts);
     this.takeSigns(drafts);
     const currencies = this.settleCurrency(drafts, sorted.titles);
@@ -1460,23 +1462,61 @@ class TableReader {
     return [...waits, ...ofSheet];
   }
 
+  /** The figures that were read from a column, each with the record it is of. */
+  private figuresUnder(
+    { field, index }: ReadColumn,
+    drafts: readonly Draft[],
+  ): { figures: ReadFigure[]; rows: Map<string, Draft> } {
+    const { table } = this.input;
+    const rows = new Map<string, Draft>();
+    const figures: ReadFigure[] = [];
+    for (const draft of drafts) {
+      const at = cellAt(table, draft.index, index);
+      const filled = draft.values.get(field.key);
+      const cell = table.grid.rows[draft.index]?.[index];
+      if (cell === undefined || filled?.cell !== at || rows.has(at)) continue;
+      if (filled.value === null) continue;
+      rows.set(at, draft);
+      figures.push({ at, cell, value: filled.value });
+    }
+    return { figures, rows };
+  }
+
+  /** Takes an amount for what it says that was typed in full in a column of thousands or millions. */
+  private readInFull(drafts: readonly Draft[]): void {
+    const { kind } = this.input;
+    if (this.read.doubt !== null) return;
+    for (const column of this.read.columns) {
+      const { field, style } = column;
+      if (!isMoney(field) || style.unit === '1') continue;
+      const { figures, rows } = this.figuresUnder(column, drafts);
+      for (const [at, { value, finding }] of typedInFull(figures, {
+        kind,
+        field: field.key,
+        unit: style.unit,
+      })) {
+        const draft = rows.get(at);
+        const filled = draft?.values.get(field.key);
+        if (draft === undefined || filled === undefined) continue;
+        draft.values.set(field.key, { ...filled, value });
+        draft.findings.push(finding);
+      }
+    }
+  }
+
   /** Says on its row what a figure is read as that is written in another way than the rest of its column. */
   private sayOdd(drafts: readonly Draft[]): void {
-    const { table, kind } = this.input;
-    for (const { field, style, index } of this.read.columns) {
+    const { kind } = this.input;
+    for (const column of this.read.columns) {
+      const { field, style } = column;
       const isShare = field.key === 'ownership' && style.share === 'points';
       if (!isShare && (!isMoney(field) || this.read.doubt !== null)) continue;
-      const rows = new Map<string, Draft>();
-      const figures: ReadFigure[] = [];
-      for (const draft of drafts) {
-        const at = cellAt(table, draft.index, index);
-        const filled = draft.values.get(field.key);
-        const cell = table.grid.rows[draft.index]?.[index];
-        if (cell === undefined || filled?.cell !== at || rows.has(at)) continue;
-        if (filled.value === null) continue;
-        rows.set(at, draft);
-        figures.push({ at, cell, value: filled.value });
-      }
+      const { figures: all, rows } = this.figuresUnder(column, drafts);
+      const figures = all.filter(
+        ({ at }) =>
+          rows.get(at)?.findings.some((one) => one.code === TYPED_IN_FULL && one.cell === at) !==
+          true,
+      );
       const odd = isShare
         ? oddShares(figures, field.key)
         : oddAmounts(figures, { kind, field: field.key, unit: style.unit });
