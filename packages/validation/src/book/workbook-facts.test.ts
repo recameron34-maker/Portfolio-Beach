@@ -466,4 +466,32 @@ describe('a sheet that names no currency beside one that does', () => {
       'USD, the currency of the book, because the sheet names none',
     );
   });
+
+  it('is told so where the other sheet is not read', () => {
+    const accounts = (title: string): string => `${title}
+Client | Opening balance | Contributions | Distributions | Net gain | Closing balance
+Sample Teachers Retirement Plan | 47,921,053 | - | (1,026,316) | 2,467,105 | 49,361,842
+Mock County Pension Fund | 19,168,421 | - | (410,526) | 986,842 | 19,744,737`;
+    for (const [title, said] of [
+      [
+        'Capital accounts by client, 30 September 2026 (USD)',
+        'note: Nothing on this sheet names a currency, so its amounts are read as USD, the currency of the book. The sheet "Capital accounts" says USD.',
+      ],
+      [
+        'Capital accounts by client, 30 September 2026 (EUR)',
+        'warning: Nothing on this sheet names a currency, so its amounts are read as USD, the currency of the book. The sheet "Capital accounts" says EUR.',
+      ],
+      [
+        'Capital accounts by client, 30 September 2026',
+        'note: The file names no currency, so its amounts are read as USD, the currency of the book.',
+      ],
+    ] as const) {
+      const reading = readSheets([
+        sheet('Capital accounts', accounts(title)),
+        sheet('Positions', IN_FULL),
+      ]);
+      expect(sheetOf(reading, 'Capital accounts').use, title).toBe(false);
+      expect(saidLines(sheetOf(reading, 'Positions')), title).toContain(said);
+    }
+  });
 });
