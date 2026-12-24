@@ -390,6 +390,23 @@ export function besideTable({ row }: FactsPage): BookFinding {
   );
 }
 
+/** So many headings tell a person which table is meant. */
+const HEADINGS_SHOWN = 4;
+/** The other half of a sheet is read, so a table nobody can tell the rows of says what it holds. */
+export function ofThisHalf(
+  finding: BookFinding | null,
+  { columns }: GridTable,
+): BookFinding | null {
+  if (finding?.code !== 'not_recognized') return finding;
+  const named = columns.flatMap(({ heading: { text } }) => (text === '' ? [] : [`"${text}"`]));
+  if (named.length === 0) return finding;
+  const some =
+    named.length > HEADINGS_SHOWN ? [...named.slice(0, HEADINGS_SHOWN), 'others'] : named;
+  const [has, does] = named.length === 1 ? ['heading is', 'does'] : ['headings are', 'do'];
+  const message = `The ${has} ${listed(some)}. ${named.length === 1 ? 'It' : 'They'} ${does} not say what its rows are, so this half of the sheet is not read. Say what they are to have them read.`;
+  return { ...finding, message };
+}
+
 /** What a table or a page of a part is called on the sheet it stands on. */
 export const nameOnSheet = ({ name, grid }: SheetPart, own: string): string =>
   `${name}${own.slice(grid.name.length)}`;

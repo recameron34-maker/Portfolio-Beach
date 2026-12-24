@@ -206,6 +206,27 @@ Sector | Software | | 2026-09-30 | 40.8
   });
 });
 
+describe('a list beside the facts that the portal keeps nowhere', () => {
+  it('is left out by itself, with what it holds', () => {
+    const reading = readSheets(
+      drawnSheet(
+        'Indigo',
+        `
+        Company | Example Indigo Software | | Site | Staff | Floors
+        Vehicle | Sample Harbour Co-Invest II | | North | 120 | 3
+        Cost ($m) | 24.0 | | South | 85 | 2
+        Value ($m) | 40.8 | | | |
+        Valued at | 2026-09-30 | | | |
+        `,
+      ),
+    );
+    expect(kindsOf(reading)).toEqual(['Indigo: holding, 1', 'Indigo, from column D: left out']);
+    expect(saidLines(sheetOf(reading, 'Indigo, from column D'))).toEqual([
+      'warning: The headings are "Site", "Staff" and "Floors". They do not say what its rows are, so this half of the sheet is not read. Say what they are to have them read.',
+    ]);
+  });
+});
+
 describe('the fund that bought a company', () => {
   const page = (fund: string): string => `
 Trial Birch Holdings | | | | |
