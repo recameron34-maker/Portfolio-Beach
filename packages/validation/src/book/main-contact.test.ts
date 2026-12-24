@@ -22,17 +22,17 @@ describe('a list with a person at each manager', () => {
     GP contacts
 
     GP | Main contact | Title | Email | IR contact | IR email | Comment
-    Example Northgate Partners | Example Drew | Partner | drew@northgate.example.com | Example Lee | ir@northgate.example.com |
-    Mock Harborview Capital | Mock Blair | Managing Director | blair@harborview.example.com | Mock Robin | robin@harborview.example.com | Assistant: Mock Kim
-    Trial Meridian Partners | Trial Kai, Trial Noa | Partners | kai@meridian.example.com; noa@meridian.example.com | Trial Eden | eden@meridian.example.com |
+    Example Northgate Partners | Example Drew | Partner | drew@northgate.example | Example Lee | ir@northgate.example |
+    Mock Harborview Capital | Mock Blair | Managing Director | blair@harborview.example | Mock Robin | robin@harborview.example | Assistant: Mock Kim
+    Trial Meridian Partners | Trial Kai, Trial Noa | Partners | kai@meridian.example; noa@meridian.example | Trial Eden | eden@meridian.example |
   `;
 
   it('is read as one of people, each with their own title and address', () => {
     const reading = read(BOTH);
     expect(sheetOf(reading)).toMatchObject({ use: true, kind: 'contact', needs: [] });
     expect(people(reading)).toEqual([
-      'contact, Example Drew, Example Northgate Partners, Partner, drew@northgate.example.com',
-      'contact, Mock Blair, Mock Harborview Capital, Managing Director, blair@harborview.example.com',
+      'contact, Example Drew, Example Northgate Partners, Partner, drew@northgate.example',
+      'contact, Mock Blair, Mock Harborview Capital, Managing Director, blair@harborview.example',
     ]);
   });
 
@@ -59,12 +59,12 @@ describe('a list with a person at each manager', () => {
   ])('is known by any heading for a person: %s', (heading) => {
     const reading = read(`
       Firm | ${heading} | Email
-      Example Northgate Partners | Example Drew | drew@northgate.example.com
-      Mock Harborview Capital | Mock Blair | blair@harborview.example.com
+      Example Northgate Partners | Example Drew | drew@northgate.example
+      Mock Harborview Capital | Mock Blair | blair@harborview.example
     `);
     expect(people(reading)).toEqual([
-      'contact, Example Drew, Example Northgate Partners, none, drew@northgate.example.com',
-      'contact, Mock Blair, Mock Harborview Capital, none, blair@harborview.example.com',
+      'contact, Example Drew, Example Northgate Partners, none, drew@northgate.example',
+      'contact, Mock Blair, Mock Harborview Capital, none, blair@harborview.example',
     ]);
   });
 
@@ -73,8 +73,8 @@ describe('a list with a person at each manager', () => {
     (heading) => {
       const reading = read(`
         GP | ${heading} | Email
-        Example Northgate Partners | Example Drew | edrew@northgate.example.com
-        Mock Harborview Capital | Mock Blair | blair.mock@harborview.example.com
+        Example Northgate Partners | Example Drew | edrew@northgate.example
+        Mock Harborview Capital | Mock Blair | blair.mock@harborview.example
       `);
       expect(people(reading).map((line) => line.split(', ')[1])).toEqual([
         'Example Drew',
@@ -89,8 +89,8 @@ describe('what stays as it was', () => {
     const reading = read(
       `
       Sponsor | Region | Main contact | Email
-      Example Northgate Partners | North America | Example Drew | drew@northgate.example.com
-      Mock Harborview Capital | Europe | Mock Blair | blair@harborview.example.com
+      Example Northgate Partners | North America | Example Drew | drew@northgate.example
+      Mock Harborview Capital | Europe | Mock Blair | blair@harborview.example
       `,
       'Sponsors',
     );
@@ -105,15 +105,15 @@ describe('what stays as it was', () => {
     const alone = read(
       `
       Partner | Country | Email
-      Example Northgate Partners | United States | ir@northgate.example.com
-      Mock Harborview Capital | United Kingdom | ir@harborview.example.com
+      Example Northgate Partners | United States | ir@northgate.example
+      Mock Harborview Capital | United Kingdom | ir@harborview.example
       `,
       'GPs',
     );
     const beside = read(`
       GP | Partner | Email
-      Example Northgate Partners | Trial Meridian Partners | ir@northgate.example.com
-      Mock Harborview Capital | Demo Summit Equity | ir@harborview.example.com
+      Example Northgate Partners | Trial Meridian Partners | ir@northgate.example
+      Mock Harborview Capital | Demo Summit Equity | ir@harborview.example
     `);
     for (const reading of [alone, beside]) {
       expect(reading.rows.map(({ kind }) => kind)).toEqual(['sponsor', 'sponsor']);
@@ -125,7 +125,7 @@ describe('what stays as it was', () => {
     const deals = read(
       `
       Deal | Sponsor | Stage | Date received | Key contact | Email
-      Trial Birch Holdings | Example Northgate Partners | Screening | 2026-11-03 | Example Drew | drew@northgate.example.com
+      Trial Birch Holdings | Example Northgate Partners | Screening | 2026-11-03 | Example Drew | drew@northgate.example
       `,
       'Pipeline',
     );
@@ -133,8 +133,8 @@ describe('what stays as it was', () => {
     const clients = read(
       `
       Client | Main contact | Email
-      Placeholder Teachers Pension | Demo Casey | casey@teachers.example.com
-      Mock City Employees Retirement System | Mock Taylor | taylor@city.example.com
+      Placeholder Teachers Pension | Demo Casey | casey@teachers.example
+      Mock City Employees Retirement System | Mock Taylor | taylor@city.example
       `,
       'Clients',
     );
