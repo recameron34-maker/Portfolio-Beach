@@ -25,5 +25,7 @@ export { labelToRemember, tryLabel } from './remember.js';
 export type { ApprovedRow, NotByLabel, Tried } from './remember.js';
 export { fieldsRemembered, labelWords } from './remembered.js';
 export type { RememberedLabel } from './remembered.js';
+export { readBookSheets } from './sheets.js';
+export type { BookSheetsInput } from './sheets.js';
 export { drawnPages } from './pieces.js';
 export type { DrawnPage, PaperPiece, PaperPlace } from './pieces.js';

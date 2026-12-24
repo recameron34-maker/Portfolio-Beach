@@ -26,17 +26,19 @@ export interface Fact {
   moved: boolean;
   /** Where it stands on its page, as far as that is known. */
   place: PaperPlace | null;
+  /** "page 3", or "C12" where the paper is a sheet: what a row and a finding name it by. */
+  cell: string | null;
   /** A person gave it from its page. */
   pointed?: true;
   /** The company it is said of, where a paper lists several. */
   of?: string | undefined;
 }
-export type Said = Omit<Fact, 'letter' | 'moved' | 'place'>;
+export type Said = Omit<Fact, 'letter' | 'moved' | 'place' | 'cell'>;
 
 /** A value of the row with where it was read. */
 export interface Placed {
   value: string;
-  page: number | null;
+  cell: string | null;
   words: string[];
   place: PaperPlace | null;
   pointed?: true | undefined;
@@ -45,15 +47,15 @@ export interface Placed {
 }
 /** A value that is said of the paper as a whole. */
 export const unplaced = (value: string): Placed => ({
-  ...{ value, page: null, words: [], place: null },
+  ...{ value, cell: null, words: [], place: null },
   byHand: false,
 });
 /** A value a person typed for a paper. */
 export const typedValue = (value: string): Placed => ({ ...unplaced(value), byHand: true });
 /** A value where its figure stands. */
-export const placed = (value: string, { figure, place, pointed, moved }: Fact): Placed => ({
+export const placed = (value: string, { figure, place, cell, pointed, moved }: Fact): Placed => ({
   value,
-  page: figure.page,
+  cell,
   words: figure.quote === null ? [] : [figure.quote],
   place,
   pointed,

@@ -85,9 +85,8 @@ const piecesOfLine = (
   manner: Pick<Manner, 'mark' | 'order'>,
 ): PaperPiece[] =>
   line.cells.flatMap((cell, index) => {
-    const { set } = line;
-    // A sheet has no page to point at.
-    if (set === undefined) return [];
+    // A sheet has no page to point at, and what stands in it is found by its cell.
+    const set = line.set ?? { up: 0, size: 0 };
     const spread = spreadOf(cell);
     return partsOf(cell.text, manner).map(({ from, end, kind }) => {
       const [sign] = /^[,;.]/.exec(cell.text.slice(end)) ?? [];
@@ -217,16 +216,22 @@ function loose(word: string): number {
 
 /* ---- Where a figure that was read stands ---- */
 
+/** What the reader gives of a figure: the page it stands on, and its words. */
+interface Quoted {
+  page: number | null;
+  quote: string | null;
+}
+
 /**
- * The place of a figure the reader gives with its page and its words: the piece its words end
- * with, on the line that has them. Words that begin above are looked for by their last line, which
- * has to be one line alone: a bare amount that stands on two of them says nothing of which it is.
+ * The piece of a page that is a figure the reader gives: the one its words end with, on the line
+ * that has them. Words that begin above are looked for by their last line, which has to be one
+ * line alone: a bare amount that stands on two of them says nothing of which it is.
  */
-export function placeOfQuote(
+function pieceOfQuote(
   paper: Paper,
-  { page, quote }: { page: number | null; quote: string | null },
-  pieces: readonly PaperPiece[] = page === null ? [] : piecesOn(paper, page),
-): PaperPlace | null {
+  { page, quote }: Quoted,
+  pieces: readonly PaperPiece[],
+): PaperPiece | null {
   if (page === null || quote === null) return null;
   const words = quote.split(' ');
   for (let from = 0; from < words.length; from += 1) {
@@ -237,22 +242,48 @@ export function placeOfQuote(
       return endingAt(line.text, start + part.length, own) ?? [];
     });
     const [first, ...others] = found;
-    if (first !== undefined) return from > 0 && others.length > 0 ? null : placeOf(first);
+    if (first !== undefined) return from > 0 && others.length > 0 ? null : first;
   }
   return null;
 }
 
-/** The places of figures by their page and their words, each page taken apart once. */
-export function placesOn(
-  paper: Paper,
-): (found: { page: number | null; quote: string | null }) => PaperPlace | null {
+/** The place of a figure on its page. */
+export function placeOfQuote(paper: Paper, found: Quoted): PaperPlace | null {
+  return placesOn(paper)(found);
+}
+
+/** The figures of a paper by their page and their words, each page taken apart once. */
+function figuresOn(paper: Paper): (found: Quoted) => PaperPiece | null {
   const manner = mannerOf(paper);
   const pages = new Map<number, PaperPiece[]>();
-  return ({ page, quote }) => {
+  return (found) => {
+    const { page } = found;
     if (page === null) return null;
     const pieces = pages.get(page) ?? piecesOn(paper, page, manner);
     pages.set(page, pieces);
-    return placeOfQuote(paper, { page, quote }, pieces);
+    return pieceOfQuote(paper, found, pieces);
+  };
+}
+
+export const pageCell = (page: number): string => `page ${String(page)}`;
+
+/** The places of the figures of a paper on its pages. What stands in a sheet has a cell and no place. */
+export function placesOn(paper: Paper): (found: Quoted) => PaperPlace | null {
+  if (paper.isSheet === true) return () => null;
+  const figureOf = figuresOn(paper);
+  return (found) => {
+    const piece = figureOf(found);
+    return piece === null ? null : placeOf(piece);
+  };
+}
+
+/** What a figure is found by: "page 3", or "C12" on a sheet that is read as a page. */
+export function cellsOn(paper: Paper): (found: Quoted) => string | null {
+  if (paper.isSheet !== true) return ({ page }) => (page === null ? null : pageCell(page));
+  const figureOf = figuresOn(paper);
+  return (found) => {
+    const piece = figureOf(found);
+    return piece === null ? null : (paper.lines[piece.at]?.cells[piece.cell]?.cell ?? null);
   };
 }
 

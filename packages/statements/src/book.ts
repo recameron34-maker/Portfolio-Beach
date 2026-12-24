@@ -21,6 +21,7 @@ import {
   typedAnswer,
 } from '@pb/validation';
 import type { BookFileReading, BookLists, BookReadRow } from '@pb/validation';
+import { parseCellReference } from '@pb/xlsx';
 import { doubtsOf, undoubted } from './answers.js';
 import {
   byReason,
@@ -43,8 +44,9 @@ import type { HeldCompany } from './held.js';
 import { titlesOf } from './kind.js';
 import { AT_THE_HEAD } from './names.js';
 import type { Paper } from './paper.js';
-import { placesOn } from './pieces.js';
+import { cellsOn, pageCell, placesOn } from './pieces.js';
 import type { PaperPlace } from './pieces.js';
+import { settlePeriod } from './period-parts.js';
 import { readPointed } from './pointed.js';
 import type { PointedFigure } from './pointed.js';
 import { NOTHING_TO_READ, blankNotes, openPaper, papersIn } from './read.js';
@@ -201,9 +203,8 @@ const say = (
   severity: BookFinding['severity'],
   message: string,
   field: string | null = null,
-  page: number | null = null,
-): BookFinding => ({ code, severity, message, field, cell: page === null ? null : pageCell(page) });
-const pageCell = (page: number): string => `page ${String(page)}`;
+  cell: string | null = null,
+): BookFinding => ({ code, severity, message, field, cell });
 
 /** The code of what is said of a name no label gives: whoever finds it on record can leave it unsaid. */
 export const NAME_AT_HEAD = 'name_at_head';
@@ -215,7 +216,7 @@ const noteCode = (note: string, code: string): string =>
 
 /* ---- What it is ---- */
 
-const AS_BOOK: Readonly<Record<PaperKind, BookKind>> = {
+export const AS_BOOK: Readonly<Record<PaperKind, BookKind>> = {
   capital_account: 'statement',
   capital_call: 'notice',
   distribution: 'notice',
@@ -239,6 +240,8 @@ export interface SheetInput extends BookPaperInput {
   choice: BookSheetChoice | undefined;
   /** What the paper says for a field with a list that the list does not have. */
   unlisted: Unlisted;
+  /** What its tab says it is, where a sheet has no title of its own. */
+  told?: PaperKind;
 }
 
 const LEFT_OUT = say('left_out', 'note', 'You left it out.');
@@ -274,11 +277,12 @@ function readOne(input: SheetInput, reading: PaperReading | null): Read {
   if (choice?.use === false) return left([LEFT_OUT]);
   if (reading === null) {
     const other = inSentence(BOOK_KIND_SPECS[wanted ?? 'statement'].plural);
+    const what = paper.isSheet === true ? 'A sheet laid out as a page' : 'A PDF';
     return left([
       say(
         'not_a_paper',
         'warning',
-        `A PDF is read as a capital account statement, a capital notice, a company quarter or fund holdings, and not as ${other}.`,
+        `${what} is read as a capital account statement, a capital notice, a company quarter or fund holdings, and not as ${other}.`,
       ),
     ]);
   }
@@ -286,7 +290,7 @@ function readOne(input: SheetInput, reading: PaperReading | null): Read {
     return left(
       reading.notes.map((note) => say(noteCode(note, 'not_recognized'), 'warning', note)),
     );
-  const titled = wanted !== undefined || titlesOf(paper).length > 0;
+  const titled = wanted !== undefined || input.told !== undefined || titlesOf(paper).length > 0;
   return new PaperSheet(input, reading, kind, titled).run();
 }
 
@@ -312,7 +316,7 @@ export function openAs(input: SheetInput): OpenPaper | null {
 
 /** The paper read as what the person says it is, or as what it says itself; null for what no paper is. */
 function openFor(
-  { paper, choice, ...from }: SheetInput,
+  { paper, choice, told, ...from }: SheetInput,
   remembered: readonly RememberedLabel[],
 ): OpenPaper | null {
   const wanted = choice?.kind;
@@ -322,7 +326,7 @@ function openFor(
   const type = typedAnswer('notice', 'noticeType', noticeTypeSaid(choice), from)?.value;
   for (const notice of ['capital_call', 'distribution'] as const)
     if (type === NOTICE_TYPES[notice]) return openPaper(paper, { as: notice, remembered });
-  const own = openPaper(paper, { remembered });
+  const own = openPaper(paper, { ...(told === undefined ? {} : { as: told }), remembered });
   const { kind } = own.reading;
   if (wanted !== 'notice' || kind === 'capital_call' || kind === 'distribution') return own;
   // A notice that does not say which: the one it has more figures for.
@@ -393,6 +397,7 @@ class PaperSheet {
   /** The companies a fund's report lists, each a row of its own. */
   private readonly companies: readonly OfCompany[];
   private readonly placeOf: (figure: Pick<ReadFigure, 'page' | 'quote'>) => PaperPlace | null;
+  private readonly cellOf: (figure: Pick<ReadFigure, 'page' | 'quote'>) => string | null;
   private readonly unit: BookScale | null;
   /** The unit of some of its amounts is open. */
   private readonly isUnitOpen: boolean;
@@ -408,6 +413,7 @@ class PaperSheet {
     this.unit = scaleOf(input.choice);
     this.asPrinted = answerTo(input.choice, 'asPrinted');
     this.placeOf = placesOn(input.file);
+    this.cellOf = cellsOn(input.file);
     this.sayKind();
     this.takeAnswers();
     this.pointed = this.takePointed();
@@ -452,6 +458,11 @@ class PaperSheet {
       },
       rows,
     };
+  }
+
+  /** It is a sheet of a workbook, read by its labels as a paper is. */
+  private get isSheet(): boolean {
+    return this.input.file.isSheet === true;
   }
 
   /** A statement, a notice or a company's report is one row; the holdings of a fund are many. */
@@ -533,7 +544,7 @@ class PaperSheet {
       const label = inSentence(bookField(this.kind, field)?.label ?? field);
       const did = typed ? 'typed' : 'pointed at';
       const message = `What you ${did} for the ${label} was not used: ${why}`;
-      this.findings.push(say('pointed_unread', 'warning', message, field, page));
+      this.findings.push(say('pointed_unread', 'warning', message, field, pageCell(page)));
     }
     return figures;
   }
@@ -614,13 +625,13 @@ class PaperSheet {
       ...(this.kind === 'fund_holding' ? [] : name('company', company, !ofFund)),
       ...name('sponsor', manager),
     ];
-    const own = PAPER_KINDS[this.paperKind].figures.map(({ key, label, kind, record }) => ({
-      key,
-      heading: label,
-      type: kind,
-      figure: figures[key] ?? gap(),
-      field: record?.field ?? null,
-    }));
+    // What a total of the period is made of goes to its field, where it is added up.
+    const period = settlePeriod(this.reading);
+    const own = PAPER_KINDS[this.paperKind].figures.map(({ key, label, kind, record }): Said => {
+      const asRead = { field: record?.field ?? null, figure: figures[key] ?? gap(), isOff: false };
+      const { field, figure, isOff } = period.get(key) ?? asRead;
+      return { key, heading: isOff ? `${label} (taken off)` : label, type: kind, figure, field };
+    });
     const all = [...this.noticeType(), ...parties, ...own];
     const order = BOOK_KIND_SPECS[this.kind].fields.map(({ key }) => key);
     const placeOf = ({ field }: { field: string | null }): number =>
@@ -650,12 +661,18 @@ class PaperSheet {
     const letters = lettersOf(this.kind);
     return facts.map((said): Fact => {
       const letter = said.figure.value === null ? undefined : letters.get(said.key);
-      if (letter === undefined) return { ...said, letter: null, moved: false, place: null };
-      const fact = { ...said, letter, place: this.placeOf(said.figure) };
+      if (letter === undefined)
+        return { ...said, letter: null, moved: false, place: null, cell: null };
+      const fact = { ...said, letter, ...this.standing(said.figure) };
       const to = this.input.choice?.columns?.[letter];
       const known = to === null || (to !== undefined && bookField(this.kind, to) !== undefined);
       return known ? { ...fact, field: to, moved: true } : { ...fact, moved: false };
     });
+  }
+
+  /** Where a figure stands: on its page, and what it is found by. */
+  private standing(figure: ReadFigure): Pick<Fact, 'place' | 'cell'> {
+    return { place: this.placeOf(figure), cell: this.cellOf(figure) };
   }
 
   /**
@@ -685,13 +702,14 @@ class PaperSheet {
     const pointed = this.pointed.map(({ field, heading, type, figure, place }): Fact => {
       const letter = letterAt(first + fields.findIndex(({ key }) => key === field));
       const key = `pointed ${field}`;
-      return { key, heading, type, figure, field, letter, moved: true, place, pointed: true };
+      const cell = this.cellOf(figure);
+      return { key, heading, type, figure, field, letter, moved: true, place, cell, pointed: true };
     });
     return [...own, ...pointed];
   }
 
   private columns(): BookColumn[] {
-    return this.facts.flatMap(({ letter, heading, field, type, figure, place, pointed }) =>
+    return this.facts.flatMap(({ letter, heading, field, type, figure, place, cell, pointed }) =>
       letter === null
         ? []
         : [
@@ -701,7 +719,7 @@ class PaperSheet {
               field,
               scale: type === 'money' ? (this.givenUnit(figure) ?? unitOf(figure) ?? '1') : '1',
               samples: figure.quote === null ? [] : [figure.quote],
-              ...(figure.page === null ? {} : { page: figure.page }),
+              ...(this.isSheet ? (cell === null ? {} : { cell }) : pageOf(figure)),
               ...(place === null ? {} : { place }),
               ...(pointed === undefined ? {} : { pointed }),
             },
@@ -761,9 +779,12 @@ class PaperSheet {
     this.addNote(values, this.note(kept));
     for (const [field, value] of this.given) values.set(field, typedValue(value));
     this.sayChecks();
-    for (const facts of added.values())
-      if (facts.length > 1)
-        this.beside.push(say('added_up', 'note', `${headings(facts, true)} are added up.`));
+    for (const [field, facts] of added) {
+      if (facts.length < 2) continue;
+      const label = inSentence(bookField(this.kind, field)?.label ?? field);
+      const message = `${headings(facts, true)} are added up as the ${label}.`;
+      this.beside.push(say('added_up', 'note', message));
+    }
     this.askMissing(values);
     this.sayGaps(kept);
     this.sayOthers(this.beside);
@@ -788,16 +809,22 @@ class PaperSheet {
       const said = values.get(key);
       return said === undefined ? [] : [{ key, ...said }];
     });
-    const pointed = fields.flatMap(({ key, pointed: is }) => (is === undefined ? [] : [key]));
-    const byHand = fields.flatMap(({ key, byHand: is }) => (is ? [key] : []));
-    return {
+    const read = {
       sheet: this.input.name,
       row,
       kind: this.kind,
       values: Object.fromEntries(fields.map(({ key, value }) => [key, value])),
       cells: Object.fromEntries(
-        fields.flatMap(({ key, page }) => (page === null ? [] : [[key, pageCell(page)]])),
+        fields.flatMap(({ key, cell }) => (cell === null ? [] : [[key, cell]])),
       ),
+      findings,
+    };
+    // A row of a sheet says its cells and no more: the words, places and answers are those of a paper.
+    if (this.isSheet) return read;
+    const pointed = fields.flatMap(({ key, pointed: is }) => (is === undefined ? [] : [key]));
+    const byHand = fields.flatMap(({ key, byHand: is }) => (is ? [key] : []));
+    return {
+      ...read,
       // Two figures that are added up are checked against the words of both.
       words: Object.fromEntries(
         fields.flatMap(({ key, words }) => (words.length === 0 ? [] : [[key, words.join('; ')]])),
@@ -809,7 +836,6 @@ class PaperSheet {
       ),
       ...(pointed.length === 0 ? {} : { pointed }),
       ...(byHand.length === 0 ? {} : { byHand }),
-      findings,
     };
   }
 
@@ -828,7 +854,7 @@ class PaperSheet {
           say(
             ...([doubtCode(doubts.rest), 'warning'] as const),
             `${headings([fact], true)}: ${doubts.rest}`,
-            ...[field, figure.page],
+            ...[field, fact.cell],
           ),
         );
       else doubted.push({ fact, why: doubts.rest });
@@ -974,7 +1000,7 @@ class PaperSheet {
       const at = [...cost, ...value].find(({ page }) => page !== null) ?? gap();
       const located = (said: Said): Fact => ({
         ...{ ...said, letter: null, moved: false },
-        place: this.placeOf(said.figure),
+        ...this.standing(said.figure),
       });
       const name = { ...gap(), value: company, page: at.page, quote: at.quote };
       const heading = bookField(this.kind, 'company')?.label ?? '';
@@ -1070,9 +1096,7 @@ class PaperSheet {
     for (const fact of stated) {
       const { rest } = doubtsOf(fact.figure.why);
       if (rest !== null && fact.of !== undefined && !isDeciding(fact))
-        out.push(
-          say('unsure', 'warning', `${fact.heading}: ${rest}`, fact.field, fact.figure.page),
-        );
+        out.push(say('unsure', 'warning', `${fact.heading}: ${rest}`, fact.field, fact.cell));
     }
     const asked = stated.filter(isDeciding).flatMap((fact) => {
       const { rest } = doubtsOf(fact.figure.why);
@@ -1135,11 +1159,15 @@ class PaperSheet {
         this.canonical({ type: 'money', figure }),
       );
       if (says === undefined || comes === undefined || says === null || comes === null) return [];
-      return [{ row: index + 1, page, field: of, label, stated: says, added: comes, agrees }];
+      const total = { field: of, label, stated: says, added: comes, agrees };
+      if (!this.isSheet) return [{ row: index + 1, page, ...total }];
+      const at = parseCellReference(this.cellOf(stated) ?? '')?.row ?? index;
+      return [{ row: at + 1, ...total }];
     });
   }
 }
 
+const pageOf = ({ page }: ReadFigure): { page?: number } => (page === null ? {} : { page });
 /** Whether a figure says something of one day. */
 const isOfADay = (field: string | null): boolean => field !== null && OF_A_DAY.includes(field);
 /** Whether what is open about it keeps it out of the record until a person has looked. */

@@ -362,4 +362,30 @@ describe('periodOf', () => {
     });
     expect(said(read)).toBe('2026-06-30: Period ended: June 30, 2026');
   });
+
+  it('takes the one month\u2019s end the sentences lead to where nothing else says a day, and asks', async () => {
+    const letter = (...lines: string[]): Promise<ReturnType<typeof periodOf>> =>
+      period((p) => {
+        for (const line of ['Dear Investor,', ...lines]) p.text(line);
+        p.row('Closing balance', '4,550,000');
+      });
+    const one = await letter(
+      'Please find below the balance of your account with the partnership as of June 30, 2026.',
+    );
+    expect(one.figures.period_end).toMatchObject({
+      value: '2026-06-30',
+      sure: false,
+      quote: 'as of June 30, 2026',
+      why: 'The paper says this day in a sentence and names no period end.',
+    });
+    for (const other of [
+      'Your account is as of June 30, 2026, and was sent as of March 31, 2026 before.',
+      'Please find below the balance of your account with the partnership as of May 12, 2026.',
+      'Your commitment to the partnership is under the agreement dated as of June 30, 2021.',
+      'We were pleased to welcome you to the annual meeting of the fund on June 30, 2026.',
+    ])
+      expect(said(await letter(other)), other).toBe(
+        'gap: The paper does not say which day its period ends.',
+      );
+  });
 });

@@ -691,7 +691,7 @@ describe('paperOfPdf', () => {
 });
 
 describe('paperOfGrid', () => {
-  it('sets a sheet out as lines of cells in columns, with shares as they are shown', () => {
+  it('sets a sheet out as lines of cells in columns, each as a person sees it', () => {
     const paper = paperOfGrid(
       gridOf('Statement', [
         ['Capital account statement', '', ''],
@@ -705,17 +705,68 @@ describe('paperOfGrid', () => {
     expect(texts(paper)).toEqual([
       ['Capital account statement'],
       ['Quarter', 'To date'],
-      ['Contributions', '1234.5', '20000'],
+      ['Contributions', '1,234.5', '20,000'],
       ['Ownership', '12.50%'],
       ['As of', '2026-06-30'],
     ]);
     expect(paper.lines.map((l) => l.line)).toEqual([1, 3, 4, 5, 6]);
-    expect(paper.lines[2]!.text).toBe('Contributions 1234.5 20000');
+    expect(paper.lines[2]!.text).toBe('Contributions 1,234.5 20,000');
     expect(paper.lines[2]!.cells[2]!.left).toBe(paper.lines[3]!.cells[1]!.left);
-    expect(paper).toMatchObject({ pages: 1, blankPages: [] });
+    expect(paper.lines[2]!.cells.map(({ cell }) => cell)).toEqual(['A4', 'B4', 'C4']);
+    expect(paper).toMatchObject({ pages: 1, blankPages: [], isSheet: true });
+  });
+
+  it('shows a value as its format does, and says what a format leaves out', () => {
+    const paper = paperOfGrid(
+      gridOf('Statement', [
+        ['Closing balance', '#6435000|$k', '#6435000|€', '#6400000|m', '#-1250000'],
+        ['Vintage', '#2019', '#2019.5', '#12019'],
+        ['Period', '@2026-06-01|month', '@2026-06-30|month'],
+      ]),
+    );
+    expect(texts(paper)).toEqual([
+      ['Closing balance', '$ 6,435 thousand', '€ 6,435,000', '6.4 million', '-1,250,000'],
+      ['Vintage', '2019', '2,019.5', '12,019'],
+      ['Period', 'June 2026', '2026-06-30'],
+    ]);
+  });
+
+  it('has a heading that is merged over columns stand over all of them, and a title over none', () => {
+    const paper = paperOfGrid(
+      gridOf('Statement', [
+        ['Example Growth Partners III, L.P.', '<', '<', '<'],
+        ['', 'Quarter to date', '<', 'Since inception'],
+        ['Contributions', '#100', '#200', '#300'],
+      ]),
+    );
+    const [title, headings, row] = paper.lines.map(({ cells }) => cells);
+    expect(title![0]!.right).toBeLessThan(row![1]!.left);
+    expect(headings![0]!.left).toBe(row![1]!.left);
+    expect(headings![0]!.right).toBe(row![2]!.right);
+    expect(headings![1]!.left).toBe(row![3]!.left);
+  });
+
+  it('takes the lines of a cell that is alone in its row apart, and joins them beside another', () => {
+    const paper = paperOfGrid(
+      gridOf('Statement', [
+        ['Example Growth Partners III, L.P.\nCapital Account Statement'],
+        ['Investor\nname', 'Sample Beach Co-Invest I, L.P.'],
+      ]),
+    );
+    expect(texts(paper)).toEqual([
+      ['Example Growth Partners III, L.P.'],
+      ['Capital Account Statement'],
+      ['Investor name', 'Sample Beach Co-Invest I, L.P.'],
+    ]);
+    expect(paper.lines.map(({ line }) => line)).toEqual([1, 1, 2]);
   });
 
   it('says an empty sheet holds nothing', () => {
-    expect(paperOfGrid(gridOf('Empty', []))).toEqual({ pages: 1, lines: [], blankPages: [1] });
+    expect(paperOfGrid(gridOf('Empty', []))).toEqual({
+      pages: 1,
+      lines: [],
+      blankPages: [1],
+      isSheet: true,
+    });
   });
 });

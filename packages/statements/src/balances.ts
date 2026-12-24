@@ -209,13 +209,14 @@ export const nameOn = ({ label, heading, across }: Fact): string => {
   return text.endsWith(':') ? text.slice(0, -1).trim() : text;
 };
 
+export const BEFORE_ITS_COSTS = 'This is before what the paper lists beside it: ';
 function gainOf({ gain, beside, adds, check }: Roll): ReadFigure {
   const add: Adds = (fact) => adds.get(fact);
   const [only] = gain;
   if (only === undefined || gain.length > 1) return whole(gain, add, 'gain');
   const why =
     beside.length > 0
-      ? `This is before what the paper lists beside it: ${partsOf([only, ...beside], add)}.`
+      ? `${BEFORE_ITS_COSTS}${partsOf([only, ...beside], add)}.`
       : only.name.concept === 'gain' || check?.agrees === true
         ? null
         : `The paper calls it "${nameOn(only)}" and gives no net gain.`;
@@ -243,6 +244,7 @@ const MOVEMENTS: readonly string[] = [
 
 /** "Net investment loss", "Net operating income (expense)": income less what the fund spent. */
 const AFTER_COSTS = /\b(?:net|operating)\b/i;
+export const AFTER_ITS_COSTS = 'The paper gives it after fees and costs.';
 
 function readParts(facts: readonly Fact[], roll: Roll, draft: Draft): void {
   const from = roll.opening === null ? -1 : facts.indexOf(roll.opening);
@@ -270,7 +272,7 @@ function readParts(facts: readonly Fact[], roll: Roll, draft: Draft): void {
     draft.figures[key] = !found.every((fact) => sameFigure(fact, first))
       ? gap(`The paper has several lines for it: ${partsOf(found, adds)}.`)
       : concept === 'income' && AFTER_COSTS.test(first.label.text)
-        ? { ...figure, sure: false, why: figure.why ?? 'The paper gives it after fees and costs.' }
+        ? { ...figure, sure: false, why: figure.why ?? AFTER_ITS_COSTS }
         : figure;
   }
   const fees = between.filter(

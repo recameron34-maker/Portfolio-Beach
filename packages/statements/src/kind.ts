@@ -1,3 +1,4 @@
+import { isStrongAmount } from './amounts.js';
 import { runsOn, SENTENCE } from './lines.js';
 import type { Paper, PaperLine } from './paper.js';
 import { besideTimes } from './title-times.js';
@@ -71,6 +72,24 @@ export function titlesOf(paper: Paper): Title[] {
     return titleIn(line, at, paper.lines[at + 1]) ?? [];
   });
 }
+
+/** The lines further down a sheet that have its title again, as far as it says what the sheet is. */
+export function repeatsOf({ lines }: Paper, title: Title): number[] {
+  const words = ({ text, phrase }: Title): string =>
+    plainWords(text.slice(0, phrase.end)).join(' ');
+  const own = lines[title.at]?.cells[0];
+  return lines.flatMap((line, at) => {
+    if (at <= title.at || line.cells[0]?.left !== own?.left) return [];
+    // "Capital call" beside an amount is the name of a figure.
+    if (line.cells.some(({ text }) => isStrongAmount(text))) return [];
+    const other = titleIn(line, at, lines[at + 1]);
+    return other !== null && words(other) === words(title) ? [at] : [];
+  });
+}
+
+/** What the name of a sheet or a file says it is: "PCAP_Q2_2026", "Capital call notice 7". */
+export const kindInName = (name: string): TitleKind | null =>
+  phraseIn(name.replace(/[_-]+/g, ' ').trim())?.kind ?? null;
 
 function titleIn(line: PaperLine, at: number, next: PaperLine | undefined): Title | null {
   // "Capital account statement ........ 12" is a line of a list of contents.

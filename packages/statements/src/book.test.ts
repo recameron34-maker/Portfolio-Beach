@@ -79,6 +79,8 @@ describe('a capital account statement', () => {
       'opening 18250000.00 (page 1)',
       'contributionsInPeriod 1750000.00 (page 1)',
       'distributionsInPeriod 800000.00 (page 1)',
+      'feesInPeriod 87500.00 (page 1)',
+      'gainInPeriod 937500.00 (page 1)',
       'value 20050000.00 (page 1)',
       'committed 25000000.00 (page 1)',
       'paidIn 19500000.00 (page 1)',
@@ -111,17 +113,17 @@ describe('a capital account statement', () => {
       ['K', 'Beginning capital balance', 'opening'],
       ['L', 'Contributions in the period', 'contributionsInPeriod'],
       ['M', 'Distributions in the period', 'distributionsInPeriod'],
+      ['S', 'Management fees in the period', 'feesInPeriod'],
+      ['T', 'Partnership expenses in the period', 'feesInPeriod'],
+      ['V', 'Realized gain or loss in the period', 'gainInPeriod'],
+      ['W', 'Unrealized gain or loss in the period', 'gainInPeriod'],
       ['O', 'Ending capital balance', 'value'],
       ['G', 'Total commitment', 'committed'],
       ['H', 'Contributions to date', 'paidIn'],
       ['I', 'Distributions to date', 'distributions'],
       ['J', 'Unfunded commitment', 'unfunded'],
-      ['S', 'Management fees in the period', null],
-      ['T', 'Partnership expenses in the period', null],
-      ['V', 'Realized gain or loss in the period', null],
-      ['W', 'Unrealized gain or loss in the period', null],
     ]);
-    expect(sheet?.columns[7]).toEqual({
+    expect(sheet?.columns.find(({ field }) => field === 'value')).toEqual({
       letter: 'O',
       heading: 'Ending capital balance',
       field: 'value',
@@ -147,15 +149,113 @@ describe('a capital account statement', () => {
     expect(said?.words).not.toHaveProperty('committed');
   });
 
-  it('says what adds up, why a figure is a gap, and what has no place in the book', async () => {
+  it('says what adds up, and what it added up itself', async () => {
     const reading = await read(STATEMENTS.oneColumn());
     expect(saidOfRows(reading)).toEqual([
       'note: Opening to closing balance: 18,250,000 at the start + 1,750,000 contributed - 800,000 distributed + 850,000 of gains, income and costs = 20,050,000, as the paper says.',
       'note: Commitment less contributions: 25,000,000 committed - 19,500,000 paid in = 5,500,000, as the unfunded commitment says.',
-      'note: Fees and expenses in the period is left out. The paper gives fees and expenses on lines of their own and no total.',
-      'note: Net gain or loss is left out. The paper gives the gain in parts and no total: Management fees -75,000, Partnership expenses -12,500, Net realized gain 310,000 and Net change in unrealized appreciation 627,500, together 850,000.',
-      'note: The paper also gives figures the book has no field for: management fees in the period 75,000, partnership expenses in the period 12,500, realized gain or loss in the period 310,000 and unrealized gain or loss in the period 627,500.',
+      'note: Management fees in the period and partnership expenses in the period are added up as the fees and expenses in the period.',
+      'note: Realized gain or loss in the period and unrealized gain or loss in the period are added up as the net gain or loss in the period.',
     ]);
+  });
+
+  /** A statement that opens at 1,000,000 and closes where it says, with the lines between. */
+  const ofLines = (
+    closing: string,
+    ...lines: readonly (readonly [string, string])[]
+  ): PaperPage[] => [
+    page((p) => {
+      p.text('Example Delta Fund II, L.P.', { size: 13, leading: 18 });
+      p.text('Capital Account Statement', { size: 11, leading: 16 });
+      p.text('Investor: Sample Beach Co-Invest I, L.P.');
+      p.text('For the quarter ended June 30, 2026');
+      p.text('Amounts in USD', { leading: 24 });
+      p.row('Beginning balance', '1,000,000');
+      for (const [label, amount] of lines) p.row(label, amount);
+      p.row('Ending balance', closing);
+    }),
+  ];
+  const ofPeriod = (reading: BookFileReading): string[] =>
+    rowsOf(reading).filter((one) => /^(?:gain|fees)InPeriod/.test(one));
+  const saidOfGain = (reading: BookFileReading): string[] =>
+    saidOfRows(reading).filter((one) => /gain or loss|fees and expenses|Fees/.test(one));
+
+  it('takes carried interest off the gain it adds up', async () => {
+    const reading = await read(
+      ofLines(
+        '1,160,000',
+        ['Contributions', '100,000'],
+        ['Distributions', '-'],
+        ['Management fees', '(10,000)'],
+        ['Realized gain', '50,000'],
+        ['Unrealized gain', '40,000'],
+        ['Carried interest', '(20,000)'],
+      ),
+    );
+    expect(ofPeriod(reading)).toEqual([
+      'feesInPeriod 10000.00 (page 1)',
+      'gainInPeriod 70000.00 (page 1)',
+    ]);
+    expect(saidOfGain(reading)).toEqual([
+      'note: Realized gain or loss in the period, unrealized gain or loss in the period and carried interest in the period (taken off) are added up as the net gain or loss in the period.',
+    ]);
+    expect(warned(reading)).toEqual([]);
+  });
+
+  it('adds up a gain whose income is given after the fees, and leaves the fees', async () => {
+    const reading = await read(
+      ofLines(
+        '1,075,000',
+        ['Management fees', '(10,000)'],
+        ['Partnership expenses', '(5,000)'],
+        ['Net investment loss', '(15,000)'],
+        ['Net realized gain', '30,000'],
+        ['Net unrealized gain', '60,000'],
+      ),
+    );
+    expect(ofPeriod(reading)).toEqual(['gainInPeriod 75000.00 (page 1)']);
+    expect(saidOfGain(reading)).toEqual([
+      'note: Investment income in the period, realized gain or loss in the period and unrealized gain or loss in the period are added up as the net gain or loss in the period.',
+      'note: Fees and expenses in the period is left out. The paper gives fees and expenses on lines of their own and no total.',
+    ]);
+  });
+
+  it('answers a gain that is before the fees beside it by the fees themselves', async () => {
+    const reading = await read(
+      ofLines(
+        '1,085,000',
+        ['Net gain', '100,000'],
+        ['Management fees', '(10,000)'],
+        ['Partnership expenses', '(5,000)'],
+      ),
+    );
+    expect(ofPeriod(reading)).toEqual([
+      'feesInPeriod 15000.00 (page 1)',
+      'gainInPeriod 100000.00 (page 1)',
+    ]);
+    expect(warned(reading)).toEqual([]);
+  });
+
+  it('adds nothing up where the account does not close with just these lines', async () => {
+    const parts = [
+      ['Management fees', '(10,000)'],
+      ['Realized gain', '50,000'],
+      ['Unrealized gain', '40,000'],
+    ] as const;
+    expect(ofPeriod(await read(ofLines('1,080,000', ...parts)))).toEqual([
+      'feesInPeriod 10000.00 (page 1)',
+      'gainInPeriod 90000.00 (page 1)',
+    ]);
+    const off = await read(ofLines('1,080,001', ...parts));
+    expect(ofPeriod(off)).toEqual([]);
+    expect(saidOfGain(off)).toContain(
+      'note: Net gain or loss is left out. The paper gives the gain in parts and no total: Management fees -10,000, Realized gain 50,000 and Unrealized gain 40,000, together 80,000.',
+    );
+    // One of the lines it closes with is of two sorts of gain at once, and has no field here.
+    const both = await read(
+      ofLines('1,130,000', ...parts, ['Net appreciation on investments', '50,000']),
+    );
+    expect(ofPeriod(both)).toEqual([]);
   });
 
   it('puts the name it was read by in the row, with what is not certain of it', async () => {
@@ -425,7 +525,7 @@ describe('what a person says of a paper', () => {
     expect(rowsOf(reading)).toContain('feesInPeriod 87500.00 (page 1)');
     expect(letterOf(reading, 'Distributions to date')).toBe(out);
     expect(saidOfRows(reading)).toContain(
-      'note: Management fees in the period and partnership expenses in the period are added up.',
+      'note: Management fees in the period and partnership expenses in the period are added up as the fees and expenses in the period.',
     );
   });
 

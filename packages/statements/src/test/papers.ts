@@ -2,6 +2,7 @@ import { DEFAULT_PAGE_WIDTH, measureText, readPdf, writePdf } from '@pb/pdf';
 import type { PageItem, PdfDocument, StandardFont } from '@pb/pdf';
 import { nodeInflate } from '@pb/pdf/node';
 import type { BookCell, BookGrid } from '@pb/validation';
+import { cellReference } from '@pb/xlsx';
 
 /*
  * Made-up papers for the tests, laid out with the PDF writer: text at a place, rows of cells at
@@ -147,17 +148,46 @@ export async function pdfAfter(operators: string, ...pages: PaperPage[]): Promis
   );
 }
 
-/** A sheet from plain values: text as typed, a number given as `#1234.5`, a share as `%0.125`, a date as `@2026-06-30`. */
+/** What a format shows beside or instead of a value: "$", thousands, a month without its day. */
+const FORMATS: Readonly<Record<string, BookCell['shown']>> = {
+  $: { currency: '$' },
+  '€': { currency: '€' },
+  '£': { currency: '£' },
+  k: { dividedBy: '1000' },
+  m: { dividedBy: '1000000' },
+  $k: { currency: '$', dividedBy: '1000' },
+  month: { monthOnly: true },
+};
+
+/**
+ * A sheet from plain values: text as typed, a number given as `#1234.5`, a share as `%0.125`, a
+ * date as `@2026-06-30`, each with what its format shows behind a bar: `#1234500|$k`. `<` stands
+ * for a cell that is merged with the one before it.
+ */
 export function gridOf(name: string, rows: readonly (readonly string[])[]): BookGrid {
   const cell = (value: string): BookCell => {
-    const text = value.slice(1);
-    if (value === '') return { text: '', kind: 'empty', percent: false };
-    if (value.startsWith('#')) return { text, kind: 'number', percent: false };
-    if (value.startsWith('%')) return { text, kind: 'number', percent: true };
-    if (value.startsWith('@')) return { text, kind: 'date', percent: false };
+    if (value === '' || value === '<') return { text: '', kind: 'empty', percent: false };
+    const [text = '', format] = value.slice(1).split('|');
+    const shown = format === undefined ? undefined : FORMATS[format];
+    const set = (kind: BookCell['kind'], percent = false): BookCell => ({
+      ...{ text, kind, percent },
+      ...(shown === undefined ? {} : { shown }),
+    });
+    if (value.startsWith('#')) return set('number');
+    if (value.startsWith('%')) return set('number', true);
+    if (value.startsWith('@')) return set('date');
     return { text: value, kind: 'text', percent: false };
   };
-  return { name, rows: rows.map((row) => row.map(cell)) };
+  const merged = rows.flatMap((cells, row) =>
+    cells.flatMap((value, column) => {
+      let end = column;
+      while (value !== '<' && cells[end + 1] === '<') end += 1;
+      const [first, last] = [cellReference({ row, column }), cellReference({ row, column: end })];
+      return first === last ? [] : [`${first}:${last}`];
+    }),
+  );
+  const grid: BookGrid = { name, rows: rows.map((row) => row.map(cell)) };
+  return merged.length === 0 ? grid : { ...grid, merged };
 }
 
 /** A text over lines of at most `wide` letters. */

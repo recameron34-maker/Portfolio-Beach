@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { paperOfPdf } from './paper.js';
-import { drawnPages, piecesOn, placeOfQuote } from './pieces.js';
+import { paperOfGrid, paperOfPdf } from './paper.js';
+import { cellsOn, drawnPages, piecesOn, placeOfQuote, placesOn } from './pieces.js';
 import type { PaperPiece } from './pieces.js';
-import { left, page, pdfOf, right } from './test/papers.js';
+import { gridOf, left, page, pdfOf, right } from './test/papers.js';
 import type { PaperPage } from './test/papers.js';
 import { REPORTS } from './test/reports.js';
 import { STATEMENTS } from './test/statements.js';
@@ -230,5 +230,24 @@ describe('the place of what was read', () => {
     expect(placeOfQuote(paper, { page: 1, quote: 'Closing balance 20,050,000' })).toBeNull();
     expect(placeOfQuote(paper, { page: 2, quote: 'Contributions 1,750,000' })).toBeNull();
     expect(placeOfQuote(paper, { page: null, quote: null })).toBeNull();
+  });
+
+  it('is its cell on a sheet, and its page alone where a paper has pages', async () => {
+    const sheet = paperOfGrid(
+      gridOf('Q2', [
+        ['', 'Quarter', 'To date'],
+        ['Contributions', '#1750000', '#4300000'],
+        ['Distributions', '#4300000', '#4300000|k'],
+      ]),
+    );
+    const cellOf = cellsOn(sheet);
+    expect(cellOf({ page: 1, quote: 'Contributions 1,750,000' })).toBe('B2');
+    expect(cellOf({ page: 1, quote: 'Contributions 1,750,000 4,300,000' })).toBe('C2');
+    expect(cellOf({ page: 1, quote: 'Distributions 4,300,000' })).toBe('B3');
+    expect(cellOf({ page: 1, quote: 'Closing balance 20,050,000' })).toBeNull();
+    expect(placesOn(sheet)({ page: 1, quote: 'Contributions 1,750,000' })).toBeNull();
+    const pages = cellsOn(paperOfPdf(await pdfOf(rows)));
+    expect(pages({ page: 1, quote: 'Closing balance 20,050,000' })).toBe('page 1');
+    expect(pages({ page: null, quote: null })).toBeNull();
   });
 });

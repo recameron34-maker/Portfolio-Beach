@@ -474,6 +474,9 @@ importers:
       '@pb/validation':
         specifier: workspace:*
         version: link:../validation
+      '@pb/xlsx':
+        specifier: workspace:*
+        version: link:../xlsx
     devDependencies:
       '@pb/synthetic':
         specifier: workspace:*

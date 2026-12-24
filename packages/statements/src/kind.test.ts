@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { partsOf, titlesOf } from './kind.js';
-import { paperOfPdf } from './paper.js';
-import { left, page, pdfOf, right } from './test/papers.js';
+import { kindInName, partsOf, repeatsOf, titlesOf } from './kind.js';
+import { paperOfGrid, paperOfPdf } from './paper.js';
+import { gridOf, left, page, pdfOf, right } from './test/papers.js';
 
 /** The kind each line would title a paper as, or null. */
 async function kindsOf(...lines: string[]): Promise<(string | null)[]> {
@@ -197,5 +197,37 @@ describe('the kind of a paper from its title', () => {
     expect(
       await partsIn(['Quarterly Report', 'June 30, 2026', 'Capital Account Statement']),
     ).toEqual(['capital_account 1-1 "Capital Account Statement"']);
+  });
+});
+
+describe('the title of a sheet', () => {
+  it('is found again further down, in its own column and beside no amount', () => {
+    const paper = paperOfGrid(
+      gridOf('Q2', [
+        ['Capital account statement as of June 30, 2026'],
+        ['Capital account statement', '#2140000'],
+        ['', 'Capital account statement'],
+        ['Closing balance', '#2140000'],
+        ['CAPITAL ACCOUNT STATEMENT AS OF MARCH 31, 2026'],
+        ['Capital call notice'],
+        ['Capital account statement'],
+      ]),
+    );
+    const [title] = titlesOf(paper);
+    expect(title).toMatchObject({ kind: 'capital_account', at: 0 });
+    expect(repeatsOf(paper, title!)).toEqual([4, 6]);
+  });
+
+  it.each([
+    ['PCAP_Q2_2026', 'capital_account'],
+    ['Capital account statement', 'capital_account'],
+    ['Capital-call-notice-7', 'capital_call'],
+    ['Distribution notice', 'distribution'],
+    ['Quarterly report', 'report'],
+    ['Sheet1', null],
+    ['Holdings', null],
+    ['Commitments 2026', null],
+  ])('is in the name of its tab or its file where it has none: %s', (name, kind) => {
+    expect(kindInName(name)).toBe(kind);
   });
 });

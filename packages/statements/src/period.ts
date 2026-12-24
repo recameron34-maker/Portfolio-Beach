@@ -133,6 +133,11 @@ export function periodOf(
     const why = 'The paper gives this as its own date and names no period end.';
     return answer(paper, stated.date.iso, found, why, null, dated);
   }
+  const told = inSentences(paper, lines, manner);
+  if (told !== null) {
+    const why = 'The paper says this day in a sentence and names no period end.';
+    return answer(paper, told.iso, told.found, why, null, dated);
+  }
   const missing = gap('The paper does not say which day its period ends.');
   return { end: null, start: null, figures: { period_end: missing, period_start: gap() } };
 }
@@ -374,6 +379,30 @@ function inTitle(
     const heading = isOverFigures(lines, index, piece);
     return [{ ...until(period.to), period, first: start, heading }];
   });
+}
+
+const AS_OF = /\bas (?:of|at)\s*$/i;
+/** "Please find below your account as of June 30, 2026": the one month's end that sentences lead to. */
+function inSentences(
+  paper: Paper,
+  lines: readonly ReadLine[],
+  manner: Manner,
+): { iso: IsoDate; found: Found } | null {
+  const days = lines.flatMap(({ prose, pieces, at }) =>
+    pieces.flatMap(({ text, from }) =>
+      datesIn(prose ? text : '', manner.order).flatMap((date) => {
+        const before = text.slice(0, date.from);
+        const lead = AS_OF.exec(before);
+        const isIt = date.exact && date.other === null && isMonthEnd(date.iso);
+        return lead !== null && isIt && !ELSEWHERE.test(before)
+          ? [{ iso: date.iso, at, from: from + lead.index, end: from + date.end }]
+          : [];
+      }),
+    ),
+  );
+  const [first] = days;
+  if (first === undefined || days.some(({ iso }) => iso !== first.iso)) return null;
+  return { iso: first.iso, found: foundAt(paper.lines, [], first.at, first) };
 }
 
 /** What stands beside the day of a paper and names no other: how final its figures are, and for whom. */

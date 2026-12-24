@@ -1,9 +1,12 @@
 import { D } from '@pb/calc';
 import { GAP_FRACTION, groupRuns } from '@pb/pdf';
 import type { PdfDocument, PdfPage, PdfRun } from '@pb/pdf';
+import { currencyNamed, mergedRanges } from '@pb/validation';
 import type { BookCell, BookGrid } from '@pb/validation';
+import { cellReference } from '@pb/xlsx';
 import { isStrongAmount, opensAmount, seamsOf } from './amounts.js';
 import type { RememberedLabel } from './remembered.js';
+import { grouped } from './say.js';
 
 /*
  * A paper as the reader works on it (decision 0041, D10): lines of cells in reading order, each
@@ -21,6 +24,8 @@ export interface PaperCell {
   right: number;
   /** For a label set around the figures of its row: how many of its words stand below them. */
   below?: number;
+  /** "C12": the cell of a sheet it is. */
+  cell?: string;
 }
 
 export interface PaperLine {
@@ -50,6 +55,8 @@ export interface Paper {
   lost?: number[];
   /** What its manager calls lines the lists have under other names, as people pointed them out. */
   remembered?: readonly RememberedLabel[];
+  /** It is a sheet of a workbook: what stands on it has a cell, and no place on a page. */
+  isSheet?: true;
 }
 
 /** A gap wider than this many font sizes parts two cells; a space inside a sentence is about a quarter. */
@@ -696,29 +703,87 @@ function beginsColumn(last: PaperCell | undefined, text: string, next: string): 
 const COLUMN = 100;
 const COLUMN_WIDTH = 90;
 
-/** A sheet as a paper of one page: a line for each row that holds anything, a cell for each value. */
+/**
+ * A sheet as a paper of one page: a line for each row that holds anything, a cell for each value
+ * as a person sees it. Words merged over several columns stand over all of them, but for a title
+ * that is merged over the sheet from its first column on: that heads no column. The words of a cell
+ * that is alone in its row, a title with an address under it, are as many lines as they show.
+ */
 export function paperOfGrid(grid: BookGrid): Paper {
   const lines: PaperLine[] = [];
+  const isFilled = (cell: BookCell): boolean => shown(cell).length > 0;
+  const starts = grid.rows.map((row) => row.findIndex(isFilled)).filter((column) => column >= 0);
+  const first = Math.min(...starts);
+  const ends = new Map(
+    mergedRanges(grid)
+      .filter(({ left }) => left > first)
+      .map(({ top, left, right }) => [`${top} ${left}`, right] as const),
+  );
   grid.rows.forEach((row, index) => {
-    const cells = row.flatMap((cell, column): PaperCell[] => {
-      const text = shown(cell);
-      const at = column * COLUMN;
-      return text === '' ? [] : [{ text, left: at, right: at + COLUMN_WIDTH }];
+    const filled = row.flatMap((cell, column) => {
+      const texts = shown(cell);
+      if (texts.length === 0) return [];
+      const left = column * COLUMN;
+      const right = (ends.get(`${index} ${column}`) ?? column) * COLUMN + COLUMN_WIDTH;
+      return [{ texts, left, right, cell: cellReference({ row: index, column }) }];
     });
-    if (cells.length === 0) return;
-    const text = cells.map((cell) => cell.text).join(' ');
-    lines.push({ page: 1, line: index + 1, text, cells });
+    const [only, ...others] = filled;
+    if (only === undefined) return;
+    const set = (cells: PaperCell[]): void => {
+      const text = cells.map((cell) => cell.text).join(' ');
+      lines.push({ page: 1, line: index + 1, text, cells });
+    };
+    if (others.length === 0) for (const text of only.texts) set([{ ...placed(only), text }]);
+    else set(filled.map((one) => ({ ...placed(one), text: one.texts.join(' ') })));
   });
-  return { pages: 1, lines, blankPages: lines.length === 0 ? [1] : [] };
+  return { pages: 1, lines, blankPages: lines.length === 0 ? [1] : [], isSheet: true };
 }
 
-/** A cell as a person sees it: a share as a percentage, everything else as the file holds it. */
-function shown(cell: BookCell): string {
-  const text = cell.text.replace(/\s+/g, ' ').trim();
-  if (cell.kind === 'empty' || cell.kind === 'error') return '';
-  if (cell.kind !== 'number' || !cell.percent) return text;
-  const places = (text.split('.')[1] ?? '').length;
-  return `${D(text)
-    .times('100')
-    .toFixed(Math.max(places - 2, 0))}%`;
+const placed = ({ left, right, cell }: Required<Omit<PaperCell, 'text' | 'below'>>) => ({
+  left,
+  right,
+  cell,
+});
+
+const MONTHS =
+  'January February March April May June July August September October November December'.split(
+    ' ',
+  );
+/** What stands beside a number that a format shows in part. */
+const UNITS = { '1000': 'thousand', '1000000': 'million', '1000000000': 'billion' } as const;
+
+/**
+ * What a person sees in a cell, line by line: a share as a percentage, a number with its thousands
+ * parted and the currency its format gives it, and a day that is shown by its month alone as that
+ * month. A number that a format shows in thousands or millions says so itself, because the cell
+ * holds all of it whatever stands over it.
+ */
+function shown({ text, kind, percent, shown: format }: BookCell): string[] {
+  if (kind === 'empty' || kind === 'error') return [];
+  if (kind === 'text')
+    return text
+      .split(/[\r\n]+/)
+      .map((line) => line.replace(/\s+/g, ' ').trim())
+      .filter((line) => line !== '');
+  if (kind === 'date') {
+    const [year = '', month = '', day = ''] = text.split('-');
+    const isMonth = format?.monthOnly === true && day === '01';
+    return [isMonth ? `${MONTHS[Number(month) - 1] ?? ''} ${year}` : text];
+  }
+  if (kind !== 'number') return [text];
+  if (percent) {
+    const places = (text.split('.')[1] ?? '').length;
+    return [
+      `${D(text)
+        .times('100')
+        .toFixed(Math.max(places - 2, 0))}%`,
+    ];
+  }
+  const { currency, dividedBy } = format ?? {};
+  const sign = currency === undefined || currencyNamed(currency) === null ? '' : `${currency} `;
+  const number = dividedBy === undefined ? text : D(text).div(dividedBy).toFixed();
+  const unit = dividedBy === undefined ? '' : ` ${UNITS[dividedBy]}`;
+  // A year is a number too, and nobody parts its thousands.
+  const isYear = sign === '' && unit === '' && /^(?:19|20)\d\d$/.test(text);
+  return [`${sign}${isYear ? number : grouped(number)}${unit}`];
 }

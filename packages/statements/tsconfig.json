@@ -13,6 +13,7 @@
     { "path": "../contracts" },
     { "path": "../pdf" },
     { "path": "../validation" },
+    { "path": "../xlsx" },
     { "path": "../../tools/synthetic" }
   ]
 }
