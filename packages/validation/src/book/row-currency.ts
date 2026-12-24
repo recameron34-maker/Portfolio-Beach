@@ -2,6 +2,7 @@ import type { BookFinding } from '@pb/contracts';
 import { bookCurrencyOf, isDollar, isSameCurrency as agree } from './currencies.js';
 import { counted, listed, say, upper } from './say.js';
 import type { Fact } from './sheet-facts.js';
+import type { SaidElsewhere } from './workbook-facts.js';
 
 /*
  * What currency the amounts of a row are in (decision 0041, D7). An amount can carry its own: a
@@ -54,6 +55,8 @@ export interface CurrencyInput {
   isOfFirst?: boolean;
   /** What one of them says of it and names none, or more than one. */
   open?: Fact | undefined;
+  /** What the other pages of the workbook say of all its sheets, for a sheet that says nothing. */
+  elsewhere?: Pick<SaidElsewhere, 'currencies' | 'noCurrency'> | undefined;
   /** The column gives the currency a fund reports in, which the amounts need not be in. */
   local: boolean;
   /** The currency of the report, when the rows prove it. */
@@ -78,6 +81,7 @@ type Source =
   | 'column'
   | 'over'
   | 'sheet'
+  | 'page'
   | 'report'
   | 'others'
   | 'name'
@@ -97,8 +101,8 @@ export const BOOK_CURRENCY = 'the currency of the book, because the file names n
 /** What a cell shows until someone changes it: no sign, or a dollar's. Any other was chosen. */
 const isPlain = (shown: string | null): boolean => shown === null || shown === '$';
 const saysSo = ({ named, where }: Statement): string => `${where} says ${named}`;
-const namesNone = ({ value, from }: Fact): string =>
-  `${from} says "${value}", and that names no one currency`;
+const namesNone = ({ value, from, but }: Fact & { but?: string | null }): string =>
+  `${from} says "${value}", and ${but ?? 'that names no one currency'}`;
 /** A row that waits for a person, and whether for the same reason as every row like it. */
 interface Held {
   row: number;
@@ -158,6 +162,42 @@ function statedBy({ sheet, titles = [] }: CurrencyInput): Statement[] {
   }));
 }
 
+/** What another page of the workbook says, where the sheet says nothing of all its amounts itself. */
+const statedByPages = ({ sheet, open, elsewhere }: CurrencyInput): Statement[] =>
+  sheet !== null || open !== undefined
+    ? []
+    : (elsewhere?.currencies ?? []).map(({ value, from }) => ({
+        named: value,
+        where: from,
+        source: 'page',
+      }));
+
+/**
+ * What speaks against it: another currency anywhere on the sheet. Where the page says itself that a
+ * sheet can state another, only the sign that the cells are shown with does.
+ */
+function againstPage(
+  { rows, elsewhere }: CurrencyInput,
+  [page]: readonly Statement[],
+): Statement | null {
+  if (page === undefined) return null;
+  const isUnless = elsewhere?.currencies[0]?.isUnless === true;
+  for (const { amounts, column, over } of rows)
+    for (const [named, where, isShown] of [
+      ...amounts.map(({ shown, cell }) => [shown, `the format of cell ${cell}`, true] as const),
+      ...amounts.map(({ typed, cell }) => [typed, `cell ${cell}`, false] as const),
+      ...amounts.map(
+        ({ heading }) =>
+          [heading?.named ?? null, `the heading in ${heading?.cell ?? ''}`, false] as const,
+      ),
+      [column?.code ?? null, `cell ${column?.cell ?? ''}`, false] as const,
+      [over?.named ?? null, `the heading over the rows in ${over?.cell ?? ''}`, false] as const,
+    ])
+      if (named !== null && (isShown || !isUnless) && !agree(named, page.named))
+        return { named, where, source: 'others' };
+  return null;
+}
+
 /** A row settled, with what said it. */
 type Settled = CurrenciesSettled['rows'][number] & { from?: Source };
 
@@ -169,6 +209,11 @@ export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
     amounts.map(({ typed, heading, shown }) => typed ?? heading?.named ?? shown),
   );
   const sheetSays: Statement[] = statedBy(input);
+  const pageSays = statedByPages(input);
+  const speaksAgainst = againstPage(input, pageSays);
+  // "All amounts in local currency" on the cover holds for a sheet that says nothing itself.
+  const open =
+    input.open ?? (sheetSays.length > 0 ? null : input.elsewhere?.noCurrency) ?? undefined;
   const reportSays: Statement[] =
     report === null ? [] : [{ named: report.value, where: report.from, source: 'report' }];
   /** What a column overrules, by what both say: how many rows. */
@@ -218,7 +263,8 @@ export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
     const reported = amounts.find((one) => one.reported !== undefined && isBare(one))?.reported;
     if (column !== undefined && reported !== undefined) {
       // The column says what the investment is in, and these amounts are in what the report is in.
-      const says = surest([...own, ...(sheetSays.length > 0 ? sheetSays : reportSays), ...shown]);
+      const ofReport = [sheetSays, reportSays, pageSays].find((said) => said.length > 0) ?? [];
+      const says = surest([...own, ...ofReport, ...shown]);
       const code = says?.named ?? bookCurrency;
       const isOwn = column.code !== null && agree(column.code, code);
       const beside = amounts.some((one) => one.reported === undefined && isBare(one));
@@ -228,7 +274,7 @@ export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
           false,
           'Leave one of the two out.',
         );
-      const two = disagreement([...own, ...(sheetSays.length > 0 ? sheetSays : reportSays)]);
+      const two = disagreement([...own, ...ofReport]);
       if (two !== null) return hold(`${saysSo(two[0])} and ${saysSo(two[1])}`);
       if (says !== undefined) return take(says);
       if (column.code === null ? columnCodes.every((one) => agree(one, bookCurrency)) : isOwn)
@@ -276,11 +322,13 @@ export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
     } else if (own[0] !== undefined) overrule(surest(own) ?? own[0], overSays);
     // Amounts without a sign of their own are in what the heading over them says, or in what the
     // sheet does, or in what they are shown as.
-    const around = overSays.length > 0 ? overSays : sheetSays;
+    const around = [overSays, sheetSays].find((said) => said.length > 0) ?? pageSays;
     const rest = own.length === amounts.length ? [] : around.length > 0 ? around : shown;
     const [title, against] = around;
-    if (rest === sheetSays && title !== undefined && against !== undefined)
-      return hold(`${saysSo(title)} and ${saysSo(against)}`, true);
+    if (rest !== overSays && rest === around && title !== undefined) {
+      const other = against ?? (rest === pageSays ? speaksAgainst : null);
+      if (other !== null) return hold(`${saysSo(title)} and ${saysSo(other)}`, true);
+    }
     const mixed = disagreement([...own, ...rest]);
     if (mixed !== null) return hold(`${saysSo(mixed[0])} and ${saysSo(mixed[1])}`);
     if (rest === overSays && input.isOfFirst !== true) {
@@ -297,7 +345,7 @@ export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
     // All that say it count as its sources, or which one is named would hang on the order of the columns.
     if (said !== undefined) for (const { source } of own) sources.add(source);
     // Under "in local currency" a dollar sign nobody chose is no answer.
-    const isUnsaid = input.open !== undefined && said?.source === 'shown' && isPlain(said.named);
+    const isUnsaid = open !== undefined && said?.source === 'shown' && isPlain(said.named);
     if (said !== undefined && !isUnsaid) return take(said);
     return blank({ column, name, beside }, take, hold);
   });
@@ -308,7 +356,7 @@ export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
     take: (said: Statement, finding?: BookFinding) => Settled,
     hold: (why: string, ofAll?: boolean) => Settled,
   ): Settled {
-    if (input.open !== undefined) return hold(namesNone(input.open), true);
+    if (open !== undefined) return hold(namesNone(open), true);
     const others =
       column === undefined ? elsewhere : columnCodes.length > 0 ? columnCodes : elsewhere;
     const [only] = others;
@@ -468,7 +516,10 @@ function ownCurrencies(
 }
 
 /** Where the one currency of a sheet is said, the plainest place first. */
-function fromWhere({ rows, sheet, report }: CurrencyInput, sources: ReadonlySet<Source>): string {
+function fromWhere(
+  { rows, sheet, elsewhere, report }: CurrencyInput,
+  sources: ReadonlySet<Source>,
+): string {
   if (sources.has('heading')) {
     const headed = rows.flatMap(({ amounts }) =>
       amounts.flatMap(({ heading }) => heading?.cell ?? []),
@@ -477,6 +528,7 @@ function fromWhere({ rows, sheet, report }: CurrencyInput, sources: ReadonlySet<
   }
   if (sources.has('typed')) return 'the signs beside the amounts';
   if (sources.has('sheet')) return sheet?.from ?? '';
+  if (sources.has('page')) return elsewhere?.currencies[0]?.from ?? '';
   if (sources.has('over')) {
     const cells = new Set(rows.flatMap(({ over }) => over?.cell ?? []));
     const [first = ''] = cells;

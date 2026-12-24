@@ -62,6 +62,7 @@ import { NUMBERS_THEM, TICKS, areTicks, numbersThem, readEachOnce } from './one-
 import { areNoVintages } from './one-vintage.js';
 import { takeOurShare } from './our-share.js';
 import { takeOwnDays } from './own-days.js';
+import { takeOwnMultiple } from './own-multiple.js';
 import { NO_VEHICLES, ownsNothing } from './owners.js';
 import { afterPayday, overDays } from './paydays.js';
 import {
@@ -859,6 +860,7 @@ class Trial {
     if (kind === 'contact') this.joinNames(uses);
     if (kind === 'holding') findSale(this.table, uses);
     if (kind === 'fund') leaveNextFund(uses);
+    notes.push(...takeOwnMultiple(kind, this.table, uses));
     takeOurShare(kind, this.table, uses);
     this.keepLatest(uses);
     sayEstimates(uses);

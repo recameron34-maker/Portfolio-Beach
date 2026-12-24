@@ -42,6 +42,7 @@ import type { GridTable, PlacedCell } from './table.js';
 import { WHAT_IT_IS } from './title-words.js';
 import { dayOfNoYear, lastTime } from './values.js';
 import type { Unit } from './values.js';
+import type { SaidElsewhere } from './workbook-facts.js';
 
 /*
  * What a sheet says of all its rows outside its table (decision 0041, D7): the day of the
@@ -121,6 +122,8 @@ export interface SheetFacts {
   figures: readonly Fact[];
   /** The titles of a table that was put together, and has none of its own. */
   titles?: readonly string[];
+  /** What the other pages of the workbook say of all its sheets, for what this one does not say. */
+  elsewhere?: SaidElsewhere | undefined;
 }
 
 /** For a table that says everything itself. */
