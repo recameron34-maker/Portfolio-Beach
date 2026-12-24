@@ -19,7 +19,9 @@ const recordsOf = ({ rows }: BookFileReading): string[] =>
     [
       values.company,
       values.periodEnd,
-      ...FIGURES.flatMap((key) => (values[key] == null ? [] : [`${key} ${values[key]}`])),
+      ...FIGURES.flatMap((key) =>
+        typeof values[key] === 'string' ? [`${key} ${values[key]}`] : [],
+      ),
     ].join(', '),
   );
 const askedOf = (reading: BookFileReading): string[] =>

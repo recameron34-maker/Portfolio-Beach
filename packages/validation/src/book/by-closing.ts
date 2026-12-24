@@ -1,3 +1,4 @@
+import { D } from '@pb/calc';
 import type { BookFinding } from '@pb/contracts';
 import {
   A_TOTAL,
@@ -160,6 +161,7 @@ class Closings {
     });
     this.takeNumbers();
     const sums = this.takeOthers(columns);
+    if (sums === 0 && this.areToDate()) return false;
     // A figure on each of several days is what there was on it, unless they are added up.
     return named.length > 0 || sums > 0;
   }
@@ -206,6 +208,25 @@ class Closings {
     const isLast = closings.filter(({ number }) => number === null).length === 1;
     if (!areInOrder || !isLast || closings.at(-1)?.number !== null) return;
     this.closings = closings.map((one, i) => ({ ...one, number: i + 1 }));
+  }
+
+  /**
+   * Whether the amounts can be what each client had committed in all by each closing: none falls,
+   * and none is missing after the first. Read one by one they would be counted again and again, and
+   * without a column that adds them up nothing says that they are not.
+   */
+  private areToDate(): boolean {
+    const held = this.closings.filter((one) => !one.isAhead);
+    let again = 0;
+    for (let row = this.table.header + 1; row < this.table.end; row += 1) {
+      if (this.rows.has(row)) continue;
+      const amounts = held.map(({ column }) => D(amountIn(this.at(row, column)) ?? '0'));
+      const own = amounts.slice(amounts.findIndex((amount) => !amount.isZero()));
+      if (own.every((amount) => amount.isZero())) continue;
+      if (own.some((amount, i) => i > 0 && amount.lt(own[i - 1] ?? '0'))) return false;
+      again += own.length - 1;
+    }
+    return again > 0;
   }
 
   /** Sorts the other columns: what adds the closings up, a share of it, and what is said of a client. */
