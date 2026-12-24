@@ -3,6 +3,7 @@ import { columnWords } from './columns.js';
 import { contentsOf, isCompanyLike, isFundLike, isNumbered, isOurs, mostAre } from './contents.js';
 import { areCounted, isHowMany } from './cuts.js';
 import { fieldsOfHeading, headingKey, readHeading } from './headings.js';
+import type { Heading } from './headings.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { lineOver } from './line-over.js';
 import { pairInside } from './labels.js';
@@ -147,6 +148,13 @@ function givesTerms(table: GridTable, fileName: string): boolean {
   return TERMS.filter((term) => labelled.has(term)).length >= 2;
 }
 
+/** Whether a label says what we have promised a fund: "Our commitment", "Unfunded". */
+export const isCommitment = (heading: Heading): boolean =>
+  fieldsOfHeading('commitment', heading).some(
+    ({ field, strength }) =>
+      strength === 'strong' && (field === 'committed' || field === 'unfunded'),
+  );
+
 /** What is known of the file around the table. */
 export interface AroundTheList {
   titles: readonly string[];
@@ -254,7 +262,9 @@ export function whoseFund(
     ({ value }) => isFundLike(value) && houseOf(value) !== '' && !isVehicle(value),
   );
   if (isOfAFund && givesTerms(table, fileName)) return theirs();
-  if (labelled !== undefined && isLabelledOurs(labelled, titles)) return null;
+  // "Our vehicle" and "Our commitment" under the name of a fund are of our account with it.
+  if (labelled !== undefined && isLabelledOurs(labelled, titles))
+    return isOfAFund && titles.some((text) => isCommitment(readHeading(text))) ? theirs() : null;
   if (isOverOurs) {
     const isInFunds = over.some(({ value }) => FUND_OF_FUNDS.test(value));
     return isInFunds && isSaid(INSIDE_FUNDS) ? theirs() : null;

@@ -51,13 +51,15 @@ import { namesAre } from './names-alone.js';
 import { formOf } from './names-by-form.js';
 import { isValueNow } from './ledger-lines.js';
 import { leaveMoved, movedBetween } from './moved-between.js';
+import { takeMoves } from './moves-named.js';
 import type { Moved } from './moved-between.js';
 import type { FileNames } from './names.js';
 import { countCarry } from './net-of-carry.js';
 import { leaveNextFund } from './next-fund.js';
 import { takeNewValue } from './new-value.js';
 import { whyNoAmount } from './no-amounts.js';
-import { whyNoPlace, withArticle } from './no-place.js';
+import { columnOfNobody } from './no-names.js';
+import { sayWhereCostGoes, whyNoPlace, withArticle } from './no-place.js';
 import { NUMBERS_THEM, TICKS, areTicks, numbersThem, readEachOnce } from './one-payment.js';
 import { areNoVintages } from './one-vintage.js';
 import { takeOurShare } from './our-share.js';
@@ -555,6 +557,11 @@ class Trial {
         Object.assign(use, { unknown: true, reason: NO_VEHICLES });
         return;
       }
+      const ofNobody = columnOfNobody(kind, first.field, this.table, use.column.index, contents);
+      if (ofNobody !== null) {
+        Object.assign(use, { unknown: true, reason: ofNobody });
+        return;
+      }
       if (kind === 'cash_flow' && FLOWS.has(first.field) && areTicks(contents)) {
         use.reason = TICKS;
         return;
@@ -592,7 +599,10 @@ class Trial {
         const isCount =
           field.type === 'name'
             ? (!fitting && contents.numbers === contents.filled) || areCounted(contents)
-            : kind === 'deal' && field.key === 'name' && isHowMany(heading, contents);
+            : // "% of deal" has the share of each and the name of none.
+              kind === 'deal' &&
+              field.key === 'name' &&
+              (heading.percent || isHowMany(heading, contents));
         if (isCount || (!fitting && !certain)) {
           if (!oneFits)
             use.reason ??= `its cells are not what ${withArticle(kind)} keeps as ${inSentence(field.label)}`;
@@ -823,7 +833,7 @@ class Trial {
     uses: ColumnUse[],
     taken: ReadonlyMap<string, readonly Holder[]>,
   ): BookFinding[] {
-    const notes: BookFinding[] = [];
+    const notes = takeMoves(kind, this.table, uses, this.moved);
     leaveMoved(kind, uses, this.moved);
     if (kind === 'statement') {
       findOpening(this.table, uses);
@@ -840,6 +850,7 @@ class Trial {
         notes.push(...settleLines(this.table, kind, field, lines));
       }
       notes.push(...countCarry(this.table, uses));
+      sayWhereCostGoes(uses);
     }
     if (kind === 'cash_flow') {
       takeWays(this.table, uses, ({ column }) => this.contentsOf(column));

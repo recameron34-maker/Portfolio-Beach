@@ -20,6 +20,7 @@ import {
 import type { Heading } from './headings.js';
 import { BOOK_KIND_ORDER, bookField } from './kinds.js';
 import type { FileNames } from './names.js';
+import { isNoName } from './no-name.js';
 import { isBaseCase, isOtherCase, isPlanned } from './plan-words.js';
 import { say } from './say.js';
 import type { TermLists } from './terms.js';
@@ -203,7 +204,8 @@ export const canBeName = (heading: Heading): boolean => {
     !OF_A_FIGURE.test(text.trim()) &&
     !isBaseCase(text) &&
     !isOtherCase(text) &&
-    !isPlanned(text, true)
+    !isPlanned(text, true) &&
+    !isNoName(text)
   );
 };
 

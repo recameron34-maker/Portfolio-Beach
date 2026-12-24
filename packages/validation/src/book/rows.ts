@@ -8,6 +8,7 @@ import { datesAmong, headingKey, onlyDay, piecesOf, readHeading } from './headin
 import { canBeProposed, notMadeBy, saysHowFar } from './in-pipeline.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
+import { addsUpThoseOver } from './flow-words.js';
 import { FlowSums, isValueNow, ledgerLineOf } from './ledger-lines.js';
 import type { Flows } from './ledger-lines.js';
 import { AS_OF_KEY, fieldOfLabel, isLabel, pairInside } from './labels.js';
@@ -23,6 +24,7 @@ import type { NamedLine } from './named-totals.js';
 import { isNameAlone } from './names-in-title.js';
 import { outlineRows } from './outline.js';
 import type { Outline, OutlineLine } from './outline.js';
+import { rowOfNobody } from './no-names.js';
 import { NO_PAYMENT, isBroughtForward, valueAtTheEnd } from './no-payment.js';
 import { groupsTold, placesInState, runOver, stateIn, totalsBeside } from './part-totals.js';
 import { firmsFromAbove } from './people.js';
@@ -39,7 +41,7 @@ import { sumsBySign } from './sign-totals.js';
 import type { LedgerLine } from './sign-totals.js';
 import { cellAt, mergedRanges, rowAt, rowsUnder } from './table.js';
 import type { GridTable, SaidOver, TableColumn } from './table.js';
-import { listQuestion, termOf, wordsOfList } from './terms.js';
+import { listQuestion, termOf, valueNamed, wordsOfList } from './terms.js';
 import type { TermLists, TermWords } from './terms.js';
 import { isHowFar } from './title-words.js';
 import { isSaidOfSum, meansAll } from './total-names.js';
@@ -143,6 +145,7 @@ export const REASONS = {
   counts: 'It counts the rows.',
   notInvested: 'It is cash, another asset or the net assets of the vehicle, and no investment.',
   totalOfAll: 'It adds up the rows with the cash and the other assets listed beside them.',
+  totalWithOthers: 'It adds up the rows with the ones beside them that are left out.',
   howFar:
     'It is a heading over the rows under it, and says how far they are, not what they are of.',
   when: 'It is a heading over the rows under it, and says when they are of.',
@@ -503,6 +506,8 @@ class Sorter {
   /** Rows of cash and other assets, which a total can have added in, and how many the last total closed. */
   private readonly beside: number[] = [];
   private besideSince = 0;
+  /** Whether a line that names nobody is among them. */
+  private hasNobody = false;
   /** The columns that say which rows are planned. */
   private readonly plans: readonly ReadonlyMap<number, string>[];
   /** Totals of what is so far beside a total of what is not: each is over a part of the rows. */
@@ -674,6 +679,22 @@ class Sorter {
       text: name === null ? words : `${name} (${words})`,
       label: null,
     };
+  }
+
+  /** A row whose names are none: "Calls expected", "Other investors". A person's choice of the column stands. */
+  private ofNobody(row: number): ReturnType<typeof rowOfNobody> {
+    const names = this.identity.flatMap(({ field: { key, party }, index, use }) => {
+      const text = this.textOf(row, index);
+      const isKnown =
+        use.strength === 'given' ||
+        use.stands !== undefined ||
+        // The first payment for a company stands under it, and is a part of its position.
+        (index === this.mixed && this.company !== null && isSecurity(text)) ||
+        (party !== undefined && this.input.isListed?.(party, text));
+      return text === '' || isGap(text) ? [] : [{ field: key, text, isKnown }];
+    });
+    if (this.input.plain || names.some(({ isKnown }) => isKnown === true)) return null;
+    return rowOfNobody(this.input.kind, names);
   }
 
   /** Why a row is a proposal: its status says so, and nothing was paid on it or is worth anything yet. */
@@ -857,14 +878,19 @@ class Sorter {
     const { types, flowType } = this;
     if (types === null) return null;
     const isTyped = flowType !== null && this.holdsWords(row, flowType);
-    if (isTyped && this.typeCalled(this.textOf(row, flowType)) !== null) return null;
+    const type = isTyped ? this.typeCalled(this.textOf(row, flowType)) : null;
+    if (isTyped && type !== null && !this.isNetOfOthers(row, flowType, type)) return null;
     const at = isTyped ? flowType : filled.find((column) => this.holdsWords(row, column));
     if (at === undefined) return null;
     const text = this.textOf(row, at);
     const line = ledgerLineOf(text, types);
     if (line === null) return null;
-    if (line.is !== 'total')
+    if (line.is !== 'total') {
+      const isOwn = line.is === 'net' && isTyped && this.isOfItsOwn(row);
+      if (isOwn && /\b(?:gains?|loss(?:es)?|profits?)\b/i.test(text))
+        return { is: 'skip', reason: NO_PAYMENT.gain, isRecord: true };
       return { is: 'skip', reason: NO_FLOW[line.is], isRecord: line.is !== 'net' };
+    }
     const beside = this.describing.filter(
       (column) => column.index !== at && this.says(row, column),
     );
@@ -878,6 +904,38 @@ class Sorter {
     if (!TOTAL.test(text) && (isTyped || !isAlone)) return null;
     const rest = line.rest || beside.map(({ index }) => this.textOf(row, index)).join(' ');
     return { is: 'total', label: text, at, rest, sure: line.rest === '', types: line.types };
+  }
+
+  /** Whether a line of a ledger has a day, and an investment where the ledger names them. */
+  private isOfItsOwn(row: number): boolean {
+    const says = ({ index }: { index: number }): boolean => this.says(row, { index });
+    const days = this.input.columns.filter(({ field }) => field.type === 'date');
+    return (
+      (days.length === 0 || days.some(says)) &&
+      (this.identity.length === 0 || this.identity.some(says))
+    );
+  }
+
+  /**
+   * Whether "Net proceeds" or "Realised gains" for a type is the net of the lines over it. On a day
+   * and an investment of its own it says what was paid out, and is a payment like its neighbours.
+   */
+  private isNetOfOthers(row: number, flowType: number, type: string): boolean {
+    const { types, input, identity } = this;
+    if (types === null || ledgerLineOf(this.textOf(row, flowType), types)?.is !== 'net')
+      return false;
+    if (!this.isOfItsOwn(row)) return true;
+    if (identity.length > 0) return false;
+    const [column] = this.money;
+    const amount = column === undefined ? null : input.exactOf(row, column);
+    if (column === undefined || amount === null) return false;
+    const over = range(input.table.header + 1, row).flatMap((other) => {
+      const one = input.table.repeats.has(other) ? null : input.exactOf(other, column);
+      return one === null
+        ? []
+        : [{ type: this.typeCalled(this.textOf(other, flowType)), amount: one }];
+    });
+    return addsUpThoseOver(type, amount, over);
   }
 
   /** What a line of a ledger is that names an investment and is no payment, by its remark or by what it lacks. */
@@ -923,7 +981,7 @@ class Sorter {
   /** The type of a flow that some words name, on the list or by a person's answer. */
   private typeCalled(text: string): string | null {
     const said = this.input.context.answers?.get(listQuestion('flow_type', text) ?? '');
-    const term = said === undefined && this.types !== null ? termOf(text, this.types) : said;
+    const term = said === undefined && this.types !== null ? valueNamed(text, this.types) : said;
     return term?.code ?? null;
   }
 
@@ -1107,6 +1165,17 @@ class Sorter {
         since = this.out.records.length;
         continue;
       }
+      const ofNobody = this.ofNobody(row);
+      if (ofNobody !== null) {
+        this.skip(row, ofNobody.reason);
+        // What it gives is in the total of the list all the same.
+        if (!ofNobody.isOfFigures) {
+          this.out.leftOut.push(this.recordAt(row, open, carried.get(row)));
+          this.beside.push(row);
+          this.hasNobody = true;
+        }
+        continue;
+      }
       this.keep(row, open, carried.get(row) ?? NOTHING_CARRIED);
     }
     this.fileAhead();
@@ -1148,6 +1217,11 @@ class Sorter {
       this.out.findings.push(say('list_cut', 'warning', message, null, cellAt(table, row, at)));
       return;
     }
+  }
+
+  /** What a total is that adds up the records with what is listed beside them. */
+  private withOthers(): string {
+    return this.hasNobody ? REASONS.totalWithOthers : REASONS.totalOfAll;
   }
 
   /** Marks where a heading or a total stands among the records, and gives that place. */
@@ -1520,7 +1594,7 @@ class Sorter {
         from === 0 &&
         this.addsUp(row, this.withRows(0, count, this.beside))
       ) {
-        this.skip(row, REASONS.totalOfAll);
+        this.skip(row, this.withOthers());
         continue;
       }
       if (to === undefined && this.apart.length > 0) {
@@ -1608,7 +1682,7 @@ class Sorter {
         this.addsUp(row, this.withRows(since, count, this.beside.slice(this.besideSince))) ||
         this.addsUp(row, this.withRows(0, count, this.beside));
       if (withOthers || beside === true) {
-        this.skip(row, withOthers ? REASONS.totalOfAll : REASONS.notInvested);
+        this.skip(row, withOthers ? this.withOthers() : REASONS.notInvested);
         return 'filed';
       }
       const isTold = sure || named !== undefined || this.isKnownName(rest);

@@ -9,6 +9,7 @@ import type { ReadByFigure, Turned } from './by-figure.js';
 import { openCorner } from './corner-word.js';
 import { cellsUnder, isMoney, together, writingOf } from './columns.js';
 import { isNumber, isOurs } from './contents.js';
+import { withOtherCurrencies } from './currency-elsewhere.js';
 import { withCutLists } from './cut-list.js';
 import { Details, OF_THE_FIGURES, WITHOUT_FIGURES, withoutFigures } from './details.js';
 import type { Opened } from './details.js';
@@ -22,6 +23,9 @@ import { nameByContents, nameByLists, namesOf } from './identity.js';
 import { learnIds, linkIds } from './ids.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { knownByLittle } from './known-by-little.js';
+import { besideTable, choicesFor, labelsBeside, nameOnSheet } from './labels-beside.js';
+import type { SheetPart } from './labels-beside.js';
+import { OF_NO_NAMES, ofNoNames } from './list-of-nobody.js';
 import { FileNames } from './names.js';
 import { readOnItsSide, withWholeSides } from './on-its-side.js';
 import { OTHER_LIST, isHeadOfList, otherList } from './other-lists.js';
@@ -50,13 +54,14 @@ import { controlFindings, isTemplate, settled, templateKind, templateReason } fr
 import { tablesOn } from './sides.js';
 import { sourcesAndUses } from './sources-and-uses.js';
 import { ALL_AHEAD, RUNS_AHEAD } from './still-to-come.js';
-import { plainTable, tableUnder } from './table.js';
+import { plainTable, tableUnder, titlesOver } from './table.js';
 import type { GridTable } from './table.js';
 import { withHalves, withWholeNames } from './whole-names.js';
 import { whichAcross } from './which-across.js';
 import { notRead } from './wide.js';
 import type { FileContext } from './table-facts.js';
 import { Unlisted } from './unlisted.js';
+import { WorkbookFacts } from './workbook-facts.js';
 import { joinYears, withYearColumn } from './year-beside.js';
 import { byItsYear } from './year-ends.js';
 import type { YearBeside } from './year-beside.js';
@@ -97,6 +102,8 @@ interface Draft {
   isOver?: true;
   /** Its table has such a page over it, whose figures are taken. */
   isUnderRecord?: true;
+  /** Such a page beside a table, which has an entry of its own whatever it holds. */
+  isBeside?: true;
 }
 
 /** Rows with something in them, from a row on. */
@@ -171,6 +178,61 @@ function draftsOf(
     { ...blank, page: named, name, table: null, choice: choices.get(name), isOver: true },
     ...ofTables(grid, below, choices),
   ];
+}
+
+/** The parts of a sheet, each half by itself where a page of labels stands beside a table. */
+function partsOf(
+  grid: BookGrid,
+  choices: ReadonlyMap<string, BookSheetChoice>,
+  fileName: string,
+): { grid: BookGrid; drafts: Draft[] }[] {
+  const parts = labelsBeside(grid) ?? [];
+  if (parts.length === 0) return [{ grid, drafts: draftsOf(grid, choices, fileName) }];
+  return parts.map((part) => ({
+    grid: part.grid,
+    drafts: draftsOfPart(grid, part, choices, fileName).map((draft) => ofPart(draft, part)),
+  }));
+}
+
+function draftsOfPart(
+  sheet: BookGrid,
+  part: SheetPart,
+  choices: ReadonlyMap<string, BookSheetChoice>,
+  fileName: string,
+): Draft[] {
+  const { grid, from, labels } = part;
+  if (from !== undefined)
+    return ofTables(
+      sheet,
+      tablesOn(sheet).filter(({ top }) => top >= from),
+      choices,
+    );
+  const own = choicesFor(part, choices);
+  const page = labels === 'few' ? factsPage(grid, 1) : null;
+  if (page === null) return draftsOf(grid, own, fileName);
+  const choice = own.get(grid.name);
+  const none = { table: null, titleRows: 0, recognition: null, turned: null };
+  return [{ ...none, name: grid.name, grid, choice, page }];
+}
+
+/** A draft of one part of a sheet, by its name on the sheet and with what the other part says of it. */
+function ofPart(draft: Draft, part: SheetPart): Draft {
+  const { page } = draft;
+  const name = part.from === undefined ? nameOnSheet(part, draft.name) : draft.name;
+  const named = (table: GridTable): GridTable => ({ ...table, name });
+  const table = draft.table === null ? null : named(draft.table);
+  return {
+    ...draft,
+    name,
+    table:
+      table === null || part.said.length === 0
+        ? table
+        : { ...table, titles: [...titlesOver(table), ...part.said] },
+    ...(page === undefined
+      ? {}
+      : { page: { ...page, table: named(page.table), row: named(page.row) } }),
+    ...(part.labels === undefined || page === undefined ? {} : { isBeside: true }),
+  };
 }
 
 /** The tables of a sheet, with the row of the headings where the person said it is. */
@@ -311,6 +373,7 @@ const KNOWN_AS_IT_IS = new Set([
   RUNS_AHEAD,
   AT_THE_BANK,
   CLIENT_PARTS,
+  OF_NO_NAMES,
   OF_OUR_OWN,
   OTHER_LIST,
 ]);
@@ -376,7 +439,7 @@ function recognizeOnPage(
   const own = recognizePage(page, context, names, { isOver, isNamed });
   const byFigure =
     found === null || own?.isSettled === true ? null : recognizeByFigure(found, context, names);
-  if (own === null && byFigure === null && found === null && !isOver) {
+  if (own === null && byFigure === null && found === null && !isOver && draft.isBeside !== true) {
     // One amount on each row and nobody they are of, which is said of the sheet as it is.
     delete draft.page;
     return;
@@ -394,7 +457,7 @@ function recognizeOnPage(
   draft.table = isByFigure ? found : page.table;
   draft.turned = best?.turned ?? null;
   draft.recognition = best?.recognition ?? {
-    ...notRead(page.table, null, unknownPage()),
+    ...notRead(page.table, null, draft.isBeside === true ? besideTable(page) : unknownPage()),
     confidence: 'unsure',
   };
 }
@@ -485,7 +548,8 @@ function recognizeDraft(
     otherList(read, draft.recognition, context) ??
     (own === null ? null : notRead(table, draft.recognition.kind, own)) ??
     onlyRates(read, draft.recognition, context) ??
-    knownByLittle(read, draft.recognition, context);
+    knownByLittle(read, draft.recognition, context) ??
+    ofNoNames(read, draft.recognition, context);
   if (other === null) return;
   draft.turned = null;
   draft.recognition = other;
@@ -689,7 +753,8 @@ function readAsItIs(draft: Draft, file: FileContext): { sheet: BookSheet; rows: 
   }
   const around = draft.entry === undefined ? factsAround : measuresAround;
   const said = around(turned?.around ?? table, kind, file.fileName, titleRows);
-  const facts = draft.isUnderRecord === true ? { ...said, figures: [] } : said;
+  const elsewhere = file.saidOfAll?.of(draft.grid.name, kind);
+  const facts = { ...said, elsewhere, ...(draft.isUnderRecord === true ? { figures: [] } : {}) };
   const years = isPage(draft) ? NO_YEARS : (draft.years ?? NO_YEARS);
   if (turned === null) {
     const read = readTable({ table, kind, recognition, facts, years, choice, file });
@@ -701,7 +766,7 @@ function readAsItIs(draft: Draft, file: FileContext): { sheet: BookSheet; rows: 
     table: turned.table,
     kind,
     recognition,
-    facts: turned.facts(facts),
+    facts: { ...turned.facts(facts), elsewhere },
     years,
     choice: answers,
     file,
@@ -856,12 +921,15 @@ export function readBookFile(input: BookReadInput): BookFileReading {
   // The portal's own workbook is read as it was filled in, with a word about a day that is ahead.
   const today = template || isEntryWorkbook ? undefined : input.today;
   const context = { ...words, bookCurrency, answers: unlisted.answers, today };
-  const ofGrids = grids.map((grid) => ({
-    grid,
-    drafts:
-      entryDraft(grid, entries.get(grid), choices.get(grid.name)) ??
-      draftsOf(withWholeNames(grid), choices, fileName).map((draft) => datedDraft(draft, fileName)),
-  }));
+  const ofGrids = grids.flatMap((grid) => {
+    const entry = entryDraft(grid, entries.get(grid), choices.get(grid.name));
+    if (entry !== null) return [{ grid, drafts: entry }];
+    const parts = partsOf(withWholeNames(grid), choices, fileName);
+    return parts.map((part) => ({
+      grid: parts.length === 1 ? grid : part.grid,
+      drafts: part.drafts.map((draft) => datedDraft(draft, fileName)),
+    }));
+  });
   let drafts = ofGrids.flatMap((one) => one.drafts);
   const contextOf = ({ table, choice }: Draft): SheetContext => ({
     ...context,
@@ -907,7 +975,12 @@ export function readBookFile(input: BookReadInput): BookFileReading {
       const across =
         recognizeAcross(draft.table, contextOf(draft), names) ??
         recognizeGroups(draft.table, contextOf(draft), names);
-      if (across !== null) [draft.turned, draft.recognition] = [across.turned, across.recognition];
+      if (across !== null) {
+        const read = across.turned?.table ?? draft.table;
+        const ofNobody = ofNoNames(read, across.recognition, contextOf(draft));
+        [draft.turned, draft.recognition] =
+          ofNobody === null ? [across.turned, across.recognition] : [null, ofNobody];
+      }
     }
     // The sheet that lists the sponsors knows them better than the words in their names.
     if (!isEntryWorkbook) leaveOthers(draft, contextOf(draft), names);
@@ -954,6 +1027,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     unlisted,
     isTemplate: template,
     workbook: template || isEntryWorkbook ? new Map() : ofWorkbook(grids),
+    saidOfAll: template || isEntryWorkbook ? undefined : new WorkbookFacts(grids, input.today),
     writing: together(
       drafts.flatMap((draft) => {
         const { recognition } = draft;
@@ -993,7 +1067,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     return { ...sheet, findings: [...sheet.findings, ...compared] };
   });
   const sheets = withCutLists(
-    asRead,
+    template || isEntryWorkbook ? asRead : withOtherCurrencies(asRead, rows, bookCurrency),
     rows,
     ofGrids.map(({ grid, drafts: own }) => ({ grid, names: own.map(({ name }) => name) })),
   );

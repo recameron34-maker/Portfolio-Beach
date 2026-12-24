@@ -23,6 +23,8 @@ import {
 import type { NamedParty } from './heading-words.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
+import { withoutFirstDay } from './opening-day.js';
+import { signsOfHeading } from './sign-words.js';
 import { lastTime } from './values.js';
 
 /*
@@ -249,6 +251,10 @@ const ESTIMATED = new Set(['value', 'unfunded', 'targetCommitment']);
 
 function matchesOf(kind: BookKind, heading: Heading): readonly HeadingMatch[] {
   if (COUNTS_THEM.test(heading.text)) return [leftOut(HOW_MANY)];
+  if (kind === 'cash_flow' && signsOfHeading(heading.text) !== null)
+    return [{ field: 'amount', strength: 'strong' }];
+  const opening = kind === 'statement' ? withoutFirstDay(heading.text) : null;
+  if (opening !== null) return matchesOf(kind, readHeading(opening));
   const words = dictionaryOf(kind);
   const whole = heading.key === '' ? undefined : words.get(heading.key);
   if (whole !== undefined) return whole;

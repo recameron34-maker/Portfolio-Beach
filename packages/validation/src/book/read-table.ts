@@ -38,9 +38,11 @@ import type { BookField } from './kinds.js';
 import { isSameVehicle } from './names.js';
 import { measureIn, UNIT_WORDS, unmarked } from './measures.js';
 import type { Measure } from './measures.js';
+import { nameOfNobody } from './no-names.js';
 import { orChoose } from './no-place.js';
 import { noteOfOtherCase, oddAmounts, oddShares } from './odd-figures.js';
 import type { ReadFigure } from './odd-figures.js';
+import { takeOwnSigns } from './own-signs.js';
 import { BOOK_ANSWERS, answerTo, scaleOf } from './questions.js';
 import type { BookQuestion } from './questions.js';
 import { cityAndCountry } from './cities.js';
@@ -77,6 +79,7 @@ import { LONGEST_TEXT, PLAIN_STYLE, faceAmount, isGap, isUnplaced, readCell } fr
 import type { CellReading, ColumnStyle, Question, Said, Unit, UpTo } from './values.js';
 import { dayOfFinancialYear, yearEndAround } from './year-ends.js';
 import { partOf, partsOfAWeight, sayMethods, valuesByMethod } from './weighted.js';
+import { unitOfPages } from './workbook-unit.js';
 import { YOUR_ANSWER, noYearAbove, sayYears, upToOf, whyNoYear } from './years.js';
 import type { YearsOpen, YearsTaken } from './years.js';
 
@@ -335,6 +338,8 @@ class TableReader {
   private readonly needs: BookSheet['needs'] = [];
   /** What the person said of every row. */
   private readonly given = new Map<string, Fact>();
+  /** Whether it reads the rows that are left out, for the sums alone. */
+  private isApart = false;
   /** What the sheet says of every row, outside its table. */
   private taken: ReadonlyMap<string, Fact> = new Map();
   private readonly read: ColumnsRead;
@@ -388,6 +393,7 @@ class TableReader {
       unread: facts.unread.unit,
       apart: facts.apart,
       currency: facts.currency?.value ?? null,
+      elsewhere: facts.elsewhere,
       answers,
       file: file.writing,
     });
@@ -436,6 +442,7 @@ class TableReader {
       ),
     );
     this.turnWhatIsTakenOff(drafts);
+    this.takeSigns(drafts);
     const currencies = this.settleCurrency(drafts, sorted.titles);
     this.askBlanks(this.isOfPositions ? takeFromParts(kind, drafts) : drafts);
     this.askTypes(drafts);
@@ -612,7 +619,8 @@ class TableReader {
   private withUnitOver(records: readonly RecordRow[]): SheetFacts | null {
     const { facts, choice } = this.input;
     if (facts.apart !== undefined || scaleOf(choice) !== null) return null;
-    const { unit: ofAll, unread } = facts;
+    const { unread } = facts;
+    const ofAll = facts.unit ?? unitOfPages(facts.elsewhere);
     const said = records.map((record) => this.unitOver(record));
     const first = said.find((one) => one !== null);
     if (first === undefined || first === null) return null;
@@ -622,8 +630,9 @@ class TableReader {
         ? { ...facts, unit: null, unread: { ...unread, unit: { value, from } } }
         : null;
     const [unit, another] = new Set(said.map((one) => one?.named ?? ofAll?.unit ?? null));
-    if (another === undefined && (ofAll === null || ofAll.unit === unit))
-      return ofAll !== null || unit === undefined || unit === null
+    // What the headings over all its rows say goes before what another page says.
+    if (another === undefined && (facts.unit === null || facts.unit.unit === unit))
+      return facts.unit !== null || unit === undefined || unit === null
         ? null
         : { ...facts, unit: { unit, from } };
     if (ofAll !== null) return { ...facts, unit: null, apart: against({ value, from }, ofAll) };
@@ -678,6 +687,7 @@ class TableReader {
       file: { ...file, unlisted: new Unlisted(file, []), details: file.details.apart() },
     });
     apart.taken = this.taken;
+    apart.isApart = true;
     for (const key of this.partly) apart.partly.add(key);
     const drafts = leftOut.flatMap((record, i) => apart.draftsOf(record, i));
     apart.settleCurrency(drafts, titles);
@@ -841,7 +851,7 @@ class TableReader {
   private sayUnit(): void {
     const { doubt, unit } = this.read;
     if (doubt !== null) this.need('scale', 'Amounts are in', doubt);
-    const from = this.input.facts.unit?.from;
+    const from = this.read.from ?? this.input.facts.unit?.from;
     if (unit === '1' || from === undefined || scaleOf(this.input.choice) !== null) return;
     this.findings.push(
       say('unit_taken', 'note', `Amounts are read in ${UNIT_WORDS[unit]}, as ${from} says.`),
@@ -1131,6 +1141,16 @@ class TableReader {
     if (said !== null) this.findings.push(said);
   }
 
+  /** Where the sheet says itself what its signs mean, they are the type of each amount. */
+  private takeSigns(drafts: readonly Draft[]): void {
+    const { kind, facts, recognition } = this.input;
+    const isTyped = this.fields.has('flowType') || this.given.has('flowType');
+    if (isTyped || this.taken.has('flowType') || recognition.plain === true) return;
+    const column = this.fields.get('amount')?.[0]?.use.column ?? null;
+    const said = takeOwnSigns(kind, drafts, column, facts.signs);
+    if (said !== null) this.findings.push(said);
+  }
+
   /** One record for every date a row has a figure at. */
   private draftsByDay(record: RecordRow, place: number): Draft[] {
     const { table, kind } = this.input;
@@ -1251,6 +1271,7 @@ class TableReader {
     for (const [key, { value }] of this.given)
       if (!this.isOfHeading(key, record, dated) && !(this.partly.has(key) && isOver(record, key)))
         this.overrule(values, key, value);
+    this.leaveNobody(values, findings);
     this.route(values);
     this.nameDeal(values);
     this.placeHeadOffice(values);
@@ -1615,6 +1636,24 @@ class TableReader {
     this.regionsOfCountries += 1;
   }
 
+  /** A name that is none stays off the record it stands on: the company of a deal that says "tbc". */
+  private leaveNobody(values: Map<string, Filled>, findings: BookFinding[]): void {
+    const { kind, recognition, file } = this.input;
+    if (recognition.plain === true || this.isApart) return;
+    for (const [key, filled] of values) {
+      const isGiven =
+        this.given.has(key) ||
+        this.fields.get(key)?.some(({ use }) => use.strength === 'given') === true;
+      const { field, value, cell } = filled;
+      if (value === null || isGiven) continue;
+      if (field.party !== undefined && file.names.isListed(field.party, value)) continue;
+      const message = nameOfNobody(kind, key, value);
+      if (message === null) continue;
+      values.set(key, { ...filled, value: null });
+      findings.push(say('no_name', 'note', message, key, cell));
+    }
+  }
+
   /** "Investment" over companies and funds alike: each name goes where the file, or its form, puts it. */
   private route(values: Map<string, Filled>): void {
     const { kind, file } = this.input;
@@ -1673,6 +1712,7 @@ class TableReader {
       titles: all.filter(({ isOver }) => isOver === true),
       isOfFirst: ofAll === undefined,
       open: unread.currency,
+      elsewhere: this.input.facts.elsewhere,
       local: beside !== null || (column?.flags.has('local') ?? false),
       report,
     });
