@@ -241,7 +241,40 @@ describe('what an audit event says of a change', () => {
     'mon.security_class_version': ['issuePrice', 'conversionPrice', 'exercisePrice'],
     'mon.valuation': ['fairValue'],
   };
-  it.each(Object.entries(AMOUNTS))('says the currency of each amount of %s', (entity, names) => {
+  /** The same as a way back keeps them: by the column each figure left the book in (docs/18 section 28). */
+  const COLUMNS: Readonly<Record<string, readonly string[]>> = {
+    'core.commitment': ['amount'],
+    'core.lp_commitment': ['amount'],
+    'core.sponsor_fund': ['sizeTarget', 'sizeHardCap', 'sizeFinal'],
+    'deal.opportunity': ['targetCommitment'],
+    'mon.capital_notice': ['amount'],
+    'mon.cash_flow': ['amount'],
+    'mon.fund_holding_value': ['cost', 'value'],
+    'mon.holding_movement': ['cost'],
+    'mon.pacing_plan': ['targetCommitments'],
+    'mon.position_statement': [
+      ...['committed', 'cost', 'paidIn', 'distributions', 'recallable', 'unfunded', 'value'],
+      ...['opening', 'contributionsInPeriod', 'distributionsInPeriod', 'feesInPeriod'],
+      'gainInPeriod',
+    ],
+    'mon.quarterly_performance': [
+      'revenueLtm',
+      'ebitdaLtm',
+      'ev',
+      'netDebt',
+      'cash',
+      'totalEquity',
+    ],
+    'mon.security_class_version': [
+      ...['parValue', 'originalIssuePrice', 'preferenceStatedAmount', 'pikIssuePrice'],
+      'conversionPrice',
+    ],
+    'mon.trade_ticket': ['amount'],
+    'mon.underwriting_case_point': ['revenueLtm', 'ebitdaLtm', 'netDebt'],
+    'mon.valuation': ['fairValue'],
+  };
+  const all = [...Object.entries(AMOUNTS), ...Object.entries(COLUMNS)];
+  it.each(all)('says the currency of each amount of %s', (entity, names) => {
     const changes = names.map((field) => ({ field, before: '1000000.00', after: '2000000.00' }));
     const kept = { name: 'Trial Alder Works', date: null, currency: 'EUR' };
     const changed = { entity, changes, record: kept };

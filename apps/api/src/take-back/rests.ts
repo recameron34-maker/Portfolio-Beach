@@ -357,6 +357,12 @@ async function preparedValues(
   });
 }
 
+/** A package is made as often as it takes: what it says is of the day it was generated last. */
+const PACKAGES_MADE = sql`made as (
+  select e.entity_id as id, max(e.at) as at from audit.event e
+   where e.action in ('report_package.generate', 'report_package.regenerate')
+   group by e.entity_id)`;
+
 /**
  * Client packages and weekly reports made after the file came in, with a position it is about, and
  * the packages of a client whose commitment to a vehicle the file gave: what they show follows it.
@@ -380,17 +386,13 @@ async function reports(
     union
     select h.row_id::text, h.row_image ->> 'investment_number' from core.investment_history h
      where h.row_id in (select id from asked) and h.row_image ->> 'investment_number' is not null`);
-  // A package is made as often as it takes: what it says is of the day it was generated last.
   const found = await tx.execute<{
     table: string;
     id: string;
     client: string | null;
     refs: unknown;
   }>(sql`
-    with made as (
-      select e.entity_id as id, max(e.at) as at from audit.event e
-       where e.action in ('report_package.generate', 'report_package.regenerate')
-       group by e.entity_id),
+    with ${PACKAGES_MADE},
     reports as (
       select 'rpt.package' as "table", p.id, p.client_id, p.content
         from rpt.package p join made on made.id = p.id
@@ -418,6 +420,52 @@ async function reports(
     ]);
     return [...shown].map((on): Rest => ({ on, table, id, fileId: null }));
   });
+}
+
+/**
+ * The same reports, where a figure of theirs stands on an exchange rate of the file. A line of a
+ * package names each rate it took. A weekly report names none, so the latest one with a position
+ * that is kept in a currency holds every rate of that currency up to its day.
+ */
+async function reportsAtRates(tx: Tx, { added, changed, times }: Written): Promise<Rest[]> {
+  const byDay = new Map<string, { currency: string; day: string; keys: RowKey[] }>();
+  for (const row of [...added.values(), ...changed.values()]) {
+    if (row.table !== 'core.exchange_rate') continue;
+    const [currency, day] = [textOf(row, 'currency') ?? '', textOf(row, 'rate_date') ?? ''];
+    const same = byDay.get(`${currency}|${day}`)?.keys ?? [];
+    byDay.set(`${currency}|${day}`, { currency, day, keys: [...same, row.key] });
+  }
+  if (byDay.size === 0) return [];
+  const first = Math.min(...times);
+  const found = await tx.execute<{ table: string; id: string; currency: string; day: string }>(sql`
+    with ${PACKAGES_MADE},
+    kept as (
+      select investment_number as number, currency from core.investment
+      union
+      select row_image ->> 'investment_number', row_image ->> 'currency'
+        from core.investment_history)
+    select distinct 'rpt.package' as "table", p.id::text as id,
+        rate ->> 'currency' as currency, rate ->> 'date' as day
+      from made join rpt.package p on p.id = made.id
+        cross join jsonb_path_query(p.content, 'lax $.lines[*].exchange.rates[*]') as rate
+     where ${micros('made.at')} > ${first}
+    union all (
+    select distinct on (kept.currency) 'rpt.weekly_issue', w.id::text,
+        kept.currency, w.as_of::text
+      from rpt.weekly_issue w
+        cross join jsonb_path_query(w.content, 'lax $.lines[*].ref') as ref
+        join kept on kept.number = ref #>> '{}'
+     where ${micros('w.created_at')} > ${first}
+     order by kept.currency, w.as_of desc, w.id)`);
+  const at = (table: string, id: string, keys: readonly RowKey[]): Rest[] =>
+    keys.map((on) => ({ on, table, id, fileId: null }));
+  return found.rows.flatMap(({ table, id, currency, day }) =>
+    table === 'rpt.package'
+      ? at(table, id, byDay.get(`${currency}|${day}`)?.keys ?? [])
+      : [...byDay.values()].flatMap((rate) =>
+          rate.currency === currency && rate.day <= day ? at(table, id, rate.keys) : [],
+        ),
+  );
 }
 
 /**
@@ -628,6 +676,7 @@ export async function whatRests(tx: Tx, fileId: string, all: Written): Promise<R
       ...(await plansSince(tx, written)),
       ...(await preparedValues(tx, about, written)),
       ...(await reports(tx, about, written)),
+      ...(await reportsAtRates(tx, written)),
       ...(await firmFigures(tx, written)),
     ],
   };

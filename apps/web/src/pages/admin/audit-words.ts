@@ -286,6 +286,7 @@ const FORM: Record<string, BookKind> = {
   'mon.quarterly_performance': 'quarter',
   'mon.capital_notice': 'notice',
   'mon.underwriting_case': 'base_case',
+  'mon.underwriting_case_point': 'base_case_year',
   'mon.pacing_plan': 'commitment_plan',
   'mon.security_class': 'security',
   'mon.security_class_version': 'security',
@@ -303,8 +304,11 @@ const LINE_FORM: Record<string, BookKind> = { 'mon.underwriting_case': 'base_cas
 /** Under these names an event keeps the record's own facts together. */
 const ITS_OWN = /^(?:terms|plan|figures)\./;
 
-/** What a form calls a fact that its record keeps under another name. */
+/** What a form calls a fact that its record keeps under another name, which it is looked for under first. */
 const ON_FORM: Record<string, string> = {
+  amount: 'committed',
+  originalIssuePrice: 'issuePrice',
+  preferenceStatedAmount: 'statedAmount',
   fairValue: 'value',
   committedAmount: 'committed',
   plannedExitDate: 'plannedExit',
@@ -344,6 +348,10 @@ const NOT_ASKED: Readonly<Record<string, Worded>> = {
   sponsorFundId: { label: 'Fund', type: 'name' },
   sponsorId: { label: 'Sponsor', type: 'name' },
   isEntrySnapshot: { label: 'The quarter at entry', type: 'flag' },
+  amount: { label: 'Amount', type: 'amount' },
+  parValue: { label: 'Par value', type: 'quantity', counts: 'price' },
+  pikIssuePrice: { label: 'Issue price of a dividend in kind', type: 'quantity', counts: 'price' },
+  suggestedValue: { label: 'Suggested value', type: 'amount' },
   requested: { label: 'Requested', type: 'amount' },
   received: { label: 'Received', type: 'amount' },
   commitmentAmount: { label: 'Commitment amount', type: 'amount' },
@@ -370,7 +378,9 @@ function fieldOf(entity: string, change: AuditChange): Worded | undefined {
   const kind = (change.on === undefined ? FORM : LINE_FORM)[entity];
   const type = typeOf(change.before);
   return (
-    (kind === undefined ? undefined : bookField(kind, ON_FORM[key] ?? key)) ??
+    (kind === undefined
+      ? undefined
+      : (bookField(kind, key) ?? bookField(kind, ON_FORM[key] ?? key))) ??
     NOT_ASKED[key] ??
     (type === null ? undefined : { type, label: null })
   );

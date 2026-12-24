@@ -227,24 +227,30 @@ describe('what was taken out of the book (migration 0092)', () => {
       );
     });
 
-    it('puts a statement that was replaced back in force, which nothing else may', async () => {
-      const swap = [
-        `update mon.position_statement set taken_out_by = '${APPROVED}' where id = '${ids.statementOpen}'`,
-        `update mon.position_statement set status = 'record_status.approved' where id = '${ids.statementOpenReplaced}'`,
-      ];
-      const wasApproved = await handle.query<{ n: number }>(
-        `select count(*)::int as n from mon.position_statement_history where row_id = '${ids.statementOpenReplaced}' and row_image ->> 'status' = 'record_status.approved'`,
-      );
-      // The fixture writes the replaced one as superseded from the start: give it the history a
-      // statement that was replaced has.
-      if (wasApproved[0]?.n === 0)
-        await handle.exec(
-          `insert into mon.position_statement_history (row_id, op, row_image) select id, 'INSERT', to_jsonb(s) || '{"status": "record_status.approved"}' from mon.position_statement s where id = '${ids.statementOpenReplaced}'`,
+    it.each([
+      ['mon.position_statement', ids.statementOpen, ids.statementOpenReplaced],
+      ['core.exchange_rate', ids.exchangeRateOpen, ids.exchangeRateReplaced],
+    ])(
+      'puts a row of %s that was replaced back in force, which nothing else may',
+      async (table, inForce, replaced) => {
+        const swap = [
+          `update ${table} set taken_out_by = '${APPROVED}' where id = '${inForce}'`,
+          `update ${table} set status = 'record_status.approved' where id = '${replaced}'`,
+        ];
+        const wasApproved = await handle.query<{ n: number }>(
+          `select count(*)::int as n from ${table}_history where row_id = '${replaced}' and row_image ->> 'status' = 'record_status.approved'`,
         );
-      await allowed('service', step(APPROVED), ...swap);
-      await refused('operations', /./, swap[1] ?? '');
-      await refused('service', /./, swap[1] ?? '');
-    });
+        // The fixture writes a replaced statement as superseded from the start: give it the history a
+        // statement that was replaced has.
+        if (wasApproved[0]?.n === 0)
+          await handle.exec(
+            `insert into ${table}_history (row_id, op, row_image) select id, 'INSERT', to_jsonb(s) || '{"status": "record_status.approved"}' from ${table} s where id = '${replaced}'`,
+          );
+        await allowed('service', step(APPROVED), ...swap);
+        await refused('operations', /./, swap[1] ?? '');
+        await refused('service', /./, swap[1] ?? '');
+      },
+    );
 
     it('takes no client’s record out for a person, who may have no right to it', async () => {
       const client = `update core.client set taken_out_by = '${APPROVED}' where id = '${ids.clientB}'`;
@@ -266,6 +272,7 @@ describe('what was taken out of the book (migration 0092)', () => {
         ['core.sponsor', ids.sponsor],
         ['mon.valuation', ids.valuationLocked],
         ['mon.position_statement', ids.statementOpen],
+        ['core.exchange_rate', ids.exchangeRateOpen],
         ['doc.document', ids.documentOpen],
         ['rel.contact', ids.contactOpen],
         ['deal.opportunity', ids.opportunityOpen],
@@ -456,16 +463,19 @@ describe('what was taken out of the book (migration 0092)', () => {
       `insert into core.sponsor (name, canonical_name, tier) select name, canonical_name, tier from core.sponsor where id = '${ids.sponsor}'`,
       `insert into core.vehicle (name, vehicle_type) select name, vehicle_type from core.vehicle where id = '${ids.vehicle}'`,
       `insert into mon.valuation (investment_id, period_end, version, method, fair_value, state) select investment_id, period_end, version, method, fair_value, 'Draft' from mon.valuation where id = '${ids.valuationLocked}'`,
+      `insert into core.exchange_rate (rate_date, currency, dollars, status) select rate_date, currency, 1.09, status from core.exchange_rate where id = '${ids.exchangeRateOpen}'`,
     ];
     const keys = [
       /sponsor_canonical_name_key/,
       /vehicle_name_key/,
       /valuation_investment_id_period_end_version_key/,
+      /exchange_rate_one_approved/,
     ];
     const rows = [
       ['core.sponsor', ids.sponsor],
       ['core.vehicle', ids.vehicle],
       ['mon.valuation', ids.valuationLocked],
+      ['core.exchange_rate', ids.exchangeRateOpen],
     ] as const;
     for (const [i, statement] of again.entries()) {
       await expectDbRejection(handle.exec(`begin; ${statement}; rollback;`), keys[i] ?? /never/);

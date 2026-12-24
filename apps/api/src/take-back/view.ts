@@ -22,6 +22,7 @@ import type { Rest } from './rests.js';
 import { mayBeTakenOut, partsOfKey, tableOf } from './tables.js';
 import type { RowKey } from './tables.js';
 import {
+  currencyOf,
   idsNamed,
   labelOf,
   labelsIn,
@@ -294,13 +295,25 @@ function returnOf(
   const what =
     called === null ? 'A record' : `${called[0].charAt(0).toUpperCase()}${called[0].slice(1)}`;
   const title = titleOfRow(row, names);
+  const show = (column: string, side: 'from' | 'to', json: string): string | null => {
+    // Where the currency goes back as well, each amount is told in the one it was given in.
+    const other = columns.get('currency');
+    const kept = other === undefined ? currencyOf(row) : (JSON.parse(other[side]) as string | null);
+    return shownAs(column, json, names, labels, kept ?? undefined);
+  };
   return {
     title: title === null ? what : `${what}: ${title}`,
-    changes: [...columns].flatMap(([column, { from, to }]) => {
-      if (saysNothing(column)) return [];
-      const [now, before] = [from, to].map((json) => shownAs(column, json, names, labels));
-      return [{ label: labelOf(column), now: now ?? null, before: before ?? null }];
-    }),
+    changes: [...columns].flatMap(([column, { from, to }]) =>
+      saysNothing(column)
+        ? []
+        : [
+            {
+              label: labelOf(column),
+              now: show(column, 'from', from),
+              before: show(column, 'to', to),
+            },
+          ],
+    ),
   };
 }
 

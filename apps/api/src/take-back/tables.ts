@@ -53,6 +53,10 @@ export const OUT_TABLES = {
     partOf: [{ column: 'position_id', table: 'core.investment' }],
   },
   'core.investment': { called: ['investment', 'investments'] },
+  'core.exchange_rate': {
+    called: ['exchange rate', 'exchange rates'],
+    slot: { of: 'rate', columns: ['currency', 'rate_date'] },
+  },
   'rel.contact': { called: ['person', 'people'] },
   'deal.opportunity': { called: ['deal', 'deals'] },
   'deal.opportunity_stage_history': {
@@ -177,6 +181,7 @@ export const TABLE_OF: Readonly<Record<BookKind, OutTableName>> = {
   exchange_rate: 'core.exchange_rate',
   security: 'mon.security_class',
   security_right: 'mon.security_right',
+  exchange_rate: 'core.exchange_rate',
 };
 
 /** Columns every table keeps about its rows, which say nothing of the record. */

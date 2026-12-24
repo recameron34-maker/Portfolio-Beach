@@ -246,13 +246,19 @@ export const KEEPS_AMOUNTS = [
   'mon.pacing_plan',
   'mon.security_class_version',
   'mon.holding_movement',
+  'mon.capital_event',
   'deal.opportunity',
   'deal.ic_decision',
   'deal.allocation',
   'deal.closing',
 ] as const satisfies readonly NamedKind[];
 const KEPT_IN = sql.join(
-  KEEPS_AMOUNTS.map((table) => sql`select id, currency from ${sql.raw(table)}`),
+  [
+    ...KEEPS_AMOUNTS.map((table) => sql`select id, currency from ${sql.raw(table)}`),
+    // The years of a base case are in the currency of the case.
+    sql`select x.id, c.currency from mon.underwriting_case_point x
+      join mon.underwriting_case c on c.id = x.case_id`,
+  ],
   sql` union all `,
 );
 
