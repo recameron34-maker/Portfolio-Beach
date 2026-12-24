@@ -90,6 +90,16 @@ export class Unlisted {
     return [...this.met.values()].some((one) => one.domain === domain && one.rows.has(at));
   }
 
+  /** Forgets what a row says that is read from another sheet, so that nothing is asked for it. */
+  leave(sheet: string, row: number): void {
+    for (const [question, met] of this.met) {
+      if (!met.rows.delete(`${sheet}|${row}`)) continue;
+      if (met.rows.size === 0 && met.title === null) this.met.delete(question);
+      else if (![...met.rows].some((at) => at.startsWith(`${sheet}|`)) && met.title === null)
+        met.sheets.delete(sheet);
+    }
+  }
+
   /** The sheets with their questions: each value once, under the first sheet read that has it. */
   askUnder(sheets: readonly BookSheet[]): BookSheet[] {
     if (this.met.size === 0) return [...sheets];

@@ -36,7 +36,8 @@ import type { BookFileReading, BookGrid, BookReadInput, BookReadRow } from './re
 import { recognizeTable } from './recognize-table.js';
 import { noRecordsReason, recognize } from './recognize.js';
 import type { Recognition, SheetContext } from './recognize.js';
-import { REASONS } from './rows.js';
+import { withoutRepeats } from './paid-twice.js';
+import { REASONS, rowText } from './rows.js';
 import { counted, say } from './say.js';
 import { onTheirNames } from './second-line.js';
 import { IDENTITY } from './sections.js';
@@ -985,18 +986,36 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     const compared = controlFindings(draft.grid, holdings, context);
     return { ...sheet, findings: [...sheet.findings, ...compared] };
   });
+  const once =
+    template || isEntryWorkbook
+      ? { sheets: asRead, rows }
+      : withoutRepeats({
+          sheets: asRead,
+          rows,
+          isChosen: (name) => choices.get(name)?.kind !== undefined,
+          namesOf: (name) => {
+            const draft = drafts.find((one) => one.name === name);
+            const table = draft?.table ?? null;
+            return [draft?.grid.name ?? name, ...(table === null ? [] : titlesOf(table))];
+          },
+          lineOf: (name, row) =>
+            rowText(drafts.find((draft) => draft.name === name)?.grid.rows[row - 1] ?? []),
+          leave: (name, row) => unlisted.leave(name, row),
+        });
   const sheets = withCutLists(
-    template || isEntryWorkbook ? asRead : withOtherCurrencies(asRead, rows, bookCurrency),
+    template || isEntryWorkbook
+      ? once.sheets
+      : withOtherCurrencies(once.sheets, once.rows, bookCurrency),
     rows,
     ofGrids.map(({ grid, drafts: own }) => ({ grid, names: own.map(({ name }) => name) })),
   );
-  if (rows.length > limits.maxRows) {
-    const message = `The file has ${rows.length} rows to take in, and one file can have ${limits.maxRows}. Leave some sheets out, or split the file and add its parts one by one.`;
+  if (once.rows.length > limits.maxRows) {
+    const message = `The file has ${once.rows.length} rows to take in, and one file can have ${limits.maxRows}. Leave some sheets out, or split the file and add its parts one by one.`;
     return { sheets, rows: [], findings: [say('too_many_rows', 'error', message)] };
   }
   return {
     sheets: unlisted.askUnder(sheets),
-    rows,
-    findings: rows.length > 0 ? [] : stillOpen(sheets),
+    rows: once.rows,
+    findings: once.rows.length > 0 ? [] : stillOpen(sheets),
   };
 }
