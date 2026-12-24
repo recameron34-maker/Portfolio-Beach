@@ -117,6 +117,10 @@ describe('a deal on several lines, one for each of our vehicles', () => {
 describe('one investment that several vehicles share', () => {
   it.each([
     ['Example Granite Foods, Inc.: closing on 4 December 2026 (USD)', ['asOf']],
+    ['Example Granite Foods: closing on 4 December 2026 (USD)', ['asOf']],
+    ['EXAMPLE GRANITE FOODS: CLOSING 4 DECEMBER 2026 (USD)', ['asOf']],
+    ['Closing of Example Granite Foods (USD)', ['asOf']],
+    ['Example Granite Foods - Completion (USD)', ['asOf']],
     ['Trial Cedar Holdings, 30 September 2026, USD', []],
   ])('is what each of them holds of the company in the title: %s', (title, asked) => {
     const reading = read(
@@ -166,11 +170,16 @@ describe('one investment that several vehicles share', () => {
     );
   });
 
-  it('stays what a client promised where the title names a client', () => {
+  it.each([
+    'Sample Teachers Pension Plan: commitments (USD)',
+    'Demo Cantonal: second closing (USD)',
+    'Demo Cantonal: commitments at the closing on 4 December 2026 (USD)',
+    'Example Granite Foods (USD)',
+  ])('stays what a client promised where the title may name a client: %s', (title) => {
     const reading = read(
       'Closing',
       `
-      Sample Teachers Pension Plan: commitments (USD)
+      ${title}
 
       Vehicle | Amount | %
       Sample Ridge Co-Invest Fund III, L.P. | 17,500,000 | 70.0%
@@ -179,6 +188,23 @@ describe('one investment that several vehicles share', () => {
       'Closing book.xlsx',
     );
     expect(sheetOf(reading, 'Closing').kind).toBe('client_commitment');
+  });
+});
+
+describe('the closing balance of each vehicle', () => {
+  it('is no closing of a deal, and no holding', () => {
+    const reading = read(
+      'Balances',
+      `
+      Example Granite Foods: closing balances (USD)
+
+      Vehicle | Amount | %
+      Sample Ridge Co-Invest Fund III, L.P. | 17,500,000 | 70.0%
+      Placeholder Teachers SMA, L.P. | 7,500,000 | 30.0%
+      `,
+      'Book.xlsx',
+    );
+    expect(sheetOf(reading, 'Balances').kind).not.toBe('holding');
   });
 });
 
