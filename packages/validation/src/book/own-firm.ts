@@ -10,7 +10,7 @@ import type { TableColumn } from './table.js';
  */
 
 const NUMBER_OR_FORM =
-  /[\s,]+(?:llc|l\.?l\.?c\.?|ltd\.?|limited|inc\.?|corp\.?|corporation|l\.?p\.?|llp|gmbh|s\.? ?[a\u00e0]\.? ?r\.? ?l\.?|sarl|plc|(?:i{1,3}|iv|v|vi{0,3}|ix|x|\d{1,2}))$/i;
+  /[\s,](?:llc|l\.?l\.?c\.?|ltd\.?|limited|inc\.?|corp\.?|corporation|l\.?p\.?|llp|gmbh|s\.? ?[a\u00e0]\.? ?r\.? ?l\.?|sarl|plc|(?:i{1,3}|iv|v|vi{0,3}|ix|x|\d{1,2}))$/i;
 /** What a type calls a firm that runs vehicles. */
 const RUNS_THEM =
   /^(?:our |the |fund )?(?:general partners?|gps?|management (?:compan(?:y|ies)|firm)|manco|(?:investment |fund )?(?:managers?|advis[eo]rs?)|aifm|(?:carry|carried interest|promote) (?:vehicle|partnership|entity)|carry|special limited partner|service company|employer)(?: (?:entity|compan(?:y|ies)|llc|vehicle))?$/i;
@@ -20,7 +20,8 @@ const CALLED_SO =
 
 function withoutEnds(name: string): string {
   let rest = name.trim();
-  for (let i = 0; i < 3; i += 1) rest = rest.replace(NUMBER_OR_FORM, '');
+  for (let i = 0; i < 3; i += 1)
+    rest = rest.replace(NUMBER_OR_FORM, '').trim().replace(/,$/, '').trim();
   return rest;
 }
 

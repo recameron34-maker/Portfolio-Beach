@@ -28,7 +28,7 @@ const SHARE =
 const plain = ({ heading }: TableColumn): string =>
   heading.text
     .toLowerCase()
-    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\([^()]*\)/g, ' ')
     .replace(/[^a-z% ]+/g, ' ')
     .replace(/\b(?:usd|eur|gbp|chf|us|m|mm|k|in|millions?|thousands?)\b/g, ' ')
     .replace(/\s+/g, ' ')
