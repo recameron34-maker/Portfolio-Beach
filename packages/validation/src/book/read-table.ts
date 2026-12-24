@@ -74,6 +74,7 @@ import { LONGEST_TEXT, PLAIN_STYLE, faceAmount, isGap, isUnplaced, readCell } fr
 import type { CellReading, ColumnStyle, Question, Said, Unit, UpTo } from './values.js';
 import { dayOfFinancialYear, yearEndAround } from './year-ends.js';
 import { partOf, partsOfAWeight, sayMethods, valuesByMethod } from './weighted.js';
+import { unitOfPages } from './workbook-unit.js';
 import { YOUR_ANSWER, noYearAbove, sayYears, upToOf, whyNoYear } from './years.js';
 import type { YearsOpen, YearsTaken } from './years.js';
 
@@ -376,6 +377,7 @@ class TableReader {
       unread: facts.unread.unit,
       apart: facts.apart,
       currency: facts.currency?.value ?? null,
+      elsewhere: facts.elsewhere,
       answers,
       file: file.writing,
     });
@@ -506,7 +508,8 @@ class TableReader {
   private withUnitOver(records: readonly RecordRow[]): SheetFacts | null {
     const { facts, choice } = this.input;
     if (facts.apart !== undefined || scaleOf(choice) !== null) return null;
-    const { unit: ofAll, unread } = facts;
+    const { unread } = facts;
+    const ofAll = facts.unit ?? unitOfPages(facts.elsewhere);
     const said = records.map((record) => this.unitOver(record));
     const first = said.find((one) => one !== null);
     if (first === undefined || first === null) return null;
@@ -516,8 +519,9 @@ class TableReader {
         ? { ...facts, unit: null, unread: { ...unread, unit: { value, from } } }
         : null;
     const [unit, another] = new Set(said.map((one) => one?.named ?? ofAll?.unit ?? null));
-    if (another === undefined && (ofAll === null || ofAll.unit === unit))
-      return ofAll !== null || unit === undefined || unit === null
+    // What the headings over all its rows say goes before what another page says.
+    if (another === undefined && (facts.unit === null || facts.unit.unit === unit))
+      return facts.unit !== null || unit === undefined || unit === null
         ? null
         : { ...facts, unit: { unit, from } };
     if (ofAll !== null) return { ...facts, unit: null, apart: against({ value, from }, ofAll) };
@@ -735,7 +739,7 @@ class TableReader {
   private sayUnit(): void {
     const { doubt, unit } = this.read;
     if (doubt !== null) this.need('scale', 'Amounts are in', doubt);
-    const from = this.input.facts.unit?.from;
+    const from = this.read.from ?? this.input.facts.unit?.from;
     if (unit === '1' || from === undefined || scaleOf(this.input.choice) !== null) return;
     this.findings.push(
       say('unit_taken', 'note', `Amounts are read in ${UNIT_WORDS[unit]}, as ${from} says.`),
@@ -1567,6 +1571,7 @@ class TableReader {
       titles: all.filter(({ isOver }) => isOver === true),
       isOfFirst: ofAll === undefined,
       open: unread.currency,
+      elsewhere: this.input.facts.elsewhere,
       local: beside !== null || (column?.flags.has('local') ?? false),
       report,
     });

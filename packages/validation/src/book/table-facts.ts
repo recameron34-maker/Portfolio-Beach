@@ -33,6 +33,8 @@ import { isAssetOf } from './one-asset.js';
 import type { Unlisted } from './unlisted.js';
 import { PLAIN_STYLE, isUnplaced, readCell } from './values.js';
 import type { ValueContext } from './values.js';
+import { dayElsewhere } from './workbook-day.js';
+import type { WorkbookFacts } from './workbook-facts.js';
 import { whyNoYear } from './years.js';
 import type { YearsTaken } from './years.js';
 
@@ -56,6 +58,8 @@ export interface FileContext extends ValueContext {
   isTemplate: boolean;
   /** Whose figures the workbook holds, as its own cover or summary says it. */
   workbook?: ReadonlyMap<BookParty, Fact>;
+  /** What its cover, its read-me and its notes say of the currency, the unit and the day. */
+  saidOfAll?: WorkbookFacts | undefined;
 }
 
 export interface FactsInput {
@@ -200,11 +204,18 @@ class Taker {
       this.need(field, whyNoYear(years.open, dayOrQuarter(field)));
       return;
     }
-    const days: Fact[] = [
+    const own: Fact[] = [
       ...(dated === null ? [] : [{ value: dated.value, from: `the heading in ${dated.cell}` }]),
       ...facts.days,
       ...facts.open.flatMap((open) => this.settled(open)),
     ];
+    // What the workbook says of all its sheets comes before what the file is called.
+    const { day, question } = dayElsewhere(this.input.table, facts, own);
+    if (question !== null) {
+      this.need(field, question);
+      return;
+    }
+    const days = day === null ? own : [day, ...own];
     const [first] = days;
     if (first === undefined) {
       this.need(field, this.whyNoDay(field));
@@ -246,8 +257,8 @@ class Taker {
       return `${none} ${upper(day.from)} says ${quoted(day.value)} and gives no full date.`;
     const column = this.undatedColumn();
     if (column !== null) return `${none} ${upper(column)} holds dates, and nothing says of what.`;
-    const [other] = facts.otherDays;
-    if (other === undefined) return none;
+    const other = facts.otherDays[0] ?? facts.elsewhere?.otherDay ?? null;
+    if (other === null) return none;
     return `${none} ${upper(other.from)} says ${dateWords(other.value)}, and not that the figures are of that day.`;
   }
 

@@ -9,6 +9,7 @@ import type { ReadByFigure, Turned } from './by-figure.js';
 import { openCorner } from './corner-word.js';
 import { cellsUnder, isMoney, together, writingOf } from './columns.js';
 import { isNumber, isOurs } from './contents.js';
+import { withOtherCurrencies } from './currency-elsewhere.js';
 import { withCutLists } from './cut-list.js';
 import { Details, OF_THE_FIGURES, WITHOUT_FIGURES, withoutFigures } from './details.js';
 import type { Opened } from './details.js';
@@ -50,6 +51,7 @@ import { whichAcross } from './which-across.js';
 import { notRead } from './wide.js';
 import type { FileContext } from './table-facts.js';
 import { Unlisted } from './unlisted.js';
+import { WorkbookFacts } from './workbook-facts.js';
 import { joinYears, withYearColumn } from './year-beside.js';
 import { byItsYear } from './year-ends.js';
 import type { YearBeside } from './year-beside.js';
@@ -669,7 +671,8 @@ function readAsItIs(draft: Draft, file: FileContext): { sheet: BookSheet; rows: 
   }
   const around = draft.entry === undefined ? factsAround : measuresAround;
   const said = around(turned?.around ?? table, kind, file.fileName, titleRows);
-  const facts = draft.isUnderRecord === true ? { ...said, figures: [] } : said;
+  const elsewhere = file.saidOfAll?.of(draft.grid.name, kind);
+  const facts = { ...said, elsewhere, ...(draft.isUnderRecord === true ? { figures: [] } : {}) };
   const years = isPage(draft) ? NO_YEARS : (draft.years ?? NO_YEARS);
   if (turned === null) return readTable({ table, kind, recognition, facts, years, choice, file });
   // Its rows are not the sheet's, so the rows a person left out are already out of it.
@@ -678,7 +681,7 @@ function readAsItIs(draft: Draft, file: FileContext): { sheet: BookSheet; rows: 
     table: turned.table,
     kind,
     recognition,
-    facts: turned.facts(facts),
+    facts: { ...turned.facts(facts), elsewhere },
     years,
     choice: answers,
     file,
@@ -927,6 +930,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     unlisted,
     isTemplate: template,
     workbook: template || isEntryWorkbook ? new Map() : ofWorkbook(grids),
+    saidOfAll: template || isEntryWorkbook ? undefined : new WorkbookFacts(grids, input.today),
     writing: together(
       drafts.flatMap((draft) => {
         const { recognition } = draft;
@@ -966,7 +970,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     return { ...sheet, findings: [...sheet.findings, ...compared] };
   });
   const sheets = withCutLists(
-    asRead,
+    template || isEntryWorkbook ? asRead : withOtherCurrencies(asRead, rows, bookCurrency),
     rows,
     ofGrids.map(({ grid, drafts: own }) => ({ grid, names: own.map(({ name }) => name) })),
   );
