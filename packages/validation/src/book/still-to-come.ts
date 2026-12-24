@@ -92,8 +92,9 @@ function firstDayOf(end: string, months: number): string {
 export function timeAhead(text: string, today: string | undefined): Required<When> | null {
   const plain = text
     .replace(BESIDE_A_TIME, ' ')
-    .replace(/\s{2,}/g, ' ')
-    .replace(/^[\s:-]+|[\s:-]+$/g, '');
+    .split(/\s+/)
+    .filter((word) => /[^:-]/.test(word))
+    .join(' ');
   const parts = dateParts(plain) ?? letteredPeriod(plain)?.parts ?? null;
   if (parts === null) return null;
   const { period, dayFirst, monthFirst } = parts;
@@ -117,6 +118,15 @@ const isDay = (time: string): boolean =>
 export function isListAhead(text: string, today: string | undefined): boolean {
   const time = text.replace(IN_BRACKETS, ' ').replace(OF_A_LIST, ' ').trim();
   return !OF_THE_FIRM.test(text) && !isDay(time) && timeAhead(time, today) !== null;
+}
+
+/** The time in a heading: "2027", "Q1 2027", "March 2027". */
+const A_TIME =
+  /(?:\b(?:q[1-4]|[1-4]q|h[12]|[12]h|jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*[\s'-]*)?\b20\d{2}\b/i;
+/** Whether a heading says that its figures are of a time that has not begun: "NAV 2027". */
+export function isOfTimeAhead(text: string, today: string | undefined): boolean {
+  const [time = ''] = A_TIME.exec(text) ?? [];
+  return !OF_THE_FIRM.test(text) && !isDay(text) && timeAhead(time, today) !== null;
 }
 
 /** One of the days of a row that have to have come. */

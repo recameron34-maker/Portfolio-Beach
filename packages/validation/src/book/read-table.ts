@@ -534,6 +534,7 @@ class TableReader {
       upTo: this.upTo,
       day: recognition.dated?.value ?? facts.days[0]?.value ?? null,
       context: file,
+      fileName: file.fileName,
       exactOf: this.exactOf,
       plain: recognition.plain === true,
       ahead: this.input.ahead,

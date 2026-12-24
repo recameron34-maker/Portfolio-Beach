@@ -8,7 +8,7 @@ import { isPlanned } from './plan-words.js';
 import type { BookCell } from './reading.js';
 import type { ColumnUse } from './recognize.js';
 import { say, upper } from './say.js';
-import { isListAhead } from './still-to-come.js';
+import { isListAhead, isOfTimeAhead } from './still-to-come.js';
 import type { GridTable, TableColumn } from './table.js';
 import { isGap } from './values.js';
 
@@ -71,7 +71,7 @@ const hasMoved = (
     ({ field, column: { index, heading } }) =>
       field !== null &&
       ONCE_MADE.has(field) &&
-      !isListAhead(heading.text, today) &&
+      !isOfTimeAhead(heading.text, today) &&
       rowsOf(table).some((row) => /[1-9]/.test(row[index]?.text ?? '')),
   );
 
@@ -125,7 +125,8 @@ export function notMadeSheet(
   const beforeOf = (text: string, isHeading = false): Before | null => {
     if (!isOpen) return null;
     if (isOnlyApproved(text, kind, isHeading)) return 'approved';
-    return isListAhead(text, today) ? 'ahead' : null;
+    const isAhead = isHeading ? isOfTimeAhead(text, today) : isListAhead(text, today);
+    return isAhead ? 'ahead' : null;
   };
   const sayingOf = (text: string): Making | Before | null => {
     const making = kind === 'client' ? makingOfClients(text) : makingOf(text, kind);

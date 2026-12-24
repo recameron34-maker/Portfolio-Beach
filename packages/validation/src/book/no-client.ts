@@ -39,14 +39,12 @@ export function noClientBy(
 const WHO = '(?:investors?|clients?|lps?|commitments?|names|circles?)';
 const MEANT = '(?:expected|anticipated|targeted|target|likely|potential|possible)';
 const BETWEEN = '(?: (?:for|at|in|by|to|the|our|new|next|first|second|third|final|last|come))*';
+const EXPECTED_ONES = `${MEANT}${BETWEEN} (?:${WHO}|clos(?:e|ing|ings))`;
+const ARE_EXPECTED = `${WHO} (?:expected|anticipated|targeted)`;
+const IN_A_PIPELINE = '(?:fund ?raising|investors?|lps?|clients?) (?:pipeline|funnel|prospects)';
 /** "Expected for the final closing", "Potential investors", "Fundraising pipeline". */
 const TO_COME_IN = new RegExp(
-  [
-    `\\b${MEANT}${BETWEEN} (?:${WHO}|clos(?:e|ing|ings))\\b`,
-    `\\b${WHO} (?:expected|anticipated|targeted)\\b`,
-    '^(?:expected|anticipated|potential|likely)$',
-    '\\b(?:fund ?raising|investors?|lps?|clients?) (?:pipeline|funnel|prospects)\\b',
-  ].join('|'),
+  `\\b(?:${EXPECTED_ONES}|${ARE_EXPECTED}|${IN_A_PIPELINE})\\b|^(?:expected|anticipated|potential|likely)$`,
   'i',
 );
 /** "Clients and prospects": the ones we have stand among them. */

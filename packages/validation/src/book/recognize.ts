@@ -27,7 +27,7 @@ import { areCounted, cutOfBook, isHowMany } from './cuts.js';
 import { oursAlone } from './deal-amounts.js';
 import { NOT_KEPT_YET } from './entry-workbook.js';
 import type { EntrySheet } from './entry-workbook.js';
-import { isOnlyEstimated, sayEstimates } from './estimates.js';
+import { isOnlyEstimated, leaveTimesAhead, sayEstimates } from './estimates.js';
 import { isAhead, whyAhead } from './still-to-come.js';
 import { DATED_KINDS } from './figures.js';
 import { COUNTS_ROWS, OF_OUR_HOLDING } from './heading-words.js';
@@ -886,6 +886,7 @@ class Trial {
     takeOurShare(kind, this.table, uses);
     takeNewValue(kind, this.table, uses, this.context.fileName);
     this.keepLatest(uses);
+    leaveTimesAhead(kind, uses, this.context.today);
     sayEstimates(uses);
     takeFinal(kind, uses);
     markReported(kind, this.table, uses);

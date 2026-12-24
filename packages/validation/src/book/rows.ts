@@ -134,6 +134,7 @@ export interface SortInput {
   /** The day the headings or the titles give the figures. */
   day: string | null;
   context: TermLists;
+  fileName?: string;
   /** An amount before it is rounded, or null when the cell holds none. */
   exactOf: (row: number, column: ReadColumn) => string | null;
   /** Every row is a record but a plain total, and a blank cell is blank. */
@@ -566,7 +567,7 @@ class Sorter {
     );
     this.isProposed = canBeProposed(kind);
     const isOfItsSale = ({ column: { heading } }: ColumnUse): boolean =>
-      saysHowLikely(heading) && isOfSale(table, heading, input.context.fileName);
+      saysHowLikely(heading) && isOfSale(table, heading, input.fileName ?? '');
     this.statuses = uses.flatMap((use) =>
       kind !== 'deal' && isStatus(use) && !isOfItsSale(use) ? [use.column] : [],
     );

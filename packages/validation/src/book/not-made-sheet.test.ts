@@ -111,6 +111,7 @@ describe('a list of what is only meant', () => {
     ['Client | Vehicle | Approved amount', CLIENTS, 'Approved is not yet signed', 'signed'],
     ['Fund | Vehicle | Commitment 2027 ($m)', COMMITMENTS, 'That time has not come yet', 'signed'],
     ['Company | Vehicle | Investment 2027', HOLDINGS, 'That time has not come yet', 'invested'],
+    ['Company | Vehicle | Value 2027', HOLDINGS, 'That time has not come yet', 'invested'],
   ])('is known by what stands over its only amounts: %s', (headings, [, ...rows], why, made) => {
     const reading = read('List', [headings, ...rows]);
     expect(reading.rows).toEqual([]);
