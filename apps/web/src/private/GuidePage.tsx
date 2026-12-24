@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { EVERYTHING } from '@pb/contracts';
 import { Card, PageHeader, SectionHeader } from '../components/ui.js';
 import { MISSING } from '../lib/format.js';
+import { INVESTORS_LINK } from './nav.js';
 import '../pages/book/book.css';
 import './private.css';
 
@@ -366,6 +367,15 @@ const PARTS: readonly Part[] = [
             Whoever prepares a value on the board or a package does not approve it: a reviewer or
             the owner does. An owner who works alone chooses <b>Take a second look</b> at the top of
             the page (on a phone, in the menu), and the audit trail says so.
+          </>
+        ),
+      },
+      {
+        name: 'Investor relations',
+        does: (
+          <>
+            <Link to={INVESTORS_LINK.to}>Prompts and a blank workbook</Link> with which that team
+            collects what stands about its clients in its own mail and files.
           </>
         ),
       },
