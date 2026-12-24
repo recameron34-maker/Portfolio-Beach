@@ -1855,8 +1855,6 @@ export const auditEventRow = z.object({
       /** The currency its amounts are kept in; left out where they are US dollars. */
       currency: z.string().optional(),
       takenOut: z.literal(true).optional(),
-      /** The currency its amounts are kept in; left out where they are US dollars. */
-      currency: z.string().optional(),
     })
     .nullable(),
   /**

@@ -108,10 +108,6 @@ export const OUT_TABLES = {
     called: ['year of a commitment plan', 'years of commitment plans'],
     slot: { of: 'plan', columns: ['vehicle_id', 'year'] },
   },
-  'core.exchange_rate': {
-    called: ['exchange rate', 'exchange rates'],
-    slot: { of: 'rate', columns: ['currency', 'rate_date'] },
-  },
   'mon.security_class': { called: ['class of securities', 'classes of securities'] },
   'mon.security_class_version': {
     called: ['set of terms', 'sets of terms'],
@@ -181,7 +177,6 @@ export const TABLE_OF: Readonly<Record<BookKind, OutTableName>> = {
   exchange_rate: 'core.exchange_rate',
   security: 'mon.security_class',
   security_right: 'mon.security_right',
-  exchange_rate: 'core.exchange_rate',
 };
 
 /** Columns every table keeps about its rows, which say nothing of the record. */
