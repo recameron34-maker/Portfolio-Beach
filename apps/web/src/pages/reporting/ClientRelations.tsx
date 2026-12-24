@@ -8,7 +8,7 @@ import { ActionStatus } from '../../components/WorkflowActions.js';
 import { tableFile } from '../../lib/table-file.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { oneRecordQuery, recordsOfClientQuery } from '../book/api.js';
-import { fieldsUsed, lowerFirst, recordColumns, valueText } from '../book/book.js';
+import { currencyOf, fieldsUsed, lowerFirst, recordColumns, valueText } from '../book/book.js';
 import { CouldNotLoad } from '../book/CouldNotLoad.js';
 import { useMay, useMayEnter } from '../book/may.js';
 import { EditRecordButton, RecordButton } from '../book/RecordButton.js';
@@ -108,7 +108,7 @@ function AboutClient({ client, onSaid }: OfClient): ReactNode {
           label="About the client"
           rows={facts.map((field) => ({
             label: field.label,
-            value: valueText(field, record?.values[field.key], record?.values.currency ?? null),
+            value: valueText(field, record?.values[field.key], record ? currencyOf(record) : null),
           }))}
         />
       )}

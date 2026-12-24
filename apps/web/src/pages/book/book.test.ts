@@ -16,6 +16,7 @@ import {
   columnFindings,
   columnPlace,
   changeText,
+  currencyOf,
   countOf,
   countsWords,
   fileWord,
@@ -856,5 +857,16 @@ describe('what a record must say', () => {
     expect(oneOfWords('quarter', ['investmentNumber', 'company'])).toBe(
       'Investment number or Company',
     );
+  });
+});
+
+describe('the currency an amount of a record is in', () => {
+  it.each([
+    ['the one of the record', { currency: 'EUR' }, 'EUR'],
+    ['the one named beside the amount a client may commit', { inCurrency: 'GBP' }, 'GBP'],
+    ['the one a client reports in, for the sizes it commits', { reportingCurrency: 'CHF' }, 'CHF'],
+    ['not known where nothing says it', { currency: null }, null],
+  ])('is %s', (_, values, currency) => {
+    expect(currencyOf({ values })).toBe(currency);
   });
 });

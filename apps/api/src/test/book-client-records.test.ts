@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { RELATION_KINDS, problemDetails } from '@pb/contracts';
+import { clientList, RELATION_KINDS, problemDetails } from '@pb/contracts';
 import type { BookEntryBody, BookKind, BookRecord, BookValues } from '@pb/contracts';
 import { clientTerms } from '@pb/validation';
 import {
@@ -142,6 +142,27 @@ describe('one record of a client', () => {
     expect(await ask('client_answer', mine)).toBe(0);
   });
 
+  it('tells the list of clients who is a prospect, and who has no status', async () => {
+    const said = async (): Promise<Record<string, string | null>> => {
+      const { body } = await h
+        .http()
+        .get('/api/v1/clients')
+        .set('authorization', h.as('operations'))
+        .expect(200);
+      return Object.fromEntries(
+        clientList.parse(body).items.map(({ name, status }) => [name, status]),
+      );
+    };
+    const [other] = await of('client', CLIENT);
+    expect(await said()).toMatchObject({ [CLIENT]: null });
+    await ops.enter({
+      kind: 'client',
+      recordId: other?.id ?? '',
+      values: { status: 'client_status.prospect' },
+    });
+    expect(await said()).toMatchObject({ [CLIENT]: 'client_status.prospect' });
+  });
+
   it('has an event that names what was changed, and nothing of what it says', async () => {
     const { id } = await only('client_person', SCHOOL);
     await ops.enter({
@@ -155,7 +176,7 @@ describe('one record of a client', () => {
       'client_person.update rel.client_person',
     ]);
     expect(events[1]?.details).toMatchObject({ fields: ['phone'] });
-    expect(JSON.stringify(events)).not.toMatch(/555|Kim|advisers/);
+    expect(JSON.stringify(events)).not.toMatch(/312 555|Kim|advisers/);
   });
 
   it('stays with its client, and two people are two addresses', async () => {

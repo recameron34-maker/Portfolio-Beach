@@ -6,6 +6,7 @@ import { today } from '../lib/day.js';
 import { formatDate, MISSING } from '../lib/format.js';
 import { mockBookApi } from '../test/book-api.js';
 import type { BookApi } from '../test/book-api.js';
+import { sentRequests } from '../test/fixtures-valuations.js';
 import { renderWithQuery } from '../test/render.js';
 import RelationsPage from './RelationsPage.js';
 
@@ -129,6 +130,14 @@ describe('the portion of investor relations', () => {
       'Key dates',
       'Questions and answers',
     ]);
+  });
+
+  it('says to a viewer who reads this, and asks for none of it', async () => {
+    mockBookApi({ roles: ['viewer'] });
+    renderWithQuery(<RelationsPage />);
+    expect(await screen.findByText(/^Records are kept by operations/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Investor relations' })).toBeVisible();
+    expect(sentRequests().filter(([url]) => url.includes('/book/records'))).toEqual([]);
   });
 
   it('says so when a list could not be loaded, and shows no part of it as the whole', async () => {

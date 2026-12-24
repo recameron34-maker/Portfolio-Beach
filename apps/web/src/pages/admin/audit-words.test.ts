@@ -49,6 +49,14 @@ describe('what an audit event says was done', () => {
     ['holding_movement.withdraw', 'Shares held withdrawn'],
     ['capital_table.update', 'Shares outstanding changed'],
     ['security_class_list.record', 'Said whether all the classes of a company are on record'],
+    ['client_person.create', 'Person at a client added'],
+    ['client_meeting.create', 'Meeting or call with a client added'],
+    ['client_request.update', 'Request of a client changed'],
+    ['client_report.create', 'Reporting need of a client added'],
+    ['client_term.update', 'Special term of a client changed'],
+    ['client_interest.create', 'Interest of a client added'],
+    ['client_date.create', 'Key date of a client added'],
+    ['client_answer.update', 'Answered question changed'],
     // Written by the engine of the private portal (apps/engine/src/seats.ts), not by the API.
     ['app_user.create', 'Person on the team added'],
     ['app_user.rename', 'Person on the team given another name'],
@@ -72,7 +80,7 @@ describe('what an audit event says was done', () => {
         ? [...text.matchAll(/^ {2}'([a-z]+\.[a-z_]+)': \{/gm)].map((found) => found[1] ?? '')
         : [],
     );
-    expect(tables).toHaveLength(43);
+    expect(tables).toHaveLength(46);
     const said = tables.map((table) => whatWasDone('record.take_out', table));
     for (const [i, words] of said.entries()) {
       expect(words, tables[i]).toMatch(/^[A-Z][A-Za-z ,-]+ taken out of the book$/);

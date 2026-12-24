@@ -26,6 +26,7 @@ import { recordsPage, recordsQuery } from './api.js';
 import {
   canUse,
   countOf,
+  currencyOf,
   fieldsUsed,
   isBookKind,
   isFigure,
@@ -70,7 +71,7 @@ export function RecordView({
         columns={1}
         rows={fieldsUsed(kind, [record]).map((field) => ({
           label: field.label,
-          value: valueText(field, record.values[field.key], record.values.currency ?? null),
+          value: valueText(field, record.values[field.key], currencyOf(record)),
         }))}
       />
       <Origins kind={kind} recordId={record.id} />
@@ -158,7 +159,7 @@ export function RecordTable({
               </td>
               {columns.map((field) => (
                 <td key={field.key} className={cellClass(field)}>
-                  {valueText(field, record.values[field.key], record.values.currency ?? null)}
+                  {valueText(field, record.values[field.key], currencyOf(record))}
                 </td>
               ))}
               {isWhole ? (

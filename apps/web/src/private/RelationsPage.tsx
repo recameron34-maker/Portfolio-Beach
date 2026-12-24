@@ -6,6 +6,7 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import { RELATION_KINDS } from '@pb/contracts';
 import type { BookKind, BookRecord, RelationKind } from '@pb/contracts';
 import { BOOK_KIND_SPECS } from '@pb/validation';
+import { meQuery } from '../app/queries.js';
 import { TableWrap } from '../components/TableWrap.js';
 import {
   Badge,
@@ -23,11 +24,13 @@ import type { FileColumn } from '../lib/table-file.js';
 import { useActionLog } from '../lib/workflow.js';
 import type { ActionLog } from '../lib/workflow.js';
 import { everyRecordQuery } from '../pages/book/api.js';
-import { CouldNotLoad } from '../pages/book/CouldNotLoad.js';
+import { canUse } from '../pages/book/book.js';
+import { CouldNotLoad, UntilKnown } from '../pages/book/CouldNotLoad.js';
 import { useMayEnter } from '../pages/book/may.js';
 import { RecordButton } from '../pages/book/RecordButton.js';
 import { RecordView } from '../pages/book/RecordList.js';
 import { RecordPanel } from '../pages/book/RecordPanel.js';
+import { RecordsForOthers } from '../pages/book/Records.js';
 import {
   DAYS_AFTER,
   DAYS_AHEAD,
@@ -36,7 +39,7 @@ import {
   openRequests,
 } from '../pages/reporting/relations.js';
 import type { Due } from '../pages/reporting/relations.js';
-import { INVESTORS_LINK } from './nav.js';
+import { INVESTORS_LINK, RELATIONS_LINK } from './nav.js';
 import '../pages/book/book.css';
 import './private.css';
 
@@ -235,6 +238,18 @@ const LISTS: readonly BookKind[] = ['client', 'client_commitment', ...RELATION_K
  * and prospect with the way to its page, and the lists of everything kept of them.
  */
 export default function RelationsPage(): ReactNode {
+  const me = useQuery(meQuery);
+  if (me.data === undefined) return <UntilKnown me={me} rows={8} />;
+  if (canUse(me.data.roles, 'records')) return <Relations />;
+  return (
+    <>
+      <PageHeader title={RELATIONS_LINK.label} />
+      <RecordsForOthers />
+    </>
+  );
+}
+
+function Relations(): ReactNode {
   const log = useActionLog();
   const today = todayHere();
   const clients = useQuery(everyRecordQuery('client'));
@@ -256,7 +271,7 @@ export default function RelationsPage(): ReactNode {
   return (
     <>
       <PageHeader
-        title="Investor relations"
+        title={RELATIONS_LINK.label}
         meta="Who your clients are, what was said and agreed, and what they wait for."
         actions={
           <RecordButton

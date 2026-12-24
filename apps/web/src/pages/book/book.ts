@@ -544,8 +544,12 @@ export function valueText(
   }
 }
 
-export const currencyOf = (row: Pick<BookRow, 'values'>): string | null =>
-  row.values.currency ?? null;
+/**
+ * The currency the amounts of a record are in. The sheets of investor relations name theirs apart
+ * from that of the book: what a client may commit, and the sizes it commits as it reports.
+ */
+export const currencyOf = ({ values }: Pick<BookRow, 'values'>): string | null =>
+  values.currency ?? values.inCurrency ?? values.reportingCurrency ?? null;
 
 /** What a change was and is, two amounts to the same places so that they compare. */
 export function changeText(

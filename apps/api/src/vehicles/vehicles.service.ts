@@ -414,6 +414,7 @@ export class VehiclesService {
         return {
           id: c.id,
           name: c.name,
+          status: c.status,
           reportingBases: stringList(c.reportingBases),
           reportingCadence: c.reportingCadence,
           vehicles,
