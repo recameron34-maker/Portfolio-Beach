@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { BOOK_KINDS } from '@pb/contracts';
 import type { BookKind } from '@pb/contracts';
 import {
   fieldOfHeading,
@@ -8,7 +7,7 @@ import {
   kindOfSheetName,
   readHeading,
 } from './headings.js';
-import { BOOK_KIND_SPECS } from './kinds.js';
+import { BOOK_KIND_SPECS, READ_KINDS, readFieldsOf } from './kinds.js';
 
 /* The words people put over a column (decision 0041, D7). */
 
@@ -257,8 +256,8 @@ describe('fieldOfHeading', () => {
   });
 
   it('reads back every label the forms and the blank workbook use, as strong words', () => {
-    for (const kind of BOOK_KINDS)
-      for (const { label, key } of BOOK_KIND_SPECS[kind].fields)
+    for (const kind of READ_KINDS)
+      for (const { label, key } of readFieldsOf(kind))
         expect(fieldOfHeading(kind, readHeading(label)), `${kind}: ${label}`).toMatchObject({
           field: key,
           strength: 'strong',
@@ -310,7 +309,10 @@ describe('kindOfSheetName', () => {
       ['Data', null],
     ];
     for (const [name, kind] of cases) expect(kindOfSheetName(name), name).toBe(kind);
-    for (const kind of BOOK_KINDS)
+    for (const kind of READ_KINDS)
       expect(kindOfSheetName(BOOK_KIND_SPECS[kind].plural), kind).toBe(kind);
+    // What investor relations keeps is known by the whole sheet of its own workbook alone.
+    for (const name of ['Requests', 'Interest', 'Key dates', 'Special terms'])
+      expect(kindOfSheetName(name), name).toBeNull();
   });
 });

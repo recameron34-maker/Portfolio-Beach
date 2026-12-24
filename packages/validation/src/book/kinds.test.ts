@@ -1,4 +1,4 @@
-import { BOOK_KINDS } from '@pb/contracts';
+import { BOOK_KINDS, isRelationKind } from '@pb/contracts';
 import { describe, expect, it } from 'vitest';
 import { typedAnswer } from './answer.js';
 import { LISTS } from './fixtures.js';
@@ -18,7 +18,11 @@ describe('the kinds of the book', () => {
       expect(new Set(fields.map((f) => f.key)).size, kind).toBe(fields.length);
       for (const field of fields) {
         expect(field.type === 'term', `${kind}.${field.key}`).toBe(field.domain !== undefined);
-        expect(field.type === 'name', `${kind}.${field.key}`).toBe(field.party !== undefined);
+        // Investor relations names our vehicles in words: a talk about one that is still to come opens none (D40).
+        const inWords = isRelationKind(kind) && field.key === 'about';
+        expect(field.type === 'name', `${kind}.${field.key}`).toBe(
+          field.party !== undefined || inWords,
+        );
         expect(field.label.trim(), `${kind}.${field.key}`).not.toBe('');
       }
     }

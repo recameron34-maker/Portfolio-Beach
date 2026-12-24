@@ -54,6 +54,16 @@ describe('the workbook of investor relations (decision 0041, D40)', () => {
     ]);
   });
 
+  it.each<[string, (name: string, at: number) => string]>([
+    ['under their own names', (name) => name],
+    ['numbered', (name, at) => `${String(at + 1)}. ${name}`],
+    ['not named at all', (_name, at) => `Sheet${String(at + 1)}`],
+  ])('is read the same without the sheets that explain it, its own %s', (_how, write) => {
+    const own = workbook().filter(({ name }) => CLIENT_SHEETS.some((sheet) => sheet.name === name));
+    const sheets = own.map((grid, at) => ({ ...grid, name: write(grid.name, at) }));
+    expect(rowLines(readSheets(sheets))).toEqual(rowLines(reading));
+  });
+
   it('has a place for every column, and asks and finds nothing', () => {
     for (const { name, columns } of CLIENT_SHEETS) {
       const sheet = sheetOf(reading, name);
