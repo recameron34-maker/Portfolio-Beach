@@ -3308,3 +3308,17 @@ The owner wants to come in the first time without the key of 43 characters, and 
 **Verified.** The numbers stand in the pull request. The code to scan was read back off the screen in a browser, and in the tests by a reader written apart from the maker. Two AI agents reviewed the sign-in, as a stranger and as the owner with colleagues; what they found and what became of it stands in decision 0043. No person has reviewed it. Earlier entries, decision 0041 and the handoff page called such agents people; that is put right.
 
 **Left open.** Passkeys, and a place the portal knows, so that the limit for everybody cannot keep the owner's password out: the next part.
+
+### Session 79 (2026-12-24): issue 86, how investor relations collects its client details
+
+- *Built:* a page in the private portal, **Guide > Investor relations** (`apps/web/src/private/InvestorRelationsPage.tsx`): five prompts to paste into the assistant the firm approved, each copied with one button, and a blank workbook with ten sheets (clients, their people, commitments, meetings and calls, requests, reporting needs, special terms, interest in new vehicles, key dates, questions and answers). The headings, the lists and the prompts come from one place, `investor-relations.ts`, so they cannot differ.
+- *Rules in every prompt:* only what a mail, a meeting or a file says, each row with its source, nothing guessed, no text of mails, no bank or identity details, nothing private about a person.
+- *Verified:* the page's tests, and a filled copy of the workbook read by the portal: the client commitments are taken, every other sheet is named and left out, and nothing on it becomes a wrong record.
+- *Open:* the pages and tables that keep the other nine sheets (`docs/handoff/plan-86/people.md`). They are to read exactly this workbook.
+
+### Session 80 (2026-12-24): issue 86, taking back what was added by mistake (decision 0041 D39, pull request 131)
+
+- *Built:* **Take this file back** on every approved file and form: the page says what leaves the book, what goes back to what it said before, and what stays because later work rests on it. One person asks with a reason, somebody else decides, and nothing is deleted. **Entered twice** joins two sponsors, funds, companies, clients or people, and can be undone. A later paper about the same holding and day replaces the earlier one, and both are kept (migrations 0092, 0095 and 0099).
+- *Somebody who works alone* decides from the second look, as with every other approval. The walk through the private portal does exactly that in each browser: it adds the workbook, takes it back, finds the book empty, adds it again and goes on from there.
+- *Verified:* a book saved by the live version opens with it, and every list answers. A second AI agent read the part and tried it; what it found is in the commits after `dce1741`. The numbers stand in the pull request.
+- *Open:* one row of a larger file cannot be taken back alone. A file of 7,800 rows takes about half a minute.

@@ -51,7 +51,7 @@ function rowsOf(events: readonly AuditEventRow[]): TableRows {
     evidenceLines(event).map((cells, at) => {
       const change = event.changes[at];
       return {
-        cells: [...cells, whatWasDone(event.action)],
+        cells: [...cells, whatWasDone(event.action, event.entity)],
         currency: change === undefined ? null : currencyOfFact(event, change),
       };
     }),

@@ -79,6 +79,7 @@ import {
   reviewStatusOf,
   toSummary,
 } from './rows.js';
+import { sayOfPapers } from './say-of-papers.js';
 import { classifierThresholdOf, documentSettingsOf } from './settings.js';
 import { aboutOf, filedFor, nameable, typeOf } from './suggest.js';
 import type { DocumentDefinitions } from '@pb/contracts';
@@ -317,7 +318,10 @@ async function insertDocument(stx: Tx, values: typeof d.$inferInsert): Promise<s
   const inserted = await stx
     .insert(d)
     .values(values)
-    .onConflictDoNothing({ target: [d.sourceSystem, d.sourceItemId, d.opportunityId] })
+    .onConflictDoNothing({
+      target: [d.sourceSystem, d.sourceItemId, d.opportunityId],
+      where: sql`taken_out_by is null`,
+    })
     .returning();
   return inserted[0]?.id ?? null;
 }
@@ -1050,6 +1054,7 @@ export class DocumentsService {
     const homes = (links: RecordLinks): Partial<RecordLinks> => ({
       investmentId: links.investmentId,
       sponsorFundId: links.sponsorFundId,
+      sponsorId: links.sponsorId,
       opportunityId: links.opportunityId,
     });
     await audit({
@@ -1186,7 +1191,9 @@ export class DocumentsService {
    * classify (deal team, operations): NeedsReview > Classified through the machine with the
    * body's type and links, each checked to exist and to be visible to the caller; a link left out
    * keeps what the classifier found. The row stays locked for the transaction; the duplicates take
-   * the same links as the system actor; audited with before and after.
+   * the same links as the system actor; audited with before and after. compare (the same roles):
+   * what a person says of this paper and another one about the same, where their figures do not
+   * say it (say-of-papers.ts).
    */
   async command(
     principal: Principal,
@@ -1196,7 +1203,9 @@ export class DocumentsService {
   ): Promise<DocumentDetail> {
     requireUuid(id, NOT_FOUND);
     return this.db.run(principal, requestId, (tx, audit) =>
-      this.classifyByHand(tx, audit, principal, id, body),
+      body.command === 'compare'
+        ? sayOfPapers(tx, audit, id, body)
+        : this.classifyByHand(tx, audit, principal, id, body),
     );
   }
 
@@ -1273,6 +1282,7 @@ export class DocumentsService {
           docType: locked.docType,
           investmentId: locked.investmentId,
           sponsorFundId: locked.sponsorFundId,
+          sponsorId: locked.sponsorId,
           opportunityId: locked.opportunityId,
           periodEnd: locked.periodEnd,
         },
@@ -1281,6 +1291,7 @@ export class DocumentsService {
           docType: after.docType,
           investmentId: after.investmentId,
           sponsorFundId: after.sponsorFundId,
+          sponsorId: after.sponsorId,
           opportunityId: after.opportunityId,
           periodEnd: after.periodEnd,
         },

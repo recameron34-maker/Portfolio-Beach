@@ -1827,6 +1827,14 @@ export const auditChange = z.object({
 });
 export type AuditChange = z.infer<typeof auditChange>;
 
+/** Two records that were joined, or may be one (doubles.ts), by their ids: the one that stays first. */
+export const recordPair = z.object({
+  kind: z.enum(['sponsor', 'fund', 'company', 'client', 'contact']),
+  stays: uuid,
+  leaves: uuid,
+});
+export type RecordPair = z.infer<typeof recordPair>;
+
 export const auditEventRow = z.object({
   id: z.string(),
   at: z.string(),
@@ -1838,6 +1846,7 @@ export const auditEventRow = z.object({
   /**
    * What the record is called, and its day where records share a name. Read as the person who
    * asks: null for a record past a wall (SEC-5.3), for one that is gone, and for no one record.
+   * `takenOut`: an approved correction took it out of the book, so it has no page any more.
    */
   record: z
     .object({
@@ -1845,10 +1854,16 @@ export const auditEventRow = z.object({
       date: isoDate.nullable(),
       /** The currency its amounts are kept in; left out where they are US dollars. */
       currency: z.string().optional(),
+      takenOut: z.literal(true).optional(),
     })
     .nullable(),
-  /** Old value and new, where the event keeps them; none without the record. */
+  /**
+   * Old value and new, where the event keeps them; none without the record. Another record is given
+   * by its name to whoever may read it, and by its id to anybody else.
+   */
   changes: z.array(auditChange),
+  /** The two records an event about a join is of (doubles.ts), for the page where it can be undone. */
+  pair: recordPair.optional(),
   /** Of a list that was taken away (SEC-5.5): which, how many rows, and the hash of an evidence file. */
   taken: z
     .object({ list: z.string(), rows: z.number().int(), sha256: z.string().nullable() })
@@ -2351,6 +2366,12 @@ export const intakeFile = z.object({
   /** Data exceptions the import opened (unmatched or guarded names, fair values that do not tie). */
   exceptions: z.number().int(),
   rowVersion: z.number().int(),
+  /**
+   * What became of a file of the book beside its rows (decision 0041 D39): what it wrote was taken
+   * back, whole or but for what later work rests on, or is asked to be; or a newer reading of the
+   * same file took its place while it waited.
+   */
+  outcome: z.enum(['taken_back', 'partly_taken_back', 'take_back_asked', 'set_aside']).optional(),
 });
 export type IntakeFile = z.infer<typeof intakeFile>;
 
@@ -2991,6 +3012,8 @@ export const documentSummary = z.object({
   classifiedAt: z.string().nullable(),
   duplicateOfId: uuid.nullable(),
   latestRun: z.object({ id: uuid, state: extractionRunState }).nullable(),
+  /** The later paper about the same that replaces this one (decision 0041, D39), when the caller may open it. */
+  replacedById: uuid.optional(),
 });
 export type DocumentSummary = z.infer<typeof documentSummary>;
 
@@ -3004,6 +3027,54 @@ export const documentDuplicate = z.object({
 });
 export type DocumentDuplicate = z.infer<typeof documentDuplicate>;
 
+/* Two papers about the same: a statement, a report or a notice that came again (decision 0041, D39). */
+
+/** The kinds of the book a paper gives figures of. */
+export const paperKind = z.enum(['statement', 'quarter', 'fund_holding', 'notice']);
+/** A figure the later of two papers gives otherwise than the earlier one, or alone. */
+export const paperChange = z.object({
+  kind: paperKind,
+  /** What the figure is of, such as an account or a quarter of a company. */
+  about: z.string(),
+  field: z.string(),
+  earlier: z.string().nullable(),
+  later: z.string(),
+  /** What each of the two states its amounts in, as far as one of them says. */
+  currencies: z.object({ earlier: z.string().nullable(), later: z.string().nullable() }),
+});
+export type PaperChange = z.infer<typeof paperChange>;
+/** How many of the changes between two papers are listed; `figures.changed` counts them all. */
+export const PAPER_CHANGES = 50;
+
+/**
+ * How two papers about the same stand: the later one replaces the earlier one, it says the same, it
+ * waits for approval, both count because somebody said so, or nobody has said yet.
+ */
+export const paperStanding = z.enum(['replaced', 'same', 'waits', 'beside', 'open']);
+/** Another paper about the same as this one: of the same account, company or fund, and the same day. */
+export const otherPaper = z.object({
+  id: uuid,
+  title: z.string(),
+  addedAt: z.string(),
+  /** It is the later one of the two. */
+  isLater: z.boolean(),
+  stands: paperStanding,
+  /** The person who said how they stand, and when; null where their figures say it, or nobody has. */
+  saidBy: z.string().nullable(),
+  saidAt: z.string().nullable(),
+  /**
+   * How many figures the earlier one gives, how many of them the later one gives too, and how many
+   * it gives otherwise or in addition. Null where one of the two was not read, or its rows are not
+   * for this reader.
+   */
+  figures: z
+    .object({ given: z.number().int(), again: z.number().int(), changed: z.number().int() })
+    .nullable(),
+  /** The first of what changed, at most PAPER_CHANGES. */
+  changes: z.array(paperChange),
+});
+export type OtherPaper = z.infer<typeof otherPaper>;
+
 export const documentDetail = documentSummary.extend({
   /** Every other document with the same content hash the caller may see. */
   duplicates: z.array(documentDuplicate),
@@ -3013,6 +3084,8 @@ export const documentDetail = documentSummary.extend({
    * where no file is ever taken in, which is the demo.
    */
   takenInAs: z.array(z.object({ fileId: uuid, receivedAt: z.string() })).optional(),
+  /** The other papers about the same, newest first; left out where there is none. */
+  otherPapers: z.array(otherPaper).optional(),
 });
 export type DocumentDetail = z.infer<typeof documentDetail>;
 
@@ -3083,7 +3156,22 @@ export const documentFacts = documentClassifyCommand
     message: 'Say what kind of document it is.',
   });
 export type DocumentFacts = z.infer<typeof documentFacts>;
-export const documentCommandBody = z.discriminatedUnion('command', [documentClassifyCommand]);
+/**
+ * What a person says of two papers about the same where their figures do not say it (decision 0041,
+ * D39): this one replaces the other, the other replaces this one, or both count.
+ */
+const documentCompareCommand = z
+  .object({
+    command: z.literal('compare'),
+    otherId: uuid,
+    answer: z.enum(['replaces', 'replaced', 'beside']),
+  })
+  .strict();
+export type DocumentCompareCommand = z.infer<typeof documentCompareCommand>;
+export const documentCommandBody = z.discriminatedUnion('command', [
+  documentClassifyCommand,
+  documentCompareCommand,
+]);
 export type DocumentCommandBody = z.infer<typeof documentCommandBody>;
 
 /**

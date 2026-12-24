@@ -179,7 +179,9 @@ export class ViewsService {
       .orderBy(asc(sql`lower(${keptView.name})`), asc(keptView.id));
     const rows = all.filter(({ view }) => readsPage(principal, view.page));
     const asked = rows.flatMap(({ view }) => valuesOf('record', view.page, view.filters));
-    const known = await recordsOf(tx, asked);
+    // Of what kind each is, the filter does not say. One that left the book is on no list any more.
+    const known = await recordsOf(tx, new Map(asked.map((id) => [id, null])));
+    const isThere = (id: string): boolean => known.has(id) && known.get(id)?.takenOut !== true;
     return {
       items: rows.map(({ view, owner, firstFor }): KeptView => {
         const filters = Object.entries(view.filters);
@@ -188,7 +190,7 @@ export class ViewsService {
           return (
             filter !== undefined &&
             filterHolds(filter, value) &&
-            (filter.kind !== 'record' || known.has(value))
+            (filter.kind !== 'record' || isThere(value))
           );
         });
         return {

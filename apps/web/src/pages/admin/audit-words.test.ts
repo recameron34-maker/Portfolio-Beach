@@ -65,6 +65,65 @@ describe('what an audit event says was done', () => {
     }
   });
 
+  // A file taken back leaves one event for each record it wrote, of every table there is.
+  it('says of every record of the book what it is, when it leaves or goes back', () => {
+    const tables = sources.flatMap((text) =>
+      text.includes('export const OUT_TABLES')
+        ? [...text.matchAll(/^ {2}'([a-z]+\.[a-z_]+)': \{/gm)].map((found) => found[1] ?? '')
+        : [],
+    );
+    expect(tables).toHaveLength(43);
+    const said = tables.map((table) => whatWasDone('record.take_out', table));
+    for (const [i, words] of said.entries()) {
+      expect(words, tables[i]).toMatch(/^[A-Z][A-Za-z ,-]+ taken out of the book$/);
+      expect(words, tables[i]).not.toMatch(/^Record /);
+    }
+    expect(whatWasDone('record.take_out', 'mon.cash_flow')).toBe('Cash flow taken out of the book');
+    expect(whatWasDone('record.put_back', 'core.sponsor_fund')).toBe(
+      'Sponsor fund given back what it said before',
+    );
+  });
+
+  // Joining two records leaves one event for each record that names the other one from then on.
+  it('says what every record is that is moved when two are joined', () => {
+    const linked = sources.flatMap((text) =>
+      text.includes('const LINKS:')
+        ? [...text.matchAll(/^ {4}'([a-z]+\.[a-z_]+)\.[a-z_]+',$/gm)].map((found) => found[1] ?? '')
+        : [],
+    );
+    expect(linked.length).toBeGreaterThan(30);
+    const noted = ['ops.task', 'ops.comment', 'ops.schedule_entry', 'ops.data_exception'];
+    for (const table of new Set([...linked, ...noted]))
+      expect(whatWasDone('record.move', table), table).toMatch(
+        /^(?!Record )[A-Z][A-Za-z ,-]+ moved from one record to another$/,
+      );
+    expect(whatWasDone('record.join', 'core.sponsor')).toBe('Sponsor joined with its double');
+    expect(whatWasDone('record.close', 'core.portfolio_company')).toBe(
+      'Company closed, and another one stands for it',
+    );
+    expect(whatWasDone('record.part_withdraw', 'rel.contact')).toBe(
+      'Request to undo the joining of two records withdrawn',
+    );
+    // An id says nothing to a reader; the trail gives the names of those they may read.
+    expect(
+      changeLines({
+        entity: 'core.investment',
+        changes: [
+          {
+            field: 'sponsorId',
+            before: 'Example Growth Partners LLC',
+            after: 'Example Growth Partners',
+          },
+          {
+            field: 'sponsorFundId',
+            before: '10000000-0000-4000-8000-000000000031',
+            after: '10000000-0000-4000-8000-000000000032',
+          },
+        ],
+      }),
+    ).toEqual(['Sponsor: Example Growth Partners, was Example Growth Partners LLC']);
+  });
+
   it('spells out an action nobody has worded yet', () => {
     expect(whatWasDone('side_letter.setAside')).toBe('Side letter: set aside');
     expect(whatWasDone('seed')).toBe('Seed');
@@ -98,6 +157,23 @@ describe('what an audit event says of a change', () => {
         ],
       }),
     ).toEqual(['Due date: none, was Mar 15, 2024', 'Applied period: 2024-Q2, was 2024-Q1']);
+  });
+
+  it('says what a figure was that left the book, and which state a value has again', () => {
+    expect(
+      changeLines({
+        entity: 'mon.valuation',
+        changes: [{ field: 'fairValue', before: '12000000.00', after: null }],
+      }),
+    ).toEqual(['Value: none, was $12,000,000']);
+    expect(
+      changeLines({
+        entity: 'mon.position_statement',
+        changes: [
+          { field: 'status', before: 'record_status.superseded', after: 'record_status.approved' },
+        ],
+      }),
+    ).toEqual(['State: Approved, was Superseded']);
   });
 
   it('says what changed in a base case by the names of its form, and in its plan on which date', () => {
@@ -165,7 +241,40 @@ describe('what an audit event says of a change', () => {
     'mon.security_class_version': ['issuePrice', 'conversionPrice', 'exercisePrice'],
     'mon.valuation': ['fairValue'],
   };
-  it.each(Object.entries(AMOUNTS))('says the currency of each amount of %s', (entity, names) => {
+  /** The same as a way back keeps them: by the column each figure left the book in (docs/18 section 28). */
+  const COLUMNS: Readonly<Record<string, readonly string[]>> = {
+    'core.commitment': ['amount'],
+    'core.lp_commitment': ['amount'],
+    'core.sponsor_fund': ['sizeTarget', 'sizeHardCap', 'sizeFinal'],
+    'deal.opportunity': ['targetCommitment'],
+    'mon.capital_notice': ['amount'],
+    'mon.cash_flow': ['amount'],
+    'mon.fund_holding_value': ['cost', 'value'],
+    'mon.holding_movement': ['cost'],
+    'mon.pacing_plan': ['targetCommitments'],
+    'mon.position_statement': [
+      ...['committed', 'cost', 'paidIn', 'distributions', 'recallable', 'unfunded', 'value'],
+      ...['opening', 'contributionsInPeriod', 'distributionsInPeriod', 'feesInPeriod'],
+      'gainInPeriod',
+    ],
+    'mon.quarterly_performance': [
+      'revenueLtm',
+      'ebitdaLtm',
+      'ev',
+      'netDebt',
+      'cash',
+      'totalEquity',
+    ],
+    'mon.security_class_version': [
+      ...['parValue', 'originalIssuePrice', 'preferenceStatedAmount', 'pikIssuePrice'],
+      'conversionPrice',
+    ],
+    'mon.trade_ticket': ['amount'],
+    'mon.underwriting_case_point': ['revenueLtm', 'ebitdaLtm', 'netDebt'],
+    'mon.valuation': ['fairValue'],
+  };
+  const all = [...Object.entries(AMOUNTS), ...Object.entries(COLUMNS)];
+  it.each(all)('says the currency of each amount of %s', (entity, names) => {
     const changes = names.map((field) => ({ field, before: '1000000.00', after: '2000000.00' }));
     const kept = { name: 'Trial Alder Works', date: null, currency: 'EUR' };
     const changed = { entity, changes, record: kept };

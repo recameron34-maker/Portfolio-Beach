@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { docTypeCode, fileBase64, isoDate, pooledMetrics } from './schemas.js';
+import { docTypeCode, fileBase64, isoDate, otherPaper, pooledMetrics } from './schemas.js';
 
 /*
  * The book: the team's own records, taken in from the files they keep and from forms (decision
@@ -272,6 +272,12 @@ export const bookRow = z.object({
   changes: z.array(bookChange),
   findings: z.array(bookFinding),
   status: z.enum(['new', 'validated', 'flagged', 'approved', 'rejected', 'promoted']),
+  /** Of a row that was turned down: by whom, when and why (decision 0041 D39). */
+  decided: z
+    .object({ by: z.string().nullable(), at: z.string(), reason: z.string().nullable() })
+    .optional(),
+  /** It was in the book, and what it wrote was taken back. */
+  takenBack: z.boolean().optional(),
 });
 export type BookRow = z.infer<typeof bookRow>;
 
@@ -446,10 +452,32 @@ export const bookFile = z.object({
   duplicate: z.boolean(),
   /** The document that keeps the file, when it is one the reader may open: a statement, a notice or a report. */
   documentId: uuid.optional(),
+  /** The other papers about the same as that document (decision 0041 D39), as its own page names them. */
+  otherPapers: z.array(otherPaper).optional(),
   /** What its totals should be, for a reader of every row of it. */
   expected: z.array(bookTotalKept).optional(),
   /** Once rows of it that can move a figure of the vehicles are in the book. */
   figures: bookFigures.optional(),
+  /**
+   * What it wrote was taken back, or all of it but what later work rests on (decision 0041 D39). The
+   * reason is null for a reader to whom some rows of the file are not shown: it may be about them.
+   */
+  takenBack: z
+    .object({
+      at: z.string(),
+      by: z.string().nullable(),
+      reason: z.string().nullable(),
+      isPart: z.boolean(),
+    })
+    .optional(),
+  /** Taking it back was asked for, and waits for somebody else to decide. */
+  takeBackAsked: z.boolean().optional(),
+  /** It is not waiting any more: the same file was added again, and that reading took its place. */
+  setAside: z
+    .object({ at: z.string(), by: z.string().nullable(), replacedBy: uuid.nullable() })
+    .optional(),
+  /** The same file as it was added at other times or under other names, the first one first. */
+  sameAs: z.array(z.object({ id: uuid, fileName: z.string(), receivedAt: z.string() })).optional(),
 });
 export type BookFile = z.infer<typeof bookFile>;
 
@@ -500,6 +528,11 @@ export const bookRecord = z.object({
    * caller may open it. A sheet has no page.
    */
   document: z.object({ id: uuid, page: z.number().int().min(1).nullable() }).optional(),
+  /**
+   * What else it goes by, when there is any: other names a file gave it, an old one, the name of a
+   * record it was joined with, the other addresses of a person. A company has them in its values.
+   */
+  otherNames: z.array(z.string()).optional(),
   updatedAt: z.string().nullable(),
 });
 export type BookRecord = z.infer<typeof bookRecord>;

@@ -2,9 +2,10 @@
 -- SEC-2.1 and SEC-5.1, docs/08 section 19, decision 0041 D26).
 -- One table is added: core.exchange_rate, what one unit of a currency was in US dollars on a day.
 -- Every amount on record keeps the currency it was given in; what stands between two of them is this
--- table and nothing else. Four checks that let a table hold US dollars alone let it hold any currency:
--- every row that passed before passes now, and no other column, rule or grant changes. So the
--- migration gives the same whatever ran before it, and a book saved before it opens with it.
+-- table and nothing else. A rate leaves the book with the file or the form that brought it, as every
+-- figure on record does (migration 0092, which this one comes after). Four checks that let a table
+-- hold US dollars alone let it hold any currency: every row that passed before passes now, and no
+-- other column, rule or grant changes.
 -- Rollback note: drop core.exchange_rate_history and core.exchange_rate (the rates are lost, and with
 -- them every figure that stands on one), then give the four checks below their first form again,
 -- check (currency = 'USD'), which works only once no row holds another currency.
@@ -31,22 +32,23 @@ create table core.exchange_rate (
   updated_at timestamptz not null default now(), updated_by uuid,
   row_version integer not null default 1
 );
--- One rate in force for a currency and a day: two would let one amount be worth two things. Its
--- order is also the one the rates are read in.
-create unique index exchange_rate_one_approved on core.exchange_rate (currency, rate_date)
-  where status = 'record_status.approved';
-
 comment on table core.exchange_rate is
   'What one unit of a currency was in US dollars on a day. A corrected rate supersedes the earlier row, which stays readable.';
 
 -- Kept as every stated figure is, under the guard of mon.position_statement (migration 0055): an
--- approved row never changes but to be superseded, and a superseded one is read-only.
+-- approved row never changes but to be superseded, and a superseded one is read-only. In the step of
+-- a correction it is not asked: there a rate goes back to what it was, and to nothing else (0092).
 create trigger exchange_rate_guard before update on core.exchange_rate
-  for each row execute function mon.guard_position_statement();
+  for each row when (not pb.corrects()) execute function mon.guard_position_statement();
 create trigger exchange_rate_no_delete before delete on core.exchange_rate
   for each row execute function pb.reject_mutation();
 call pb.add_standard_columns_trigger('core.exchange_rate');
 call audit.add_history('core.exchange_rate');
+call pb.may_be_taken_out('core.exchange_rate');
+-- One rate in force for a currency and a day: two would let one amount be worth two things. Its
+-- order is also the one the rates are read in.
+create unique index exchange_rate_one_approved on core.exchange_rate (currency, rate_date)
+  where status = 'record_status.approved' and taken_out_by is null;
 
 -- A rate says nothing of any position or client, and everyone sees figures that stand on it: read by
 -- everyone who is signed in, as the lists are. Written by whoever writes a cash flow. The rules have

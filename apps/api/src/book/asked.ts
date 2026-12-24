@@ -17,9 +17,12 @@ import { readsAll } from './record.js';
  * the rows that nothing in the file or on record speaks against: never assumed, and not asked
  * again about what somebody said no to. A yes becomes a value of the row, or a row of its own,
  * which is shown, staged and approved like every other.
+ *
+ * A notice that is close to one on record and says something of it otherwise is asked about in the
+ * same way (D39): whether it replaces that one is known to a person and not from the figures.
  */
 
-export type AskedQuestion = 'noneReceived' | 'paidOnce';
+export type AskedQuestion = 'noneReceived' | 'paidOnce' | 'sameNotice';
 
 /** What was said about each sheet, and with the files before this one. */
 export interface Asking {
@@ -43,9 +46,12 @@ export interface OpenQuestion {
 export const DECLINED_AS: Readonly<Record<AskedQuestion, string>> = {
   noneReceived: 'some_received',
   paidOnce: 'not_paid_once',
+  sameNotice: 'another_notice',
 };
 /** The note on what a yes gave: a figure of a row, or a payment. */
 export const FROM_ANSWER = 'from_answer';
+/** The note on a notice that corrects the one on record by a yes: every value of it is its own. */
+const CORRECTS_NOTICE = 'corrects_notice';
 
 interface Payment {
   row: DraftRow;
@@ -65,7 +71,7 @@ const paidInOf = ({ paidIn, cost, distributions }: Facts | BookValues): Text =>
   paidIn ?? (isGiven(distributions) && D(distributions).isZero() ? (cost ?? null) : null);
 
 /** Said of a row by an answer. Kept as what was read of it: where the row is planned again nobody is asked. */
-function note(row: DraftRow, code: string, message: string, field: string): void {
+function note(row: DraftRow, code: string, message: string, field: string | null): void {
   const said: BookFinding = { code, severity: 'note', message, field, cell: null };
   row.findings.push(said);
   row.read.push(said);
@@ -98,6 +104,7 @@ export class Asked {
   private readonly open: Readonly<Record<AskedQuestion, DraftRow[]>> = {
     noneReceived: [],
     paidOnce: [],
+    sameNotice: [],
   };
   private declined: Declined = new Map();
 
@@ -153,7 +160,7 @@ export class Asked {
     );
   }
 
-  private settle(question: AskedQuestion, row: DraftRow, yes: (row: DraftRow) => void): void {
+  settle(question: AskedQuestion, row: DraftRow, yes: (row: DraftRow) => void): void {
     const said = this.asking.answer(row.sheet, question, row.row);
     if (said === null) this.open[question].push(row);
     else if (said === 'yes') yes(row);
@@ -163,7 +170,7 @@ export class Asked {
   /** The questions left open, once every row is compared and it is known who may read it. */
   questions(): OpenQuestion[] {
     const { sees } = this.plan.input;
-    return (['noneReceived', 'paidOnce'] as const).flatMap((field) => {
+    return (['noneReceived', 'paidOnce', 'sameNotice'] as const).flatMap((field) => {
       const sheets = new Map<string, DraftRow[]>();
       for (const row of this.open[field])
         if (readsAll(row.about, sees))
@@ -361,6 +368,21 @@ export class Asked {
 /** A row that says how a position stood: what it leaves empty is a gap, where a flow has no such column. */
 const isStanding = (row: DraftRow): boolean => row.kind === 'holding' || row.kind === 'commitment';
 
+/** What was answered of a notice, as the row keeps it for when it is planned again. */
+export function saidOfNotice({ read }: DraftRow): 'yes' | 'no' | null {
+  if (read.some(({ code }) => code === CORRECTS_NOTICE)) return 'yes';
+  return read.some(({ code }) => code === DECLINED_AS.sameNotice) ? 'no' : null;
+}
+
+/** That a notice takes the place of one on record, by the answer given for its sheet. */
+export const saidToReplace = (row: DraftRow): void =>
+  note(
+    row,
+    CORRECTS_NOTICE,
+    'By the answer given for this sheet it takes the place of the notice on record, which is corrected.',
+    null,
+  );
+
 function noneReceived(row: DraftRow): void {
   row.values.distributions = '0.00';
   note(
@@ -376,6 +398,7 @@ function noneReceived(row: DraftRow): void {
 const ABOUT: Readonly<Record<AskedQuestion, string>> = {
   noneReceived: 'distributions',
   paidOnce: 'paidIn',
+  sameNotice: 'amount',
 };
 
 const SAID_NO: Readonly<Record<AskedQuestion, string>> = {
@@ -383,6 +406,7 @@ const SAID_NO: Readonly<Record<AskedQuestion, string>> = {
     'By the answer given for this sheet there were distributions: there is no multiple until their total is known.',
   paidOnce:
     'By the answer given for this sheet it was not paid in once, on the investment date: there is no IRR until its payments are on record.',
+  sameNotice: 'By the answer given for this sheet both count: this notice and the one on record.',
 };
 
 type Words = Pick<OpenQuestion, 'label' | 'reason'>;
@@ -409,4 +433,15 @@ const WORDS: Readonly<Record<AskedQuestion, (rows: readonly DraftRow[]) => Words
       reason: `${plural(rows.length, 'holding')} ${one ? 'has' : 'have'} an investment date and a total paid in, and no payment with a date, so ${one ? 'it has' : 'they have'} no IRR.${back === 0 ? '' : ` Money came back from ${from} on days nobody gave: there is no IRR for ${whom} until those days are on record too.`}`,
     };
   },
+  sameNotice: (rows) =>
+    rows.length === 1
+      ? {
+          label: 'Does it replace the notice on record?',
+          reason:
+            'A notice of the same type is on record for the same investment or fund, and it says nearly the same. The row says what is on record.',
+        }
+      : {
+          label: 'Do they replace the notices on record?',
+          reason: `For ${plural(rows.length, 'notice')} one of the same type is on record for the same investment or fund, and it says nearly the same. Each row says what is on record.`,
+        },
 };

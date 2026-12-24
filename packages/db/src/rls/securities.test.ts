@@ -2890,8 +2890,13 @@ describe('securities held in a company', () => {
         qual: string | null;
         with_check: string | null;
       }>(
-        "select tablename, policyname, qual, with_check from pg_policies where schemaname = 'mon' and tablename = any($1) order by tablename, policyname",
-        [[...TABLES, ...TABLES.map((t) => `${t}_history`)]],
+        "select tablename, policyname, qual, with_check from pg_policies where schemaname = 'mon' and tablename = any($1) and policyname <> all($2) order by tablename, policyname",
+        [
+          [...TABLES, ...TABLES.map((t) => `${t}_history`)],
+          // The rules of migration 0092 admit the system actor alone, who reads inside every wall,
+          // or narrow what the others say. src/migrate.test.ts holds each of them word for word.
+          ['in_the_book', 'read_in_correction', 'corrected'],
+        ],
       );
       for (const table of TABLES)
         for (const name of [table, `${table}_history`])

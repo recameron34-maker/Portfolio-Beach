@@ -205,6 +205,8 @@ export class Plan {
   readonly figuresSaid = new Map<string, Said>();
   /** The flows and notices on record that a row of the file stands for: each is one row's alone. */
   readonly taken = new Set<string>();
+  /** What is asked about rows of the file, where a person can answer it: while it is read and taken in. */
+  asked: Asked | null = null;
   /** The first row to give each flow or notice. */
   private readonly firstGiven = new Map<string, DraftRow>();
 
@@ -527,6 +529,7 @@ export async function planBook(input: PlanInput): Promise<Planned> {
   for (const row of plan.rows) plan.link(row);
   plan.positions.settleNumbers();
   const asked = input.asking === undefined ? null : new Asked(plan, input.asking);
+  plan.asked = asked;
   plan.figures = await input.figuresOf(
     new Set([
       ...plan.rows.flatMap((row) => row.holders),

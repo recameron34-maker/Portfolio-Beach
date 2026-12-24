@@ -30,7 +30,6 @@ const FOLLOWED = 'It followed a change that was not kept.';
 
 const ID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const ONE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ID_LENGTH = 36;
 const MOMENT = /^\d{4}-\d{2}-\d{2}T/;
 
 const idsIn = (text: string): string[] => (text.match(ID) ?? []).map((id) => id.toLowerCase());
@@ -149,9 +148,12 @@ export function decidesOn({ method, path, body }: EngineRequest): string[] {
   if (method === 'POST' && !address.endsWith('commands')) return [];
   if (address.endsWith('/batch-commands'))
     return idsIn(body ?? '').map((id) => address.replace(/batch-commands$/, id));
-  // Up to the first record in it: what stands under a record is read with it.
-  const at = address.search(ID);
-  return at < 0 ? [] : [address.slice(0, at + ID_LENGTH)];
+  // Up to the record in it, or to the second of a pair: what stands under a record is read with it.
+  const parts = address.split('/');
+  const first = parts.findIndex(isId);
+  if (first < 0) return [];
+  const under = parts.findIndex((part, at) => at > first && !isId(part));
+  return [parts.slice(0, under < 0 ? parts.length : under).join('/')];
 }
 
 /**

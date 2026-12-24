@@ -65,6 +65,7 @@ const STANDINGS: readonly Standing[] = [
   'added',
   'on_record',
   'turned_down',
+  'taken_back',
 ];
 
 /** What has become of each row of a file taken in. */

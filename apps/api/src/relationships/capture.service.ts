@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, arrayOverlaps, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
 import type { AdapterSet, MailMessage, Principal } from '@pb/adapters';
 import {
   SKIP_SUMMARY,
@@ -262,18 +263,29 @@ export class CaptureService {
         ? []
         : await this.db.run(principal, requestId, (tx) =>
             tx
-              .select({ id: contact.id, sponsorId: contact.sponsorId, email: contact.email })
+              .select({
+                id: contact.id,
+                sponsorId: contact.sponsorId,
+                email: contact.email,
+                otherEmails: contact.otherEmails,
+              })
               .from(contact)
-              .where(inArray(contact.email, addresses)),
+              .where(reachedAt(addresses)),
           );
-    const contactByEmail = new Map(known.map((c) => [c.email, c]));
+    // A main address says who it is before another one does.
+    const contactByEmail = new Map([
+      ...known.flatMap((c) => c.otherEmails.map((address) => [lower(address), c] as const)),
+      ...known.map((c) => [c.email, c] as const),
+    ]);
     const background = await this.background(
       messages.map((m) => m.id),
       addresses,
     );
     const visible = new Set(known.map((c) => c.id));
     const behindWall = new Set(
-      background.contacts.filter((c) => !visible.has(c.id)).map((c) => lower(c.email)),
+      background.contacts
+        .filter((c) => !visible.has(c.id))
+        .flatMap((c) => [c.email, ...c.otherEmails].map(lower)),
     );
     const seen = new Set(background.captured);
     const ref = promptRef('interaction_summary');
@@ -457,14 +469,15 @@ export class CaptureService {
    * every contact among the participants, so one the person cannot see is told from a stranger,
    * the names of walled deals, of the companies of walled positions and of walled sponsors and
    * their people (lowercased), so a message about one is never summarized (SEC-5.3), and who has
-   * opted in, so a colleague is named as an attendee only then (SEC-13.1).
+   * opted in, so a colleague is named as an attendee only then (SEC-13.1). A company and a sponsor
+   * are named by every name they go by, the one of a record joined with them among them.
    */
   private background(
     messageIds: readonly string[],
     addresses: readonly string[],
   ): Promise<{
     captured: string[];
-    contacts: { id: string; email: string }[];
+    contacts: { id: string; email: string; otherEmails: string[] }[];
     /** A walled sponsor's names carry its id; a deal's and a company's apply under every sponsor. */
     walledNames: { name: string; sponsorId: string | null }[];
     optedIn: { id: string; email: string }[];
@@ -481,9 +494,9 @@ export class CaptureService {
         addresses.length === 0
           ? []
           : await tx
-              .select({ id: contact.id, email: contact.email })
+              .select({ id: contact.id, email: contact.email, otherEmails: contact.otherEmails })
               .from(contact)
-              .where(inArray(contact.email, [...addresses]));
+              .where(reachedAt(addresses));
       const walled = (entity: string) =>
         tx
           .select({ id: schema.walledRecord.entityId })
@@ -501,10 +514,22 @@ export class CaptureService {
           eq(schema.portfolioCompany.id, schema.investment.portfolioCompanyId),
         )
         .where(inArray(schema.investment.id, walled('investment')));
+      const otherCompanies = await tx
+        .select({ company: schema.companyAlias.alias })
+        .from(schema.investment)
+        .innerJoin(
+          schema.companyAlias,
+          eq(schema.companyAlias.portfolioCompanyId, schema.investment.portfolioCompanyId),
+        )
+        .where(inArray(schema.investment.id, walled('investment')));
       const sponsors = await tx
         .select({ sponsorId: schema.sponsor.id, name: schema.sponsor.name })
         .from(schema.sponsor)
         .where(inArray(schema.sponsor.id, walled('sponsor')));
+      const otherSponsors = await tx
+        .select({ sponsorId: schema.recordAlias.sponsorId, name: schema.recordAlias.alias })
+        .from(schema.recordAlias)
+        .where(inArray(schema.recordAlias.sponsorId, walled('sponsor')));
       const people = await tx
         .select({ sponsorId: contact.sponsorId, name: contact.fullName })
         .from(contact)
@@ -515,10 +540,12 @@ export class CaptureService {
         .innerJoin(schema.appUser, eq(schema.appUser.id, captureOptin.userId))
         .where(sql`'mail' = any (${captureOptin.scopes})`);
       const names = [
-        ...[...deals.flatMap((d) => [d.name, d.company]), ...positions.map((p) => p.company)].map(
-          (name) => ({ name, sponsorId: null }),
-        ),
+        ...[
+          ...deals.flatMap((d) => [d.name, d.company]),
+          ...[...positions, ...otherCompanies].map((p) => p.company),
+        ].map((name) => ({ name, sponsorId: null })),
         ...sponsors,
+        ...otherSponsors,
         ...people,
       ];
       return {
@@ -537,6 +564,13 @@ export class CaptureService {
       throw new ProblemError(403, 'forbidden', 'Mail capture is for people who work with sponsors');
   }
 }
+
+/** Whoever is reached at one of these addresses, be it the main one or another of theirs. */
+const reachedAt = (addresses: readonly string[]): SQL | undefined =>
+  or(
+    inArray(schema.contact.email, [...addresses]),
+    arrayOverlaps(schema.contact.otherEmails, [...addresses]),
+  );
 
 /**
  * Whether a lowercased text names a lowercased name. A name of four characters or more is matched

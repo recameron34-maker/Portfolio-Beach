@@ -3,12 +3,19 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { Button, Switch } from '@fluentui/react-components';
 import { UTC } from '@pb/calc';
 import { EVERYTHING, LISTS } from '@pb/contracts';
-import type { AuditEventRow, AuditPage, ListAddress, ListDefinition } from '@pb/contracts';
+import type {
+  AuditEventRow,
+  AuditPage,
+  ListAddress,
+  ListDefinition,
+  RecordPair,
+} from '@pb/contracts';
 import { DownloadButton } from '../../components/DownloadTable.js';
 import { TableWrap } from '../../components/TableWrap.js';
 import { Badge } from '../../components/ui.js';
 import { formatDate, formatDateTime, MISSING, plural } from '../../lib/format.js';
 import type { FilterNames } from '../../lib/table-file.js';
+import { useMay } from '../book/may.js';
 import { changeLines, recordAddress, whatWasDone } from './audit-words.js';
 import { takeEvidence } from './evidence.js';
 import { TRAIL_PLACE } from './trail.js';
@@ -57,13 +64,17 @@ export function DownloadEvidence({
 function RecordCell({ event }: { event: AuditEventRow }): ReactNode {
   const { record, entityId } = event;
   if (record !== null) {
-    const address = recordAddress(event);
+    // What was taken out of the book has no page any more.
+    const address = record.takenOut === true ? null : recordAddress(event);
     return (
       <>
         {address === null ? record.name : <Link to={address}>{record.name}</Link>}
         {record.date === null ? null : (
           <span className="pb-cell-sub">{formatDate(record.date)}</span>
         )}
+        {record.takenOut === true ? (
+          <span className="pb-cell-sub">Not in the book any more</span>
+        ) : null}
       </>
     );
   }
@@ -79,6 +90,17 @@ function RecordCell({ event }: { event: AuditEventRow }): ReactNode {
 /** A record that is not named here keeps its reason to itself, so nobody is told there was none. */
 const noReason = ({ record, entityId }: AuditEventRow): string =>
   record === null && entityId !== null ? MISSING : 'none given';
+
+/** The way to two records that were joined, for whoever may open them: a join is undone there. */
+function ToTheTwo({ pair }: { pair: RecordPair }): ReactNode {
+  return useMay('doubles') ? (
+    <span className="pb-cell-sub">
+      <Link to="/data/doubles/$kind/$stays/$leaves" params={pair}>
+        Open the two
+      </Link>
+    </span>
+  ) : null;
+}
 
 const LISTED: Readonly<Record<string, ListDefinition>> = LISTS;
 const titleOf = (list: string): string =>
@@ -135,13 +157,14 @@ export function AuditEvents({
                 )}
               </td>
               <td title={`${e.action}, request ${e.requestId ?? 'none'}`}>
-                {whatWasDone(e.action)}
+                {whatWasDone(e.action, e.entity)}
                 {changeLines(e).map((line) => (
                   <span key={line} className="pb-cell-sub">
                     {line}
                   </span>
                 ))}
                 <TakenLines taken={e.taken} />
+                {e.pair === undefined ? null : <ToTheTwo pair={e.pair} />}
               </td>
               {named ? (
                 <td>

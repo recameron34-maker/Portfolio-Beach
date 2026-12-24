@@ -16,14 +16,29 @@ import type { RecordRow, RecordsOf } from './records.js';
 
 const year = (value: number | null): string | null => (value === null ? null : String(value));
 
-/** A row of a list: what is left beside its id, its order and its time is what the form shows. */
-const rowOf = <T extends { id: string; sort: string; updatedAt: Date }>(
+/**
+ * A row of a list: what is left beside its id, its order, its time and what else it goes by is what
+ * the form shows.
+ */
+const rowOf = <
+  T extends { id: string; sort: string; updatedAt: Date; otherNames?: readonly string[] },
+>(
   row: T,
-  values: (given: Omit<T, 'id' | 'sort' | 'updatedAt'>) => RecordRow['values'],
+  values: (given: Omit<T, 'id' | 'sort' | 'updatedAt' | 'otherNames'>) => RecordRow['values'],
 ): RecordRow => {
-  const { id, sort, updatedAt, ...given } = row;
-  return { id, sort, updatedAt, values: values(given) };
+  const { id, sort, updatedAt, otherNames = [], ...given } = row;
+  return { id, sort, updatedAt, otherNames, values: values(given) };
 };
+
+/** The other names kept of a record. */
+const goesBy = (table: 'record_alias' | 'fund_alias', of: string, id: string): SQL<string[]> =>
+  sql.raw(
+    `array(select a.alias from core.${table} a where a.${of} = ${id} order by a.alias)`,
+  ) as SQL<string[]>;
+const VEHICLE_NAMES = goesBy('record_alias', 'vehicle_id', '"core"."vehicle"."id"');
+const SPONSOR_NAMES = goesBy('record_alias', 'sponsor_id', '"core"."sponsor"."id"');
+const CLIENT_NAMES = goesBy('record_alias', 'client_id', '"core"."client"."id"');
+const FUND_NAMES = goesBy('fund_alias', 'sponsor_fund_id', '"core"."sponsor_fund"."id"');
 
 const v = schema.vehicle;
 const s = schema.sponsor;
@@ -56,6 +71,7 @@ export const PARTY_RECORDS = {
         finalCloseDate: v.finalCloseDate,
         investmentPeriodEnd: v.investmentPeriodEnd,
         termEnd: v.termEnd,
+        otherNames: VEHICLE_NAMES,
       })
       .from(v)
       .where(list.where)
@@ -76,6 +92,7 @@ export const PARTY_RECORDS = {
         tier: s.tier,
         geography: s.hqGeography,
         description: s.description,
+        otherNames: SPONSOR_NAMES,
       })
       .from(s)
       .where(and(list.where, sql`${s.name} <> ${NOT_STATED}`))
@@ -100,6 +117,7 @@ export const PARTY_RECORDS = {
         sizeFinal: f.sizeFinal,
         currency: f.currency,
         ...FUND_TERMS,
+        otherNames: FUND_NAMES,
       })
       .from(f)
       .innerJoin(s, eq(s.id, f.sponsorId))
@@ -151,7 +169,13 @@ export const PARTY_RECORDS = {
   client: async (tx, ask) => {
     const list = ask({ sort: sql`lower(${cl.name})`, id: cl.id, names: namesOf('client') });
     const rows = await tx
-      .select({ id: cl.id, sort: list.sort, updatedAt: cl.updatedAt, client: cl.name })
+      .select({
+        id: cl.id,
+        sort: list.sort,
+        updatedAt: cl.updatedAt,
+        client: cl.name,
+        otherNames: CLIENT_NAMES,
+      })
       .from(cl)
       .where(list.where)
       .orderBy(...list.orderBy)
@@ -251,6 +275,7 @@ export const PARTY_RECORDS = {
         sponsor: s.name,
         email: ct.email,
         title: ct.title,
+        otherNames: ct.otherEmails,
       })
       .from(ct)
       .innerJoin(s, eq(s.id, ct.sponsorId))

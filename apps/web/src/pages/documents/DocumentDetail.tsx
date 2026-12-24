@@ -66,6 +66,8 @@ import {
 } from './documents.js';
 import type { ClassifyForm } from './documents.js';
 import { FileActions } from './FileActions.js';
+import { OtherPapers } from './OtherPapers.js';
+import { REPLACED } from './other-papers.js';
 import { ReadFromIt } from './ReadFromIt.js';
 import { RecordComments } from '../work/Comments.js';
 import './documents.css';
@@ -589,6 +591,7 @@ function DocumentBody({
   const isRead = (doc.takenInAs ?? []).length > 0;
   const about = (
     <>
+      <OtherPapers doc={doc} roles={roles} log={log} />
       <ReadFromIt doc={doc} roles={roles} />
       {privateMode ? <FileFactsCard doc={doc} /> : <MetadataCard doc={doc} />}
       <DuplicatesCard doc={doc} />
@@ -611,6 +614,11 @@ function DocumentBody({
                 {reviewWord(doc.reviewStatus)}
               </Badge>
             </span>
+            {doc.replacedById === undefined ? null : (
+              <Link to="/documents/$id" params={{ id: doc.replacedById }}>
+                {REPLACED}
+              </Link>
+            )}
             {doc.docType === null ? null : <span>{docTypeLabel(doc.docType)}</span>}
             <span>{doc.periodEnd === null ? 'No period' : formatDate(doc.periodEnd)}</span>
             <Links doc={doc} />

@@ -4,6 +4,7 @@ import type { ZodType } from 'zod';
 import { FixedClock } from '@pb/adapters';
 import { addDays, latestQuarterEndOnOrBefore } from '@pb/calc';
 import {
+  bookFile,
   capitalNoticePage,
   changeRequestPage,
   closingDetail,
@@ -20,6 +21,8 @@ import {
   opportunityPage,
   reportPackageList,
   statisticRegister,
+  takeBack,
+  takeBacksWaiting,
   taskPage,
   taskRow,
   underwritingRead,
@@ -158,6 +161,23 @@ describe('My work', () => {
       effectiveFrom: '2026-01-01',
     }).expect(201);
 
+    // A company that was typed in by mistake, asked to be taken back.
+    const entered = bookFile.parse(
+      (
+        await post('ops.one', '/book/entries', {
+          kind: 'company',
+          values: { company: 'Sample Teasel Tools' },
+        }).expect(201)
+      ).body,
+    );
+    const back = `/book/files/${entered.id}/take-back`;
+    const { digest } = takeBack.parse((await get('ops.one', back).expect(200)).body);
+    await post('ops.one', `${back}/commands`, {
+      command: 'ask',
+      reason: 'Typed in by mistake',
+      digest,
+    }).expect(200);
+
     for (const [who, task] of [
       ['ops.one', { title: 'Ask for the budget', dueDate: h.dataset.asOf }],
       [
@@ -288,6 +308,12 @@ describe('My work', () => {
         intakeFilePage,
         who,
       ),
+    correction: async (who) => {
+      const res = await get(who, '/book/take-backs');
+      return res.status === 403
+        ? null
+        : takeBacksWaiting.parse(res.body).items.map(({ fileId }) => fileId);
+    },
     extraction: async (who) =>
       ids(
         (await all(who, '/extraction/runs?state=Succeeded', extractionRunPage))?.filter(

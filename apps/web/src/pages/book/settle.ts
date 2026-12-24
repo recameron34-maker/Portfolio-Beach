@@ -89,13 +89,15 @@ export function questionsNow(
 
 /* ---- What is asked about totals ---- */
 
-/** What each answer about totals leaves on the rows it reached (apps/api/src/book/asked.ts). */
-const LEFT_BY: Readonly<Record<TotalsQuestion, { about: string | null; no: string }>> = {
-  noneReceived: { about: 'distributions', no: 'some_received' },
-  paidOnce: { about: null, no: 'not_paid_once' },
-};
+/** The note each answer about totals leaves on the rows it reached (apps/api/src/book/asked.ts). */
+const LEFT_BY: Readonly<Record<TotalsQuestion, { yes: string; about: string | null; no: string }>> =
+  {
+    noneReceived: { yes: 'from_answer', about: 'distributions', no: 'some_received' },
+    paidOnce: { yes: 'from_answer', about: null, no: 'not_paid_once' },
+    sameNotice: { yes: 'corrects_notice', about: null, no: 'another_notice' },
+  };
 
-/** The rows a yes gave something: the payments it made, or the rows read with nothing received. */
+/** The rows a yes gave something: the payments it made, those read with nothing received, or the notices that correct one on record. */
 export const givenBy = (
   question: TotalsQuestion,
   sheet: string,
@@ -105,7 +107,7 @@ export const givenBy = (
     (row) =>
       row.sheet === sheet &&
       row.findings.some(
-        ({ code, field }) => code === 'from_answer' && field === LEFT_BY[question].about,
+        ({ code, field }) => code === LEFT_BY[question].yes && field === LEFT_BY[question].about,
       ),
   );
 

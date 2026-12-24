@@ -83,3 +83,40 @@ export function useActionLog(): ActionLog {
   const list = useCallback<ActionLog['list']>((tone, text) => add(tone, text, true), [add]);
   return { latest: entries.find(({ isSaid }) => !isSaid) ?? null, entries, record, list };
 }
+
+/**
+ * A command takes its own button with it when nothing is left for it: the focus then goes to what
+ * it did, the status with this id. A person who opened something else while it was on its way stays
+ * there. The answer is to be called when the command was carried out; `shown` is what it changes.
+ */
+export function useFocusOnDone(statusId: string, shown: unknown): () => void {
+  const acted = useRef(false);
+  useEffect(() => {
+    if (!acted.current) return;
+    // A moment later: what keeps the focus inside a dialog while it is open has to see that the
+    // button lost it, or the helpers it put at both ends of the page stay in the way of Tab.
+    const led = setTimeout(() => {
+      acted.current = false;
+      if (document.activeElement === document.body) document.getElementById(statusId)?.focus();
+    });
+    return () => clearTimeout(led);
+  }, [shown, statusId]);
+  return useCallback(() => {
+    acted.current = true;
+  }, []);
+}
+
+/**
+ * Does one thing at a time. A button is seen to wait a moment after it was pressed: a press that
+ * comes before that is the same one, and what it asks for is asked for once.
+ */
+export function useOneAtATime(): (step: () => Promise<void>) => void {
+  const isRunning = useRef(false);
+  return useCallback((step) => {
+    if (isRunning.current) return;
+    isRunning.current = true;
+    void step().finally(() => {
+      isRunning.current = false;
+    });
+  }, []);
+}

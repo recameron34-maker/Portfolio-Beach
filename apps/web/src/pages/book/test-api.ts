@@ -52,6 +52,8 @@ import {
   totalKey,
 } from '@pb/validation';
 import type { BookField } from '@pb/validation';
+import { standInDoubles } from './test-doubles.js';
+import { standInTakeBacks } from './test-take-back.js';
 
 /*
  * A stand-in for the API of the book while it is written beside these pages (decision 0041), for
@@ -989,6 +991,26 @@ const GATES: readonly { method: string; path: RegExp; roles: readonly string[] }
     path: /^\/book\/files\/[^/]+\/totals$/,
     roles: ['operations', 'deal_team', 'approver'],
   },
+  {
+    method: 'GET',
+    path: /^\/book\/(?:files\/[^/]+\/take-back|take-backs|records\/[^/]+\/[^/]+\/origins)$/,
+    roles: ['operations', 'deal_team', 'approver', 'auditor'],
+  },
+  {
+    method: 'POST',
+    path: /^\/book\/files\/[^/]+\/take-back\/commands$/,
+    roles: ['operations', 'deal_team', 'approver'],
+  },
+  {
+    method: 'GET',
+    path: /^\/book\/doubles(?:\/.+)?$/,
+    roles: ['operations', 'deal_team', 'approver', 'auditor'],
+  },
+  {
+    method: 'POST',
+    path: /^\/book\/doubles\/.+\/commands$/,
+    roles: ['operations', 'deal_team', 'approver'],
+  },
   { method: 'POST', path: /^\/book\/entries$/, roles: ['operations', 'deal_team', 'approver'] },
   {
     method: 'GET',
@@ -1907,6 +1929,27 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     };
   };
 
+  const takeBacks = standInTakeBacks({
+    files: () => [...files.values()],
+    held,
+    roles: () => options.roles?.() ?? ['operations'],
+    free: (file) => {
+      const all = [...files].map(([key, one]) => [one.id === file.id ? one.id : key, one] as const);
+      files.clear();
+      for (const [key, one] of all) files.set(key, one);
+    },
+    problem,
+    dayWords,
+    now: TODAY,
+  });
+
+  const twice = standInDoubles({
+    held,
+    roles: () => options.roles?.() ?? ['operations'],
+    problem,
+    now: TODAY,
+  });
+
   const promote = (row: BookRow, from: string): void => {
     const values = resolved(row.kind, row.values, row.links);
     openNames(row.kind, values, from);
@@ -1959,6 +2002,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     const apart = heldByTotals(file, reason);
     if (apart !== null) return apart;
     if (!stoodBefore.has(file.id)) stoodBefore.set(file.id, holdsNow());
+    takeBacks.before(file);
     for (const row of chosen)
       if (row.status === 'validated')
         promote(row, `${file.fileName}, row ${row.row} of ${row.sheet}`);
@@ -2032,6 +2076,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       'entry',
     );
     const row = file.rows[0];
+    takeBacks.before(file);
     if (known !== undefined && row !== undefined) {
       const now = resolved(body.kind, values, judged.links);
       openNames(body.kind, now, `Entered in the ${form}`);
@@ -2045,6 +2090,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
         return [{ label: `${field.label}${at}`, field: key, before: was, after }];
       });
       if (row.changes.length === 0) row.effect = 'unchanged';
+      row.recordId = known.id;
       Object.assign(known, {
         values: now,
         title: titleOf(body.kind, now),
@@ -2061,9 +2107,10 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     const limit = Number(params.get('limit') ?? '100');
     const from = Number(params.get('cursor') ?? '0');
     /** The names a record can be found by. */
-    const names = ({ title, values }: BookRecord): string =>
+    const names = ({ title, values, otherNames = [] }: BookRecord): string =>
       [
         title,
+        ...otherNames,
         values.investmentNumber,
         ...bookFieldsOf(kind).map(({ key, type }) => (type === 'name' ? values[key] : '')),
       ]
@@ -2115,6 +2162,13 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
             fileFindings: [],
             exceptions: 0,
             rowVersion: 1,
+            ...(file.takenBack !== undefined
+              ? { outcome: file.takenBack.isPart ? 'partly_taken_back' : 'taken_back' }
+              : file.takeBackAsked === true
+                ? { outcome: 'take_back_asked' }
+                : file.setAside !== undefined
+                  ? { outcome: 'set_aside' }
+                  : {}),
           };
         }),
       nextCursor: null,
@@ -2148,6 +2202,8 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     }
     if (method === 'POST' && path === '/documents') return keep(body as DocumentAddBody);
     if (method === 'POST' && path === '/book/entries') return enter(body as BookEntryBody);
+    const taken = takeBacks.answer(method, path, body) ?? twice.answer(method, path, body);
+    if (taken !== null) return taken;
     const one = /^\/book\/files\/([0-9a-f-]+)(\/commands|\/totals)?$/.exec(path);
     if (one !== null) {
       const file = [...files.values()].find((candidate) => candidate.id === one[1]);

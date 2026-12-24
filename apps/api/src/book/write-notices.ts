@@ -96,10 +96,12 @@ async function correctNotices(work: Work, notices: readonly Correction[]): Promi
       update mon.capital_notice n
          set investment_id = x.investment_id, commitment_id = x.commitment_id,
              vehicle_id = x.vehicle_id, notice_type = x.notice_type, issue_date = x.issue_date,
-             due_date = x.due_date, amount = x.amount, currency = x.currency
+             due_date = x.due_date, amount = x.amount, currency = x.currency,
+             source_document_id = coalesce(x.source_document_id, n.source_document_id)
         from jsonb_to_recordset(${list})
           as x(id uuid, investment_id uuid, commitment_id uuid, vehicle_id uuid, notice_type text,
-               issue_date date, due_date date, amount numeric, currency text, state text)
+               issue_date date, due_date date, amount numeric, currency text, state text,
+               source_document_id uuid)
        where n.id = x.id and n.state::text = x.state
       returning n.id`,
     notices.map(({ write, row, corrects }) => {
@@ -115,6 +117,8 @@ async function correctNotices(work: Work, notices: readonly Correction[]): Promi
         amount: write.amount,
         currency: row.currency ?? corrects.currency,
         state: corrects.state,
+        // The paper it is put right by is the one it is read on now; a form names none.
+        source_document_id: work.lineage(row).sourceDocumentId,
       };
     }),
   );

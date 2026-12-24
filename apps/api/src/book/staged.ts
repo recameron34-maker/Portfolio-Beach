@@ -32,11 +32,14 @@ import { z } from 'zod';
 import type { NamedKind } from '../audit/records.js';
 import { inChunks } from '../common/batch.js';
 import { plural } from '../common/format.js';
+import { otherPapersOf } from '../documents/other-papers.js';
 import { loadHeader } from '../intake/stage.js';
 import type { FileHeader } from '../intake/stage.js';
 import { withCurrenciesTaken } from './currency-words.js';
 import { FIGURE_KINDS } from './model.js';
 import type { PlannedRow, Text, Walled } from './model.js';
+import { outcomeOf } from './outcome.js';
+import type { Outcome } from './outcome.js';
 import { pageOf } from './paper.js';
 import { figuresShown, keptFigures } from './standing.js';
 import type { KeptFigures } from './standing.js';
@@ -122,6 +125,8 @@ export interface StagedBookRow {
   targetId: string | null;
   changes: BookChange[];
   findings: BookFinding[];
+  /** What it wrote was taken back since (decision 0041 D39). */
+  isOut?: boolean;
 }
 
 /** The place in its file a row was read from. */
@@ -205,6 +210,9 @@ export function cellsIn(
  */
 export const locatorOf = (fileId: string, rowNo: number): string =>
   `intake_file:${fileId}/row:${rowNo}`;
+/** The same of a row of stg.intake_row, by its name in a statement. */
+export const locatorIn = (row: string): SQL =>
+  sql.raw(`'intake_file:' || ${row}.intake_file_id || '/row:' || ${row}.row_no`);
 export const LOCATOR = /^intake_file:([0-9a-f-]{36})\/row:(\d+)$/;
 
 /** A row that reads well waits for approval; one with a problem waits for whoever settles it. */
@@ -319,6 +327,7 @@ const parseRow = (row: {
   no: number;
   status: StagingState;
   targetId: string | null;
+  isOut: boolean;
   payload: unknown;
   diff: unknown;
   validation: unknown;
@@ -327,6 +336,7 @@ const parseRow = (row: {
   no: row.no,
   status: row.status,
   targetId: row.targetId,
+  isOut: row.isOut,
   payload: payloadShape.parse(row.payload),
   changes: diffShape.parse(row.diff).changes,
   findings: z.array(bookFinding).parse(row.validation).map(asItStands),
@@ -345,7 +355,13 @@ export const asStaged = (row: RowToStage): StagedBookRow => ({
 
 const r = schema.intakeRow;
 /** What a decision changes of a staged row, beside what only its policy reads. */
-const DECIDED = { id: r.id, no: r.rowNo, status: r.status, targetId: r.targetId };
+const DECIDED = {
+  id: r.id,
+  no: r.rowNo,
+  status: r.status,
+  targetId: r.targetId,
+  isOut: sql<boolean>`${r.takenOutBy} is not null`,
+};
 
 const inFull = async (tx: Tx, which: SQL): Promise<StagedBookRow[]> =>
   (
@@ -466,10 +482,12 @@ export async function loadBookFile(
   const fileHash = kept.fileHash ?? null;
   const documentId =
     fileHash === null ? undefined : (await documentsKeeping(tx, [fileHash])).get(fileHash);
+  const others = documentId === undefined ? [] : await otherPapersOf(tx, documentId);
   const cellsOf = cellsIn(reading.sheets);
   const totals = kept.expected ?? [];
   const expected = hidden > 0 ? [] : await withNames(tx, totals);
   const figures = kept.figures ?? null;
+  const became = await outcomeOf(tx, fileId, fileHash, rows);
   return {
     header,
     source,
@@ -485,7 +503,7 @@ export async function loadBookFile(
       receivedAt: header.file.receivedAt,
       receivedBy: header.file.receivedBy,
       status: header.file.status,
-      rows: rows.map(({ id, status, targetId, payload, changes, findings }) => ({
+      rows: rows.map(({ id, status, targetId, payload, changes, findings, isOut }) => ({
         id,
         sheet: payload.sheet,
         row: payload.row,
@@ -499,6 +517,8 @@ export async function loadBookFile(
         changes,
         findings,
         status,
+        ...decidedOf(became, id),
+        ...(isOut === true ? { takenBack: true } : {}),
       })),
       sheets: withCurrenciesTaken(
         reading.sheets,
@@ -512,11 +532,21 @@ export async function loadBookFile(
       findings: [...reading.findings, ...rowsNotShown(hidden)],
       duplicate: false,
       ...(documentId === undefined ? {} : { documentId }),
+      ...(others.length === 0 ? {} : { otherPapers: others }),
       ...(expected.length === 0 ? {} : { expected }),
-      ...(figures === null ? {} : { figures: await figuresShown(tx, figures) }),
+      // What a file did to the figures is no longer so once it was taken back.
+      ...(figures === null || became.file.takenBack !== undefined
+        ? {}
+        : { figures: await figuresShown(tx, figures) }),
+      ...became.file,
     },
   };
 }
+
+const decidedOf = ({ decided }: Outcome, rowId: string): Pick<BookRow, 'decided'> => {
+  const said = decided.get(rowId);
+  return said === undefined ? {} : { decided: said };
+};
 
 /**
  * The document that keeps each file, by the hash of its content, for a reader who may open it: the
