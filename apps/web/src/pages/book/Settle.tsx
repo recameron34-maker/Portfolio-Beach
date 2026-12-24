@@ -24,10 +24,13 @@ import {
 } from './answers.js';
 import { AnswerGave, AskedRows } from './AskedRows.js';
 import {
+  columnName,
   columnPlace,
   count,
+  givesPapers,
   INVESTMENT_NUMBER,
   isPaper,
+  isReadByWords,
   partyWord,
   rowsText,
   sheetFindings,
@@ -192,10 +195,11 @@ function FactAnswer({
   );
 }
 
+/** What a column is known by where one is chosen: its heading, and its letter or its cell. */
 const headingOf = (column: BookSheet['columns'][number], paper: boolean): string => {
   const heading = column.heading.trim();
-  if (heading === '') return upperFirst(columnPlace(column.letter));
-  return paper ? heading : `${column.letter}, ${heading}`;
+  if (heading === '') return upperFirst(columnPlace(columnName(column)));
+  return paper ? heading : `${columnName(column)}, ${heading}`;
 };
 
 /** The column, or figure of a paper, that holds what the sheet seems not to give: one not read yet. */
@@ -208,16 +212,18 @@ function ColumnAnswer({
 }: {
   label: string;
   sheet: BookSheet;
+  /** The sheet is one of a PDF, whose figures have no cells to be known by. */
   paper: boolean;
   said: string | null;
   onSay: (letter: string | null) => void;
 }): ReactNode {
   const chosen = sheet.columns.find((column) => column.letter === said);
   const free = sheet.columns.filter((column) => column.field === null || column.letter === said);
+  const byWords = isReadByWords(paper, sheet);
   return (
     <FluentField label={label}>
       <Dropdown
-        placeholder={paper ? 'Choose a figure' : 'Choose a column'}
+        placeholder={byWords ? 'Choose a figure' : 'Choose a column'}
         value={chosen === undefined ? '' : headingOf(chosen, paper)}
         selectedOptions={said === null ? [] : [said]}
         onOptionSelect={(_e, data) =>
@@ -225,7 +231,7 @@ function ColumnAnswer({
         }
       >
         <Option value="" text="">
-          {paper ? 'None of them' : 'No column'}
+          {byWords ? 'None of them' : 'No column'}
         </Option>
         {free.map((column) => (
           <Option key={column.letter} value={column.letter} text={headingOf(column, paper)}>
@@ -360,6 +366,7 @@ function NeedQuestion({
   others: readonly BookSheet[];
   /** The paper itself, when the question is what it is about. */
   subject: BookRow | undefined;
+  /** The sheet is one of a PDF: what it lacks can be pointed at on its page. */
   paper: boolean;
   /** The file has more than one sheet that is read, so the question says which it is about. */
   sheetNamed: boolean;
@@ -378,18 +385,19 @@ function NeedQuestion({
   // A question that is about no field of ours is still asked: its answer goes back as typed.
   const field: BookField = known ?? { key: item.field, label: item.label, type: 'text' };
   const { same } = item;
+  const byWords = isReadByWords(paper, sheet);
   const text = same === undefined ? '' : valueText(field, same, null);
   const likely =
     same === undefined
       ? undefined
-      : paper
+      : byWords
         ? { value: same, words: text, from: 'as it is known' }
         : { value: same, words: `The same: ${text}`, from: 'as the other rows have it' };
   const sayFor = (value: string | null): void =>
     onSay((c) =>
       sayOfEach(c, [sheet, ...others], (now, one) => sayFact(now, one, item.field, value)),
     );
-  const inColumn = !paper && FIGURES.has(field.type);
+  const inColumn = !byWords && FIGURES.has(field.type);
   const hasFreeColumn = sheet.columns.some((one) => one.field === null || one.letter === column);
   const misread = sheet.columns.find((one) => one.letter === item.column);
   const answer =
@@ -403,13 +411,13 @@ function NeedQuestion({
     ) : misread !== undefined && sheet.kind !== null ? (
       <div>
         <span className="pb-book-answers-label" aria-hidden="true">
-          {upperFirst(columnPlace(misread.letter))} holds
+          {upperFirst(columnPlace(columnName(misread)))} holds
         </span>
         <ColumnChoice
           sheet={sheet}
           kind={sheet.kind}
           column={misread}
-          paper={paper}
+          paper={byWords}
           onSay={onSay}
         />
       </div>
@@ -433,7 +441,13 @@ function NeedQuestion({
         {known !== undefined && hasFreeColumn ? (
           <ColumnAnswer
             label={
-              inColumn ? field.label : paper ? 'Or it is on the paper as' : 'Or a column holds it'
+              inColumn
+                ? field.label
+                : paper
+                  ? 'Or it is on the paper as'
+                  : byWords
+                    ? 'Or it is on the sheet as'
+                    : 'Or a column holds it'
             }
             sheet={sheet}
             paper={paper}
@@ -466,13 +480,14 @@ function NeedQuestion({
       ? ''
       : others.length > 0
         ? `For ${joinList([sheet, ...others].map(calledAs))}`
-        : [...(sheetNamed ? [sheet.name] : []), ...(paper ? [] : [rowsText(sheet.rowCount)])].join(
-            ', ',
-          );
+        : [
+            ...(sheetNamed ? [sheet.name] : []),
+            ...(byWords ? [] : [rowsText(sheet.rowCount)]),
+          ].join(', ');
   return (
     <Question answered={answered} meta={about === '' ? undefined : about} answer={answer}>
       {/* "It was not found on the paper" needs its subject. */}
-      {paper && known !== undefined && subject === undefined ? (
+      {byWords && known !== undefined && subject === undefined ? (
         <>
           <strong>{item.label}</strong>.{' '}
         </>
@@ -553,7 +568,12 @@ function NameQuestion({
 const REASONS_SHOWN = 4;
 
 /** What to do about rows that cannot be added: a record that is missing is added, a cell corrected. */
-function whatToDo(reasons: readonly ProblemReason[], one: boolean, paper: boolean): ReactNode {
+function whatToDo(
+  reasons: readonly ProblemReason[],
+  one: boolean,
+  /** Whose figures they are: a paper its sender made, or none. */
+  paper: 'paper' | 'workbook' | null,
+): ReactNode {
   const helps = new Set(reasons.map((reason) => reason.help));
   const only = helps.size === 1;
   const records = <Link to="/data/records">Records</Link>;
@@ -565,8 +585,12 @@ function whatToDo(reasons: readonly ProblemReason[], one: boolean, paper: boolea
       </>
     );
   // A paper is what its sender printed: nothing in it is there to be corrected.
-  if (paper)
-    return <>Enter its figures under {records}, or ask the sender for a corrected paper.</>;
+  if (paper !== null)
+    return (
+      <>
+        Enter its figures under {records}, or ask the sender for a corrected {paper}.
+      </>
+    );
   if (helps.has('record'))
     return (
       <>
@@ -594,9 +618,9 @@ function ProblemRows({
   const reasons = problemReasons(reading);
   const [first] = reasons;
   const one = rows === 1;
-  const paper = isPaper(reading);
+  const paper = isPaper(reading) ? 'paper' : givesPapers(reading) ? 'workbook' : null;
   // A paper that is one record is not a row of anything.
-  const isOneRecord = paper && reading.rows.length === 1;
+  const isOneRecord = paper !== null && reading.rows.length === 1;
   return (
     <Question
       answered={false}
@@ -718,7 +742,7 @@ export function SettleSection({
               sheet={sheet}
               others={sharesAnswer(reading.sheets, file.choices, sheet, item.field)}
               subject={
-                paper && item.field === INVESTMENT_NUMBER
+                isReadByWords(paper, sheet) && item.field === INVESTMENT_NUMBER
                   ? reading.rows.find((row) => row.sheet === item.sheet)
                   : undefined
               }

@@ -30,6 +30,7 @@ import {
   isFigure,
   isFromAnswer,
   isNearInFile,
+  isReadByWords,
   isUnplaced,
   isWordAsked,
   lowerFirst,
@@ -405,6 +406,8 @@ function useGrowing(
 interface Group {
   key: string;
   sheet: string;
+  /** How a person says that they checked all of it, where that is asked. */
+  checked: string;
   kind: BookKind;
   columns: BookField[];
   /** What is said once over its rows, and what each of its sheets needs. */
@@ -418,6 +421,12 @@ interface Group {
   paged: boolean;
   rows: NamedRow[];
 }
+
+/** What a tick for several rows at once says, by where they stand. */
+const wholeChecked = (paper: boolean, sheet: BookSheet | undefined): string =>
+  paper
+    ? 'Every figure of it is checked against its page'
+    : `Every ${isReadByWords(paper, sheet) ? 'figure' : 'row'} of it is checked against the workbook`;
 
 /** What stands over payments that no line of the file holds. */
 const madeWords = (by: By): string =>
@@ -485,11 +494,7 @@ function GroupRows({
       ) : null}
       {whole === undefined || whole === null ? null : (
         <p className="pb-book-row-check">
-          <CheckedBox
-            check={whole}
-            label="Every figure of it is checked against its page"
-            about={group.sheet}
-          />
+          <CheckedBox check={whole} label={group.checked} about={group.sheet} />
         </p>
       )}
       {once.map((one) => (
@@ -578,9 +583,12 @@ function linkWords(link: BookLink, taken: boolean): string {
   }
 }
 
-/** One paper is one record, unless it lists several: then its rows are counted as a sheet's are. */
+/**
+ * One paper is one record, and so is a sheet of a workbook that is laid out as one; unless it
+ * lists several: then its rows are counted as a sheet's are.
+ */
 const isOneRecord = (paper: boolean, sheet: BookSheet | undefined): boolean =>
-  paper && sheet?.rowCount === 1;
+  isReadByWords(paper, sheet) && sheet?.rowCount === 1;
 
 /**
  * Where a payment made from an answer has a value from: the field of its holding that gives it, or
@@ -619,7 +627,7 @@ function RowDetails({
   const findings = findingsInOrder(row).filter(
     (finding) =>
       !(finding.severity === 'error' && isAskedAbove(finding, needs, row)) &&
-      !(paper && isUnplaced(finding)),
+      !(isReadByWords(paper, sheet) && isUnplaced(finding)),
   );
   const cameForPage = usePaper()?.cameForPage === true;
   const pointing = usePointing();
@@ -845,6 +853,7 @@ export function RowsSection({
         {
           key,
           sheet: name,
+          checked: wholeChecked(paper, sheetOf(sheets, first.row)),
           kind,
           columns: columnsFor(kind, own),
           once,

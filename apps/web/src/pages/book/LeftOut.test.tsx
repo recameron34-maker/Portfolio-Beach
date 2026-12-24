@@ -83,6 +83,49 @@ describe('a total that a paper prints', () => {
   });
 });
 
+describe('what a sheet that is laid out as a paper says besides', () => {
+  const page: BookSheet = {
+    ...sheet([], []),
+    name: 'Q2 2026',
+    headerRow: null,
+    columns: [
+      {
+        letter: 'K',
+        heading: 'Management fees',
+        field: null,
+        scale: '1',
+        samples: ['x'],
+        cell: 'B9',
+      },
+    ],
+  };
+
+  it('is said in the words of its reader, and not column by column', () => {
+    const besides: BookFinding = {
+      ...said(9, 'no_field', 'note'),
+      message: 'The sheet also gives figures the book has no field for: management fees 75,000.',
+    };
+    render(
+      <LeftOutSection
+        sheets={[{ ...page, findings: [besides] }]}
+        rows={[]}
+        paper={false}
+        choices={{}}
+      />,
+    );
+    const [line, ...others] = within(screen.getByRole('list', { name: 'Left out' })).getAllByRole(
+      'listitem',
+    );
+    expect(line).toHaveTextContent(`Other figures${besides.message}`);
+    expect(others).toEqual([]);
+  });
+
+  it('is nothing where every figure has its place', () => {
+    render(<LeftOutSection sheets={[page]} rows={[]} paper={false} choices={{}} />);
+    expect(screen.getByText('Nothing: every figure found on it has its place')).toBeInTheDocument();
+  });
+});
+
 describe('what a page of labels says and the portal keeps nowhere', () => {
   it('is named by the cell of its label', () => {
     const page: BookSheet = {

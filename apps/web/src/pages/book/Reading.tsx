@@ -31,6 +31,7 @@ import {
   count,
   isFromAnswer,
   isPaper,
+  isReadByWords,
   isUnknown,
   noticeTone,
   openedByParty,
@@ -41,7 +42,7 @@ import {
   thingsToSettle,
   whyNoRows,
 } from './book.js';
-import { addCheckedWords, CHECK_FIRST, checkedNow, checksOf, leftUnchecked } from './checked.js';
+import { addCheckedWords, checkedNow, checkFirst, checksOf, leftUnchecked } from './checked.js';
 import type { Checks } from './checked.js';
 import { sayExcept, sayRowLeftOut, saySheetUsed } from './choices.js';
 import { UntilKnown } from './CouldNotLoad.js';
@@ -148,7 +149,7 @@ function whyBlocked(
   if (before === null) return 'Looking up what was added from this file before.';
   const { rows, forApprover, forDealTeam, toSettle } = addable(reading.rows, roles);
   if (rows.length > 0)
-    return checks !== null && checkedNow(rows, checks).papers === 0 ? CHECK_FIRST : null;
+    return checks !== null && checkedNow(rows, checks).papers === 0 ? checkFirst(checks) : null;
   if (forDealTeam.length > 0)
     return forApprover.length > 0
       ? 'What is in it is added by others: an approver, and the deal team. Send it for review.'
@@ -257,7 +258,8 @@ function AddBar({
       : left === null && again === ''
         ? 'Add to the book'
         : `Add ${rowsText(rows.length)}${again}`;
-  const unchecked = checked === null ? null : leftUnchecked(checked.open);
+  const unchecked =
+    checks === null || checked === null ? null : leftUnchecked(checked.open, checks);
   const open = whatStaysOpen(reading, file.choices);
   const apart = totals === null ? [] : openTotals(reading, totals);
   const note = (
@@ -432,14 +434,17 @@ function LeaveOutButton({
   const close = usePanelClose();
   const sheet = reading.sheets.find((one) => one.name === row.sheet);
   const paper = isPaper(reading);
+  // A paper is one record and is left out whole, and so is a sheet that is laid out as one.
+  const whole = isReadByWords(paper, sheet);
   // The companies of a fund's report are taken together: its reader leaves none of them out.
-  if (sheet === undefined || (paper && sheet.rowCount > 1)) return null;
+  if (sheet === undefined || (whole && sheet.rowCount > 1)) return null;
   const made = isFromAnswer(row);
+  const ofSheet = sheet.account === undefined ? 'sheet' : 'account';
   return (
     <Button
       onClick={() => {
         say(file.key, (choices) =>
-          paper
+          whole
             ? saySheetUsed(choices, sheet, false)
             : made
               ? sayExcept(choices, sheet, 'paidOnce', row.row, true)
@@ -448,7 +453,7 @@ function LeaveOutButton({
         close();
       }}
     >
-      Leave this {paper ? 'paper' : made ? 'payment' : 'row'} out
+      Leave this {paper ? 'paper' : whole ? ofSheet : made ? 'payment' : 'row'} out
     </Button>
   );
 }
@@ -513,7 +518,12 @@ function WhatWasRead({ file, roles }: { file: HeldFile; roles: readonly string[]
     <KeepPlace>
       <TakenBefore file={file} reading={reading} before={before} roles={roles} />
       {notes}
-      <AccountsSection file={file} reading={reading} isSaidAbove={(finding) => finding === why} />
+      <AccountsSection
+        file={file}
+        reading={reading}
+        paper={paper}
+        isSaidAbove={(finding) => finding === why}
+      />
       <TotalsNotice sheets={reading.sheets} />
       <SettleSection
         file={file}

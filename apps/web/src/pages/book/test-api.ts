@@ -119,6 +119,8 @@ export const STAND_IN_FILES = {
   letter: 'letter.pdf',
   /** Two statements in one PDF, a paper each. */
   bundle: 'two-statements.pdf',
+  /** Two statements in a workbook, each laid out on a sheet of its own as its paper is. */
+  laidOut: 'capital-accounts.xlsx',
   /** A capital call that says where to pay. */
   call: 'capital-call.pdf',
   /** A capital call that lists every partner of the fund: two of our vehicles stand among them. */
@@ -215,6 +217,8 @@ interface StandInSheet {
    * the values, and this is the words each value was read from.
    */
   quotes?: readonly string[];
+  /** It is a sheet of a workbook all the same, laid out as a paper is: each figure has a cell. */
+  isLaidOut?: true;
   /** The page of a paper each of its figures stands on. */
   pages?: readonly number[];
   /** The fields a paper contradicts itself in: a person says whether they stand as printed. */
@@ -866,6 +870,15 @@ const FILES: Readonly<Record<string, () => readonly StandInSheet[]>> = {
       ),
     },
   ],
+  [STAND_IN_FILES.laidOut]: () =>
+    ['2026-06-30', '2026-03-31'].map((day, at): StandInSheet => ({
+      ...statementPaper,
+      isLaidOut: true,
+      name: `Q${2 - at} 2026`,
+      rows: statementPaper.rows.map((line) =>
+        line.map((cell) => (cell === '2026-06-30' ? day : cell)),
+      ),
+    })),
 };
 
 /* ---- The pages of a paper ---- */
@@ -1482,8 +1495,10 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     const kind = said?.kind ?? sheet.kind;
     const isRead = sheet.kind !== null && sheet.isLeft !== true;
     const use = (said?.use ?? isRead) && kind !== null && sheet.rows.length > 0;
-    const { quotes, listed } = sheet;
+    const { quotes, listed, isLaidOut } = sheet;
     const isPaper = quotes !== undefined;
+    /** Where a figure stands on a sheet that is laid out as a paper: beside its words. */
+    const cellAt = (at: number): string => `B${at + 1}`;
     const headerRow = isPaper ? null : (said?.headerRow ?? sheet.headerRow);
     const scale = said?.scale ?? sheet.scale ?? '1';
     const asRead = kind === sheet.kind && headerRow === sheet.headerRow;
@@ -1518,7 +1533,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
         field: chosen === undefined ? own : chosen,
         scale,
         samples: samples.slice(0, 3),
-        ...(isPaper ? onPage(at) : {}),
+        ...(isLaidOut === true ? { cell: cellAt(at) } : isPaper ? onPage(at) : {}),
       };
     });
     // What a person pointed at goes to its field, and what was read for the field is left out.
@@ -1644,8 +1659,16 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
         columns.forEach((column, c) => {
           if (column.field === null) return;
           const { page = 1, place, pointed } = column;
-          take(column.field, line[c] ?? '', isPaper ? `page ${page}` : `${column.letter}${at}`);
-          if (isPaper)
+          const where = column.cell ?? (isPaper ? `page ${page}` : `${column.letter}${at}`);
+          take(column.field, line[c] ?? '', where);
+          if (column.cell !== undefined)
+            places[column.field] = {
+              column: column.heading,
+              page: null,
+              cell: column.cell,
+              words: null,
+            };
+          else if (isPaper)
             places[column.field] = {
               column: column.heading,
               page,

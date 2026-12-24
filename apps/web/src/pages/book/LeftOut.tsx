@@ -12,6 +12,7 @@ import {
   columnPlace,
   count,
   isApart,
+  isReadByWords,
   isSheetLeftOut,
   isUnknown,
   isUnplaced,
@@ -167,19 +168,27 @@ function skippedTogether(
 }
 
 /** The accounts of a paper that are not read: they are counted here, and named in the list of them. */
-function accountsLeft(sheets: readonly BookSheet[], named: boolean): Left[] {
+function accountsLeft(
+  sheets: readonly BookSheet[],
+  { named, paper }: { named: boolean; paper: boolean },
+): Left[] {
+  const whole = paper ? 'paper' : 'sheet';
   const papers = new Map<string, number>();
   for (const { use, account } of sheets)
     if (!use && account !== undefined) papers.set(account.of, (papers.get(account.of) ?? 0) + 1);
   return [...papers].map(([paper, n]) => ({
     key: `accounts|${paper}`,
     where: named && papers.size > 1 ? paper : 'Other accounts',
-    why: `${n === 1 ? '1 account of the paper is' : `${count(n)} accounts of the paper are`} not read. The list above names ${n === 1 ? 'it' : 'them'}.`,
+    why: `${n === 1 ? `1 account of the ${whole} is` : `${count(n)} accounts of the ${whole} are`} not read. The list above names ${n === 1 ? 'it' : 'them'}.`,
   }));
 }
 
 /** What a paper says besides: figures the book has no field for, and lines left for a person. */
-function leftOnPaper(sheet: BookSheet, rows: readonly BookRow[], named: boolean): Left[] {
+function leftOnPaper(
+  sheet: BookSheet,
+  rows: readonly BookRow[],
+  { named, paper }: { named: boolean; paper: boolean },
+): Left[] {
   const own = rows.filter((row) => row.sheet === sheet.name).flatMap((row) => row.findings);
   const where = (what: string): string => (named ? sheet.name : what);
   return [
@@ -188,7 +197,10 @@ function leftOnPaper(sheet: BookSheet, rows: readonly BookRow[], named: boolean)
       .map(({ message }) => ({ where: where('Other figures'), why: message })),
     ...sheet.findings
       .filter(({ code }) => code === 'paper_note')
-      .map(({ message }) => ({ where: where('On the paper'), why: message })),
+      .map(({ message }) => ({
+        where: where(paper ? 'On the paper' : 'On the sheet'),
+        why: message,
+      })),
   ].map((left, at) => ({ key: `paper|${sheet.name}|${at}`, ...left }));
 }
 
@@ -206,7 +218,7 @@ export function LeftOutSection({
 }: {
   sheets: readonly BookSheet[];
   rows: readonly BookRow[];
-  /** The file is a PDF: what is left of it is said by its reader and not column by column. */
+  /** The file is a PDF. What is left of a paper is said by its reader and not column by column. */
   paper: boolean;
   choices: BookChoices;
   /** Set where what was left out can still be read. */
@@ -216,6 +228,8 @@ export function LeftOutSection({
   const at = (sheet: BookSheet, place: string): string =>
     named ? `${sheet.name}, ${place}` : place.charAt(0).toUpperCase() + place.slice(1);
   const read = sheets.filter((sheet) => sheet.use);
+  const byWords = read.filter((sheet) => isReadByWords(paper, sheet));
+  const inColumns = read.filter((sheet) => !isReadByWords(paper, sheet));
   const left: Left[] = [
     ...withoutOtherAccounts(sheets)
       .filter((sheet) => !sheet.use)
@@ -232,9 +246,9 @@ export function LeftOutSection({
                   .map((finding) => finding.message)
                   .join(' '),
       })),
-    ...accountsLeft(sheets, named),
-    ...(paper ? read : []).flatMap((sheet) => leftOnPaper(sheet, rows, named)),
-    ...(paper ? [] : read).flatMap((sheet) =>
+    ...accountsLeft(sheets, { named, paper }),
+    ...byWords.flatMap((sheet) => leftOnPaper(sheet, rows, { named, paper })),
+    ...inColumns.flatMap((sheet) =>
       sheet.columns
         .filter((column) => column.field === null && column.samples.length > 0)
         .map((column) => ({
@@ -299,7 +313,7 @@ export function LeftOutSection({
       {left.length === 0 ? (
         <EmptyLine
           title={
-            paper
+            byWords.length > 0
               ? 'Nothing: every figure found on it has its place'
               : 'Nothing: everything in the file was read'
           }

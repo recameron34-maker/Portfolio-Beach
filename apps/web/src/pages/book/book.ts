@@ -27,6 +27,7 @@ import {
   bookFieldsOf,
   countryNameOf,
   countsOf,
+  isLaidOut,
   valueKindOf,
   pageOfRow,
 } from '@pb/validation';
@@ -156,6 +157,20 @@ export const fileWord = (kind: BookKind): string =>
 export const isPaper = ({ fileName }: Pick<BookReading, 'fileName'>): boolean =>
   /\.pdf$/i.test(fileName);
 
+/**
+ * Whether a sheet was read by the words beside its figures, as a paper is: one of a PDF, or one of
+ * a workbook that is laid out as a page (decision 0041, D41). Its figures go by what they are
+ * called, and each stands in a place of its own.
+ */
+export const isReadByWords = (paper: boolean, sheet: BookSheet | undefined): boolean =>
+  paper || (sheet !== undefined && isLaidOut(sheet));
+
+/** Whether all a file gives was read so: a PDF, or a workbook of statements laid out as pages. */
+export const givesPapers = (file: Pick<BookReading, 'fileName' | 'sheets'>): boolean => {
+  const read = file.sheets.filter((sheet) => sheet.use && sheet.rowCount > 0);
+  return isPaper(file) || (read.length > 0 && read.every(isLaidOut));
+};
+
 /** What a paper can be, one and several, in the words such a document goes by. */
 const PAPER_WORDS: Partial<Record<BookKind, readonly [string, string]>> = {
   statement: ['Capital account statement', 'capital account statements'],
@@ -269,7 +284,7 @@ export function whatItIs(sheets: readonly BookSheet[]): string {
     : joinList([...named.slice(0, 2), `${named.length - 2} more kinds`]);
 }
 
-/** "Capital account statement", or "2 capital account statements": what the papers of a PDF are. */
+/** "Capital account statement", or "2 capital account statements": what the papers of a file are. */
 function whatPapersAre(sheets: readonly BookSheet[]): string {
   const kinds = kindsIn(sheets);
   const read = sheets.filter((sheet) => sheet.use && sheet.rowCount > 0);
@@ -307,7 +322,7 @@ export const whyNoRows = (
 /** "Holdings schedule, 42 rows", or "Capital account statement": what a file is and what it holds. */
 export function whatAndHowMany(file: Pick<BookReading, 'fileName' | 'sheets' | 'rows'>): string {
   const { sheets, rows } = file;
-  if (!isPaper(file)) {
+  if (!givesPapers(file)) {
     const made = rows.filter(isFromAnswer).length;
     const besides = made === 0 ? '' : ` and ${paymentsText(made)} from an answer`;
     return `${whatItIs(sheets)}, ${rowsText(rows.length - made)}${besides}`;
@@ -628,7 +643,7 @@ export function cellOf(
   const own = row.cells?.[field]?.cell;
   if (typeof own === 'string') return own;
   const column = columnOf(sheet, field);
-  return column === undefined ? null : `${column.letter}${row.row}`;
+  return column === undefined ? null : (column.cell ?? `${column.letter}${row.row}`);
 }
 
 /** The words of a paper a value was read from, or null for one that stands in no figure. */
@@ -692,6 +707,13 @@ export function fixedFrom(sheet: BookSheet | undefined, field: string): string |
   return from.charAt(0).toUpperCase() + from.slice(1);
 }
 
+/**
+ * What a column goes by for a person: its letter, or the cell of a figure on a sheet that is laid
+ * out as a page. What is said of it still goes by its letter.
+ */
+export const columnName = ({ letter, cell }: Pick<BookColumn, 'letter' | 'cell'>): string =>
+  cell ?? letter;
+
 /** On a page that has a label and its value on each row, the place of a label is its own cell: "A7". */
 const isLabelCell = (letter: string): boolean => /\d$/.test(letter);
 
@@ -721,7 +743,7 @@ export const totalFinding = (sheet: BookSheet, total: StatedTotal): BookFinding 
 /** What the reader says of a sheet that is not about one of its columns or totals. */
 export const sheetFindings = (sheet: BookSheet): BookFinding[] => {
   const elsewhere = new Set([
-    ...sheet.columns.flatMap((column) => columnFindings(sheet, column.letter)),
+    ...sheet.columns.flatMap((column) => columnFindings(sheet, columnName(column))),
     ...sheet.totals.map((total) => totalFinding(sheet, total)),
   ]);
   return sheet.findings.filter((finding) => !elsewhere.has(finding));
@@ -821,7 +843,8 @@ export function withMisreadColumns(reading: BookReading): BookReading {
     }
   if (misfits.size === 0) return reading;
   const asks = (sheet: BookSheet): SheetNeed[] =>
-    sheet.columns.flatMap(({ letter, field, heading }): SheetNeed[] => {
+    // On a page each figure stands by itself: none was misread with others under one heading.
+    (isLaidOut(sheet) ? [] : sheet.columns).flatMap(({ letter, field, heading }): SheetNeed[] => {
       const misfit = misfits.get(keyOf(sheet.name, letter));
       if (misfit === undefined || field === null || misfit.cells.size < MISREAD_FROM) return [];
       const fits = reading.rows.filter(

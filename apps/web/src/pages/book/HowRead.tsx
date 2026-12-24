@@ -17,9 +17,11 @@ import { answersTo } from './answers.js';
 import {
   byHand,
   columnFindings,
+  columnName,
   count,
   factFrom,
   isPaper,
+  isReadByWords,
   isUnknown,
   lowerFirst,
   paperWord,
@@ -50,7 +52,10 @@ const isMoney = (type: BookField['type'] | undefined): boolean =>
 const stillUsed = (problem: string, used: string | null): string =>
   used === null ? problem : `${problem} Until then ${used} is used.`;
 
-/** The row the headings are in, as the spreadsheet counts rows. */
+/**
+ * The row the headings are in, as the spreadsheet counts rows. A sheet that is laid out as a page
+ * has none; a list that was taken for one is read as a list once a person says where they are.
+ */
 function HeaderRowChoice({ sheet, onSay }: { sheet: BookSheet; onSay: Say }): ReactNode {
   const read = sheet.headerRow === null ? '' : String(sheet.headerRow);
   // What is typed until the person is done; after that the field follows what was read.
@@ -68,6 +73,9 @@ function HeaderRowChoice({ sheet, onSay }: { sheet: BookSheet; onSay: Say }): Re
   return (
     <FluentField
       label="Headings are in row"
+      {...(isReadByWords(false, sheet)
+        ? { hint: 'None: each figure has its words beside it' }
+        : {})}
       {...(refused
         ? {
             validationState: 'error' as const,
@@ -218,15 +226,16 @@ function ColumnsTable({
   onSay: Say;
 }): ReactNode {
   const { kind } = sheet;
-  const label = `${paper ? 'Figures' : 'Columns'} of ${sheet.name}`;
+  const byWords = isReadByWords(paper, sheet);
+  const label = `${byWords ? 'Figures' : 'Columns'} of ${sheet.name}`;
   return (
     <TableWrap label={label} file={{ none: 'a form' }}>
       <table className="pb-table pb-book-columns" aria-label={label}>
         <thead>
           <tr>
-            <th scope="col">{paper ? 'Figure' : 'Column'}</th>
+            <th scope="col">{byWords ? 'Figure' : 'Column'}</th>
             {kind === null || !sheet.use ? null : (
-              <th scope="col">{paper ? 'Goes to' : 'Holds'}</th>
+              <th scope="col">{byWords ? 'Goes to' : 'Holds'}</th>
             )}
             <th scope="col">{paper ? 'On the paper' : 'In the file'}</th>
           </tr>
@@ -236,11 +245,11 @@ function ColumnsTable({
             const field =
               kind === null || column.field === null ? undefined : bookField(kind, column.field);
             // Why it is left out, or that its heading only comes close to what it is read as.
-            const said = columnFindings(sheet, column.letter);
+            const said = columnFindings(sheet, columnName(column));
             return (
               <tr key={column.letter}>
                 <td>
-                  {paper ? null : <span className="pb-key">{column.letter}</span>}{' '}
+                  {paper ? null : <span className="pb-key">{columnName(column)}</span>}{' '}
                   {column.heading.trim() === '' ? (
                     <span className="pb-meta">No heading</span>
                   ) : (
@@ -256,7 +265,7 @@ function ColumnsTable({
                         sheet={sheet}
                         kind={kind}
                         column={column}
-                        paper={paper}
+                        paper={byWords}
                         onSay={onSay}
                       />
                     )}
@@ -269,7 +278,7 @@ function ColumnsTable({
                         )}
                       </span>
                     ))}
-                    {field?.inFile === undefined || paper ? null : (
+                    {field?.inFile === undefined || byWords ? null : (
                       <span className="pb-cell-sub">{field.inFile}</span>
                     )}
                   </td>
@@ -304,7 +313,7 @@ function ColumnsTable({
 /** What a sheet was read as, in the line that folds it: "Read as holdings, 42 rows, headings in row 4". */
 function sheetLine(sheet: BookSheet, paper: boolean): string {
   if (!sheet.use || sheet.kind === null) return 'Left out';
-  if (paper) {
+  if (isReadByWords(paper, sheet)) {
     const rows = sheet.rowCount === 1 ? '' : `, ${rowsText(sheet.rowCount)}`;
     return `Read as a ${lowerFirst(paperWord(sheet.kind))}${rows}`;
   }
@@ -364,7 +373,7 @@ function SheetRead({
           ))}
           {sheet.confidence === 'likely' && !doubted ? (
             <p className="pb-book-said pb-meta">
-              {paper
+              {isReadByWords(paper, sheet)
                 ? 'This is the likeliest reading of its words. See that each figure goes where it should.'
                 : 'This is the likeliest reading of its headings. See that each column holds what it says.'}
             </p>

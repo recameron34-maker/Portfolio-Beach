@@ -29,10 +29,13 @@ function whoseWords({ account: { name, known } }: AccountSheet): string | null {
 
 function AccountLine({
   sheet,
+  paper,
   isRead,
   onRead,
 }: {
   sheet: AccountSheet;
+  /** It stands on a page of a PDF, which is said. */
+  paper: boolean;
   isRead: boolean;
   onRead: (isRead: boolean) => void;
 }): ReactNode {
@@ -54,19 +57,22 @@ function AccountLine({
       <span className="pb-account-figure">
         {amount === null ? MISSING : amountText(amount, currency)}
       </span>
-      <PageOf page={page} words={name} />
+      {paper ? <PageOf page={page} words={name} /> : null}
     </li>
   );
 }
 
 function AccountsHere({
-  paper: { whole, accounts, says },
+  of: { whole, accounts, says },
+  paper,
   isNamed,
   isSaidAbove,
   choices,
   onSay,
 }: {
-  paper: AccountsOfPaper;
+  of: AccountsOfPaper;
+  /** The accounts stand on the pages of a PDF, and not on a sheet of a workbook. */
+  paper: boolean;
   /** The file has several such papers, so each is named. */
   isNamed: boolean;
   /** What is said of them stands under the title of the page already. */
@@ -81,6 +87,7 @@ function AccountsHere({
   const list = useRef<HTMLUListElement>(null);
   const goOn = useGoOn(shown.length, (at) => list.current?.children[at]);
   const isAsOne = saidUse(choices, whole.name) === true;
+  const page = paper ? 'paper' : 'sheet';
   const nobody = accounts.every(({ account }) => account.known === null);
   return (
     <div className="pb-book-part">
@@ -102,6 +109,7 @@ function AccountsHere({
           <AccountLine
             key={sheet.name}
             sheet={sheet}
+            paper={paper}
             isRead={isRead(sheet)}
             onRead={(read) => onSay((c) => saySheetUsed(c, sheet, read))}
           />
@@ -123,7 +131,7 @@ function AccountsHere({
       ) : null}
       {isAsOne ? (
         <p className="pb-note">
-          The paper is read as one.{' '}
+          The {page} is read as one.{' '}
           <button
             type="button"
             className="pb-btn-quiet"
@@ -140,7 +148,7 @@ function AccountsHere({
             className="pb-btn-quiet"
             onClick={() => onSay((c) => saySheetUsed(c, whole, true))}
           >
-            Read the paper as one
+            Read the {page} as one
           </button>
         </p>
       )}
@@ -155,22 +163,27 @@ function AccountsHere({
 export function AccountsSection({
   file,
   reading,
+  paper,
   isSaidAbove,
 }: {
   file: HeldFile;
   reading: BookReading;
+  /** The file is a PDF. */
+  paper: boolean;
   isSaidAbove: (finding: BookFinding) => boolean;
 }): ReactNode {
   const papers = accountsOf(reading);
   if (papers.length === 0) return null;
+  const page = paper ? 'paper' : 'sheet';
   return (
     <Card testId="accounts">
       <SectionHeader>
-        {papers.length === 1 ? 'Accounts on this paper' : 'Accounts on these papers'}
+        {papers.length === 1 ? `Accounts on this ${page}` : `Accounts on these ${page}s`}
       </SectionHeader>
-      {papers.map((paper) => (
+      {papers.map((one) => (
         <AccountsHere
-          key={paper.whole.name}
+          key={one.whole.name}
+          of={one}
           paper={paper}
           isNamed={papers.length > 1}
           isSaidAbove={isSaidAbove}

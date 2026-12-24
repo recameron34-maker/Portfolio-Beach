@@ -40,8 +40,8 @@ const PARTS: readonly Part[] = [
         does: (
           <>
             Under <Link to="/data/add">Add files</Link>: the entry workbook once it is filled in,
-            the workbooks your team keeps, and statements, notices and reports as PDF. You see what
-            was read before anything is added.
+            the workbooks your team keeps, and statements, notices and reports as they came, in PDF
+            or in Excel. You see what was read before anything is added.
           </>
         ),
       },
@@ -211,10 +211,11 @@ const PARTS: readonly Part[] = [
         does: (
           <>
             The day after a quarter ends, <Link to="/documents/expected">Expected documents</Link>{' '}
-            lists what it waits for: you do not open it. Add the statements and reports as PDF as
-            they come, and each line is marked as received, late or missing. Figures from a workbook
-            answer the line of a report too, and then there is no document to open: file the report
-            on the page of the investment, under Documents, with <b>Add a document</b>.{' '}
+            lists what it waits for: you do not open it. Add the statements and reports as they
+            come, as PDF or as a statement in Excel, and each line is marked as received, late or
+            missing. Figures from a list in a workbook answer the line of a report too, and then
+            there is no document to open: file the report on the page of the investment, under
+            Documents, with <b>Add a document</b>.{' '}
             <Link to="/portfolio/monitoring">Monitoring</Link> also shows whether the figures of an
             investment are approved.
           </>

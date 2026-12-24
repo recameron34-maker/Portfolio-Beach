@@ -40,7 +40,7 @@ import {
   count,
   countOf,
   EFFECT_WORDS,
-  isPaper,
+  givesPapers,
   lockedSubject,
   lockedWords,
   lowerFirst,
@@ -66,7 +66,7 @@ type Counted = Pick<BookReading, 'fileName' | 'sheets' | 'rows' | 'findings'>;
 
 /** Papers and forms have no totals: what they hold is a figure or a few, each shown by itself. */
 export const hasTotals = (file: Counted & Partial<Pick<BookFile, 'source'>>): boolean =>
-  !isPaper(file) &&
+  !givesPapers(file) &&
   file.source !== 'entry' &&
   file.sheets.some(({ name, use }) => use && file.rows.some(({ sheet }) => sheet === name));
 

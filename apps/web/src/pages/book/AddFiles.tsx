@@ -85,9 +85,10 @@ function DropZone({
       <p className="pb-book-drop-title">{over ? 'Let go to add them' : title}</p>
       <p className="pb-meta">
         Excel, CSV, PDF, Word and PowerPoint, up to {sizeWords(LARGEST_FILE_BYTES)} each. Add them
-        as they are: the tables are found and the columns read for you. From a PDF, the figures of a
-        capital account statement, a capital call or distribution notice or a quarterly report are
-        read. A memo, a letter or an agreement can be kept as a document.
+        as they are: the tables are found and the columns read for you. A capital account statement
+        and a capital call or distribution notice are read figure by figure, from a PDF or from a
+        sheet laid out as one, and a quarterly report from a PDF. A memo, a letter or an agreement
+        can be kept as a document.
       </p>
       <div className="pb-actions">
         <Button

@@ -422,6 +422,39 @@ for (const width of [1280, 360]) {
       await expect(dialog).toHaveCount(0);
     });
 
+    test('a workbook laid out as its papers is checked sheet by sheet @a11y', async ({ page }) => {
+      test.setTimeout(180_000);
+      const signIn = await openBook(page);
+      await signIn('ops.one');
+      await page.goto('/data/add');
+      await choose(page, [FILES.laidOut]);
+      const waiting = page.getByRole('list', { name: 'Files to add' });
+      await waiting.getByRole('button', { name: `Check and add, ${FILES.laidOut}` }).click();
+      // What is still to do stands in the bar with the buttons, or on a phone under them.
+      const main = page.getByRole('main');
+      await expect(main).toContainText('Check the figures of each sheet against the workbook');
+      await page.evaluate(() => {
+        for (const fold of document.querySelectorAll('main details')) fold.setAttribute('open', '');
+      });
+      await expect(page.getByRole('table', { name: 'Figures of Q2 2026' })).toBeVisible();
+      await look(page, 'a workbook with two statements, each on a sheet of its own');
+      // The rows are a table at a desk and a list on a phone.
+      await main
+        .getByRole('button', { name: /^Sample Ridge Capital IV/ })
+        .first()
+        .click();
+      const panel = page.getByRole('dialog');
+      await expect(panel.getByRole('row', { name: /^Closing balance/ })).toContainText('B7');
+      await look(page, 'the figures of a sheet, each with its cell');
+      await panel.getByRole('checkbox', { name: /^Checked: / }).check();
+      await page.keyboard.press('Escape');
+      await expect(panel).toHaveCount(0);
+      await expect(main).toContainText('1 sheet is not checked yet and stays waiting.');
+      await main.getByRole('button', { name: 'Add the one you checked' }).click();
+      await expect(page.getByText('added to the book')).toBeVisible();
+      await look(page, 'one of the two sheets taken in');
+    });
+
     test('what was read from a document stands on its page @a11y', async ({ page }) => {
       test.setTimeout(120_000);
       const signIn = await openBook(page);

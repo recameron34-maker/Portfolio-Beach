@@ -978,6 +978,82 @@ describe('What was read', () => {
   });
 });
 
+describe('What was read of a workbook that is laid out as papers', () => {
+  const nameOfFirst = /^Sample Ridge Capital IV/;
+  const opened = async (): Promise<HTMLElement> => {
+    const [first] = within(card('rows')).getAllByRole('button', { name: nameOfFirst });
+    if (first === undefined) throw new Error('the workbook has two statements');
+    await userEvent.click(first);
+    return screen.findByRole('dialog');
+  };
+
+  it('is said as its papers are, each figure with its cell', async () => {
+    await open(STAND_IN_FILES.laidOut);
+    expect(screen.getByText('2 capital account statements: 2 new.')).toBeInTheDocument();
+    // Its figures are looked at in the workbook: no page of it is drawn, and none can be pointed at.
+    expect(screen.queryByTestId('paper')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Point at/ })).toBeNull();
+    // Two papers are no list: there is nothing to add up.
+    expect(screen.queryByTestId('totals')).toBeNull();
+    const panel = await opened();
+    expect(panel).toHaveTextContent('Capital account statement of Q2 2026');
+    expect(within(panel).getByRole('columnheader', { name: 'Cell' })).toBeInTheDocument();
+    const closing = within(panel).getByRole('row', { name: /^Closing balance/ });
+    expect(closing).toHaveTextContent('$20,050,000B7');
+  });
+
+  it('says how each figure was read by its name and its cell, and puts one elsewhere', async () => {
+    await open(STAND_IN_FILES.laidOut);
+    const how = card('how-read');
+    expect(how).toHaveTextContent('Read as a capital account statement');
+    await userEvent.click(within(how).getByText('Q2 2026'));
+    const table = within(how).getByRole('table', { name: 'Figures of Q2 2026' });
+    const fees = within(table).getByRole('row', { name: /Management fees in the period/ });
+    expect(fees).toHaveTextContent('B10');
+    // The letter an answer goes by is of the reader's own making: nobody is shown it.
+    expect(fees).not.toHaveTextContent(/\bJ\b/);
+    expect(within(how).getByLabelText('Headings are in row')).toHaveAccessibleDescription(
+      'None: each figure has its words beside it',
+    );
+    await userEvent.click(
+      within(fees).getByRole('combobox', { name: 'Where Management fees in the period goes' }),
+    );
+    await userEvent.click(
+      await screen.findByRole('option', { name: 'Fees and expenses in the period' }),
+    );
+    await settled();
+    await waitFor(
+      () =>
+        expect(lastReading().choices?.sheets).toEqual([
+          { sheet: 'Q2 2026', use: true, columns: { J: 'feesInPeriod' } },
+        ]),
+      { timeout: 3000 },
+    );
+  });
+
+  it('adds the sheets that were checked, and leaves the others waiting', async () => {
+    await open(STAND_IN_FILES.laidOut);
+    expect(bar()).toHaveTextContent('Check the figures of each sheet against the workbook');
+    const rows = within(card('rows')).getByRole('table', { name: 'Capital account statements' });
+    const [first] = within(rows).getAllByRole('checkbox', { name: /^Checked: / });
+    if (first === undefined) throw new Error('each sheet has a tick');
+    await userEvent.click(first);
+    expect(bar()).toHaveTextContent('1 sheet is not checked yet and stays waiting.');
+    await userEvent.click(within(bar()).getByRole('button', { name: 'Add the one you checked' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(api.records('statement').map(({ values }) => values.asOf)).toEqual(['2026-06-30']);
+  });
+
+  it('leaves one of its sheets out as a whole', async () => {
+    await open(STAND_IN_FILES.laidOut);
+    const panel = await opened();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Leave this sheet out' }));
+    await screen.findByText('Capital account statement: 1 new.', {}, { timeout: 3000 });
+    expect(card('left-out')).toHaveTextContent('Q2 2026You left it out.');
+    expect(lastReading().choices?.sheets).toEqual([{ sheet: 'Q2 2026', use: false }]);
+  });
+});
+
 describe('What was read of a PDF', () => {
   /** A figure of the paper, as the page lists it. */
   const figure = (name: RegExp): HTMLElement => within(card('rows')).getByRole('row', { name });

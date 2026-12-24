@@ -38,7 +38,7 @@ import {
   rowsText,
   turnedDownBy,
 } from './book.js';
-import { addCheckedWords, CHECK_FIRST, checkedNow, checksOf, leftUnchecked } from './checked.js';
+import { addCheckedWords, checkedNow, checkFirst, checksOf, leftUnchecked } from './checked.js';
 import type { Checks } from './checked.js';
 import { CouldNotLoad, MayBeBehind, UntilKnown } from './CouldNotLoad.js';
 import { DownloadButton } from './DownloadButton.js';
@@ -171,7 +171,12 @@ function FileCommands({
   const isNoneChecked = checked?.papers === 0;
   const addWords =
     checked === null ? `Add ${rowsText(rows.length)}` : addCheckedWords(checked.papers);
-  const note = checked === null ? null : isNoneChecked ? CHECK_FIRST : leftUnchecked(checked.open);
+  const note =
+    checks === null || checked === null
+      ? null
+      : isNoneChecked
+        ? checkFirst(checks)
+        : leftUnchecked(checked.open, checks);
   const downWords = `Turn down ${rowsText(down.length)}`;
   const outcome: Outcome = {
     done: onDone,

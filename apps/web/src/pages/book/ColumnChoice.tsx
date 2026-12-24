@@ -16,7 +16,7 @@ export function ColumnChoice({
   sheet: BookSheet;
   kind: BookKind;
   column: BookSheet['columns'][number];
-  /** The column is a figure of a paper, which goes by what it is called and not by a letter. */
+  /** The column is a figure read by its words, which goes by what it is called and not by a letter. */
   paper: boolean;
   onSay: (next: (choices: BookChoices) => BookChoices) => void;
 }): ReactNode {
