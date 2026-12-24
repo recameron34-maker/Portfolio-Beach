@@ -190,6 +190,10 @@ const COMPANY_FORM =
 const FUND_FORM =
   /\b(?:funds?|fonds|feeder|sicav|sicar|scsp|fcpr|fpci|l\.?p\.?|slp|partnership|buyout|buy-out|secondaries|opportunit(?:y|ies)|ventures?|private equity|credit partners|growth equity)\b/;
 
+/** Words of a fund that has a number behind it: "Growth III", "Mid-Market IV". */
+const OF_FUNDS_BY_NUMBER =
+  /\b(?:partners|capital|equity|growth|investors|(?:lower |upper )?(?:mid|middle)[- ]?market|mezzanine|special situations|turnaround)\b/;
+
 /** Whether a name has the form of a company: "Trial Cedar Holdings", "Trial Oak Ltd". */
 export const isCompanyLike = (name: string): boolean => COMPANY_FORM.test(foldAccents(name));
 
@@ -198,7 +202,7 @@ export function isFundLike(name: string): boolean {
   const plain = foldAccents(name).trim();
   if (FUND_FORM.test(plain)) return true;
   if (COMPANY_FORM.test(plain) && !/\b(?:partners|capital|equity)\b/.test(plain)) return false;
-  return /\b(?:partners|capital|equity|growth|investors)\b/.test(plain) && NUMERAL.test(plain);
+  return OF_FUNDS_BY_NUMBER.test(plain) && NUMERAL.test(plain);
 }
 
 const VEHICLE_FORM =

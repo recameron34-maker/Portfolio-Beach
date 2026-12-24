@@ -76,6 +76,7 @@ import {
   onOrdinaryDays,
   paidOnNoDay,
 } from './payments.js';
+import { takePayees } from './payees.js';
 import { partsOfNames } from './people.js';
 import type { BookQuestion } from './questions.js';
 import { byCells, VEHICLE } from './rows-of.js';
@@ -102,6 +103,7 @@ import {
   stakeOfFund,
   whoseFund,
 } from './whose-fund.js';
+import { leaveOtherNumbers } from './whose-number.js';
 
 /*
  * What a table holds and which of its columns is what (decision 0041, D7). Every kind is tried:
@@ -155,6 +157,8 @@ export interface ColumnUse {
   planned?: ReadonlyMap<number, string>;
   /** Why it is not read is said already, of the columns of the sheet it was put together from. */
   isSaid?: true;
+  /** It names whoever a payment is with: the rows that are of no investment, zero-based, with the reason of each. */
+  others?: ReadonlyMap<number, string>;
 }
 
 /** A question the rows of a sheet wait on, that is no field of its kind. */
@@ -850,6 +854,10 @@ class Trial {
       notes.push(...countCarry(this.table, uses));
     }
     if (kind === 'cash_flow') {
+      const known = { names: this.context.known, types: this.typesOfFlows() };
+      notes.push(
+        ...takePayees(kind, this.table, uses, ({ column }) => this.contentsOf(column), known),
+      );
       takeWays(this.table, uses, ({ column }) => this.contentsOf(column));
       this.takeTypes(uses);
       notes.push(...takeOwnDays(uses, ({ column }) => this.contentsOf(column)));
@@ -857,6 +865,7 @@ class Trial {
       this.leaveParts(uses);
       this.goByTypes(uses);
     }
+    leaveOtherNumbers(kind, this.table, uses, this.context.known);
     if (kind === 'contact') this.joinNames(uses);
     if (kind === 'holding') findSale(this.table, uses);
     if (kind === 'fund') leaveNextFund(uses);

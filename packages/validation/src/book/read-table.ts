@@ -24,7 +24,7 @@ import {
 } from './columns.js';
 import type { ColumnsRead, ReadColumn } from './columns.js';
 import { nameApart } from './beside-name.js';
-import { isFundLike, isOneVehicle } from './contents.js';
+import { isFundLike, isNumbered, isOneVehicle } from './contents.js';
 import { countryNameOf } from './countries.js';
 import { isInTotals } from './counted-by.js';
 import { bookCurrencyOf } from './currencies.js';
@@ -1653,14 +1653,16 @@ class TableReader {
     ] as const) {
       const [column] = this.fields.get(from) ?? [];
       if (column === undefined || this.fields.has(to) || this.given.has(from)) continue;
-      const { strength, either, column: at } = column.use;
+      const { strength, either, column: at, others } = column.use;
       if (strength === 'given' || (either !== true && !EITHER_INVESTMENT.has(at.heading.key)))
         continue;
       const filled = values.get(from);
       const name = filled?.value ?? null;
       if (filled === undefined || name === null) continue;
       const known = file.names.has(to, name);
-      if (!known && (file.names.has(from, name) || !isOther(name))) continue;
+      // Whoever is paid goes by a number only as a fund: "Demo Orchard Europe IV".
+      const isOne = isOther(name) || (others !== undefined && isNumbered(name));
+      if (!known && (file.names.has(from, name) || !isOne)) continue;
       const field = bookField(kind, to);
       if (field === undefined) continue;
       values.delete(from);
