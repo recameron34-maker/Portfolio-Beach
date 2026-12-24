@@ -212,7 +212,7 @@ function Commands({
         {restOnly ? (
           <Notice tone="watch" testId="take-back-rests">
             To take back all of it, first take back what rests on it. Or take back the rest only:
-            what stays here can be taken back later.
+            what stays can be taken back once nothing rests on it any more.
           </Notice>
         ) : null}
         <p className="pb-actions">

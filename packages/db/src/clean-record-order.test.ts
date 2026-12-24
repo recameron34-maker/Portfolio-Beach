@@ -7,15 +7,14 @@ import { madeOf } from './test-utils.js';
 
 /*
  * What is taken back, joined and compared (migrations 0092, 0095 and 0099, decision 0041 D39) comes
- * to a saved book after every step it has, and to an empty one in order, with the steps of other
- * parts numbered between the three. The database must be the same each time, and a book that has
- * rows must open: 0092 makes the unique keys again so that they count the rows in the book alone,
- * and another step may have given one of them a column. A step with a higher number was made on top
- * of the three and comes after them in every book, so it is left out here.
+ * to a saved book after every step it has, also after those with a higher number that were released
+ * before the three, and to an empty one in order. The database must be the same each time, and a
+ * book that has rows must open: 0092 makes the unique keys again so that they count the rows in the
+ * book alone, and another step may have given one of them a column.
  */
 
 const OURS = ['0092', '0095', '0099'];
-const all = loadMigrations().filter((m) => m.id <= '0099');
+const all = loadMigrations();
 const isOurs = ({ id }: Migration): boolean => OURS.includes(id);
 
 /**
@@ -62,7 +61,7 @@ describe('a clean record joins a book in whatever order it takes its steps (0092
     await migrate(inOrder, [
       ...all.filter(({ id }) => id < '0099'),
       BETWEEN,
-      ...all.filter(({ id }) => id === '0099'),
+      ...all.filter(({ id }) => id >= '0099'),
     ]);
 
     const filled = await fresh();

@@ -5,6 +5,7 @@ import type { AdapterSet, Principal } from '@pb/adapters';
 import { DOUBLES_SHOWN, doubleKind, doubleWhat, takeBackState } from '@pb/contracts';
 import type {
   DoubleCommandBody,
+  DoubleItem,
   DoubleKind,
   DoublePair,
   DoubleRequest,
@@ -125,7 +126,11 @@ export class DoublesService {
       return {
         likely: likely.slice(0, DOUBLES_SHOWN),
         likelyInAll: likely.length,
-        ...(await askedAndJoined(tx, principal)),
+        waiting: (await pairsAsked(tx, principal.userId)).map(({ item, request }) => {
+          const { what, reason, askedBy, isOwn, askedAt } = request;
+          return { ...item, what, reason, askedBy, isOwn, askedAt };
+        }),
+        ...(await joinedBefore(tx, principal.userId)),
       };
     });
   }
@@ -140,7 +145,7 @@ function kindOf(kind: string, [a, b]: readonly [string, string]): DoubleKind {
 }
 
 /** Everything that was asked about corrections of two records, the newest first, as the person may read it. */
-async function askedAbout(tx: Tx, principal: Principal, where: ReturnType<typeof sql>) {
+async function askedAbout(tx: Tx, readerId: string, where: ReturnType<typeof sql>) {
   const found = await tx
     .select({ of: c, askedBy: asker.displayName, decidedBy: decider.displayName })
     .from(c)
@@ -159,7 +164,7 @@ async function askedAbout(tx: Tx, principal: Principal, where: ReturnType<typeof
       takes: of.takes,
       apart: of.apart,
       askedBy,
-      isOwn: of.askedBy === principal.userId,
+      isOwn: of.askedBy === readerId,
       askedAt: of.askedAt.toISOString(),
       decidedBy,
       decidedAt: of.decidedAt?.toISOString() ?? null,
@@ -201,7 +206,7 @@ async function look(
 ): Promise<Look> {
   const asked = await askedAbout(
     tx,
-    principal,
+    principal.userId,
     sql`${c.recordKind} = ${kind} and least(${c.staysId}, ${c.leavesId}) = least(${a}::uuid, ${b}::uuid)
       and greatest(${c.staysId}, ${c.leavesId}) = greatest(${a}::uuid, ${b}::uuid)`,
   );
@@ -384,35 +389,43 @@ async function apart(
   await audit({ ...eventOf(now), action: 'record.apart', reason });
 }
 
-/** What waits for a decision and what was joined, of the pairs whose records the person reads. */
-async function askedAndJoined(
+/** Requests with the two records of each by name, of the pairs whose records the person reads. */
+async function withPairs(
   tx: Tx,
-  principal: Principal,
-): Promise<Pick<Doubles, 'waiting' | 'joined'>> {
-  const asked = await askedAbout(tx, principal, sql`${c.state} in ('Asked', 'Done')`);
-  const undone = new Set(
-    asked.flatMap(({ of }) => (of.kind === 'part' && of.state === 'Done' ? [of.undoes] : [])),
-  );
-  const open = asked.filter(({ of }) => of.state === 'Asked').reverse();
-  const joined = asked
-    .filter(({ of }) => of.kind === 'join' && of.state === 'Done' && !undone.has(of.id))
-    .sort((a, b) => (b.of.decidedAt?.getTime() ?? 0) - (a.of.decidedAt?.getTime() ?? 0));
+  asked: readonly Asked[],
+): Promise<(Asked & { item: DoubleItem })[]> {
+  if (asked.length === 0) return [];
   const itemOf = await namedPairs(
     tx,
-    [...open, ...joined].map(({ of }) => of),
+    asked.map(({ of }) => of),
   );
-  return {
-    waiting: open.flatMap((one) => {
-      const item = itemOf(one.of);
-      const { what, reason, askedBy, isOwn, askedAt } = one.request;
-      return item === null ? [] : [{ ...item, what, reason, askedBy, isOwn, askedAt }];
-    }),
-    joined: joined
-      .flatMap((one) => {
-        const item = itemOf(one.of);
-        const { decidedAt, decidedBy, askedAt } = one.request;
-        return item === null ? [] : [{ ...item, at: decidedAt ?? askedAt, by: decidedBy }];
-      })
-      .slice(0, DOUBLES_SHOWN),
-  };
+  return asked.flatMap((one) => {
+    const item = itemOf(one.of);
+    return item === null ? [] : [{ ...one, item }];
+  });
+}
+
+/** What was asked about two records and waits for a decision, the oldest first. */
+export async function pairsAsked(
+  tx: Tx,
+  readerId: string,
+): Promise<(Asked & { item: DoubleItem })[]> {
+  return withPairs(tx, (await askedAbout(tx, readerId, sql`${c.state} = 'Asked'`)).reverse());
+}
+
+/** What was joined and not undone since, the newest first. */
+async function joinedBefore(
+  tx: Tx,
+  readerId: string,
+): Promise<Pick<Doubles, 'joined' | 'joinedInAll'>> {
+  const done = await askedAbout(tx, readerId, sql`${c.state} = 'Done'`);
+  const undone = new Set(done.map(({ of }) => of.undoes));
+  const joins = done
+    .filter(({ of }) => of.kind === 'join' && !undone.has(of.id))
+    .sort((a, b) => (b.of.decidedAt?.getTime() ?? 0) - (a.of.decidedAt?.getTime() ?? 0));
+  const joined = (await withPairs(tx, joins)).map(({ item, request }) => {
+    const { decidedAt, decidedBy, askedAt } = request;
+    return { ...item, at: decidedAt ?? askedAt, by: decidedBy };
+  });
+  return { joined: joined.slice(0, DOUBLES_SHOWN), joinedInAll: joined.length };
 }

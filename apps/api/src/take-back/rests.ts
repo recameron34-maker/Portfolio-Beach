@@ -70,6 +70,8 @@ const textOf = (row: Row, column: string): string | null => {
 };
 
 const PAPER = 'doc.document';
+/** By this a payment names the notice it paid. */
+const PAYS = 'source_notice_id';
 
 /**
  * Whether a document on file names a record only because this file filed it there, or because it is
@@ -238,9 +240,10 @@ function closedInto(joins: readonly Joined[]): ReadonlyMap<string, readonly stri
 }
 
 /**
- * When a row came to name a record of the file: the day it was written, or for one that was there
- * before the record was, the day its column was given that value. It named one that was joined with
- * the record from the day it named that one.
+ * When a row came to name a record of the file: the day it was written, or the day its column was
+ * given that value for one that was there before the record was and for a payment, which may be named
+ * for a notice on the page of that. It named one that was joined with the record from the day it
+ * named that one.
  */
 async function namedWhen(
   tx: Tx,
@@ -253,22 +256,38 @@ async function namedWhen(
   );
   const first = Math.min(...written.times);
   const histories: ReadonlySet<string> = await withHistory(tx);
-  const later = new Map<string, number>();
   const closed = closedInto(written.joins);
-  const older = hard.filter(
-    ({ key, table }) => (when.get(key) ?? 0) < first && histories.has(table),
-  );
-  for (const { key, table, column, names } of older) {
-    const { id } = partsOfKey(key);
-    const found = await tx.execute<{ at: string | null }>(sql`
-      select min(${micros('h.at')})::text as at from ${identifier(`${table}_history`)} h
-       where h.row_id = ${id}::uuid and ${micros('h.at')} > ${first}
-         and exists (
-           select 1 from unnest(${asArray([names, ...(closed.get(names) ?? [])])}::text[]) as n (id)
-            where position(n.id in h.row_image ->> ${column}) > 0)`);
-    later.set(`${key}|${column}`, Number(found.rows[0]?.at ?? 0));
+  const byColumn = new Map<string, Naming[]>();
+  /** By the row, its column and the record it names; nothing where its history does not say. */
+  const later = new Map<string, number>();
+  for (const naming of hard) {
+    const { key, table, column, names } = naming;
+    if (!histories.has(table)) continue;
+    if ((when.get(key) ?? 0) >= first && column !== PAYS) continue;
+    const at = `${table}|${column}`;
+    byColumn.set(at, [...(byColumn.get(at) ?? []), naming]);
+    later.set(`${key}|${column}|${names}`, 0);
   }
-  return ({ key, column }) => later.get(`${key}|${column}`) ?? when.get(key) ?? 0;
+  for (const [at, all] of byColumn) {
+    const [table = '', column = ''] = at.split('|');
+    const asked = all.map(({ key, names }) => ({
+      id: partsOfKey(key).id,
+      record: names,
+      any_of: [names, ...(closed.get(names) ?? [])],
+    }));
+    const found = await tx.execute<{ id: string; record: string; at: string }>(sql`
+      select x.id::text as id, x.record, min(${micros('h.at')})::text as at
+        from jsonb_to_recordset(${JSON.stringify(asked)}::jsonb)
+          as x (id uuid, record text, any_of text[])
+        join ${identifier(`${table}_history`)} h on h.row_id = x.id
+       where ${micros('h.at')} > ${first} and exists (
+          select 1 from unnest(x.any_of) as n (id)
+           where position(n.id in h.row_image ->> ${column}) > 0)
+       group by x.id, x.record`);
+    for (const { id, record, at: since } of found.rows)
+      later.set(`${keyOf(table, id)}|${column}|${record}`, Number(since));
+  }
+  return ({ key, column, names }) => later.get(`${key}|${column}|${names}`) ?? when.get(key) ?? 0;
 }
 
 /** What a row of the file is about, as reports and later values name it: a position on a day. */

@@ -44,6 +44,16 @@ export const NOT_ASKED: ReadonlySet<string> = new Set([
   'ops.schema_migration',
   'ops.systems_issue',
 ]);
+/**
+ * What somebody withdrew again on its own page: it stays on record, says nothing any more and holds
+ * on to nothing. It is read with what it is about, so by nobody once that has left the book.
+ */
+const WITHDRAWN: Readonly<Record<string, string>> = {
+  'mon.deal_change_request': "t.state = 'Rejected'",
+  'mon.trade_ticket': "t.state = 'Withdrawn'",
+  'mon.underwriting_case': "t.state = 'Withdrawn'",
+  'rel.interaction': 't.removed_at is not null',
+};
 /** Where records are kept. The staged rows are asked in their own way (rests.ts). */
 const SCHEMAS = ['core', 'deal', 'doc', 'mon', 'ops', 'rel', 'rpt'];
 
@@ -111,9 +121,10 @@ export const inTheBook = (row: string, joins: readonly string[] = []): SQL => {
 };
 
 /**
- * Every row in the book that names one of these records, once for each column that does. A row of a
- * table without an id, such as one that lies between two others, goes by what it names: it holds
- * that record where it is like any other row, and nobody looks it up (goingById).
+ * Every row in the book that names one of these records, once for each column that does, but for
+ * those that were withdrawn. A row of a table without an id, such as one that lies between two
+ * others, goes by what it names: it holds that record where it is like any other row, and nobody
+ * looks it up (goingById).
  */
 export async function namingOf(
   tx: Tx,
@@ -138,12 +149,14 @@ export async function namingOf(
       return sql`select ${text(column)}, (m.found)[1]::uuid from regexp_matches(${value}::text, ${A_UUID}, 'g') as m (found)`;
     });
     const inBook = mayBeTakenOut(table) ? sql`and ${inTheBook('t', joins)}` : sql``;
+    const withdrawn = WITHDRAWN[table];
+    const counts = withdrawn === undefined ? sql`` : sql`and not (${named(withdrawn)})`;
     const id = named(withId.has(table) ? 't.id' : 'v.ref');
     // "Is true" keeps the list a question about each row, looked up in what is made of it once. As a
     // table to join it would be gone through again for each row, for its length is not known.
     return sql`select distinct ${text(table)} as "table", ${id}::text as id, v.col as "column", v.ref::text as "names"
       from ${named(table)} t cross join lateral (${sql.join(each, sql` union all `)}) as v (col, ref)
-      where (v.ref in (select id from asked)) is true ${inBook}`;
+      where (v.ref in (select id from asked)) is true ${inBook} ${counts}`;
   });
   const found = await askEach<{ table: string; id: string; column: string; names: string }>(
     tx,

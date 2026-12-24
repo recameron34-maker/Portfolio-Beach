@@ -133,6 +133,8 @@ async function addedAt(tx: Tx, times: readonly number[], joins: readonly Joined[
   return found.map(({ table, id, image }) => ({ key: keyOf(table, id), table, id, image }));
 }
 
+const CASE = 'mon.underwriting_case';
+
 const list = (columns: readonly string[]): SQL =>
   sql.raw(columns.map((column) => `'${column}'`).join(', '));
 const SAYS_NOTHING = list(BOOKKEEPING);
@@ -140,12 +142,24 @@ const SAYS_NOTHING = list(BOOKKEEPING);
 const FILLED = ['hq_latitude', 'hq_longitude', 'calc_version'];
 const FILLED_LATER = list(FILLED);
 /**
- * A base case that was confirmed is the one that was entered, looked at by a second person: that is
- * about the record itself and rests on nothing else of it.
+ * What a person said since of a row `t` and of nothing else, by the column `e.key`: it leaves with
+ * the row. A base case was confirmed, or withdrawn. A notice was reviewed, or somebody said
+ * which payment is its own: that payment names the notice, and holds on to it from another file. A
+ * payment names no notice any more, or one of the same file; any other counts on it.
  */
-const ONLY_CONFIRMED = sql.raw(
-  `(e.key in ('state', 'confirmed_by', 'confirmed_at') and to_jsonb(t) ->> 'state' = 'Confirmed')`,
-);
+const saidOfItself = (table: OutTableName, times: readonly number[]): SQL => {
+  if (table === CASE)
+    return sql`e.key in ('state', 'confirmed_by', 'confirmed_at', 'withdrawn_reason')
+      and t.state in ('Confirmed', 'Withdrawn')`;
+  if (table === 'mon.capital_notice')
+    return sql`e.key in ('state', 'funded_by') and t.funded_at is null
+      and t.state in ('Extracted', 'Reviewed', 'Reconciled')`;
+  if (table === 'mon.cash_flow')
+    return sql`e.key = 'source_notice_id' and (t.source_notice_id is null or exists (
+      select 1 from mon.capital_notice n
+       where n.id = t.source_notice_id and ${micros('n.created_at')} in ${timesList(times)}))`;
+  return sql`false`;
+};
 
 interface Known {
   times: readonly number[];
@@ -184,7 +198,8 @@ async function changedSince(
           cross join lateral (
             select coalesce(mine.row_image -> e.key,
               ${defaultOf(known, table)}::jsonb -> e.key, 'null'::jsonb) as was) as said
-         where e.key not in (${SAYS_NOTHING}, ${FILLED_LATER}) and not ${ONLY_CONFIRMED}
+         where e.key not in (${SAYS_NOTHING}, ${FILLED_LATER})
+           and not (${saidOfItself(table, known.times)})
            and e.value is distinct from said.was) as differs
      where t.id in ${idList(ids)} and differs.was is not null`);
   return new Map(found.rows.map(({ id, at, was }) => [id, { at: Number(at), was }]));
@@ -209,8 +224,6 @@ export function changedBesides(
   });
   return since.length === 0 ? null : Math.max(...since);
 }
-
-const CASE = 'mon.underwriting_case';
 
 /**
  * The base cases that went out of force when a second person confirmed one of the file, each with

@@ -231,36 +231,17 @@ export class TakeBackService {
 
   /** What was asked to be taken back and waits for a decision, the oldest first. */
   async waiting(principal: Principal, requestId: string): Promise<TakeBacksWaiting> {
-    const items = await this.db.run(principal, requestId, async (tx) => {
-      const found = await tx
-        .select({
-          fileId: f.id,
-          source: f.source,
-          fileName: f.fileName,
-          reason: c.reason,
-          askedBy: asker.displayName,
-          askerId: c.askedBy,
-          askedAt: c.askedAt,
-        })
-        .from(c)
-        .innerJoin(f, eq(f.id, c.intakeFileId))
-        .leftJoin(asker, eq(asker.id, c.askedBy))
-        .where(eq(c.state, 'Asked'))
-        .orderBy(asc(c.askedAt), asc(c.id));
-      const heldBack = await filesHeldBack(
-        tx,
-        found.map(({ fileId }) => fileId),
-      );
-      return found
-        .map(({ askerId, askedAt, source, ...one }) => ({
-          ...one,
-          source: source === 'entry' ? ('entry' as const) : ('book' as const),
-          isOwn: askerId === principal.userId,
-          askedAt: askedAt.toISOString(),
-        }))
-        .filter(({ fileId, isOwn }) => isOwn || !heldBack.has(fileId));
-    });
-    return { items };
+    const asked = await this.db.run(principal, requestId, (tx) =>
+      takeBacksAsked(tx, principal.userId),
+    );
+    return {
+      items: asked.map(({ askerId, askedAt, source, ...one }) => ({
+        ...one,
+        source: source === 'entry' ? ('entry' as const) : ('book' as const),
+        isOwn: askerId === principal.userId,
+        askedAt: askedAt.toISOString(),
+      })),
+    };
   }
 
   /** The files and forms a record came from or was changed by, as far as the person may open them. */
@@ -274,6 +255,44 @@ export class TakeBackService {
     const items = await this.db.run(principal, requestId, (tx) => originsOf(tx, kind, recordId));
     return { kind, recordId, items };
   }
+}
+
+/** A file or a form somebody asked to take back, with who did. */
+export interface TakeBackAsked {
+  fileId: string;
+  source: string;
+  fileName: string;
+  reason: string;
+  askedBy: string | null;
+  askerId: string;
+  askedAt: Date;
+}
+
+/**
+ * What was asked to be taken back and waits for a decision, the oldest first: what the person asked
+ * for, and every other file they read whole, because only then they can decide on it.
+ */
+export async function takeBacksAsked(tx: Tx, readerId: string): Promise<TakeBackAsked[]> {
+  const asked = await tx
+    .select({
+      fileId: f.id,
+      source: f.source,
+      fileName: f.fileName,
+      reason: c.reason,
+      askedBy: asker.displayName,
+      askerId: c.askedBy,
+      askedAt: c.askedAt,
+    })
+    .from(c)
+    .innerJoin(f, eq(f.id, c.intakeFileId))
+    .leftJoin(asker, eq(asker.id, c.askedBy))
+    .where(eq(c.state, 'Asked'))
+    .orderBy(asc(c.askedAt), asc(c.id));
+  const heldBack = await filesHeldBack(
+    tx,
+    asked.map(({ fileId }) => fileId),
+  );
+  return asked.filter(({ fileId, askerId }) => askerId === readerId || !heldBack.has(fileId));
 }
 
 /** The newest files that said something of one record; more than a page of them helps nobody. */

@@ -249,6 +249,26 @@ describe('the same file added again', () => {
     expect((await ops.read(given, thousands)).fileId).toBeNull();
   });
 
+  it('brings back what left while a part of it stayed, and takes no more than that with it again', async () => {
+    const given = [company('Sample Juniper North'), company('Sample Juniper South')];
+    const first = await takeAndApprove(ops, given);
+    const later = await takeAndApprove(ops, [
+      company('Sample Juniper South', { headOfficeCity: 'Bergen' }),
+    ]);
+    await takeItBack(h, first.id, { restOnly: true });
+    const before = await wholeBook(h);
+    const again = await ops.take(given);
+    expect(again.duplicate).toBe(false);
+    expect(effectsOf(again.rows)).toEqual(['new', 'unchanged']);
+    await ops.command(again.id, { command: 'approve' });
+    await takeItBack(h, again.id);
+    expect(differences(before, await wholeBook(h))).toEqual([]);
+    // What stayed is still of the first one, and leaves with it once nothing rests on it.
+    await takeItBack(h, later.id);
+    await takeItBack(h, first.id);
+    expect((await ops.records('company', '?q=Juniper')).items).toEqual([]);
+  });
+
   it('is found by the reading whose rows are in the book, once the one that took its place left', async () => {
     const first = await ops.take(rows('Aspen'));
     await ops.command(first.id, { command: 'approve', rowIds: [first.rows[0]?.id ?? ''] });

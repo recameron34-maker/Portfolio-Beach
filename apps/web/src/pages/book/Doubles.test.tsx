@@ -130,20 +130,25 @@ describe('Records entered twice', () => {
       name: `Trial Company ${String(n)}`,
       sponsor: null,
     });
+    const pairs = Array.from({ length: 200 }, (_one, n) => ({
+      kind: 'company' as const,
+      stays: record(2 * n),
+      leaves: record(2 * n + 1),
+    }));
     const body: Doubles = {
-      likely: Array.from({ length: 200 }, (_one, n) => ({
-        kind: 'company' as const,
-        stays: record(2 * n),
-        leaves: record(2 * n + 1),
-      })),
+      likely: pairs,
       likelyInAll: 1_250,
       waiting: [],
-      joined: [],
+      joined: pairs.map((pair) => ({ ...pair, at: '2025-07-01T12:00:00Z', by: null })),
+      joinedInAll: 312,
     };
     api.once(/\/book\/doubles$/, () => ({ status: 200, body }));
     await open();
     expect(card('likely')).toHaveTextContent(
       'The first 200 of 1,250 are shown. The rest follow as these are settled.',
+    );
+    expect(card('joined')).toHaveTextContent(
+      'The last 200 of 312 are shown. The audit trail names every one.',
     );
   });
 

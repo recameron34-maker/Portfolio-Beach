@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { calendarPage, commentPage, keptViews, taskPage } from '@pb/contracts';
+import { calendarPage, commentPage, keptViews, taskPage, workPage } from '@pb/contracts';
 import type { RecordKey } from '@pb/contracts';
 import { bookAs, rowsReader, smallBook, takeAndApprove } from './book-kit.js';
 import type { BookAs } from './book-kit.js';
-import { enterAsNew, idOf, settle } from './doubles-kit.js';
+import { doublesAs, enterAsNew, idOf, settle } from './doubles-kit.js';
 import type { Pair } from './doubles-kit.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
@@ -178,5 +178,65 @@ describe('what was said and planned about a record', () => {
       ['Curlew called'],
     ]);
     expect(await leftOutOf('Curlew alone')).toBe(0);
+  });
+});
+
+describe('what was asked and waits for a decision', () => {
+  /** The corrections that wait, by what for: of what, whether it is theirs, and whether they asked. */
+  type Line = [of: string, mine: string | null, barred: boolean];
+  const waiting = async (who: string): Promise<Record<string, Line>> => {
+    const { lines } = workPage.parse(await get('/work?who=everyone&kind=correction', who));
+    return Object.fromEntries(
+      lines.map(({ facts: { code, text, pair }, mine, barred }): [string, Line] => [
+        code ?? '',
+        [text ?? `${pair?.leaves.name ?? ''} and ${pair?.stays.name ?? ''}`, mine, barred],
+      ]),
+    );
+  };
+
+  it('stands in My work of an approver who did not ask, until it was decided', async () => {
+    const file = await takeAndApprove(ops, [
+      { kind: 'sponsor', values: { sponsor: 'Trial Egret Partners' } },
+    ]);
+    const [ONE, TWO] = ['Trial Fulmar Partners', 'Trial Fulmar Partners LLC'];
+    await enterAsNew(h, 'sponsor', { sponsor: ONE }, 'sponsor');
+    await enterAsNew(h, 'sponsor', { sponsor: TWO }, 'sponsor');
+    const pair: Pair = ['sponsor', await idOf(h, 'sponsor', ONE), await idOf(h, 'sponsor', TWO)];
+    expect(await waiting('head.one')).toEqual({});
+    await takeBackAs(h, 'ops.one').ask(file.id);
+    await doublesAs(h, 'head.one').ask(pair);
+    const [name, names] = ['holdings.xlsx', `${TWO} and ${ONE}`];
+    expect(await waiting('head.one')).toEqual({
+      take_back: [name, 'role', false],
+      join: [names, null, true],
+    });
+    expect(await waiting('ops.one')).toEqual({
+      take_back: [name, null, false],
+      join: [names, null, false],
+    });
+
+    // Behind a wall, neither is said to be there to somebody who is outside it.
+    const wall = randomUUID();
+    const { query } = h.runtime.db;
+    await query("insert into core.wall (id, name) values ($1, 'Project Tern')", [wall]);
+    await query(
+      `insert into core.wall_member (wall_id, user_id)
+         select $1, id from core.app_user where external_id = 'head.one'`,
+      [wall],
+    );
+    await query(
+      `insert into core.walled_record (wall_id, entity, entity_id)
+         select $1, 'sponsor', id from core.sponsor where name = any($2::text[])`,
+      [wall, ['Trial Egret Partners', TWO]],
+    );
+    expect(Object.keys(await waiting('head.one'))).toHaveLength(2);
+    expect(await waiting('audit.one')).toEqual({});
+    // Who asked is told of the request, also once they may not see all of the file any more.
+    expect(await waiting('ops.one')).toEqual({ take_back: [name, null, false] });
+    await query('delete from core.walled_record where wall_id = $1', [wall]);
+
+    await takeBackAs(h, 'head.one').approve(file.id);
+    await doublesAs(h, 'head.one').command(pair, { command: 'withdraw' });
+    expect(await waiting('head.one')).toEqual({});
   });
 });

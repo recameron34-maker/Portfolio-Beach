@@ -107,7 +107,7 @@ describe('two companies that are one', () => {
       'company',
     );
     pair = ['company', await idOf('company', CEDAR), await idOf('company', CEDAR_LLC)];
-    const { likely, likelyInAll, waiting, joined } = await team.list();
+    const { likely, likelyInAll, waiting, joined, joinedInAll } = await team.list();
     expect(likely).toEqual([
       {
         kind: 'company',
@@ -115,7 +115,7 @@ describe('two companies that are one', () => {
         leaves: { id: pair[2], name: CEDAR_LLC, sponsor: null },
       },
     ]);
-    expect([likelyInAll, waiting, joined]).toEqual([1, [], []]);
+    expect([likelyInAll, waiting, joined, joinedInAll]).toEqual([1, [], [], 0]);
   });
 
   it('are shown side by side, with what the one that stays would take', async () => {

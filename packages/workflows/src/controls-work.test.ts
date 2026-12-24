@@ -4,6 +4,7 @@ import {
   caseWork,
   changeRequestWork,
   closingWork,
+  correctionWork,
   diligenceWork,
   disclosureWork,
   documentWork,
@@ -386,6 +387,47 @@ describe('what else waits', () => {
       });
     for (const state of ['resolved', 'wont_fix'] as const)
       expect(exceptionWork({ ...exception, state })).toBeNull();
+  });
+
+  it('is a file to take back or two records to join, for an approver who did not ask', () => {
+    const asked = { askedBy: 'ana', askerName: 'Ana Field', since: '2025-08-19' };
+    const file = correctionWork({
+      ...asked,
+      id: 'f-1',
+      what: 'take_back',
+      fileName: 'holdings.xlsx',
+      pair: null,
+    });
+    expect(file).toMatchObject({
+      key: 'correction:f-1',
+      step: 'decide_correction',
+      facts: { text: 'holdings.xlsx', code: 'take_back', by: 'Ana Field', pair: null },
+      with: { person: null, roles: ['approver'] },
+      since: '2025-08-19',
+      due: null,
+    });
+    const pair = {
+      kind: 'sponsor' as const,
+      stays: { id: 's-1', name: 'Kelpwood Capital Partners', sponsor: null },
+      leaves: { id: 's-2', name: 'Kelpwood Capital', sponsor: null },
+    };
+    const two = correctionWork({ ...asked, id: 'c-1', what: 'join', fileName: null, pair });
+    expect(two).toMatchObject({ key: 'correction:c-1', facts: { text: null, code: 'join', pair } });
+    const mine = (id: string, roles: string[]) =>
+      listFor([file, two], roles, id).lines.map((line) => [line.mine, line.barred]);
+    expect(mine('ben', ['approver'])).toEqual([
+      ['role', false],
+      ['role', false],
+    ]);
+    // Whoever asked may be an approver too, and leaves it to a second person.
+    expect(mine('ana', ['approver', 'operations'])).toEqual([
+      [null, true],
+      [null, true],
+    ]);
+    expect(mine('ben', ['operations'])).toEqual([
+      [null, false],
+      [null, false],
+    ]);
   });
 
   it('is a change of a deal, with whoever it was routed to, before its quarter ends', () => {

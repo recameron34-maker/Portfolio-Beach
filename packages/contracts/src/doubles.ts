@@ -135,6 +135,10 @@ export const doubles = z.object({
     }),
   ),
   /** Joined and not undone, the newest first. */
-  joined: z.array(doubleItem.extend({ at: z.string(), by: z.string().nullable() })),
+  joined: z
+    .array(doubleItem.extend({ at: z.string(), by: z.string().nullable() }))
+    .max(DOUBLES_SHOWN),
+  /** How many of those there are in all. */
+  joinedInAll: z.number().int().min(0),
 });
 export type Doubles = z.infer<typeof doubles>;

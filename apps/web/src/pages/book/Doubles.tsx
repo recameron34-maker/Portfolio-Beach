@@ -264,7 +264,7 @@ function Listing({ mayJoin }: { mayJoin: boolean }): ReactNode {
         <CouldNotLoad query={query} subject="The records that may be one" />
       </>
     );
-  const { waiting, joined } = listed;
+  const { waiting, joined, joinedInAll } = listed;
   return (
     <>
       {header}
@@ -298,6 +298,12 @@ function Listing({ mayJoin }: { mayJoin: boolean }): ReactNode {
               </li>
             ))}
           </ul>
+          {joinedInAll > joined.length ? (
+            <p className="pb-note">
+              The last {count(joined.length)} of {count(joinedInAll)} are shown. The audit trail
+              names every one.
+            </p>
+          ) : null}
         </Card>
       )}
     </>

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { problemDetails } from '@pb/contracts';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { problemDetails, valuationRow } from '@pb/contracts';
 import type { BookValues, TakeBack } from '@pb/contracts';
 import {
   CO_INVEST,
@@ -403,6 +403,20 @@ describe('a file that waits', () => {
 });
 
 describe('work done in the portal since', () => {
+  const post = (who: string, path: string, body: object) =>
+    h
+      .http()
+      .post(`/api/v1/${path}`)
+      .set('authorization', h.as(who))
+      .set('idempotency-key', randomUUID())
+      .send(body);
+  const rowOf = async (table: string, id: string): Promise<Record<string, unknown> | undefined> =>
+    (
+      await h.runtime.db.query<Record<string, unknown>>(`select * from ${table} where id = $1`, [
+        id,
+      ])
+    )[0];
+
   const day = '2024-06-30';
   const figures = {
     revenueLtm: '60000000.00',
@@ -415,23 +429,194 @@ describe('work done in the portal since', () => {
   it('keeps the figures a value was prepared from', async () => {
     const file = await takeAndApprove(ops, [quarter({ ...CEDAR, periodEnd: day, ...figures })]);
     const [held] = (await ops.records('holding', '?q=SB-001')).items;
-    await h
-      .http()
-      .post('/api/v1/valuations')
-      .set('authorization', h.as('ops.one'))
-      .send({
-        investmentId: held?.id,
-        periodEnd: day,
-        method: 'valuation_method.sponsor_mark',
-        inputs: {},
-        fairValue: '11000000.00',
-      })
-      .expect(201);
+    const made = await post('ops.one', 'valuations', {
+      investmentId: held?.id,
+      periodEnd: day,
+      method: 'valuation_method.sponsor_mark',
+      inputs: {},
+      fairValue: '11000000.00',
+    }).expect(201);
+    const value = valuationRow.parse(made.body);
     const shown = await back.show(file.id);
     expect(shown.leaves).toEqual([]);
     expect(staysOf(shown)).toEqual([['work', null, '1 company quarter']]);
     expect(shown.stays[0]?.words).toBe('A value was prepared from them in the portal since.');
     expect(shown.stops).toBe(RESTED);
+
+    // Locked by a second and a third person, it stays as it is when the rest of a file leaves.
+    const steps = [
+      ['ops.one', 'prepare'],
+      ['deal.one', 'dealTeamApprove'],
+      ['head.one', 'lock'],
+    ] as const;
+    for (const [who, command] of steps)
+      await post(who, `valuations/${value.id}/commands`, { command }).expect(200);
+    const locked = await rowOf('mon.valuation', value.id);
+    expect(locked).toMatchObject({ state: 'Locked', taken_out_by: null });
+    const more = await takeAndApprove(ops, [
+      quarter({ ...CEDAR, periodEnd: day, revenueLtm: '61000000.00' }),
+      paid({ date: '2024-07-15', amount: '1000.00' }),
+    ]);
+    expect(staysOf(await back.show(more.id))).toEqual([]);
+    await takeItBack(h, more.id);
+    expect(await rowOf('mon.valuation', value.id)).toEqual(locked);
+  });
+
+  it('lets go of a position once it was withdrawn again on its own page', async () => {
+    const before = await wholeBook(h);
+    const its = { company: 'Trial Dunnock Foods', vehicle: CO_INVEST };
+    // A base case is entered by the deal team.
+    const file = await takeAndApprove(bookAs(h, INSIDER), [
+      {
+        kind: 'holding',
+        values: {
+          ...its,
+          investmentNumber: 'SB-911',
+          sponsor: 'Placeholder Capital',
+          dealType: 'deal_type.co_invest_equity',
+          entryDate: '2023-03-31',
+          asOf: '2025-03-31',
+          cost: '2000000.00',
+        },
+      },
+      {
+        kind: 'base_case',
+        values: {
+          ...its,
+          caseDate: '2023-03-31',
+          plannedExit: '2028-03-31',
+          exitMultiple: '10',
+          moic: '2.0',
+          irr: '0.15',
+          note: 'Kept with the papers of the deal',
+        },
+      },
+    ]);
+    const idOf = async (table: string, column: string, value: string): Promise<string> =>
+      (
+        await h.runtime.db.query<{ id: string }>(`select id from ${table} where ${column} = $1`, [
+          value,
+        ])
+      )[0]?.id ?? '';
+    const id = await idOf('core.investment', 'investment_number', 'SB-911');
+    const note = await post('deal.one', `investments/${id}/interactions`, {
+      type: 'call',
+      occurredOn: '2025-06-02',
+      contactIds: [],
+      note: 'They want to sell next year',
+    }).expect(201);
+    const change = await post('deal.one', 'change-requests', {
+      investmentId: id,
+      changeType: 'change_type.add_on_acquisition',
+      effectiveDate: '2025-06-30',
+      summary: 'A second plant',
+    }).expect(201);
+    const baseCase = await idOf('mon.underwriting_case', 'investment_id', id);
+    // One thing at a time, each with what to do about it.
+    const heldBy = async (): Promise<string[]> =>
+      (await back.show(file.id)).stays.map(({ words }) => words);
+    expect(await heldBy()).toEqual([
+      'A change to them was asked for on the page Change requests, and was not turned down.',
+    ]);
+    const request = `change-requests/${change.body.id}/commands`;
+    const owner = await idOf('core.app_user', 'external_id', 'ops.one');
+    await post('deal.one', request, { command: 'route', ownerId: owner }).expect(200);
+    await post('ops.one', request, { command: 'reject', reason: 'It was not bought' }).expect(200);
+    expect(await heldBy()).toEqual([
+      'A call, a meeting or a note is about them. Whoever wrote it can remove it, then these can be taken back.',
+    ]);
+    await h
+      .http()
+      .delete(`/api/v1/interactions/${note.body.id}`)
+      .set('authorization', h.as('deal.one'))
+      .expect(200);
+    await post('deal.one', `underwriting-cases/${baseCase}/commands`, {
+      command: 'withdraw',
+      reason: 'Another model counts',
+    }).expect(200);
+    expect(await heldBy()).toEqual([]);
+    await takeItBack(h, file.id);
+    // Both stay on record as they were withdrawn, and are read with the position, so by nobody now.
+    expect(differences(before, await wholeBook(h)).sort()).toEqual([
+      expect.stringMatching(/^mon\.deal_change_request\|\S+ is new/),
+      expect.stringMatching(/^rel\.interaction\|\S+ is new/),
+    ]);
+    for (const path of [`change-requests/${change.body.id}`, `interactions/${note.body.id}`])
+      await h.http().get(`/api/v1/${path}`).set('authorization', h.as('deal.one')).expect(404);
+  });
+
+  describe('on the page of a notice', () => {
+    const amount = '1312500.00';
+    const asked = call({ issueDate: '2025-03-04', dueDate: '2025-03-18', amount });
+    // Too late for the portal to say by itself that this was the payment.
+    const late = paid({ date: '2025-05-03', amount });
+    const idIn = async (table: string): Promise<string> => {
+      const rows = await h.runtime.db.query<{ id: string }>(
+        `select id from ${table} where abs(amount) = $1 and taken_out_by is null`,
+        [amount],
+      );
+      expect(rows).toHaveLength(1);
+      return rows[0]?.id ?? '';
+    };
+    const say = async (body: object): Promise<void> => {
+      const id = await idIn('mon.capital_notice');
+      await post('ops.one', `capital-notices/${id}/commands`, body).expect(200);
+    };
+    const nameThePayment = async (): Promise<void> =>
+      say({
+        command: 'settle',
+        cashFlowIds: [await idIn('mon.cash_flow')],
+        reason: 'The administrator paid it late',
+      });
+    const openAgain = (): Promise<void> =>
+      say({ command: 'reopen', reason: 'That was another payment' });
+
+    let before: Awaited<ReturnType<typeof wholeBook>>;
+    beforeEach(async () => {
+      before = await wholeBook(h);
+    });
+    afterEach(async () => {
+      expect(differences(before, await wholeBook(h))).toEqual([]);
+    });
+
+    it('is about the notice alone: that it was reviewed and which payment is its own leave with it', async () => {
+      const file = await takeAndApprove(ops, [asked, late]);
+      await say({ command: 'review' });
+      await nameThePayment();
+      expect((await back.show(file.id)).stays).toEqual([]);
+      await takeItBack(h, file.id);
+    });
+
+    it('is no less so once a payment the portal had found was said to be another one', async () => {
+      const file = await takeAndApprove(ops, [asked, paid({ date: '2025-03-18', amount })]);
+      await openAgain();
+      expect((await back.show(file.id)).stays).toEqual([]);
+      await takeItBack(h, file.id);
+    });
+
+    it('holds on to what another file brought, until it is said there that it was another payment', async () => {
+      const [notice, payment] = [
+        await takeAndApprove(ops, [asked]),
+        await takeAndApprove(ops, [late]),
+      ];
+      await nameThePayment();
+      const shown = [await back.show(notice.id), await back.show(payment.id)];
+      expect(shown.map(({ leaves, stops }) => [leaves, stops])).toEqual([
+        [[], RESTED],
+        [[], RESTED],
+      ]);
+      expect(shown.flatMap(staysOf)).toEqual([
+        ['work', null, '1 notice'],
+        ['work', null, '1 cash flow'],
+      ]);
+      expect(shown.flatMap(({ stays }) => stays.map(({ words }) => words))).toEqual([
+        'A payment was named as theirs in the portal since. Say on the page of the notice that it was not to take these back too.',
+        'They were named as the payment of a notice in the portal since. Say on its page that they were not to take these back too.',
+      ]);
+      await openAgain();
+      await takeItBack(h, payment.id);
+      await takeItBack(h, notice.id);
+    });
   });
 });
 

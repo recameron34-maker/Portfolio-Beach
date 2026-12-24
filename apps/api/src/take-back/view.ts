@@ -15,7 +15,7 @@ import type { BookLists } from '@pb/validation';
 import { dayOnRecord, fmtDate } from '../common/dates.js';
 import { namedPairs } from '../join/told.js';
 import { asArray, goingById, named } from './catalog.js';
-import type { Row } from './gather.js';
+import type { AddedRow, Row } from './gather.js';
 import type { Plan } from './plan.js';
 import { CORRECTION } from './rests.js';
 import type { Rest } from './rests.js';
@@ -62,8 +62,19 @@ const REPORTS: Readonly<Record<string, string>> = {
     'A figure about the firm counts them. An approver can withdraw it, then these can be taken back.',
 };
 const WORK: Readonly<Record<string, string>> = {
+  'mon.cash_flow':
+    'A payment was named as theirs in the portal since. Say on the page of the notice that it was not to take these back too.',
+  'mon.deal_change_request':
+    'A change to them was asked for on the page Change requests, and was not turned down.',
+  'mon.realization_outlook': 'When they may be sold was noted on their page.',
+  'mon.underwriting_case':
+    'A base case was entered for them in the portal. Once it is withdrawn, these can be taken back.',
   'mon.valuation': 'A value was prepared from them in the portal since.',
-  'rel.interaction': 'A call, a meeting or a note is about them.',
+  'rel.interaction':
+    'A call, a meeting or a note is about them. Whoever wrote it can remove it, then these can be taken back.',
+  'deal.allocation': 'Shares of a deal were set for them in the portal.',
+  'deal.closing': 'A closing was opened for them in the portal.',
+  'deal.ic_decision': 'The investment committee decided on them in the portal.',
   'deal.opportunity': 'A deal in the portal is about them.',
   'doc.document': 'A document was filed under them.',
   'doc.expected_reminder': 'They were asked for the papers of something that stays.',
@@ -72,6 +83,14 @@ const UNSEEN: Cause = {
   because: 'unseen',
   words: 'Something you do not have access to rests on them.',
   fileId: null,
+};
+
+/** What somebody did in the portal to a row of the file itself, and how it is undone where that is not plain. */
+const changedHere = (row: Row | AddedRow | undefined): string => {
+  const columns = row !== undefined && 'was' in row ? Object.keys(row.was) : [];
+  return columns.join() === 'source_notice_id'
+    ? 'They were named as the payment of a notice in the portal since. Say on its page that they were not to take these back too.'
+    : 'They were changed in the portal since.';
 };
 
 /** A file or a form by its name and day, in a sentence. */
@@ -139,6 +158,7 @@ async function readable(tx: Tx, rests: readonly Rest[]): Promise<ReadonlySet<str
 
 function causeOf(
   rest: Rest,
+  row: Row | AddedRow | undefined,
   isRead: ReadonlySet<string>,
   files: ReadonlyMap<string, OtherFile>,
   joins: ReadonlyMap<string, DoubleItem>,
@@ -155,7 +175,7 @@ function causeOf(
   if (report !== undefined) return { because: 'report', words: report, fileId: null };
   const words =
     on === `${table}|${id}`
-      ? 'They were changed in the portal since.'
+      ? changedHere(row)
       : (WORK[table] ?? 'Something was recorded about them in the portal since.');
   return { because: 'work', words, fileId: null };
 }
@@ -319,8 +339,10 @@ export async function viewOf(
   ]);
   const isRead = await readable(tx, rests);
   const causes = new Map<RowKey, Cause[]>();
-  for (const rest of rests)
-    causes.set(rest.on, [...(causes.get(rest.on) ?? []), causeOf(rest, isRead, files, joins)]);
+  for (const rest of rests) {
+    const cause = causeOf(rest, rowOf(rest.on), isRead, files, joins);
+    causes.set(rest.on, [...(causes.get(rest.on) ?? []), cause]);
+  }
   const later = changedAgain(plan, files);
   const shown = [...rows, ...[...later.keys()].flatMap((key) => rowOf(key) ?? [])];
   const names = new Map([

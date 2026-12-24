@@ -28,6 +28,7 @@ const LIST_OF: Readonly<Record<WorkKind, string>> = {
   value_to_propose: '/valuations',
   suggestion: '/valuation-suggestions',
   file: '/intake/files',
+  correction: '/book/take-backs',
   extraction: '/extraction/runs',
   document: '/documents/review-queue',
   late_documents: '/expected-documents/late',

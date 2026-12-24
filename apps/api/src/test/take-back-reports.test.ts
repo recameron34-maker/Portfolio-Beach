@@ -7,7 +7,7 @@ import { bookAs, rowsReader, takeAndApprove } from './book-kit.js';
 import type { BookAs, GivenRow } from './book-kit.js';
 import { approveStatistic, startHarness } from './harness.js';
 import type { Harness } from './harness.js';
-import { takeBackAs } from './take-back-kit.js';
+import { differences, takeBackAs, takeItBack, wholeBook } from './take-back-kit.js';
 
 /*
  * What went out rests on what it shows (decision 0041 D39, docs/18 section 28): a position in a
@@ -78,9 +78,15 @@ describe('a report made since', () => {
         }).expect(201)
       ).body,
     );
-  const command = async (id: string, name: string): Promise<ReportPackageDetail> =>
+  const command = async (
+    id: string,
+    name: string,
+    who = 'ir.two',
+    reason?: string,
+  ): Promise<ReportPackageDetail> =>
     reportPackageDetail.parse(
-      (await post('ir.two', `report-packages/${id}/commands`, { command: name }).expect(200)).body,
+      (await post(who, `report-packages/${id}/commands`, { command: name, reason }).expect(200))
+        .body,
     );
 
   it('keeps the positions a client package shows, also one that was made again', async () => {
@@ -105,6 +111,30 @@ describe('a report made since', () => {
     expect(await restingOn(second.id, 'deal.one')).toEqual([
       'unseen: Something you do not have access to rests on them.',
     ]);
+
+    // Released to the client, it shows what it showed, also once a later correction was taken back.
+    await command(id, 'overrideQa', 'head.one', 'The value comes with the next report');
+    await command(id, 'submit');
+    await command(id, 'approve', 'head.one');
+    const released = await command(id, 'release');
+    expect(released.state).toBe('Released');
+    const [held] = (await ops.records('holding', '?q=SB-902')).items;
+    const before = await wholeBook(h);
+    const later = await ops.enter({
+      kind: 'holding',
+      recordId: held?.id,
+      values: { entryDate: '2024-02-29' },
+    });
+    expect(await restingOn(later.id)).toEqual([]);
+    await takeItBack(h, later.id);
+    expect(differences(before, await wholeBook(h))).toEqual([]);
+    const now = await h
+      .http()
+      .get(`/api/v1/report-packages/${id}`)
+      .set('authorization', h.as('ir.two'))
+      .expect(200);
+    expect(now.body).toEqual(released);
+    expect(await restingOn(first.id)).toContain(PACKAGE);
   });
 
   it('keeps a client’s commitment that a package of the client was made with', async () => {

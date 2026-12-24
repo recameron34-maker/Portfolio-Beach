@@ -293,6 +293,9 @@ export function standInDoubles({ held, roles, problem, now }: DoublesOf): {
           .map((leaves) => itemOf({ kind, stays, leaves })),
       );
     });
+    const joined = pairs.flatMap((pair) =>
+      pair.joined === null ? [] : [{ ...itemOf(pair), at: pair.joined.at, by: pair.joined.by }],
+    );
     return {
       likely,
       likelyInAll: likely.length,
@@ -302,9 +305,8 @@ export function standInDoubles({ held, roles, problem, now }: DoublesOf): {
           return { ...itemOf(pair), what, reason, askedBy, isOwn, askedAt };
         }),
       ),
-      joined: pairs.flatMap((pair) =>
-        pair.joined === null ? [] : [{ ...itemOf(pair), at: pair.joined.at, by: pair.joined.by }],
-      ),
+      joined,
+      joinedInAll: joined.length,
     };
   };
 

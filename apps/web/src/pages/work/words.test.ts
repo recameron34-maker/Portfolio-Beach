@@ -5,6 +5,12 @@ import { kindWord, kindWords, noteOf, placeOf, stepWords, titleOf, withWords } f
 
 const ID = '0197a000-0000-7000-8000-000000000abc';
 const OTHER = '0197a000-0000-7000-8000-000000000abd';
+/** Two records somebody asked about: the one that stays, and the other. */
+const PAIR = {
+  kind: 'sponsor' as const,
+  stays: { id: ID, name: 'Kelpwood Capital Partners', sponsor: null },
+  leaves: { id: OTHER, name: 'Kelpwood Capital', sponsor: null },
+};
 
 describe('the words of a line', () => {
   it('says each kind for one and for many, and each step as one action', () => {
@@ -104,6 +110,36 @@ describe('the words of a line', () => {
         facts: { text: 'Side letter' },
       }),
       'Side letter',
+      null,
+    ],
+    [
+      workLine({
+        kind: 'correction',
+        step: 'decide_correction',
+        about: null,
+        facts: { text: 'holdings.xlsx', code: 'take_back', by: 'Robin Sample' },
+      }),
+      'Take back holdings.xlsx',
+      'Asked by Robin Sample',
+    ],
+    [
+      workLine({
+        kind: 'correction',
+        step: 'decide_correction',
+        about: null,
+        facts: { code: 'join', pair: PAIR },
+      }),
+      'Join Kelpwood Capital with Kelpwood Capital Partners',
+      null,
+    ],
+    [
+      workLine({
+        kind: 'correction',
+        step: 'decide_correction',
+        about: null,
+        facts: { code: 'part', pair: PAIR },
+      }),
+      'Make Kelpwood Capital Partners and Kelpwood Capital two again',
       null,
     ],
     [
@@ -247,6 +283,15 @@ describe('where a line leads', () => {
     expect(of('weekly')).toBe(`/data/weekly/${ID}`);
     expect(of('accounting')).toBe(`/data/intake/${ID}`);
     expect(of('ops_drop')).toBe(`/data/intake/${ID}`);
+  });
+
+  it('opens a correction where it is decided on: the page of the file, or of the two records', () => {
+    expect(place({ kind: 'correction', about: null, facts: { code: 'take_back' } })).toEqual({
+      to: `/data/files/${ID}`,
+    });
+    expect(place({ kind: 'correction', about: null, facts: { code: 'join', pair: PAIR } })).toEqual(
+      { to: `/data/doubles/sponsor/${ID}/${OTHER}` },
+    );
   });
 
   it('opens the reminder to the manager it names, on the page of all that is late', () => {

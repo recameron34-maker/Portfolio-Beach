@@ -62,6 +62,7 @@ export function workLine({
       on: null,
       by: null,
       payment: null,
+      pair: null,
       ...(facts ??
         (kind === 'valuation'
           ? { periodEnd: TODAY, version: 1, amount: '31500000.00', currency: 'USD' }

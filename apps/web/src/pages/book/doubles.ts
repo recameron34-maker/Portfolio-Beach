@@ -3,10 +3,12 @@ import type {
   BookRecord,
   DoubleCommandBody,
   DoubleField,
+  DoubleItem,
   DoubleKind,
   DoublePair,
   DoubleRecord,
   DoubleRequest,
+  DoubleWhat,
   Doubles,
 } from '@pb/contracts';
 import { BOOK_KIND_SPECS, bookField } from '@pb/validation';
@@ -72,18 +74,22 @@ export const likelyWords = (n: number): string =>
     ? 'Two records may be one and the same.'
     : `${count(n)} pairs of records may be one and the same.`;
 
+/** What was asked of two records, in the middle of a sentence. */
+export function askedOfPair(what: DoubleWhat, pair: Pick<DoubleItem, 'stays' | 'leaves'>): string {
+  const { stays } = pair;
+  const { leaves, isOneName } = namesOf(pair);
+  if (what === 'join')
+    return isOneName
+      ? `join the two records of ${stays.name}`
+      : `join ${leaves} with ${stays.name}`;
+  return `make ${isOneName ? `the two records of ${stays.name}` : `${stays.name} and ${leaves}`} two again`;
+}
+
 /** What waits for somebody to decide on it, in a line. */
 export function waitingWords(item: Doubles['waiting'][number]): string {
-  const { what, stays, isOwn, askedBy, askedAt, reason } = item;
-  const { leaves, isOneName } = namesOf(item);
-  const which = isOneName
-    ? `the two records of ${stays.name}`
-    : what === 'join'
-      ? `${leaves} with ${stays.name}`
-      : `${stays.name} and ${leaves}`;
-  return `${isOwn ? 'You' : (askedBy ?? 'Someone')} asked on ${dayOf(askedAt)} to ${
-    what === 'join' ? `join ${which}` : `make ${which} two again`
-  }: "${reason}"`;
+  const { what, isOwn, askedBy, askedAt, reason } = item;
+  const who = isOwn ? 'You' : (askedBy ?? 'Someone');
+  return `${who} asked on ${dayOf(askedAt)} to ${askedOfPair(what, item)}: "${reason}"`;
 }
 
 export function joinedWords(item: Doubles['joined'][number]): string {
