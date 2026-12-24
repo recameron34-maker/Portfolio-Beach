@@ -444,6 +444,43 @@ describe('the deals that closed in a month', () => {
     expect(screen.getByTestId('closing-month')).not.toHaveTextContent('Confirming needs');
   });
 
+  it('shows the date a look was held back for, so that the next look is at that one', async () => {
+    let list = closingMonthFixture();
+    const moved = closingMonthFixture({
+      items: list.items.map((r) => ({ ...r, closeDate: '2025-06-27' })),
+    });
+    mockApi(
+      routes(['operations'], {
+        [DEAL_PATHS.closings]: () => ok(list),
+        [CONFIRM]: (_url, _method, body) => {
+          if ((body as { closeDate: string }).closeDate === '2025-06-27') return ok(moved);
+          list = moved;
+          return {
+            status: 409,
+            body: { ...problemFixture(404, CONFIRM), status: 409, detail: 'look at it again' },
+          };
+        },
+      }),
+    );
+    renderWithQuery(<ClosingMonthPage />);
+    const row = await screen.findByTestId(`closing-month-${PIPE_ID.closing}`);
+    const confirm = within(row).getByRole('button', { name: 'Confirm, Project Cove' });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    await userEvent.click(confirm);
+    await waitFor(() => expect(row).toHaveTextContent('Jun 27, 2025Project Cove'));
+    expect(screen.getByTestId('closing-month-status')).toHaveTextContent('Look at it again');
+    await userEvent.click(confirm);
+    await waitFor(() =>
+      expect(screen.getByTestId('closing-month-status')).toHaveTextContent(
+        'Project Cove confirmed for the month',
+      ),
+    );
+    expect(sentPosts().map(([, body]) => (body as { closeDate: string }).closeDate)).toEqual([
+      '2025-06-20',
+      '2025-06-27',
+    ]);
+  });
+
   it('tells whoever may not confirm who does', async () => {
     mockApi(routes(['viewer'], { [DEAL_PATHS.closings]: ok(closingMonthFixture()) }));
     renderWithQuery(<ClosingMonthPage />);

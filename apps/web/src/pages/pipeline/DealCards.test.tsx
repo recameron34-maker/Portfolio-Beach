@@ -837,7 +837,7 @@ describe('the papers of a deal', () => {
     expect(screen.getByTestId('paper-committee')).not.toHaveTextContent(said);
   });
 
-  it('shows both when somebody else wrote the part meanwhile, and loses neither', async () => {
+  it('keeps what was typed when the save of a part is refused', async () => {
     show(card(dossierFixture()), {
       [PART]: {
         status: 409,

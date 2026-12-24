@@ -16,8 +16,8 @@ import type {
   OpportunityCreateBody,
   OpportunityDetail,
 } from '@pb/contracts';
-import { api, withFilters } from '../../api/client.js';
-import { FIGURE_READS } from '../../app/mutations.js';
+import { api, ApiError, withFilters } from '../../api/client.js';
+import { FIGURE_READS, invalidate } from '../../app/mutations.js';
 import { LIST_LIMIT, wholeList } from '../../app/queries.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 
@@ -109,24 +109,32 @@ const PIPELINE_KEYS: QueryKey[] = [
  */
 const CONVERSION_KEYS: QueryKey[] = [...PIPELINE_KEYS, ...FIGURE_READS];
 
-function invalidate(queryClient: QueryClient, keys: QueryKey[]): void {
-  void Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
-}
+/** What the API answers when a record does not stand as the page shows it, or is gone. */
+const NOT_AS_SHOWN: ReadonlySet<number> = new Set([404, 409, 412, 422]);
 
-/** The answer is the opportunity detail: the page shows it at once instead of waiting for a second read. */
-function keepOpportunity(
+/**
+ * What refuses a write is most often what somebody else did meanwhile, so it is read again and the
+ * next try is of what stands now. A write that got no such answer says nothing of the record: the
+ * page stays as it is, with what is typed in it.
+ */
+export const readAgainIfRefused =
+  (queryClient: QueryClient, keys: QueryKey[]) =>
+  (error: Error): void => {
+    if (error instanceof ApiError && NOT_AS_SHOWN.has(error.status)) invalidate(queryClient, keys);
+  };
+
+/** What follows a write: the page shows its answer at once instead of waiting for a second read. */
+const following = (
   queryClient: QueryClient,
-  detail: OpportunityDetail,
-  keys: QueryKey[],
-): void {
-  queryClient.setQueryData(['opportunity', detail.id], detail);
-  invalidate(queryClient, keys);
-}
-
-function keepClosing(queryClient: QueryClient, detail: ClosingDetail, keys: QueryKey[]): void {
-  queryClient.setQueryData(['closing', detail.id], detail);
-  invalidate(queryClient, keys);
-}
+  kept: 'opportunity' | 'closing',
+  keys: QueryKey[] = PIPELINE_KEYS,
+) => ({
+  onSuccess: (detail: { id: string }): void => {
+    queryClient.setQueryData([kept, detail.id], detail);
+    invalidate(queryClient, keys);
+  },
+  onError: readAgainIfRefused(queryClient, PIPELINE_KEYS),
+});
 
 export function useCreateOpportunity(): UseMutationResult<
   OpportunityDetail,
@@ -137,7 +145,7 @@ export function useCreateOpportunity(): UseMutationResult<
   return useMutation({
     mutationFn: (body: OpportunityCreateBody) =>
       send('POST', '/api/v1/opportunities', opportunityDetail, body),
-    onSuccess: (detail) => keepOpportunity(queryClient, detail, PIPELINE_KEYS),
+    ...following(queryClient, 'opportunity'),
   });
 }
 
@@ -156,7 +164,7 @@ export function useOpportunityCommand(): UseMutationResult<
   return useMutation({
     mutationFn: ({ id, body }: OpportunityCommandVariables) =>
       send('POST', `${opportunityPath(id)}/commands`, opportunityDetail, body),
-    onSuccess: (detail) => keepOpportunity(queryClient, detail, CONVERSION_KEYS),
+    ...following(queryClient, 'opportunity', CONVERSION_KEYS),
   });
 }
 
@@ -180,7 +188,7 @@ export function useDiligenceTaskCommand(): UseMutationResult<
         opportunityDetail,
         body,
       ),
-    onSuccess: (detail) => keepOpportunity(queryClient, detail, PIPELINE_KEYS),
+    ...following(queryClient, 'opportunity'),
   });
 }
 
@@ -198,7 +206,7 @@ export function useCreateDiligenceTask(): UseMutationResult<
   return useMutation({
     mutationFn: ({ id, body }: DiligenceTaskCreateVariables) =>
       send('POST', `${opportunityPath(id)}/diligence-tasks`, opportunityDetail, body),
-    onSuccess: (detail) => keepOpportunity(queryClient, detail, PIPELINE_KEYS),
+    ...following(queryClient, 'opportunity'),
   });
 }
 
@@ -216,7 +224,7 @@ export function useRecordIcDecision(): UseMutationResult<
   return useMutation({
     mutationFn: ({ id, body }: IcDecisionVariables) =>
       send('POST', `${opportunityPath(id)}/ic-decisions`, opportunityDetail, body),
-    onSuccess: (detail) => keepOpportunity(queryClient, detail, PIPELINE_KEYS),
+    ...following(queryClient, 'opportunity'),
   });
 }
 
@@ -235,7 +243,7 @@ export function usePutAllocations(): UseMutationResult<
   return useMutation({
     mutationFn: ({ id, body }: AllocationsVariables) =>
       send('PUT', `${opportunityPath(id)}/allocations`, opportunityDetail, body),
-    onSuccess: (detail) => keepOpportunity(queryClient, detail, PIPELINE_KEYS),
+    ...following(queryClient, 'opportunity'),
   });
 }
 
@@ -259,7 +267,7 @@ export function useClosingItemCommand(): UseMutationResult<
         closingDetail,
         body,
       ),
-    onSuccess: (detail) => keepClosing(queryClient, detail, PIPELINE_KEYS),
+    ...following(queryClient, 'closing'),
   });
 }
 
@@ -278,7 +286,7 @@ export function useClosingCommand(): UseMutationResult<
   return useMutation({
     mutationFn: ({ id, body }: ClosingCommandVariables) =>
       send('POST', `${closingPath(id)}/commands`, closingDetail, body),
-    onSuccess: (detail) => keepClosing(queryClient, detail, CONVERSION_KEYS),
+    ...following(queryClient, 'closing', CONVERSION_KEYS),
   });
 }
 
@@ -296,7 +304,7 @@ export function useCreateLegalTerm(): UseMutationResult<
   return useMutation({
     mutationFn: ({ id, body }: LegalTermCreateVariables) =>
       send('POST', `${closingPath(id)}/legal-terms`, closingDetail, body),
-    onSuccess: (detail) => keepClosing(queryClient, detail, PIPELINE_KEYS),
+    ...following(queryClient, 'closing'),
   });
 }
 
@@ -320,6 +328,6 @@ export function useLegalTermCommand(): UseMutationResult<
         closingDetail,
         body,
       ),
-    onSuccess: (detail) => keepClosing(queryClient, detail, PIPELINE_KEYS),
+    ...following(queryClient, 'closing'),
   });
 }

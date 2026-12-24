@@ -1,5 +1,5 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
-import type { QueryClient, UseMutationResult } from '@tanstack/react-query';
+import type { QueryKey, UseMutationResult } from '@tanstack/react-query';
 import type { z } from 'zod';
 import {
   closingMonth,
@@ -29,7 +29,7 @@ import type {
 } from '@pb/contracts';
 import type { DecisionSearch } from '@pb/workflows';
 import { api, withFilters } from '../../api/client.js';
-import { describeActionError } from '../../app/mutations.js';
+import { describeActionError, invalidate } from '../../app/mutations.js';
 import { fetchNamedFile, LIST_LIMIT } from '../../app/queries.js';
 import type { NamedFile } from '../../app/queries.js';
 import { downloadBytes, downloadStartedWords } from '../../lib/download.js';
@@ -37,6 +37,7 @@ import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 import { blockedTitle, resultSuffix } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import type { MadeFile } from '../book/DownloadButton.js';
+import { readAgainIfRefused } from './api.js';
 import { mayUse, routeRoles } from './pipeline.js';
 
 /*
@@ -140,11 +141,7 @@ export const dealCommand = {
 };
 
 /** What a command on a deal can change besides what stands beside it. */
-const CHANGED = [['opportunity'], ['opportunities'], ['deal-lists'], ['audit']] as const;
-
-function refresh(queryClient: QueryClient, keys: readonly (readonly string[])[]): void {
-  void Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
-}
+const CHANGED: QueryKey[] = [['opportunity'], ['opportunities'], ['deal-lists'], ['audit']];
 
 export function useDealCommand(): UseMutationResult<DealDossier, Error, DealCommand> {
   const queryClient = useQueryClient();
@@ -152,8 +149,9 @@ export function useDealCommand(): UseMutationResult<DealDossier, Error, DealComm
     mutationFn: ({ method, path, body }: DealCommand) => send(method, path, dealDossier, body),
     onSuccess: (dossier) => {
       queryClient.setQueryData(['opportunity-dossier', dossier.opportunityId], dossier);
-      refresh(queryClient, CHANGED);
+      invalidate(queryClient, CHANGED);
     },
+    onError: readAgainIfRefused(queryClient, [['opportunity-dossier'], ['opportunity']]),
   });
 }
 
@@ -163,8 +161,9 @@ export function useSetCommittee(): UseMutationResult<Committee, Error, Committee
     mutationFn: (body: CommitteeBody) => send('PUT', '/api/v1/committee', committee, body),
     onSuccess: (set) => {
       queryClient.setQueryData(['committee'], set);
-      refresh(queryClient, [['opportunity-dossier'], ['audit']]);
+      invalidate(queryClient, [['opportunity-dossier'], ['audit']]);
     },
+    onError: readAgainIfRefused(queryClient, [['committee'], ['people']]),
   });
 }
 
@@ -179,8 +178,9 @@ export function useConfirmClosing(): UseMutationResult<
       send('POST', `/api/v1/closings/${encodeURIComponent(id)}/confirmations`, closingMonth, body),
     onSuccess: (month) => {
       queryClient.setQueryData(['deal-lists', 'closing-month', month.month], month);
-      refresh(queryClient, [['deal-lists', 'closing-month'], ['audit']]);
+      invalidate(queryClient, [['deal-lists', 'closing-month'], ['audit']]);
     },
+    onError: readAgainIfRefused(queryClient, [['deal-lists', 'closing-month']]),
   });
 }
 

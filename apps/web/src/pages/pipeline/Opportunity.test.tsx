@@ -1041,6 +1041,143 @@ describe('opportunity page', () => {
     });
   });
 
+  describe('when somebody else was first', () => {
+    const deal = opportunityDetailFixture();
+    const refused = (detail: string): MockResponse => ({
+      status: 409,
+      body: refusalFixture(409, detail),
+    });
+
+    it('shows the name an answer about a conflict was held back for, so that the next answer counts', async () => {
+      const conflict = {
+        ...dossierFixture().conflicts,
+        checks: [],
+        matches: [matchFixture()],
+        readsRestrictedNames: true,
+      };
+      const late = matchFixture({
+        entity: 'restricted_name',
+        entityId: DOSSIER_ID.restricted,
+        name: 'Dune Logistics',
+        where: 'We sit on its board',
+        recordId: null,
+      });
+      const matches = [...conflict.matches, late];
+      const state = stateful(dossierFixture({ opportunityId: deal.id, conflicts: conflict }));
+      const path = DEAL_PATHS.conflictChecks(deal.id);
+      open(['approver'], deal, {
+        [DEAL_PATHS.dossier(deal.id)]: state.get,
+        [path]: (_url, _method, body) => {
+          const isSeen = (body as { seen: unknown[] }).seen.length === matches.length;
+          const checks = isSeen ? [checkFixture()] : [];
+          const answer = state.set(
+            dossierFixture({
+              opportunityId: deal.id,
+              conflicts: { ...conflict, matches, checks },
+            }),
+          );
+          return isSeen ? answer : refused('another name on record is the same: look at it');
+        },
+      });
+      const card = await screen.findByTestId('deal-conflict', {}, TIMEOUT);
+      expect(card).not.toHaveTextContent('We sit on its board');
+      await userEvent.click(within(card).getByRole('combobox', { name: /Is there a conflict/ }));
+      await userEvent.click(await screen.findByRole('option', { name: 'No conflict' }, TIMEOUT));
+      await userEvent.click(within(card).getByRole('button', { name: 'Record it' }));
+      expect(await screen.findByTestId('opportunity-action-status')).toHaveTextContent(
+        /Record the conflict check: .*Another name on record is the same: look at it/,
+      );
+      await waitFor(() => expect(card).toHaveTextContent('We sit on its board'));
+
+      // What was chosen still stands, and now it is said of both names.
+      await userEvent.click(within(card).getByRole('button', { name: 'Record it' }));
+      await waitFor(() =>
+        expect(screen.getByTestId('opportunity-action-status')).toHaveTextContent(
+          'Conflict check recorded: No conflict',
+        ),
+      );
+      expect(sentPosts().map(([, body]) => (body as { seen: unknown[] }).seen.length)).toEqual([
+        1, 2,
+      ]);
+    }, 30_000);
+
+    it('shows both when they wrote the same part of a paper, and loses neither', async () => {
+      const part = paperPartFixture({
+        words: null,
+        writtenBy: null,
+        writtenAt: null,
+        rowVersion: 1,
+      });
+      const papers = (now: Partial<typeof part>) =>
+        dossierFixture({
+          opportunityId: deal.id,
+          papers: { parts: [{ ...part, ...now }], versions: [] },
+        });
+      const state = stateful(papers({}));
+      const path = DEAL_PATHS.paperPart(deal.id, part.part);
+      const theirs = {
+        words: 'Their words',
+        writtenBy: PEOPLE.HEAD,
+        writtenAt: '2025-06-20T09:00:00Z',
+        rowVersion: 2,
+      };
+      open(['deal_team'], deal, {
+        [DEAL_PATHS.dossier(deal.id)]: state.get,
+        [path]: (_url, _method, body) => {
+          const { words, basedOn } = body as { words: string; basedOn: number };
+          if (basedOn === 2) return state.set(papers({ ...theirs, words, rowVersion: 3 }));
+          state.set(papers(theirs));
+          return refused('paper part: another command changed the record first');
+        },
+      });
+      await userEvent.click(
+        await screen.findByRole('button', { name: `Write, ${part.title}` }, TIMEOUT),
+      );
+      const field = screen.getByRole('textbox', { name: part.title });
+      fireEvent.change(field, { target: { value: 'My words' } });
+      await userEvent.click(button('Save'));
+      const both = await screen.findByTestId(`paper-part-overtaken-${part.part}`, {}, TIMEOUT);
+      expect(both).toHaveTextContent('wrote this part while you were typing. It says now:');
+      expect(both).toHaveTextContent('Their words');
+      expect(field).toHaveValue('My words');
+      await userEvent.click(within(both).getByRole('button', { name: 'Keep mine in its place' }));
+      await userEvent.click(button('Save'));
+      expect(await screen.findByText('My words')).toBeInTheDocument();
+      expect(screen.queryByText('Their words')).toBeNull();
+    }, 30_000);
+
+    it('keeps the page and what is typed in it when a save reached nobody', async () => {
+      const part = paperPartFixture({ words: null, writtenBy: null, writtenAt: null });
+      const papers = { parts: [part], versions: [] };
+      let isDown = false;
+      const unless = (answer: MockResponse) => (): MockResponse => {
+        if (isDown) throw new TypeError('Failed to fetch');
+        return answer;
+      };
+      open(['deal_team'], deal, {
+        [PIPE_PATHS.opportunity(deal.id)]: unless(ok(deal)),
+        [DEAL_PATHS.dossier(deal.id)]: unless(
+          ok(dossierFixture({ opportunityId: deal.id, papers })),
+        ),
+        [DEAL_PATHS.paperPart(deal.id, part.part)]: unless(ok(null)),
+      });
+      await userEvent.click(
+        await screen.findByRole('button', { name: `Write, ${part.title}` }, TIMEOUT),
+      );
+      fireEvent.change(screen.getByRole('textbox', { name: part.title }), {
+        target: { value: 'My words' },
+      });
+      isDown = true;
+      await userEvent.click(button('Save'));
+      expect(await screen.findByTestId('opportunity-action-status')).toHaveTextContent(
+        `Save ${part.title}: `,
+      );
+      // Long enough for a second read, had one been asked for.
+      await new Promise((resolve) => setTimeout(resolve, 3_000));
+      expect(screen.getByRole('textbox', { name: part.title })).toHaveValue('My words');
+    }, 30_000);
+  });
+
   it('shows a viewer the closing deal read only with every action naming its role', async () => {
     // As the API answers a viewer: the vehicle line, not the client line, and the deal's totals.
     const all = closingOpportunityFixture();
