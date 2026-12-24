@@ -17,7 +17,7 @@ import { UNSAVED_FORMULA } from './grids.js';
 import type { BookField } from './kinds.js';
 import type { BookCell } from './reading.js';
 import { moneyWords } from './say.js';
-import { listQuestion, questionOfOthers, termKey, termOf, wordsOfList } from './terms.js';
+import { listQuestion, questionOfOthers, termKey, valueNamed, wordsOfList } from './terms.js';
 import type { Term, TermLists } from './terms.js';
 
 /*
@@ -1294,7 +1294,7 @@ function readTerm(field: BookField, { text, kind }: BookCell, context: ValueCont
   const answer = context.answers?.get(listQuestion(domain, text) ?? '');
   if (answer !== undefined) return asSaid(quoted(text), answer);
   const list = context.lists.get(domain) ?? [];
-  const term = termOf(text, words);
+  const term = valueNamed(text, words);
   if (term === null) {
     const others = context.answers?.get(questionOfOthers(domain));
     if (others !== undefined) return asSaid('What is not on the list', others);

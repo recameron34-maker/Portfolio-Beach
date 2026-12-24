@@ -4,7 +4,7 @@ import type { BookField } from './kinds.js';
 import type { BookCell } from './reading.js';
 import type { GridTable } from './table.js';
 import { countryOf } from './countries.js';
-import { termOf, wordsOfList } from './terms.js';
+import { termOf, valueNamed, wordsOfList } from './terms.js';
 import type { TermLists } from './terms.js';
 import { dateParts, dayOfNoYear, isGap, letteredPeriod, numberParts } from './values.js';
 
@@ -126,7 +126,8 @@ export function readAsTerms(texts: ReadonlySet<string>, domain: string, lists: T
   const words = wordsOfList(lists, domain);
   let read = 0;
   for (const text of texts) if (termOf(text, words) !== null) read += 1;
-  return read;
+  // Names put together from known words are types where all of them are.
+  return [...texts].every((text) => valueNamed(text, words) !== null) ? texts.size : read;
 }
 
 /** Whether a day is the one figures are of, which a whole year or a quarter can give. */

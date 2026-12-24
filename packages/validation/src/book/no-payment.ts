@@ -17,6 +17,7 @@ import { dateParts } from './values.js';
 export const NO_PAYMENT = {
   before: 'It is what was brought forward from before the list begins, and no payment of that day.',
   notYet: 'It gives neither a day nor an amount, so nothing has been paid on it.',
+  gain: 'It gives a gain or a loss, which is no payment. If money was paid out, write "Distribution" beside it in the file.',
   atTheEnd:
     'It is the last amount of a list with a return worked out under it, on the last day of a quarter, so it is what the investment is worth and no money received. If it was received, write "Distribution" beside it in the file.',
 } as const;
