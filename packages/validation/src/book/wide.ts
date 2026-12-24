@@ -28,6 +28,7 @@ import type { Asked, ColumnUse, Recognition, SheetContext } from './recognize.js
 import { say } from './say.js';
 import { DAY_OF } from './sections.js';
 import { whyMoved } from './moved-between.js';
+import { takeOfEachPeriod } from './of-each-period.js';
 import {
   alongRows,
   areAddedUp,
@@ -400,6 +401,7 @@ class Wide {
     }
 
     const columns = table.columns.map((column) => uses.get(column.index) ?? unread(column, ''));
+    const ofEach = takeOfEachPeriod(table, kind, columns);
     const asked: Asked[] = [];
     const settled = this.settleMonths(columns, named, asked);
     if (settled !== null) return settled;
@@ -420,6 +422,7 @@ class Wide {
       notes: [
         this.sayByDate(named, from),
         ...said.values(),
+        ...ofEach,
         ...given.flatMap((use) => sayLatest(use, latest)),
       ],
       asked,

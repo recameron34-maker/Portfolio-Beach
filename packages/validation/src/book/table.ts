@@ -502,7 +502,8 @@ function spread(sheet: Sheet, upper: number, under: Under, last: number): string
     if (unitsOverTheirOwn && sheet.read(found.text).heading.core === '') return '';
     const heading = under.get(column);
     if (heading === undefined) return found.text;
-    if (found.isTime && describesRow(heading)) return '';
+    if (found.isTime && describesRow(heading) && !endsAccount(under, found.column, column))
+      return '';
     const isSure =
       !(found.isGroup || areGroups) && after < tops.length && knownHeading(heading) === 'certain';
     return isSure ? '' : found.text;
@@ -515,6 +516,11 @@ function spread(sheet: Sheet, upper: number, under: Under, last: number): string
     return isOwn || !sheet.read(text).heading.isYear ? text : '';
   });
 }
+
+/** "Closing" after "Opening" under one quarter is what an account comes to, and no day of a deal. */
+const endsAccount = (under: Under, from: number, column: number): boolean =>
+  under.get(column)?.core === 'closing' &&
+  [...under].some(([at, { core }]) => at >= from && at < column && /^(?:open|begin)/.test(core));
 
 const rangeOver = (sheet: Sheet, row: number, column: number): Range | undefined =>
   sheet.ranges.find(({ top, bottom, left }) => top <= row && row <= bottom && left === column);

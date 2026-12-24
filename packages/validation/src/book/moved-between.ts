@@ -124,7 +124,7 @@ export const IN_PERIOD: ReadonlyMap<string, string> = new Map([
   ['distributions', 'distributionsInPeriod'],
 ]);
 /** The field of a statement for a heading between two of its balances that no list of it knows. */
-function periodField({ heading }: TableColumn): string | undefined {
+export function periodField({ heading }: TableColumn): string | undefined {
   const named = moveNamed(heading);
   if (named !== undefined) return named;
   const total = fieldsOfHeading('holding', heading).find(({ strength }) => strength === 'strong');
@@ -234,9 +234,21 @@ export function whyMoved(
   isOfNumbers: (column: TableColumn) => boolean,
 ): ReadonlyMap<number, string> {
   const whys = new Map<number, string>();
-  for (const { ends, between } of movedBetween(table, isOfNumbers))
+  for (const { ends, between } of movedBetween(table, isOfNumbers)) {
+    if (isWithinOne(table, ends, between)) continue;
     for (const index of between) whys.set(index, betweenThem(ends));
+  }
   return whys;
+}
+/** Opening, called, distributed and closing all under one quarter: an account of that quarter. */
+function isWithinOne(
+  { columns }: GridTable,
+  [one, other]: Moved['ends'],
+  between: Moved['between'],
+): boolean {
+  const { period } = one.heading;
+  if (period === null || other.heading.period !== period) return false;
+  return columns.every(({ index, heading }) => !between.has(index) || heading.period === period);
 }
 const betweenThem = (ends: Moved['ends']): string =>
   `it gives what moved between ${placesOf(ends)}, and no total to date`;
