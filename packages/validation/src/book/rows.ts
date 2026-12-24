@@ -274,8 +274,12 @@ const UNDECIDED =
 /** Whether a column gives the status of each row. One that a person left out says nothing. */
 const isStatus = ({ field, column: { heading }, strength }: ColumnUse): boolean =>
   field === null && strength !== 'given' && (STATUS.has(heading.key) || saysHowFar(heading));
-const statusIs = ({ heading }: Pick<TableColumn, 'heading'>, status: string): string =>
-  `Its ${inSentence(heading.text.replace(/^(?:our|the) /i, ''))} is "${status}".`;
+const statusIs = (
+  { heading }: Pick<TableColumn, 'heading'>,
+  status: string,
+  cell: string | null = null,
+): string =>
+  `Its ${inSentence(heading.text.replace(/^(?:our|the) /i, ''))}${cell === null ? '' : ` in ${cell}`} is "${status}".`;
 /** Whether a column that is not read says of some rows that they are left out: by a status, or as planned. */
 const saysWhichRows = (use: ColumnUse): boolean =>
   use.field === null && (use.planned !== undefined || isStatus(use));
@@ -706,6 +710,13 @@ class Sorter {
     return rowOfNobody(this.input.kind, names);
   }
 
+  /** The cell a column has a row's text from, where that is on another line of the sheet: its deals stand across. */
+  private elsewhere(row: number, column: number): string | null {
+    const { table } = this.input;
+    const cell = cellAt(table, row, column);
+    return cell.replace(/^[A-Z]+/, '') === String(rowAt(table, row)) ? null : cell;
+  }
+
   /** Whether money has moved on a row, or it is worth something. */
   private wasMade(row: number): boolean {
     const amounts = this.amountsOf(row);
@@ -723,7 +734,7 @@ class Sorter {
       if (this.wasMade(row)) continue;
       if (verdict === 'open' || this.input.standing === 'no') {
         this.out.weighed.add(column);
-        return statusIs(column, status);
+        return statusIs(column, status, this.elsewhere(row, column.index));
       }
       if (this.input.standing !== 'yes') this.out.unplaced.set(row, { column, status });
     }

@@ -184,6 +184,9 @@ export function howFarBy(
 
 /* ---- A line over some rows ---- */
 
+/** Kinds whose rows are signed, held or paid. How far a deal is, is on record. */
+const canBeMade = (kind: BookKind): boolean => canBeProposed(kind) || kind === 'cash_flow';
+
 const STATUS = { key: 'status' };
 /** Words beside the ones above that make no name of a line: "NDA signed", "Approved by the committee". */
 const BESIDE = words(
@@ -216,8 +219,7 @@ const PENDING = /^pending$/i;
 const NOT_KNOWN = /^(?:tb[acd]|to be (?:confirmed|determined)|to follow|not (?:yet )?confirmed)$/i;
 /** Whether such words alone are a line over the rows under them, on a list whose other lines are the ones given. */
 export const isLineOfGap = (text: string, kind: BookKind, others: () => boolean): boolean =>
-  (canBeProposed(kind) || kind === 'cash_flow') &&
-  (PENDING.test(text) || (NOT_KNOWN.test(text) && others()));
+  canBeMade(kind) && (PENDING.test(text) || (NOT_KNOWN.test(text) && others()));
 
 /** What a line over some rows says of them. It can be a name as well, so a word in it is not enough. */
 function lineSays(text: string, kind: BookKind, lists: TermLists): Says {
@@ -250,6 +252,7 @@ export function howFarUnder(
   kind: BookKind,
   lists: TermLists,
 ): ReadonlyMap<string, Verdict> {
+  if (!canBeMade(kind)) return new Map();
   const each = new Map(lines.map((text) => [text, lineSays(text.trim(), kind, lists)] as const));
   const verdictOf = weigh(new Set(each.values()), kind);
   return new Map(

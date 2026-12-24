@@ -89,6 +89,7 @@ import { wordsOfList } from './terms.js';
 import type { TermLists, TermWords } from './terms.js';
 import { findSale } from './sold-on.js';
 import { splitOf } from './split-by-vehicle.js';
+import { leaveDayOfStage } from './stands-at.js';
 import { LEFT_FOR, sidesOf } from './two-currencies.js';
 import { takeWays, whichWay } from './two-ways.js';
 import { typeByCells, typeOfLines } from './types-by-cells.js';
@@ -154,6 +155,8 @@ export interface ColumnUse {
   twin?: TableColumn | null;
   /** The rows it calls planned, zero-based, with the reason of each. */
   planned?: ReadonlyMap<number, string>;
+  /** It is not read because it can be the field or something else, and what to say where that is asked for. */
+  couldBe?: { field: string; asked: string };
   /** Why it is not read is said already, of the columns of the sheet it was put together from. */
   isSaid?: true;
 }
@@ -863,6 +866,7 @@ class Trial {
     if (kind === 'contact') this.joinNames(uses);
     if (kind === 'holding') findSale(this.table, uses);
     if (kind === 'fund') leaveNextFund(uses);
+    if (kind === 'deal') leaveDayOfStage(this.table, uses, this.context);
     notes.push(...takeOwnMultiple(kind, this.table, uses));
     takeOurShare(kind, this.table, uses);
     this.keepLatest(uses);

@@ -1,10 +1,14 @@
+import { columnWords } from './columns.js';
 import { dayIn } from './days-under.js';
 import { headingKey } from './headings.js';
+import { stageOf } from './in-pipeline.js';
 import type { ColumnUse } from './recognize.js';
+import { upper } from './say.js';
 import type { Fact } from './sheet-facts.js';
 import { tabAndFile, titlesOf } from './sheet-facts.js';
 import type { GridTable } from './table.js';
 import { filledIn, rowsUnder } from './table.js';
+import type { TermLists } from './terms.js';
 
 /*
  * How far the deals of a whole list are (decision 0041, D51). Teams keep the deals they passed and
@@ -80,4 +84,55 @@ export function stageOfList(
     if (where === 'sheet' && SAYS_LIVE.test(text)) return null;
   }
   return null;
+}
+
+/* ---- The day on such a list ---- */
+
+/** "Date" alone, which does not say of what. */
+const ANY_DAY = keysOf('date|day|dates|when');
+
+/** The one stage that a column gives every deal of a list, where it is the end of each. */
+function stageOfEach(
+  table: GridTable,
+  uses: readonly ColumnUse[],
+  lists: TermLists,
+): string | null {
+  const at = uses.find(({ field }) => field === 'stage')?.column.index;
+  if (at === undefined) return null;
+  const each = new Set(
+    rowsUnder(table).flatMap((row) => {
+      const text = table.grid.rows[row]?.[at]?.text.trim() ?? '';
+      return text === '' ? [] : [stageOf(text, lists) ?? ''];
+    }),
+  );
+  const [stage = ''] = each;
+  return each.size === 1 && [PASSED, CLOSED].includes(stage) ? stage : null;
+}
+
+/**
+ * Leaves out the day on a list of deals that were turned down or closed whose heading says only
+ * "Date". The day a deal came in has a place, and here it can as well be the day it was let go.
+ */
+export function leaveDayOfStage(
+  table: GridTable,
+  uses: readonly ColumnUse[],
+  context: TermLists & { fileName: string },
+): void {
+  const day = uses.find(
+    ({ field, strength, column }) =>
+      field === 'receivedDate' && strength !== 'given' && ANY_DAY.has(column.heading.key),
+  );
+  if (day === undefined) return;
+  const stage =
+    stageOfEach(table, uses, context) ?? stageOfList(table, uses, context.fileName)?.value;
+  if (stage === undefined) return;
+  const became = stage === PASSED ? 'turned down' : 'closed';
+  const both = `can be the day each deal came in, or the day it was ${became}`;
+  day.field = null;
+  day.strength = null;
+  day.reason = `it ${both}`;
+  day.couldBe = {
+    field: 'receivedDate',
+    asked: `${upper(columnWords(day.column))} ${both}. If it is the day they came in, choose "Date received" for the column. If not, give the day here.`,
+  };
 }
