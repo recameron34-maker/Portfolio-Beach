@@ -47,6 +47,7 @@ import {
 import type { HeadingMatch } from './headings.js';
 import { areOfFigures, comesBack, datedRows } from './history.js';
 import { isInPipeline } from './in-pipeline.js';
+import { takeInKind } from './in-kind.js';
 import { amountIn, isLedger, standApart, standTogether } from './ledger-form.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { markReported } from './local-for-information.js';
@@ -879,6 +880,7 @@ class Trial {
       );
       takeWays(this.table, uses, ({ column }) => this.contentsOf(column));
       this.takeTypes(uses);
+      notes.push(...takeInKind(this.table, uses, ({ column }) => this.contentsOf(column)));
       notes.push(...takeOwnDays(uses, ({ column }) => this.contentsOf(column)));
       readEachOnce(kind, this.table, uses, ({ column }) => this.contentsOf(column));
       this.leaveParts(uses);
