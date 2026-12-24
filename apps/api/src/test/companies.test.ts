@@ -8,6 +8,7 @@ import {
   documentPage,
   investmentDetail,
   investmentPage,
+  opportunityDetail,
   watchlist,
 } from '@pb/contracts';
 import type { CompanyDetail, CompanyList, CompanyRow } from '@pb/contracts';
@@ -405,6 +406,51 @@ describe('companies over a small book', () => {
   const page = async (name: string, who = 'ops.one', on = ''): Promise<CompanyDetail> =>
     companyDetail.parse(await read(`/companies/${(await row(name, who, on))!.id}${on}`, who));
 
+  /** A deal names its company in its own words until it closes. */
+  const deal = async (name: string, receivedDate: string, companyName: string): Promise<string> => {
+    const { sponsors } = await page(CEDAR);
+    const { body } = await h
+      .http()
+      .post('/api/v1/opportunities')
+      .set('authorization', h.as('deal.one'))
+      .set('idempotency-key', randomUUID())
+      .send({
+        name,
+        companyName,
+        sponsorId: sponsors[0]!.id,
+        dealType: 'deal_type.co_invest_equity',
+        receivedDate,
+      })
+      .expect(201);
+    return opportunityDetail.parse(body).id;
+  };
+  const linkTo = async (company: string, dealId: string): Promise<unknown> =>
+    h.runtime.db.query('update deal.opportunity set portfolio_company_id = $1 where id = $2', [
+      company,
+      dealId,
+    ]);
+  /** Puts records behind a wall that only the insider is inside of. */
+  const wallOff = async (
+    name: string,
+    entity: 'investment' | 'opportunity',
+    ids: readonly string[],
+  ): Promise<void> => {
+    const { db } = h.runtime;
+    const [wall] = await db.query<{ id: string }>(
+      'insert into core.wall (name) values ($1) returning id',
+      [name],
+    );
+    await db.query('insert into core.wall_member (wall_id, user_id) values ($1, $2)', [
+      wall!.id,
+      INSIDER,
+    ]);
+    for (const id of ids)
+      await db.query(
+        'insert into core.walled_record (wall_id, entity, entity_id) values ($1, $2, $3)',
+        [wall!.id, entity, id],
+      );
+  };
+
   beforeAll(async () => {
     h = await startHarness({
       emptyBook: true,
@@ -622,66 +668,25 @@ describe('companies over a small book', () => {
     });
     expect(await row(BIRCH)).toBeUndefined();
 
-    const { sponsors } = await page(CEDAR);
-    const deal = (name: string, receivedDate: string, companyName: string) =>
-      h
-        .http()
-        .post('/api/v1/opportunities')
-        .set('authorization', h.as('deal.one'))
-        .set('idempotency-key', randomUUID())
-        .send({
-          name,
-          companyName,
-          sponsorId: sponsors[0]!.id,
-          dealType: 'deal_type.co_invest_equity',
-          receivedDate,
-        })
-        .expect(201);
-    // A deal names its company in its own words until it closes.
     await deal('Project Linden', '2025-05-02', 'trial birch  foods');
-    await deal('Project Larch', '2025-06-02', BIRCH);
+    const larch = await deal('Project Larch', '2025-06-02', BIRCH);
     await deal('Project Alder', '2025-06-03', 'Trial Birch Bakeries');
     expect(companyDetail.parse(await open()).deals).toMatchObject([
       { name: 'Project Larch', stage: 'Sourced', receivedDate: '2025-06-02' },
       { name: 'Project Linden', receivedDate: '2025-05-02' },
     ]);
 
-    const [wall] = await db.query<{ id: string }>(
-      "insert into core.wall (name) values ('Project Tern') returning id",
-    );
-    await db.query('insert into core.wall_member (wall_id, user_id) values ($1, $2)', [
-      wall!.id,
-      INSIDER,
-    ]);
-    await db.query(
-      `insert into core.walled_record (wall_id, entity, entity_id)
-       select $1, 'opportunity', id from deal.opportunity where name = 'Project Larch'`,
-      [wall!.id],
-    );
+    await wallOff('Project Tern', 'opportunity', [larch]);
     expect(companyDetail.parse(await open()).deals.map((d) => d.name)).toEqual(['Project Linden']);
     // All that is known of the company is behind the wall: outside it there is no such company.
-    await db.query(
-      `update deal.opportunity set portfolio_company_id = $1 where name = 'Project Larch'`,
-      [company!.id],
-    );
+    await linkTo(company!.id, larch);
     await open('ops.one', 404);
     expect(companyDetail.parse(await open('ops.inside')).deals).toHaveLength(2);
   });
 
   it('counts for each reader only the positions they may see, in a company two vehicles hold (SEC-5.3)', async () => {
-    const { db } = h.runtime;
     const hidden = (await page(FERN)).positions.find((p) => p.investmentNumber === 'CB-003')!;
-    const [wall] = await db.query<{ id: string }>(
-      "insert into core.wall (name) values ('Project Shoal') returning id",
-    );
-    await db.query('insert into core.wall_member (wall_id, user_id) values ($1, $2)', [
-      wall!.id,
-      INSIDER,
-    ]);
-    await db.query(
-      "insert into core.walled_record (wall_id, entity, entity_id) values ($1, 'investment', $2)",
-      [wall!.id, hidden.id],
-    );
+    await wallOff('Project Shoal', 'investment', [hidden.id]);
     expect((await row(FERN, 'ops.inside'))?.direct).toMatchObject({ held: 2, value: '13000000' });
     const outside = await page(FERN);
     expect(outside.direct).toMatchObject({
@@ -699,5 +704,29 @@ describe('companies over a small book', () => {
       expect(said).not.toContain(told);
     const [inside, out] = [await list('ops.inside'), await list()];
     expect(D(inside.totals.nav!).minus(D(out.totals.nav!)).toString()).toBe('7000000');
+  });
+
+  // Its page says "No position you can see": that we have none would be untrue here.
+  it('shows of a company known through a deal in the open that deal alone, its positions past a wall (SEC-5.3)', async () => {
+    const { id, positions } = await page(FERN, 'ops.inside');
+    await wallOff(
+      'Project Dune',
+      'investment',
+      positions.map((p) => p.id),
+    );
+    await read(`/companies/${id}`, 'ops.one', 404);
+    await linkTo(id, await deal('Project Rowan', '2025-06-04', FERN));
+    const outside = companyDetail.parse(await read(`/companies/${id}`, 'ops.one'));
+    expect(outside).toMatchObject({
+      direct: { held: 0, sold: 0, value: null, cost: null, vehicles: [] },
+      positions: [],
+      quarters: [],
+      values: [],
+      deals: [{ name: 'Project Rowan' }],
+    });
+    for (const { investmentNumber } of positions)
+      expect(JSON.stringify(outside)).not.toContain(investmentNumber);
+    expect(await row(FERN)).toBeUndefined();
+    expect((await page(FERN, 'ops.inside')).direct).toMatchObject({ held: 2, value: '13000000' });
   });
 });

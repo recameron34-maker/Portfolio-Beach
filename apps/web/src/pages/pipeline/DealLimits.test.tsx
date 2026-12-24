@@ -73,6 +73,17 @@ describe('the limits a deal would come near, on its page', () => {
     expect(kept).toHaveTextContent('in one sponsor, Example Growth Partners; its limit is 25.0%');
   });
 
+  // A position behind a wall may take a limit further than its reader is told.
+  it('say what they are worked out from, once something is worked out', async () => {
+    const restsOn = 'Worked out from the investments, commitments and deals you may open.';
+    open(dealLimitsOf([WITHIN]));
+    expect(await screen.findByText(restsOn)).toBeVisible();
+    cleanup();
+    open(dealLimitsOf([], { withoutLimit: [{ id: VEHICLE.id, name: VEHICLE.name }] }));
+    expect(await screen.findByText(/No limit is on record for/)).toBeVisible();
+    expect(screen.queryByText(restsOn)).not.toBeInTheDocument();
+  });
+
   it('are said to keep room in one line where all of them do', async () => {
     open(dealLimitsOf([WITHIN, dealLimit({ after: room })]));
     expect(await card()).toHaveTextContent('Limits');

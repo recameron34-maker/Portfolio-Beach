@@ -17,6 +17,7 @@ import {
   companiesUnder,
   heldBy,
   ofFinalSize,
+  openDirectWords,
   openPartWords,
   throughWords,
   tieWords,
@@ -102,8 +103,12 @@ describe('who holds a company, in words', () => {
     });
     expect(heldBy(elmRow())).toEqual({
       main: 'Sample Harvest Fund II',
-      sub: 'None of our vehicles is in this fund',
+      sub: 'No commitment to it that you can see',
     });
+    const two = [...elmRow().through.otherFunds, { id: 'x', name: 'X' }];
+    expect(heldBy(elmRow({ through: { ...elmRow().through, otherFunds: two } })).sub).toBe(
+      'No commitment to them that you can see',
+    );
     expect(heldBy(mossRow())).toEqual({ main: 'Sold', sub: 'By Sample Beach Co-Invest II' });
   });
 
@@ -137,7 +142,19 @@ describe('who holds a company, in words', () => {
     expect(throughWords(cedarRow({ through: { ...two, estimated: 0, value: null } }))).toEqual({
       why: 'Our part cannot be estimated yet: its page says what is missing',
     });
-    expect(throughWords(fernRow())).toEqual({ why: 'No fund we are in holds it' });
+    expect(throughWords(fernRow())).toEqual({
+      why: 'No commitment you can see is to a fund that holds it',
+    });
+  });
+
+  // A position or a commitment may stand behind a wall: "we are not in it" would be untrue then,
+  // and "you may not see all of it" would tell of the wall.
+  it('says of what the reader can see that it is not there, never of all we have (SEC-5.3)', () => {
+    expect(openDirectWords(oakRow())).toEqual({
+      value: 'No position you can see is in it',
+      cost: 'No position you can see is in it',
+      figures: 'Its quarters are kept with a position, and you can see none in it',
+    });
   });
 });
 
@@ -193,7 +210,7 @@ describe('our part of what a fund holds, in words', () => {
   it('says why there is none, for each reason there can be', () => {
     const why = (reason: CompanyNoPart | null, over = {}): string | undefined =>
       openPartWords(companyFundFixture(over, { reason, share: null, value: null, cost: null }));
-    expect(why('no_commitment')).toBe('None of our vehicles is in this fund');
+    expect(why('no_commitment')).toBe('No commitment to it that you can see');
     expect(why('no_final_size')).toBe("The fund's final size is not on record");
     expect(why('other_currency')).toBe(
       'Our commitment, the final size and the figures are not in one currency',

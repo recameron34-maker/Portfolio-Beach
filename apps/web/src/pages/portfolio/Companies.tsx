@@ -159,7 +159,7 @@ function Tiles({ list }: { list: CompanyList }): ReactNode {
           value={formatMoneyM(through.value)}
           hint={
             through.holdings === 0
-              ? 'No fund we are in has a company on record'
+              ? 'No commitment you can see is to a fund that holds one'
               : `${String(through.estimated)} of ${plural(through.holdings, 'holding')}, in no NAV`
           }
         />

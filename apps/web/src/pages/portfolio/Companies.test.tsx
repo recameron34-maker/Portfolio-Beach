@@ -111,9 +111,9 @@ describe('the list of companies', () => {
     openList();
     const list = await table('Companies');
     expect(rowsOf(list)).toEqual([
-      `Trial Fern LogisticsIndustrialsNorth America | Sample Beach Co-Invest I and Sample Beach Co-Invest II | $13.0M | 37.7% | $10.0M | ${MISSING} No fund we are in holds it | ${MISSING} No quarter of its own figures is on record | ${MISSING} No quarter of its own figures is on record | ${MISSING} No quarter of its own figures is on record | ${MISSING} | `,
+      `Trial Fern LogisticsIndustrialsNorth America | Sample Beach Co-Invest I and Sample Beach Co-Invest II | $13.0M | 37.7% | $10.0M | ${MISSING} No commitment you can see is to a fund that holds it | ${MISSING} No quarter of its own figures is on record | ${MISSING} No quarter of its own figures is on record | ${MISSING} No quarter of its own figures is on record | ${MISSING} | `,
       'Trial Cedar HoldingsSoftwareNorth America | Sample Beach Co-Invest I | $12.0M | 34.8% | $10.0M | $3.0M1 fund | $100.0M+25.0% YoY | $20.0M-10.0% YoY | 3.5x | Q1 2025 | 1 needs action2 to watch',
-      `Trial Oak GroupSoftware | Example Growth Partners IVA fund we are in | ${MISSING} Not held by our vehicles | ${MISSING} Not held by our vehicles | ${MISSING} Not held by our vehicles | $0.8M1 fund | ${MISSING} Only a fund holds it: its quarters are kept with a position of ours | ${MISSING} Only a fund holds it: its quarters are kept with a position of ours | ${MISSING} Only a fund holds it: its quarters are kept with a position of ours | ${MISSING} | `,
+      `Trial Oak GroupSoftware | Example Growth Partners IVA fund we are in | ${MISSING} No position you can see is in it | ${MISSING} No position you can see is in it | ${MISSING} No position you can see is in it | $0.8M1 fund | ${MISSING} Its quarters are kept with a position, and you can see none in it | ${MISSING} Its quarters are kept with a position, and you can see none in it | ${MISSING} Its quarters are kept with a position, and you can see none in it | ${MISSING} | `,
     ]);
     expect(within(list).getByRole('link', { name: 'Trial Cedar Holdings' })).toHaveAttribute(
       'href',
@@ -128,6 +128,15 @@ describe('the list of companies', () => {
     );
     expect(screen.getByTestId('companies')).toHaveTextContent('3 of 5 companies');
     expect(screen.getByRole('navigation', { name: 'Portfolio' })).toHaveTextContent('Companies');
+  });
+
+  it('says of what the reader can see that no fund of ours holds one', async () => {
+    const none = { companies: 0, funds: 0, estimated: 0, holdings: 0, value: null };
+    openList(companyListFixture([fernRow()], { through: none }));
+    await table('Companies');
+    expect(tile('Through funds, estimated')).toHaveTextContent(
+      'No commitment you can see is to a fund that holds one',
+    );
   });
 
   it('keeps what it is narrowed by in the address', async () => {
@@ -362,7 +371,7 @@ describe('the page of a company', () => {
     expect(screen.queryByTestId('company-tiles')).toBeNull();
     expect(screen.queryByText('NAV by quarter')).toBeNull();
     expect(screen.getByTestId('company-not-held')).toHaveTextContent(
-      'None of our vehicles has a position in it.',
+      'No position you can see is in this company.',
     );
   });
 
@@ -425,7 +434,7 @@ describe('the page of a company', () => {
       'Project Larch | Screening | Jun 2, 2025',
     ]);
     expect(screen.getByTestId('company-not-held')).toHaveTextContent(
-      'None of our vehicles has a position in it, and no fund on record holds it.',
+      'No position you can see is in this company, and no fund you can see holds it.',
     );
   });
 

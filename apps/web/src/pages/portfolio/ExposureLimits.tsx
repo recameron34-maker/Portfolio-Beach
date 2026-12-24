@@ -22,7 +22,7 @@ import type { TableFile } from '../../lib/table-file.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { useMayEnter } from '../book/may.js';
 import { EditRecordButton, RecordButton } from '../book/RecordButton.js';
-import { inMillions } from './capital-left.js';
+import { inMillions, RESTS_ON } from './capital-left.js';
 import {
   LIMITS,
   LIMITS_OF_ALL,
@@ -58,7 +58,6 @@ type Holder = LimitOnRecord['holder'];
 
 const COUNTS =
   'What counts is what is still invested at cost, what is still to be paid and the deals agreed, as a share of what was committed. A fund counts in the limits on one sponsor and one fund alone, whatever it holds.';
-const RESTS_ON = 'Worked out from the investments, commitments and deals you may open.';
 
 /** Names in a sentence before the rest are counted. */
 const NAMES_SHOWN = 5;

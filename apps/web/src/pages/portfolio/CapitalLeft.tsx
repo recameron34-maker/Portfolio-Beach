@@ -29,6 +29,7 @@ import {
   missingFor,
   periodWords,
   reserveWords,
+  RESTS_ON,
   unplacedWords,
 } from './capital-left.js';
 import type { LeftLine } from './capital-left.js';
@@ -39,8 +40,6 @@ import './capital-left.css';
  * vehicle and for every vehicle under their list. It rests on what each client committed, so both
  * are there for those who read every client (SEC-5.2) and the API is asked for nobody else.
  */
-
-const RESTS_ON = 'Worked out from the investments, commitments and deals you may open.';
 
 /* ---- On the page of a vehicle ---- */
 

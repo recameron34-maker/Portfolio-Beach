@@ -106,7 +106,12 @@ const named = (all: readonly { name: string }[]): string => {
     : `${names.slice(0, 2).join(', ')} and ${String(names.length - 2)} more`;
 };
 
-const NOT_OURS = 'None of our vehicles is in this fund';
+/*
+ * That we are not in something is said of what the reader can see, in the same words for everyone:
+ * a position or a commitment behind a wall would make "we are not in it" untrue, and anything more
+ * would tell of the wall (SEC-5.3).
+ */
+const NOT_OURS = 'No commitment to it that you can see';
 
 /** Who holds a company, and what a second line adds. */
 export function heldBy(company: CompanyRow): { main: string; sub: string | undefined } {
@@ -131,7 +136,7 @@ export function heldBy(company: CompanyRow): { main: string; sub: string | undef
     ? { main: 'Nobody on record', sub: undefined }
     : {
         main: named(through.otherFunds),
-        sub: through.otherFunds.length === 1 ? NOT_OURS : 'None of our vehicles is in these funds',
+        sub: through.otherFunds.length === 1 ? NOT_OURS : 'No commitment to them that you can see',
       };
 }
 
@@ -140,7 +145,7 @@ export function throughWords({ through: { funds, estimated } }: CompanyRow): {
   sub?: string;
   why?: string;
 } {
-  if (funds.length === 0) return { why: 'No fund we are in holds it' };
+  if (funds.length === 0) return { why: 'No commitment you can see is to a fund that holds it' };
   if (estimated === 0)
     return { why: 'Our part cannot be estimated yet: its page says what is missing' };
   return {
@@ -163,14 +168,15 @@ export function openDirectWords({ direct, through }: CompanyRow): {
       cost: 'What was invested is not on record',
       figures: 'No quarter of its own figures is on record',
     };
-  const own = direct.sold > 0 ? 'Sold, and nothing is still owed' : 'Not held by our vehicles';
+  const own =
+    direct.sold > 0 ? 'Sold, and nothing is still owed' : 'No position you can see is in it';
   return {
     value: own,
     cost: direct.sold > 0 ? 'Sold: nothing is invested in it any more' : own,
     figures:
       direct.sold > 0 || through.funds.length + through.otherFunds.length === 0
         ? 'No quarter of its own figures is on record'
-        : 'Only a fund holds it: its quarters are kept with a position of ours',
+        : 'Its quarters are kept with a position, and you can see none in it',
   };
 }
 

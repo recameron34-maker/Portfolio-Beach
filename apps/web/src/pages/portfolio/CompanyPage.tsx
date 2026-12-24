@@ -545,8 +545,8 @@ export function CompanyPage(): ReactNode {
       ) : (
         <p className="pb-meta pb-tiles-note" data-testid="company-not-held">
           {c.funds.length === 0
-            ? 'None of our vehicles has a position in it, and no fund on record holds it.'
-            : 'None of our vehicles has a position in it.'}
+            ? 'No position you can see is in this company, and no fund you can see holds it.'
+            : 'No position you can see is in this company.'}
         </p>
       )}
       <PositionsCard company={c} />

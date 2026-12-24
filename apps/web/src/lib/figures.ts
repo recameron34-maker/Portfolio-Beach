@@ -524,7 +524,7 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
         name: 'Our share of the fund',
         also: [],
         is: "What our vehicles committed to a fund / the fund's final size, in percent",
-        open: 'None of our vehicles is in the fund, its final size is not on record or is less than what we committed, or the two are not in one currency',
+        open: 'You can see no commitment of ours to the fund, its final size is not on record or is less than what we committed, or the two are not in one currency',
       },
       {
         name: 'Our part',

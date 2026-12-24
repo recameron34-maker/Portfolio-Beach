@@ -62,6 +62,9 @@ export function missingFor(
   ];
 }
 
+/** Said wherever such a figure stands: a wall may keep a holding from its reader, and nothing tells of the wall. */
+export const RESTS_ON = 'Worked out from the investments, commitments and deals you may open.';
+
 /* ---- The figures at the top ---- */
 
 /** Everything its holdings and its deals take, before the reserve; null while that is not known. */

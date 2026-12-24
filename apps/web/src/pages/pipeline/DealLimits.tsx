@@ -6,6 +6,7 @@ import { useReadsEveryClient } from '../../app/useReadsEveryClient.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { Badge, Card, EmptyLine, RowsSkeleton, SectionHeader } from '../../components/ui.js';
 import { formatDate, plural } from '../../lib/format.js';
+import { RESTS_ON } from '../portfolio/capital-left.js';
 import { vehiclesNamed } from '../portfolio/exposure-limits.js';
 import { Named, SaysSo } from '../portfolio/ExposureLimits.js';
 import { dealLimitsQuery } from './api.js';
@@ -73,11 +74,14 @@ function Answer({ limits }: { limits: DealLimits }): ReactNode {
           No limit is on record for <Named of={vehiclesNamed(withoutLimit)} />.
         </p>
       )}
-      {items.some(({ basis }) => basis === 'asked') ? (
+      {items.length === 0 ? null : (
         <p className="pb-meta">
-          Counted with what was asked for, where what somebody got is not on record.
+          {RESTS_ON}
+          {items.some(({ basis }) => basis === 'asked')
+            ? ' Counted with what was asked for, where what somebody got is not on record.'
+            : null}
         </p>
-      ) : null}
+      )}
     </>
   );
 }
