@@ -15,7 +15,7 @@ import type { ApprovedRow, NewFact, Work } from './work.js';
 
 /** How the facts of a record fill the columns of its table. */
 export type To<T extends PgTable> = Readonly<
-  Record<string, (value: Text, points: Party | null) => Partial<T['$inferInsert']>>
+  Record<string, (value: Text, points: Pick<Party, 'id'> | null) => Partial<T['$inferInsert']>>
 >;
 const year = (value: Text): number | null => (value === null ? null : Number(value));
 /** Only for a column that is never empty; the plan refuses a gap in it. */
@@ -117,6 +117,17 @@ const TABLES = {
   fund: { table: schema.sponsorFund, entity: 'core.sponsor_fund', to: FUND },
   company: { table: schema.portfolioCompany, entity: 'core.portfolio_company', to: COMPANY },
 } as const;
+/** How the facts of each of these records fill the columns of its table, by the table. */
+export const PARTY_FACTS = {
+  'core.vehicle': VEHICLE,
+  'core.client': CLIENT,
+  'core.sponsor': SPONSOR,
+  'core.sponsor_fund': FUND,
+  'core.portfolio_company': COMPANY,
+  'core.lp_commitment': CLIENT_COMMITMENT,
+  'rel.contact': CONTACT,
+  'deal.opportunity': DEAL,
+};
 /** What has to be written before what points at it. */
 const ORDER: readonly PartyKind[] = ['vehicle', 'client', 'sponsor', 'fund', 'company'];
 

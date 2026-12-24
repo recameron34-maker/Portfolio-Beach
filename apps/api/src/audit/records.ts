@@ -246,7 +246,6 @@ export const KEEPS_AMOUNTS = [
   'mon.pacing_plan',
   'mon.security_class_version',
   'mon.holding_movement',
-  'mon.capital_event',
   'deal.opportunity',
   'deal.ic_decision',
   'deal.allocation',

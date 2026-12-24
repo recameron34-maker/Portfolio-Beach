@@ -34,6 +34,9 @@ const COMMITMENT: To<typeof schema.commitment> = {
   dateBasis: (v) => ({ dateBasis: sure(v) }),
 };
 
+/** The same of a position and a commitment (write-parties.ts). */
+export const POSITION_FACTS = { 'core.investment': INVESTMENT, 'core.commitment': COMMITMENT };
+
 /** A position is held until the day it ends, as every page counts it (portfolio/metrics.ts). */
 const isHeld = (exitDate: Text, today: string): boolean => exitDate === null || exitDate > today;
 

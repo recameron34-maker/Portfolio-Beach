@@ -115,7 +115,10 @@ function isLoan(row: DraftRow, loans: readonly Position[]): void {
 /* ---- What of it is on record ---- */
 
 /** The figures of a quarter and what is said beside them. */
-const KEPT: ReadonlySet<string> = new Set([...QUARTERLY_FIGURE_KEYS, 'commentary']);
+export const KEPT_OF_QUARTER: ReadonlySet<string> = new Set([
+  ...QUARTERLY_FIGURE_KEYS,
+  'commentary',
+]);
 /** Whether it is the quarter the investment is measured from. */
 const AT_ENTRY = 'atEntry';
 
@@ -149,7 +152,7 @@ function compareQuarter(plan: Plan, row: DraftRow): void {
     if (atEntry && !isTheOne(plan, row, position, date)) return;
     const figures: Facts = {};
     for (const { key, label } of bookFieldsOf(row.kind)) {
-      if (!KEPT.has(key) || !plan.speaks(row, key)) continue;
+      if (!KEPT_OF_QUARTER.has(key) || !plan.speaks(row, key)) continue;
       const after = row.values[key] ?? null;
       const agreed = plan.agrees(row, `quarter|${position.id}|${date}|${key}`, after, {
         field: key,

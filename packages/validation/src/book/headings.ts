@@ -540,7 +540,14 @@ const REGISTERS: ReadonlySet<BookKind> = new Set([
   'contact',
 ]);
 /** "By vehicle" says what the figures of a sheet are parted by, and not what it holds. */
-const PARTED_BY = /(?:^| )by [^:(|_,]+?(?= - |[:(|_,]|$)/gi;
+const withoutParting = (name: string, instead: string): string =>
+  name
+    .split(/(?= - |[:(|_,])/)
+    .map((part) => {
+      const at = part.search(/(?:^| )by ./i);
+      return at === -1 ? part : `${part.slice(0, at)}${instead}`;
+    })
+    .join('');
 /** The end of a numbered name or of one with its legal form, with a colon before what is said of it. */
 const ENDS_NAME = /\s(?:[IVX]{1,5}|\d{1,2}|L\.?P\.?|LLC|Ltd|Inc)\.?: /g;
 /** What is said of a name behind a colon, the last where there are several; empty when nothing is. */
@@ -562,7 +569,7 @@ export function kindOfSheetName(name: string): BookKind | null {
   };
   const whole = look(cut(name));
   // "Investments by vehicle" is no list of investment vehicles, whatever its words are.
-  const isParted = name.replace(PARTED_BY, '') !== name;
+  const isParted = withoutParting(name, '') !== name;
   if (whole !== null && !(isParted && REGISTERS.has(whole))) return whole;
   // "Sample Beach Fund of Funds I: fund commitments" has a name first, and then what it holds.
   const said = saidOfName(name);
@@ -572,7 +579,7 @@ export function kindOfSheetName(name: string): BookKind | null {
   const [before = '', ...behind] = name.split(', ');
   const alone = behind.length === 0 ? null : look(cut(before));
   if (alone !== null) return alone;
-  for (const part of name.replace(PARTED_BY, ' ').split(/ - |[:(|_]| (?:for|in|of|at|as) /i)) {
+  for (const part of withoutParting(name, ' ').split(/ - |[:(|_]| (?:for|in|of|at|as) /i)) {
     const words = cut(part);
     for (let at = 0; at < words.length; at += 1) {
       const kind = look(words.slice(at));
