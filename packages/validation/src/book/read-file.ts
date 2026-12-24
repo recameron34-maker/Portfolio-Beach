@@ -41,6 +41,7 @@ import { noRecordsReason, recognize } from './recognize.js';
 import type { Recognition, SheetContext } from './recognize.js';
 import { REASONS } from './rows.js';
 import { counted, say } from './say.js';
+import { keptKind, withSecondKinds } from './second-kind.js';
 import { onTheirNames } from './second-line.js';
 import { IDENTITY } from './sections.js';
 import { factsAround, measuresAround, titlesOf } from './sheet-facts.js';
@@ -100,6 +101,8 @@ interface Draft {
   isUnderRecord?: true;
   /** Such a page beside a table, which has an entry of its own whatever it holds. */
   isBeside?: true;
+  /** What it is without the columns a person chose, where those alone would make it another kind. */
+  asFound?: BookKind;
 }
 
 /** Rows with something in them, from a row on. */
@@ -920,20 +923,30 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     }));
   });
   let drafts = ofGrids.flatMap((one) => one.drafts);
-  const contextOf = ({ table, choice }: Draft): SheetContext => ({
+  const contextOf = ({ table, choice, asFound }: Draft): SheetContext => ({
     ...context,
     titles: table === null ? [] : titlesOf(table),
     fileName,
     only: grids.length === 1,
-    kind: choice?.kind ?? (template && table !== null ? templateKind(table.name) : undefined),
+    kind:
+      choice?.kind ??
+      asFound ??
+      (template && table !== null ? templateKind(table.name) : undefined),
     given: choice?.columns,
     choice,
   });
-  for (const draft of drafts) {
+  const look = (draft: Draft): void => {
     recognizeDraft(draft, contextOf(draft), new FileNames());
     if (isEntryWorkbook) keepApart(draft);
     else leaveOthers(draft, contextOf(draft), new FileNames());
     if (!template) leavePlanned(draft, contextOf(draft));
+  };
+  for (const draft of drafts) look(draft);
+  for (const draft of template || isEntryWorkbook ? [] : drafts) {
+    const kind = keptKind(draft, look);
+    if (kind === null) continue;
+    draft.asFound = kind;
+    look(draft);
   }
   const known = drafts.flatMap((draft) => {
     const { recognition } = draft;
@@ -945,7 +958,8 @@ export function readBookFile(input: BookReadInput): BookFileReading {
   const schedule = known.some(
     ({ recognition: { kind, details } }) => kind === 'holding' && details !== true,
   );
-  for (const draft of drafts) {
+  /** With the names of the other sheets, and among the parts of its own. */
+  const lookAgain = (draft: Draft, place = draft): void => {
     const { kind = null } = draft.recognition ?? {};
     // A name alone over some figures is whose they are once another sheet lists it.
     const isOpen = draft.turned !== null || draft.recognition?.finding?.code === 'by_party';
@@ -953,7 +967,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     const isAgain = AGAIN.has(draft.recognition?.finding?.code ?? '');
     const again = isAgain ? { ...contextOf(draft), known: names } : contextOf(draft);
     if (isOpen || (draft.page !== undefined && !isEntryWorkbook)) {
-      const own = ofGrids.find((one) => one.drafts.includes(draft))?.drafts;
+      const own = ofGrids.find((one) => one.drafts.includes(place))?.drafts;
       recognizeDraft(draft, again, names, own);
     } else if (isAgain) recognizeDraft(draft, again, names);
     // Companies with a date they were bought say more about the investments of the schedule.
@@ -976,14 +990,14 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     // One that was looked at again is planned as before.
     if (!template) leavePlanned(draft, contextOf(draft));
     const table = tableOf(draft);
-    if (table === null || draft.recognition === null) continue;
+    if (table === null || draft.recognition === null) return;
     if (draft.entry !== undefined) {
       // Read as it was made, but for a column somebody added that says which case each row is.
       if (kind !== null && isOfPlans(kind))
         draft.recognition = withPlanned(table, draft.recognition);
-      continue;
+      return;
     }
-    if (isLeftAsPlanned(draft)) continue;
+    if (isLeftAsPlanned(draft)) return;
     // A person who says what the rows are has the first group of several read, and is told of the rest.
     const byGroup =
       draft.choice?.kind === undefined &&
@@ -1005,7 +1019,8 @@ export function readBookFile(input: BookReadInput): BookFileReading {
         ...draft.recognition,
         notes: [...(draft.recognition.notes ?? []), among],
       };
-  }
+  };
+  for (const draft of drafts) lookAgain(draft);
   for (const one of ofGrids) one.drafts = withoutTitles(one.drafts, contextOf);
   drafts = ofGrids.flatMap((one) => one.drafts);
   const file: FileContext = {
@@ -1036,7 +1051,20 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     file.details.add(sheet, rows);
     saysMore.set(draft, sheet);
   }
-  const read = drafts.map((draft) => (saysMore.has(draft) ? null : readDraft(draft, file)));
+  let read = drafts.map((draft) => (saysMore.has(draft) ? null : readDraft(draft, file)));
+  // One table can have our position in a company and the company's own figures.
+  if (!template && !isEntryWorkbook)
+    ({ drafts, read } = withSecondKinds(drafts, read, {
+      fileName,
+      names,
+      choiceOf: (name) => choices.get(name),
+      read: (draft, of, isTrial) => {
+        look(draft);
+        lookAgain(draft, of);
+        const apart = { unlisted: new Unlisted(words, []), details: file.details.apart() };
+        return readDraft(draft, isTrial ? { ...file, ...apart } : file);
+      },
+    }));
   const hasFigures = read.some((one) => one?.rows.some(({ kind }) => kind === 'holding') === true);
   file.details.settle(hasFigures);
   const rows = drafts.flatMap((draft, i) => {

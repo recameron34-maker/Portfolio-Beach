@@ -16,6 +16,7 @@ import {
   isUnplaced,
   lowerFirst,
   rowsNamed,
+  saidOfTheOther,
   sentence,
   sheetCurrency,
   sheetFindings,
@@ -219,13 +220,20 @@ export function LeftOutSection({
     ...(paper ? [] : read).flatMap((sheet) =>
       sheet.columns
         .filter((column) => column.field === null && column.samples.length > 0)
+        // The other entry over the same rows reads it, or says why nobody does.
+        .filter(
+          (column) =>
+            columnFindings(sheet, column.letter).length > 0 ||
+            saidOfTheOther(sheet)?.severity !== 'note',
+        )
         .map((column) => ({
           key: `column|${sheet.name}|${column.letter}`,
           where: at(sheet, columnPlace(column.letter)),
           why:
             columnFindings(sheet, column.letter)
               .map((finding) => finding.message)
-              .join(' ') || 'It matches no field.',
+              .join(' ') ||
+            (saidOfTheOther(sheet)?.message ?? 'It matches no field.'),
           what: [column.heading.trim(), ...column.samples].filter((text) => text !== '').join(', '),
         })),
     ),
