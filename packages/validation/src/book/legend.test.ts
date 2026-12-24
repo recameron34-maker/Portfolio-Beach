@@ -20,6 +20,8 @@ const PAID = [
   '2024-03-15 flowType contribution amount 9000000.00',
   '2026-07-31 flowType distribution amount -900000.00',
 ];
+/** What the lines with a V give is what the investments are worth, and no payment. */
+const WORTH = ['asOf 2026-09-30 value 21400000.00', 'asOf 2026-09-30 value 10900000.00'];
 const bare = (rows: readonly string[]): string[] =>
   rows.map((row) => row.replace(/ (?:investmentNumber|note) \S+/g, ''));
 
@@ -37,7 +39,7 @@ describe('a line that says what some letters stand for', () => {
           ${legend}`,
           'CF',
         );
-        expect(bare(read.rows), `${heading}, ${amount}`).toEqual(PAID);
+        expect(bare(read.rows), `${heading}, ${amount}`).toEqual([...PAID, ...WORTH]);
         expect(read.asked, `${heading}, ${amount}`).toEqual([]);
         expect(read.said).toContain('says of it: "C" as "');
       }
@@ -49,7 +51,7 @@ describe('a line that says what some letters stand for', () => {
       Deal | Date | Type | Amount | Ref${LINES}`,
       'CF',
     );
-    expect(bare(read.rows)).toEqual(PAID);
+    expect(bare(read.rows)).toEqual([...PAID, ...WORTH]);
   });
 
   it('is asked for where the sheet does not have it', () => {

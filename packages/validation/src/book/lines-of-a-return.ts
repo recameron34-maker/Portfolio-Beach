@@ -4,6 +4,7 @@ import { isTotal } from './across-parts.js';
 import { areDaysOfPayments } from './days-of-payments.js';
 import type { DayOver } from './days-of-payments.js';
 import { isSomebody } from './figure-rows.js';
+import { closesMonth } from './history.js';
 import { amountIn } from './ledger-form.js';
 import { isValueNow, ledgerLineOf } from './ledger-lines.js';
 import type { FileNames } from './names.js';
@@ -51,6 +52,17 @@ function addsUp(sum: Amounts, lines: readonly Line[], days: readonly DayOver[]):
 }
 
 /**
+ * Whether a value stands where one under payments does: on the last day alone, or at the ends of
+ * months with nothing on the days between them on which money moved. An account has it on each day.
+ */
+function isBetweenPayments(value: Amounts, days: readonly DayOver[]): boolean {
+  const last = days.at(-1);
+  if (last === undefined || !value.has(last.index)) return false;
+  const others = days.filter(({ day }) => !closesMonth(day));
+  return value.size === 1 || (others.length > 0 && !others.some(({ index }) => value.has(index)));
+}
+
+/**
  * Whether the lines under some days are what was paid in, what came back, the value now and their
  * sum. The words are not enough: "Money in" is money paid in to one team and received to another.
  * So the first payment has to be money paid in, as nothing comes back before, and nothing that
@@ -62,7 +74,6 @@ export function areLinesOfAReturn(
   types: TermWords,
 ): boolean {
   const inOrder = [...days].sort((a, b) => (a.day < b.day ? -1 : 1));
-  const last = inOrder.at(-1);
   const lines: Line[] = [];
   for (const row of rowsUnder(table)) {
     const cells = table.grid.rows[row] ?? [];
@@ -75,9 +86,8 @@ export function areLinesOfAReturn(
     if (amounts.size === 0) continue;
     const text = cells[label]?.text ?? '';
     const type = valueNamed(text, types)?.code;
-    // A value on several days is one of an account, which gives it at each of them.
     if (isValueNow(text)) {
-      if (last === undefined || amounts.size > 1 || !amounts.has(last.index)) return false;
+      if (!isBetweenPayments(amounts, inOrder)) return false;
       lines.push({ row, is: 'value', amounts });
     } else if (type === PAID) lines.push({ row, is: 'paid', amounts });
     else if (type === BACK) {

@@ -143,6 +143,43 @@ Net | (9.0) | 7.4 | 5.6`);
     expect(list.rows).toEqual([]);
   });
 
+  it('have a value at the end of more than one quarter, with nothing on the days of payments', () => {
+    const read = readList(`
+      Demo Quill Software in Sample Cove Co-Invest III (USD)
+
+      | 2023-06-30 | 2025-11-14 | 2026-06-30 | 2026-09-30
+      Contribution | 7500000 | | |
+      Distribution | | 6100000 | |
+      NAV | | | 5400000 | 5600000`);
+    expect(read.rows).toEqual([
+      '2023-06-30 flowType contribution amount 7500000.00',
+      '2025-11-14 flowType distribution amount 6100000.00',
+      'asOf 2026-06-30 value 5400000.00',
+      'asOf 2026-09-30 value 5600000.00',
+    ]);
+    expect(read.asked).toEqual([]);
+  });
+
+  it('are those of each deal with its name beside them', () => {
+    const read = readList(`
+      Flows by deal (USD)
+
+      Deal | Type | 2023-06-30 | 2025-11-14 | 2026-06-30 | 2026-09-30
+      Demo Quill Software | Contribution | 7500000 | | |
+      Demo Quill Software | Distribution | | 6100000 | |
+      Demo Quill Software | NAV | | | 5400000 | 5600000
+      Trial Larch Foods | Contribution | | 4500000 | |
+      Trial Larch Foods | NAV | | | 4400000 | 4900000`);
+    expect(read.rows).toHaveLength(7);
+    expect(read.names.slice(3)).toEqual([
+      'Demo Quill Software',
+      'Trial Larch Foods',
+      'Demo Quill Software',
+      'Trial Larch Foods',
+    ]);
+    expect(read.asked).toEqual([]);
+  });
+
   it('is an account where the value stands under every day', () => {
     const list = readList(`
 Sample Cove Co-Invest III, account of Trial Marram Buyout Fund VI ($m)

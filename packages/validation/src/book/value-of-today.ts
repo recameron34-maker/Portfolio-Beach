@@ -2,23 +2,26 @@ import { D } from '@pb/calc';
 import type { BookFinding, BookScale, BookSheetChoice } from '@pb/contracts';
 import { cellReference, columnLetters, parseCellReference } from '@pb/xlsx';
 import { nameBehind } from './both-kinds.js';
+import { currencyNamed, currencyOfCell, isSameCurrency } from './currencies.js';
+import { piecesOf } from './heading-text.js';
 import { dayIn, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
 import { amountIn } from './ledger-form.js';
+import { isValueNow } from './ledger-lines.js';
 import { isSameVehicle } from './names.js';
 import { NO_PAYMENT, isOfLastYear } from './no-payment.js';
 import { isSameName } from './payment-lists.js';
 import type { BookCell, BookGrid, BookReadRow } from './reading.js';
-import type { Recognition } from './recognize.js';
+import type { ColumnUse, Recognition } from './recognize.js';
 import { REASONS, rowText } from './rows.js';
 import { moneyWords, say, upper } from './say.js';
 import { answersFrom, together as withAnswers } from './second-kind.js';
 import type { Looked, ReadOnce } from './second-kind.js';
-import { titlesOver } from './table.js';
+import { placeAt, rowAt, titlesOver } from './table.js';
 import type { GridTable, Place, TableColumn, WorthAt } from './table.js';
 import { laidOut } from './turn.js';
 import type { Placed as PlacedCell } from './turn.js';
-import { dateParts } from './values.js';
+import { dateParts, isGap } from './values.js';
 
 /*
  * What an investment is worth, under or beside its payments (decision 0041, D51). The working of an
@@ -80,17 +83,30 @@ const whoseIs = ({ values }: BookReadRow): string =>
 
 /* ---- Where the values stand ---- */
 
-/** The values on the lines of a plain list, by the lines that were left out as such. */
-function onLines(table: GridTable, { columns }: Recognition, { sheet }: ReadOnce): WorthAt[] {
+/**
+ * The values on the lines of a list, by the lines that were left out as such. Where the days stand
+ * across, the list is the one that was put together from the sheet.
+ */
+function onLines(list: GridTable, { columns }: Recognition, { sheet }: ReadOnce): WorthAt[] {
   const places = (isIt: (field: string | null, text: string) => boolean): number[] =>
-    columns.flatMap(({ field, column }) => (isIt(field, column.heading.key) ? [column.index] : []));
+    columns.flatMap(({ field, column }) =>
+      isIt(field, column.heading.text) ? [column.index] : [],
+    );
   const [day] = places((field) => field === 'date');
   if (day === undefined) return [];
-  const own = places((field, key) => field === null && VALUE.test(key) && !WITH_MORE.test(key));
+  const named = places(
+    (field, text) => field === null && VALUE.test(text) && !WITH_MORE.test(text),
+  );
+  // "NAV / paid in" is no value beside "NAV".
+  const plain = places((field, text) => field === null && isValueNow(text));
+  const own = plain.length > 0 ? plain : named;
   const others = places((field) => field === 'amount' || field === 'distribution');
-  return sheet.skipped.flatMap(({ row, reason }) => {
+  const reasons = new Map(sheet.skipped.map(({ row, reason }) => [row, reason]));
+  const lines = Array.from({ length: list.end - list.header - 1 }, (_, i) => list.header + 1 + i);
+  return lines.flatMap((row) => {
+    const reason = reasons.get(rowAt(list, row)) ?? '';
     if (!LEFT_AS_VALUE.has(reason)) return [];
-    const cells = table.grid.rows[row - 1] ?? [];
+    const cells = list.grid.rows[row] ?? [];
     if (cells.some(({ text }) => WITH_MORE.test(text))) return [];
     const label = cells[day]?.text.trim() ?? '';
     const on = dateParts(label) === null ? dayIn(label.split(/\s+/))?.period : undefined;
@@ -101,13 +117,16 @@ function onLines(table: GridTable, { columns }: Recognition, { sheet }: ReadOnce
         .find((group) => group.length > 0) ?? [];
     if (column === undefined || another !== undefined) return [];
     const isGuess = reason === NO_PAYMENT.atTheEnd;
-    const at = { amount: { row: row - 1, column }, day: { row: row - 1, column: day } };
+    const at = { amount: placeAt(list, row, column), day: placeAt(list, row, day) };
     return [{ ...at, isGuess, ...(on === undefined ? {} : { on }) }];
   });
 }
-const VALUE = /\b(?:value|nav|valuation|worth|fmv)\b/;
-/** "Total value" has in it what came back, and the balance of a ledger is the net of its flows. */
-const WITH_MORE = /\b(?:total|balance|cumulative)\b/i;
+const VALUE = /\b(?:value|nav|valuation|worth|fmv)\b/i;
+/**
+ * "Total value" has in it what came back, the balance of a ledger is the net of its flows, and
+ * "Equity value (100%)" is of all investors.
+ */
+const WITH_MORE = /\b(?:total|balance|cumulative)\b|[a-z].*\b100 ?%/i;
 
 /**
  * The payment that says whose a value is: one of the same column, or of the same line where the days
@@ -142,19 +161,86 @@ function paymentFor(
       return text === textAt(place.row, place.column) || (text === '' && isNearest && areCarried);
     });
   const above = near.filter(({ row }) => row <= amount.row).sort((a, b) => b.row - a.row)[0];
-  if (above !== undefined && hasItsName(above, true)) return above;
+  // Under an empty line it can be what all of the investments are worth.
+  const isApart = rows
+    .slice(above?.row ?? 0, amount.row)
+    .some((cells) => cells.every(({ text }) => text.trim() === ''));
+  if (above !== undefined && hasItsName(above, !isApart)) return above;
   return near.find((payment) => hasItsName(payment, false)) ?? null;
+}
+
+/** The columns of a list that say on each line whose it is, or in what currency. */
+function columnsOfNames(
+  payments: readonly BookReadRow[],
+  columns: readonly ColumnUse[],
+): ReadonlySet<number> {
+  const standing = payments.flatMap((payment) =>
+    ALL_WHOSE.flatMap((field) => {
+      const place = placeOf(payment, field);
+      return place?.row === payment.row - 1 ? [place.column] : [];
+    }),
+  );
+  const read = columns.flatMap(({ field, column }) =>
+    field !== null && Object.hasOwn(WHOSE, field) ? [column.index] : [],
+  );
+  return new Set([...standing, ...read]);
+}
+
+/** Whether the line of a value names another investment than a payment does, or another currency. */
+function isOfAnother(
+  { amount }: WorthAt,
+  payment: BookReadRow,
+  names: ReadonlySet<number>,
+  { rows }: BookGrid,
+): boolean {
+  const textAt = (row: number, column: number): string => rows[row]?.[column]?.text.trim() ?? '';
+  const own = new Map(
+    ALL_WHOSE.flatMap((field) => {
+      const place = placeOf(payment, field);
+      return place === null ? [] : [[place.column, textAt(place.row, place.column)] as const];
+    }),
+  );
+  const isSame = (one: string, other: string): boolean => {
+    const [currency, another] = [currencyOfCell(one), currencyOfCell(other)];
+    return currency !== null && another !== null
+      ? isSameCurrency(currency, another)
+      : isSameName(one, other);
+  };
+  const isNamed = [...names].some((column) => {
+    const text = textAt(amount.row, column);
+    // "NAV" can stand where the other lines have their name, and so can its day.
+    if (isGap(text) || isValueNow(text) || dateParts(text) !== null) return false;
+    const theirs = own.get(column) ?? textAt(payment.row - 1, column);
+    return isGap(theirs) || !isSame(text, theirs);
+  });
+  const { currency = null } = payment.values;
+  // "NAV (EUR)" under payments in dollars.
+  const isInAnother = (rows[amount.row] ?? []).some(
+    ({ text }) =>
+      isValueNow(text) &&
+      piecesOf(text).some(({ word }) => {
+        const named = currencyNamed(word);
+        return named !== null && currency !== null && !isSameCurrency(named, currency);
+      }),
+  );
+  return isNamed || isInAnother;
 }
 
 /** The values of a sheet with whose they are. Two of one investment on one day say nothing certain. */
 function worthOf({ table, recognition, turned }: Looked, first: ReadOnce): Worth[] {
   if (table === null || recognition === null) return [];
-  const isPlain = turned === null && table.origin === undefined;
-  const places = recognition.worth ?? (isPlain ? onLines(table, recognition, first) : []);
+  const list = turned?.table ?? table;
+  const said = recognition.worth ?? [];
+  const isSaid = ({ amount }: WorthAt): boolean =>
+    said.some((one) => one.amount.row === amount.row && one.amount.column === amount.column);
+  const others = onLines(list, recognition, first).filter((one) => !isSaid(one));
+  const places = [...said, ...others];
+  const names = columnsOfNames(first.rows, list === table ? recognition.columns : []);
   const found = places.map((place): Worth => {
     const of = paymentFor(place, first.rows, table.grid);
     // What a client paid in is worth its share of the vehicle, and that is on its capital account.
-    return { ...place, of: (of?.values.client ?? null) === null ? of : null };
+    const isOurs = of !== null && (of.values.client ?? null) === null;
+    return { ...place, of: isOurs && !isOfAnother(place, of, names, table.grid) ? of : null };
   });
   const keyOf = ({ of, day, on }: Worth): string | null =>
     of && `${whoseIs(of)} ${on ?? table.grid.rows[day.row]?.[day.column]?.text ?? ''}`;
@@ -200,7 +286,7 @@ function unitOf({ columns, grid }: GridTable, values: readonly Placed[]): BookSc
 
 /**
  * Whether what came back stands below nought on a sheet, and what was paid in above it. The value
- * under them, as if it came back too, then has a minus as well, and is worth its size.
+ * under them can then have a minus as well, as if it came back too, and is worth its size.
  */
 function isTurned(payments: readonly BookReadRow[], { rows }: BookGrid): boolean {
   const amounts = (type: string, field: string): string[] =>
@@ -252,7 +338,7 @@ function putTogether(
   const amountOf = ({ amount }: Placed): PlacedCell => {
     const written = amountIn(table.grid.rows[amount.row]?.[amount.column]);
     return isTurned && written !== null
-      ? { at: amount, cell: textCell(D(written).negated().toFixed()) }
+      ? { at: amount, cell: textCell(D(written).abs().toFixed()) }
       : { at: amount };
   };
   const rows = values.map((one) => ({

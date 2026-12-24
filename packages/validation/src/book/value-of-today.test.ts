@@ -174,6 +174,72 @@ Sample Copperleaf Dental | 2026-09-30 | NAV | 12,250,000 | USD`);
     ]);
   });
 
+  it('is of none where its line names another investment, vehicle or currency than the payments', () => {
+    const list = (heading: string, paid: string, valued: string): string => `
+Flows by deal
+
+Deal | ${heading} | Date | Type | Amount
+Demo Quill Software | ${paid} | 2023-06-30 | Contribution | 7500000
+Demo Quill Software | ${paid} | 2025-11-14 | Distribution | 6100000
+${valued} | 2026-09-30 | NAV | 5600000`;
+    const VEHICLE = 'Sample Cove Co-Invest III';
+    for (const lines of [
+      list('Vehicle', VEHICLE, `Trial Larch Foods | ${VEHICLE}`),
+      list('Vehicle', VEHICLE, 'Demo Quill Software | Sample Cove Co-Invest II'),
+      list('Vehicle', '', 'Demo Quill Software | Sample Cove Co-Invest II'),
+      list('Currency', 'USD', 'Demo Quill Software | EUR'),
+    ]) {
+      const reading = read(lines);
+      expect(values(reading), lines).toEqual([]);
+      expect(said(reading), lines).toContain('no cash flow. Add it on a sheet of its own');
+    }
+    expect(values(read(list('Vehicle', VEHICLE, `Demo Quill | ${VEHICLE}`)))).toHaveLength(1);
+    expect(values(read(list('Currency', '$', 'Demo Quill Software | USD')))).toHaveLength(1);
+  });
+
+  it('is none of ours in another currency, or where it is of all investors', () => {
+    const called = (words: string): string[] => values(read(NAMED.replace('Fair value', words)));
+    expect(called('NAV (USD)')).toHaveLength(1);
+    expect(called('NAV (EUR)')).toEqual([]);
+    expect(called('Equity value (100%)')).toEqual([]);
+  });
+
+  it('can be of all the investments under an empty line, and is then of none', () => {
+    const list = (gap: string): string => `
+Flows by deal (USD)
+
+Deal | Date | Type | Amount
+Demo Quill Software | 2023-06-30 | Contribution | 7500000
+ | 2025-11-14 | Distribution | 6100000
+Trial Larch Foods | 2024-06-28 | Contribution | 4500000${gap}
+ | 2026-09-30 | NAV | 4900000`;
+    expect(values(read(list('')))[0]).toContain('company Trial Larch Foods A6');
+    const apart = read(list('\n'));
+    expect(values(apart)).toEqual([]);
+    expect(said(apart)).toContain('8: It gives a value at a date, which is no cash flow. Add it');
+  });
+
+  it('is read at the end of each quarter between the payments, beside what adds up and a ratio', () => {
+    const reading = read(`
+Example Curlew Fund VII, L.P. in Demo Headland Fund of Funds II (USD)
+
+Date | Event | Call | Back to us | NAV | Paid in, net | NAV / paid in
+2025-11-20 | Call 1 | 750000 | | | 750000 |
+2025-12-31 | Quarter end | | | 690000 | 750000 | 0.92x
+2026-03-12 | Call 2 | 812500 | | | 1562500 |
+2026-03-31 | Quarter end | | | 1455000 | 1562500 | 0.93x
+2026-06-18 | Second close, money back | | 412500 | | 1150000 |
+2026-06-30 | Quarter end | | | 1090000 | 1150000 | 0.95x`);
+    expect(entries(reading)).toEqual(['Sheet1: cash_flow, 3', 'Sheet1, our value: mark, 3']);
+    expect(
+      values(reading).map((line) => /asOf (\S+) \S+, value (\S+)/.exec(line)?.slice(1)),
+    ).toEqual([
+      ['2025-12-31', '690000.00'],
+      ['2026-03-31', '1455000.00'],
+      ['2026-06-30', '1090000.00'],
+    ]);
+  });
+
   it('is of the investment that is named once over its lines, and is one of those lines', () => {
     const reading = read(`
 Sample Cove Co-Invest III: all flows, USD
