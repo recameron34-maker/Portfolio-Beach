@@ -2,6 +2,8 @@
 
 Read `common.md`, `wave2.md`, `wave3.md` and `later.md` first. **Worktree `/home/user/pb-ppl`, branch `pb/86-people`.** Yours: migration **0078**, golden fixture **66** for the rules of `docs/08` section 16 (written on `pb/79-front-office-a1`, commit 895a1da: bring that section in), decision text **D40**. Study: work 7 to 10, 25, 26, 29, 31 to 35. Front office design: 0040 D13 (the library, without drafting by a model), D15 to D21, D23, D29. `papers.md` adds notes of calls and meetings, `work.md` tasks and the team schedule: both are joined before you start.
 
+**Built since (2026-12-24, decision 0041 D40, migration 0102):** the records of point 9 that the team's own assistant can collect from its mail and files. Of each client and prospect: who here looks after it, how it decides, its people, meetings, requests, the reports it gets, special terms, interest and dates; the answers of point 8 without the search by version or the Word file; and the page of what is due. The names of people stand in `rel.client_person`, apart from `rel.contact`. What follows stays to be built.
+
 1. **Who looks after whom.** Coverage of a sponsor: primary, secondary, delegate during a leave, from and to (D21), with the tier's number of days between contacts (config) and a list of who has not been spoken to for longer. The same for a client.
 2. **How close we are.** From the notes on record: how recent and how often, for each contact and sponsor, by rules 16.1 to 16.3; what needs both sides of a mail exchange is "not calculable" while no mail is connected, and says so. Never a score without its parts.
 3. **Contacts** belong to a sponsor, a client or another firm; mail address optional, a likely double asked about; who left and who came after.

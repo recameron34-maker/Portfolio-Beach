@@ -42,3 +42,12 @@ Read before it went live, by somebody who built none of it (decision 0041 D31, p
 - The board of the pipeline and the pass log draw the first 200 deals and say so. Their files have every deal. The page of trade tickets names a notice only while it is among the first 200 of the list of notices, and its file names each.
 - In the private portal every download is a saved version, so that the trail of it is kept. A colleague who has the portal open reads the whole book again for it, some seconds with a large one, and sees nothing new. A version that holds only downloads could wait there until one comes that changes something. The store keeps the last fifty versions, and the last of each hour for a week.
 - A workbook is not compressed: "Everything" with 14,000 rows is 9 MB, and 3 MB as files of comma-separated values.
+
+## What investor relations keeps of its clients
+
+Read before it went live, by an AI agent that built none of it (decision 0041 D40).
+
+- A client whose own row is turned down is opened all the same by another row of the file that names it, a request or a meeting. It is so for every kind of record: the page lists the names that would be opened, and whoever approves sees them there.
+- "Annually", "every quarter", "Closed" or "Done" are asked about once for a file and not taken by themselves: the lists of the workbook have other words.
+- The days of the clients do not stand on the team schedule, and a next step nobody closes leaves the list of what is due after thirty days.
+- A person with the investor relations role and no other cannot open the lists of records in the full app. In the private portal an editor can.

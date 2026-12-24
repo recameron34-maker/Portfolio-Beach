@@ -235,7 +235,7 @@ describe('the audit trail', () => {
         (await only('client', client)).id,
         { city: 'Boston', note: 'Is back from leave.' },
       ],
-      ['client_person', (await only('client_person', client)).id, { phone: '+1 312 555 0202' }],
+      ['client_person', (await only('client_person', client)).id, { phone: '+1 312 555 0102' }],
       ['client_request', (await only('client_request', client)).id, { note: 'Was calm again.' }],
       ['client_answer', answer?.id ?? '', { answer: 'The board.' }],
     ];
