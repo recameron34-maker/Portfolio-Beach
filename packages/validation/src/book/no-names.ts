@@ -1,7 +1,7 @@
 import type { BookKind } from '@pb/contracts';
 import type { Contents } from './contents.js';
 import { bookField } from './kinds.js';
-import { isOfFigures, whyNoName } from './no-name.js';
+import { isOfFigures, saidOfNone, whyNoName } from './no-name.js';
 import type { WhyNoName } from './no-name.js';
 import { inSentence, listed } from './say.js';
 import { IDENTITY } from './sections.js';
@@ -101,7 +101,7 @@ export function rowOfNobody(
   const [first] = none;
   if (first === undefined || !isNeeded) return null;
   return {
-    reason: `"${first.text}" is ${first.why} and no name.`,
+    reason: `"${first.text}" ${saidOfNone(first.why)}.`,
     isOfFigures: isOfFigures(first.why),
   };
 }

@@ -5,7 +5,7 @@ import { columnWords, placeOf } from './columns.js';
 import type { Contents } from './contents.js';
 import { isCompanyLike, isNumbered, isOurs, isSponsorsFund } from './contents.js';
 import type { FileNames } from './names.js';
-import { whyNoName } from './no-name.js';
+import { saidOfNone, whyNoName } from './no-name.js';
 import type { ColumnUse, Recognition } from './recognize.js';
 import { listed, say, upper } from './say.js';
 import type { GridTable } from './table.js';
@@ -81,7 +81,8 @@ export function whyNoInvestment(
   { names, types }: Known,
 ): string | null {
   const plain = plainly(name);
-  if (whyNoName(name) !== null) return `"${name}" is ${whyNoName(name) ?? ''} and no investment.`;
+  const none = whyNoName(name);
+  if (none !== null) return `"${name}" ${saidOfNone(none, 'investment')}.`;
   if (names?.has('fund', name) === true || names?.has('company', name) === true) return null;
   if (names?.has('client', name) === true || isClientLike(name))
     return `"${name}" is a client, and what moves between us and a client is no payment with an investment.`;

@@ -8,6 +8,7 @@ import {
 } from './headings.js';
 import type { Heading } from './headings.js';
 import { wordsOfName } from './names.js';
+import { isSeveralNames } from './several-names.js';
 import { isSaidOfSum, meansAll } from './total-names.js';
 import { dateParts, dayOfNoYear, isGap, letteredPeriod, numberParts, unitNamed } from './values.js';
 
@@ -233,6 +234,7 @@ const WHY = {
   total: 'a total',
   workedOut: 'worked out from the lines beside it',
   several: 'a word for several together',
+  names: 'more than one name',
   cash: 'money in hand',
   account: 'a bank account',
   figure: 'a figure',
@@ -250,6 +252,7 @@ export function whyNoName(text: string): WhyNoName | null {
   const name = text.trim();
   if (name === '' || isGap(name) || NOT_GIVEN.test(name)) return WHY.notYet;
   if (BY_LETTER.test(name)) return null;
+  if (isSeveralNames(name)) return WHY.names;
   if (isNumber(name)) return WHY.number;
   if (isDay(name)) return WHY.time;
   const words = wordsOfName(name);
@@ -278,12 +281,16 @@ export const isNoName = (text: string): boolean => whyNoName(text) !== null;
 export const isTotal = (text: string): boolean => whyNoName(text) === WHY.total;
 /** A total and what is worked out are lines of figures of their own, and no record that a total counts. */
 export const isOfFigures = (why: WhyNoName): boolean => why === WHY.total || why === WHY.workedOut;
+/** What is said of a cell that is none, to follow the text itself. */
+export const saidOfNone = (why: WhyNoName, wanted = 'name'): string =>
+  `is ${why}${why === WHY.names ? ', and nothing says what is of each' : ` and no ${wanted}`}`;
 
 /** What every list of names has among them: its total, the ones it does not name, what is in the bank. */
 const AMONG_NAMES: ReadonlySet<string | null> = new Set([
   WHY.total,
   WHY.workedOut,
   WHY.several,
+  WHY.names,
   WHY.notYet,
 ]);
 const OF_A_PLAN =
