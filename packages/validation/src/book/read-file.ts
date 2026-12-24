@@ -1,5 +1,6 @@
 import type { BookFinding, BookKind, BookSheet, BookSheetChoice } from '@pb/contracts';
 import { accountsOfClients } from './accounts-of-clients.js';
+import { ofOneClient } from './client-of-sheet.js';
 import { CLIENT_PARTS, partsOfClients } from './client-parts.js';
 import { namesAcross } from './across.js';
 import { apartByFigure } from './another-figure.js';
@@ -62,6 +63,7 @@ import { sourcesAndUses } from './sources-and-uses.js';
 import { ALL_AHEAD, RUNS_AHEAD } from './still-to-come.js';
 import { plainTable, tableUnder, titlesOver } from './table.js';
 import type { GridTable } from './table.js';
+import { vehicleTotals } from './vehicles-in-total.js';
 import { withHalves, withWholeNames } from './whole-names.js';
 import { whichAcross } from './which-across.js';
 import { notRead } from './wide.js';
@@ -558,7 +560,10 @@ function recognizeDraft(
     onlyRates(read, draft.recognition, context) ??
     knownByLittle(read, draft.recognition, context) ??
     ofNoNames(read, draft.recognition, context) ??
-    onlyOthers(read, draft.recognition, isSaid);
+    onlyOthers(read, draft.recognition, isSaid) ??
+    (choice?.fixed?.client === undefined
+      ? vehicleTotals(read, draft.recognition, context, names)
+      : null);
   if (other === null) return;
   draft.turned = null;
   draft.recognition = other;
@@ -574,6 +579,7 @@ function leaveOthers(draft: Draft, context: SheetContext, names: FileNames): voi
   if (table === null || read === null || recognition === null) return;
   const ofClients =
     partsOfClients(table, recognition, context, names) ??
+    ofOneClient({ table, read, titleRows }, recognition, context, names) ??
     accountsOfClients({ table, read, titleRows }, recognition, context, names);
   if (ofClients !== null) draft.turned = null;
   draft.recognition = ofClients ?? withoutOthers(table, recognition, context, names);

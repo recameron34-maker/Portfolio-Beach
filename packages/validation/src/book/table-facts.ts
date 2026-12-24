@@ -1,6 +1,7 @@
 import { D, dateWords } from '@pb/calc';
 import type { BookFinding, BookKind, BookParty, BookSheet, BookSheetChoice } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
+import { clientOver } from './client-of-sheet.js';
 import { columnWords } from './columns.js';
 import type { Details } from './details.js';
 import type { Writing } from './columns.js';
@@ -469,6 +470,10 @@ class Taker {
       const could = this.free().filter(({ value }) => isFundLike(value) && !isOurs(value));
       const fund = this.bestOf('fund', could);
       if (fund !== undefined) this.out.taken.set('fund', fund);
+    }
+    if (this.wants('client')?.required === true) {
+      const client = clientOver(this.input.facts, file.names);
+      if (client !== undefined) this.out.taken.set('client', client);
     }
     if (this.wants('vehicle') !== undefined) {
       // A shorter name of the fund just taken is no vehicle of ours.
