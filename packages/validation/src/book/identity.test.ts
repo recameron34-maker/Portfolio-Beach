@@ -48,5 +48,9 @@ describe('a ledger whose heading does not say whose flows they are', () => {
       remark,
     );
     expect(last(found(new FileNames(), 'Trial Cedar', 'Trial Oak'))).toEqual(remark);
+    // Each has the word of a fund or of a company in it, and is a sentence.
+    const plan = 'Two sales expected in the first half. The manager plans its next fund for 2027.';
+    const work = 'The add-on was paid by the group itself, and nothing was called for it from us.';
+    expect(last(found(new FileNames(), plan, work))).toEqual(remark);
   });
 });

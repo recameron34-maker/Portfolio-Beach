@@ -517,7 +517,7 @@ const OF_ITS_TERMS =
   /\b(?:(?:re)?invest(?:ment|ing)|commitment|drawdown) period\b|\bterm (?:end|expir)/i;
 
 /** Whether a label says the day beside it is the one of the figures. */
-function labelsDay(kind: BookKind, label: string, heading: Heading): boolean {
+export function labelsDay(kind: BookKind, label: string, heading: Heading): boolean {
   if (heading.key === AS_OF_KEY) return true;
   const strong = (of: BookKind): boolean =>
     fieldsOfHeading(of, heading).some(

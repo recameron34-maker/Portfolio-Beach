@@ -86,8 +86,8 @@ interface Block {
   value: number;
 }
 
-/** Where labels stand beside their values on more than one row. */
-function blocksOf({ rows }: BookGrid): Block[] {
+/** Where labels stand beside their values on so many rows. */
+function blocksOf({ rows }: BookGrid, fewest: number): Block[] {
   const seen = new Map<string, Block & { count: number }>();
   for (const row of rows) {
     const filled = columnsWith(row);
@@ -105,7 +105,7 @@ function blocksOf({ rows }: BookGrid): Block[] {
   }
   const kept: Block[] = [];
   for (const { label, value, count } of [...seen.values()].sort((a, b) => b.count - a.count))
-    if (count > 1 && kept.every((one) => value < one.label || one.value < label))
+    if (count >= fewest && kept.every((one) => value < one.label || one.value < label))
       kept.push({ label, value });
   return kept.sort((a, b) => a.label - b.label);
 }
@@ -181,12 +181,12 @@ function readRow(
 
 /* ---- Where a page ends ---- */
 
-/** Whether a row stands over the labels and their values: "Field | Value". */
+/** Whether two words are the headings of labels and of their values: "Field | Value". */
+export const headsLabels = (label: string, value: string): boolean =>
+  OVER_LABELS.has(headingKey(label)) && OVER_VALUES.has(headingKey(value));
+/** Whether a row stands over the labels and their values. */
 const isOverBoth = ([fact, another]: readonly PageFact[]): boolean =>
-  fact !== undefined &&
-  another === undefined &&
-  OVER_LABELS.has(headingKey(fact.label)) &&
-  OVER_VALUES.has(headingKey(fact.value.text));
+  fact !== undefined && another === undefined && headsLabels(fact.label, fact.value.text);
 
 const isHeading = (cell: BookCell | undefined): boolean =>
   isWords(cell) && knownHeading(readHeading(cell.text)) === 'certain';
@@ -282,9 +282,9 @@ function isTimed({ rows }: BookGrid, end: number, blocks: readonly Block[]): boo
 const keyOf = ({ label }: PageFact): string => readHeading(label).key;
 
 /** Whether some facts are those of a page, and not the rows of something else. */
-function areOfPage(facts: readonly PageFact[]): boolean {
+function areOfPage(facts: readonly PageFact[], fewest: number): boolean {
   const known = facts.filter((fact) => fact.isLabel);
-  if (known.length < FEWEST || known.length * 3 < facts.length) return false;
+  if (known.length < fewest || known.length * 3 < facts.length) return false;
   const words = facts.filter(({ value }) => value.kind === 'text');
   // A list that says which heading of theirs is which of ours has headings on both sides.
   return (
@@ -294,9 +294,9 @@ function areOfPage(facts: readonly PageFact[]): boolean {
 }
 
 /** Looks for a page of labels and values at the top of a sheet. */
-export function factsPage(grid: BookGrid): FactsPage | null {
+export function factsPage(grid: BookGrid, fewest = FEWEST): FactsPage | null {
   const { rows } = grid;
-  const blocks = blocksOf(grid);
+  const blocks = blocksOf(grid, Math.min(fewest, 2));
   const page = rowsOfPage(grid, blocks);
   const start = page?.kept[0];
   if (page === null || start === undefined) return null;
@@ -308,7 +308,7 @@ export function factsPage(grid: BookGrid): FactsPage | null {
     else all.push(...facts);
     if (aside !== null) others.push({ row: at + 1, ...aside });
   }
-  if (!areOfPage(all)) return null;
+  if (!areOfPage(all, fewest)) return null;
 
   const times = new Map<string, number>();
   for (const fact of all) times.set(keyOf(fact), (times.get(keyOf(fact)) ?? 0) + 1);
@@ -323,7 +323,7 @@ export function factsPage(grid: BookGrid): FactsPage | null {
       text: `${label} | ${value.text.trim()}`,
     });
   const facts = all.filter((fact) => !isTwice(fact));
-  if (facts.length < FEWEST) return null;
+  if (facts.length < fewest) return null;
   // What stands between the last fact and a table under the page is said of that table.
   const last = Math.max(...all.map(({ at }) => at.row));
   const end = page.isAlone ? rows.length : last + 1;
