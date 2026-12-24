@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drawnSheet, readSheets, saidLines, sheetOf } from './fixtures.js';
+import { drawnSheet, readSheets, saidLines, sheetOf, skippedLines } from './fixtures.js';
 
 /*
  * Payments with a column for each day, told from what stood in an account on each of them
@@ -99,6 +99,13 @@ describe('what was called and distributed with a column for each day', () => {
       expect(paid(`${TITLE}\n${CALLED.replace('H1 2026', sum)}`, 'H1 2026')).toEqual(EIGHT);
     },
   );
+
+  it('is asked nothing, for a line without a payment is no heading', () => {
+    const sheet = sheetOf(readSheets(drawnSheet('H1 2026', `\n${TITLE}\n${CALLED}\n`)));
+    expect(sheet.needs).toEqual([]);
+    expect(saidLines(sheet).filter((line) => line.startsWith('warning'))).toEqual([]);
+    expect(skippedLines(sheet)).toContain('7: It has no figure under any name.');
+  });
 
   it('is so without a column that adds them up', () => {
     const lines = CALLED.split('\n')

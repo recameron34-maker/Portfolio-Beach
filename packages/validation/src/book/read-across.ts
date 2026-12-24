@@ -20,6 +20,7 @@ import {
   notTheSum,
   sortLabelled,
   totalRow,
+  NO_FIGURE,
 } from './across-parts.js';
 import type { Apart, Figure, Labelled, Left, Named, Row } from './across-parts.js';
 import { SAID_OF_ITS_ROWS } from './by-figure.js';
@@ -639,8 +640,12 @@ class Across {
       return;
     }
     const isNothing = (cell: BookCell | undefined): boolean => this.isNothing(cell, figure);
+    const types = this.areDays ? this.types() : null;
+    // "Distributed" with nothing on any day is no heading of the lines under it.
+    const isIdle = (row: number, { is }: Row): boolean =>
+      is === 'every' && types !== null && isValue(this.at(row, types)) && !isTotal(this.label(row));
     for (const [row, one] of sortLabelled(this.labelled(), settled, isNothing))
-      this.rows.set(row, one);
+      this.rows.set(row, isIdle(row, one) ? { is: 'left', reason: NO_FIGURE } : one);
   }
 
   /* ---- The table put together ---- */
