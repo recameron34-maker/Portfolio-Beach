@@ -43,7 +43,7 @@ function exact(value: string | null): string {
   return `${groupThousands(whole)}.${cents}`;
 }
 
-/** A vehicle in the split as it is typed: what it asked for, and a share of its own where one was given. */
+/** A vehicle in the split: what it asked for, and a share of its own where one was given. */
 interface TypedLine {
   vehicleId: string;
   name: string;
@@ -54,19 +54,25 @@ interface TypedLine {
   share: string | null;
 }
 
-/** A form begun on one deal as it stood starts again once what it began with has changed. */
-const beganWith = ({ amount, versions, vehicles }: DealSplit): string =>
-  [amount, versions.length, ...vehicles.map((v) => `${v.id} ${v.asked}`)].join('|');
+/** All that a person typed; what they did not follows the record, which may change meanwhile. */
+interface Typed {
+  amount: string | null;
+  shares: ReadonlyMap<string, string>;
+  /** The vehicles that have no line on the deal yet. */
+  added: readonly { id: string; name: string; asked: string }[];
+  reason: string;
+}
+const NOTHING_TYPED: Typed = { amount: null, shares: new Map(), added: [], reason: '' };
 
-const linesOf = (split: DealSplit): TypedLine[] =>
-  split.vehicles.map((v) => ({
-    vehicleId: v.id,
-    name: v.name,
-    asked: v.asked,
-    capitalLeft: v.capitalLeft,
-    isOnDeal: true,
-    share: null,
-  }));
+function linesOf({ vehicles }: DealSplit, { shares, added }: Typed): TypedLine[] {
+  const isHeld = new Set(vehicles.map((v) => v.id));
+  return [
+    ...vehicles.map((v) => ({ ...v, isOnDeal: true })),
+    ...added
+      .filter((v) => !isHeld.has(v.id))
+      .map((v) => ({ ...v, capitalLeft: null, isOnDeal: false })),
+  ].map(({ id, ...v }) => ({ ...v, vehicleId: id, share: shares.get(id) ?? null }));
+}
 
 function proposalFor(
   amount: string,
@@ -123,10 +129,12 @@ function SplitForm({
   log: ActionLog;
 }): ReactNode {
   const { say, isBusy } = useSay(log);
-  const [amount, setAmount] = useState(split.amount ?? '');
-  const [lines, setLines] = useState(() => linesOf(split));
-  const [reason, setReason] = useState('');
+  const [typed, setTyped] = useState(NOTHING_TYPED);
   const [isTried, setTried] = useState(false);
+  const change = (to: Partial<Typed>): void => setTyped((all) => ({ ...all, ...to }));
+  const { reason } = typed;
+  const amount = typed.amount ?? split.amount ?? '';
+  const lines = linesOf(split, typed);
   const proposal = proposalFor(amount, lines, split.policy);
   const given = new Map(
     proposal?.ok === true ? proposal.lines.map((l) => [l.vehicleId, l.amount]) : [],
@@ -134,14 +142,12 @@ function SplitForm({
   const shareOf = (l: TypedLine): string => l.share ?? given.get(l.vehicleId) ?? '';
   const isEmpty = lines.length === 0;
   const hasCapitalLeft = lines.some((l) => l.capitalLeft !== null);
-  const typed = lines.map((l) => ({ vehicleId: l.vehicleId, amount: shareOf(l).trim() }));
-  const isComplete = isPositiveAmount(amount) && typed.every((l) => isAmount(l.amount));
-  const difference = isComplete ? splitDifference(amount.trim(), typed) : null;
-  const isShared = proposal !== null && isComplete && followsPolicy(proposal, typed);
+  const shares = lines.map((l) => ({ vehicleId: l.vehicleId, amount: shareOf(l).trim() }));
+  const isComplete = isPositiveAmount(amount) && shares.every((l) => isAmount(l.amount));
+  const difference = isComplete ? splitDifference(amount.trim(), shares) : null;
+  const isShared = proposal !== null && isComplete && followsPolicy(proposal, shares);
   // The policy shares what is on record: another amount goes to an approver, however it is shared.
   const isPolicy = isShared && split.amount !== null && D(split.amount).eq(D(amount.trim()));
-  const update = (vehicleId: string, patch: Partial<TypedLine>): void =>
-    setLines((all) => all.map((l) => (l.vehicleId === vehicleId ? { ...l, ...patch } : l)));
   /** Whether it is known by now that these are not the policy's shares of what is on record. */
   const isOwn = !isPolicy && (isComplete || lines.some((l) => l.share !== null));
   const wrong = !isPositiveAmount(amount)
@@ -159,7 +165,7 @@ function SplitForm({
       lines: lines.map((l, i) => ({
         vehicleId: l.vehicleId,
         ...(l.isOnDeal ? {} : { asked: l.asked.trim() }),
-        amount: typed[i]?.amount ?? '0',
+        amount: shares[i]?.amount ?? '0',
       })),
       ...(isPolicy ? {} : { reason: reason.trim() }),
     };
@@ -168,7 +174,7 @@ function SplitForm({
       isPolicy ? 'The shares of the policy are in force' : 'The split waits for an approver',
       'Share the deal out',
       () => {
-        setReason('');
+        setTyped(NOTHING_TYPED);
         setTried(false);
       },
     );
@@ -200,7 +206,13 @@ function SplitForm({
                         aria-label={`Asked for, ${l.name}`}
                         inputMode="decimal"
                         value={l.asked}
-                        onChange={(_e, d) => update(l.vehicleId, { asked: d.value })}
+                        onChange={(_e, d) =>
+                          change({
+                            added: typed.added.map((v) =>
+                              v.id === l.vehicleId ? { ...v, asked: d.value } : v,
+                            ),
+                          })
+                        }
                       />
                     </td>
                   )}
@@ -212,7 +224,9 @@ function SplitForm({
                       aria-label={`Share, ${l.name}`}
                       inputMode="decimal"
                       value={shareOf(l)}
-                      onChange={(_e, d) => update(l.vehicleId, { share: d.value })}
+                      onChange={(_e, d) =>
+                        change({ shares: new Map(typed.shares).set(l.vehicleId, d.value) })
+                      }
                     />
                   </td>
                 </tr>
@@ -224,26 +238,10 @@ function SplitForm({
       <div className="pb-pipe-allocation-foot">
         <AddVehicle
           taken={lines.map((l) => l.vehicleId)}
-          onAdd={(v) =>
-            setLines((all) => [
-              ...all,
-              {
-                vehicleId: v.id,
-                name: v.name,
-                asked: '',
-                capitalLeft: null,
-                isOnDeal: false,
-                share: null,
-              },
-            ])
-          }
+          onAdd={(v) => change({ added: [...typed.added, { ...v, asked: '' }] })}
         />
         {lines.some((l) => l.share !== null) ? (
-          <Button
-            size="small"
-            appearance="subtle"
-            onClick={() => setLines((all) => all.map((l) => ({ ...l, share: null })))}
-          >
+          <Button size="small" appearance="subtle" onClick={() => change({ shares: new Map() })}>
             Take the policy&apos;s shares again
           </Button>
         ) : null}
@@ -274,7 +272,7 @@ function SplitForm({
                 : `On record: ${exact(split.amount)}, ${AMOUNT_FROM[split.amountFrom]}.`
             }
             value={amount}
-            onChange={setAmount}
+            onChange={(value) => change({ amount: value })}
           />
           {isOwn ? (
             <LongField
@@ -285,7 +283,7 @@ function SplitForm({
               hint="An approver other than you reads it and answers."
               wrong={isTried && reason.trim() === '' ? 'Give the reason.' : null}
               value={reason}
-              onChange={setReason}
+              onChange={(value) => change({ reason: value })}
             />
           ) : null}
         </DealForm>
@@ -493,23 +491,11 @@ export function SplitCard({
         </div>
       ))}
       {!canShare ? null : inForce === undefined ? (
-        <SplitForm
-          key={beganWith(split)}
-          id={detail.id}
-          split={split}
-          currency={detail.currency}
-          log={log}
-        />
+        <SplitForm id={detail.id} split={split} currency={detail.currency} log={log} />
       ) : (
         <details className="pb-details">
           <summary>Share it out again</summary>
-          <SplitForm
-            key={beganWith(split)}
-            id={detail.id}
-            split={split}
-            currency={detail.currency}
-            log={log}
-          />
+          <SplitForm id={detail.id} split={split} currency={detail.currency} log={log} />
         </details>
       )}
       {earlier.length === 0 ? null : (

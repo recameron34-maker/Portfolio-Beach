@@ -884,12 +884,12 @@ export const diligenceTaskCommandBody = z.discriminatedUnion('command', [
   z.object({ command: z.literal('complete'), evidenceDocumentId: s.uuid.optional() }).strict(),
   z.object({ command: z.literal('waive'), reason }).strict(),
   z.object({ command: z.literal('reopen') }).strict(),
-  // Who sees to it and until when; its status stays as it is.
+  // Who sees to it and until when; its status stays as it is, and so does what is not said here.
   z
     .object({
       command: z.literal('assign'),
-      ownerId: s.uuid.nullable(),
-      dueDate: s.isoDate.nullable(),
+      ownerId: s.uuid.nullable().optional(),
+      dueDate: s.isoDate.nullable().optional(),
     })
     .strict(),
 ]);

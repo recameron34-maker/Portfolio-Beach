@@ -1172,11 +1172,6 @@ describe('pipeline (M5 skeleton, docs/18 section 4): opportunities, their stage 
       const assign = { command: 'assign', ownerId: user('deal.two').id, dueDate: h.dataset.asOf };
       await taskCommand('viewer.one', id, task.id, assign).expect(403);
       await taskCommand('deal.one', id, task.id, { ...assign, ownerId: NO_SUCH_ID }).expect(400);
-      // Both are said, so that a day left out is never one taken away by mistake.
-      await taskCommand('deal.one', id, task.id, {
-        command: 'assign',
-        ownerId: user('deal.two').id,
-      }).expect(400);
 
       const path = `/api/v1/opportunities/${id}/diligence-tasks/${task.id}/commands`;
       const given = opportunityDetail.parse(
@@ -1192,6 +1187,23 @@ describe('pipeline (M5 skeleton, docs/18 section 4): opportunities, their stage 
         ownerId: { before: user('deal.one').id, after: user('deal.two').id },
         dueDate: { before: null, after: h.dataset.asOf },
       });
+
+      // Only what is said changes: who took it meanwhile keeps it when somebody else moves its day.
+      const standing = async (body: object): Promise<unknown> => {
+        const answer = await taskCommand('deal.one', id, task.id, { command: 'assign', ...body });
+        expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+        const now = opportunityDetail.parse(answer.body).diligenceTasks;
+        const { owner, dueDate } = now.find((t) => t.id === task.id) ?? {};
+        return { owner: owner?.id ?? null, dueDate };
+      };
+      const two = user('deal.two').id;
+      expect(await standing({ dueDate: '2025-08-15' })).toEqual({
+        owner: two,
+        dueDate: '2025-08-15',
+      });
+      expect(await standing({ ownerId: null })).toEqual({ owner: null, dueDate: '2025-08-15' });
+      expect(await standing({ ownerId: two })).toEqual({ owner: two, dueDate: '2025-08-15' });
+      expect(await standing({ dueDate: null })).toEqual({ owner: two, dueDate: null });
 
       await taskCommand('deal.one', id, task.id, { command: 'complete' }).expect(200);
       const refused = await taskCommand('deal.one', id, task.id, assign);

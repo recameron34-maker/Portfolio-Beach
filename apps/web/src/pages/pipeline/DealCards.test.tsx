@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -773,6 +774,56 @@ describe('the shares between our vehicles', () => {
       ],
       reason: 'The second vehicle is nearly invested',
     });
+  });
+
+  it('keeps the shares a person typed when the deal changes under them, and starts anew once they are sent', async () => {
+    const C = { id: DOSSIER_ID.fund, name: 'Sample Beach Co-Invest IX' };
+    const later = split({
+      amount: '9000000.00',
+      amountFrom: 'approved',
+      vehicles: [...split().split.vehicles, { ...C, asked: '1000000.00', capitalLeft: null }],
+    });
+    function Changing(): ReactElement {
+      const [dossier, setDossier] = useState(split());
+      return (
+        <>
+          <button onClick={() => setDossier(later)}>The deal changes</button>
+          {card(dossier, ['deal_team'], USER_ID.deal)}
+        </>
+      );
+    }
+    show(<Changing />, answers(DEAL_PATHS.splits(ID_OF_DEAL)));
+    fireEvent.change(share(A.name), { target: { value: '7000000.00' } });
+    fireEvent.change(share(B.name), { target: { value: '3000000.00' } });
+    type(/Why it is not what the policy gives/, 'The second vehicle has more to invest');
+
+    // The committee approves less, and somebody puts a third vehicle on the deal.
+    await press('The deal changes');
+    expect(share(A.name)).toHaveValue('7000000.00');
+    expect(share(B.name)).toHaveValue('3000000.00');
+    expect(screen.getByLabelText(/Why it is not what the policy gives/)).toHaveValue(
+      'The second vehicle has more to invest',
+    );
+    // What nobody typed follows the record: the amount, and the third vehicle by the policy.
+    expect(screen.getByLabelText(/^Amount to share/)).toHaveValue('9000000.00');
+    expect(share(C.name)).toHaveValue('428000.00');
+    expect(screen.getByTestId('split-form')).toHaveTextContent(
+      'The shares come to 1,428,000.00 more than the amount',
+    );
+    fireEvent.change(share(A.name), { target: { value: '5572000.00' } });
+    await press('Send for approval');
+    await saidLast('good', 'The split waits for an approver');
+    expect(sentPosts()[0]?.[1]).toEqual({
+      amount: '9000000.00',
+      lines: [
+        { vehicleId: A.id, amount: '5572000.00' },
+        { vehicleId: B.id, amount: '3000000.00' },
+        { vehicleId: C.id, amount: '428000.00' },
+      ],
+      reason: 'The second vehicle has more to invest',
+    });
+    expect(share(A.name)).toHaveValue('6429000.00');
+    expect(screen.queryByLabelText(/Why it is not what the policy gives/)).toBeNull();
   });
 
   it('is answered by an approver who did not prepare it; its preparer can only take it back', async () => {

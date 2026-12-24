@@ -932,10 +932,11 @@ export const diligenceTaskCommandRoute = defineSimRoute({
     }
     if (body.command === 'assign') {
       const owner = ctx.recordings.users.find((u) => u.userId === body.ownerId);
-      if (body.ownerId !== null && owner === undefined)
+      if (typeof body.ownerId === 'string' && owner === undefined)
         return validation(instance, 'ownerId', 'Unknown user');
-      task.owner = owner === undefined ? null : { id: owner.userId, name: owner.displayName };
-      task.dueDate = body.dueDate;
+      if (body.ownerId !== undefined)
+        task.owner = owner === undefined ? null : { id: owner.userId, name: owner.displayName };
+      if (body.dueDate !== undefined) task.dueDate = body.dueDate;
     }
     const before = task.status;
     task.status = move.to;

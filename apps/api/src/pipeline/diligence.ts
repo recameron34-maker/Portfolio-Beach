@@ -193,9 +193,12 @@ export async function taskCommand(
   } else if (body.command === 'reopen') {
     patch.waivedReason = null;
   } else {
-    if (body.ownerId !== null) await requireAppUser(tx, body.ownerId, 'ownerId');
-    patch.ownerId = body.ownerId;
-    patch.dueDate = body.dueDate;
+    // Somebody else may have said the other of the two meanwhile: what is left out stays.
+    const { ownerId = locked.ownerId, dueDate = locked.dueDate } = body;
+    if (ownerId !== null && ownerId !== locked.ownerId)
+      await requireAppUser(tx, ownerId, 'ownerId');
+    patch.ownerId = ownerId;
+    patch.dueDate = dueDate;
   }
   const updated = await tx
     .update(task)
@@ -223,8 +226,8 @@ export async function taskCommand(
       },
       ...(body.command === 'assign'
         ? {
-            ownerId: { before: locked.ownerId, after: body.ownerId },
-            dueDate: { before: locked.dueDate, after: body.dueDate },
+            ownerId: { before: locked.ownerId, after: patch.ownerId },
+            dueDate: { before: locked.dueDate, after: patch.dueDate },
           }
         : {}),
     },

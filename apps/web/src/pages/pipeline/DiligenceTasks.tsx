@@ -109,7 +109,10 @@ function EvidenceDialog({
   );
 }
 
-/** Who sees to a task and until when: both as they are to stand. */
+/**
+ * Who sees to a task and until when. Only what was changed here is sent, so a day typed by one and
+ * a name chosen by another meanwhile both stand.
+ */
 function AssignDialog({
   task,
   onCancel,
@@ -117,19 +120,22 @@ function AssignDialog({
 }: {
   task: DiligenceTask;
   onCancel: () => void;
-  onSubmit: (ownerId: string | null, dueDate: string | null) => void;
+  onSubmit: (change: { ownerId?: string | null; dueDate?: string | null }) => void;
 }): ReactNode {
   const team = useQuery(peopleQuery);
-  const [ownerId, setOwnerId] = useState(task.owner?.id ?? '');
-  const [dueDate, setDueDate] = useState(task.dueDate ?? '');
+  const { owner, dueDate: due } = task;
+  const [ownerId, setOwnerId] = useState(owner?.id ?? '');
+  const [dueDate, setDueDate] = useState(due ?? '');
   const motion = dialogSurfaceMotion(useReducedMotion());
   const people = team.data?.items ?? [];
   // Whoever has it now stays among the choices, also once they left the team.
   const choices =
-    task.owner === null || people.some((p) => p.id === task.owner?.id)
-      ? people
-      : [task.owner, ...people];
-  const ready = dueDate === '' || isIsoDate(dueDate);
+    owner === null || people.some((p) => p.id === owner.id) ? people : [owner, ...people];
+  const change = {
+    ...(ownerId === (owner?.id ?? '') ? {} : { ownerId: ownerId === '' ? null : ownerId }),
+    ...(dueDate === (due ?? '') ? {} : { dueDate: dueDate === '' ? null : dueDate }),
+  };
+  const ready = (dueDate === '' || isIsoDate(dueDate)) && Object.keys(change).length > 0;
   return (
     <Dialog
       surfaceMotion={motion}
@@ -143,7 +149,7 @@ function AssignDialog({
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
-            if (ready) onSubmit(ownerId === '' ? null : ownerId, dueDate === '' ? null : dueDate);
+            if (ready) onSubmit(change);
           }}
         >
           <DialogBody>
@@ -513,8 +519,8 @@ export function DiligenceTasksCard({
         <AssignDialog
           task={pending.task}
           onCancel={close}
-          onSubmit={(ownerId, dueDate) => {
-            issue(pending.task, { command: 'assign', ownerId, dueDate });
+          onSubmit={(change) => {
+            issue(pending.task, { command: 'assign', ...change });
             close();
           }}
         />

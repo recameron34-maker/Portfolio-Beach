@@ -783,6 +783,31 @@ describe('opportunity page', () => {
     ).toBeNull();
   }, 30_000);
 
+  it('changes only the day of a task when only the day is typed, so whoever took it meanwhile keeps it', async () => {
+    open(['deal_team'], opportunityDetailFixture(), {
+      [DEAL_PATHS.people]: ok(peopleFixture()),
+      [PIPE_PATHS.taskCommands(OPP_ID.diligence, PIPE_ID.taskLegal)]: ok(
+        opportunityDetailFixture(),
+      ),
+    });
+    await screen.findByTestId('opportunity-detail');
+    await userEvent.click(button('Who and when, Legal due diligence summary'));
+    const dialog = await screen.findByRole('dialog', { name: 'Who and when' });
+    const save = within(dialog).getByRole('button', { name: 'Save' });
+    expect(save).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText('Due'), { target: { value: '2025-08-15' } });
+    await userEvent.click(save);
+    await dialogClosed();
+    await waitFor(() =>
+      expect(sentPosts()).toEqual([
+        [
+          PIPE_PATHS.taskCommands(OPP_ID.diligence, PIPE_ID.taskLegal),
+          { command: 'assign', dueDate: '2025-08-15' },
+        ],
+      ]),
+    );
+  }, 30_000);
+
   it('records an IC decision for an approver while the deal is at IC', async () => {
     const atIc = opportunityDetailFixture({
       id: OPP_ID.ic,

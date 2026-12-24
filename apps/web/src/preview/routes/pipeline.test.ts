@@ -1243,6 +1243,12 @@ describe('pass, reopen and the refusals', () => {
       dueDate: null,
       status: 'open',
     });
+    // What a change does not say stays as it is.
+    const moved = detailOf(await command({ command: 'assign', dueDate: AS_OF }));
+    expect(moved.diligenceTasks.find((t) => t.id === task?.id)).toMatchObject({
+      owner: { id: USERS.deal.userId },
+      dueDate: AS_OF,
+    });
     // The board row of a changed deal keeps its shape.
     const row: OpportunityRow | undefined = opportunityPage
       .parse((await send(f, USERS.viewer.externalId, 'GET', LIST)).json)
