@@ -81,6 +81,7 @@ import {
 } from './payments.js';
 import { takePayees } from './payees.js';
 import { partsOfNames } from './people.js';
+import { isPivot, leavePivot, PIVOT_OF_OTHERS } from './pivot.js';
 import type { BookQuestion } from './questions.js';
 import { byCells, VEHICLE } from './rows-of.js';
 import { inSentence, listed, say } from './say.js';
@@ -213,6 +214,8 @@ export interface SheetContext extends TermLists {
   fileName: string;
   /** The file holds this sheet only, so the file's own name speaks for it. */
   only: boolean;
+  /** No other sheet of the file has rows that this one could add up or check. */
+  alone?: boolean;
   bookCurrency: string;
   /** The kind a person gave. */
   kind?: BookKind | undefined;
@@ -1234,18 +1237,8 @@ const manyOf = (kind: BookKind): string => BOOK_KIND_SPECS[kind].plural.toLowerC
 
 /* ---- Between the kinds ---- */
 
-const IS_PIVOT = 'It is a pivot table: it adds up rows that stand on another sheet.';
-/** What a spreadsheet writes over the rows and the columns of one. */
-const OVER_ROWS = /^(?:row labels|zeilenbeschriftungen|\u00e9tiquettes de lignes)$/i;
-const OVER_FIGURES = /^(?:sum|count|average|max|min) of |^(?:summe|anzahl) von |^somme de /i;
-function isPivot({ columns }: GridTable): boolean {
-  const over = (words: RegExp): number =>
-    columns.filter(({ heading }) => words.test(heading.text)).length;
-  return over(OVER_ROWS) > 0 || over(OVER_FIGURES) * 2 > columns.length;
-}
-
-/** Sheets that say themselves they hold no records. */
-const NO_RECORDS: readonly (readonly [RegExp, string])[] = [
+/** Sheets that say themselves they hold no records. Some say it of the other sheets, and mean nothing without them. */
+const NO_RECORDS: readonly (readonly [RegExp, string, 'of others'?])[] = [
   [
     /^(?:instructions?|read ?me|cover|contents|table of contents|toc|index|glossary|definitions?|disclaimers?|legend|field guide|input map|guide|help|about(?: this file)?|how to .*|(?:change|version|revision) (?:log|history))$/i,
     'It explains the workbook and holds no records.',
@@ -1254,10 +1247,11 @@ const NO_RECORDS: readonly (readonly [RegExp, string])[] = [
     /^(?:lists?|look ?ups?|drop ?downs?|validations?|(?:data )?validation lists?|reference(?: data)?|parameters?|settings?|config(?:uration)?|taxonomy|mappings?|fx(?: rates?)?|(?:exchange|currency|fx) rates?)$/i,
     'It is a list the other sheets look things up in, and holds no records.',
   ],
-  [/\bpivot\b/i, IS_PIVOT],
+  [/\bpivot\b/i, PIVOT_OF_OTHERS, 'of others'],
   [
     /^(?:checks?|control totals?|reconciliations?|recon|tie ?outs?)$/i,
     'It checks the other sheets and holds no records of its own.',
+    'of others',
   ],
 ];
 
@@ -1278,9 +1272,12 @@ const isAboutTheFile = ({ columns }: GridTable): boolean =>
 const ABOUT_REASON = 'It is about the files and the sheets, and holds no records of its own.';
 
 /** Why a sheet holds no records, by its name; null when its name does not say so. */
-export function noRecordsReason(sheetName: string): string | null {
+export function noRecordsReason(sheetName: string, isAlone = false): string | null {
   const name = sheetName.trim();
-  return NO_RECORDS.find(([words]) => words.test(name))?.[1] ?? null;
+  const said = NO_RECORDS.find(
+    ([words, , of]) => words.test(name) && !(isAlone && of === 'of others'),
+  );
+  return said?.[1] ?? null;
 }
 
 /** What the words around a table say it holds: the sheet's name, a title, then the file's own name. */
@@ -1765,10 +1762,10 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
     dated: null,
     finding,
   });
-  if (isPivot(table)) return nothing('sure', say('no_records', 'note', IS_PIVOT));
+  if (isPivot(table)) return nothing('sure', leavePivot(table, context));
   // "List" beside other sheets is where they look things up, and alone in its file it is the list.
   const isList = context.only && best !== undefined && /^lists?$/i.test(table.grid.name.trim());
-  const reason = isList ? null : noRecordsReason(table.grid.name);
+  const reason = isList ? null : noRecordsReason(table.grid.name, context.alone);
   if (reason !== null && (best === undefined || best.score < NAMED_SO * 3))
     return nothing('sure', say('no_records', 'note', reason));
   if (whose?.is === 'theirs' && best !== undefined) {
