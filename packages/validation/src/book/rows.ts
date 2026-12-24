@@ -31,6 +31,7 @@ import { underProspects } from './no-client.js';
 import type { NoClient } from './no-client.js';
 import { isTotal } from './no-name.js';
 import { rowOfNobody } from './no-names.js';
+import { runsVehicles } from './own-firm.js';
 import { NO_PAYMENT, isBroughtForward, isSigned, valueAtTheEnd } from './no-payment.js';
 import { NO_RECORD } from './not-made-sheet.js';
 import { ONCE_MADE, makingOf } from './not-made.js';
@@ -739,8 +740,23 @@ class Sorter {
         (party !== undefined && this.input.isListed?.(party, text));
       return text === '' || isGap(text) ? [] : [{ field: key, text, isKnown }];
     });
-    if (this.input.plain || names.some(({ isKnown }) => isKnown === true)) return null;
+    if (this.input.plain) return null;
+    // The list itself has the firm among the vehicles, so that it is on one says nothing for it.
+    const isGiven = this.identity.some(({ use }) => use.strength === 'given');
+    const runs = isGiven ? null : this.runsOurs(row, names[0]?.text ?? '');
+    if (runs !== null) return { reason: runs, isOfFigures: false };
+    if (names.some(({ isKnown }) => isKnown === true)) return null;
     return rowOfNobody(this.input.kind, names);
+  }
+
+  /** Why a line of a list of vehicles is the firm that runs them. */
+  private runsOurs(row: number, name: string): string | null {
+    const type = this.input.columns.find(({ field }) => field.key === 'vehicleType');
+    return runsVehicles(
+      this.input.kind,
+      name,
+      type === undefined ? null : { text: this.textOf(row, type.index), column: type.use.column },
+    );
   }
 
   /** The cell a column has a row's text from, where that is on another line of the sheet: its deals stand across. */
