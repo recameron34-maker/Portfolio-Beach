@@ -45,6 +45,7 @@ async function bootstrap(): Promise<void> {
         // its files to nobody else; or a new release of the site has other names for them.
         import('./private/PrivateBar.js'),
         import('./private/GuidePage.js'),
+        import('./private/InvestorRelationsPage.js'),
         import('./private/TeamPage.js'),
         import('./private/leave.js'),
         import('./private/EarlierPortal.js'),
