@@ -19,6 +19,8 @@ import {
   shareStyleOf,
 } from './values.js';
 import type { ColumnStyle, DateEvidence, MarkEvidence, Unit } from './values.js';
+import type { SaidElsewhere } from './workbook-facts.js';
+import { unitElsewhere, whySmall } from './workbook-unit.js';
 
 /*
  * What is true of every cell of a column (decision 0041, D7): which mark is the decimal one,
@@ -146,9 +148,10 @@ export interface WritingAnswers {
 
 /* ---- Units ---- */
 
-/** The digits of an amount before its decimal mark, for telling thousands from whole amounts. */
-function sizeOf(cell: BookCell): number | null {
-  if (cell.percent || isGap(cell.text)) return null;
+/** The digits of an amount before its decimal mark, none where it is less than one. */
+function digitsOf(cell: BookCell): number | null {
+  // A cell that its format shows in thousands holds the whole amount, whatever is said beside it.
+  if (cell.percent || isGap(cell.text) || cell.shown?.dividedBy !== undefined) return null;
   let number = cell.text;
   if (cell.kind === 'text') {
     const parts = numberParts(cell.text);
@@ -157,8 +160,13 @@ function sizeOf(cell: BookCell): number | null {
     number = parts.point ?? parts.comma ?? '';
   } else if (cell.kind !== 'number') return null;
   const whole = /^-?0*(\d*)/.exec(number)?.[1] ?? '';
-  return whole === '' ? null : whole.length;
+  return whole === '' && !/[1-9]/.test(number) ? null : whole.length;
 }
+/** The same for telling thousands from whole amounts, which one that is less than one does not. */
+const sizeOf = (cell: BookCell): number | null => {
+  const digits = digitsOf(cell);
+  return digits === 0 ? null : digits;
+};
 
 const middle = (sizes: number[]): number | null =>
   sizes.sort((a, b) => a - b)[Math.floor(sizes.length / 2)] ?? null;
@@ -244,6 +252,8 @@ export interface ColumnsInput {
   apart?: (Fact & { against: string }) | undefined;
   /** The currency a title states. */
   currency?: string | null;
+  /** What the other pages of the workbook say of all its sheets. */
+  elsewhere?: SaidElsewhere | undefined;
   answers: WritingAnswers;
   /** How the rest of the file is written. */
   file: Writing;
@@ -253,6 +263,8 @@ export interface ColumnsRead {
   columns: ReadColumn[];
   /** What the amounts are in when a heading does not say. */
   unit: Unit;
+  /** Where that stands when another page of the workbook says it. */
+  from: string | null;
   /** Why the unit must be asked; null when it is settled. */
   doubt: string | null;
   findings: BookFinding[];
@@ -376,6 +388,9 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
   /** What moved in a period can be small, so it counts only where there is nothing else. */
   const moved: number[] = [];
   let large: { column: TableColumn; unit: Unit } | null = null;
+  /** The amounts whose heading states no unit, for one that another page of the workbook states. */
+  const [bare, bareMoved]: [number[], number[]] = [[], []];
+  const headed: { column: TableColumn; unit: Unit }[] = [];
 
   const columns: ReadColumn[] = [];
   for (const use of input.columns) {
@@ -435,6 +450,12 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
         unitDoubt(kind, here, unit, heading.currency ?? input.currency ?? null) === 'large'
       )
         large ??= { column, unit };
+      if (heading.unit !== null) {
+        if (here.length > 0) headed.push({ column, unit: heading.unit });
+      } else {
+        const digits = [...cells()].flatMap((cell) => digitsOf(cell) ?? []);
+        (OF_A_PERIOD.has(field.key) ? bareMoved : bare).push(...digits);
+      }
     }
     const style: ColumnStyle = {
       mark: mark.found,
@@ -456,7 +477,22 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
   }
 
   const weighed = sizes.length > 0 ? sizes : moved;
-  const doubt = scale !== null ? null : doubtOf(kind, large, weighed, input);
+  const own = scale !== null ? null : doubtOf(kind, large, weighed, input);
+  const says = [scale, stated, large, input.unread, input.apart];
+  const far = says.some((one) => one !== null && one !== undefined)
+    ? null
+    : unitElsewhere({
+        kind,
+        elsewhere: input.elsewhere,
+        digits: (bare.length > 0 ? bare : bareMoved).sort((a, b) => a - b),
+        headed,
+        more: MORE_DIGITS[input.currency ?? input.elsewhere?.currencies[0]?.value ?? ''] ?? 0,
+      });
+  const taken = far?.taken ?? null;
+  if (taken !== null)
+    for (const { use, field, style } of columns)
+      if (isMoney(field) && use.column.heading.unit === null) style.unit = taken.unit;
+  const doubt = taken === null ? (far?.question ?? own) : null;
   // Until it is settled every amount is shown as the file writes it.
   if (doubt !== null)
     for (const { field, style } of columns) if (field.type !== 'quantity') style.unit = '1';
@@ -477,7 +513,8 @@ export function readColumns(input: ColumnsInput): ColumnsRead {
       ),
     );
   }
-  return { columns, unit: scale ?? (doubt === null ? (stated ?? '1') : '1'), doubt, findings };
+  const unit = scale ?? (doubt === null ? (stated ?? taken?.unit ?? '1') : '1');
+  return { columns, unit, from: taken?.from ?? null, doubt, findings };
 }
 
 /** What a number of shares is multiplied by. What one of them costs is never in thousands. */
@@ -497,7 +534,8 @@ function doubtOf(
     asksWhole,
     unread,
     apart,
-  }: Pick<ColumnsInput, 'stated' | 'asksWhole' | 'unread' | 'apart'>,
+    elsewhere,
+  }: Pick<ColumnsInput, 'stated' | 'asksWhole' | 'unread' | 'apart' | 'elsewhere'>,
 ): string | null {
   if (large !== null) {
     const { column, unit } = large;
@@ -516,6 +554,5 @@ function doubtOf(
       ? null
       : `Are the amounts whole, or in ${UNIT_WORDS[stated]}? ${upper(asksWhole)} says ${UNIT_WORDS[stated]}, and the workbook asks for whole amounts.`;
   }
-  if (unitDoubt(kind, sizes, null, null) !== 'small') return null;
-  return 'Are the amounts whole, in thousands or in millions? Nothing on the sheet says, and most of them are small for whole amounts.';
+  return unitDoubt(kind, sizes, null, null) === 'small' ? whySmall(elsewhere) : null;
 }

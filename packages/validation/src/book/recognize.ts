@@ -57,11 +57,13 @@ import type { FileNames } from './names.js';
 import { countCarry } from './net-of-carry.js';
 import { leaveNextFund } from './next-fund.js';
 import { whyNoAmount } from './no-amounts.js';
+import { columnOfNobody } from './no-names.js';
 import { sayWhereCostGoes, whyNoPlace, withArticle } from './no-place.js';
 import { NUMBERS_THEM, TICKS, areTicks, numbersThem, readEachOnce } from './one-payment.js';
 import { areNoVintages } from './one-vintage.js';
 import { takeOurShare } from './our-share.js';
 import { takeOwnDays } from './own-days.js';
+import { takeOwnMultiple } from './own-multiple.js';
 import { NO_VEHICLES, ownsNothing } from './owners.js';
 import { afterPayday, overDays } from './paydays.js';
 import {
@@ -554,6 +556,11 @@ class Trial {
         Object.assign(use, { unknown: true, reason: NO_VEHICLES });
         return;
       }
+      const ofNobody = columnOfNobody(kind, first.field, this.table, use.column.index, contents);
+      if (ofNobody !== null) {
+        Object.assign(use, { unknown: true, reason: ofNobody });
+        return;
+      }
       if (kind === 'cash_flow' && FLOWS.has(first.field) && areTicks(contents)) {
         use.reason = TICKS;
         return;
@@ -591,7 +598,10 @@ class Trial {
         const isCount =
           field.type === 'name'
             ? (!fitting && contents.numbers === contents.filled) || areCounted(contents)
-            : kind === 'deal' && field.key === 'name' && isHowMany(heading, contents);
+            : // "% of deal" has the share of each and the name of none.
+              kind === 'deal' &&
+              field.key === 'name' &&
+              (heading.percent || isHowMany(heading, contents));
         if (isCount || (!fitting && !certain)) {
           if (!oneFits)
             use.reason ??= `its cells are not what ${withArticle(kind)} keeps as ${inSentence(field.label)}`;
@@ -852,6 +862,7 @@ class Trial {
     if (kind === 'contact') this.joinNames(uses);
     if (kind === 'holding') findSale(this.table, uses);
     if (kind === 'fund') leaveNextFund(uses);
+    notes.push(...takeOwnMultiple(kind, this.table, uses));
     takeOurShare(kind, this.table, uses);
     this.keepLatest(uses);
     sayEstimates(uses);

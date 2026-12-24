@@ -79,6 +79,10 @@ const VALUE =
 /** What an account holds at one end of its period, by any of its names. */
 const ACCOUNT =
   'nav|value|fair value|fmv|market value|mv|balance|capital|partner capital|capital account|capital balance|capital account balance|partner capital balance';
+/** Twelve months in words, which stand over the days they end on: "LTM to". */
+export const OF_TWELVE_MONTHS =
+  'ltm to|last twelve months to|last 12 months to|trailing twelve months to|trailing 12 months to|twelve months to|12 months to|twelve months ended|12 months ended|12m to|12m ended';
+
 /**
  * When money moved, as a list of payments has it over its days without the word "date". Over
  * amounts the same words say how much, so there they are matched elsewhere (`paydays.ts`).
