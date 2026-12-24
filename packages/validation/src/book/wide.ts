@@ -1,5 +1,6 @@
 import { dateWords, isQuarterEnd } from '@pb/calc';
 import type { BookFinding, BookKind } from '@pb/contracts';
+import { addedByDate } from './added-by-date.js';
 import { contentsOf } from './contents.js';
 import type { Contents } from './contents.js';
 import {
@@ -17,15 +18,26 @@ import type { Named, Words } from './figures.js';
 import { ONE_QUARTER } from './heading-words.js';
 import { fieldsOfHeading, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
+import { shortOfAYear } from './how-long.js';
 import { bookField } from './kinds.js';
 import type { BookField } from './kinds.js';
 import { answerTo } from './questions.js';
 import type { BookQuestion } from './questions.js';
-import { recognize } from './recognize.js';
+import { noRecordsReason, recognize } from './recognize.js';
 import type { Asked, ColumnUse, Recognition, SheetContext } from './recognize.js';
 import { say } from './say.js';
 import { DAY_OF } from './sections.js';
+import { whyMoved } from './moved-between.js';
+import {
+  alongRows,
+  areAddedUp,
+  areSumsOfPeriods,
+  isSoFar,
+  saysOtherwise,
+} from './sums-by-period.js';
 import type { GridTable, TableColumn } from './table.js';
+import { noneNamed, nowhereByDate, rowsByDate, wordsUnderDates } from './under-dates.js';
+import type { UnderDates } from './under-dates.js';
 import { isUnplaced } from './values.js';
 
 /*
@@ -65,6 +77,12 @@ const isAmount = (heading: Heading): boolean =>
 /** "MOIC", "Net IRR": it changes with the value, so it is of one date like an amount. */
 const isReturn = (heading: Heading): boolean =>
   namesField(heading, ({ key }) => key === 'statedMultiple' || key === 'statedIrr');
+
+/** "Paid in capital", "Proceeds": a total to date, unless its figures are the sums of each period. */
+const isToDate = (heading: Heading): boolean =>
+  namesField(heading, ({ key }) => key === 'paidIn' || key === 'distributions');
+const inOrder = (columns: readonly TableColumn[]): TableColumn[] =>
+  [...columns].sort((a, b) => ((a.heading.period ?? '') < (b.heading.period ?? '') ? -1 : 1));
 
 /** The value of now with the one before is a schedule with something to compare. More are a history. */
 const DATES_COMPARED = 2;
@@ -156,6 +174,8 @@ class Wide {
   private readonly plain: readonly TableColumn[];
   /** The amounts among the plain ones, which are given once. */
   private readonly once: readonly TableColumn[];
+  /** Why the ones between the balances of two dates are not read: they are of no date. */
+  private readonly moved: ReadonlyMap<number, string>;
 
   constructor(
     private readonly table: GridTable,
@@ -163,10 +183,20 @@ class Wide {
   ) {
     this.contents = contentsOf(table);
     this.around = wordsAround(table, context.fileName, context.only);
-    ({ kept: this.kept, reasons: this.reasons } = datedColumns(table.columns));
+    this.moved = whyMoved(table, ({ index }) => {
+      const { filled = 0, numbers = 0 } = this.contents.get(index) ?? {};
+      return numbers * 2 > filled;
+    });
+    const { kept, reasons } = datedColumns(table.columns);
+    // "Called in Q3" between the balances of two quarter ends is no balance of the later one.
+    this.kept = kept.filter((column) => this.isGiven(column) || !this.moved.has(column.index));
+    this.reasons = reasons;
     this.plain = table.columns.filter(({ heading }) => heading.period === null);
     this.once = this.plain.filter(({ heading }) => isAmount(heading));
   }
+
+  private readonly days = (): string[] =>
+    this.kept.flatMap(({ heading: { period } }) => period ?? []);
 
   /** Whether a person said what a column is. */
   private readonly isGiven = ({ letter }: TableColumn): boolean =>
@@ -182,14 +212,25 @@ class Wide {
     return { heading: first.heading, from: { text: first.heading.text, from, loose: false } };
   }
 
+  /** What the table is for telling that it holds no figure of an investment; null when a person said what it is. */
+  private under(): UnderDates | null {
+    const { table, context, kept, around, plain } = this;
+    if (context.kind !== undefined || answered(context, 'figure') !== null) return null;
+    // The name of the sheet says already that it holds no records: a pivot table.
+    if (noRecordsReason(table.grid.name) !== null) return null;
+    if (plain.some((column) => this.isGiven(column))) return null;
+    return { table, context, dated: kept, beside: plain, around };
+  }
+
   /** What the figures are when their headings are only dates, and where that is said. */
-  private figure(): { named: Named; from: Words | null } | null {
+  private figure(isSaid: boolean): { named: Named; from: Words | null } | null {
     const answer = answered(this.context, 'figure');
     const words = answer === null ? undefined : FIGURE_WORDS[answer];
     if (words !== undefined) {
       const named = figureOf(readHeading(words));
       return named === null ? null : { named, from: null };
     }
+    if (!isSaid) return null;
     const corner = this.corner();
     const named = corner === null ? null : figureOf(corner.heading);
     if (corner !== null && named !== null) return { named, from: corner.from };
@@ -205,6 +246,8 @@ class Wide {
   read(): Recognition | null {
     const { table, kept } = this;
     if (kept.length === 0) return null;
+    const added = this.plain.some(this.isGiven) ? null : addedByDate(this.plain);
+    if (added !== null) return notRead(table, null, added);
     const cores = new Set(kept.map(({ heading }) => (isOnlyDay(heading) ? '' : heading.core)));
     const dates = new Set(kept.map(({ heading: { period } }) => period));
     const isOneFigure = cores.size === 1 && !cores.has('');
@@ -216,14 +259,22 @@ class Wide {
       !kept.some((column) => this.isGiven(column))
     )
       return null;
+    const under = this.under();
+    const words = under === null ? null : wordsUnderDates(under);
+    if (words !== null) return notRead(table, null, words);
     const all = kept.map(({ heading }) => figureOf(heading));
     const moved = all.find((named) => named?.is === 'moved');
     if (moved?.is === 'moved' && all.every((named) => named?.is === 'moved'))
       return movedByPeriod(table, moved.what);
 
     const bare = kept.filter((column) => isOnlyDay(column.heading) && !this.isGiven(column));
-    const figure = bare.length === 0 ? null : this.figure();
+    const nowhere = under === null || bare.length < kept.length ? null : nowhereByDate(under);
+    if (nowhere !== null && nowhere !== 'several') return notRead(table, null, nowhere);
+    const figure = bare.length === 0 ? null : this.figure(nowhere !== 'several');
     if (figure?.named.is === 'moved') return movedByPeriod(table, figure.named.what);
+    const over = figure?.named.is === 'figure' ? figure.named.heading : kept[0]?.heading;
+    if ((bare.length > 0 || isOneFigure) && over !== undefined && this.areSums(over))
+      return movedByPeriod(table, 'cash flows');
     if (figure?.named.is === 'left out')
       return notRead(table, null, this.leftOutByDate(figure.named.reason));
     if (figure === null && bare.length > 0 && areRatios(table, bare))
@@ -232,7 +283,25 @@ class Wide {
         null,
         this.leftOutByDate('its figures are percentages or multiples, which are worked out'),
       );
+    const rows = under === null ? null : rowsByDate(under);
+    if (rows === 'cash flows') return movedByPeriod(table, rows);
+    if (rows !== null) return notRead(table, null, rows);
     return this.readWith(figure?.named ?? null, figure?.from ?? null, bare.length > 0);
+  }
+
+  /** Whether "Paid in" over dates is what was paid in each period, where nobody says otherwise. */
+  private areSums(over: Heading): boolean {
+    const { table, context, kept } = this;
+    if (!isToDate(over) || saysOtherwise(context)) return false;
+    const names = this.around.map(({ text }) => text);
+    const parts = inOrder(kept);
+    return (
+      areSumsOfPeriods(alongRows(table, parts), names) ||
+      areAddedUp(
+        table,
+        parts.filter(({ heading }) => !isSoFar(heading)),
+      )
+    );
   }
 
   private leftOutByDate(reason: string): BookFinding {
@@ -249,12 +318,11 @@ class Wide {
     asks: boolean,
   ): Recognition | null {
     const { table, context, kept } = this;
-    const once = this.plain.filter(
-      (column) => this.once.includes(column) || isReturn(column.heading),
-    );
+    const open = this.plain.filter(({ index }) => !this.moved.has(index));
+    const once = open.filter((column) => this.once.includes(column) || isReturn(column.heading));
     const heading = named?.heading ?? readHeading(FIGURE_WORDS[this.placeholder()] ?? '');
     const days = [...new Set(kept.map(({ heading: { period } }) => period ?? ''))].sort();
-    const plain = this.plain
+    const plain = open
       .filter((column) => !once.includes(column))
       .map((column) => this.nameOnly(column));
     const on = (
@@ -286,9 +354,15 @@ class Wide {
         ({ column: { index }, field }) =>
           field === 'committed' && once.some((one) => one.index === index),
       );
-    const asList = isList
-      ? { ...on(latest, 'commitment', once), confidence: whole.confidence }
-      : whole;
+    const list = isList ? on(latest, 'commitment', once) : null;
+    // What clients committed, with what was called of them by date, is a list of theirs to us.
+    const gives = new Set(list?.columns.map(({ field }) => field));
+    if (gives.has('client') && !gives.has('fund'))
+      return {
+        ...recognize(table, { ...context, kind: 'client_commitment' }),
+        confidence: whole.confidence,
+      };
+    const asList = list === null ? whole : { ...list, confidence: whole.confidence };
     const base = [asList, whole].find((one) => readsAllOf(alone, one)) ?? alone;
     const { kind } = base;
     if (kind === null || !base.use || DAY_OF[kind] === undefined) return base;
@@ -320,6 +394,10 @@ class Wide {
     const given = this.givenOnce(once, base, latest);
     for (const use of given) uses.set(use.column.index, use);
     for (const [column, reason] of this.reasons) uses.set(column.index, unread(column, reason));
+    for (const column of table.columns) {
+      const why = this.moved.get(column.index);
+      if (why !== undefined && !this.isGiven(column)) uses.set(column.index, unread(column, why));
+    }
 
     const columns = table.columns.map((column) => uses.get(column.index) ?? unread(column, ''));
     const asked: Asked[] = [];
@@ -377,6 +455,12 @@ class Wide {
     return { ...column, heading: readHeading('') };
   }
 
+  /** "Revenue by quarter" says revenue, and nothing of the twelve months the record keeps. */
+  private asSaid({ label, heading }: Extract<Named, { is: 'figure' }>): string {
+    const isSaid = saysLtm(heading.text) || this.around.some(({ text }) => saysLtm(text));
+    return isSaid ? label : label.replace(/, last twelve months$/, '');
+  }
+
   private sayByDate(
     named: Extract<Named, { is: 'figure' }> | null,
     from: Words | null,
@@ -386,7 +470,7 @@ class Wide {
     const which =
       named === null || from === null
         ? ''
-        : ` The figure is the ${named.label}, as ${from.from} says.`;
+        : ` The figure is the ${this.asSaid(named)}, as ${from.from} says.`;
     return say('by_date', 'note', `${what}${which}`);
   }
 
@@ -395,8 +479,7 @@ class Wide {
     return {
       question: 'figure',
       label: 'The figures are',
-      reason:
-        'Each of its columns is a date, and no heading, no title and no name says which figure stands under them.',
+      reason: noneNamed(this.around),
       fields: [field],
       message: 'It is not settled which figure this is.',
     };
@@ -421,7 +504,8 @@ class Wide {
     if (first === undefined) return null;
     const answer = answered(this.context, 'months');
     if (answer === 'twelve') return null;
-    if (answer === null) {
+    const short = shortOfAYear(this.around, () => [this.days()]);
+    if (short === null && answer === null) {
       const { letter, heading } = first.column;
       const days = new Set(open.flatMap(({ of }) => of ?? []));
       asked.push(
@@ -432,9 +516,10 @@ class Wide {
       );
       return null;
     }
-    for (const use of open) Object.assign(use, unread(use.column, ONE_QUARTER));
+    const fields = open.flatMap(({ field }) => field ?? []);
+    for (const use of open) Object.assign(use, unread(use.column, short?.reason ?? ONE_QUARTER));
     if (columns.some(({ field, of }) => of !== undefined && field !== null)) return null;
-    return notRead(this.table, 'quarter', singleQuarters());
+    return notRead(this.table, 'quarter', short?.nothingLeft(fields) ?? singleQuarters());
   }
 }
 

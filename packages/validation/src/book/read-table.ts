@@ -10,6 +10,7 @@ import type {
   BookValues,
 } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
+import { NOT_IN, isOpeningAlone } from './account-ends.js';
 import {
   cellsUnder,
   columnWords,
@@ -47,17 +48,20 @@ import type { BookCell, BookReadRow } from './reading.js';
 import type { ColumnUse, Recognition } from './recognize.js';
 import { settleCurrencies } from './row-currency.js';
 import type { RowSaid } from './row-currency.js';
-import { rowText, sortRows } from './rows.js';
+import { isTotalName, rowText, sortRows } from './rows.js';
 import type { RecordRow, SortedRows } from './rows.js';
+import { inOrderSaid } from './people.js';
 import { cellsOf, positionsOf, takeFromParts } from './positions.js';
 import type { Filled, PositionLine } from './positions.js';
 import { counted, inSentence, listed, say, spans, upper } from './say.js';
 import { DAY_OF, IDENTITY, askNames } from './sections.js';
 import { OF_POSITIONS, isSecurity, withoutSecurity } from './securities.js';
+import { columnOfFinal, estimatesIn } from './final-line.js';
 import type { Fact, SheetFacts } from './sheet-facts.js';
 import { against, isSaidIn, trustOf } from './sheet-facts.js';
 import { IN_THE_HEADINGS, cellAt, cornerOf, rowAt } from './table.js';
 import type { GridTable, TableColumn } from './table.js';
+import { asOwed } from './taken-off.js';
 import { dayOrQuarter, labelOf, takeFacts } from './table-facts.js';
 import type { FileContext } from './table-facts.js';
 import { termOf, wordsOfList } from './terms.js';
@@ -69,6 +73,8 @@ import { Unlisted } from './unlisted.js';
 import { withUnsaidTotals } from './unsaid-totals.js';
 import { LONGEST_TEXT, PLAIN_STYLE, faceAmount, isGap, isUnplaced, readCell } from './values.js';
 import type { CellReading, ColumnStyle, Question, Said, Unit, UpTo } from './values.js';
+import { dayOfFinancialYear, yearEndAround } from './year-ends.js';
+import { partOf, partsOfAWeight, sayMethods, valuesByMethod } from './weighted.js';
 import { YOUR_ANSWER, noYearAbove, sayYears, upToOf, whyNoYear } from './years.js';
 import type { YearsOpen, YearsTaken } from './years.js';
 
@@ -253,6 +259,9 @@ export const NO_FIGURE_AT_ALL = 'It holds no figure at any date.';
 
 type Skipped = BookSheet['skipped'][number];
 
+/** What a deal is called where it has no name of its own, the first that is given. */
+const NAMES_A_DEAL = ['company', 'fund'] as const;
+
 /** Where a cell stands and what it says. */
 interface Place {
   at: string;
@@ -268,6 +277,8 @@ interface Part extends Filled {
 
 /** A row being put together. */
 interface Draft extends PositionLine {
+  /** Which of the two payments of its line it is. */
+  of?: string;
   /** Where the record stands in the table, zero-based. */
   index: number;
   record: number;
@@ -356,8 +367,8 @@ class TableReader {
   private readonly without: BookSheet['skipped'] = [];
   /** Questions about how the sheet is written, with the first cell that puts each. */
   private readonly asked = new Map<Question, string>();
-  /** Deals without a name of their own. */
-  private namedByCompany = 0;
+  /** Deals without a name of their own, by what they are named after. */
+  private readonly namedAfter = { company: 0, fund: 0 };
   /** The rows that open an investment and state no figure of it. */
   private openedAlone = 0;
   /** Companies whose region is the one of their head office's country. */
@@ -396,9 +407,12 @@ class TableReader {
       ),
     ];
     this.upTo = recognition.plain === true ? null : upToOf(table, facts, choice);
+    const yearEnd = recognition.plain === true ? null : yearEndAround(table, file.fileName);
     for (const column of this.read.columns) {
       if (column.field.key === DAY_OF[kind] && !isInHeadings(column) && this.upTo !== null)
         column.style.upTo = this.upTo;
+      if (column.field.key === DAY_OF[kind] && yearEnd !== null)
+        column.style.ofYear = (period) => dayOfFinancialYear(period, yearEnd.month);
       if (!isFilled(table, column.use.column)) {
         this.unfilled.add(column.field.key);
         continue;
@@ -424,7 +438,12 @@ class TableReader {
     this.takeAround(sorted);
     if (recognition.plain !== true) this.yearless = this.cellsWithoutYear(sorted.records);
     this.askYears(sorted.open);
-    const drafts = sorted.records.flatMap((record, i) => this.draftsOf(record, i));
+    const drafts = this.withoutEstimates(
+      this.withoutMethods(
+        this.withClosing(sorted.records.flatMap((one, i) => this.draftsOf(one, i))),
+      ),
+    );
+    this.turnWhatIsTakenOff(drafts);
     const currencies = this.settleCurrency(drafts, sorted.titles);
     this.askBlanks(this.isOfPositions ? takeFromParts(kind, drafts) : drafts);
     this.askTypes(drafts);
@@ -802,8 +821,8 @@ class TableReader {
       (this.days.length > 0 && field === day) ||
       this.given.has(field) ||
       inSections.has(field) ||
-      // A deal without a name of its own is called what the company is.
-      (kind === 'deal' && field === 'name' && this.fields.has('company'));
+      // A deal without a name of its own is called what the company or the fund is.
+      (kind === 'deal' && field === 'name' && NAMES_A_DEAL.some((key) => this.fields.has(key)));
     const titled = hasOwn('vehicle') ? undefined : this.vehicleIn(around);
     const isFirm = titled !== undefined && this.isFirm(titled);
     this.ofAll = this.given.get('vehicle')?.value ?? (isFirm ? titled.value : null);
@@ -939,15 +958,94 @@ class TableReader {
   private draftsOf(record: RecordRow, place: number): Draft[] {
     const { columns } = this.read;
     if (this.days.length > 0) return this.draftsByDay(record, place);
-    const shared = columns.filter(({ use }) => use.also !== 'row');
-    const drafts = [this.draftOf(record, place, shared)];
-    for (const extra of columns) {
-      if (extra.use.also !== 'row' || (this.readingAt(record.index, extra)?.value ?? null) === null)
-        continue;
-      const others = shared.filter(({ field }) => !isMoney(field));
-      drafts.push(this.draftOf(record, place, [...others, extra]));
-    }
+    const shared = inOrderSaid(columns.filter(({ use }) => use.also !== 'row'));
+    const extras = columns.filter(
+      (column) =>
+        column.use.also === 'row' && (this.readingAt(record.index, column)?.value ?? null) !== null,
+    );
+    // Interest beside a blank under "Dividend" is one cash flow, and no second one without an amount.
+    const isOnlyFurther =
+      extras.length > 0 &&
+      !shared.some((column) => {
+        const reading = this.readingAt(record.index, column);
+        return isMoney(column.field) && reading !== undefined && this.saysSomething(reading);
+      });
+    const drafts = isOnlyFurther ? [] : [this.draftOf(record, place, shared)];
+    const others = shared.filter(({ field }) => !isMoney(field));
+    for (const extra of extras) drafts.push(this.draftOf(record, place, [...others, extra]));
     return drafts;
+  }
+
+  /** Leaves out the accounts of a list of statements whose own is not in yet. */
+  private withClosing(drafts: Draft[]): Draft[] {
+    const { kind, table } = this.input;
+    if (kind !== 'statement' || !this.fields.has('value')) return drafts;
+    return drafts.filter(({ values, row, index }) => {
+      if (!isOpeningAlone((field) => values.get(field)?.value ?? null)) return true;
+      this.without.push({ row, reason: NOT_IN, text: rowText(table.grid.rows[index] ?? []) });
+      return false;
+    });
+  }
+
+  /** The lines without an estimate that another line gives the final value of. */
+  private withoutEstimates(drafts: Draft[]): Draft[] {
+    const { kind, table, recognition } = this.input;
+    const day = DAY_OF[kind];
+    if (recognition.plain === true || day === undefined) return drafts;
+    const lines = drafts.map(({ values, index }) => ({
+      row: index,
+      of: JSON.stringify([...IDENTITY[kind], 'vehicle', day].map((key) => values.get(key)?.value)),
+    }));
+    const column = columnOfFinal(table, recognition.columns, lines);
+    if (column === null) return drafts;
+    const found = estimatesIn(table, column, lines);
+    return drafts.filter(({ index, row, findings }) => {
+      const said = found.get(index);
+      if (said === undefined) return true;
+      if ('finding' in said) {
+        findings.push(said.finding);
+        return true;
+      }
+      const text = rowText(table.grid.rows[index] ?? []);
+      this.without.push({ row, reason: said.reason, text });
+      return false;
+    });
+  }
+
+  /** Of the methods a value is worked out from only the result is a value on record. */
+  private withoutMethods(drafts: Draft[]): Draft[] {
+    const { kind, table, recognition } = this.input;
+    if (!this.isOfPositions && kind !== 'mark') return drafts;
+    if (recognition.plain === true || !this.fields.has('method')) return drafts;
+    const lines = drafts.flatMap(({ values, index }) => {
+      const said = (key: string): string | null => values.get(key)?.value ?? null;
+      const value = said('value');
+      const of = JSON.stringify(['company', 'fund', 'vehicle', 'asOf'].map(said));
+      return value === null ? [] : [{ row: index, of, value, method: said('method') }];
+    });
+    const parts = partsOfAWeight(table, lines);
+    const kept = drafts.filter(({ index, row }) => {
+      const result = parts.get(index);
+      if (result === undefined) return true;
+      const text = rowText(table.grid.rows[index] ?? []);
+      this.without.push({ row, reason: partOf(result), text });
+      return false;
+    });
+    const open = valuesByMethod(lines.filter(({ row }) => !parts.has(row)));
+    for (const { index, findings } of kept) {
+      const count = open.get(index);
+      if (count !== undefined) findings.push(sayMethods(count));
+    }
+    return kept;
+  }
+
+  /** Net debt in brackets because it is taken off becomes what is owed. */
+  private turnWhatIsTakenOff(drafts: readonly Draft[]): void {
+    const { kind, recognition } = this.input;
+    if (recognition.plain === true) return;
+    const heading = this.fields.get('netDebt')?.[0]?.use.column.heading.text ?? null;
+    const said = asOwed(kind, drafts, heading);
+    if (said !== null) this.findings.push(said);
   }
 
   /** One record for every date a row has a figure at. */
@@ -959,17 +1057,21 @@ class TableReader {
     const blank: string[] = [];
     const drafts = this.days.flatMap((value) => {
       const own = columns.filter(({ use }) => use.of === value);
-      const says = own.some((column) => {
+      const says = own.filter((column) => {
         const reading = this.readingAt(record.index, column);
-        return reading !== undefined && (reading.value !== null || this.isHeld(reading));
+        return reading !== undefined && this.saysSomething(reading);
       });
-      if (!says) {
-        blank.push(...own.map(({ index }) => cellAt(table, record.index, index)));
+      // A line with two payments has the day of each in a column, and that alone is no payment.
+      const isTwo = kind === 'cash_flow';
+      if (isTwo ? !says.some((column) => this.isPaid(record.index, column)) : says.length === 0) {
+        const empty = own.filter((column) => !says.includes(column));
+        if (!isTwo || says.some(({ field }) => !isMoney(field)))
+          blank.push(...empty.map(({ index }) => cellAt(table, record.index, index)));
         return [];
       }
       const first = own.find(({ use }) => use.undated !== true);
       if (day === undefined || first === undefined)
-        return [this.draftOf(record, place, [...shared, ...own])];
+        return [{ ...this.draftOf(record, place, [...shared, ...own]), of: value }];
       const { cell, heading } = first.use.column;
       const isOpen = isUnplaced(value);
       const dated = { field: day, value: isOpen ? null : value, cell };
@@ -985,9 +1087,17 @@ class TableReader {
     } else this.blank.push(...blank);
     return drafts;
   }
+  /** Whether a cell gives an amount that moved, or something to settle in place of one: not nought. */
+  private isPaid(row: number, column: ReadColumn): boolean {
+    const value = this.readingAt(row, column)?.value ?? null;
+    return isMoney(column.field) && (value === null || !D(value).isZero());
+  }
   /** Whether a cell without a value is still something to settle, and no mere gap. */
   private readonly isHeld = ({ problem, question }: CellReading): boolean =>
     problem !== undefined || question !== undefined;
+  /** Whether a cell gives a value, or something to settle in place of one. */
+  private readonly saysSomething = (reading: CellReading): boolean =>
+    reading.value !== null || this.isHeld(reading);
 
   private draftOf(
     record: RecordRow,
@@ -1148,7 +1258,8 @@ class TableReader {
     const use = recognition.columns.find(({ part }) => part === 'own');
     const cell = use === undefined ? undefined : table.grid.rows[row]?.[use.column.index];
     if (cell === undefined || cell.kind === 'empty' || isGap(cell.text)) return null;
-    return cell.text.trim().replace(/\s+/g, ' ');
+    // "Total" among the tranches of a company is the line of the company, and no tranche.
+    return isTotalName(cell.text) ? null : cell.text.trim().replace(/\s+/g, ' ');
   }
 
   /** What other sheets say of the investment of a row. */
@@ -1386,7 +1497,8 @@ class TableReader {
       return;
     }
     // Two remarks are two sentences, and a first and a last name are one name.
-    const between = field.type !== 'text' ? ' ' : /[.!?;:]$/.test(before.value) ? ' ' : '; ';
+    const isName = field.type !== 'text' || field.key === 'fullName';
+    const between = isName || /[.!?;:]$/.test(before.value) ? ' ' : '; ';
     const value = `${before.value}${between}${next.value}`;
     if (value.length <= LONGEST_TEXT) values.set(field.key, { ...before, value });
     else
@@ -1418,15 +1530,15 @@ class TableReader {
     values.set(key, { field, value, cell: null });
   }
 
-  /** A deal most teams list by the company alone is called what the company is. */
+  /** A deal most teams list by the company or the fund alone is called what that is. */
   private nameDeal(values: Map<string, Filled>): void {
-    const name = values.get('name');
-    const company = values.get('company');
-    if (this.input.kind !== 'deal' || (name?.value ?? null) !== null) return;
+    if (this.input.kind !== 'deal' || (values.get('name')?.value ?? null) !== null) return;
     const field = bookField('deal', 'name');
-    if (field === undefined || (company?.value ?? null) === null || company === undefined) return;
-    values.set('name', { ...company, field });
-    this.namedByCompany += 1;
+    const after = NAMES_A_DEAL.find((key) => (values.get(key)?.value ?? null) !== null);
+    const named = after === undefined ? undefined : values.get(after);
+    if (field === undefined || after === undefined || named === undefined) return;
+    values.set('name', { ...named, field });
+    this.namedAfter[after] += 1;
   }
 
   /**
@@ -1687,7 +1799,9 @@ class TableReader {
     for (const { key, label, required } of fields) {
       if (required !== true || !lacks(key) || held.has(key)) continue;
       if (isAlone && key === DAY_OF[kind]) continue;
-      const [column] = this.fields.get(key) ?? [];
+      const column = this.fields
+        .get(key)
+        ?.find(({ use }) => draft.of === undefined || (use.of ?? draft.of) === draft.of);
       const cell = column === undefined ? null : cellAt(table, index, column.index);
       const where = cell === null ? 'Give it once for the sheet.' : `Cell ${cell} is empty.`;
       const what = upper(inSentence(label));
@@ -1717,12 +1831,16 @@ class TableReader {
 
   private sayOnce(): void {
     this.findings.push(...withoutFigures(this.openedAlone));
-    if (this.namedByCompany > 0) {
-      const which = this.fields.has('name')
-        ? `${counted(this.namedByCompany, 'deal')} without a name ${this.namedByCompany === 1 ? 'is' : 'are'}`
-        : 'No column names the deals, so each is';
+    for (const after of NAMES_A_DEAL) {
+      const count = this.namedAfter[after];
+      if (count === 0) continue;
+      const isOnly =
+        !this.fields.has('name') && this.namedAfter.company * this.namedAfter.fund === 0;
+      const which = isOnly
+        ? 'No column names the deals, so each is'
+        : `${counted(count, 'deal')} without a name ${count === 1 ? 'is' : 'are'}`;
       this.findings.push(
-        say('name_from_company', 'note', `${which} named after the company.`, 'name'),
+        say(`name_from_${after}`, 'note', `${which} named after the ${after}.`, 'name'),
       );
     }
     if (this.regionsOfCountries > 0)

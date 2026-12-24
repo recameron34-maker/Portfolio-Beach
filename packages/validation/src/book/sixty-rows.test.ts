@@ -218,19 +218,20 @@ describe('a book of sixty rows', () => {
   });
 
   it('has its total among the rows', () => {
-    // Under a word that says so it is left out, and what is added up is told apart from it.
+    // Under a word that says so, or a name that no company has, it is left out.
     const dollars = HOLDINGS.slice(0, 22);
     const known = STATED.filter(
       ({ sheet: of, currency }) => of === 'Holdings' && currency === 'USD',
     );
     const total = '| 56724566.25 | 55695731.30 | 2026-09-30 | USD';
-    expect(said([holdings(dollars, `Total | ${total}`)], known)).toEqual({
-      totals: [],
-      reader: [],
-    });
-    // Under a name of its own it is a company, so both the totals and the reader say so.
+    for (const name of ['Total |', 'Whole portfolio | Sample Beach Co-Invest I'])
+      expect(said([holdings(dollars, `${name} ${total}`)], known), name).toEqual({
+        totals: [],
+        reader: [],
+      });
+    // Under a name that a company could have it is one, so both the totals and the reader say so.
     expect(
-      said([holdings(dollars, `Whole portfolio | Sample Beach Co-Invest I ${total}`)], known),
+      said([holdings(dollars, `Example Coast Group | Sample Beach Co-Invest I ${total}`)], known),
     ).toEqual({
       totals: ['paidIn USD -56724566.25: too many 24', 'value USD -55695731.30: too many 24'],
       reader: ['maybe_total A24'],

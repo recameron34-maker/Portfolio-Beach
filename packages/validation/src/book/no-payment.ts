@@ -1,0 +1,83 @@
+import { D, isQuarterEnd } from '@pb/calc';
+import { foldAccents } from '../linking.js';
+import { oneDay } from './headings.js';
+import { amountIn } from './ledger-form.js';
+import type { GridTable } from './table.js';
+import { dateParts } from './values.js';
+
+/*
+ * Lines of a ledger that are no payment (decision 0041, D7 and D51). A list of cash flows is often
+ * the working of an IRR: under what was paid and what came back stands what the investment is
+ * worth today, as if it were sold for that. Recorded as money received it would close the
+ * investment, and count its value twice. Others are what was brought forward from the year
+ * before, and calls that are on the list and not paid yet.
+ */
+
+export const NO_PAYMENT = {
+  before: 'It is what was brought forward from before the list begins, and no payment of that day.',
+  notYet: 'It gives neither a day nor an amount, so nothing has been paid on it.',
+  atTheEnd:
+    'It is the last amount of a list with a return worked out under it, on the last day of a quarter, so it is what the investment is worth and no money received. If it was received, write "Distribution" beside it in the file.',
+} as const;
+
+const BROUGHT_FORWARD =
+  /^(?:(?:opening|previous|prior|starting) )?(?:(?:balances?|amounts?|totals?|figures?) )?(?:brought|carried) forward\b|^[bc]\/?f$|^balances? [bc]\/f\b|^(?:opening|starting|beginning) (?:balance|position)\b/i;
+const A_YEAR = /\b(?:19|20)\d\d\b/g;
+/** Whether the words of a line say that it stands for all that moved before the list begins. */
+export const isBroughtForward = (text: string): boolean =>
+  BROUGHT_FORWARD.test(foldAccents(text).replace(A_YEAR, ' ').trim());
+
+/** What a return is called where one is worked out under or over a list. */
+const RETURN_WORDS = /\b(?:x?irr|moic|tvpi|money multiple)\b/i;
+
+/** Where a list of payments of one investment has its days, its amounts and what is said of them. */
+export interface PaymentColumns {
+  date: number;
+  amount: number;
+  /** Every column that could say what a line is. */
+  words: readonly number[];
+}
+
+/** Whether a return is worked out beside the lines of a table, or its sheet is called after one. */
+function worksOutReturn({ grid, header, end, top }: GridTable): boolean {
+  return (
+    RETURN_WORDS.test(grid.name) ||
+    grid.rows.some(
+      (cells, row) =>
+        row >= top &&
+        (row <= header || row >= end || cells.filter(({ kind }) => kind !== 'empty').length <= 2) &&
+        cells.some(({ kind, text }) => kind === 'text' && RETURN_WORDS.test(text)),
+    )
+  );
+}
+
+/**
+ * The last line of a list of payments where it can only be the value of today: money in, on the
+ * last day of a quarter and after everything else, with nothing on it that says what it is and a
+ * return worked out beside the list. Null when there is none. `rows` are the lines that are read.
+ */
+export function valueAtTheEnd(
+  table: GridTable,
+  { date, amount, words }: PaymentColumns,
+  rows: readonly number[],
+): number | null {
+  const last = rows.at(-1);
+  if (last === undefined || rows.length < 3 || !worksOutReturn(table)) return null;
+  const cellsOf = (row: number): readonly { text: string }[] => table.grid.rows[row] ?? [];
+  const dayOf = (row: number): string | null => {
+    const parts = dateParts(cellsOf(row)[date]?.text ?? '');
+    return parts === null ? null : oneDay(parts);
+  };
+  const isBelowNought = (row: number): boolean => {
+    const paid = amountIn(table.grid.rows[row]?.[amount]);
+    return paid !== null && D(paid).isNegative();
+  };
+  const day = dayOf(last);
+  const money = amountIn(table.grid.rows[last]?.[amount]);
+  if (day === null || money === null || !isQuarterEnd(day)) return null;
+  if (D(money).isNegative() || D(money).isZero()) return null;
+  const before = rows.slice(0, -1);
+  const isLatest = before.every((row) => (dayOf(row) ?? day) < day);
+  const isSilent = words.every((index) => (cellsOf(last)[index]?.text ?? '').trim() === '');
+  return isLatest && isSilent && before.some(isBelowNought) ? last : null;
+}

@@ -33,6 +33,8 @@ import {
   unmarked,
 } from './measures.js';
 import type { Measure } from './measures.js';
+import { namesInPart, withoutOthers } from './names-in-title.js';
+import type { NameInTitle } from './names-in-title.js';
 import type { BookCell } from './reading.js';
 import { filledIn, titlesOver } from './table.js';
 import type { GridTable, PlacedCell } from './table.js';
@@ -112,6 +114,8 @@ export interface SheetFacts {
   labelled: ReadonlyMap<string, LabelledFact & NamedFact>;
   /** What is left of the titles, the tab and the file once all else is taken out: names, most often. */
   names: NamedFact[];
+  /** What is left of them and only says what a sheet is: a name where the file lists it, and else none. */
+  phrases?: readonly NamedFact[];
   /** Figures beside a label over the table, by the label: of all its rows together, most often. */
   figures: readonly Fact[];
   /** The titles of a table that was put together, and has none of its own. */
@@ -254,11 +258,18 @@ export const titlesOf = (table: GridTable): string[] =>
     .flat()
     .flatMap(({ cell: { kind, text } }) => (kind === 'text' ? [text.trim()] : []));
 
+const CAPITAL_ACCOUNT = /\b(?:capital accounts?|pcaps?|partners?['\u2019]?s?['\u2019]? capital)\b/i;
+/** Whether some words say that a table is of an account with a fund, whatever its columns are called. */
+export const saysCapitalAccount = (text: string): boolean => CAPITAL_ACCOUNT.test(text);
+
 /* ---- Days ---- */
 
 /** What stands before a day that has nothing to do with the figures. */
 const NOT_OF_FIGURES =
-  /\b(?:printed|prepared|created|updated|generated|exported|run|saved|modified|sent|issued|downloaded|retrieved|published|revised|refreshed|extracted|vintage|since|inception|founded|formed|closed|closing|due|version)\b/i;
+  /\b(?:printed|prepared|created|updated|generated|exported|run|saved|modified|sent|issued|downloaded|retrieved|published|revised|refreshed|extracted|vintage|since|inception|founded|formed|closed|closing|(?:first|second|interim|final|last|initial) close|due|version)\b/i;
+/** "Closed" of the things a list is of, and not of the day they closed. */
+const CLOSED_ONES =
+  /\bclosed (?=(?:co|deals?|investments?|coinvestments?|transactions?|funds?|positions?|holdings?)\b)/gi;
 /** What says a day is the one the figures are of. */
 const OF_FIGURES =
   /\b(?:as (?:of|at)|end(?:ed|ing|s)?|per|through|thru|until|quarter|period|months?|year|reporting date|valuation date|nav date|balance|valued)\b/i;
@@ -286,7 +297,10 @@ function readDays(line: Line, kind: BookKind, lead: string, found: Finding): voi
     return;
   }
   for (const { at, text, parts } of dates) {
-    const before = [lead, ...words.slice(Math.max(0, at - 4), at)].join(' ');
+    // "Closed co-investments at 30 June 2026" is a list of closed ones, and that is its day.
+    const before = [lead, ...words.slice(Math.max(0, at - 4), at)]
+      .join(' ')
+      .replace(CLOSED_ONES, '');
     if (NOT_OF_FIGURES.test(`${before} ${text}`)) continue;
     const isYear = WHOLE_YEAR.test(text);
     const stated = OF_FIGURES.test(isYear ? before : `${before} ${text}`);
@@ -411,8 +425,8 @@ const LONGEST_NAME = 80;
 const MOST_WORDS = 9;
 
 /** The names left in a line once its dates, units and what the sheet is are taken out of it. */
-function namesIn(line: Line): string[] {
-  let text = line.where === 'title' ? line.text : line.text.replace(/_+/g, ' ');
+function namesIn(line: Line): NameInTitle[] {
+  let text = line.where === 'title' ? withoutOthers(line.text) : line.text.replace(/_+/g, ' ');
   text = text.replace(/[([][^()[\]]*[)\]]/g, (inside) => (/^.\d+.$/.test(inside) ? '' : ' - '));
   const words = wordsIn(text);
   const time = timeAmong(words);
@@ -429,9 +443,9 @@ function namesIn(line: Line): string[] {
   if (year !== null) text = text.replace(year, ' - ');
   return text
     .split(/ [-\u2013\u2014] |[|;:\n]|\s-$|^-\s/)
-    .map(nameAmong)
+    .flatMap((part) => namesInPart(nameAmong(part)))
     .filter(
-      (part) =>
+      ({ name: part }) =>
         /\p{L}{2}/u.test(part) &&
         // A title that names somebody has a capital in it; a tab or a file may do without.
         (line.where !== 'title' || /\p{Lu}|\p{Lo}/u.test(part)) &&
@@ -452,7 +466,9 @@ export const isSaidIn = ({ from }: Pick<Fact, 'from'>, cells: readonly string[])
 
 /** The names a title holds, for telling one that is the heading of the first group of rows. */
 export const namesInTitle = (text: string): string[] =>
-  namesIn({ text, from: '', cell: null, where: 'title' });
+  namesIn({ text, from: '', cell: null, where: 'title' }).flatMap(({ name, isOfSheet }) =>
+    isOfSheet === true ? [] : [name],
+  );
 
 /** The name with the unit or the currency right behind it, as a list of the file can have it. */
 function wholeOf(name: string, { text }: Line): { whole?: string } {
@@ -492,6 +508,10 @@ const DATE_KEY = headingKey('date');
 /** The records that are themselves of a day. Over a list of any others a date is of the list. */
 const OF_A_DAY: ReadonlySet<BookKind> = new Set(['cash_flow', 'notice'] as const);
 
+/** The day one of the periods of a fund ends, which is no day of its figures: "Investment period end". */
+const OF_ITS_TERMS =
+  /\b(?:(?:re)?invest(?:ment|ing)|commitment|drawdown) period\b|\bterm (?:end|expir)/i;
+
 /** Whether a label says the day beside it is the one of the figures. */
 function labelsDay(kind: BookKind, label: string, heading: Heading): boolean {
   if (heading.key === AS_OF_KEY) return true;
@@ -499,7 +519,8 @@ function labelsDay(kind: BookKind, label: string, heading: Heading): boolean {
     fieldsOfHeading(of, heading).some(
       ({ field, strength }) => field !== null && DAY_FIELDS.has(field) && strength === 'strong',
     );
-  return strong(kind) || strong('holding') || strong('quarter') || OF_FIGURES.test(label);
+  if (strong(kind) || strong('holding') || strong('quarter')) return true;
+  return OF_FIGURES.test(label) && !OF_ITS_TERMS.test(label);
 }
 
 /**
@@ -566,6 +587,12 @@ export function factsAround(
       }
     }
     if (isOver && isNumber(value) && namesFigure(heading)) figures.push({ value: label, from });
+    // "Commitments: all vehicles (US$ millions)" is a title, whatever its first word is.
+    const isFigure = field === null || field.type === 'amount' || field.type === 'signed';
+    if (isOver && value.kind === 'text' && isFigure) {
+      const words = [...text.matchAll(/\(([^()\d]+)\)/g)].map((found) => found[1] ?? '').join('; ');
+      measure(measureIn(words), words, from, isOver);
+    }
     // "Cost ($000)" beside a figure says what the figure is, not what the rows are.
     if (field === null || DAY_FIELDS.has(field.key) || labelled.has(field.key)) continue;
     if (field.type === 'amount' || field.type === 'signed') continue;
@@ -575,18 +602,28 @@ export function factsAround(
     }
     const { name, beside, isNobody } = nameApart(text);
     const own = isNobody ? text : name;
-    labelled.set(field.key, { value: own, whole: text, from, cell: { ...value, text: own } });
+    // "Investment" and "Value at 30-Sep-26" are the headings of two blocks, and no label with its value.
+    const isOfBlock = beside.length > 0 && (isNobody || namesFigure(readHeading(own)));
+    if (!isOfBlock)
+      labelled.set(field.key, { value: own, whole: text, from, cell: { ...value, text: own } });
     const words = beside.join('; ');
     measure(measureIn(words), words, from, isOver);
     readDays({ ...line, text: words }, kind, '', found);
   }
   const names: NamedFact[] = [];
+  const phrases: NamedFact[] = [];
   for (const line of lines) {
     measure(measureIn(line.text), line.text, line.from, line.isOver);
     readDays(line, kind, '', found);
-    if (line.where !== 'note')
-      for (const value of namesIn(line))
-        names.push({ value, from: line.from, ...wholeOf(value, line) });
+    if (line.where === 'note') continue;
+    for (const { name: value, whole, isOfSheet } of namesIn(line)) {
+      const fact = {
+        value,
+        from: line.from,
+        ...(whole === undefined ? wholeOf(value, line) : { whole }),
+      };
+      (isOfSheet === true ? phrases : names).push(fact);
+    }
   }
   joinParts(found, unread);
   if (found.year !== null) unread.day ??= found.year;
@@ -612,6 +649,7 @@ export function factsAround(
     unread,
     labelled,
     names,
+    phrases,
     figures,
   };
 }
