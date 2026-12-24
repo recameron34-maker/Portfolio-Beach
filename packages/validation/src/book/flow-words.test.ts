@@ -144,6 +144,7 @@ describe('a list with such names', () => {
     ['Refund', 'Money that came back is a distribution'],
     ['Reversal of call 5', 'Where it only takes back another row, leave both rows out.'],
     ['Escrow', 'Money put aside at a purchase is a contribution'],
+    ['First closing', 'Money paid at a closing is a contribution.'],
   ])('says what helps to answer for "%s"', (text, hint) => {
     expect(hintOf(termKey(text))).toContain(hint);
   });

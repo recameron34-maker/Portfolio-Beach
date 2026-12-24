@@ -19,7 +19,7 @@ export const NO_PAYMENT = {
   notYet: 'It gives neither a day nor an amount, so nothing has been paid on it.',
   gain: 'It gives a gain or a loss, which is no payment. If money was paid out, write "Distribution" beside it in the file.',
   signed:
-    'It says that something was signed or closed, and no money moved by that. If some was paid, write "Contribution" beside it in the file.',
+    'It says that something was signed or a fund was closed, and no money moved by that. If some was paid, write "Contribution" beside it in the file.',
   atTheEnd:
     'It is the last amount of a list with a return worked out under it, on the last day of a quarter, so it is what the investment is worth and no money received. If it was received, write "Distribution" beside it in the file.',
 } as const;
@@ -31,10 +31,18 @@ const A_YEAR = /\b(?:19|20)\d\d\b/g;
 export const isBroughtForward = (text: string): boolean =>
   BROUGHT_FORWARD.test(foldAccents(text).replace(A_YEAR, ' ').trim());
 
+const CLOSED = /^(?:(?:first|second|third|final|last|initial|interim|subsequent) )?clos(?:e|ing)$/i;
 const SIGNED =
-  /\b(?:signed|signing|executed|countersigned)\b|^(?:first|second|third|final|last|initial|interim) clos(?:e|ing)(?: of (?:the )?(?:fund|vehicle))?$|^(?:commitment|commitment letter|side letter|term sheet|loi)(?: (?:sent|made|approved|agreed))?$/i;
+  /\b(?:signed|signing|executed|countersigned)\b|^(?:first|second|third|final|last|initial|interim) clos(?:e|ing) of (?:the |our )?(?:fund|vehicle)$|^(?:commitment|commitment letter|side letter|term sheet|loi)(?: (?:sent|made|approved|agreed))?$/i;
 /** Whether the words of a line say that something was signed or a fund was closed, and nothing else. */
 export const isSigned = (text: string): boolean => SIGNED.test(foldAccents(text).trim());
+
+/**
+ * Whether a line only says that something closed. What is paid at the first closing of a deal is
+ * the first money in it, and at the closing of a fund nothing has to be paid, so the word alone
+ * settles neither.
+ */
+export const isClosing = (text: string): boolean => CLOSED.test(foldAccents(text).trim());
 
 /** What a return is called where one is worked out under or over a list. */
 const RETURN_WORDS = /\b(?:x?irr|moic|tvpi|money multiple)\b/i;

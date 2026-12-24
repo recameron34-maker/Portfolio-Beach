@@ -27,6 +27,27 @@ Date | Type | Amount | ${heading}
     },
   );
 
+  it.each(['Net', 'Net cash'])(
+    'is taken out of a column of distributions, with "%s" at the end left alone',
+    (last) => {
+      const { rows, asked, warned } = readList(`
+Example Ridgeline Fund VII, ledger (USD)
+Date | Contributions | Distributions | of which recallable | ${last}
+2022-05-16 | 3000000 | | | -3000000
+2024-12-16 | | 1900000 | 600000 | 1900000
+2025-06-16 | | 400000 | 400000 | 400000
+2025-09-16 | | 250000 | 0 | 250000`);
+      expect(rows).toEqual([
+        '2022-05-16 contribution 3000000.00',
+        '2024-12-16 distribution 1300000.00 recallable 600000.00',
+        '2025-06-16 recallable 400000.00',
+        '2025-09-16 distribution 250000.00',
+      ]);
+      expect(asked).toEqual([]);
+      expect(warned).toBe('');
+    },
+  );
+
   it('is known by the other parts, which make up the amount without it', () => {
     const { rows, left } = readList(`
 Distributions received 2026 (USD m)

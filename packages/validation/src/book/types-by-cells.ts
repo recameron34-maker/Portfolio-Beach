@@ -1,10 +1,11 @@
+import { D } from '@pb/calc';
 import type { Contents } from './contents.js';
 import { headingKey } from './heading-key.js';
 import { oneDay } from './headings.js';
 import { closesMonth } from './history.js';
 import { isValueNow, ledgerLineOf } from './ledger-lines.js';
 import { amountIn } from './ledger-form.js';
-import { isBroughtForward, isSigned } from './no-payment.js';
+import { isBroughtForward, isClosing, isSigned } from './no-payment.js';
 import type { ColumnUse } from './recognize.js';
 import type { GridTable, TableColumn } from './table.js';
 import { termOf, valueNamed } from './terms.js';
@@ -31,7 +32,8 @@ const MOVES = /\b(?:contributions?|distributions?|capital calls?|drawdowns?|divi
 /** What one cell says of its line: a type of payment, something else a ledger has, or neither. */
 function saidOf(text: string, types: TermWords): 'type' | 'line' | null {
   if (termOf(text, types) !== null) return 'type';
-  if (isValueNow(text) || isBroughtForward(text) || isSigned(text)) return 'line';
+  if (isValueNow(text) || isBroughtForward(text) || isSigned(text) || isClosing(text))
+    return 'line';
   if (valueNamed(text, types) !== null) return MOVES.test(text) ? 'type' : 'line';
   const line = ledgerLineOf(text, types);
   return line === null || (line.is === 'total' && line.rest !== '') ? null : 'line';
@@ -46,10 +48,14 @@ function saysWhat(
 ): boolean {
   const { grid, header, end, repeats } = table;
   let named = 0;
+  let closings = 0;
+  const signs = new Set<boolean>();
   for (let row = header + 1; row < end; row += 1) {
     const cells = grid.rows[row] ?? [];
     const text = cells[at]?.text ?? '';
-    if (repeats.has(row) || amounts.every((amount) => amountIn(cells[amount]) === null)) continue;
+    const given = amounts.flatMap((amount) => amountIn(cells[amount]) ?? []);
+    if (repeats.has(row) || given.length === 0) continue;
+    for (const amount of given) if (!D(amount).isZero()) signs.add(D(amount).isNegative());
     const isLine = cells.some(
       ({ kind, text: day }) => kind === 'date' || (kind === 'text' && dateParts(day) !== null),
     );
@@ -58,8 +64,10 @@ function saysWhat(
     const said = saidOf(text, types);
     if (said === null) return false;
     if (said === 'type') named += 1;
+    if (isClosing(text)) closings += 1;
   }
-  return named > 0;
+  // Where amounts go both ways, the sign says what was paid at a closing, and its word does not.
+  return named > 0 && (closings === 0 || signs.size < 2);
 }
 
 /**

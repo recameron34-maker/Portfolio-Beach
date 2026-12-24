@@ -134,15 +134,35 @@ Date | Company | Vehicle | Dividend | Interest
     ]);
   });
 
-  it('leaves a part that is only told of alone', () => {
+  it('takes the part that can be called again out of the distribution it is in', () => {
     const { rows } = readList(`
 Date | Fund | Vehicle | Distribution | Of which recallable
 2026-01-23 | Example Growth Partners III | Sample Beach Fund II | 2450000 | 450000
 2026-05-18 | Trial Buyout Fund IV | Sample Beach Fund II | 1800000 | 0`);
-    expect(rows.map((row) => row.split(' ').slice(0, 3).join(' '))).toEqual([
-      '2026-01-23 distribution 2450000.00',
+    expect(rows).toEqual([
+      '2026-01-23 distribution 2000000.00 recallable 450000.00',
       '2026-05-18 distribution 1800000.00',
     ]);
+  });
+});
+
+describe('the net of a call and a distribution', () => {
+  it.each([
+    ['Gross call', 'Less: distribution', 'Net wire'],
+    ['Call', 'Distribution netted', 'To wire'],
+    ['Capital call', 'Offset by distribution', 'Net amount due'],
+  ])('proves that both columns are money that moved: %s, %s', (call, back, net) => {
+    const { rows, asked, said } = readList(`
+Sample Beach Fund of Funds III, L.P. (USD)
+Due date | Fund | ${call} | ${back} | ${net}
+2026-08-14 | Example Growth Partners IV | 1540000 | (900000) | 640000
+2026-09-03 | Demo Summit Buyout V | 1000000 | 0 | 1000000`);
+    expect(rows.map((row) => row.replace('-900000', '900000'))).toEqual([
+      '2026-08-14 contribution 1540000.00 distribution 900000.00',
+      '2026-09-03 contribution 1000000.00 distribution 0.00',
+    ]);
+    expect(asked).toEqual([]);
+    expect(said).toContain(`"${net}", is not read: it is the net of the columns beside it.`);
   });
 });
 

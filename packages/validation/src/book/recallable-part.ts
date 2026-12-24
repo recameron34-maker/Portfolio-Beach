@@ -42,6 +42,15 @@ interface Row {
 }
 
 const DISTRIBUTION = 'flow_type.distribution';
+const RECALLED = 'flow_type.recallable';
+
+/**
+ * The column a part that can be called again is taken from: the distributions, where they have a
+ * column of their own, and otherwise the amount, of the lines whose type says distribution.
+ */
+export const paidOutIn = (uses: readonly ColumnUse[]): ColumnUse | undefined =>
+  uses.find(({ field }) => field === 'distribution') ??
+  uses.find(({ field }) => field === 'amount');
 
 /** Takes the part that can be called again out of each distribution, and says of which. */
 export function splitRecallable(
@@ -51,27 +60,30 @@ export function splitRecallable(
   rows: readonly Row[],
 ): BookFinding | null {
   const part = uses.find(({ reason }) => reason === CAN_BE_CALLED_AGAIN)?.column;
-  const amount = uses.find(({ field }) => field === 'amount')?.column;
+  const from = paidOutIn(uses);
   const [recallable, distribution] = ['recallable', 'distribution'].map((key) =>
     bookField(kind, key),
   );
-  if (part === undefined || amount === undefined) return null;
+  if (part === undefined || from === undefined) return null;
   if (recallable === undefined || distribution === undefined) return null;
+  const isTyped = from.field === 'amount';
   const split: number[] = [];
   for (const { index, values } of rows) {
-    const paid = values.get('amount');
+    const paid = values.get(isTyped ? 'amount' : 'distribution');
     const type = values.get('flowType');
     const cells = table.grid.rows[index] ?? [];
-    const [written, again] = [amount, part].map((column) => amountIn(cells[column.index]));
-    if (typeof paid?.value !== 'string' || type?.value !== DISTRIBUTION) continue;
+    const [written, again] = [from.column, part].map((column) => amountIn(cells[column.index]));
+    if (typeof paid?.value !== 'string' || (isTyped && type?.value !== DISTRIBUTION)) continue;
     if (written == null || again == null || D(written).isZero() || D(again).isZero()) continue;
-    // Both stand in the unit of the sheet, which is known from the amount as it was read.
-    const whole = D(paid.value).abs();
+    // Both stand in the unit of the sheet and have its sign, as the amount was read.
+    const whole = D(paid.value);
     const own = D(again).abs().times(whole).dividedBy(D(written).abs());
-    if (own.greaterThan(whole)) continue;
+    if (own.abs().greaterThan(whole.abs())) continue;
     const rest = whole.minus(own);
-    if (rest.isZero()) values.set('flowType', { ...type, value: 'flow_type.recallable' });
-    else values.set('distribution', { ...paid, field: distribution, value: rest.toFixed(2) });
+    if (!rest.isZero())
+      values.set('distribution', { ...paid, field: distribution, value: rest.toFixed(2) });
+    else if (isTyped && type !== undefined) values.set('flowType', { ...type, value: RECALLED });
+    else values.delete('distribution');
     values.set('recallable', { ...paid, field: recallable, value: own.toFixed(2) });
     split.push(rowAt(table, index));
   }

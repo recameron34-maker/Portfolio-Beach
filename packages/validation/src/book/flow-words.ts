@@ -83,6 +83,10 @@ const HINTS: readonly (readonly [RegExp, string])[] = [
     'Where it only takes back another row, leave both rows out.',
   ],
   [
+    /\bclos(?:e|ing)\b/,
+    'Money paid at a closing is a contribution. Where only a fund closed or a paper was signed, leave the row out.',
+  ],
+  [
     /\b(?:escrow|holdback)\b/,
     'Money put aside at a purchase is a contribution, and money released from it a distribution.',
   ],

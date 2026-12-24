@@ -53,18 +53,56 @@ Date | What | Vehicle | Company | Amount
 
   it.each([
     ['First close of fund', 'Commitment letter signed'],
-    ['Final closing', 'Side letter signed'],
+    ['Final closing of the fund', 'Side letter signed'],
     ['Commitment approved', 'Subscription agreement signed'],
   ])('is no payment: %s, %s', (first, second) => {
     const { rows, left, asked } = readList(list(first, second));
     expect(rows).toEqual(['2026-11-30 flowType distribution amount 2600000.00']);
-    expect(left.join()).toContain('something was signed or closed, and no money moved by that');
+    expect(left.join()).toContain(
+      'something was signed or a fund was closed, and no money moved by that',
+    );
     expect(asked).toEqual([]);
   });
 
   it('is one where the line says what was paid', () => {
     const { rows } = readList(list('Initial funding', 'Capital call'));
     expect(rows).toHaveLength(3);
+  });
+});
+
+describe('a line that says a deal closed', () => {
+  it.each(['First closing', 'Final close', 'Closing'])(
+    'is a payment with its sign, where amounts go both ways: %s',
+    (word) => {
+      const { rows, left, asked } = readList(`
+Trial Cedar Holdings
+Date | Cash flow | Comment
+2022-04-14 | -18500000 | ${word}
+2023-06-30 | 925000 | Dividend
+2025-03-28 | 3400000 | Partial sale
+2026-09-30 | 29800000 | NAV`);
+      expect(rows).toEqual([
+        '2022-04-14 amount -18500000.00',
+        '2023-06-30 amount 925000.00',
+        '2025-03-28 amount 3400000.00',
+      ]);
+      expect(left.join()).toContain('It gives a value at a date, which is no cash flow.');
+      expect(asked).toEqual([]);
+    },
+  );
+
+  it('is asked about once where nothing but the word says what it is', () => {
+    const { rows, asked } = readList(`
+Trial Cedar Holdings
+Date | Amount | Comment
+2022-04-14 | 18500000 | First closing
+2023-06-30 | 925000 | Dividend
+2025-03-28 | 3400000 | Partial sale`);
+    expect(rows.slice(1)).toEqual([
+      '2023-06-30 amount 925000.00 flowType distribution',
+      '2025-03-28 amount 3400000.00 flowType distribution',
+    ]);
+    expect(asked).toEqual(['flow_type:first closing']);
   });
 });
 

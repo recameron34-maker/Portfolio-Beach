@@ -83,7 +83,7 @@ import type { BookQuestion } from './questions.js';
 import { byCells, VEHICLE } from './rows-of.js';
 import { inSentence, listed, say } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
-import { CAN_BE_CALLED_AGAIN, isRecallablePart } from './recallable-part.js';
+import { CAN_BE_CALLED_AGAIN, isRecallablePart, paidOutIn } from './recallable-part.js';
 import { isSecurity } from './securities.js';
 import { takeSinceTheStart } from './since-the-start.js';
 import type { GridTable, TableColumn } from './table.js';
@@ -1027,10 +1027,10 @@ class Trial {
   private leaveParts(uses: ColumnUse[]): void {
     const has = (field: string): boolean => uses.some((use) => use.field === field);
     const net = has('contribution') && has('distribution');
-    const whole = uses.find(({ field }) => field === 'amount');
+    const whole = paidOutIn(uses);
     for (const use of uses) {
       if (use.strength === 'given') continue;
-      if (isRecallablePart(use, whole, uses)) {
+      if (this.contentsOf(use.column).numbers > 0 && isRecallablePart(use, whole, uses)) {
         Object.assign(use, { field: null, reason: CAN_BE_CALLED_AGAIN });
         delete use.unknown;
         continue;

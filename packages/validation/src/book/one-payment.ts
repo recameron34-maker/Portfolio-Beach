@@ -344,6 +344,12 @@ function leaveNet(money: readonly ColumnUse[], lines: readonly (Amount | null)[]
       nets.every(({ stated, net }) => isSame(stated, net.times(sign))),
     );
     if (!isBoth || !fits) return;
+    // Each column of the two ways is in the net, so each of them is money that moved.
+    for (const [i, one] of money.entries())
+      if (i !== at && one.field === null && wayOf(one) !== null) {
+        Object.assign(one, { field: sortOf(one), strength: one.strength ?? 'weak', reason: null });
+        delete one.unknown;
+      }
     // It is known for what it is, and speaks against no kind that has money in and money back.
     Object.assign(use, { field: null, reason: NET_OF_BOTH });
     delete use.unknown;
