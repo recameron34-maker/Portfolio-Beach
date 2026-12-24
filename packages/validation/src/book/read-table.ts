@@ -47,6 +47,7 @@ import { cityAndCountry } from './cities.js';
 import { GIVEN_IN_REASON, currencyOverRates } from './rate-words.js';
 import type { BookCell, BookReadRow } from './reading.js';
 import type { ColumnUse, Recognition } from './recognize.js';
+import type { ListSaid } from './one-currency.js';
 import { settleCurrencies } from './row-currency.js';
 import type { RowSaid } from './row-currency.js';
 import { isTotalName, rowText, sortRows } from './rows.js';
@@ -66,7 +67,7 @@ import { asOwed } from './taken-off.js';
 import { dayOrQuarter, labelOf, takeFacts } from './table-facts.js';
 import type { FileContext } from './table-facts.js';
 import { termOf, wordsOfList } from './terms.js';
-import { totalsOf } from './totals.js';
+import { totalsOf, totalsSaid } from './totals.js';
 import type { AddedTogether } from './totals.js';
 import { reportCurrencyOf, twinOf } from './two-currencies.js';
 import type { ReportCurrency } from './two-currencies.js';
@@ -439,13 +440,11 @@ class TableReader {
     this.takeAround(sorted);
     if (recognition.plain !== true) this.yearless = this.cellsWithoutYear(sorted.records);
     this.askYears(sorted.open);
-    const drafts = this.withoutEstimates(
-      this.withoutMethods(
-        this.withClosing(sorted.records.flatMap((one, i) => this.draftsOf(one, i))),
-      ),
-    );
+    const all = this.draftsIn(sorted);
+    const drafts = this.withoutEstimates(this.withoutMethods(this.withClosing(all)));
     this.turnWhatIsTakenOff(drafts);
-    const currencies = this.settleCurrency(drafts, sorted.titles);
+    const list = this.asInFile(all, sorted);
+    const currencies = this.settleCurrency(drafts, { list, titles: sorted.titles });
     this.askBlanks(this.isOfPositions ? takeFromParts(kind, drafts) : drafts);
     this.askTypes(drafts);
     for (const draft of drafts) this.sayMissing(draft);
@@ -457,15 +456,13 @@ class TableReader {
     this.sayDifferences();
     this.askSections(sorted);
     const { lines, added, within } = this.addedUp(drafts);
-    const said = this.saidLeftOut(sorted);
-    const { totals, findings, together } = totalsOf(
-      table,
-      sorted,
-      this.read.columns,
-      this.exactOf,
-      (record) => currencies.get(record) ?? null,
+    const said = this.saidLeftOut(sorted, list);
+    const { totals, findings, together } = totalsOf(table, sorted, this.read.columns, {
+      exactOf: this.exactOf,
+      currencyOf: (record) => currencies.get(record) ?? null,
       within,
-    );
+      bookCurrency: this.input.file.bookCurrency,
+    });
     const openOf = openUnder(together, drafts);
     // A column that gives two fields is shown with the first.
     const byColumn = new Map([...this.read.columns].reverse().map((one) => [one.index, one]));
@@ -585,21 +582,46 @@ class TableReader {
     return null;
   }
 
-  /**
-   * Puts with each row left out what it would have recorded, for the sums of the sheet. The rows are
-   * read like the others by a reader of their own, so nothing about them is asked or said.
-   */
-  private saidLeftOut({ leftOut, titles }: SortedRows): (row: Skipped) => Skipped {
-    if (leftOut.length === 0) return (row) => row;
-    const { kind, file } = this.input;
+  /** The same table by a reader of its own, so nothing about what that one reads is asked or said. */
+  private apart(choice = this.input.choice): TableReader {
+    const { file } = this.input;
     const apart = new TableReader({
-      ...this.input,
+      ...{ ...this.input, choice },
       file: { ...file, unlisted: new Unlisted(file, []), details: file.details.apart() },
     });
     apart.taken = this.taken;
     for (const key of this.partly) apart.partly.add(key);
+    return apart;
+  }
+
+  private draftsIn({ records }: SortedRows): Draft[] {
+    return records.flatMap((one, i) => this.draftsOf(one, i));
+  }
+
+  /**
+   * The amounts of the list with what its totals state of them, for their currency. The rows that a
+   * person leaves out are read for it too: a total that adds them up is the sum of no others.
+   */
+  private asInFile(drafts: readonly Draft[], sorted: SortedRows): ListSaid {
+    const { table, choice } = this.input;
+    if (choice?.leaveOut !== undefined && choice.leaveOut.length > 0) {
+      const apart = this.apart({ ...choice, leaveOut: [] });
+      const whole = apart.sorted();
+      return apart.asInFile(apart.draftsIn(whole), whole);
+    }
+    return {
+      rows: drafts.map(({ said }) => said),
+      totals: totalsSaid(table, sorted, this.read.columns, this.exactOf, this.signOf),
+    };
+  }
+
+  /** Puts with each row left out what it would have recorded, for the sums of the sheet. */
+  private saidLeftOut({ leftOut, titles }: SortedRows, list: ListSaid): (row: Skipped) => Skipped {
+    if (leftOut.length === 0) return (row) => row;
+    const { kind } = this.input;
+    const apart = this.apart();
     const drafts = leftOut.flatMap((record, i) => apart.draftsOf(record, i));
-    apart.settleCurrency(drafts, titles);
+    apart.settleCurrency(drafts, { list, titles });
     const says = new Map<number, BookValues[]>();
     for (const { row, values } of drafts) {
       const kept = [...values].flatMap(([key, { field, value }]) =>
@@ -954,6 +976,17 @@ class TableReader {
   }
   private readonly exactOf = (row: number, column: ReadColumn): string | null =>
     this.readingAt(row, column)?.exact ?? null;
+  /** The currency beside the amount of a cell: typed there, or shown by its format. */
+  private readonly signOf = (
+    row: number,
+    column: ReadColumn,
+    reading = this.readingAt(row, column),
+  ): { typed: string | null; shown: string | null } => {
+    const named = reading?.currency ?? null;
+    return this.input.table.grid.rows[row]?.[column.index]?.kind === 'text'
+      ? { typed: named, shown: null }
+      : { typed: null, shown: named };
+  };
 
   /** The records a row holds: one, one for each date, or another for each further column of one sort of flow. */
   private draftsOf(record: RecordRow, place: number): Draft[] {
@@ -1368,24 +1401,23 @@ class TableReader {
     reading: CellReading | undefined,
   ): RowSaid['amounts'][number] {
     const { heading, cell: at, currencyCell = at } = column.use.column;
-    const typed = this.input.table.grid.rows[row]?.[column.index]?.kind === 'text';
+    const { typed, shown } = this.signOf(row, column, reading);
     // "Base currency" over a column of codes is the currency of the report itself.
     const codes = this.fields.get('currency')?.[0]?.use.column.heading;
     const isReported =
       heading.currency === null &&
       column.use.twin !== undefined &&
       codes?.flags.has('base') === false;
-    const named = reading?.currency ?? null;
     return {
       cell,
-      typed: typed ? named : null,
+      typed,
       heading: heading.currency === null ? null : { named: heading.currency, cell: currencyCell },
       open:
         heading.currency === null && heading.flags.has('local')
           ? { value: heading.text, from: `the heading in ${at}` }
           : undefined,
       reported: isReported ? `${placeOf(column.use.column)} ("${heading.text}")` : undefined,
-      shown: typed ? null : named,
+      shown,
     };
   }
 
@@ -1604,15 +1636,15 @@ class TableReader {
   /** Gives every row with an amount its currency, and says what it was taken from. */
   private settleCurrency(
     drafts: readonly Draft[],
-    titles: readonly string[],
+    { list, titles }: { list: ListSaid; titles: readonly string[] },
   ): ReadonlyMap<number, string> {
     const codes = new Map<number, string>();
     const field = bookField(this.input.kind, 'currency');
     const given = this.given.get('currency');
     const inMoney = drafts.filter(({ said }) => said.amounts.length > 0);
     if (field === undefined) return codes;
-    const column = this.fields.get('currency')?.[0]?.use.column.heading;
-    const beside = column === undefined ? null : this.localBeside();
+    const column = this.fields.get('currency')?.[0]?.use.column;
+    const beside = this.localBeside();
     const { bookCurrency } = this.input.file;
     const report = reportCurrencyOf(
       this.input.table,
@@ -1623,27 +1655,35 @@ class TableReader {
     const { currencies, currency: ofTitle, unread } = this.input.facts;
     const all = currencies.filter((fact) => !isSaidIn(fact, titles));
     const [ofAll] = all;
-    const { rows, fixed, question, findings } = settleCurrencies({
+    // Beside amounts in the currency of each row, rates are what turns the ones into the others.
+    const rates = this.input.recognition.columns.find(
+      (use) => beside === null && use.field === null && use.reason === EXCHANGE_RATE,
+    );
+    const { rows, fixed, question, whetherOne, findings } = settleCurrencies({
       rows: inMoney.map(({ said }) => said),
       bookCurrency,
       sheet: ofAll ?? ofTitle,
       titles: all.filter(({ isOver }) => isOver === true),
       isOfFirst: ofAll === undefined,
       open: unread.currency,
-      local: beside !== null || (column?.flags.has('local') ?? false),
+      local: beside !== null || (column?.heading.flags.has('local') ?? false),
       report,
+      list,
+      rates: rates && columnWords(rates.column),
+      answer: this.given.get('amountsIn')?.value ?? null,
+      column: column && { words: columnWords(column), cell: column.cell },
+      isOfAmounts: this.input.recognition.plain === true,
     });
     this.sayOwn(inMoney, rows, { local: beside, report });
-    this.sayRates(inMoney, rows);
     inMoney.forEach((draft, i) => {
-      const { code = null, finding = null, unsaid } = rows[i] ?? {};
+      const { code = null, finding = null, unsaid, named = code } = rows[i] ?? {};
       if (given !== undefined) {
         codes.set(draft.record, given.value);
         if (code !== null && code !== given.value && !this.fields.has('currency'))
           this.differs.set('currency', (this.differs.get('currency') ?? 0) + 1);
         return;
       }
-      if (code !== null) codes.set(draft.record, code);
+      if (named !== null) codes.set(draft.record, named);
       if (finding !== null) draft.findings.push(finding);
       if (unsaid !== undefined) draft.unsaid = unsaid;
       const { cell = null } = draft.values.get('currency') ?? {};
@@ -1654,6 +1694,7 @@ class TableReader {
     if (given !== undefined) return codes;
     if (fixed !== null) this.taken = new Map([...this.taken, ['currency', fixed]]);
     if (question !== null) this.need('currency', field.label, question);
+    if (whetherOne !== null) this.need('amountsIn', 'Currency of the amounts', whetherOne);
     this.findings.push(...findings);
     return codes;
   }
@@ -1662,29 +1703,6 @@ class TableReader {
   private localBeside(): TableColumn | null {
     const twins = this.input.recognition.columns.map(twinOf);
     return twins.find((twin) => twin !== null) ?? null;
-  }
-
-  /** Says that amounts beside an exchange rate are taken as not converted, which nothing shows. */
-  private sayRates(drafts: readonly Draft[], settled: readonly { code: string | null }[]): void {
-    const { columns } = this.input.recognition;
-    const rates = columns.find(({ field, reason }) => field === null && reason === EXCHANGE_RATE);
-    if (rates === undefined || this.localBeside() !== null) return;
-    const isForeign = ({ said: { amounts, column } }: Draft, i: number): boolean => {
-      const code = settled[i]?.code ?? null;
-      const byColumn =
-        code !== null && code !== this.input.file.bookCurrency && column !== undefined;
-      return byColumn && amounts.some(({ typed, heading }) => typed === null && heading === null);
-    };
-    if (!drafts.some(isForeign)) return;
-    this.findings.push(
-      say(
-        'currency_rate',
-        'warning',
-        `${upper(columnWords(rates.column))} gives exchange rates. The amounts are read in the currency each row names, as not converted yet. If they are converted already, say which currency they are in.`,
-        'currency',
-        rates.column.cell,
-      ),
-    );
   }
 
   /** Says that a currency column is of the investments, where the amounts read are in another. */

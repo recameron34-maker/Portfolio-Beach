@@ -95,15 +95,20 @@ function TotalLine({
   const currency = ofOne ?? sheetCurrency(sheet);
   const [stated, added] = [total.stated, total.added].map((value) => amountText(value, currency));
   const apart = `${amountText(D(total.stated).minus(total.added).abs().toFixed(), currency)} apart`;
-  const isMixed = totalFinding(sheet, total)?.code === 'total_mixed';
-  const hasNoSum = isMixed && ofOne === undefined;
+  const code = totalFinding(sheet, total)?.code;
+  const others =
+    code === 'total_converted'
+      ? 'in another currency'
+      : code === 'total_mixed' && ofOne === undefined
+        ? 'in more than one currency'
+        : null;
   return (
     <li className="pb-book-left">
       <span className="pb-book-left-where">{where}</span>
       <span>
         {totalOf(sheet, total)}: the file says {stated}
-        {hasNoSum
-          ? '. Its rows are in more than one currency, so there is no one sum to hold it against.'
+        {others !== null
+          ? `. Its rows are ${others}, so there is no sum to hold it against.`
           : `, the rows ${ofOne === undefined ? '' : `in ${ofOne} `}read from it add up to ${added}.`}
       </span>
       {total.agrees ? (
@@ -112,9 +117,9 @@ function TotalLine({
         <Badge tone="watch">{apart}</Badge>
       ) : (
         <Badge tone="neutral">
-          {hasNoSum
+          {others !== null
             ? 'Not compared'
-            : isMixed
+            : code === 'total_mixed'
               ? `${apart}, unless it has the other rows in it, converted`
               : `${apart}, which rounding can explain`}
         </Badge>

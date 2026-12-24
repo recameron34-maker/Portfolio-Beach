@@ -316,7 +316,8 @@ describe('a sheet with a rate beside other figures', () => {
       'Trial Oak Group | Sample Beach Co-Invest I | 2026-06-30 | EUR      | 1.0832        | 1,000,000 | 1,500,000',
     );
     expect(sheetOf(schedule).kind).toBe('holding');
-    expect(rowLines(schedule)[0]).toContain('currency EUR');
+    // Whether it is one to use or one that was used is asked (one-currency.test.ts).
+    expect(sheetOf(schedule).needs.map(({ field }) => field)).toEqual(['amountsIn']);
   });
 
   it('is told nothing of rates where a list only gives amounts in a currency', () => {

@@ -53,11 +53,22 @@ describe('a total that a file states', () => {
   it('has no sum beside it where its rows are in two currencies', () => {
     const of = sheet([total(4, { agrees: false })], [said(4, 'total_mixed', 'note')]);
     expect(lines(of)).toEqual([
-      'Row 4Total, value: the file says 20,000,000. Its rows are in more than one currency, so there is no one sum to hold it against.Not compared',
+      'Row 4Total, value: the file says 20,000,000. Its rows are in more than one currency, so there is no sum to hold it against.Not compared',
     ]);
     cleanup();
     render(<TotalsNotice sheets={[of]} />);
     expect(screen.queryByTestId('totals-apart')).toBeNull();
+  });
+
+  it('has no sum beside it where it is the same once more in another currency', () => {
+    const from = 'the title in A1';
+    const of = sheet(
+      [total(4, { currency: 'EUR', label: 'Total EUR', added: '25000000.00', agrees: false })],
+      [said(4, 'total_converted', 'note')],
+    );
+    expect(lines({ ...of, fixed: [{ field: 'currency', value: 'USD', from }] })).toEqual([
+      'Row 4Total EUR, value: the file says EUR 20,000,000. Its rows are in another currency, so there is no sum to hold it against.Not compared',
+    ]);
   });
 
   it('is held against the rows in its own currency where the file has one for each', () => {

@@ -94,6 +94,16 @@ const FLOWS = drawnSheet(
   `,
 );
 
+/** Values of one day, of which nobody knows yet what the second is in: its sign and its column differ. */
+const UNSETTLED = drawnSheet(
+  'Values',
+  `
+  Company                | Vehicle                  | As of      | NAV           | Currency
+  Example Cedar Holdings | Sample Beach Co-Invest I | 2026-06-30 | 14,000,000    | USD
+  Example Birch Group    | Sample Beach Co-Invest I | 2026-06-30 | EUR 5,000,000 | USD
+  `,
+);
+
 /** One investment on two days, and on the later one in three rows: the record holds each figure once. */
 const TWICE = drawnSheet(
   'Holdings',
@@ -272,6 +282,15 @@ describe('the control totals of a file', () => {
       '    value USD 2026-06-30: 14000000.00',
       '    rows none: 1 in the book 0',
       '    value USD none: 5000000.00 in the book 0.00',
+    ]);
+  });
+
+  it('adds an amount to no currency while it is not settled which it is in', () => {
+    expect(lines(totalsOf(UNSETTLED).of())).toEqual([
+      'Values',
+      '  rows: 2 (new 1, problem 1) in the book 1',
+      '  value USD: 14000000.00',
+      '  value none: 5000000.00 in the book 0.00',
     ]);
   });
 
@@ -635,6 +654,13 @@ describe('what could explain a difference', () => {
           ...(to === undefined ? [] : [`to ${to}`]),
         ].join(' '),
       );
+
+  it('is a row whose currency is not settled, for a total in one it could be in', () => {
+    const value = { sheet: 'Values', measure: 'value', currency: 'USD' };
+    const totals = totalsOf(UNSETTLED);
+    expect(why(totals, { ...value, given: '19,000,000' })).toEqual(['problem rows 3']);
+    expect(why(totals, { ...value, given: '18,000,000' })).toEqual([]);
+  });
 
   it('is nothing where they agree', () => {
     expect(why(totalsOf(HOLDINGS), paidIn('27,710,000'))).toEqual([]);

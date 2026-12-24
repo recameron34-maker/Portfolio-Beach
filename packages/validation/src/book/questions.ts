@@ -24,6 +24,8 @@ export const BOOK_ANSWERS = {
   dateOrder: answers('day first=Day first: 31/12/2026|month first=Month first: 12/31/2026'),
   decimalMark: answers('point=A point: 1,250.50|comma=A comma: 1.250,50'),
   percentStyle: answers('points=12.5 means 12.5%|fraction=0.125 means 12.5%'),
+  /** Of amounts under several currencies that a total adds up, or a title says are in one. */
+  amountsIn: answers('one=All in one currency|each=Each in its own'),
   /** Of a figure over time whose heading does not say how much time: the record keeps twelve months. */
   months: answers('twelve=The last twelve months|quarter=One quarter'),
   /** What the headings over groups of rows name. */

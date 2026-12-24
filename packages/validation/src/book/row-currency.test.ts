@@ -208,10 +208,22 @@ describe('the currency of a row', () => {
 
   it('is the column\u2019s against a title, a format or a fund\u2019s own currency, and that is said', () => {
     const column = { code: 'EUR', cell: 'F2' };
-    const title = settle([{ row: 2, amounts: [amount('D2')], column }], {
-      sheet: { value: 'USD', from: 'the title in A1' },
-    });
+    const under = (said: Partial<CurrencyInput>): CurrenciesSettled =>
+      settle([{ row: 2, amounts: [amount('D2')], column }], {
+        sheet: { value: 'USD', from: 'the title in A1' },
+        ...said,
+      });
+    // In the entry workbook the column is of the amounts. In any other list a person says so.
+    const title = under({ isOfAmounts: true });
     expect([codes(title), said(title)]).toEqual([['EUR'], ['currency_overruled']]);
+    expect([codes(under({ answer: 'each' })), said(under({ answer: 'each' }))]).toEqual([
+      ['EUR'],
+      [],
+    ]);
+    expect([codes(under({})), under({}).whetherOne]).toEqual([
+      [null],
+      'The title in A1 says USD, and the currency column says EUR in 1 row. Are the amounts all in one currency already, or each in its own? One would be USD, as the title in A1 says.',
+    ]);
     const format = settle([{ row: 2, amounts: [amount('D2', { shown: '$' })], column }]);
     expect([codes(format), said(format)]).toEqual([['EUR'], ['currency_shown']]);
     // The heading says what these amounts are in; the column says what the fund reports in.

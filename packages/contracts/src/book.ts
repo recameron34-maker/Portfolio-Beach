@@ -330,7 +330,7 @@ export const bookSheet = z.object({
       stated: z.string(),
       added: z.string(),
       agrees: z.boolean(),
-      /** The currency of the rows it was held against, where it covers rows in others as well. */
+      /** Its own, where its rows are in others too, or in another: only rows in it are held against it. */
       currency: z.string().optional(),
     }),
   ),

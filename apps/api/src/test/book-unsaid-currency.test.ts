@@ -317,6 +317,16 @@ describe('a total over rows that name no currency', () => {
     expect(reading.rows.map(({ values: v }) => v.currency)).toEqual(['EUR', 'USD']);
   });
 
+  it('says what they are in where it names a currency, whatever they are about', async () => {
+    const euros = await look(values(alder('13000000'), total('\u20ac13,000,000')));
+    expect(euros.rows.map(told)).toEqual([['EUR new']]);
+    const dollars = await look(values(alder('13000000'), total('$13,000,000')));
+    expect(dollars.rows.map(({ values: v, effect }) => [v.currency, effect])).toEqual([
+      ['USD', 'problem'],
+    ]);
+    expect(problemsOf(dollars.rows)[0]).toMatch(/This is in USD, and .* is kept in EUR\./);
+  });
+
   it('counts the rows that were taken in before', async () => {
     const company = 'Trial Elm Works';
     const march = values(
@@ -351,12 +361,42 @@ describe('a total over rows that name no currency', () => {
   });
 });
 
-describe('a row that is silent among others that are not', () => {
-  const WITH_COLUMN = [...HEADINGS, 'Currency'];
-  const column = (...rows: readonly (readonly string[])[]): Sheets => ({
-    Valuations: [WITH_COLUMN, ...rows],
-  });
+const WITH_COLUMN = [...HEADINGS, 'Currency'];
+const column = (...rows: readonly (readonly string[])[]): Sheets => ({
+  Valuations: [WITH_COLUMN, ...rows],
+});
 
+describe('a column of currencies beside amounts that a total adds up', () => {
+  it('goes on record as the person says it is, and not before', async () => {
+    const list = column(alder('13000000', 'EUR'), oak('6500000', 'USD'), [
+      'Total',
+      '',
+      '',
+      '19500000',
+      '',
+    ]);
+    const open = await look(list);
+    expect(open.rows.map(({ values: v, effect }) => [v.currency, effect])).toEqual([
+      [null, 'problem'],
+      ['USD', 'new'],
+    ]);
+    expect(open.sheets[0]?.needs.map(({ field }) => field)).toEqual(['amountsIn']);
+    const answered = async (amountsIn: string): Promise<BookReading> =>
+      look(list, { sheets: [{ sheet: 'Valuations', use: true, fixed: { amountsIn } }] });
+    const each = await answered('each');
+    expect(each.rows.map(told)).toEqual([['EUR new'], ['USD new']]);
+    expect(each.sheets[0]?.needs).toEqual([]);
+    // In dollars it is no amount of a position that is kept in euros, so it is held for that.
+    const one = await answered('one');
+    expect(one.rows.map(({ values: v, effect }) => [v.currency, effect])).toEqual([
+      ['USD', 'problem'],
+      ['USD', 'new'],
+    ]);
+    expect(problemsOf(one.rows)[0]).toMatch(/This is in USD, and .* is kept in EUR\./);
+  });
+});
+
+describe('a row that is silent among others that are not', () => {
   it('is in its own currency under a column that names one other', async () => {
     const reading = await look(column(alder('13000000', ''), oak('6500000', 'USD')));
     expect(reading.rows.map(told)).toEqual([['EUR new', taken('EUR')], ['USD new']]);
