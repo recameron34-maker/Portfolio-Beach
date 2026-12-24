@@ -7,8 +7,10 @@ import {
   sessionRemaining,
 } from '../session.mjs';
 
+import { quickCompare } from '../quick.mjs';
 import {
   portalPage,
+  invitedPage,
   signedInAgainPage,
   verifyGate,
   portalGate,
@@ -39,19 +41,36 @@ const reads = new Set(['state', 'published', 'members', 'names', 'pulse', 'activ
 // in this list, so an entry keeps its place.
 const doors = ['', '/portal', '/app', '/again'];
 // What the sign-in page says when it did not work.
-const wrong = 'Check your PE code. It may be expired or revoked.';
+const wrong =
+  'This was not recognized. Check your password, or the link you were given: it may have expired or been removed.';
 // The code was right: the time ran out, or the person began to sign in somewhere else meanwhile.
 const late =
-  'This sign-in can no longer be finished. It has to be done within five minutes. Start again with your code.';
+  'This sign-in can no longer be finished: it took too long, or you began another one. Start again.';
 function paused({ retry, short }) {
   const [size, unit] = retry > 90 * 60 ? [3600, 'hour'] : [60, 'minute'];
   const count = Math.ceil(retry / size);
   const wait = `Wait ${count} ${unit}${count === 1 ? '' : 's'}`;
   return short
-    ? `Too many wrong short codes. ${wait}, or use your full code.`
+    ? `Too many wrong tries. ${wait}, or use your full key.`
     : `Too many wrong codes. ${wait} before you try again.`;
 }
 const limit = 8 * 1024 * 1024;
+/**
+ * What was typed or pasted: a password or a code as it is, and of the link of an invitation the
+ * code at its end, however a mail program wrote that link.
+ */
+const typed = (text = '') => /(?:#|%23)([\w-]{43})(?![\w-])/i.exec(text)?.[1] ?? text.trim();
+/**
+ * Where a request comes from, as wrong passwords are counted: the address, and of a long one (IPv6)
+ * the network, since a single person has as many addresses in it as they like.
+ */
+function origin(req) {
+  const address = req.headers.get('cf-connecting-ip') ?? '';
+  if (!address.includes(':')) return address;
+  const [first, rest] = address.split('::').map((part) => (part === '' ? [] : part.split(':')));
+  const zeros = rest === undefined ? 0 : Math.max(0, 8 - first.length - rest.length);
+  return [...first, ...Array(zeros).fill('0'), ...(rest ?? [])].slice(0, 4).join(':');
+}
 
 export async function serveTeam(
   req,
@@ -126,7 +145,7 @@ export async function serveTeam(
   }
   // Production has its own database and authentication. Lab and retired trial cookies carry no authority.
   const stub = env.PE_TEAM.getByName('pe-office-v1');
-  async function call(operation, input = {}, code) {
+  async function call(operation, input = {}, begin = {}) {
     const response = await stub.fetch('https://team.internal/', {
       method: 'POST',
       body: JSON.stringify({
@@ -134,7 +153,7 @@ export async function serveTeam(
         adminDigest: env.PE_ADMIN_DIGEST ?? files.adminDigest,
         session,
         input,
-        code,
+        ...begin,
       }),
     });
     return { result: await response.json(), status: response.status };
@@ -173,27 +192,39 @@ export async function serveTeam(
         return text('Form required.', 415);
       let values;
       try {
-        values = new URLSearchParams(await smallBody(req, 1024));
+        values = new URLSearchParams(await smallBody(req, 4096));
       } catch {
         return text('Invalid form.', 400);
       }
       if (route === '/shortcut') {
         const { status, result } = await call(
           'shortcut',
-          {
-            shortcut: values.get('shortcut')?.trim(),
-          },
-          values.get('code')?.trim(),
+          { shortcut: values.get('shortcut')?.trim() },
+          { code: values.get('code')?.trim() },
         );
         return json(result, status);
       }
       const verifying = route === '/verify';
+      const code = typed(values.get('code') ?? undefined);
       const { result, status } = verifying
         ? await call('verify', {
-            otp: values.get('otp')?.trim(),
+            // Some apps show the six digits in two halves, and people type them as they see them.
+            otp: values.get('otp')?.replace(/\s/g, ''),
             organization: values.get('organization'),
           })
-        : await call('login', { door }, values.get('code')?.trim());
+        : await call(
+            'login',
+            { door },
+            {
+              code,
+              // For the owner's own password only: a key and a code are never asked about elsewhere.
+              ...(!/^[\w-]{43}$/.test(code) && {
+                site: env.PE_OWNER_PASSWORD?.trim(),
+                lab: await quickCompare(env, verifier, code),
+                address: origin(req),
+              }),
+            },
+          );
       const at = doors[verifying ? 2 : door];
       if (result.enrollmentRequired) return reply(portalGate('', at, true));
       if (result.retry)
@@ -214,6 +245,9 @@ export async function serveTeam(
         ? reply(verifyGate(result))
         : reply(portalGate(result.retry ? paused(result) : late), status);
     }
+    // The page of an invitation's link. The code stands behind the # of the link, which a browser
+    // keeps to itself: it reaches the site only when the person goes on.
+    if (!post && route === '/join') return reply(invitedPage(nonce));
     const again = route === '/again';
     const page = portal || again || route === '' || route === '/';
     const lockedPage = () => reply(portalGate('', again ? route : portal ? '/portal' : ''), 401);

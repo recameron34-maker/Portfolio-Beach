@@ -19,7 +19,7 @@ import type { PrivateServer } from './server.js';
 import { PortalStart } from './start.js';
 import TeamPage from './TeamPage.js';
 import { API, SmallEngine, SmallStore } from './test-portal.js';
-import { activityDetail, sizeOf } from './words.js';
+import { activityDetail, momentOf, sizeOf } from './words.js';
 
 vi.mock('@tanstack/react-router', async () =>
   (await import('../test/router-mock.js')).routerMock(),
@@ -553,7 +553,7 @@ describe('versions and team', () => {
     expect(desk.view.book?.version).toBe(3);
   });
 
-  it('invites a person, shows the code once, and removes access after asking', async () => {
+  it('invites a person, shows the invitation once, and removes access after asking', async () => {
     const store = people(new SmallStore());
     store.seat = { ...store.seat, role: 'owner' };
     const desk = await deskOver(store);
@@ -567,15 +567,15 @@ describe('versions and team', () => {
     await userEvent.type(screen.getAllByRole('textbox', { name: 'Name' })[0]!, 'Kim Reader');
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Role' }), 'reader');
     await userEvent.click(screen.getByRole('button', { name: 'Invite' }));
-    expect(await screen.findByTestId('new-code')).toHaveTextContent('c0de-for-kim');
+    expect(await screen.findByTestId('invitation')).toHaveTextContent('/join#c0de-for-kim');
     expect(store.invite).toHaveBeenCalledWith('Kim Reader', 'reader');
     // Kim can be given something to do at once, and before the first sign-in.
     expect(teamChanged).toHaveBeenCalledTimes(1);
     await waitFor(() => {
       expect(client.getQueryState(['people'])?.isInvalidated).toBe(true);
     });
-    await userEvent.click(screen.getByRole('button', { name: 'I have passed it on' }));
-    expect(screen.queryByText('c0de-for-kim')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'I have sent it' }));
+    expect(screen.queryByText(/c0de-for-kim/)).toBeNull();
     await userEvent.click(
       within(table).getByRole('button', { name: 'Remove access, Robin Sample' }),
     );
@@ -637,7 +637,7 @@ describe('versions and team', () => {
     expect(await screen.findByText(/another 30 days/)).toBeVisible();
     await user.type(screen.getAllByRole('textbox', { name: 'Name' })[0]!, 'Kim Reader');
     await user.click(await button('Invite'));
-    expect(await screen.findByText('Kim Reader can sign in with the code below.')).toBeVisible();
+    expect(await screen.findByText(/^Kim Reader is invited\. Send them/)).toBeVisible();
     expect(screen.queryByText(/another 30 days/)).toBeNull();
   });
 
@@ -838,16 +838,26 @@ describe('versions and team', () => {
     expect(desk.view.logo?.sha).toBe('of second.png');
   });
 
-  it('says how to pass a code on when the browser does not copy it', async () => {
+  it('gives a message to send, with the link and what to do with it', async () => {
     const { user } = await ownersPage();
-    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('not allowed'));
+    const copy = vi
+      .spyOn(navigator.clipboard, 'writeText')
+      .mockRejectedValueOnce(new Error('not allowed'));
     await user.type(screen.getAllByRole('textbox', { name: 'Name' })[0]!, 'Kim Reader');
     await user.click(await button('Invite'));
-    await user.click(await button('Copy the code'));
-    expect(await screen.findByText(/Select the code and copy it yourself/)).toBeVisible();
-    await user.click(await button('Copy the code'));
+    const shown = await screen.findByTestId('invitation');
+    await user.click(await button('Copy the invitation'));
+    expect(await screen.findByText(/Select the invitation and copy it yourself/)).toBeVisible();
+    await user.click(await button('Copy the invitation'));
     expect(await button('Copied')).toBeVisible();
-    expect(screen.queryByText(/Select the code and copy it yourself/)).toBeNull();
+    expect(screen.queryByText(/Select the invitation and copy it yourself/)).toBeNull();
+    const text = copy.mock.lastCall?.[0] ?? '';
+    expect(shown.textContent).toContain(text);
+    expect(text).toMatch(/^Hello Kim Reader,/);
+    // On a line of its own, so that a mail program makes a link of the whole of it.
+    expect(text.split('\n')).toContain(`${window.location.origin}/join#c0de-for-kim`);
+    expect(text).toMatch(/1\. .*\n2\. .*authenticator app.*\n3\. .*six digits/);
+    expect(text).toContain(`It works until ${momentOf(2_000)}`);
   });
 
   it('names roles, people and room in its own words', async () => {

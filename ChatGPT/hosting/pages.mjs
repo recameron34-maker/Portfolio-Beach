@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/explicit-module-boundary-types -- Worker and Node share these HTML renderers. */
+import { qrDrawing } from './team/qr.mjs';
 const pe = '/secret/pe-portal';
 const docs =
   'https://learn.microsoft.com/en-us/power-apps/maker/data-platform/data-platform-mcp-other-clients';
@@ -189,11 +190,12 @@ export function teamWorkbook(owner) {
     );
 }
 
-function peSignIn(title, form) {
+/** A page around the sign-in. Without the postcard where what there is to do takes the screen. */
+function peSignIn(title, form, postcard = true) {
   return page(
     title,
     `<div class="gate">
- <figure><div id="postcard"></div><!--portfolio-lake--><figcaption>Greetings from Portfolio Beach.</figcaption></figure>
+ ${postcard ? '<figure><div id="postcard"></div><!--portfolio-lake--><figcaption>Greetings from Portfolio Beach.</figcaption></figure>' : ''}
  <h1>${title}</h1>${form}</div>`,
     false,
   ).replace(
@@ -203,33 +205,76 @@ function peSignIn(title, form) {
 }
 /**
  * The sign-in page. `alert` says why the last attempt did not work. `door` is the address under
- * /secret/team it leads to, the full portal's by default.
+ * /secret/team it leads to, the full portal's by default. `enroll` asks for the full key, which is
+ * what pairs an authenticator with a portal that has been in use.
  */
 export function portalGate(alert = '', door = '/app', enroll = false) {
   return peSignIn(
     enroll ? 'Pair your authenticator' : 'Private equity',
-    `<p class="intro">${enroll ? 'For first-time setup, paste the full key from your private PE owner file. After pairing, use your short code and authenticator.' : 'Use your individual PE access code and authenticator app to open the team portfolio.'}</p>
+    `<p class="intro">${enroll ? 'This portal has been in use, and no authenticator is paired with it now. To pair one, enter the full key from your private PE owner file. From then on your password and the six digits are enough again.' : 'Sign in to your team&#39;s portal. The six digits from your authenticator app come next.'}</p>
  ${alert ? '<p role="alert">' + alert + '</p>' : ''}
  <form method="post" action="/secret/team${door}/unlock">
- <label for="code">${enroll ? 'Full PE owner key' : 'PE access code'}</label><div class="actions"><input id="code" name="code" type="password" required maxlength="64" autocomplete="current-password">
- <button>${enroll ? 'Continue' : 'Login'}</button></div></form><p class="hint">${enroll ? 'Keep your full key private for account recovery.' : 'First visit? Ask your PE administrator for your own code.'}</p>`,
+ <label for="code">${enroll ? 'Full PE owner key' : 'Password or access code'}</label><div class="actions"><input id="code" name="code" type="password" required maxlength="2000" autocomplete="current-password">
+ <button>Continue</button></div></form><p class="hint">${enroll ? 'Keep your full key private: it is the way back when a phone or a password is lost.' : 'Were you invited? Open the link you were given, or paste it here. For the owner: your own password, and the full key always works too.'}</p>`,
   );
 }
-export function verifyGate({ setupKey, organization, error }) {
+/** The address an authenticator app takes an account from, as a code to scan or a link to tap. */
+function pairing(setupKey, name) {
+  // As much of the name as the code to scan has room for: a letter can take up to twelve signs.
+  const letters = [...name];
+  while (encodeURIComponent(letters.join('')).length > 70) letters.pop();
+  const issuer = encodeURIComponent('Portfolio Beach PE');
+  return `otpauth://totp/${issuer}:${encodeURIComponent(letters.join('').trim())}?secret=${setupKey}&issuer=${issuer}`;
+}
+export function verifyGate({ setupKey, name, organization, firm = '', error }) {
+  const alert = error ? '<p role="alert">' + error + '</p>' : '';
+  const form = `<form method="post" action="/secret/team/verify">
+  ${organization ? '<label for="organization">Name of your firm or team</label><input id="organization" name="organization" value="' + firm.replaceAll('&', '&amp;') + '" maxlength="48" required autocomplete="organization">' : ''}
+  <label for="otp">Six-digit code</label><div class="actions"><input id="otp" name="otp" inputmode="numeric" pattern="[0-9]{3} ?[0-9]{3}" maxlength="7" required autocomplete="one-time-code"><button>${setupKey ? 'Finish' : 'Verify'}</button></div>
+  </form>`;
+  const again = '<a href="/secret/team/app/">Start again</a>';
+  if (!setupKey)
+    return peSignIn(
+      'Verify your sign-in',
+      `<p>Open the Portfolio Beach PE entry in your authenticator app.</p>${alert}${form}<p class="hint">You have five minutes. ${again}</p>`,
+    );
+  const address = pairing(setupKey, name);
   return peSignIn(
-    setupKey ? 'Set up your authenticator' : 'Verify your sign-in',
-    `
-  ${
-    setupKey
-      ? `<p>In Microsoft Authenticator, add an Other account and choose manual entry. Use Portfolio Beach PE as the account name. Choose a time-based key and enter this setup key once.</p>
-  <code id="setup-key" style="overflow-wrap:anywhere">${setupKey}</code><p class="hint">Keep this key private. It will disappear after verification. If you had to start again, this key is a new one: remove the entry you made before from the app.</p>`
-      : '<p>Open the Portfolio Beach PE entry in your authenticator app.</p>'
-  }
-  ${error ? '<p role="alert">' + error + '</p>' : ''}
-  <form method="post" action="/secret/team/verify">
-  ${organization ? '<label for="organization">Organization name for your private team</label><input id="organization" name="organization" maxlength="48" required autocomplete="organization">' : ''}
-  <label for="otp">Six-digit code</label><div class="actions"><input id="otp" name="otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code"><button>Verify</button></div>
-  </form><p class="hint">You have five minutes to verify. <a href="/secret/team/app/">Start again</a></p>`,
+    'Set up your authenticator',
+    `<p class="intro">You do this once. From then on you sign in with what you just used and the six digits the app shows.</p>
+  <ol class="pairing"><li>On your phone, open an authenticator app and add an account. In Microsoft Authenticator choose Other account.</li>
+  <li>Scan this code with it. Is this page open on that phone? <a href="${address.replaceAll('&', '&amp;')}">Tap here instead</a>.
+  ${qrDrawing(address, 'Code to scan with your authenticator app')}
+  <details><summary>The camera does not read it</summary><p>Enter this key by hand, with Portfolio Beach PE as the name of the account and a key based on time.</p>
+  <code id="setup-key">${setupKey}</code></details></li>
+  <li>Enter the six digits the app shows.${alert}${form}</li></ol>
+  <p class="hint">You have 15 minutes. ${again}</p>
+  <p class="hint">Show this page to nobody. If you had to start again, the code is a new one: remove the entry you made before from the app.</p>`,
+    false,
+  );
+}
+/**
+ * Where the link of an invitation leads (decision 0043). The code stands behind the # of the link:
+ * a browser sends that nowhere, so no log and no other site has it. The page puts it in the field
+ * and takes it out of the address bar, and the person goes on.
+ */
+export function invitedPage(nonce) {
+  return peSignIn(
+    'You are invited',
+    `<p class="intro">This is your way into the team&#39;s private equity portal. Have your phone at hand: you need an authenticator app, for example Microsoft Authenticator.</p>
+ <form method="post" action="/secret/team/app/unlock">
+ <label for="code">Your access code</label><div class="actions"><input id="code" name="code" type="password" required maxlength="2000" autocomplete="current-password">
+ <button>Continue</button></div></form>
+ <p class="hint" id="invited">Paste the link you were given, if the field is empty.</p>
+ <p class="hint">Keep the link: you sign in with it each time, together with the six digits from your phone.</p>
+ <script nonce="${nonce}">
+   const code = location.hash.slice(1);
+   if (/^[\\w-]{43}$/.test(code)) {
+     document.getElementById('code').value = code;
+     document.getElementById('invited').textContent = 'Your code is filled in. Choose Continue.';
+     history.replaceState(null, '', location.pathname);
+   }
+ </script>`,
   );
 }
 /** Shown in the second tab a person signed in from, while the portal waits in the first. */

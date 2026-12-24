@@ -1,19 +1,20 @@
 /* eslint-disable @typescript-eslint/explicit-module-boundary-types -- shared Worker and Node module */
-// The Lab and PE store their optional shortcuts in different named Durable Objects.
-// A PE match only identifies the owner for the separate authenticator challenge.
+// The Lab's short code, kept in a Durable Object of its own. The portal has a password of its own
+// (team/password.mjs); as long as it has none it asks here whether this is the owner's.
 const hour = 3600000;
 const lifetime = 8 * hour;
 const encoder = new TextEncoder();
 const bytes = (data) => btoa(String.fromCharCode(...new Uint8Array(data)));
-const random = () =>
+export const random = () =>
   bytes(crypto.getRandomValues(new Uint8Array(32)))
     .replaceAll('+', '-')
     .replaceAll('/', '_')
     .replaceAll('=', '');
-const digest = async (value) => bytes(await crypto.subtle.digest('SHA-256', encoder.encode(value)));
+export const digest = async (value) =>
+  bytes(await crypto.subtle.digest('SHA-256', encoder.encode(value)));
 const valid = (code) => typeof code === 'string' && /^[A-Za-z0-9]{2,16}$/.test(code);
 
-async function proof(code, salt) {
+export async function proof(code, salt) {
   const key = await crypto.subtle.importKey('raw', encoder.encode(code), 'PBKDF2', false, [
     'deriveBits',
   ]);
@@ -61,6 +62,11 @@ export async function quickLogin(env, verifier, code) {
   return remaining > 0 ? { session: result.until - lifetime + '.quick.' + token, remaining } : null;
 }
 
+/** Whether this is the Lab's code. Asking opens nothing and counts nothing: the portal counts. */
+export async function quickCompare(env, verifier, code) {
+  return valid(code) && (await call(env, verifier, 'compare', { code }))?.ok === true;
+}
+
 export async function quickSession(env, verifier, session, logout = false) {
   if (!/^\d{13}\.quick\.[\w-]{43}$/.test(session)) return false;
   const [issued, , token] = session.split('.');
@@ -94,12 +100,11 @@ export async function quickStore(kv, input, now = Date.now()) {
     return { expires };
   }
   const state = kv.get(key);
-  if (!state) return {};
-  if (state.expires <= now) {
-    kv.delete(key);
-    return {};
-  }
-  if (state.verifier !== verifier) return {};
+  if (state?.verifier !== verifier) return {};
+  // Also after its week is over: it opens nothing here any more, and is still the owner's.
+  if (operation === 'compare')
+    return valid(code) && (await proof(code, state.salt)) === state.proof ? { ok: true } : {};
+  if (state.expires <= now) return {};
   const active = state.sessions.filter((s) => s.until > now);
   if (operation === 'check' || operation === 'logout') {
     const found = active.find((s) => s.session === session && s.until === input.until);
@@ -108,7 +113,7 @@ export async function quickStore(kv, input, now = Date.now()) {
       kv.put(key, { ...state, sessions: active.filter((s) => s !== found) });
     return { ok: true };
   }
-  if (!['login', 'match'].includes(operation) || !valid(code)) return {};
+  if (operation !== 'login' || !valid(code)) return {};
   if (state.blocked > now) return { retry: Math.ceil((state.blocked - now) / 1000) };
   if ((await proof(code, state.salt)) !== state.proof) {
     state.failures++;
@@ -119,10 +124,6 @@ export async function quickStore(kv, input, now = Date.now()) {
     }
     kv.put(key, state);
     return state.blocked > now ? { retry: Math.ceil((state.blocked - now) / 1000) } : {};
-  }
-  if (operation === 'match') {
-    kv.put(key, { ...state, failures: 0, blocked: 0 });
-    return { expires: state.expires };
   }
   const until = Math.min(state.expires, now + lifetime);
   kv.put(key, {

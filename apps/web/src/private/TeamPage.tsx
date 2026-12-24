@@ -290,6 +290,27 @@ function useNextPlace(things: number): (button: HTMLButtonElement | null) => voi
 
 const ROLES = ['editor', 'reviewer', 'reader'] as const;
 
+/**
+ * What the owner sends to somebody they invite (decision 0043): the link and what to do with it.
+ * The code stands behind the # of the link, which a browser sends to no server.
+ */
+function invitationOf(given: { name: string; code: string; expires: number }): string {
+  const portal = new URL('./', window.location.href);
+  return [
+    `Hello ${given.name},`,
+    '',
+    'this link is your way into our private equity portal:',
+    '',
+    new URL(`../join#${given.code}`, portal).href,
+    '',
+    '1. Open it on your computer and choose Continue.',
+    '2. Scan the code it shows with an authenticator app on your phone. In Microsoft Authenticator, add an account and choose Other account.',
+    '3. Enter the six digits the app shows.',
+    '',
+    `Keep this message: you sign in with the link each time, together with the six digits. It works until ${momentOf(given.expires)} and is meant for you alone.`,
+  ].join('\n');
+}
+
 function People(): ReactNode {
   const desk = useDesk();
   const list = useStore(['members'], (server) => server.members());
@@ -310,7 +331,7 @@ function People(): ReactNode {
       setName('');
       teamAgain();
     },
-    (_result, input) => `${input.alias} can sign in with the code below.`,
+    (_result, input) => `${input.alias} is invited. Send them what is written below.`,
   );
   const extend = useAction(
     say,
@@ -327,7 +348,6 @@ function People(): ReactNode {
   );
   const members = list.data ?? [];
   const inviting = useNextPlace(members.length + (given === null ? 0 : 1));
-  const address = new URL('./', window.location.href).href;
   return (
     <Card>
       <SectionHeader
@@ -450,17 +470,16 @@ function People(): ReactNode {
       </form>
       <Said said={said} />
       {given === null ? null : (
-        <div data-testid="new-code">
+        <div data-testid="invitation">
           <p>
-            {`Give ${given.name} this address and this code. They pair an authenticator app of their own the first time. The code works until ${momentOf(given.expires)} and is shown only here, only now.`}
+            {`Send this to ${given.name} alone, in a message only they read: whoever opens the link first pairs their own authenticator with it. It is shown only here, only now.`}
           </p>
-          <code className="pb-team-code">{address}</code>
-          <code className="pb-team-code">{given.code}</code>
+          <p className="pb-team-invitation">{invitationOf(given)}</p>
           <span className="pb-command-buttons">
             <Button
               size="small"
               onClick={() => {
-                void navigator.clipboard.writeText(given.code).then(
+                void navigator.clipboard.writeText(invitationOf(given)).then(
                   () => {
                     say(null);
                     setCopied(true);
@@ -468,13 +487,13 @@ function People(): ReactNode {
                   () => {
                     say({
                       tone: 'bad',
-                      text: 'The browser did not copy it. Select the code and copy it yourself.',
+                      text: 'The browser did not copy it. Select the invitation and copy it yourself.',
                     });
                   },
                 );
               }}
             >
-              {copied ? 'Copied' : 'Copy the code'}
+              {copied ? 'Copied' : 'Copy the invitation'}
             </Button>
             <Button
               size="small"
@@ -483,7 +502,7 @@ function People(): ReactNode {
                 setGiven(null);
               }}
             >
-              I have passed it on
+              I have sent it
             </Button>
           </span>
         </div>

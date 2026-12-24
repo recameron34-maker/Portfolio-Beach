@@ -33,7 +33,7 @@ const opened = async (at, what, cookie) => {
 const refused = async (at, code) => {
   const answer = await at.form('/secret/team/app/unlock', { code });
   assert.equal(answer.status, 401);
-  assert.match(await answer.text(), /It may be expired or revoked/);
+  assert.match(await answer.text(), /it may have expired or been removed/);
 };
 
 test('the lines make a new key each time, and the digest the site knows it by', () => {
@@ -112,7 +112,7 @@ test('an owner without the authenticator sets a new key and pairs again, and wha
   await at.post('rename', { alias: 'Sample Owner' }, after.cookie);
   assert.equal((await opened(at, 'pulse', after.cookie)).alias, 'Sample Owner');
 
-  // The short code is set again with the new key.
+  // The password is set again with the new key.
   const again = await at.form('/secret/team/shortcut', { code: key, shortcut: 'beach8' });
   assert.equal(again.status, 200);
   await at.signIn('beach8', { seed: after.key, steps: 1 });
