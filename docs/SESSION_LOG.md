@@ -3346,3 +3346,9 @@ The owner wants to come in the first time without the key of 43 characters, and 
 - *Also in pull request 147, after session 82 was written:* a record that a second file gives too stays when the first is taken back; a slow expression that CodeQL found; a list that a join had doubled; one test dealt out over many.
 - *Verified:* all tests of the reader (257 files, 6,291 tests); 1,369 made-up files read as in the last release; the pages of the book, of clients and of the private portal (2,268 tests); books saved by the last two releases open and answer every list. What else ran stands in the pull request.
 - *Open:* the days of the clients are not on the team schedule; a person with only the investor relations role cannot open the lists of records in the full app (in the private portal an editor can).
+
+### Session 84 (2026-12-24): issue 86, more room for papers on the host's paid plan (decision 0015, pull request 149)
+
+- *Built:* the private store keeps up to 4 GB of papers instead of 450 MB, and the page "Versions and team" says gigabytes where it means them. The owner took the host's paid plan, on which one store holds 10 GB and the first 5 GB are in the price. No table and no migration is touched.
+- *Verified:* the numbers stand in the pull request.
+- *Open:* a kept paper cannot be removed yet (`ChatGPT/hosting/README.md`). The account has to stay on the paid plan once more than 1 GB is kept.
