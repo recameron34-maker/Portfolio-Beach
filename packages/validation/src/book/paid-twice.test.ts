@@ -403,6 +403,9 @@ describe('payments that are not the same', () => {
     expect(saidLines(sheetOf(reading, 'Cedar'))).toContain(
       'warning: Its 3 payments stand on "All flows" as well, with the same days and amounts, and both are read. If they are the same, leave them out on one of the two.',
     );
+    // What is said of the list that is read takes nothing from that.
+    const ofList: BookSheetChoice[] = [{ sheet: 'All flows', use: true, kind: 'cash_flow' }];
+    expect(usedOf(readSheets(grids, ofList))).toEqual(['All flows']);
     // Where the list is left out, the page is what there is.
     const alone = readSheets(grids, [{ sheet: 'All flows', use: false }]);
     expect(paid(alone).map((one) => one.slice(0, 7))).toEqual(['Cedar 4', 'Cedar 5', 'Cedar 6']);
