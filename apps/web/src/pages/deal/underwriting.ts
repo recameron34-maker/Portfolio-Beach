@@ -73,7 +73,7 @@ export const METRIC_REASON_TEXT: Readonly<
 > = {
   no_current_quarter: 'No approved quarter to compare.',
   before_plan_start: 'Before the plan starts.',
-  past_plan_end: 'After the plan ends.',
+  past_plan_end: 'After the last plan date.',
   missing_plan_figure: 'The plan has no figure here.',
   missing_actual: 'No approved figure this quarter.',
   non_positive_plan: 'The plan figure is zero or less.',
@@ -88,7 +88,8 @@ export const PROGRESS_REASON_TEXT: Readonly<
   no_current_quarter: METRIC_REASON_TEXT.no_current_quarter,
   missing_figures: 'A figure is missing at entry or in this quarter.',
   non_positive_ebitda: 'EBITDA is zero or less.',
-  missing_plan_figure: METRIC_REASON_TEXT.missing_plan_figure,
+  // The planned bridge runs to the planned exit, which a plan may stop before.
+  missing_plan_figure: 'The plan has no EBITDA or net debt at the planned exit.',
 };
 
 /** Said of our own payments, by the path and by the IRR alike (docs/08 section 18). */
@@ -99,7 +100,7 @@ const UNDATED_FLOWS = 'Payments are known only as totals, without their dates.';
 export const PATH_REASON_TEXT: Readonly<
   Record<NonNullable<PlanReturns['pathNotCalculable']>, string>
 > = {
-  past_plan_end: METRIC_REASON_TEXT.past_plan_end,
+  past_plan_end: 'After the plan ends.',
   payments_missing: PAYMENTS_MISSING,
   undated_flows: UNDATED_FLOWS,
   no_invested_capital: 'Nothing invested by this date.',
@@ -356,6 +357,16 @@ export interface DriverRow {
   progress: string;
 }
 
+/** Ten times the plan: a share beyond it says only that the planned part is small. */
+const FAR = 10;
+const isFar = (share: string | null): boolean => Math.abs(Number(share ?? 0)) > FAR;
+
+/** "62.5%", and no more than that it is over ten times the plan where it is. */
+function shareText(share: string | null): string {
+  if (!isFar(share)) return formatPct(share);
+  return Number(share) > 0 ? `Over ${formatPct(`${FAR}`, 0)}` : `Under ${formatPct(`-${FAR}`, 0)}`;
+}
+
 /** The planned bridge, the one earned so far and the share earned, driver by driver and in total. */
 export function driverRows(progress: PlanProgress): DriverRow[] {
   return DRIVERS.map(([key, label]) => ({
@@ -363,14 +374,14 @@ export function driverRows(progress: PlanProgress): DriverRow[] {
     label,
     planned: formatSignedMoneyM(progress.planned?.[key] ?? null),
     earned: formatSignedMoneyM(progress.actual?.[key] ?? null),
-    progress: formatPct(progress.progress?.[key] ?? null),
+    progress: shareText(progress.progress?.[key] ?? null),
   }));
 }
 
 /**
  * What stands under the drivers table, as sentences: how much of the planned time has passed,
- * why there is no progress at all, and which drivers have none because their planned figure is
- * zero or less. Empty when there is nothing to say.
+ * why there is no progress at all, which drivers have none because their planned figure is zero
+ * or less, and which have one that says little. Empty when there is nothing to say.
  */
 export function progressNotes(progress: PlanProgress): string[] {
   const notes: string[] = [];
@@ -383,6 +394,9 @@ export function progressNotes(progress: PlanProgress): string[] {
     const without = DRIVERS.filter(([key]) => shares[key] === null).map(([, , words]) => words);
     if (without.length > 0)
       notes.push(`No progress for ${joinList(without)}: ${METRIC_REASON_TEXT.non_positive_plan}`);
+    const far = DRIVERS.filter(([key]) => isFar(shares[key])).map(([, , words]) => words);
+    if (far.length > 0)
+      notes.push(`Little was planned for ${joinList(far)}, so the share earned says little.`);
   }
   return notes;
 }
@@ -455,6 +469,16 @@ export function sourcePlace(
     (part): part is string => part !== null,
   );
   return parts.length === 0 ? null : parts.join(', ');
+}
+
+/**
+ * The note of a case where it says something of its own. A case from a file has one note, which is
+ * where the case is kept and why it was made again: it is shown as those, not a second time.
+ */
+export function ownNote(version: UnderwritingCaseVersion): string | null {
+  const { note, source, revisionReason } = version;
+  if (note === revisionReason) return null;
+  return source.document === null && note === source.note ? null : note;
 }
 
 /* ---- Who may do what to a case (the transition table and the routes decide; the API judges again) ---- */

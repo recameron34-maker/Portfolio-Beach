@@ -102,11 +102,13 @@ export {
   DOC_TYPE_SIGNATURES,
   CLASSIFIER_CONFIDENCE,
   TITLE_LINES,
+  classifyByWords,
   keywordClassifier,
   parseDocumentFileName,
   type DocTypeSignature,
   type EvidenceTier,
   type DocumentFileName,
+  type FileWords,
 } from './models/classifier.js';
 export {
   truthSchema,

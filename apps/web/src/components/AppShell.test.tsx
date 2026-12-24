@@ -126,6 +126,8 @@ describe('the main navigation for a role (config/role_focus.json)', () => {
     const own = await screen.findByRole('group', { name: 'Operations' });
     expect(labelsOf(own)).toEqual([
       'Home',
+      'My work',
+      'Team schedule',
       'Add files',
       'Capital activity',
       'Valuations',
@@ -159,6 +161,8 @@ describe('the main navigation for a role (config/role_focus.json)', () => {
     const first = shell();
     expect(labelsOf(await screen.findByRole('group', { name: 'Deal team' }))).toEqual([
       'Home',
+      'My work',
+      'Team schedule',
       'Pipeline',
       'Portfolio',
       'Sponsors',
@@ -173,6 +177,8 @@ describe('the main navigation for a role (config/role_focus.json)', () => {
     shell();
     expect(labelsOf(await screen.findByRole('group', { name: 'Investor relations' }))).toEqual([
       'Home',
+      'My work',
+      'Team schedule',
       'Reporting',
       'Portfolio',
       'Analytics',

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { addDays, daysBetween, latestQuarterEndOnOrBefore } from '@pb/calc';
+import { addDays, alignedQuarterEnd, daysBetween, latestQuarterEndOnOrBefore } from '@pb/calc';
 import {
   documentPage,
   extractionRunDetail,
@@ -16,13 +16,12 @@ import { createPreviewState } from '../state.js';
 import type { PreviewState } from '../state.js';
 import { USERS, generatedWorld, problemOf, send, serveSamples } from '../test-fixtures.js';
 import { documentSettings, heldOn } from './documents.js';
-import { BOARD_CSV_COLUMNS } from './monitoring.js';
 
 /**
  * The simulated monitoring board and realization outlook over the real generator: the rows come
  * from the book's positions held on the quarter end that the credential may open, the document
- * status from the expected rows generated this session, the runs and approvals from the
- * simulated extraction, and the seeded approvals from the book's quarters.
+ * status from what the quarter waits for and what is on file (expected.test.ts), the runs and
+ * approvals from the simulated extraction, and the seeded approvals from the book's quarters.
  */
 const dataset = generateDataset({ profile: 'small', seed: 42 });
 const set = generateDocuments(dataset);
@@ -35,10 +34,14 @@ const dueDate = addDays(latestQuarter, settings.expectedDueDaysAfterQuarterEnd);
 const fixtures = generatedWorld(book, walledId);
 const assets = serveSamples(new Map(set.documents.map((d) => [d.fileName, d.bytes])));
 const held = book.investments.filter((i) => heldOn(i, latestQuarter));
+/** Whether the book holds approved figures for the latest quarter, of a company or a borrower. */
+const onRecord = (id: string): boolean =>
+  [...(book.quarters[id] ?? []), ...(book.loanQuarters[id] ?? [])].some(
+    (q) => alignedQuarterEnd(q.periodEnd, 7) === latestQuarter,
+  );
 const QUARTERLY_FINANCIALS = 'doc_type.quarterly_financials';
 
 const BOARD = '/api/v1/monitoring/board';
-const EXPORT = '/api/v1/monitoring/board/export';
 const outlookPath = (id: string): string => `/api/v1/monitoring/outlook/${id}`;
 
 let ids = 0;
@@ -63,13 +66,6 @@ async function board(f: typeof fetch, who: string, query = ''): Promise<Monitori
 
 async function stage(f: typeof fetch): Promise<void> {
   expect((await send(f, 'ops.one', 'POST', '/api/v1/documents/index')).status).toBe(200);
-  expect(
-    (
-      await send(f, 'ops.one', 'POST', '/api/v1/expected-documents/generate', {
-        periodEnd: latestQuarter,
-      })
-    ).status,
-  ).toBe(201);
   expect(
     (
       await send(f, 'admin.one', 'PATCH', '/api/v1/flags/ai.extraction', {
@@ -125,7 +121,7 @@ describe('the simulated monitoring board (docs/04 M9) over the book and the sess
     expect(set.expectations.lateFinancials).not.toBeNull();
   });
 
-  it('answers the empty board for the latest quarter: every position expected with no deadline, the seeded approvals, the wall', async () => {
+  it('answers the board of the latest quarter before any paper: every position expected by its day, the seeded approvals, the wall', async () => {
     const { f } = setup();
     const ops = await board(f, 'ops.one');
     expect(ops.asOf).toBe(book.asOf);
@@ -147,17 +143,16 @@ describe('the simulated monitoring board (docs/04 M9) over the book and the sess
       expect(row.dealType).toBe(inv?.dealType);
       expect(row.periodEnd).toBe(latestQuarter);
       expect(row.documentStatus).toBe('expected');
-      expect(row.dueDate).toBeNull();
-      expect(row.ageDays).toBeNull();
-      expect(row.expectedDocumentId).toBeNull();
+      expect(row.dueDate).toBe(dueDate);
+      expect(row.ageDays).toBe(daysBetween(dueDate, book.asOf));
+      expect(row.expectedDocumentId).not.toBeNull();
       expect(row.documentId).toBeNull();
       expect(row.runId).toBeNull();
       expect(row.runState).toBeNull();
       expect(row.flagsCount).toBe(0);
-      const seeded = (book.quarters[row.investmentId] ?? []).some(
-        (q) => q.periodEnd === latestQuarter,
+      expect(row.approval, row.investmentNumber).toBe(
+        onRecord(row.investmentId) ? 'approved' : 'none',
       );
-      expect(row.approval, row.investmentNumber).toBe(seeded ? 'approved' : 'none');
       expect(row.approvedAt).toBeNull();
     }
     expect(ops.counts).toEqual({
@@ -178,13 +173,24 @@ describe('the simulated monitoring board (docs/04 M9) over the book and the sess
     // An earlier quarter end, and the query's refusals.
     const earlier = await board(f, 'viewer.one', '?asOf=2025-05-15');
     expect(earlier.periodEnd).toBe('2025-03-31');
-    expect(earlier.rows.every((r) => r.documentStatus === 'expected')).toBe(true);
+    // Figures are approved 40 days after their quarter ends, so the quarter reads received beside
+    // approved, for a company whose quarter ended on the 28th too; one company is behind and still
+    // waited for.
+    const early = dataset.quarterlyPerformance.filter((q) => q.periodEnd === '2025-03-28');
+    expect(early).not.toEqual([]);
+    for (const row of earlier.rows) {
+      const behind = row.investmentId === dataset.scenarios.figures_behind?.[0];
+      const approvedOn = early.some((q) => q.investmentId === row.investmentId) ? '07' : '10';
+      expect(row.documentStatus, row.investmentNumber).toBe(behind ? 'expected' : 'received');
+      expect(row.approval, row.investmentNumber).toBe(behind ? 'none' : 'approved');
+      expect(row.approvedAt).toBe(behind ? null : `2025-05-${approvedOn}T10:00:00.000Z`);
+    }
     expect((await send(f, 'viewer.one', 'GET', `${BOARD}?periodEnd=2025-06-15`)).status).toBe(400);
     expect((await send(f, 'viewer.one', 'GET', `${BOARD}?other=1`)).status).toBe(400);
     expect(window.__pbPreviewMisses).toEqual([]);
   });
 
-  it('judges the generated rows on the as-of day, reads the runs and approvals, and exports the same rows as CSV', async () => {
+  it('judges the rows on the as-of day, reads the runs and approvals, and exports the same rows as CSV', async () => {
     const { f } = setup();
     await stage(f);
     const ops = await board(f, 'ops.one');
@@ -199,9 +205,10 @@ describe('the simulated monitoring board (docs/04 M9) over the book and the sess
     const received = ops.rows.filter((r) => r.documentStatus === 'received');
     expect(received.length).toBeGreaterThan(0);
     for (const row of received) expect(row.documentId).not.toBeNull();
-    // A private credit position reads its sponsor fund's statement.
+    // A loan waits for its borrower's own report: the statement of the fund it is held in answers
+    // for the fund's account, not for the borrower.
     const credit = ops.rows.find((r) => r.dealType === 'deal_type.private_credit');
-    expect(credit?.documentStatus).toBe('received');
+    expect(credit?.documentStatus).toBe('expected');
     expect(credit?.runId).toBeNull();
     // Every reporting position of the quarter with a report has a Succeeded run, waiting in
     // review whatever the seed holds for the quarter: a newer run is judged before the approved
@@ -220,11 +227,7 @@ describe('the simulated monitoring board (docs/04 M9) over the book and the sess
     }
     expect(ops.counts.inReview).toBe(runs.length);
     expect(ops.counts.inReview).toBe(ops.rows.filter((r) => r.approval === 'pending').length);
-    const seededOnly = ops.rows.filter(
-      (r) =>
-        r.runId === null &&
-        (book.quarters[r.investmentId] ?? []).some((q) => q.periodEnd === latestQuarter),
-    );
+    const seededOnly = ops.rows.filter((r) => r.runId === null && onRecord(r.investmentId));
     expect(seededOnly.every((r) => r.approval === 'approved')).toBe(true);
     expect(ops.counts.approved).toBe(seededOnly.length);
     expect(ops.counts.received).toBe(received.length);
@@ -285,25 +288,6 @@ describe('the simulated monitoring board (docs/04 M9) over the book and the sess
     expect(approvedRow?.flagsCount).toBe(0);
     expect(afterApproval.counts.inReview).toBe(ops.counts.inReview);
     expect(afterApproval.counts.approved).toBe(ops.counts.approved + 1);
-
-    // The export: the header line, then one line per row the caller sees.
-    const exported = await send(f, 'ops.one', 'GET', EXPORT, undefined, { accept: 'text/csv' });
-    expect(exported.status).toBe(200);
-    expect(exported.headers.get('content-type')).toContain('text/csv');
-    expect(exported.headers.get('content-disposition')).toBe(
-      `attachment; filename="monitoring-board-${latestQuarter}.csv"`,
-    );
-    const lines = exported.text.split('\n');
-    expect(lines[0]).toBe(BOARD_CSV_COLUMNS.join(','));
-    expect(lines).toHaveLength(afterApproval.rows.length + 2);
-    expect(lines[lines.length - 1]).toBe('');
-    expect(exported.text).not.toContain(walled?.companyName ?? '');
-    const first = lines[1]?.split(',');
-    expect(first?.[0]).toBe(afterApproval.rows[0]?.investmentNumber);
-    expect(first?.[6]).toBe(afterApproval.rows[0]?.documentStatus);
-    const memberExport = await send(f, 'deal.three', 'GET', EXPORT);
-    expect(memberExport.text.split('\n')).toHaveLength(afterApproval.rows.length + 3);
-    expect(memberExport.text).toContain(walled?.companyName ?? '');
 
     // A revised report: a newer Succeeded run on the approved quarter waits in review before the
     // approved record is read (FIN-5), and reads approved again with its own time once approved.

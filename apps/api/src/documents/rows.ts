@@ -1,4 +1,4 @@
-import { desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, exists, inArray, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { isCalendarDate } from '@pb/calc';
@@ -13,13 +13,16 @@ import type {
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { EXACT_AT_FORMAT } from '../common/cursor.js';
+import { found } from '../common/names.js';
+import { holdsWords, wordsIn } from '../common/text-search.js';
 
 /*
  * How the hub reads a document for a caller: one select with the names its links carry (the
- * fund, the investment number and company, the person who classified it), each joined under the
- * caller's own row-level security, so a document attached to a position past their walls is not
- * there at all (migration 0011, SEC-5.3), and the latest extraction run per document read the
- * same way. The list, the review queue, the detail and the commands share these.
+ * fund, the investment number and company, the deal, the person who classified it), each joined
+ * under the caller's own row-level security, so a document attached to a position or a deal past
+ * their walls is not there at all (migrations 0011 and 0064, SEC-5.3), and the latest extraction
+ * run per document read the same way. The list, the review queue, the detail and the commands
+ * share these.
  */
 
 export const NOT_FOUND = 'Document not found';
@@ -31,9 +34,24 @@ export const INBOX = 'inbox';
 export const d = schema.document;
 const run = schema.extractionRun;
 
-/** The calendar day (UTC) a document was received, as an expected row carries it (expected.ts receivedOn): one expression for the tracker and the board. */
-export const receivedOnSql = (): SQL<string | null> =>
-  sql<string | null>`to_char(${d.receivedAt} at time zone 'UTC', 'YYYY-MM-DD')`;
+/**
+ * Documents of which each word of the search begins a word of the title, of the file name or of
+ * the text kept. A file name is one word to the text index when it is joined by underscores, so
+ * it is looked through as the names of a record are. The index keeps the text with its accents, so
+ * a word of the text is found as it is written there.
+ */
+export function documentHolds(search: string): SQL {
+  const parts = search.split(/\s+/).filter((part) => wordsIn(part).length > 0);
+  if (parts.length === 0) return sql`false`;
+  return sql`(${sql.join(
+    parts.map((part) => sql`(${holdsWords(d.searchText, part)} or ${found('document', part)})`),
+    sql` and `,
+  )})`;
+}
+
+/** The day a document was received in a time zone, by its name, as an expected row carries it (expected.ts receivedOn): one expression for the tracker and the board. */
+export const receivedOnSql = (zone: string): SQL<string | null> =>
+  sql<string | null>`to_char(${d.receivedAt} at time zone ${zone}, 'YYYY-MM-DD')`;
 const classifier = alias(schema.appUser, 'classifier');
 
 export const documentColumns = {
@@ -49,6 +67,8 @@ export const documentColumns = {
   investmentId: d.investmentId,
   investmentNumber: schema.investment.investmentNumber,
   companyName: schema.portfolioCompany.name,
+  opportunityId: d.opportunityId,
+  opportunityName: schema.opportunity.name,
   periodEnd: d.periodEnd,
   confidentiality: d.confidentiality,
   contentHash: d.contentHash,
@@ -79,6 +99,8 @@ export interface LoadedDocument {
   investmentId: string | null;
   investmentNumber: string | null;
   companyName: string | null;
+  opportunityId: string | null;
+  opportunityName: string | null;
   periodEnd: string | null;
   confidentiality: string;
   contentHash: string;
@@ -108,6 +130,7 @@ export function loadDocuments(
       schema.portfolioCompany,
       eq(schema.portfolioCompany.id, schema.investment.portfolioCompanyId),
     )
+    .leftJoin(schema.opportunity, eq(schema.opportunity.id, d.opportunityId))
     .leftJoin(classifier, eq(classifier.id, d.classifiedBy))
     .where(options.where)
     .orderBy(desc(d.indexedAt), desc(d.id))
@@ -152,6 +175,8 @@ export function toSummary(r: LoadedDocument, latestRun: LatestRun): DocumentSumm
     investmentId: r.investmentId,
     investmentNumber: r.investmentNumber,
     companyName: r.companyName,
+    opportunityId: r.opportunityId,
+    opportunityName: r.opportunityName,
     periodEnd: r.periodEnd !== null && isCalendarDate(r.periodEnd) ? r.periodEnd : null,
     confidentiality: documentConfidentialityOf(r.confidentiality),
     contentHash: r.contentHash,
@@ -200,6 +225,32 @@ export async function duplicatesOf(tx: Tx, documentId: string): Promise<Document
   }));
 }
 
+/**
+ * The files of the book that hold the same content, newest first: what was read from a document is
+ * found by what is in it, however it came in (decision 0041, D24). One of whose rows the caller
+ * may read none is not there, so it tells of no record behind a wall (SEC-5.3), and a role that
+ * reads no file of the book has none.
+ */
+async function takenInAs(
+  tx: Tx,
+  contentHash: string,
+): Promise<NonNullable<DocumentDetail['takenInAs']>> {
+  const f = schema.intakeFile;
+  const r = schema.intakeRow;
+  const files = await tx
+    .select({ fileId: f.id, receivedAt: f.receivedAt })
+    .from(f)
+    .where(
+      and(
+        eq(f.source, 'book'),
+        sql`${f.reading} ->> 'fileHash' = ${contentHash}`,
+        exists(tx.select({ id: r.id }).from(r).where(eq(r.intakeFileId, f.id))),
+      ),
+    )
+    .orderBy(desc(f.receivedAt), desc(f.id));
+  return files.map(({ fileId, receivedAt }) => ({ fileId, receivedAt: receivedAt.toISOString() }));
+}
+
 /** The document as the detail answers it, or null when the caller cannot see it. */
 export async function loadDetail(tx: Tx, documentId: string): Promise<DocumentDetail | null> {
   const rows = await loadDocuments(tx, { where: eq(d.id, documentId), limit: 1 });
@@ -209,6 +260,7 @@ export async function loadDetail(tx: Tx, documentId: string): Promise<DocumentDe
   return {
     ...toSummary(row, runs.get(row.id) ?? null),
     duplicates: await duplicatesOf(tx, row.id),
+    takenInAs: await takenInAs(tx, row.contentHash),
   };
 }
 

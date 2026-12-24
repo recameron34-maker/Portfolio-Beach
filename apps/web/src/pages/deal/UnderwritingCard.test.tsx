@@ -2,9 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { LISTS } from '@pb/contracts';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
+import { downloadOf, exportRoute, shownTable } from '../../test/downloads.js';
 import { sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
+import { differences } from '../../test/same-table.js';
+import { TablesOf } from '../../components/DownloadTable.js';
 import { MISSING } from '../../lib/format.js';
 import { UnderwritingCard } from './UnderwritingCard.js';
 import {
@@ -141,6 +145,36 @@ describe('deal workspace: the position against the base case', () => {
     );
   });
 
+  it('says in the file of the drivers up to which quarter they were earned', async () => {
+    mockApi({ [UW_PATH]: ok(readFixture()), '/api/v1/exports': exportRoute });
+    renderWithQuery(
+      <TablesOf id={UW_INVESTMENT} name="INV-0001 Saltmarsh Holdings">
+        <UnderwritingCard id={UW_INVESTMENT} company="Saltmarsh Holdings" />
+      </TablesOf>,
+    );
+    await screen.findByRole('table', { name: 'Value creation against plan' });
+    const { file } = await downloadOf(LISTS['deal.plan_progress'].title);
+    expect(file.about.get('As of')).toBe('2023-06-30');
+  });
+
+  it('gives every version of the base case as the table under them', async () => {
+    const versions = [
+      caseFixture(),
+      reunderwriteFixture({ state: 'Withdrawn', withdrawnReason: 'Confirmed on the wrong model' }),
+    ];
+    mockApi({ [UW_PATH]: ok(readFixture({ versions })), '/api/v1/exports': exportRoute });
+    renderWithQuery(
+      <TablesOf id={UW_INVESTMENT} name="INV-0001 Saltmarsh Holdings">
+        <UnderwritingCard id={UW_INVESTMENT} company="Saltmarsh Holdings" />
+      </TablesOf>,
+    );
+    const { title } = LISTS['deal.cases'];
+    await screen.findByRole('table', { name: title });
+    const { file } = await downloadOf(title);
+    expect(file.rows).toHaveLength(2);
+    expect(differences(shownTable(title), file)).toEqual([]);
+  });
+
   it('shows the case compared: its terms, who entered and confirmed it, its source and its plan', async () => {
     mockApi({ [UW_PATH]: ok(readFixture()) });
     show();
@@ -170,6 +204,34 @@ describe('deal workspace: the position against the base case', () => {
     expect(screen.queryByRole('combobox', { name: 'Compared with' })).not.toBeInTheDocument();
   });
 
+  it('says the one note of a case from a file once, as its source or as its reason', async () => {
+    const kept = 'Sponsor base case model, held in the deal folder';
+    const source = { document: null, page: null, locator: null, note: kept };
+    const cases = (note: string, revisionReason: string | null = null) =>
+      mockApi({
+        [UW_PATH]: ok(readFixture({ versions: [caseFixture({ note, source, revisionReason })] })),
+      });
+    cases(kept);
+    show();
+    const table = await screen.findByRole('table', { name: 'Entry case, terms' });
+    expect(within(table).getAllByText(kept)).toHaveLength(1);
+    expect(table).not.toHaveTextContent('Note');
+    cleanup();
+    cases('The exit was moved out', 'The exit was moved out');
+    show();
+    expect(await screen.findByRole('table', { name: 'Entry case, terms' })).toHaveTextContent(
+      'Reason for the revisionThe exit was moved out',
+    );
+    expect(screen.getAllByText('The exit was moved out')).toHaveLength(1);
+    cleanup();
+    // A note of its own is shown as one.
+    cases('Leverage was raised in year two');
+    show();
+    expect(await screen.findByRole('table', { name: 'Entry case, terms' })).toHaveTextContent(
+      'NoteLeverage was raised in year two',
+    );
+  });
+
   it('compares with the entry case until the reader picks a later version, and links its source document', async () => {
     const versions = [caseFixture(), reunderwriteFixture()];
     mockApi({
@@ -197,7 +259,7 @@ describe('deal workspace: the position against the base case', () => {
     expect(block).toHaveTextContent('Reason for the revisionSponsor re-underwrote after the 2022');
     expect(screen.getByTestId('underwriting-source')).toHaveAttribute(
       'href',
-      `/documents/${UW_ID.document}`,
+      `/documents/${UW_ID.document}?page=12`,
     );
     expect(block).toHaveTextContent(
       'SourceSaltmarsh Holdings sponsor model 2023, page 12, Base case!B14',

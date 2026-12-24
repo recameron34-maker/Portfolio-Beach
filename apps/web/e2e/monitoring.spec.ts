@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { addDays, latestQuarterEndOnOrBefore } from '@pb/calc';
@@ -8,16 +7,16 @@ import { generateDataset, generateDocuments } from '@pb/synthetic';
 import type { DocumentSet } from '@pb/synthetic';
 import brand from '../../../config/brand.json' with { type: 'json' };
 import definitions from '../../../config/definitions.json' with { type: 'json' };
+import { differences, downloadOf, shownTable } from './downloads.js';
 import { loadDataset, signInAs, switchTo, walledDeal } from './fixtures.js';
 
 /**
  * The monitoring board (docs/04 M9, decision 0012) over the real API: after the document set is
- * indexed, the quarter's expected documents are generated and a batch has run over the quarter's
- * reports, operations reads the board under the Portfolio tabs, pins the quarter, moves the
+ * indexed and a batch has run over the quarter's reports, operations reads the board under the Portfolio tabs, pins the quarter, moves the
  * as-of day past the grace period and past the missing threshold and sees the late_financials
  * investment turn late, then missing; the rows with a run show its state, its flags and a link
  * to its review; a quarter the record approved shows as approved (with the placeholder where the
- * seed recorded no time); the CSV export holds the header plus one line per row the reader sees;
+ * seed recorded no time); the download holds the board row by row as the reader sees it;
  * the walled position is absent for a non-member and present for a wall member (SEC-5.3).
  * Everything is built from the dataset the API is seeded with (small profile, seed 42), so the
  * expectations name the rows; the positions on the board are read from the API at run time,
@@ -31,8 +30,8 @@ const dueDate = addDays(quarterEnd, definitions.documents.expectedDueDaysAfterQu
 const lateDay = addDays(dueDate, definitions.documents.lateAfterDays + 1);
 const missingDay = addDays(dueDate, definitions.documents.missingAfterDays + 1);
 const walled = walledDeal(d);
-const late = set.expectations.lateFinancials;
-if (late === null) throw new Error('the document set names no late_financials investment');
+const leftOut = set.expectations.lateFinancials;
+if (leftOut === null) throw new Error('the document set names no late_financials investment');
 
 /** The positions the seed holds on the quarter end, as the API's loaders judge them: entered by then and not exited by then. */
 const seededHeld = full.investments.filter(
@@ -62,6 +61,8 @@ interface IndexCounts {
 }
 
 interface BoardRow {
+  investmentId: string;
+  documentId: string | null;
   investmentNumber: string;
   companyName: string;
   documentStatus: string;
@@ -83,23 +84,16 @@ const asUser = (externalId: string): Record<string, string> => ({
 
 /**
  * What the board reads, staged through the API as the intake spec does: the document set that
- * scripts/e2e-api.mjs wrote into the store is indexed, the quarter's expected documents are
- * generated, ai.extraction is switched on (audited, as platform_admin) and a batch runs over the
- * quarter's reports so the rows carry runs. Every call is idempotent or additive, since the specs
- * share one API process: a second index finds everything unchanged, a second generation counts
- * the rows as existing, a second batch adds newer runs.
+ * scripts/e2e-api.mjs wrote into the store is indexed, ai.extraction is switched on (audited, as
+ * platform_admin) and a batch runs over the quarter's reports so the rows carry runs. Every call
+ * is idempotent or additive, since the specs share one API process: a second index finds
+ * everything unchanged, a second batch adds newer runs.
  */
 async function prepare(request: APIRequestContext): Promise<void> {
   const index = await request.post('/api/v1/documents/index', { headers: asUser('ops.one') });
   expect(index.ok(), `index answered ${index.status()}`).toBe(true);
   const counts = (await index.json()) as IndexCounts;
   expect(counts.indexed + counts.duplicates + counts.unchanged).toBe(set.expectations.total);
-
-  const generated = await request.post('/api/v1/expected-documents/generate', {
-    headers: asUser('ops.one'),
-    data: { periodEnd: quarterEnd },
-  });
-  expect(generated.status(), `generate answered ${generated.status()}`).toBe(201);
 
   const flag = await request.patch('/api/v1/flags/ai.extraction', {
     headers: asUser('admin.one'),
@@ -147,6 +141,19 @@ async function heldPositions(
   return positions.items;
 }
 
+/**
+ * A position whose report of the quarter has not come: the one the document set leaves out. A
+ * journey that ran earlier may have added its figures from the update workbook, which answers the
+ * report as well; then it is the position that a journey made of a deal, which has no report yet.
+ */
+async function withoutReport(request: APIRequestContext): Promise<BoardRow> {
+  const { rows } = await boardFor(request, 'ops.one', quarterEnd);
+  const open = rows.filter((row) => row.documentStatus === 'expected');
+  const found = open.find((row) => row.investmentId === leftOut?.investmentId) ?? open[0];
+  if (found === undefined) throw new Error('every position has its report of the quarter');
+  return found;
+}
+
 const boardTable = (page: Page) => page.getByRole('table', { name: 'Monitoring board' });
 const rowFor = (page: Page, investmentNumber: string) =>
   boardTable(page).getByRole('row').filter({ hasText: investmentNumber });
@@ -167,8 +174,9 @@ test('operations reads the board, sees the late report turn late then missing, t
   page,
 }) => {
   test.setTimeout(180_000);
-  expect(late.periodEnd, 'the absent report is the latest quarter').toBe(quarterEnd);
+  expect(leftOut.periodEnd, 'the absent report is the latest quarter').toBe(quarterEnd);
   await prepare(page.request);
+  const late = await withoutReport(page.request);
 
   // The positions each reader is served: every seeded position outside the wall reaches
   // operations and the walled one never does; the wall member is served exactly one more, the
@@ -253,10 +261,10 @@ test('operations reads the board, sees the late report turn late then missing, t
   for (const r of board.rows.filter((row) => row.documentStatus === 'received')) {
     const row = rowFor(page, r.investmentNumber);
     await expect(row).toContainText('Received');
-    await expect(row.getByRole('link', { name: `Document, ${r.companyName}` })).toHaveAttribute(
-      'href',
-      /^\/documents\/[0-9a-f-]{36}$/,
-    );
+    const paper = row.getByRole('link', { name: `Document, ${r.companyName}` });
+    // Where its figures were added without the report, there is no document to open.
+    if (r.documentId === null) await expect(paper).toHaveCount(0);
+    else await expect(paper).toHaveAttribute('href', `/documents/${r.documentId}`);
   }
 
   // A quarter the record approved reads as approved; the seed records no time, so the page says
@@ -276,26 +284,14 @@ test('operations reads the board, sees the late report turn late then missing, t
   for (const r of board.rows.filter((row) => row.approval === 'pending'))
     await expect(rowFor(page, r.investmentNumber)).toContainText('Pending');
 
-  // The export is the same rows as CSV: the header line plus one line per row, nothing else.
-  const [download] = await Promise.all([
-    page.waitForEvent('download'),
-    page.getByRole('button', { name: 'Export CSV' }).click(),
-  ]);
-  expect(download.suggestedFilename()).toBe(`monitoring-board-${quarterEnd}.csv`);
-  const saved = await download.path();
-  const lines = readFileSync(saved, 'utf8').split('\n');
-  expect(lines[0]).toBe(
-    'investmentNumber,companyName,vehicleName,sponsorFundName,dealType,periodEnd,documentStatus,dueDate,ageDays,runState,flagsCount,approval,approvedAt,investmentId,expectedDocumentId,documentId,runId',
-  );
-  expect(lines[lines.length - 1]).toBe('');
-  expect(lines).toHaveLength(board.rows.length + 2);
-  expect(lines.some((line) => line.includes(walled.companyName))).toBe(false);
-  const lateLine = lines.find((line) => line.startsWith(`${late.investmentNumber},`));
-  expect(lateLine).toBeDefined();
-  expect(lateLine).toContain(`,${quarterEnd},missing,${dueDate},`);
-  await expect(page.getByTestId('monitoring-action-status')).toContainText(
-    `Exported ${board.rows.length} rows to monitoring-board-${quarterEnd}.csv`,
-  );
+  // The file is the board as it stands, row by row, for the quarter and the day it was judged on.
+  const { name, file } = await downloadOf(page, 'Monitoring board');
+  expect(name).toMatch(/^monitoring-board-\d{4}-\d{2}-\d{2}\.xlsx$/);
+  expect(differences(await shownTable(page, 'Monitoring board'), file)).toEqual([]);
+  expect(file.rows).toHaveLength(board.rows.length);
+  expect(file.about.get('Filter: Quarter')).toBe(shownDate(quarterEnd));
+  expect(file.about.get('As of')).toBe(missingDay);
+  expect(JSON.stringify(file)).not.toContain(walled.companyName);
 
   // A wall member sees the walled position's row as well.
   await switchTo(page, 'deal.three', d);
@@ -310,7 +306,7 @@ test('a viewer reads the board and may export it; nothing on it writes', async (
   await page.goto('/portfolio/monitoring');
   await expect(page.getByTestId('monitoring-board')).toBeVisible();
   await expect(page.getByTestId('monitoring-tiles')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Export CSV' })).toBeEnabled();
-  // The export in the page header is the only button: no command reaches a record from this page.
+  await expect(page.getByRole('button', { name: 'Download: Monitoring board' })).toBeEnabled();
+  // The board itself has no button: no command reaches a record from it.
   await expect(page.getByTestId('monitoring-board').getByRole('button')).toHaveCount(0);
 });

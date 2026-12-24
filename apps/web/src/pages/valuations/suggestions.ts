@@ -157,7 +157,7 @@ const SOURCE_NOUN: Readonly<Record<SuggestionBasis, string>> = {
   held_multiple: "the report's indication",
 };
 
-const SHARE_KEY = 'investor_share_pct';
+export const SHARE_KEY = 'investor_share_pct';
 
 const SCALED_MARK =
   'The last Locked mark, scaled by the change in equity value (enterprise value less net debt).';

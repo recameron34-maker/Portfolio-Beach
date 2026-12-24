@@ -51,12 +51,20 @@ for (const name of [manifest.worker, ...manifest.files])
     read('dist-browser', name),
   ]);
 
+// A person's computer keeps another time and speaks another language than a server. The days of
+// what happened are those of its own time zone, so Node, which this is compared with, counts them
+// there too; on nothing else of it may an answer depend.
+const ELSEWHERE = { timeZone: 'America/Chicago', locale: 'de-DE' };
 // This process is the host. The computer in front of it, where the browser runs, is seven minutes
 // behind, and nothing on record may show that.
-const clock = new HostClock(7 * 60_000);
+const clock = new HostClock(7 * 60_000, ELSEWHERE.timeZone);
 Date.now = () => clock.nowMs();
 
+/** What only a book from before the newest step needs, and everything that was asked for. */
+const earlierBook = `/engine/${manifest.files.find((name) => name.startsWith('earlier-book.'))}`;
+const asked = new Set();
 const server = createServer((request, response) => {
+  asked.add(request.url);
   if (request.url === '/forbidden')
     request.on('data', (report) => complaints.push(`forbidden: ${report}`));
   const [type, content] = site.get(request.url) ?? ['text/plain'];
@@ -73,9 +81,6 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 
 // ---- The page ----------------------------------------------------------------------------------
 
-// A person's computer keeps another time and speaks another language than a server, and no answer
-// may depend on either: Node, which this is compared with, runs on the settings of the machine.
-const ELSEWHERE = { timeZone: 'America/Chicago', locale: 'de-DE' };
 const browser = await chromium.launch({
   env: { ...process.env, TZ: ELSEWHERE.timeZone },
   ...(process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {}),
@@ -145,7 +150,9 @@ const answered = (lists) => {
 const withoutMoments = (lists) =>
   [...lists].map(([path, answer]) => [path, answer.replaceAll(/"at":"[^"]*"/g, '"at":""')]);
 
-const sizes = [...site].filter(([at]) => at.startsWith('/engine/')).map(([, [, bytes]]) => bytes);
+const sizes = [...site]
+  .filter(([at]) => at.startsWith('/engine/') && at !== earlierBook)
+  .map(([, [, bytes]]) => bytes);
 say(
   `to load: ${size(sizes.reduce((sum, { length }) => sum + length, 0))}; the program is ${size(sizes[0].length)} of it, and ${size(gzipSync(sizes[0]).length)} where the host compresses it`,
 );
@@ -230,11 +237,14 @@ try {
   const pages = await ask(send, 'seat', 'GET', `/api/v1/documents/${document.id}/pages`, 200);
   deepStrictEqual(pages.json().pages, [{ number: 1, lines: document.lines }]);
 
-  // A book from an earlier version: its tables are made here, step by step, and brought forward.
+  // A book from an earlier version starts from the database of the first ones, which nobody else
+  // has to load, and is brought forward. Node makes its tables step by step, and it is the same.
   const before = await openBook(null, { migrations: migrations.slice(0, -1) });
   const earlier = await writeBook(before);
   await before.close();
+  ok(!asked.has(earlierBook), 'a book of this version loaded the database of the first ones');
   await timed('a book of an earlier version opened', () => reopen(earlier));
+  ok(asked.has(earlierBook), 'a book of an earlier version was made step by step');
   const forward = await Engine.start({ ...START, book: earlier }, inNode);
   deepStrictEqual(rowsOf(await book()), rowsOf(await forward.book()));
   await forward.close();

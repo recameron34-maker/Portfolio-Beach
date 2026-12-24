@@ -2,7 +2,6 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { latestQuarterEndOnOrBefore } from '@pb/calc';
 import { generateDataset, lookthroughExtract, weeklyValues } from '@pb/synthetic';
 import { ANALYTICS_TABS, DEAL_TABS } from '../src/app/nav.js';
 import {
@@ -31,6 +30,10 @@ const full = generateDataset({ profile: 'small', seed: 42 });
 const weeklyDefects = weeklyValues(full, { scenario: 'defects' });
 const cleanExtract = lookthroughExtract(full, { scenario: 'clean' });
 
+// Each of these tests signs in and stages what it needs by itself. Marked so, Playwright may deal
+// them out over the parts CI runs side by side: the file alone takes 22 minutes there.
+test.describe.configure({ mode: 'parallel' });
+
 test.beforeAll(() => {
   // The e2e API reads the look-through folder under its scratch (scripts/e2e-api.mjs sets
   // PB_DROP_ROOT there); the folder provider reads <asOf>.json at request time.
@@ -58,39 +61,6 @@ test('home, portfolio and one-pager @a11y', async ({ page }) => {
   await page.goto('/portfolio');
   await page.getByTestId('portfolio-count').waitFor();
   await expectNoSeriousViolations(page);
-  // A column's filter floats over the grid: it stands on the card, as a menu of the app does, and
-  // its placeholder is the muted text (the grid's own menu grey and placeholder fail the brand).
-  const grid = page.getByTestId('portfolio-grid');
-  const company = grid.locator('.ag-header-cell[col-id="companyName"]');
-  await company.hover();
-  await company.locator('.ag-header-cell-filter-button').click();
-  const filter = page.locator('.ag-popup .ag-filter');
-  await filter.waitFor();
-  const painted = await page.evaluate(() => {
-    const token = (name: string): string => {
-      const probe = document.body.appendChild(document.createElement('span'));
-      probe.style.color = `var(${name})`;
-      const colour = getComputedStyle(probe).color;
-      probe.remove();
-      return colour;
-    };
-    const menu = document.querySelector('.ag-popup .ag-menu');
-    const input = document.querySelector('.ag-popup input.ag-input-field-input');
-    return {
-      card: token('--pb-card'),
-      muted: token('--pb-muted'),
-      menu: menu === null ? '' : getComputedStyle(menu).backgroundColor,
-      field: input === null ? '' : getComputedStyle(input).backgroundColor,
-      placeholder: input === null ? '' : getComputedStyle(input, '::placeholder').color,
-      shadow: menu === null ? '' : getComputedStyle(menu).boxShadow,
-    };
-  });
-  expect(painted.menu).toBe(painted.card);
-  expect(painted.field).toBe(painted.card);
-  expect(painted.placeholder).toBe(painted.muted);
-  expect(painted.shadow).not.toContain('rgba(0, 0, 0');
-  await expectNoSeriousViolations(page);
-  await page.keyboard.press('Escape');
   await page.goto(`/portfolio/${walledDeal(d).id}`);
   await page.getByTestId('detail-banner').waitFor();
   await expectNoSeriousViolations(page);
@@ -133,9 +103,10 @@ test('the skip link takes the keyboard past the navigation to the page @a11y', a
 test('the phone bar and its navigation drawer @a11y', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signInAs(page, 'ops.one', d);
-  await page.getByTestId('home-tiles').waitFor();
+  // A phone opens on what waits for the person holding it (decision 0041 D32).
+  await page.getByTestId('work-line').first().waitFor();
   // The data rule stays in the bar, the navigation waits in the drawer.
-  await expect(page.getByRole('status')).toContainText('synthetic data only');
+  await expect(page.getByRole('status').filter({ hasText: 'synthetic data only' })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
   await expectNoSeriousViolations(page);
   await page.getByRole('button', { name: 'Open navigation' }).click();
@@ -169,7 +140,7 @@ test('a phone does not zoom the page in on a field that is tapped', async ({ pag
   await page.setViewportSize({ width: 390, height: 844 });
   await signInAs(page, 'ops.one', d);
   await page.goto('/documents');
-  await page.getByRole('searchbox').or(page.getByLabel('Search')).first().waitFor();
+  await page.getByRole('main').getByRole('searchbox').waitFor();
   expect(await fieldsThatZoom(page), 'the filters of a list').toEqual([]);
   // A form beside the page: words, a date, a number, a list that is typed into and a long note.
   await page.goto('/portfolio');
@@ -351,7 +322,21 @@ test('charts draw and grow in once and are still under reduced motion @a11y', as
 /** A page to scan and what shows once its own data has arrived. */
 interface Visit {
   path: string;
+  /** How it is opened, where its address alone does not lead there. */
+  open?: (page: Page) => Promise<void>;
   ready: (page: Page) => Locator;
+}
+
+/** Home by its link: on a phone the portal's own address opens My work (decision 0041 D32). */
+async function openHome(page: Page): Promise<void> {
+  await page.goto('/work');
+  await page.getByTestId('work-line').first().waitFor();
+  const menu = page.getByRole('button', { name: 'Open navigation' });
+  if (await menu.isVisible()) await menu.click();
+  await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: 'Home', exact: true })
+    .click();
 }
 
 const heading = (page: Page): Locator => page.getByRole('heading', { level: 1 });
@@ -370,6 +355,8 @@ const openDeal = idOf(
   ),
   'active equity position outside the wall',
 ).id;
+/** Its company, whose page has its quarters, its values and the fund that holds it too. */
+const company = full.investments.find((i) => i.id === openDeal)?.portfolioCompanyId ?? '';
 /** The vehicle with client commitments (two clients in one fund). */
 const vehicle = idOf(
   full.vehicles.find((v) => v.name === 'Beach CV Opportunities I'),
@@ -385,6 +372,7 @@ const sponsor = idOf(
     .sort((a, b) => b.active - a.active || a.id.localeCompare(b.id))[0],
   'sponsor',
 ).id;
+const client = idOf(full.clients[0], 'client').id;
 const notice = idOf(
   full.capitalNotices.find((n) => n.scenarioTag === 'wire_change'),
   'wire change notice',
@@ -396,10 +384,19 @@ const wire = idOf(
 ).id;
 
 const PORTFOLIO_PAGES: Visit[] = [
-  { path: '/', ready: (p) => p.getByTestId('home-tiles') },
+  { path: '/', open: openHome, ready: (p) => p.getByTestId('home-tiles') },
+  { path: '/work?who=everyone', ready: (p) => p.getByTestId('work-line') },
+  // The team schedule as a week, a month and a list (decision 0041 D50).
+  ...['', '?view=month', '?view=list'].map((view) => ({
+    path: `/schedule${view}`,
+    ready: (p: Page) =>
+      p.getByTestId('schedule-body').getByRole('button', { name: /Weekly meeting of the team/ }),
+  })),
   ...ANALYTICS_TABS.map((t) => ({ path: t.to, ready: heading })),
   { path: '/portfolio/watchlist', ready: heading },
   { path: '/portfolio/monitoring', ready: (p) => p.getByTestId('monitoring-board') },
+  { path: '/portfolio/companies', ready: (p) => p.getByTestId('company-tiles') },
+  { path: `/portfolio/companies/${company}`, ready: (p) => p.getByTestId('company-banner') },
   { path: '/portfolio/vehicles', ready: (p) => p.getByRole('table', { name: 'Vehicles' }) },
   { path: `/portfolio/vehicles/${vehicle}`, ready: (p) => p.getByTestId('vehicle-banner') },
   { path: '/sponsors', ready: (p) => p.getByRole('table', { name: 'Sponsors' }) },
@@ -409,6 +406,8 @@ const WORKFLOW_PAGES: Visit[] = [
   { path: '/valuations', ready: heading },
   { path: '/capital-activity', ready: heading },
   { path: '/capital-activity/commitments', ready: heading },
+  // The ledger (decision 0041 D27): the title stays while the payments load.
+  { path: '/capital-activity/cash-flows', ready: (p) => p.getByTestId('cash-flow-totals') },
   { path: `/capital-activity/${notice}`, ready: heading },
   // Phase 3 W2: capital activity (M16), the wire register, one instruction and the trade tickets.
   { path: '/capital-activity/wires', ready: (p) => p.getByTestId('wire-register') },
@@ -419,6 +418,7 @@ const WORKFLOW_PAGES: Visit[] = [
   // Reporting packages (decision 0024): the list as operations reads it, with none started.
   { path: '/reporting/packages', ready: (p) => p.getByTestId('packages-card') },
   { path: '/reporting/clients', ready: heading },
+  { path: `/reporting/clients/${client}`, ready: (p) => p.getByTestId('client-banner') },
   { path: '/assistants', ready: heading },
 ];
 const ADMIN_PAGES: Visit[] = [
@@ -476,7 +476,7 @@ const dealTabs = (id: string): Visit[] =>
 async function scanPages(page: Page, visits: readonly Visit[]): Promise<void> {
   const findings: string[] = [];
   for (const visit of visits) {
-    await page.goto(visit.path);
+    await (visit.open === undefined ? page.goto(visit.path) : visit.open(page));
     await visit.ready(page).first().waitFor();
     await page.waitForLoadState('networkidle');
     await expect(page.locator('[aria-busy="true"], .fui-Spinner')).toHaveCount(0, {
@@ -530,19 +530,14 @@ async function stageIntakePages(page: Page): Promise<Visit[]> {
 }
 
 /**
- * What the documents pages need before they can be scanned: the store indexed and the latest
- * quarter's expected rows generated, as operations through the API (both idempotent). Then the
- * hub, the newest document, the document waiting for review with its classify form (the scan,
- * until a journey classifies it), the review queue and the expected-document tracker.
+ * What the documents pages need before they can be scanned: the store indexed, as operations
+ * through the API (idempotent). Then the hub, the newest document, the document waiting for review
+ * with its classify form (the scan, until a journey classifies it), the review queue and the
+ * expected-document tracker.
  */
 async function documentPages(page: Page): Promise<Visit[]> {
   const headers = { authorization: 'Bearer ops.one' };
   expect((await page.request.post('/api/v1/documents/index', { headers })).ok()).toBe(true);
-  const generated = await page.request.post('/api/v1/expected-documents/generate', {
-    headers,
-    data: { periodEnd: latestQuarterEndOnOrBefore(full.asOf) },
-  });
-  expect(generated.ok()).toBe(true);
   const firstOf = async (path: string): Promise<string | undefined> => {
     const body = (await (await page.request.get(path, { headers })).json()) as {
       items: { id: string }[];

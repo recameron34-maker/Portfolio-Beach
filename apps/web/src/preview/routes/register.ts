@@ -26,10 +26,10 @@ import {
   recentVerifiedChange,
   registerViewOf,
   releaseOf,
-  utcDateOf,
 } from '@pb/workflows';
 import type { CounterpartyKeys, RegisterView as RegisterViewOf } from '@pb/workflows';
 import { z } from 'zod';
+import { dayOf } from '../../lib/day.js';
 import type { Recordings } from '../fixtures.js';
 import { ensureNotices, ensureTickets, ensureWires, readAny } from '../state.js';
 import type {
@@ -303,7 +303,6 @@ export function controlDetailOf(
   const keys = counterpartyOfNotice(ctx.recordings, recorded);
   const register = registerOf(wires.values(), keys);
   const pending = pendingChange(register, asOf, HOLD_DAYS);
-  const changedOn = pending === null ? null : utcDateOf(pending.proposedAt);
   const wireChangeHold =
     pending === null
       ? null
@@ -318,9 +317,9 @@ export function controlDetailOf(
       ? null
       : settled.abs().toFixed(2);
   const notes: string[] = [];
-  if (wireChangeHold !== null && changedOn !== null && !isSettled(sim.row.state))
+  if (pending !== null && wireChangeHold !== null && !isSettled(sim.row.state))
     notes.push(
-      `Wire instructions changed on ${fmtDate(changedOn)}; release is held until ${fmtDate(wireChangeHold.until)} (SEC-12.3).`,
+      `Wire instructions changed on ${fmtDate(dayOf(pending.proposedAt))}; release is held until ${fmtDate(wireChangeHold.until)} (SEC-12.3).`,
     );
   if (settledAmount === null)
     notes.push(

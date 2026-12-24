@@ -12,6 +12,7 @@ import {
 } from '../../../test/fixtures-packages.js';
 import {
   beginNavCell,
+  cashCell,
   changeLogRows,
   clientShareRows,
   endNavCell,
@@ -22,6 +23,7 @@ import {
   markCell,
   NEW_THIS_QUARTER,
   NO_END_MARK,
+  NO_PAYMENTS,
   NO_START_MARK,
   overridesOf,
   RESULT_WORDS,
@@ -178,6 +180,18 @@ describe('the figures of a position', () => {
     expect(NO_END_MARK).toBe('Not calculable: no locked mark on or before the end of the quarter');
     // The begin NAV it does have is still shown.
     expect(beginNavCell(noEnd)).toEqual({ text: '$11.9M' });
+  });
+
+  it('shows the placeholder for payments that are not on record, never nothing paid or received', () => {
+    expect(cashCell(held.contributions)).toEqual({ text: '$0.3M' });
+    expect(cashCell('0')).toEqual({ text: '$0.0M' });
+    expect(cashCell(null)).toEqual({ text: MISSING, why: NO_PAYMENTS });
+    expect(NO_PAYMENTS).toBe('Not calculable: payments of the quarter are not on record');
+    // A sale nobody recorded the money of: it starts and ends, and its gain is open.
+    const unpaid = line({ distributions: null, gainLoss: null, endNav: '0' });
+    expect(gainLossCell(unpaid)).toEqual({ text: MISSING, why: NO_PAYMENTS });
+    const entry = line({ enteredInPeriod: true, beginNav: null, contributions: null });
+    expect(gainLossCell({ ...entry, gainLoss: null })).toEqual({ text: MISSING, why: NO_PAYMENTS });
   });
 
   it('does not guess the quarter of a mark the package did not record', () => {

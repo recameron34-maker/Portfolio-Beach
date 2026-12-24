@@ -1,9 +1,11 @@
 import type { BookKind } from '@pb/contracts';
+import { columnLetters } from '@pb/xlsx';
 import { describe, expect, it } from 'vitest';
 import { columnLines, gridOf, LISTS, readSheets, saidLines, sheetOf } from './fixtures.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookFieldsOf } from './kinds.js';
 import type { BookField } from './kinds.js';
 import type { BookCell, BookGrid } from './reading.js';
+import { valueKindOf } from './value-kinds.js';
 
 /*
  * The workbook the portal itself gives out, blank or with everything on record: a sheet for each
@@ -23,6 +25,7 @@ function exampleOf({
   type,
   domain,
   label,
+  counts,
 }: BookField): [value: string, cell: string | BookCell] {
   switch (type) {
     case 'amount':
@@ -32,6 +35,8 @@ function exampleOf({
       return ['0.125', number('0.125', true)];
     case 'multiple':
       return ['1.85', number('1.85')];
+    case 'quantity':
+      return counts === 'ratio' ? ['2', '2:1'] : ['1250000.5', number('1250000.5')];
     case 'count':
       return ['2', number('2')];
     case 'year':
@@ -45,6 +50,8 @@ function exampleOf({
     }
     case 'currency':
       return ['USD', 'USD'];
+    case 'country':
+      return ['US', 'United States'];
     case 'email':
       return ['jordan@example.com', 'jordan@example.com'];
     case 'flag':
@@ -89,9 +96,7 @@ describe('the workbook the portal gives out', () => {
     const sheet = sheetOf(reading);
     expect(sheet).toMatchObject({ use: true, kind, confidence: 'sure', headerRow: 2, needs: [] });
     expect(columnLines(sheet)).toEqual(
-      fields.map(
-        (field, i) => `${String.fromCharCode(65 + i)} ${headingOf(kind, field)}: ${field.key}`,
-      ),
+      fields.map((field, i) => `${columnLetters(i)} ${headingOf(kind, field)}: ${field.key}`),
     );
     expect(reading.rows.map(({ values }) => values)).toEqual([
       Object.fromEntries(fields.map((field) => [field.key, exampleOf(field)[0]])),
@@ -119,5 +124,45 @@ describe('the workbook the portal gives out', () => {
     expect(reading.rows.map(({ kind }) => kind)).toEqual(
       BOOK_KIND_ORDER.filter((kind) => filled.has(kind)),
     );
+  });
+
+  it('takes nothing from the sheet in front that says what the file is', () => {
+    const vehicles = sheetFor('vehicle', [fieldsOf('vehicle').map((field) => exampleOf(field)[1])]);
+    const about = gridOf('About this file', [
+      ['Everything on record'],
+      ['What it is', 'Every record of the portal, a sheet for each kind.'],
+      ['As of', 'Sep 30, 2026'],
+      ['Currency', 'USD'],
+      ['Rows', number('1')],
+      ['Made by', 'Avery Example'],
+    ]);
+    const reading = readSheets([about, vehicles]);
+    expect(saidLines(sheetOf(reading, 'About this file'))).toEqual([
+      'note: It explains the workbook and holds no records.',
+    ]);
+    expect(reading.rows).toEqual(readSheets(vehicles).rows);
+  });
+});
+
+describe('what the value of a field is in a file that is taken away', () => {
+  it('is a figure, a day or a year for each field that holds one, and words for the rest', () => {
+    const kinds = new Map(
+      BOOK_KIND_ORDER.flatMap((kind) =>
+        fieldsOf(kind).map((field) => [field.type, valueKindOf(field)] as const),
+      ),
+    );
+    expect(Object.fromEntries(kinds)).toMatchObject({
+      amount: 'money',
+      percent: 'percent',
+      multiple: 'multiple',
+      quantity: 'number',
+      year: 'year',
+      date: 'day',
+      quarter_end: 'day',
+      name: 'text',
+      term: 'text',
+      country: 'text',
+      flag: 'text',
+    });
   });
 });

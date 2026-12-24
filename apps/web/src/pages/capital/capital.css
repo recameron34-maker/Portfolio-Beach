@@ -10,10 +10,18 @@
 .pb-toolbar .pb-cap-filter.is-wide {
   width: 260px;
 }
+/* The first and the last day stay together where the row breaks. */
+.pb-cap-days {
+  display: flex;
+  gap: var(--pb-space-4);
+}
 @media (max-width: 760px) {
   .pb-toolbar .pb-cap-filter,
   .pb-toolbar .pb-cap-filter.is-wide {
     width: 100%;
+  }
+  .pb-cap-days {
+    display: contents;
   }
 }
 
@@ -70,6 +78,46 @@
 /* Over-called: a watch dot and the word on the figure's line, before the figure. */
 .pb-cap-overcalled {
   margin-right: var(--pb-space-2);
+}
+
+/* Cash flows: what the payments come to, by type once opened, and the payments. A figure and the
+   buttons of a row stay on one line; where a payment came from takes the room that is left. */
+.pb-cap-adds-up {
+  display: grid;
+  /* No wider than the page: on a phone its tables scroll in their own frame. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--pb-space-2);
+  margin-bottom: var(--pb-space-5);
+}
+.pb-cap-adds-up > p {
+  margin: 0;
+}
+.pb-cap-adds-up .pb-table-wrap {
+  margin-top: var(--pb-space-3);
+}
+.pb-cap-sums {
+  max-width: 880px;
+}
+.pb-cap-sums .num,
+.pb-cap-payments .num {
+  width: 1%;
+  white-space: nowrap;
+}
+.pb-cap-source {
+  min-width: 22ch;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 1200px) {
+  .pb-cap-payments .pb-cap-fund {
+    min-width: 32ch;
+  }
+}
+.pb-cap-row-actions {
+  width: 1%;
+}
+.pb-cap-row-actions .pb-actions {
+  flex-wrap: nowrap;
+  margin: 0;
 }
 
 /* A capital notice: the hold and the alerts in one block under the step strip, each line a dot,

@@ -1,4 +1,4 @@
-import { asc, desc, eq, sql } from 'drizzle-orm';
+import { asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { AnyColumn, SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { D, daysBetween } from '@pb/calc';
@@ -15,6 +15,8 @@ import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { CLOSING_CONFIRMED_REFUSAL } from '@pb/workflows';
 import type { OpportunitySearch, StageMove } from '@pb/workflows';
+import { grouped } from '../common/grouped.js';
+import { found } from '../common/names.js';
 import { ProblemError } from '../common/problem.js';
 
 /*
@@ -38,33 +40,42 @@ const recorder = alias(schema.appUser, 'recorder');
 
 /** The outer opportunity id for a correlated subquery (Drizzle qualifies joined selects; this stays exact). */
 const OUTER_OPPORTUNITY_ID = sql.raw('"deal"."opportunity"."id"');
-/** The day the current stage was entered: the latest stage history row as a UTC date, null without history. */
-const stageEnteredOn = sql<
+/** The day the current stage was entered in a time zone, by its name: that of the latest stage history row, null without history. */
+const stageEnteredOn = (zone: string): SQL<string | null> =>
+  sql<
+    string | null
+  >`(select to_char(max(h.changed_at) at time zone ${zone}, 'YYYY-MM-DD') from deal.opportunity_stage_history h where h.opportunity_id = ${OUTER_OPPORTUNITY_ID})`;
+
+/** Brought in at this stage and not moved since: its history is the one step that recorded it. */
+const broughtIn = sql<boolean>`coalesce((select bool_and(h.from_stage is null and h.to_stage <> 'Sourced') from deal.opportunity_stage_history h where h.opportunity_id = ${OUTER_OPPORTUNITY_ID}), false)`;
+
+/** The stage by its code in the list of terms, as a file and a form give it (dealStageCode in @pb/workflows). */
+export const stageCode = sql<string>`'deal_stage.' || lower(${opp.stage}::text)`;
+/** What was said when the deal came to the stage it is at. */
+export const stageNote = sql<
   string | null
->`(select to_char(max(h.changed_at) at time zone 'UTC', 'YYYY-MM-DD') from deal.opportunity_stage_history h where h.opportunity_id = ${OUTER_OPPORTUNITY_ID})`;
+>`(select h.reason from deal.opportunity_stage_history h where h.opportunity_id = ${OUTER_OPPORTUNITY_ID} order by h.changed_at desc, h.id desc limit 1)`;
 
 /** The day the current stage was entered as the row answers it: the received date before any stage move. */
-const enteredOn = sql<string>`coalesce(${stageEnteredOn}, ${opp.receivedDate}::text)`;
+const enteredOn = (zone: string): SQL<string> =>
+  sql<string>`coalesce(${stageEnteredOn(zone)}, ${opp.receivedDate}::text)`;
 
 /**
  * The search of the pipeline list as the database is asked it (the pass log, decision 0033); the
  * shared rule opportunityMatches of @pb/workflows reads a row the same way, and the API test
  * holds the two together. The text is compared as text, never as a pattern, and only against the
- * deal's own two names.
+ * deal's own two names. The day a stage was entered is the day it was in `zone`, as the row says it.
  */
-export function searchConditions(search: OpportunitySearch): SQL[] {
+export function searchConditions(search: OpportunitySearch, zone: string): SQL[] {
   const conditions: SQL[] = [];
-  if (search.q !== undefined) {
-    const text = sql`lower(${search.q})`;
-    conditions.push(
-      sql`(position(${text} in lower(${opp.name})) > 0 or position(${text} in lower(${opp.companyName})) > 0)`,
-    );
-  }
+  if (search.q !== undefined) conditions.push(found('deal', search.q));
   if (search.sponsorId !== undefined) conditions.push(eq(opp.sponsorId, search.sponsorId));
   if (search.passReasonCode !== undefined)
     conditions.push(eq(opp.passReasonCode, search.passReasonCode));
-  if (search.enteredFrom !== undefined) conditions.push(sql`${enteredOn} >= ${search.enteredFrom}`);
-  if (search.enteredTo !== undefined) conditions.push(sql`${enteredOn} <= ${search.enteredTo}`);
+  if (search.enteredFrom !== undefined)
+    conditions.push(sql`${enteredOn(zone)} >= ${search.enteredFrom}`);
+  if (search.enteredTo !== undefined)
+    conditions.push(sql`${enteredOn(zone)} <= ${search.enteredTo}`);
   return conditions;
 }
 
@@ -93,6 +104,7 @@ export interface LoadedOpportunity {
   investmentId: string | null;
   rowVersion: number;
   stageEnteredOn: string | null;
+  broughtIn: boolean;
 }
 
 /** The opportunity as a command locks it: the columns the command reads, guards on and copies. */
@@ -154,9 +166,10 @@ export const conflict = (what: string): ProblemError =>
     `${what}: another command changed the record first; open it again`,
   );
 
+/** The deals the caller can see, each with the day its stage was entered in `zone`, the portal's own. */
 export async function loadOpportunities(
   tx: Tx,
-  opts: { where?: SQL | undefined; orderBy?: SQL[]; limit?: number },
+  opts: { zone: string; where?: SQL | undefined; orderBy?: SQL[]; limit?: number },
 ): Promise<LoadedOpportunity[]> {
   let query = tx
     .select({
@@ -182,7 +195,8 @@ export async function loadOpportunities(
       passNote: opp.passNote,
       investmentId: opp.investmentId,
       rowVersion: opp.rowVersion,
-      stageEnteredOn,
+      stageEnteredOn: stageEnteredOn(opts.zone),
+      broughtIn,
     })
     .from(opp)
     .leftJoin(schema.sponsor, eq(schema.sponsor.id, opp.sponsorId))
@@ -219,6 +233,7 @@ export function toOpportunityRow(row: LoadedOpportunity, today: string): Opportu
     targetCommitment: row.targetCommitment,
     currency: row.currency,
     stageEnteredOn: row.stageEnteredOn ?? row.receivedDate,
+    broughtIn: row.broughtIn,
     daysInStage: daysInStage(row, today),
     passReasonCode: row.passReasonCode,
     investmentId: row.investmentId,
@@ -294,18 +309,36 @@ export async function loadStageHistory(
 export const instantOf = (column: SQL | AnyColumn): SQL<string> =>
   sql<string>`to_char(${column} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US')`;
 
-/** The stage history as the gates read it: every move of the deal with the instant it was made. */
-export async function loadStageMoves(tx: Tx, opportunityId: string): Promise<StageMove[]> {
+/** The stage history of these deals as the gates read it: every move with the instant it was made. */
+export async function loadMovesOf(
+  tx: Tx,
+  opportunityIds: readonly string[],
+): Promise<ReadonlyMap<string, StageMove[]>> {
   const h = schema.opportunityStageHistory;
-  return tx
-    .select({ fromStage: h.fromStage, toStage: h.toStage, at: instantOf(h.changedAt) })
+  if (opportunityIds.length === 0) return new Map();
+  const moves = await tx
+    .select({
+      id: h.opportunityId,
+      fromStage: h.fromStage,
+      toStage: h.toStage,
+      at: instantOf(h.changedAt),
+    })
     .from(h)
-    .where(eq(h.opportunityId, opportunityId));
+    .where(inArray(h.opportunityId, [...opportunityIds]));
+  return grouped(
+    moves,
+    ({ id }) => id,
+    ({ id: _id, ...move }) => move,
+  );
 }
+
+export const loadStageMoves = async (tx: Tx, opportunityId: string): Promise<StageMove[]> =>
+  (await loadMovesOf(tx, [opportunityId])).get(opportunityId) ?? [];
 
 /** The diligence tasks by workstream (the taxonomy's order), then as created, then by title. */
 export async function loadTasks(tx: Tx, opportunityId: string): Promise<DiligenceTask[]> {
   const t = schema.diligenceTask;
+  const said = schema.comment;
   const workstream = schema.taxonomyTerm;
   const rows = await tx
     .select({
@@ -319,6 +352,10 @@ export async function loadTasks(tx: Tx, opportunityId: string): Promise<Diligenc
       requiredForIc: t.requiredForIc,
       evidenceDocumentId: t.evidenceDocumentId,
       waivedReason: t.waivedReason,
+      // A deal is read by more people than what is said about its tasks (docs/18 section 26).
+      comments: sql<number | null>`case when pb.comment_readable('deal.diligence_task', ${t.id})
+        then (select count(*)::int from ${said} where ${said.entity} = 'deal.diligence_task'
+          and ${said.entityId} = ${t.id}) end`,
     })
     .from(t)
     .leftJoin(owner, eq(owner.id, t.ownerId))
@@ -335,6 +372,7 @@ export async function loadTasks(tx: Tx, opportunityId: string): Promise<Diligenc
     requiredForIc: r.requiredForIc,
     evidenceDocumentId: r.evidenceDocumentId,
     waivedReason: r.waivedReason,
+    comments: r.comments,
   }));
 }
 
@@ -348,6 +386,7 @@ export async function loadIcDecisions(tx: Tx, opportunityId: string): Promise<Ic
       decision: d.decision,
       amount: d.amount,
       conditions: d.conditions,
+      memoDocumentId: d.memoDocumentId,
       recordedById: d.recordedBy,
       recordedByName: recorder.displayName,
     })
@@ -361,6 +400,7 @@ export async function loadIcDecisions(tx: Tx, opportunityId: string): Promise<Ic
     decision: icDecisionOutcome.parse(r.decision),
     amount: r.amount,
     conditions: Array.isArray(r.conditions) ? r.conditions.map(String) : [],
+    memoDocumentId: r.memoDocumentId,
     recordedBy: { id: r.recordedById, name: r.recordedByName ?? NOT_VISIBLE },
   }));
 }

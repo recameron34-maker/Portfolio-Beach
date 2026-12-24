@@ -105,7 +105,7 @@ gainInPeriod strong: Realized Gain | Net Realized Gain/(Loss) | Net Change in Un
         'deal',
         `
 targetCommitment strong: Potential Investment | Proposed Check | Proposed Check Size | Est. Commitment | Expected Check Size | Requested Amount | Max Check
-targetCommitment weak: Equity Need | Equity Available | Co-Invest Opportunity ($mm)
+targetCommitment weak: Co-Invest ($mm) | Co-Invest Amount | Allocation
 receivedDate strong: Date Reviewed | Initial Contact | Date Opened | Teaser Date
 source strong: Sourcing | Origination Source | Source Type | Sourcing Channel | How Sourced | Sell-Side Advisor
 name strong: Deal Title | Pipeline Deal
@@ -212,6 +212,16 @@ NAV per Share | NAV / Share | Cost per Unit | Price per Share | GP Commitment | 
         'left out: it is a forecast, not a figure on record',
       );
   });
+
+  it.each(['holding', 'commitment', 'statement', 'client_commitment'] as const)(
+    'is not what we have promised where it is what all partners of the fund have: %s',
+    (kind) => {
+      for (const head of ['Total Fund Commitments', 'Aggregate Commitments', 'Fund Size'])
+        expect(told(kind, head), head).toBe(
+          'left out: it is the size of the whole fund, not our part of it',
+        );
+    },
+  );
 
   it('is no misspelling of a word that begins another way', () => {
     expect(told('holding', 'Unrealized Proceeds')).toBe('not known');

@@ -2,7 +2,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { problemDetails, reportPackageDetail } from '@pb/contracts';
 import type { ReportPackageDetail } from '@pb/contracts';
 import type { SyntheticDataset } from '@pb/db';
-import { PACKAGE_PRIOR_RELEASE_PROBLEM, PACKAGE_PRIOR_RELEASE_UNREAD } from '@pb/workflows';
+import {
+  PACKAGE_POSITIONS_PROBLEM,
+  PACKAGE_POSITIONS_UNREAD,
+  PACKAGE_PRIOR_RELEASE_PROBLEM,
+  PACKAGE_PRIOR_RELEASE_UNREAD,
+} from '@pb/workflows';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 
@@ -30,7 +35,7 @@ function extraUsers(dataset: SyntheticDataset): User[] {
 }
 
 // The walled position of the seed is sold in the third quarter of 2024, so a package of that
-// quarter holds it and a package of a later quarter does not.
+// quarter holds it. It leaves the client's vehicles after that package was released.
 const SOLD = '2024-08-15';
 const Q3 = '2024-09-30';
 const Q4 = '2024-12-31';
@@ -43,8 +48,9 @@ const OLDER = '2022-12-31';
  * section 5; docs/08 section 7, QA-TIE-01; SEC-5.3). A package ties each begin NAV to the last
  * package released to its client on its basis for an earlier quarter, and reads the releases as
  * its preparer does. A release that holds a position behind a wall is hidden from a preparer
- * outside it, also once the position has left the book and that preparer reads every position
- * the client still holds. Generating then asks, in the transaction that reads the book, whether
+ * outside it, also once the position has left the client's vehicles and that preparer reads every
+ * position of them (a sale alone does not take it out: every position of a vehicle counts, sold
+ * or not, migration 0056). Generating then asks, in the transaction that reads the book, whether
  * the last release on record is the last release the preparer reads, and refuses otherwise: the
  * package never ties to an older release, and never states that none was released.
  */
@@ -136,11 +142,15 @@ describe('reporting packages: the true last release or no package', () => {
       )
     )[0]?.n ?? -1;
   /** The refusal, checked to say who must prepare the package and to name nothing. */
-  const expectRefused = (body: unknown): void => {
+  const expectRefused = (
+    body: unknown,
+    code: string = PACKAGE_PRIOR_RELEASE_PROBLEM,
+    detail: string = PACKAGE_PRIOR_RELEASE_UNREAD,
+  ): void => {
     const problem = problemDetails.parse(body);
     expect(problem.status).toBe(422);
-    expect(problem.type.endsWith(`/problems/${PACKAGE_PRIOR_RELEASE_PROBLEM}`)).toBe(true);
-    expect(problem.detail).toBe(PACKAGE_PRIOR_RELEASE_UNREAD);
+    expect(problem.type.endsWith(`/problems/${code}`)).toBe(true);
+    expect(problem.detail).toBe(detail);
     const said = JSON.stringify(problem);
     for (const name of Object.values(walled)) expect(said).not.toContain(name);
     expect(problem.detail).not.toMatch(/\d/);
@@ -157,7 +167,7 @@ describe('reporting packages: the true last release or no package', () => {
   let q4: ReportPackageDetail;
   let older: ReportPackageDetail;
 
-  it('refuses generate, 422, to a preparer who cannot read the last release, though they read every position the client still holds: the package never states that none was released', async () => {
+  it('refuses generate, 422, to a preparer who cannot read the last release, though they read every position of the client: the package never states that none was released', async () => {
     // The wall members release the quarter the walled position is sold in. No earlier package
     // was released to the client on this basis, so theirs ties to nothing, as before.
     q3 = await releasedBy(Q3);
@@ -167,9 +177,25 @@ describe('reporting packages: the true last release or no package', () => {
     // The entitled preparer outside the wall does not read that release.
     await get('ir.outside', `${BASE}/${q3.id}`).expect(404);
 
-    // The next quarter holds no walled position: the outsider reads every position of it, so
-    // "every position or no package" lets them through, and the last release decides.
+    // Sold in the quarter before, the walled position still counts: something may be owed for it.
     q4 = await started('ir.outside', Q4);
+    expectRefused(
+      (await command('ir.outside', q4.id, { command: 'generate' }).expect(422)).body,
+      PACKAGE_POSITIONS_PROBLEM,
+      PACKAGE_POSITIONS_UNREAD,
+    );
+    // It is moved to a vehicle the client holds nothing of, written as the database owner. The
+    // outsider now reads every position of the client's vehicles, so "every position or no
+    // package" lets them through, and the last release decides.
+    const committed = h.dataset.lpCommitments
+      .filter((l) => l.clientId === client)
+      .map((l) => l.vehicleId);
+    const elsewhere = h.dataset.vehicles.find((v) => !committed.includes(v.id));
+    if (elsewhere === undefined) throw new Error('the client is in every vehicle');
+    await h.runtime.db.query(
+      'update core.investment set vehicle_id = $2 where investment_number = $1',
+      [walled.number, elsewhere.id],
+    );
     expectRefused((await command('ir.outside', q4.id, { command: 'generate' }).expect(422)).body);
     // Nothing was written: the package is the Draft it was, with no content and no run.
     expect(await read('ir.outside', q4.id)).toEqual(q4);

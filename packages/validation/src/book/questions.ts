@@ -33,6 +33,13 @@ export const BOOK_ANSWERS = {
   ),
   /** Of figures on a paper that do not add up, or that something else on it speaks against. */
   asPrinted: answers('yes=Take them as printed|no=Leave them out'),
+  /**
+   * Of positions with a total paid in and every distribution empty, and of holdings with that total
+   * and no payment with a date. The record has a say in both, so the comparison asks them
+   * (apps/api/src/book/asked.ts), not the reader.
+   */
+  noneReceived: answers('yes=There were none so far|no=There were some, not in this file'),
+  paidOnce: answers('yes=Yes, each in one payment|no=No, leave them as they are'),
   /** Which figure a sheet with a column for each quarter gives. */
   figure: answers(
     'revenueLtm=Revenue, last twelve months|ebitdaLtm=EBITDA, last twelve months|ev=Enterprise value|' +

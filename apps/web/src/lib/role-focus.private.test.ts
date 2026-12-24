@@ -75,6 +75,7 @@ describe('the navigation of the private portal', () => {
   it('keeps the rows of tabs that have everything', () => {
     expect(paths(tabsFor(CAPITAL_TABS, focusOf(SEATS.editor)))).toEqual([
       '/capital-activity',
+      '/capital-activity/cash-flows',
       '/capital-activity/commitments',
     ]);
     expect(paths(tabsFor(DOCUMENTS_TABS, focusOf(SEATS.editor)))).toEqual([

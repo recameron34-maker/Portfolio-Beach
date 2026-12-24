@@ -31,7 +31,7 @@ const AROUND_UNIT = new Set([
   ...headingKey(
     'all amounts figures values numbers are is unless otherwise noted stated indicated specified except ' +
       'per share data shown expressed presented reported reporting functional rounded nearest currency ' +
-      'unaudited currencies note notes as units unit local base total totals dollar omitted',
+      'unaudited currencies note notes as units unit local base total totals dollar omitted multiply multiplied times',
   ).split(' '),
   ...'the to in of and or'.split(' '),
 ]);
@@ -66,6 +66,10 @@ export const NO_MEASURE: Measure = { unit: null, currency: null, oddUnit: null, 
 /** Whether words name a currency, by its code or its sign. */
 const NAMES_MONEY = /\b[A-Z]{3}\b|[$\u20ac\u00a3\u00a5]/;
 
+/** Whether some words of a heading say no more than that a unit is named beside them. */
+const isAroundUnit = (core: string): boolean =>
+  core.split(' ').every((word) => word === '' || AROUND_UNIT.has(word));
+
 /** A phrase that is a unit, a currency or both, and nothing else; null when it says anything more. */
 export function measureOf(phrase: string): Measure | null {
   const text = unmarked(phrase.split(EXCEPTIONS)[0] ?? '', ' .,;:');
@@ -75,8 +79,7 @@ export function measureOf(phrase: string): Measure | null {
   const isOpen =
     currency === null && flags.has('local') && (/\bcurrenc/i.test(text) || NAMES_MONEY.test(text));
   if (unit === null && currency === null && !isOdd && !isOpen) return null;
-  const rest = core.split(' ').filter((word) => word !== '' && !AROUND_UNIT.has(word));
-  if (rest.length > 0) return null;
+  if (!isAroundUnit(core)) return null;
   return {
     unit: ROUNDED.test(text) || isOdd ? null : unit,
     currency,
@@ -86,12 +89,30 @@ export function measureOf(phrase: string): Measure | null {
 }
 
 const BRACKETED = /[([]([^()[\]]*)[)\]]/g;
+/** What parts a line. The comma inside a number does not: "25,000,000" says nothing of thousands. */
+const BETWEEN_PARTS = / - |[|;_\u2013\u2014]|(?<!\d),|,(?!\d)/;
+const BETWEEN_PARTS_INSIDE = /;|(?<!\d),|,(?!\d)/;
+/** One thousand and at most its currency: the unit in "Unit: USD 1,000", and an amount in "Par value: $1,000". */
+const A_THOUSAND = /^\W*(?!(?:in|x)\b)(?:[a-z]{1,3}\W*)?1,?000\W*$/i;
+
+/** What stands on both sides of a colon, without a thousand that is the amount of what is named before it. */
+function sidesOf(part: string): string[] {
+  const [label = '', ...rest] = part.split(': ');
+  const speaksOfUnit = isAroundUnit(readHeading(label).core);
+  return [label, ...rest.filter((side) => speaksOfUnit || !A_THOUSAND.test(side))];
+}
+
+/** Where a sentence ends and another begins: "USD in thousands. Source: ledger.xlsx", and not "U.S. Dollars". */
+export const SENTENCE_END = /(?<=[\p{L}\d)]{3}|\s(?:m|mm|k|bn|mn))[.!?]\s+(?=\p{Lu})/u;
 /** The parts of a line, what stands in brackets first. A rate is said of no amount, with its label or without. */
 function partsOf(text: string): string[] {
-  const inside = [...text.matchAll(BRACKETED)].flatMap((found) => (found[1] ?? '').split(/[;,]/));
-  return [...inside, ...text.replace(BRACKETED, ' | ').split(/ - |[|;,_\u2013\u2014]/)]
+  const inside = [...text.matchAll(BRACKETED)].flatMap((found) =>
+    (found[1] ?? '').split(BETWEEN_PARTS_INSIDE),
+  );
+  return [...inside, ...text.replace(BRACKETED, ' | ').split(BETWEEN_PARTS)]
     .filter((part) => !OF_A_RATE.test(part))
-    .flatMap((part) => part.split(': '))
+    .flatMap((part) => part.split(SENTENCE_END))
+    .flatMap(sidesOf)
     .filter((part) => part.trim() !== '' && !isPairOfCurrencies(part));
 }
 
@@ -99,13 +120,12 @@ function partsOf(text: string): string[] {
 function* phrasesOf(text: string): Generator<string> {
   for (const part of partsOf(text)) {
     yield part;
-    const at = part.search(/\bin\s/i);
-    if (at >= 0) yield part.slice(at + 3);
+    for (const { index } of part.matchAll(/\bin\s/gi)) yield part.slice(index + 3);
   }
   // "$000s" and "USDm" are a currency and a unit in one word, and can be nothing else.
   for (const word of text.replace(BRACKETED, ' ').split(/\s+/)) {
     const { unit, currency } = readHeading(word);
-    if (unit !== null && currency !== null) yield word;
+    if (unit !== null && currency !== null && !A_THOUSAND.test(word)) yield word;
   }
 }
 

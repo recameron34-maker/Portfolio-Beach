@@ -38,6 +38,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: uv sync --project apps/worker-py --frozen
       - run: pnpm typecheck
+      # The private area of the website: its own tests, its registers against the application's
+      # tables, and its committed pages against their sources (needs the compiled packages).
+      - run: pnpm check:area
       - run: pnpm lint
       - run: pnpm --filter @pb/worker-py lint
       - run: pnpm test:rls && pnpm test:workflows
@@ -95,17 +98,18 @@ jobs:
       # commit. The checkout is thrown away; nothing here commits it.
       - run: node infra/scripts/check.mjs --binary-steps --show-snapshot
         if: failure()
-  # The journeys through the real app in a browser, in three parts side by side: whole files, each
-  # part with an API and a made-up book of its own. One after the other they took 45 minutes.
+  # The journeys through the real app in a browser, in four parts side by side, each with an API
+  # and a made-up book of its own: whole files, but for the scans of every page (a11y.spec.ts),
+  # which are dealt out one by one. One after the other they took 45 minutes.
   browser:
-    name: browser tests (${{ matrix.part }} of 3)
+    name: browser tests (${{ matrix.part }} of 4)
     needs: ci
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { part: [1, 2, 3] }
+      matrix: { part: [1, 2, 3, 4] }
     steps:
       - uses: actions/checkout@v4 # pin to SHA
       - uses: pnpm/action-setup@v4 # pin to SHA
@@ -121,17 +125,18 @@ jobs:
         if: matrix.part == 1
       # One run: it includes the tests tagged @a11y. `pnpm test:a11y` runs those alone, for a
       # laptop; running it here as well repeated 29 of the 64 tests and overran the limit.
-      - run: pnpm test:e2e --shard=${{ matrix.part }}/3
-  # The one check that stands for the three parts.
+      - run: pnpm test:e2e --shard=${{ matrix.part }}/4
+  # The one check that stands for the four parts, and for the two of the private portal further down.
   e2e:
-    needs: browser
+    needs: [browser, portal]
     if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: test "$BROWSER" = "success"
+      - run: test "$BROWSER $PORTAL" = "success success"
         env:
           BROWSER: ${{ needs.browser.result }}
+          PORTAL: ${{ needs.portal.result }}
   security:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -170,3 +175,41 @@ jobs:
         if: github.event_name == 'pull_request'
       - run: pnpm check:audit:py
         if: github.event_name == 'pull_request'
+  # In two parts side by side: one after the other they took 25 of the 30 minutes they may take, and
+  # every page that is added makes them longer.
+  portal:
+    name: private portal in a browser (${{ matrix.part }} of 2)
+    # The site as Cloudflare builds it, with the full portal in its private area (decision 0041,
+    # D25): the store in Cloudflare's own runtime, then the portal walked as its people use it.
+    # Everything runs on this machine with made-up records; nothing is deployed or signed in to.
+    needs: guard
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: 1, engines: chromium }
+          - { part: 2, engines: webkit firefox }
+    steps:
+      - uses: actions/checkout@v4 # pin to SHA
+      - uses: pnpm/action-setup@v4 # pin to SHA
+        with: { version: '${{ env.PNPM_VERSION }}' }
+      - uses: actions/setup-node@v4 # pin to SHA
+        with: { node-version-file: .nvmrc, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @pb/site exec playwright install --with-deps ${{ matrix.engines }}
+      - run: pnpm --filter @pb/site build:site-only # compiles the packages and the demo as well
+        id: built
+      - run: pnpm --filter @pb/site check:private
+        if: matrix.part == 1
+      # The demo beside it, built already: every page for six of its people, and what it answers.
+      - run: pnpm --filter @pb/web probe:preview
+        if: ${{ !cancelled() && steps.built.outcome == 'success' && matrix.part == 1 }}
+        env: { PB_PREVIEW_OUT: '${{ github.workspace }}/apps/site/dist/demo' }
+      # The people who are invited open it in what they have: the engines of Safari and Firefox.
+      - run: node apps/site/scripts/check-private-app.mjs --in=webkit
+        if: ${{ !cancelled() && steps.built.outcome == 'success' && matrix.part == 2 }}
+      - run: node apps/site/scripts/check-private-app.mjs --in=firefox
+        if: ${{ !cancelled() && steps.built.outcome == 'success' && matrix.part == 2 }}

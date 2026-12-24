@@ -245,6 +245,10 @@ export class TeamBook {
         ),
       };
     }
+    // Everyone can name everyone else, whether that person has signed in yet or not (decision 0041,
+    // D50). Their role and their access stay the owner's to see.
+    if (operation === 'names')
+      return { names: this.all('SELECT id,alias AS name FROM seats ORDER BY alias') };
     if (operation === 'activity') {
       ensure(!viewer);
       return {

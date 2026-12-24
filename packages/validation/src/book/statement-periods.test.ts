@@ -471,19 +471,22 @@ describe('a statement with a label and one amount on each row', () => {
     ]);
   });
 
-  it('is not read when it adds up a whole book and is of nobody', () => {
-    const reading = read(
-      'Summary',
-      'Total commitments | 500000000',
-      'Total contributions | 300000000',
-      'NAV | 320000000',
-      'Unfunded | 200000000',
-    );
-    expect(reading.rows).toEqual([]);
-    expect(said(reading)).toEqual([
-      'note: It has one amount on each row and nothing says whose they are, so nothing on it is read. Put the name of the fund or the company over them to have them read.',
-    ]);
-  });
+  it.each(['Summary', 'Details', 'Terms'])(
+    'is not read when it adds up a whole book and is of nobody: %s',
+    (title) => {
+      const reading = read(
+        title,
+        'Total commitments | 500000000',
+        'Total contributions | 300000000',
+        'NAV | 320000000',
+        'Unfunded | 200000000',
+      );
+      expect(reading.rows).toEqual([]);
+      expect(said(reading)).toEqual([
+        'note: It has one amount on each row and nothing says whose they are, so nothing on it is read. Put the name of the fund or the company over them to have them read.',
+      ]);
+    },
+  );
 });
 
 describe('the accounts of a company for several times that end on one day', () => {

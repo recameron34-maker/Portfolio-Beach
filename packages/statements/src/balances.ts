@@ -50,6 +50,8 @@ export function readBalances(
   const rank = (strip: TimedStrip): number[] => [
     strip.owner === 'whole' ? 2 : strip.owner === 'unknown' && owned ? 1 : 0,
     rankOfTime(strip, period),
+    // "Local Currency" and "Tax Basis" come after a column whose words are all known.
+    strip.facts.some(({ aside }) => aside !== null) ? 1 : 0,
     strip.roll.check === null ? 1 : 0,
     // All of the vehicle before its limited partners alone, and one account before several together.
     strip.owner === 'whole' ? Number(isOfPartners(strip)) : Number(strip.total),
@@ -89,7 +91,7 @@ export function readBalances(
   if (roll.opening === null && ![...roll.adds.keys()].some(saysTime))
     doubt(draft, MOVEMENTS, NO_TIME);
   if (roll.check !== null) {
-    draft.checks.push({ name: 'Opening to closing balance', ...roll.check });
+    draft.checks.push({ name: OPENING_TO_CLOSING, ...roll.check });
     if (!roll.check.agrees)
       doubt(draft, BALANCE_KEYS, 'The lines between the two balances do not add up.');
   }
@@ -100,6 +102,8 @@ export function readBalances(
   sayTime(best, period, draft);
 }
 
+/** What the check of an account is called: whether the lines between its two balances add up. */
+export const OPENING_TO_CLOSING = 'Opening to closing balance';
 export const NO_TIME = 'The paper does not say whether it is for the period or since inception.';
 
 const isOfPartners = ({ facts }: Strip): boolean => facts[0]?.scope === 'partners';

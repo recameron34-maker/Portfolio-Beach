@@ -52,12 +52,12 @@ test('co-investment map: head offices, the positions at a marker, and the wall',
   const cities = new Set(placed.map((p) => `${p.hq?.country}|${p.hq?.city}`));
   await expect(tile(page, 'Positions on the map')).toContainText(String(placed.length));
   await expect(tile(page, 'Cities')).toContainText(String(cities.size));
-  await expect(tile(page, 'No head office recorded')).toContainText(String(unplaced.length));
+  await expect(tile(page, 'Not on the map')).toContainText(String(unplaced.length));
 
   // Every placed position is in the table; every one with nothing recorded is in the other.
   const onMap = page.getByRole('table', { name: 'Positions on the map' });
   await expect(onMap.locator('tbody tr')).toHaveCount(placed.length);
-  const apart = page.getByRole('table', { name: 'Positions with no head office recorded' });
+  const apart = page.getByRole('table', { name: 'Positions not on the map' });
   await expect(apart.locator('tbody tr')).toHaveCount(unplaced.length);
   await expect(apart).toContainText(unplaced[0]!.companyName);
   await expect(onMap).not.toContainText(unplaced[0]!.companyName);
@@ -77,7 +77,7 @@ test('co-investment map: head offices, the positions at a marker, and the wall',
   const target = placed[0]!;
   await page.getByRole('button', { name: `Show ${target.companyName} on the map` }).click();
   const panel = page.getByTestId('map-panel');
-  await expect(panel).toContainText(target.hq!.city);
+  await expect(panel).toContainText(target.hq!.city!);
   await expect(panel).toContainText(target.companyName);
   await expect(
     page.getByRole('button', {

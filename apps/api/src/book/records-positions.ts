@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { BookKind, BookValues } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import { namesOf } from '../common/names.js';
 import { FIRST_ON_RECORD, namedSponsor } from './model.js';
 import type { Text } from './model.js';
 import { plain } from './record.js';
@@ -35,10 +36,17 @@ const FIGURES = [
   'ownership',
   'statedMultiple',
   'statedIrr',
+  'shareSold',
+  'costSold',
   'note',
 ] as const;
 /** Kept with more places than anyone states: shown without the zeros behind them. */
-const SHARES: ReadonlySet<string> = new Set(['ownership', 'statedMultiple', 'statedIrr']);
+const SHARES: ReadonlySet<string> = new Set([
+  'ownership',
+  'statedMultiple',
+  'statedIrr',
+  'shareSold',
+]);
 
 interface Picture {
   figures: BookValues;
@@ -68,6 +76,8 @@ async function latest(
       ownership: ps.ownership,
       statedMultiple: ps.statedMultiple,
       statedIrr: ps.statedIrr,
+      shareSold: ps.shareSold,
+      costSold: ps.costSold,
       note: ps.note,
     })
     .from(ps)
@@ -149,11 +159,7 @@ export const POSITION_RECORDS = {
   // The position of a fund commitment is the commitment's record, and is changed there.
   holding: async (tx, ask) => {
     const sort = sql`lower(${c.name} || ' ' || ${v.name} || ' ' || ${i.investmentNumber})`;
-    const list = ask({
-      sort,
-      id: i.id,
-      names: [i.investmentNumber, c.name, v.name, f.name, s.name],
-    });
+    const list = ask({ sort, id: i.id, names: namesOf('investment') });
     const rows = await tx
       .select({
         id: i.id,

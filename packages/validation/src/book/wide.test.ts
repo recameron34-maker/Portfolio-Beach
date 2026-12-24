@@ -234,6 +234,26 @@ describe('a column for each date that is not all read', () => {
     ]);
   });
 
+  it('says of a plan with a column for each year how it is read', () => {
+    const says =
+      'It has a column for each year, and is not read: a commitment plan has a row for each vehicle and year. Give every year its own row, with the vehicle, the year and the planned commitments in three columns.';
+    const named = gridOf('Commitment plan', [
+      ['Vehicle', '2027', '2028'],
+      ['Example Beach Program I', '40000000', '50000000'],
+    ]);
+    const titled = gridOf('Sheet1', [
+      ['Commitment pacing by vintage, US$ millions'],
+      ['Vehicle', 'FY27', 'FY28'],
+      ['Example Beach Program I', '40.0', '50.0'],
+    ]);
+    for (const grid of [named, titled]) {
+      const reading = readSheets(grid);
+      expect(sheetOf(reading)).toMatchObject({ use: false, kind: 'commitment_plan' });
+      expect(reading.rows).toEqual([]);
+      expect(only(reading)).toEqual([['plan_by_year', says]]);
+    }
+  });
+
   it('leaves out a figure that is worked out, by its name or by its cells', () => {
     const named = readSheets(
       gridOf('MOIC by quarter', [
@@ -320,7 +340,15 @@ describe('what a person says of a wide sheet', () => {
       '2 mark: company Trial Cedar A2, value 12000000.00 D2, asOf 2026-09-30 D1, currency USD',
     ]);
     expect(sheetOf(reading).skipped).toEqual([
-      { row: 3, reason: 'You left it out.', text: 'Trial Oak | 20 | 21 | 22' },
+      {
+        row: 3,
+        reason: 'You left it out.',
+        text: 'Trial Oak | 20 | 21 | 22',
+        says: [
+          { company: 'Trial Oak', value: '21000000.00', asOf: '2026-06-30', currency: 'USD' },
+          { company: 'Trial Oak', value: '22000000.00', asOf: '2026-09-30', currency: 'USD' },
+        ],
+      },
     ]);
   });
 

@@ -82,7 +82,7 @@ describe('analytics summary (M12, M13) and monitoring watchlist (M9)', () => {
       expect(viewer.totals.invested).not.toBeNull();
       expect(D(viewer.totals.invested ?? '0').gt(0)).toBe(true);
       expect(viewer.active.nav).not.toBeNull();
-      // Realized positions carry no NAV, so the realized set is fully distributed.
+      // Nothing is still owed on a sale of the made-up book, so the realized set is fully distributed.
       expect(viewer.realized.nav).toBe('0');
       expect(viewer.realized.rvpi).toBe('0');
       expect(viewer.realized.dpi).toBe(viewer.realized.tvpi);
@@ -465,8 +465,9 @@ describe('vehicleByDealType (the stacked NAV by vehicle and deal type)', () => {
     dealType: string,
     nav: string | null,
     invested: string | null,
+    isActive = true,
   ): Position => ({
-    row: { vehicleId, vehicleName, dealType } as Position['row'],
+    row: { vehicleId, vehicleName, dealType, isActive } as Position['row'],
     summary: {
       nav,
       invested,
@@ -535,8 +536,32 @@ describe('vehicleByDealType (the stacked NAV by vehicle and deal type)', () => {
       [1, '20', '29.9'],
       [1, '5', '10.1'],
     ]);
-    // Shares are of the total active NAV, like every other exposure bucket.
+    // Shares are of the whole NAV, like every other exposure bucket.
     expect(fundA.segments.map((s) => s.navShare)).toEqual(['0.23', '0.0776923077']);
+  });
+
+  it('counts what is still owed on a sale in the NAV, and the sold position in no count', () => {
+    const rows = vehicleByDealType(
+      [
+        position(A, 'Beach Fund A', CO, '10.10', '5'),
+        position(A, 'Beach Fund A', CO, '1.40', '10', false),
+      ],
+      D('11.5'),
+      [bucket(CO)],
+      dealTypeOf,
+    );
+    expect(rows.flatMap((r) => r.segments)).toEqual([
+      {
+        key: CO,
+        label: 'Co-investment (equity)',
+        count: 1,
+        invested: '5',
+        nav: '11.5',
+        navShare: '1',
+        withoutValue: 0,
+        withoutPayments: 0,
+      },
+    ]);
   });
 
   it('has no rows when no active position has a Locked mark', () => {
@@ -685,7 +710,7 @@ describe('late is judged by the quarter that is due (docs/04 M9, decision 0041 D
     const june = quarter('2026-06-30', { netDebt: '128000000.00' });
     expect(flagsOn('2026-12-22', september({ operating: [june, words] }))).toEqual([
       // What the last figures said is still the last that is known, and it names its quarter.
-      'leverage_above_max (bad): Net debt to EBITDA of 8.00x for Jun 30, 2026 is above the 6.00x limit',
+      'leverage_above_max (bad): Net debt to EBITDA of 8.00x for Jun 30, 2026 is above the threshold of 6.00x',
       'late_financials (watch): The figures for Sep 30, 2026 have been due since Dec 14, 2026, 75 days after the quarter ended; the newest approved ones are for Jun 30, 2026',
     ]);
     // One figure is enough for the quarter to have come.
@@ -700,9 +725,9 @@ describe('late is judged by the quarter that is due (docs/04 M9, decision 0041 D
     const before = quarter('2025-06-30', { ebitdaLtm: '24000000.00' });
     const june = quarter('2026-06-30', { netDebt: '128000000.00' });
     const leverage =
-      'leverage_above_max (bad): Net debt to EBITDA of 8.00x for Jun 30, 2026 is above the 6.00x limit';
+      'leverage_above_max (bad): Net debt to EBITDA of 8.00x for Jun 30, 2026 is above the threshold of 6.00x';
     const decline =
-      'ebitda_decline (watch): EBITDA LTM for Jun 30, 2026 fell 33.3% against the same quarter last year (limit 15.0%)';
+      'ebitda_decline (watch): EBITDA LTM for Jun 30, 2026 fell 33.3% against the same quarter last year (threshold 15.0%)';
     const withSeptember = (over: Partial<OperatingRow>, ...others: OperatingRow[]): string[] =>
       flagsOn(
         '2026-12-22',
@@ -914,7 +939,7 @@ describe('the markdown flag measures the change with the one value change rule',
       {
         code: 'markdown',
         severity: 'watch',
-        message: 'Locked fair value for Jun 30, 2025 is 30.0% below Mar 31, 2025 (limit 20.0%)',
+        message: 'Locked fair value for Jun 30, 2025 is 30.0% below Mar 31, 2025 (threshold 20.0%)',
         value: '-0.3',
         threshold: '-0.2',
       },
@@ -949,7 +974,7 @@ describe('the markdown flag measures the change with the one value change rule',
       lockedMark('2025-06-30', '700.00'),
     ]);
     expect(flag?.message).toBe(
-      'Locked fair value for Jun 30, 2025 is 30.0% below Apr 3, 2025 (limit 20.0%)',
+      'Locked fair value for Jun 30, 2025 is 30.0% below Apr 3, 2025 (threshold 20.0%)',
     );
   });
 

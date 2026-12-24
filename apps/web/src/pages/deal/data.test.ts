@@ -171,6 +171,9 @@ describe('deal tab helpers for Phase 2: sources, documents and the outlook', () 
       '/documents/extraction/a0000000-0000-4000-8000-000000000005',
     );
     expect(documentHref('odd/id?x')).toBe('/documents/odd%2Fid%3Fx');
+    // A figure whose page is known opens the document there; one without a page, the document.
+    expect(documentHref('a1', 3)).toBe('/documents/a1?page=3');
+    expect(documentHref('a1', null)).toBe('/documents/a1');
   });
 
   it('words the source of a quarter as the page, the document, or the missing placeholder', () => {

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Watchlist } from '@pb/contracts';
-import { formatDate, formatMultiple, formatPct, plural } from '../lib/format.js';
+import { formatDate, plural } from '../lib/format.js';
+import { limitText } from '../lib/limits.js';
 import { KeyValueTable } from './ui.js';
 
 /** Readable names for the limits; an unknown one shows as it came. */
@@ -18,31 +19,6 @@ const DUE_BY: Record<string, keyof Watchlist['due']> = {
   missingFinancialsDays: 'financials',
   missingValuationDays: 'valuation',
 };
-
-/** The decimals a plain decimal carries ("6.25" has two); null for any other spelling. */
-function decimalsOf(text: string): number | null {
-  const m = /^\d+(?:\.(\d+))?$/.exec(text);
-  return m === null ? null : (m[1]?.length ?? 0);
-}
-
-/**
- * A limit in the reader's units, from the unit its name carries: a share as a percentage, months
- * as words, the leverage limit as a multiple. Any other value shows as recorded. A limit is never
- * rounded: the flags were tested against the value as configured, so 6.25 reads "6.25x" and
- * 0.1275 reads "12.75%". One decimal is the least shown ("6.0x", "15.0%").
- */
-function limitText(key: string, value: number | string): string {
-  const text = String(value);
-  const decimals = decimalsOf(text);
-  if (key.endsWith('Pct'))
-    return decimals === null ? text : formatPct(text, Math.max(1, decimals - 2));
-  if (key === 'netDebtToEbitdaMax')
-    return decimals === null ? text : decimals <= 1 ? formatMultiple(text) : `${text}x`;
-  const n = typeof value === 'number' ? value : Number.NaN;
-  if (Number.isInteger(n) && key.endsWith('Months')) return plural(n, 'month');
-  if (Number.isInteger(n) && key.endsWith('Days')) return plural(n, 'day');
-  return text;
-}
 
 /** When a quarter is due, and which one is due on the day the list was judged. */
 function DueText({ due }: { due: Watchlist['due'][keyof Watchlist['due']] }): ReactNode {

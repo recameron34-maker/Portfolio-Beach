@@ -3,22 +3,38 @@ import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Button } from '@fluentui/react-components';
-import type { WeeklyReport } from '@pb/contracts';
+import type { WeeklyIssueSummary, WeeklyReport } from '@pb/contracts';
 import { describeActionError } from '../../app/mutations.js';
 import { meQuery } from '../../app/queries.js';
-import { Card, EmptyLine, SectionHeader, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Card, EmptyLine, SectionHeader } from '../../components/ui.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
-import { formatDate, formatDateTime } from '../../lib/format.js';
+import { formatDate } from '../../lib/format.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { blockedTitle, useActionLog } from '../../lib/workflow.js';
 import { FILE_FORMAT_WORDS } from './packages/packages.js';
 import { WayToCite } from './WayToCite.js';
 import {
   heldSentence,
+  issueTime,
   positionsCell,
   useIssueWeeklyReport,
   weeklyIssuesQuery,
 } from './weekly-issues.js';
+
+const filesOf = (row: WeeklyIssueSummary): string =>
+  row.files.length === 0
+    ? 'None'
+    : row.files.map((file) => FILE_FORMAT_WORDS[file.format]).join(', ');
+const ISSUES: readonly FileColumn<WeeklyIssueSummary>[] = [
+  ['As of', 'day', (row) => row.asOf],
+  ['Positions', 'text', positionsCell],
+  ['Files', 'text', filesOf],
+  ['Issued by', 'text', (row) => row.issuedBy],
+  ['Issued', 'moment', (row) => row.issuedAt],
+];
 
 /** The role that issues the weekly report (docs/18 section 23). */
 const ISSUE_ROLES = ['operations'];
@@ -47,7 +63,7 @@ export function IssuedReports({ report }: { report: WeeklyReport }): ReactNode {
         onSuccess: (made) =>
           log.record(
             'good',
-            `Issued the report as of ${formatDate(made.asOf)} on ${formatDateTime(made.issuedAt)}. ${heldSentence(made)}`,
+            `Issued the report as of ${formatDate(made.asOf)} on ${issueTime(made)}. ${heldSentence(made)}`,
           ),
         onError: (error) => log.record('bad', describeActionError(error)),
       },
@@ -96,7 +112,7 @@ export function IssuedReports({ report }: { report: WeeklyReport }): ReactNode {
             testId="issues-empty"
           />
         ) : (
-          <TableWrap label="Issued reports">
+          <TableWrap label="Issued reports" file={tableFile('issues', ISSUES, q.data.items)}>
             <table className="pb-table" aria-label="Issued reports">
               <thead>
                 <tr>
@@ -115,20 +131,14 @@ export function IssuedReports({ report }: { report: WeeklyReport }): ReactNode {
                           time; the cell shows the date alone, and the time stands in its column. */}
                       <Link to="/reporting/issues/$id" params={{ id: row.id }}>
                         {formatDate(row.asOf)}
-                        <span className="pb-visually-hidden">
-                          , issued {formatDateTime(row.issuedAt)}
-                        </span>
+                        <span className="pb-visually-hidden">, issued {issueTime(row)}</span>
                       </Link>
                     </td>
                     {/* In words, of the positions this reader can read: never a count on record. */}
                     <td className="pb-nowrap">{positionsCell(row)}</td>
-                    <td className="pb-nowrap">
-                      {row.files.length === 0
-                        ? 'None'
-                        : row.files.map((file) => FILE_FORMAT_WORDS[file.format]).join(', ')}
-                    </td>
+                    <td className="pb-nowrap">{filesOf(row)}</td>
                     <td className="pb-col-text">{row.issuedBy}</td>
-                    <td className="pb-nowrap">{formatDateTime(row.issuedAt)}</td>
+                    <td className="pb-nowrap">{issueTime(row)}</td>
                   </tr>
                 ))}
               </tbody>

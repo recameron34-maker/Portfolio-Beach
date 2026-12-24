@@ -242,7 +242,7 @@ export class LookthroughService {
    * mark behind their NAV (positionMetrics: the one derivation of both figures, CLAUDE.md rule 7).
    * The provider states what the manager reported, so it is held against the mark itself and not
    * against the mark with the cash that moved since. A position with no Locked mark by the date
-   * has no NAV to compare, never 0 (rule 10); one realized by then holds 0.
+   * has no NAV to compare, never 0 (rule 10); one sold by then has what is still owed, or 0.
    */
   private async records(
     tx: Tx,
@@ -268,9 +268,7 @@ export class LookthroughService {
       .where(inArray(schema.investment.id, [...investmentIds]));
     const recordOf = await loadPositionRecords(tx, investmentIds);
     for (const c of companies) {
-      // Held on the as-of date: not exited by it (portfolio/loaders.ts asOfStatus).
-      const isActive = c.exitDate === null || c.exitDate > asOf;
-      const metrics = positionMetrics({ ...c, ...recordOf(c.id), isActive }, asOf);
+      const metrics = positionMetrics({ ...c, ...recordOf(c.id) }, asOf);
       out.set(c.id, {
         sector: c.sector,
         geography: c.geography,

@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { WireInstructionRow, WireInstructionState } from '@pb/contracts';
-import { Badge, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge } from '../../components/ui.js';
 import { formatDate } from '../../lib/format.js';
-import { humanizeState } from '../../lib/states.js';
-import { wireTone } from '../../lib/states.js';
+import { humanizeState, wireTone } from '../../lib/states.js';
+import type { TableFile } from '../../lib/table-file.js';
 import { callbackWords, dayOf, kindLabel } from './wires.js';
 
 export function WireStateBadge({ state }: { state: WireInstructionState }): ReactNode {
@@ -23,6 +24,7 @@ export function WireTable({
   showCounterparty = true,
   currentId,
   tall = false,
+  file,
   rowProps,
 }: {
   rows: readonly WireInstructionRow[];
@@ -30,11 +32,13 @@ export function WireTable({
   showCounterparty?: boolean;
   currentId?: string | undefined;
   tall?: boolean;
+  /** 'above' where the page has the button over the table. */
+  file: 'above' | TableFile;
   /** The wash on the row the reader's own command added. */
   rowProps?: ((id: string) => object) | undefined;
 }): ReactNode {
   return (
-    <TableWrap label={label} tall={tall}>
+    <TableWrap label={label} tall={tall} file={file}>
       <table className="pb-table" aria-label={label}>
         <thead>
           <tr>

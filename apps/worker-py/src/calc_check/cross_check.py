@@ -15,20 +15,24 @@ from typing import Any, cast
 
 from calc_check import (
     CTX,
+    capital,
     credit,
     fit,
     fund,
+    limits,
     marks,
     multiples,
     pacing,
     pme,
     rollup,
+    sale,
     securities,
 )
 from calc_check import attribution as attr
 from calc_check import bridge as vc
 from calc_check import on_date as od
 from calc_check import suggestion as sg
+from calc_check import through_fund as tf
 from calc_check import underwriting as uw
 from calc_check.irr import xirr
 
@@ -195,6 +199,8 @@ def check_case(case: dict[str, Any]) -> list[str]:
         problems.extend(uw.differences(od.answers(inp), ts, "on date"))
     elif kind == "stated_totals":
         problems.extend(uw.differences(fund.stated_answers(inp), ts, "stated"))
+    elif kind == "after_a_sale":
+        problems.extend(uw.differences(fund.after_a_sale_answers(inp), ts, "after a sale"))
     elif kind == "fund_account":
         # The IRR travels at ten places like every other figure and is compared to the last one.
         problems.extend(uw.differences(fund.commitment_account(inp), ts["account"], "account"))
@@ -220,6 +226,30 @@ def check_case(case: dict[str, Any]) -> list[str]:
         problems.extend(uw.differences(paced, ts["pacing"], "pacing"))
         exposed = pacing.exposure_against_ranges(inp["lines"], inp["ranges"])
         problems.extend(uw.differences(exposed, ts["exposure"], "exposure"))
+    elif kind == "sale":
+        problems.extend(uw.differences(sale.sale_of_all(inp["sale"]), ts["sale"], "sale"))
+        problems.extend(uw.differences(sale.cost_held_on(inp["held"]), ts["held"], "held"))
+        sold = [sale.part_sold(part) for part in inp["parts"]]
+        problems.extend(uw.differences(sold, ts["parts"], "parts"))
+        together = sale.parts_sold_together(inp["parts"])
+        problems.extend(uw.differences(together, ts["together"], "together"))
+    elif kind == "through_fund":
+        ours = [tf.part_through_fund(company) for company in inp["companies"]]
+        problems.extend(uw.differences(ours, ts["companies"], "companies"))
+    elif kind == "capital":
+        ours = [capital.capital_left(vehicle) for vehicle in inp["vehicles"]]
+        problems.extend(uw.differences(ours, ts["vehicles"], "vehicles"))
+        held = [capital.investment_takes(row) for row in inp["vehicles"][0]["investments"]]
+        problems.extend(uw.differences(held, ts["investments"], "investments"))
+        funds = [capital.commitment_takes(row) for row in inp["vehicles"][0]["commitments"]]
+        problems.extend(uw.differences(funds, ts["commitments"], "commitments"))
+    elif kind == "limits":
+        ours = [limits.against_limit(limit) for limit in inp["limits"]]
+        problems.extend(uw.differences(ours, ts["limits"], "limits"))
+        counts = [limits.investment_counts(row) for row in inp["investments"]]
+        problems.extend(uw.differences(counts, ts["investments"], "investments"))
+        whole = [limits.commitment_counts(row) for row in inp["commitments"]]
+        problems.extend(uw.differences(whole, ts["commitments"], "commitments"))
     elif kind == "accrual":
         problems.extend(uw.differences(securities.accrual_case(inp), ts, "accrual"))
     elif kind == "pik_shares":
@@ -232,6 +262,9 @@ def check_case(case: dict[str, Any]) -> list[str]:
         for at, allocation in enumerate(inp["allocations"]):
             answered = securities.waterfall_case(allocation)
             problems.extend(uw.differences(answered, ts["allocations"][at], f"allocations[{at}]"))
+        for at, row in enumerate(inp["claimTotals"]):
+            answered = securities.waterfall_case(row)
+            problems.extend(uw.differences(answered, ts["claimTotals"][at], f"claimTotals[{at}]"))
         on_date = securities.waterfall_case(inp["onDate"])
         problems.extend(uw.differences(on_date, ts["onDate"], "onDate"))
     elif kind == "payoff_and_mark":

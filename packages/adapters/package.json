@@ -24,6 +24,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@pb/calc": "workspace:*",
     "@pb/db": "workspace:*"
   }
 }

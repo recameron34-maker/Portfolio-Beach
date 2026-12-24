@@ -1,7 +1,7 @@
 import { D } from '@pb/calc';
 import type { DecimalValue } from '@pb/calc';
 import { saysWhere } from './bank.js';
-import { wholeUnits } from './facts.js';
+import { isEnd, wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
 import { groupedBy } from './groups.js';
 import type { LabelReader } from './lines.js';
@@ -12,6 +12,7 @@ import type { Found } from './reading.js';
 import { rollOf } from './roll.js';
 import { sheetOf } from './sheet.js';
 import type { Sheet } from './sheet.js';
+import { nameOver } from './strips.js';
 import type { Strip } from './strips.js';
 import { ACCOUNT_WORDS } from './vocabulary.js';
 import type { Concept, Name } from './vocabulary.js';
@@ -89,12 +90,14 @@ export function isWhole(
   proofs: readonly Proof[],
   says: (whole: DecimalValue, part: DecimalValue) => boolean,
 ): boolean {
+  // Asked first, because it costs nothing: a long paper has millions of pairs in different columns.
+  if (!shareColumn(large, small)) return false;
   const [whole, part] = [sizeOf(large), sizeOf(small)];
   if (whole === null || part === null || part.isZero() || whole.lte(part)) return false;
   // One investor's account is no part of another's, whatever their proportion.
   if (large.account !== null && small.account !== null && large.account !== small.account)
     return false;
-  if ((large.scope !== null && large.scope !== 'fund') || !shareColumn(large, small)) return false;
+  if (large.scope !== null && large.scope !== 'fund') return false;
   if ([...proofs, ...percentsIn(small.label.text)].some((proves) => proves(part, whole)))
     return true;
   const isOurs = small.scope === 'ours' || (isInvestors(small) && !isInvestors(large));
@@ -117,7 +120,7 @@ export function strangersBeside(
   { paper, tables }: Sheet,
 ): { value: DecimalValue; found: Found }[] {
   return (tables[table]?.rows ?? []).flatMap((row) =>
-    row.label.name !== null
+    row.label.name !== null || isEnd(row.label.text)
       ? []
       : row.figures.flatMap((figure) => {
           const { value, kind } = figure.amount;
@@ -146,18 +149,23 @@ const withoutForm = (words: readonly string[]): string[] =>
 export function withOurAccount(strips: readonly Strip[], investor: string | null): Strip[] {
   const nameOf = (text: string): string => withoutForm(wordsOf(text)).join(' ');
   const own = nameOf(investor ?? '');
-  const isOwn = ({ account }: Strip): boolean =>
-    own !== '' && account !== null && nameOf(account) === own;
-  const isBeside = (strip: Strip): boolean =>
-    !isOwn(strip) && (strip.account ?? strip.total) !== false;
-  const lists = new Set(strips.filter(isOwn).map(({ table }) => table));
-  const several = new Set(strips.filter(isBeside).map(({ table }) => table));
+  if (own === '') return [...strips];
+  // "Investor: X" over a table gives its name to every row that has none of its own.
+  const isListed = ({ account, total, facts: [fact] }: Strip): boolean =>
+    account !== null &&
+    !total &&
+    fact !== undefined &&
+    (nameOver(fact) !== null || nameOf(fact.label.text).includes(nameOf(account)));
+  const lists = new Set(strips.filter(isListed).map(({ table }) => table));
+  const isOfAll = ({ total, table }: Strip): boolean => total && lists.has(table);
+  const isOwn = (strip: Strip): boolean =>
+    !isOfAll(strip) && strip.account !== null && nameOf(strip.account) === own;
+  const isFound = strips.some(isOwn);
   return strips.map((strip): Strip => {
-    if (!lists.has(strip.table) || !several.has(strip.table) || strip.owner === 'whole')
-      return strip;
-    if (isOwn(strip)) return { ...strip, owner: 'ours' };
-    if (strip.total) return { ...strip, owner: 'whole' };
-    return strip.account === null ? strip : { ...strip, owner: 'other' };
+    if (lists.size === 0 || strip.owner === 'whole') return strip;
+    if (isOfAll(strip)) return { ...strip, account: null, owner: isFound ? 'whole' : strip.owner };
+    if (!isFound || strip.account === null) return strip;
+    return { ...strip, owner: isOwn(strip) ? 'ours' : 'other' };
   });
 }
 
@@ -211,8 +219,26 @@ export function accountSheet(paper: Paper): Sheet {
   const sheet = sheetOf(paper, ACCOUNT_WORDS, {
     unnamed: ({ text }) => (endsName(wordsOf(text).at(-1) ?? '') ? NAMED : null),
   });
-  return { ...sheet, facts: sheet.facts.map(inYear) };
+  return { ...sheet, facts: withEstimates(sheet.facts).map(inYear) };
 }
+
+/**
+ * "June 30, 2026 (estimated)" over the only column of an account is no plan: it is what the
+ * statement says, and is looked at. Beside a column of what was it stays one.
+ */
+function withEstimates(facts: readonly Fact[]): Fact[] {
+  const told = new Set(
+    facts.filter(({ basis, prior }) => basis === null && prior === null).map(({ table }) => table),
+  );
+  return facts.map((fact) => {
+    const { basis, table, heading, section } = fact;
+    const over = [heading.text, ...section.texts].find((text) => ESTIMATE.test(text));
+    return basis !== 'plan' || told.has(table) || over === undefined
+      ? fact
+      : { ...fact, basis: null, aside: over };
+  });
+}
+const ESTIMATE = /\best(?:imate[ds]?)?\b/i;
 
 /** "Twelve months ended December 31, 2025" is the year to date, where only movements are asked for. */
 const inYear = (fact: Fact): Fact => {

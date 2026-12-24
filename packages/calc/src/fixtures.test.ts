@@ -6,6 +6,7 @@ import {
   D,
   FIT_MEASURES,
   accountChecks,
+  againstLimit,
   allInCoupon,
   allocateWaterfall,
   antiDilutionAdjustment,
@@ -13,9 +14,13 @@ import {
   bandIndexOf,
   capitalizePik,
   cashOnCash,
+  claimTotal,
   commitmentAccount,
+  commitmentCounts,
+  commitmentTakes,
   conversionRatio,
   conversionRatioWords,
+  costHeldOn,
   costPerShare,
   currentYield,
   dealFit,
@@ -39,6 +44,8 @@ import {
   incomeYield,
   indexedLevel,
   interestCoverage,
+  investmentCounts,
+  investmentTakes,
   ksPme,
   latestLockedBefore,
   latestPeriod,
@@ -54,12 +61,14 @@ import {
   ownershipOnDate,
   pacingByVintage,
   parRollForward,
+  partSold,
+  partThroughFund,
+  partsSoldTogether,
   payoffCurve,
   payoffCurveOnDate,
   pikShareDividend,
   planHeadline,
   planMetrics,
-  poolCoverage,
   pooledFigures,
   pooledOnDate,
   positionOnDate,
@@ -70,6 +79,7 @@ import {
   reportedChange,
   reportedCompanyValue,
   restatedForSplits,
+  saleOfAll,
   sameQuarterPriorYear,
   securityAccrual,
   securityPreference,
@@ -77,7 +87,6 @@ import {
   sinceEntryMeasures,
   sourceCrossCheck,
   splitFindings,
-  statedAsItTravels,
   statementMark,
   statementTieTolerance,
   tableTieOut,
@@ -97,12 +106,17 @@ import {
   xirr,
   yieldToMaturity,
 } from './index.js';
+import { capitalAnswer } from './test-kit/capital-answers.js';
+import type { VehicleCase } from './test-kit/capital-answers.js';
+import { afterASaleAnswers, statedAnswers } from './test-kit/stated-answers.js';
+import type { SaleQuestions, StatedQuestions } from './test-kit/stated-answers.js';
 import type {
   AccountRecord,
   AccrualTerms,
   AntiDilutionInput,
   BridgePoint,
   CashFlow,
+  CommitmentHeld,
   ConversionTerms,
   CostInput,
   Decimal,
@@ -112,9 +126,12 @@ import type {
   FundFlow,
   FundMark,
   HeldMultipleInput,
+  HeldThroughFund,
   HoldingsInput,
   ImpliedValueInput,
   IndexPoint,
+  InvestmentHeld,
+  LimitInput,
   MarkComparisonInput,
   MarkInput,
   NetValueChangeInput,
@@ -123,6 +140,7 @@ import type {
   OwnershipInput,
   OwnershipTerms,
   PacingInput,
+  PartSold,
   PaymentFrequency,
   PayoffCurveInput,
   PayoffCurveOnDateInput,
@@ -136,11 +154,11 @@ import type {
   ReportedReturns,
   ReportedTolerance,
   RollupPosition,
+  SaleOfAll,
   SecurityEvent,
   SharesOutstandingInput,
   SplitFindingsInput,
   StakeMarkInput,
-  StatedTotals,
   StatementLines,
   TieOutInput,
   TieTolerances,
@@ -148,6 +166,7 @@ import type {
   UnderwritingInputs,
   UnderwritingTolerances,
   WaterfallAllocationInput,
+  WaterfallClass,
   WaterfallInput,
   WaterfallStackInput,
   WaterfallTerms,
@@ -634,47 +653,12 @@ describe('golden fixtures', () => {
           ).toEqual(fx.expected.pools);
           break;
         }
-        case 'stated_totals': {
-          const input = fx.input as {
-            positions: Record<string, Omit<PositionOnDateInput, 'asOf'>>;
-            cases: { position: string; asOf: string }[];
-            pools: { positions: string[]; asOf: string }[];
-            accounts: {
-              commitment: string;
-              asOf: string;
-              exitDate: string | null;
-              flows: FundFlow[];
-              marks: FundMark[];
-              statements: StatedTotals[];
-            }[];
-          };
-          const on = (name: string, asOf: string): PositionOnDate =>
-            positionOnDate({ ...input.positions[name]!, asOf });
-          expect(
-            input.cases.map(({ position, asOf }) => {
-              const held = on(position, asOf);
-              return {
-                ...pooledFigures(pooledOnDate([held])),
-                payments: held.payments,
-                missing: held.missing,
-                shortOf: held.shortOf,
-                firstContributionDate: held.totals.firstContributionDate,
-                stated: statedAsItTravels(held.stated),
-                reported: reportedAsItTravels(held.reported),
-              };
-            }),
-          ).toEqual(fx.expected.cases);
-          expect(
-            input.pools.map(({ positions, asOf }) => {
-              const held = positions.map((name) => on(name, asOf));
-              return { ...pooledFigures(pooledOnDate(held)), coverage: poolCoverage(held) };
-            }),
-          ).toEqual(fx.expected.pools);
-          expect(input.accounts.map((account) => commitmentAccount(account))).toEqual(
-            fx.expected.accounts,
-          );
+        case 'stated_totals':
+          expect(statedAnswers(fx.input as unknown as StatedQuestions)).toEqual(fx.expected);
           break;
-        }
+        case 'after_a_sale':
+          expect(afterASaleAnswers(fx.input as unknown as SaleQuestions)).toEqual(fx.expected);
+          break;
         case 'entry_bands': {
           const sets = fx.input.bandSets as { edges: string[]; values: string[] }[];
           const expected = fx.expected.bandSets as (
@@ -1161,6 +1145,64 @@ describe('golden fixtures', () => {
           });
           break;
         }
+        case 'sales_and_capital': {
+          const input = fx.input as {
+            sales: SaleOfAll[];
+            costs: PositionOnDateInput[];
+            parts: PartSold[];
+            pools: { parts: PartSold[] }[];
+            throughFunds: HeldThroughFund[];
+            investments: InvestmentHeld[];
+            commitments: CommitmentHeld[];
+            vehicles: VehicleCase[];
+            investmentCounts: InvestmentHeld[];
+            commitmentCounts: CommitmentHeld[];
+            limits: LimitInput[];
+            /** What each implementation must refuse, by the rule that refuses it. */
+            refused: (
+              | ({ rule: 'sale' } & SaleOfAll)
+              | ({ rule: 'part' } & PartSold)
+              | ({ rule: 'through_fund' } & HeldThroughFund)
+              | ({ rule: 'investment' } & InvestmentHeld)
+              | ({ rule: 'commitment' } & CommitmentHeld)
+              | ({ rule: 'vehicle' } & VehicleCase)
+              | ({ rule: 'investment_counts' } & InvestmentHeld)
+              | ({ rule: 'commitment_counts' } & CommitmentHeld)
+              | ({ rule: 'limit' } & LimitInput)
+            )[];
+          };
+          // Each answer as it travels: the golden strings, to the letter.
+          expect(input.sales.map((c) => saleOfAll(c))).toEqual(fx.expected.sales);
+          expect(input.costs.map((c) => costHeldOn(c))).toEqual(fx.expected.costs);
+          expect(input.parts.map((c) => partSold(c))).toEqual(fx.expected.parts);
+          expect(input.pools.map((c) => partsSoldTogether(c.parts))).toEqual(fx.expected.pools);
+          expect(input.throughFunds.map((c) => partThroughFund(c))).toEqual(
+            fx.expected.throughFunds,
+          );
+          expect(input.investments.map((c) => investmentTakes(c))).toEqual(fx.expected.investments);
+          expect(input.commitments.map((c) => commitmentTakes(c))).toEqual(fx.expected.commitments);
+          expect(input.vehicles.map(capitalAnswer)).toEqual(fx.expected.vehicles);
+          expect(input.investmentCounts.map(investmentCounts)).toEqual(
+            fx.expected.investmentCounts,
+          );
+          expect(input.commitmentCounts.map(commitmentCounts)).toEqual(
+            fx.expected.commitmentCounts,
+          );
+          expect(input.limits.map(againstLimit)).toEqual(fx.expected.limits);
+          expect(
+            refusals(input.refused, (c) => {
+              if (c.rule === 'sale') return saleOfAll(c);
+              if (c.rule === 'part') return partSold(c);
+              if (c.rule === 'investment') return investmentTakes(c);
+              if (c.rule === 'commitment') return commitmentTakes(c);
+              if (c.rule === 'investment_counts') return investmentCounts(c);
+              if (c.rule === 'commitment_counts') return commitmentCounts(c);
+              if (c.rule === 'limit') return againstLimit(c);
+              return c.rule === 'vehicle' ? capitalAnswer(c) : partThroughFund(c);
+            }),
+          ).toEqual(fx.expected.refused);
+          break;
+        }
         case 'pacing_and_exposure': {
           const input = fx.input as {
             pacing: PacingInput[];
@@ -1392,6 +1434,10 @@ describe('golden fixtures', () => {
               return figuresAsTheyTravel(
                 allocateWaterfall(stated as unknown as WaterfallAllocationInput),
               );
+            }
+            if (stated.rule === 'claim_total') {
+              const row = stated as unknown as Pick<WaterfallClass, 'role' | 'units' | 'claim'>;
+              return figuresAsTheyTravel({ claimTotal: claimTotal(row) });
             }
             const c = statedCase(stated, input.records) as unknown as Omit<
               WaterfallInput,

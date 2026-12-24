@@ -42,6 +42,28 @@ export function quoteOf(
   return shortened(lengthOf(folded(joined)) > QUOTE_LIMIT ? own : joined);
 }
 
+/** The text of a page as a quote is found again on it: spaces folded and private marks hidden. */
+export const pageOf = (lines: readonly PaperLine[]): string =>
+  folded(redact(lines.map(({ text, printed = text }) => printed).join('\n')).text);
+
+/** A quote as its page has it, so that a person finds it again there. */
+export function asPrinted(quote: string, page: string): string {
+  if (page.includes(quote)) return quote;
+  // "CAPITAL", with its letters set apart for looks: "C A P I T A L".
+  const letters = page.split('').flatMap((sign, at) => (sign === ' ' ? [] : [{ sign, at }]));
+  const bare = quote.replaceAll(' ', '');
+  const first = letters
+    .map(({ sign }) => sign)
+    .join('')
+    .indexOf(bare);
+  const [from, last] = [letters[first]?.at, letters[first + bare.length - 1]?.at];
+  if (from !== undefined && last !== undefined) return shortened(page.slice(from, last + 1));
+  // A name over two lines of its column, with other words between: what stands together of it.
+  const words = quote.split(' ');
+  const part = words.findIndex((_, at) => page.includes(words.slice(at).join(' ')));
+  return part === -1 ? quote : words.slice(part).join(' ');
+}
+
 /** Whether lines of words run on without a break to the line of the figure. */
 function follow(lines: readonly PaperLine[], above: readonly Words[], at: number): boolean {
   return above.every(({ at: up, text, from }, index) => {

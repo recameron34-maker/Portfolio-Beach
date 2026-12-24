@@ -1,6 +1,6 @@
-import type { ReportedValue, StatementBeside } from '@pb/contracts';
+import type { FundCommitmentRow, ReportedValue, StatementBeside } from '@pb/contracts';
 import { formatDate, formatMoneyM, formatPct, joinList } from './format.js';
-import { differs, PAYMENTS_MISSING } from './value-words.js';
+import { differs } from './value-words.js';
 
 /*
  * What a source states of a position, and how that stands to what is on record on the same date,
@@ -61,19 +61,30 @@ export function statedValueBasis(
 }
 
 /**
- * Where what may still be called of a fund comes from while payments are missing: the latest
- * statement that gives it, brought to today by the payments since (docs/08 rule 18.7).
+ * The statement that says what may still be called of a fund, brought to today by the payments
+ * since (docs/08 rule 18.7): the one the totals beside it are from, or while payments are missing
+ * the latest that gives it. Null where none does, and it is worked out from what was called.
  */
-export function openBasis(unfunded: string, statements: readonly StatementBeside[]): string {
-  const from = statements.find(({ stated }) => stated.unfunded !== null);
-  if (from === undefined) return PAYMENTS_MISSING;
+export function openBasis(
+  { payments, stated, unfunded }: Pick<FundCommitmentRow, 'payments' | 'stated' | 'unfunded'>,
+  statements: readonly StatementBeside[],
+): string | null {
+  if (payments === 'dated' || unfunded === null) return null;
+  const from = statements.find((said) =>
+    payments === 'missing'
+      ? said.stated.unfunded !== null
+      : said.asOf === stated?.asOf && said.source === stated.source,
+  );
+  if (from === undefined || from.stated.unfunded === null) return null;
+  const words = payments === 'missing' ? 'From the latest statement that gives it,' : 'Stated for';
   const since = differs(unfunded, from.stated.unfunded) ? ', with the payments since' : '';
-  return `From the latest statement that gives it, ${formatDate(from.asOf)}${since}. ${PAYMENTS_MISSING}`;
+  return `${words} ${formatDate(from.asOf)}${since}`;
 }
 
 /** What a source states besides the figures the two lines compare; null when that is nothing. */
 export function alsoStated({ stated, ours }: StatementBeside): string | null {
-  const { committed, cost, paidIn, recallable, ownership } = stated;
+  const { committed, cost, recallable, ownership, ...compared } = stated;
+  const { paidIn } = compared;
   const parts = [
     ...(committed === null
       ? []
@@ -88,5 +99,6 @@ export function alsoStated({ stated, ours }: StatementBeside): string | null {
     ...(recallable === null ? [] : [`${formatMoneyM(recallable)} that may be called again`]),
     ...(ownership === null ? [] : [`ownership of ${formatPct(ownership)}`]),
   ];
-  return parts.length === 0 ? null : `It also states ${joinList(parts)}.`;
+  const also = Object.values(compared).some((figure) => figure !== null) ? 'also ' : '';
+  return parts.length === 0 ? null : `It ${also}states ${joinList(parts)}.`;
 }

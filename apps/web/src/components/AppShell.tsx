@@ -17,8 +17,10 @@ import {
   ArrowSwap16Regular,
   BookOpen16Regular,
   Briefcase16Regular,
+  CalendarLtr16Regular,
   CalendarWorkWeek16Regular,
   ChartMultiple16Regular,
+  ClipboardTask16Regular,
   DataLine16Regular,
   Dismiss20Regular,
   DocumentAdd16Regular,
@@ -31,6 +33,7 @@ import {
   Home16Regular,
   Navigation20Regular,
   PuzzlePiece16Regular,
+  QuestionCircle16Regular,
   Scales16Regular,
   Settings16Regular,
   SignOut20Regular,
@@ -51,8 +54,9 @@ import type { NavLink } from '../lib/role-focus.js';
 import { RoleFocusContext } from '../lib/role-focus-context.js';
 import { userLabel } from '../lib/roles.js';
 import { DeskContext } from '../private/desk-context.js';
-import { TEAM_LINK } from '../private/nav.js';
+import { GUIDE_LINK, PRIVATE_LINKS, TEAM_LINK } from '../private/nav.js';
 import { DrawerSlide, useReducedMotion } from './motion.js';
+import { SearchBox } from './SearchBox.js';
 import { byRole, initialsOf, roleWords } from './people.js';
 import { PageSkeleton } from './ui.js';
 import { Wordmark } from './Wordmark.js';
@@ -61,6 +65,7 @@ import { Wordmark } from './Wordmark.js';
 const PRIVATE = privateMode
   ? {
       Bar: lazy(async () => ({ default: (await import('../private/PrivateBar.js')).PrivateBar })),
+      Firm: lazy(async () => ({ default: (await import('../private/PrivateBar.js')).FirmMark })),
       SeatSwitch: lazy(async () => ({
         default: (await import('../private/PrivateBar.js')).SeatSwitch,
       })),
@@ -74,6 +79,8 @@ const PRIVATE = privateMode
 /** Icons keyed by route so nav.ts (the docs/06 list) stays data only. */
 const NAV_ICONS: Record<string, ReactNode> = {
   '/': <Home16Regular />,
+  '/work': <ClipboardTask16Regular />,
+  '/schedule': <CalendarLtr16Regular />,
   '/pipeline': <Flowchart16Regular />,
   '/portfolio': <Briefcase16Regular />,
   '/sponsors': <Handshake16Regular />,
@@ -94,6 +101,7 @@ const NAV_ICONS: Record<string, ReactNode> = {
   '/data/weekly': <CalendarWorkWeek16Regular />,
   '/data/lookthrough': <Eye16Regular />,
   '/data/exceptions': <Warning16Regular />,
+  [GUIDE_LINK.to]: <QuestionCircle16Regular />,
   [TEAM_LINK.to]: <History16Regular />,
 };
 
@@ -293,7 +301,7 @@ export function AppShell(): ReactNode {
         <NavGroup
           id="pb-nav-private"
           label="Private portal"
-          links={[TEAM_LINK]}
+          links={PRIVATE_LINKS}
           onNavigate={onNavigate}
         />
       )}
@@ -340,6 +348,10 @@ export function AppShell(): ReactNode {
           </Suspense>
         )}
         <span className="pb-topbar-spacer" />
+        {/* A box of its own for each person: the words of the one before are not kept. */}
+        {me.data === undefined ? null : (
+          <SearchBox key={me.data.userId} roles={me.data.roles} narrow={narrow} />
+        )}
         {/* The name is read again when the owner changes seats: the button that was pressed stays. */}
         {me.data !== undefined || PRIVATE !== null ? (
           <>
@@ -415,6 +427,14 @@ export function AppShell(): ReactNode {
           </DrawerHeader>
           <DrawerBody className="pb-drawer-body">
             {mock ? <p className="pb-drawer-note">{PROTOTYPE_SENTENCE}</p> : null}
+            {/* The bar of a phone has no room for it. */}
+            {PRIVATE === null ? null : (
+              <Suspense fallback={null}>
+                <div className="pb-drawer-firm">
+                  <PRIVATE.Firm />
+                </div>
+              </Suspense>
+            )}
             {navigation(closeDrawer)}
             {me.data !== undefined || PRIVATE !== null ? (
               <div className="pb-drawer-identity">

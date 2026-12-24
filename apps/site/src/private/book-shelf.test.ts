@@ -12,6 +12,7 @@ import {
   KEEP_ALWAYS,
   KEEP_LAST,
   KEEP_LINES,
+  LOGO_LIMIT,
   NOTE_HEADER,
   SHELF_ORIGIN,
   serveShelf,
@@ -372,6 +373,133 @@ describe('the shelf of the private store', () => {
     expect((await ask(seat(), 'PUT', address, { body: pdf.slice(1) })).status).toBe(422);
     expect((await ask(seat(), 'PUT', '/files/..%2fbook', { body: pdf })).status).toBe(404);
     expect((await ask(seat(), 'DELETE', address)).status).toBe(404);
+  });
+
+  it('takes no more files than there is room for, and says what can be done without one', async () => {
+    const kept = storage();
+    const shelf = new BookShelf(kept);
+    const ask = asker(shelf);
+    kept.sql.exec(
+      "INSERT INTO files VALUES('of many papers',?,?,'Alex Example','Alex Example')",
+      FILES_BUDGET - 10,
+      NOW,
+    );
+    const put = (words: string): Promise<Response> => {
+      const body = new TextEncoder().encode(words);
+      return ask(seat(), 'PUT', `/files/${shaOf(body)}`, { body });
+    };
+    const refused = await put('eleven byte');
+    expect(refused.status).toBe(507);
+    // A paper that is not kept is not read into the book either: its figures have another way in.
+    expect(((await refused.json()) as { error: string }).error).toMatch(
+      /no room for this file.*by hand or from a workbook/,
+    );
+    expect(shelf.used().files).toBe(FILES_BUDGET - 10);
+    expect((await put('ten bytes.')).status).toBe(200);
+    // One that is there takes no room a second time; the book is kept beside the files as before.
+    expect((await put('ten bytes.')).status).toBe(200);
+    expect((await put('x')).status).toBe(507);
+    expect((await save(ask, seat(), 0, 'one')).status).toBe(200);
+  });
+});
+
+/** A made-up picture of one point, and the first bytes of the two other kinds a logo can be. */
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 1, 2, 3]);
+const WEBP = Buffer.from('RIFF\x04\x00\x00\x00WEBPVP8L', 'latin1');
+
+describe("the firm's own logo", () => {
+  const logoOf = async (ask: ReturnType<typeof asker>): Promise<unknown> =>
+    ((await (await ask(seat('reader'), 'GET', '/state')).json()) as { logo: unknown }).logo;
+
+  it('is there for everyone signed in once the owner gave it, and the next one takes its place', async () => {
+    const ask = asker(new BookShelf(storage()));
+    expect(await logoOf(ask)).toBeNull();
+    expect((await ask(seat('owner'), 'GET', '/logo')).status).toBe(404);
+    const given = { sha: shaOf(PNG), at: NOW, by: 'Alex Example', bytes: PNG.length };
+    const first = await ask(seat('owner'), 'POST', '/logo', { body: PNG });
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual({ logo: given });
+    expect(await logoOf(ask)).toEqual(given);
+    const seen = await ask(seat('reader', 'Kim Reader'), 'GET', '/logo');
+    expect(seen.headers.get('content-type')).toBe('image/png');
+    expect(new Uint8Array(await seen.arrayBuffer())).toEqual(new Uint8Array(PNG));
+
+    // What it is said to be counts for nothing: its first bytes say what it is.
+    const claimed = { 'content-type': 'image/png' };
+    for (const [body, type] of [
+      [JPEG, 'image/jpeg'],
+      [WEBP, 'image/webp'],
+    ] as const) {
+      expect((await ask(seat('owner'), 'POST', '/logo', { body, headers: claimed })).status).toBe(
+        200,
+      );
+      const next = await ask(seat('reader'), 'GET', '/logo');
+      expect(next.headers.get('content-type')).toBe(type);
+      expect(new Uint8Array(await next.arrayBuffer())).toEqual(new Uint8Array(body));
+    }
+  });
+
+  it('is changed and taken away by the owner alone', async () => {
+    const ask = asker(new BookShelf(storage()));
+    await ask(seat('owner'), 'POST', '/logo', { body: PNG });
+    for (const role of ['reader', 'reviewer', 'editor'] as const)
+      for (const path of ['/logo', '/logo/remove']) {
+        const refused = await ask(seat(role), 'POST', path, { body: JPEG });
+        expect(refused.status, `${role} ${path}`).toBe(403);
+        expect(await refused.json()).toEqual({ error: 'Only the owner can change the logo.' });
+      }
+    expect(await logoOf(ask)).toMatchObject({ sha: shaOf(PNG) });
+    const gone = await ask(seat('owner'), 'POST', '/logo/remove');
+    expect(await gone.json()).toEqual({ logo: null });
+    expect(await logoOf(ask)).toBeNull();
+    expect((await ask(seat('owner'), 'GET', '/logo')).status).toBe(404);
+  });
+
+  it('is a picture and nothing that can carry a program, and no larger than a logo has to be', async () => {
+    const ask = asker(new BookShelf(storage()));
+    await ask(seat('owner'), 'POST', '/logo', { body: PNG });
+    for (const words of [
+      '<svg xmlns="http://www.w3.org/2000/svg"><script>x()</script></svg>',
+      '<!doctype html><p>words</p>',
+      '%PDF-1.7',
+      'GIF89a',
+      'RIFF....WAVE',
+      '',
+    ]) {
+      const refused = await ask(seat('owner'), 'POST', '/logo', { body: Buffer.from(words) });
+      expect(refused.status, words).toBe(422);
+      expect(await refused.json()).toEqual({
+        error: 'This is not a picture the portal can show. Use a PNG, JPEG or WebP file.',
+      });
+    }
+    const large = new Uint8Array(LOGO_LIMIT + 1);
+    large.set(PNG);
+    const refused = await ask(seat('owner'), 'POST', '/logo', { body: large });
+    expect(refused.status).toBe(413);
+    expect(((await refused.json()) as { error: string }).error).toMatch(/for a logo \(1 MB\)/);
+    expect(await logoOf(ask)).toMatchObject({ sha: shaOf(PNG) });
+    const fits = await ask(seat('owner'), 'POST', '/logo', { body: large.subarray(0, LOGO_LIMIT) });
+    expect(fits.status).toBe(200);
+  });
+
+  it('is not kept for someone whose sign-in ended while it was on its way', async () => {
+    const shelf = new BookShelf(storage());
+    let asked = 0;
+    const answer = await serveShelf(
+      new Request(`${SHELF_ORIGIN}/logo`, { method: 'POST', body: PNG }),
+      shelf,
+      () => {
+        asked += 1;
+        if (asked > 1) throw new Error('Your session ended.');
+        return { seat: seat('owner'), now: NOW };
+      },
+    ).catch((error: unknown) => error);
+    expect(answer).toEqual(new Error('Your session ended.'));
+    expect(shelf.logo()).toBeNull();
   });
 });
 

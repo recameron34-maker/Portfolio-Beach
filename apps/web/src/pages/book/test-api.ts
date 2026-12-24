@@ -1,14 +1,27 @@
-import { D, isCalendarDate, isQuarterEnd } from '@pb/calc';
+import {
+  D,
+  isCalendarDate,
+  isQuarterEnd,
+  pooledFigures,
+  pooledOnDate,
+  poolCoverage,
+} from '@pb/calc';
+import type { Decimal, PositionOnDate } from '@pb/calc';
+import { mayRecordKind } from '@pb/contracts';
 import type {
   BookChange,
   BookChoices,
   BookCommandBody,
   BookEntryBody,
+  BookFigures,
   BookFile,
   BookFinding,
+  BookKeepAs,
   BookKind,
   BookLink,
   BookNameChoice,
+  BookPool,
+  BookPools,
   BookParty,
   BookReading,
   BookRecord,
@@ -17,8 +30,13 @@ import type {
   BookScale,
   BookSheet,
   BookSheetChoice,
+  BookTotalKept,
+  BookTotalsBody,
   BookUploadBody,
   BookValues,
+  DocumentAddBody,
+  DocumentAddResult,
+  DocumentDetail,
   ProblemDetails,
 } from '@pb/contracts';
 import {
@@ -26,8 +44,12 @@ import {
   BOOK_KIND_SPECS,
   bookField,
   bookFieldsOf,
+  ControlTotals,
   isNearMiss,
   normalizeName,
+  opensAloneInForm,
+  readTotal,
+  totalKey,
 } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 
@@ -72,6 +94,8 @@ export const STAND_IN_FILES = {
   flows: 'cash-flows.csv',
   /** One value that is locked already and would change. */
   values: 'values-september.csv',
+  /** Two base cases, one with two years of its plan. The deal team alone adds them. */
+  baseCases: 'base-cases.xlsx',
   /** The same content as a file taken in before. */
   takenIn: 'holdings-q2.xlsx',
   /** A workbook with nothing in it to read. */
@@ -85,7 +109,7 @@ export const STAND_IN_FILES = {
   /** A PDF of a fund with no commitment on record. Its balances do not add up, and it names no vehicle. */
   doubtful: 'statement-to-check.pdf',
   /** A PDF of a fund's quarterly report: four companies on one paper. */
-  report: 'fund-report.pdf',
+  report: 'example_growth_partners_iii_quarterly_report_2026_q2_final.pdf',
   /** A PDF that does not say what it is. */
   letter: 'letter.pdf',
   /** Two statements in one PDF, a paper each. */
@@ -94,6 +118,16 @@ export const STAND_IN_FILES = {
   call: 'capital-call.pdf',
   /** Two sheets with words that no list has: two sectors, and what a cash flow is. */
   words: 'company-list.xlsx',
+  /** Seven holdings with what was paid in and when, no payment, and no distribution given. */
+  once: 'holdings-paid-once.xlsx',
+  /** A Word file whose first page says what it is, and which deal on record it is about. */
+  memo: 'investment-memo-cedar.docx',
+  /** A PDF without a figure that says all there is to say: its type, its fund and its quarter. */
+  quarterLetter: 'fund-iii-letter-q3.pdf',
+  /** A PowerPoint file whose name alone says what it is. */
+  deck: 'management-presentation.pptx',
+  /** A scan: no page has a word on it, and its name says nothing. */
+  scan: 'scan-0417.pdf',
 } as const;
 
 /* ---- Made-up names and lists ---- */
@@ -168,10 +202,14 @@ interface StandInSheet {
    * the values, and this is the words each value was read from.
    */
   quotes?: readonly string[];
+  /** The page of a paper each of its figures stands on. */
+  pages?: readonly number[];
   /** The fields a paper contradicts itself in: a person says whether they stand as printed. */
   doubted?: readonly string[];
   /** The companies a fund's report lists, each a row of its own. They stand in no figure's words. */
   listed?: readonly string[];
+  /** It is asked whether nothing came back, and then whether each holding was paid in once. */
+  asksOfTotals?: true;
   /** What a paper gives that the book has no field for, as its reader words it. */
   besides?: string;
 }
@@ -198,6 +236,13 @@ const textOf = (line: readonly string[]): string => line.filter((cell) => cell !
 
 const costOf = (i: number): number => 5_000_000 + i * 750_000;
 
+/** The note on the second position, as this quarter's schedule states it and as last quarter's did. */
+const NOTE = {
+  now: 'Orders came back in the third quarter and the company is on its plan for the year again. The manager holds its value and looks at it once more at year end, with the audited accounts.',
+  before:
+    'The manager reports a slow start to the year, with orders behind plan in two of three regions. It expects the second half to make up for it and keeps the value of the last quarter.',
+};
+
 /** Heading F of the schedule: the words under it are in the list of deal types, or they are not. */
 const TYPE_NOT_KNOWN: BookFinding = {
   code: 'column_unknown',
@@ -217,7 +262,7 @@ function holdingsSheet(
     ['As of September 30, 2026, in USD'],
     [],
     cells(
-      'Investment no.|Company|Vehicle|Manager|Fund|Type|Invested on|Cost|Distributions|Fair value|Own. %|MOIC|Desk code',
+      'Investment no.|Company|Vehicle|Manager|Fund|Type|Invested on|Cost|Distributions|Fair value|Own. %|MOIC|Desk code|Comment',
     ),
   ];
   let cost = 0;
@@ -242,6 +287,7 @@ function holdingsSheet(
       `${(1.25 + (i % 12) * 0.75).toFixed(2)}%`,
       `${(0.8 + (i % 9) / 10).toFixed(2)}x`,
       `D${100 + i}`,
+      i === 1 ? NOTE.now : '',
     ]);
   }
   const last = rows.length;
@@ -258,6 +304,7 @@ function holdingsSheet(
       typed ? 'dealType' : null,
       ...cells('entryDate|cost|distributions|value|ownership|statedMultiple'),
       null,
+      'note',
     ],
     ...(typed ? {} : { findings: [TYPE_NOT_KNOWN] }),
     fixed: [
@@ -423,6 +470,37 @@ const wordsSheets: readonly StandInSheet[] = [
   },
 ];
 
+/** Holdings of a team that keeps no payment, and leaves the column of distributions empty. */
+const onceSheet: StandInSheet = {
+  name: 'Holdings',
+  kind: 'holding',
+  confidence: 'sure',
+  headerRow: 3,
+  rows: [
+    ['Holdings as of September 30, 2026, in USD'],
+    [],
+    cells('Company|Vehicle|Type|Invested on|Paid in|Distributions|Fair value'),
+    ...cells(
+      'Sample Atrium Bakery|Trial Beacon Optics|Example Canal Freight|Sample Delta Clinics|' +
+        'Trial Ember Kitchens|Example Fjord Textiles|Sample Grove Printing',
+    ).map((name, i): string[] => [
+      name,
+      VEHICLES[i % 2] ?? VEHICLES[0],
+      'Co-investment',
+      `202${1 + (i % 4)}-0${1 + i}-15`,
+      grouped(4_000_000 + i * 500_000),
+      '',
+      grouped(5_000_000 + i * 750_000),
+    ]),
+  ],
+  fields: cells('company|vehicle|dealType|entryDate|paidIn|distributions|value'),
+  fixed: [
+    { field: 'asOf', value: '2026-09-30', from: 'the title in A1' },
+    { field: 'currency', value: 'USD', from: 'the title in A1' },
+  ],
+  asksOfTotals: true,
+};
+
 const valuesSheet: StandInSheet = {
   name: STAND_IN_FILES.values,
   kind: 'mark',
@@ -437,6 +515,39 @@ const valuesSheet: StandInSheet = {
   ],
   fields: ['company', 'vehicle', 'asOf', 'value', 'currency'],
 };
+
+const caseSheets: readonly StandInSheet[] = [
+  {
+    name: 'Base cases',
+    kind: 'base_case',
+    confidence: 'sure',
+    headerRow: 1,
+    rows: [
+      cells('Company|Vehicle|Case date|Planned exit|Exit multiple|Gross multiple|Gross IRR|Note'),
+      [
+        ...[companyName(0), VEHICLES[0]],
+        ...cells('2023-06-30|2028-06-30|11|2.5|0.2|Kept in the deal folder'),
+      ],
+      [
+        ...[companyName(1), VEHICLES[1]],
+        ...cells('2024-03-31|2029-03-31|10|2.2|0.18|Kept in the deal folder'),
+      ],
+    ],
+    fields: cells('company|vehicle|caseDate|plannedExit|exitMultiple|moic|irr|note'),
+  },
+  {
+    name: 'Base case years',
+    kind: 'base_case_year',
+    confidence: 'sure',
+    headerRow: 1,
+    rows: [
+      cells('Company|Vehicle|Case date|Year ending|EBITDA'),
+      [companyName(0), VEHICLES[0], ...cells('2023-06-30|2024-12-31|18000000')],
+      [companyName(0), VEHICLES[0], ...cells('2023-06-30|2025-12-31|21000000')],
+    ],
+    fields: cells('company|vehicle|caseDate|periodEnd|ebitdaLtm'),
+  },
+];
 
 /** A paper from its figures: what each is called, its field, its value and the words it stands in. */
 function paper(
@@ -455,6 +566,7 @@ function paper(
     rows: [each.map(([heading = '']) => heading), each.map(([, , value = '']) => value)],
     fields: each.map(([, field = '']) => (field === '' ? null : field)),
     quotes: each.map(([, , , words = '']) => words),
+    pages: each.map(([, , , , page = '1']) => Number(page)),
     fixed: [{ field: 'currency', value: 'USD', from: 'the paper' }],
     ...more,
   };
@@ -471,8 +583,8 @@ const statementPaper = paper(
   Contributions in the period | contributionsInPeriod | 1,750,000 | Capital contributions 1,750,000
   Distributions in the period | distributionsInPeriod | 800,000 | Distributions (800,000)
   Ending capital balance | value | 20,050,000 | Ending capital account balance $20,050,000
-  Contributions to date | paidIn | 19,500,000 | Contributions since inception 19,500,000
-  Distributions to date | distributions | 4,300,000 | Distributions since inception 4,300,000
+  Contributions to date | paidIn | 19,500,000 | Contributions since inception 19,500,000 | 2
+  Distributions to date | distributions | 14,300,000.50 | Distributions since inception 14,300,000.50 | 2
   Management fees in the period | | | Management fees (75,000)
   Partnership expenses in the period | | | Partnership expenses (12,500)`,
   {
@@ -558,13 +670,19 @@ const letterPaper = paper(STAND_IN_FILES.letter, null, '', {
   ],
 });
 
+/** Said of a Word or PowerPoint file, which has no sheet and no paper to read. */
+const WORDS_ONLY =
+  'Figures are not read from a Word or PowerPoint file. Keep it as a document, and add the PDF or the workbook with its figures.';
+
 /** What is on record already, as last quarter's schedule states it. */
 function lastQuarterSheet(): StandInSheet {
   const sheet = holdingsSheet(3, companyName);
   const rows = sheet.rows.map((line, at) =>
     at < 4 || at > 6
       ? [...line]
-      : line.map((cell, c) => (c === 7 ? grouped(earlier(at - 4)) : cell)),
+      : line.map((cell, c) =>
+          c === 7 ? grouped(earlier(at - 4)) : cell === NOTE.now ? NOTE.before : cell,
+        ),
   );
   const total = [0, 1, 2].reduce((sum, i) => sum + earlier(i), 0);
   rows[7] = ['Total', '', '', '', '', '', '', grouped(total)];
@@ -581,7 +699,40 @@ function lastQuarterSheet(): StandInSheet {
 /** The cost on record of the three positions the new schedule changes. */
 const earlier = (i: number): number => costOf(i) - 500_000;
 
+/** A file no row is read from, and what it says of itself where it is kept as a document. */
+interface StandInPaper extends Partial<Pick<BookKeepAs, 'docType' | 'sure' | 'periodEnd'>> {
+  /** The record on record it names. */
+  about?: { kind: 'deal' | 'fund'; name: string };
+}
+
+const DEAL = 'Trial Cedar buyout';
+
+const PAPERS: Readonly<Record<string, StandInPaper>> = {
+  [STAND_IN_FILES.charts]: {},
+  [STAND_IN_FILES.letter]: {},
+  [STAND_IN_FILES.scan]: {},
+  [STAND_IN_FILES.memo]: {
+    docType: 'doc_type.investment_memo',
+    sure: true,
+    about: { kind: 'deal', name: DEAL },
+  },
+  [STAND_IN_FILES.quarterLetter]: {
+    docType: 'doc_type.quarterly_letter',
+    sure: true,
+    periodEnd: '2026-09-30',
+    about: { kind: 'fund', name: FUNDS[0].fund },
+  },
+  [STAND_IN_FILES.deck]: { docType: 'doc_type.management_presentation', sure: false },
+};
+
+/** A copy is read as the file it was made of: "cash-flows (2).csv" is one more "cash-flows.csv". */
+const original = (fileName: string): string => fileName.replace(/ \(\d{1,3}\)\./, '.');
+
 const FILES: Readonly<Record<string, () => readonly StandInSheet[]>> = {
+  [STAND_IN_FILES.memo]: () => [],
+  [STAND_IN_FILES.deck]: () => [],
+  [STAND_IN_FILES.quarterLetter]: () => [{ ...letterPaper, name: 'fund-iii-letter-q3' }],
+  [STAND_IN_FILES.scan]: () => [{ ...letterPaper, name: 'scan-0417' }],
   [STAND_IN_FILES.holdings]: () => [holdingsSheet(42, companyName)],
   [STAND_IN_FILES.tracker]: () => [
     notRead('Read me', 'This sheet holds instructions and no table.'),
@@ -592,6 +743,7 @@ const FILES: Readonly<Record<string, () => readonly StandInSheet[]>> = {
   ],
   [STAND_IN_FILES.flows]: () => [flowsSheet],
   [STAND_IN_FILES.values]: () => [valuesSheet],
+  [STAND_IN_FILES.baseCases]: () => caseSheets,
   [STAND_IN_FILES.takenIn]: () => [lastQuarterSheet()],
   [STAND_IN_FILES.charts]: () => [
     notRead('Summary', 'This sheet holds a chart and no table.'),
@@ -608,6 +760,7 @@ const FILES: Readonly<Record<string, () => readonly StandInSheet[]>> = {
   [STAND_IN_FILES.letter]: () => [letterPaper],
   [STAND_IN_FILES.call]: () => [callPaper],
   [STAND_IN_FILES.words]: () => wordsSheets,
+  [STAND_IN_FILES.once]: () => [onceSheet],
   [STAND_IN_FILES.bundle]: () => [
     { ...statementPaper, name: 'two-statements, page 1' },
     {
@@ -637,6 +790,7 @@ function readCell(
     case 'signed':
     case 'percent':
     case 'multiple':
+    case 'quantity':
     case 'count':
     case 'year': {
       const digits = text.replace(/[$,%x]/g, '').replace(/^\((.*)\)$/, '-$1');
@@ -660,6 +814,7 @@ function readCell(
     case 'text':
     case 'name':
     case 'currency':
+    case 'country':
     case 'flag':
     case 'email':
       return { value: text };
@@ -751,6 +906,13 @@ const SAME_BY: Readonly<Record<BookKind, readonly string[]>> = {
   contact: ['email'],
   deal: ['name'],
   fund_holding: cells('fund|company'),
+  base_case: cells('company|vehicle|caseDate'),
+  base_case_year: cells('company|vehicle|caseDate|periodEnd'),
+  commitment_plan: cells('vehicle|year'),
+  security: cells('company|vehicle|securityClass|termsFrom'),
+  security_right: cells('company|vehicle|securityClass|rightType|summary'),
+  reserve: cells('vehicle|asOf'),
+  limit: cells('vehicle|client|measure|asOf'),
 };
 
 const GUESSES: Readonly<Record<string, string>> = {
@@ -776,7 +938,9 @@ function guess(kind: BookKind, heading: string): string | null {
 }
 
 /** The types whose values are compared as numbers: 1.80 is 1.8. */
-const FIGURES: ReadonlySet<string> = new Set(cells('amount|signed|percent|multiple|count|year'));
+const FIGURES: ReadonlySet<string> = new Set(
+  cells('amount|signed|percent|multiple|quantity|count|year'),
+);
 
 /** The kind each party is a record of; an investment and a commitment are named by their rows. */
 const RECORD_KIND: Partial<Record<BookParty, BookKind>> = {
@@ -810,6 +974,7 @@ const given = (values: BookValues): [string, string][] =>
 const GATES: readonly { method: string; path: RegExp; roles: readonly string[] }[] = [
   { method: 'POST', path: /^\/book\/readings$/, roles: ['operations', 'deal_team'] },
   { method: 'POST', path: /^\/book\/files$/, roles: ['operations'] },
+  { method: 'POST', path: /^\/documents$/, roles: ['operations', 'deal_team'] },
   {
     method: 'GET',
     path: /^\/book\/files\/[^/]+$/,
@@ -818,6 +983,11 @@ const GATES: readonly { method: string; path: RegExp; roles: readonly string[] }
   {
     method: 'POST',
     path: /^\/book\/files\/[^/]+\/commands$/,
+    roles: ['operations', 'deal_team', 'approver'],
+  },
+  {
+    method: 'POST',
+    path: /^\/book\/files\/[^/]+\/totals$/,
     roles: ['operations', 'deal_team', 'approver'],
   },
   { method: 'POST', path: /^\/book\/entries$/, roles: ['operations', 'deal_team', 'approver'] },
@@ -846,6 +1016,8 @@ const DATE_OF: Partial<Record<BookKind, string>> = {
   statement: 'asOf',
   quarter: 'periodEnd',
   notice: 'dueDate',
+  base_case: 'caseDate',
+  base_case_year: 'periodEnd',
 };
 
 /** A record of these shows its position at the latest date there are figures of. */
@@ -861,6 +1033,8 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
   const newId = (): string => id(next++);
   const held = new Map<BookKind, BookRecord[]>();
   const files = new Map<string, BookFile & { contentHash: string }>();
+  /** The documents kept, by what is in them. */
+  const documents = new Map<string, DocumentDetail>();
   /** Ids of the values that are locked. */
   const locked = new Set<string>();
   const of = (kind: BookKind): BookRecord[] => {
@@ -1000,7 +1174,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     });
 
   const judge = (
-    row: Pick<BookRow, 'sheet' | 'row' | 'kind' | 'values'>,
+    row: Pick<BookRow, 'sheet' | 'row' | 'kind' | 'values' | 'cells'>,
     names: readonly BookNameChoice[],
     findings: readonly BookFinding[],
   ): BookRow => {
@@ -1065,12 +1239,90 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     };
   };
 
+  /**
+   * What a sheet of holdings is asked about its totals, with its answers taken (decision 0041,
+   * D23): whether nothing came back, and then whether each was paid in once, which makes payments.
+   */
+  const askOfTotals = (
+    rows: readonly BookRow[],
+    said: BookSheetChoice | undefined,
+    names: readonly BookNameChoice[],
+  ): { needs: BookSheet['needs']; made: BookRow[] } => {
+    const answerFor = (question: string, row: number): string | undefined => {
+      const answer = said?.fixed?.[question];
+      return answer === 'yes' && said?.except?.[question]?.includes(row) === true ? 'no' : answer;
+    };
+    const about = (code: string, message: string, field: string | null): BookFinding => ({
+      ...note(message),
+      code,
+      field,
+    });
+    const open = { noneReceived: [] as number[], paidOnce: [] as number[] };
+    const made: BookRow[] = [];
+    for (const { row, sheet, values, findings } of rows) {
+      const none = answerFor('noneReceived', row);
+      if (none === 'yes') {
+        values.distributions = '0';
+        findings.push(
+          about('from_answer', 'From the answer given for this sheet.', 'distributions'),
+        );
+      } else if (none === 'no')
+        findings.push(about('some_received', 'By the answer there were some.', 'distributions'));
+      else open.noneReceived.push(row);
+      if (none !== 'yes') continue;
+      const once = answerFor('paidOnce', row);
+      if (once === undefined) open.paidOnce.push(row);
+      else if (once === 'no')
+        findings.push(about('not_paid_once', 'By the answer it was not paid in once.', 'paidIn'));
+      else {
+        const { company = null, vehicle = null, entryDate = null, paidIn = null } = values;
+        const payment: BookValues = {
+          company,
+          vehicle,
+          date: entryDate,
+          flowType: 'flow_type.contribution',
+          amount: paidIn,
+          currency: 'USD',
+          note: 'Paid in once, on the investment date: from the answer given for the file.',
+        };
+        const from = about('from_answer', 'From the answer given for this sheet.', null);
+        made.push(judge({ sheet, row, kind: 'cash_flow', values: payment }, names, [from]));
+      }
+    }
+    const { noneReceived, paidOnce } = open;
+    return {
+      made,
+      needs: [
+        ...(noneReceived.length === 0
+          ? []
+          : [
+              {
+                field: 'noneReceived',
+                label: 'No distributions are given: were there none?',
+                reason: `The sheet gives what was paid in for ${noneReceived.length} holdings and no distribution for any of them. An empty cell is not read as a zero, so they show no multiple.`,
+                rows: noneReceived,
+              },
+            ]),
+        ...(paidOnce.length === 0
+          ? []
+          : [
+              {
+                field: 'paidOnce',
+                label: 'Were these paid in once, on the investment date?',
+                reason: `${paidOnce.length} holdings have an investment date and a total paid in, and no payment with a date, so they have no IRR.`,
+                rows: paidOnce,
+              },
+            ]),
+      ],
+    };
+  };
+
   const readSheet = (
     sheet: StandInSheet,
     said: BookSheetChoice | undefined,
     names: readonly BookNameChoice[],
     words: UnlistedWords,
-  ): { sheet: BookSheet; rows: BookRow[] } => {
+  ): { sheet: BookSheet; rows: BookRow[]; made: BookRow[] } => {
     const kind = said?.kind ?? sheet.kind;
     const use = (said?.use ?? sheet.kind !== null) && kind !== null && sheet.rows.length > 0;
     const { quotes, listed } = sheet;
@@ -1099,6 +1351,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
         field: chosen === undefined ? own : chosen,
         scale,
         samples: samples.slice(0, 3),
+        ...(isPaper ? { page: sheet.pages?.[at] ?? 1 } : {}),
       };
     });
     const skipped: BookSheet['skipped'] = [];
@@ -1169,6 +1422,8 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
           bookFieldsOf(kind).map((field) => [field.key, null]),
         );
         const findings: BookFinding[] = [];
+        /** Only a paper's: a value of a sheet stands under its column, in the row's own line. */
+        const places: NonNullable<BookRow['cells']> = {};
         const take = (key: string, cell: string, where: string | null): void => {
           const field = bookField(kind, key);
           if (field === undefined) return;
@@ -1193,11 +1448,22 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
         };
         for (const fact of fixed) take(fact.field, fact.value, null);
         columns.forEach((column, c) => {
-          if (column.field !== null)
-            take(column.field, line[c] ?? '', isPaper ? 'page 1' : `${column.letter}${at}`);
+          if (column.field === null) return;
+          const { page = 1 } = column;
+          take(column.field, line[c] ?? '', isPaper ? `page ${page}` : `${column.letter}${at}`);
+          if (isPaper)
+            places[column.field] = {
+              column: column.heading,
+              page,
+              cell: null,
+              words: column.samples[0] ?? null,
+            };
         });
         const company = listed?.[offset];
-        if (company !== undefined) values.company = company;
+        if (company !== undefined) {
+          values.company = company;
+          places.company = { column: 'Company', page: 2, cell: null, words: `${company} 10.0` };
+        }
         for (const need of needs)
           findings.push({
             code: need.field === 'asPrinted' ? 'asked' : 'needed',
@@ -1233,7 +1499,8 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
             code: stands === 'no' ? 'left_out' : 'as_printed',
           });
         }
-        rows.push(judge({ sheet: sheet.name, row: at, kind, values }, names, findings));
+        const place = { sheet: sheet.name, row: at, ...(isPaper ? { cells: places } : {}) };
+        rows.push(judge({ ...place, kind, values }, names, findings));
       });
     }
     const totals = (sheet.totals ?? []).flatMap((total): BookSheet['totals'] => {
@@ -1259,8 +1526,13 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
         },
       ];
     });
+    const ofTotals =
+      sheet.asksOfTotals === true && kind === 'holding'
+        ? askOfTotals(rows, said, names)
+        : { needs: [], made: [] };
     return {
       rows,
+      made: ofTotals.made,
       sheet: {
         name: sheet.name,
         use,
@@ -1270,7 +1542,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
         scale,
         columns,
         fixed: use ? fixed : [],
-        needs: use ? needs : [],
+        needs: use ? [...needs, ...ofTotals.needs] : [],
         skipped,
         totals,
         findings: [
@@ -1309,13 +1581,82 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     return counts;
   };
 
+  /** What a file without a row says of itself, and the document it is already. */
+  const keepAsOf = (fileName: string, contentHash: string): BookKeepAs | null => {
+    const paper = PAPERS[original(fileName)];
+    if (paper === undefined) return null;
+    const { about } = paper;
+    const kept = documents.get(contentHash);
+    const named =
+      about === undefined
+        ? []
+        : of(about.kind).flatMap(({ id, title }) =>
+            title === about.name ? [{ kind: about.kind, id, name: title }] : [],
+          );
+    return {
+      docType: paper.docType ?? null,
+      sure: paper.sure ?? false,
+      periodEnd: paper.periodEnd ?? null,
+      about: named[0] ?? null,
+      document: kept === undefined ? null : { id: kept.id, title: kept.title },
+    };
+  };
+
+  /** Keeps a file as a document. The same content is the same document. */
+  const keep = ({ fileName, filedAs }: DocumentAddBody): StandInAnswer => {
+    const contentHash = `hash-of-${fileName}`;
+    const before = documents.get(contentHash);
+    const answer = (document: DocumentDetail, alreadyHere: boolean): StandInAnswer => ({
+      status: 201,
+      body: { document, alreadyHere } satisfies DocumentAddResult,
+    });
+    if (before !== undefined) return answer(before, true);
+    const titled = (kind: BookKind, recordId: string | null | undefined): BookRecord | null =>
+      of(kind).find((one) => one.id === recordId) ?? null;
+    const deal = titled('deal', filedAs?.opportunityId);
+    const fund = titled('fund', filedAs?.sponsorFundId);
+    const holding = titled('holding', filedAs?.investmentId);
+    const document: DocumentDetail = {
+      id: newId(),
+      title: fileName.slice(0, fileName.lastIndexOf('.')),
+      fileName,
+      folder: 'uploads',
+      docType: filedAs?.docType ?? null,
+      reviewStatus: filedAs?.docType === undefined ? 'NeedsReview' : 'Classified',
+      sponsorId: null,
+      sponsorFundId: fund?.id ?? null,
+      sponsorFundName: fund?.title ?? null,
+      investmentId: holding?.id ?? null,
+      investmentNumber: holding?.values.investmentNumber ?? null,
+      companyName: holding?.values.company ?? null,
+      opportunityId: deal?.id ?? null,
+      opportunityName: deal?.title ?? null,
+      periodEnd: filedAs?.periodEnd ?? null,
+      confidentiality: 'internal',
+      contentHash,
+      sizeBytes: 48_213,
+      pageCount: null,
+      receivedAt: TODAY,
+      indexedAt: TODAY,
+      classificationConfidence: null,
+      classifierEvidence: { keywords: [], candidates: [] },
+      classifiedBy: 'Operations One',
+      classifiedAt: TODAY,
+      duplicateOfId: null,
+      latestRun: null,
+      duplicates: [],
+    };
+    documents.set(contentHash, document);
+    return answer(document, false);
+  };
+
   const read = (body: BookUploadBody): BookReading | StandInAnswer => {
     if (body.fileName === STAND_IN_FILES.damaged)
       return problem(
         422,
         'This workbook cannot be opened: the file is damaged. Open it in Excel, save a new copy and add that.',
       );
-    const sheets = FILES[body.fileName]?.();
+    const sheets = FILES[original(body.fileName)]?.();
     if (sheets === undefined)
       return problem(
         422,
@@ -1332,11 +1673,12 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
           words,
         ),
       )
-      .map(({ sheet, rows }) => ({
-        rows,
+      .map(({ sheet, ...rows }) => ({
+        ...rows,
         sheet: { ...sheet, needs: [...sheet.needs, ...words.needs(sheet.name)] },
       }));
-    const rows = read.flatMap((one) => one.rows);
+    // What an answer made stands after every row of the file.
+    const rows = [...read.flatMap((one) => one.rows), ...read.flatMap(({ made }) => made)];
     closeInFile(rows, choices.names ?? []);
     const opens: BookReading['opens'] = [];
     const seen = new Set<string>();
@@ -1354,6 +1696,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     const contentHash = `hash-of-${body.fileName}`;
     // Read another way it is another taking in: the newest is the one that is named.
     const before = [...files.values()].filter((file) => file.contentHash === contentHash).at(-1);
+    const keepAs = rows.length > 0 ? null : keepAsOf(body.fileName, contentHash);
     return {
       fileName: body.fileName,
       contentHash,
@@ -1363,14 +1706,17 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       counts: countsOf(rows),
       opens,
       findings:
-        body.fileName === STAND_IN_FILES.tracker
+        original(body.fileName) === STAND_IN_FILES.tracker
           ? [
               note(
                 'This workbook takes figures from another workbook. The figures saved in it were read.',
                 'warning',
               ),
             ]
-          : [],
+          : sheets.length === 0
+            ? [{ ...note(WORDS_ONLY, 'error'), code: 'not_read' }]
+            : [],
+      ...(keepAs === null ? {} : { keepAs }),
     };
   };
 
@@ -1415,6 +1761,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       sheets: reading.sheets,
       counts: reading.counts,
       findings: reading.findings,
+      expected: [],
       duplicate: false,
       // A paper is kept as the document it is; a workbook is not.
       ...(reading.fileName.endsWith('.pdf') ? { documentId: newId() } : {}),
@@ -1424,11 +1771,148 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     return file;
   };
 
+  /** Keeps what totals of a file should be, line by line. */
+  const keepTotals = (file: BookFile, said: BookTotalsBody['totals']): StandInAnswer => {
+    const wrong = said.flatMap(({ given: total }, at) =>
+      total === null || readTotal(total) !== null
+        ? []
+        : [
+            {
+              path: `totals.${at}.given`,
+              message: 'Write a total as a number: 412,000,000 or 412m.',
+            },
+          ],
+    );
+    if (wrong.length > 0) return problem(400, wrong[0]?.message ?? '', wrong);
+    const now = new Map((file.expected ?? []).map((total) => [totalKey(total), total]));
+    for (const total of said) {
+      const key = totalKey(total);
+      if (total.given === null) now.delete(key);
+      else if (now.get(key)?.given !== total.given)
+        now.set(key, {
+          ...total,
+          given: total.given,
+          by: 'Operations One',
+          at: TODAY,
+          reason: null,
+        });
+    }
+    file.expected = [...now.values()];
+    return { status: 200, body: file };
+  };
+
+  /** A total that differs is added with a reason, once for the same sum. */
+  const heldByTotals = (file: BookFile, reason?: string): StandInAnswer | null => {
+    const control = new ControlTotals(file);
+    const isOpen = (total: BookTotalKept): boolean => {
+      const { agrees, inBook } = control.compare(total);
+      return !agrees && total.reason?.inBook !== inBook;
+    };
+    const open = (file.expected ?? []).filter(isOpen);
+    if (open.length > 0 && reason === undefined)
+      return problem(
+        422,
+        `${open.length} of its totals should be another. Say why it goes into the book as it is.`,
+        [{ path: 'reason', message: 'Say why the rows are added although a total differs.' }],
+      );
+    file.expected = (file.expected ?? []).map((total) =>
+      isOpen(total)
+        ? {
+            ...total,
+            reason: {
+              text: reason ?? '',
+              by: 'Head One',
+              at: TODAY,
+              inBook: control.compare(total).inBook,
+            },
+          }
+        : total,
+    );
+    return null;
+  };
+
+  /** A position on record as the pools read it, with its vehicle. */
+  interface Held {
+    vehicle: string;
+    position: PositionOnDate;
+  }
+  const holdsNow = (): Held[] =>
+    [...of('holding'), ...of('commitment')].map(({ values }) => {
+      const figure = (key: string): Decimal | null => {
+        const value = values[key] ?? null;
+        return value === null ? null : D(value);
+      };
+      const paidIn = figure('paidIn') ?? figure('cost');
+      return {
+        vehicle: values.vehicle ?? '',
+        position: {
+          payments: paidIn === null ? 'missing' : 'stated',
+          missing: null,
+          shortOf: { paidIn: null, received: null },
+          totals: {
+            contributions: paidIn,
+            distributions: figure('distributions'),
+            recallable: null,
+            firstContributionDate: null,
+          },
+          stated: null,
+          addedAfter: null,
+          nav: figure('value'),
+          reported: null,
+          signed: [],
+        },
+      };
+    });
+  const poolOf = (held: readonly Held[]): BookPool => {
+    const each = held.map(({ position }) => position);
+    const { count, invested, distributions, nav, grossMoic } = pooledFigures(pooledOnDate(each));
+    const coverage = poolCoverage(each);
+    return {
+      count,
+      held: count,
+      invested,
+      distributions,
+      nav,
+      grossMoic,
+      coverage: coverage === null ? null : { ...coverage, irrOver: null },
+    };
+  };
+  /** What stood before the first rows of a file were added, by the file. */
+  const stoodBefore = new Map<string, Held[]>();
+  const figuresOf = (file: BookFile): BookFigures => {
+    const [before, after] = [stoodBefore.get(file.id) ?? [], holdsNow()];
+    const pools = (counts: (one: Held) => boolean): BookPools => ({
+      before: poolOf(before.filter(counts)),
+      after: poolOf(after.filter(counts)),
+    });
+    const names = [...new Set([...before, ...after].map(({ vehicle }) => vehicle))].sort();
+    const vehicles = names.map((name) => ({
+      id: onRecord('vehicle', { vehicle: name })?.id ?? newId(),
+      name,
+      ...pools(({ vehicle }) => vehicle === name),
+    }));
+    const moved = vehicles.filter(
+      (one) => JSON.stringify(one.before) !== JSON.stringify(one.after),
+    );
+    const all = pools(() => true);
+    const moment = { at: TODAY, asOf: TODAY.slice(0, 10) };
+    return {
+      before: moment,
+      after: moment,
+      between: false,
+      vehicles: moved,
+      unchanged: vehicles.length - moved.length,
+      all,
+      held: all,
+    };
+  };
+
   const promote = (row: BookRow, from: string): void => {
     const values = resolved(row.kind, row.values, row.links);
     openNames(row.kind, values, from);
     const made = record(row.kind, values, from);
     if (row.kind === 'mark') locked.add(made.id);
+    row.recordId = made.id;
     row.status = 'promoted';
   };
 
@@ -1454,7 +1938,11 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       if (rowIds !== undefined) return rowIds.includes(row.id ?? '');
       if (what === 'reject') return row.status === 'validated' || row.status === 'flagged';
       // "All" is every row that waits for this person.
-      return row.status === 'validated' && (mayUnlock() || !isLockedChange(row));
+      return (
+        row.status === 'validated' &&
+        (mayUnlock() || !isLockedChange(row)) &&
+        mayRecordKind(row.kind, options.roles?.() ?? ['deal_team'])
+      );
     });
     if (what === 'reject') {
       if (reason === undefined)
@@ -1468,9 +1956,13 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       const held = heldByLock(row, row.sheet, reason);
       if (held !== null) return held;
     }
+    const apart = heldByTotals(file, reason);
+    if (apart !== null) return apart;
+    if (!stoodBefore.has(file.id)) stoodBefore.set(file.id, holdsNow());
     for (const row of chosen)
       if (row.status === 'validated')
         promote(row, `${file.fileName}, row ${row.row} of ${row.sheet}`);
+    if (chosen.some(({ kind }) => isPosition(kind))) file.figures = figuresOf(file);
     return { status: 200, body: refresh(file) };
   };
 
@@ -1502,10 +1994,12 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     const numbered = investmentOf(body.kind, values);
     for (const key of ['company', 'vehicle'])
       if (numbered !== undefined && lacks(key)) values[key] = numbered.values[key] ?? null;
+    const isAlone = known === undefined && opensAloneInForm(body.kind, (key) => !lacks(key));
     const errors = spec.fields
       .filter((field) => field.required === true && lacks(field.key))
+      .filter((field) => !isAlone || field.key !== 'asOf')
       .map((field) => ({ path: `values.${field.key}`, message: `${field.label} is missing.` }));
-    for (const group of spec.oneOf ?? [])
+    for (const group of isAlone ? [] : (spec.oneOf ?? []))
       if (group.every(lacks)) {
         const labels = group.map((key) => bookField(body.kind, key)?.label.toLowerCase() ?? key);
         errors.push({ path: 'values', message: `Give one of these: ${labels.join(', ')}.` });
@@ -1643,15 +2137,22 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     if (method === 'POST' && path === '/book/files') {
       const upload = body as BookUploadBody;
       const reading = read(upload);
-      return 'status' in reading
-        ? reading
-        : { status: 201, body: stage(reading, JSON.stringify(upload.choices ?? {})) };
+      if ('status' in reading) return reading;
+      const taken = stage(reading, JSON.stringify(upload.choices ?? {}));
+      if (upload.expected !== undefined) {
+        const file = [...files.values()].find(({ id }) => id === taken.id) ?? taken;
+        keepTotals(file, upload.expected);
+        taken.expected = file.expected;
+      }
+      return { status: 201, body: taken };
     }
+    if (method === 'POST' && path === '/documents') return keep(body as DocumentAddBody);
     if (method === 'POST' && path === '/book/entries') return enter(body as BookEntryBody);
-    const one = /^\/book\/files\/([0-9a-f-]+)(\/commands)?$/.exec(path);
+    const one = /^\/book\/files\/([0-9a-f-]+)(\/commands|\/totals)?$/.exec(path);
     if (one !== null) {
       const file = [...files.values()].find((candidate) => candidate.id === one[1]);
       if (file === undefined) return problem(404, 'Not found');
+      if (one[2] === '/totals') return keepTotals(file, (body as BookTotalsBody).totals);
       return one[2] === undefined
         ? { status: 200, body: file }
         : command(file, body as BookCommandBody);
@@ -1680,6 +2181,11 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
     }
     for (const name of ['Example Pension Reserve', 'Sample Endowment'])
       record('client', { client: name }, 'Entered in the Client form');
+    record(
+      'deal',
+      { name: DEAL, sponsor: FUNDS[1].sponsor, receivedDate: '2026-11-02' },
+      'Entered in the Deal form',
+    );
     // The one commitment on record: a statement is of a commitment that is there already.
     record(
       'commitment',
@@ -1696,8 +2202,7 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
       read({ fileName: STAND_IN_FILES.takenIn, contentBase64: 'AAAA' }) as BookReading,
       '{}',
     );
-    for (const row of taken.rows) promote(row, lastQuarter(row.row));
-    refresh(taken);
+    command(taken, { command: 'approve' });
     // Two values of June, locked: the second is what the September file would change.
     [0, 1].forEach((i) => {
       const made = record(

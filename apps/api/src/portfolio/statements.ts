@@ -19,6 +19,10 @@ export interface StatementRow extends StatedTotals {
   distributions: string | null;
   recallable: string | null;
   unfunded: string | null;
+  /** What moved in its own period: with these it also says what the period opened with (rule 18.5). */
+  periodStart: string | null;
+  contributionsInPeriod: string | null;
+  distributionsInPeriod: string | null;
   /** The value it closes on. A position's is Locked as a mark of its own; a client's own account has none. */
   value: string | null;
   /** What it says besides, which no figure of ours is worked out from. */
@@ -27,6 +31,12 @@ export interface StatementRow extends StatedTotals {
   ownership: string | null;
   statedMultiple: string | null;
   statedIrr: string | null;
+  /** The part of it that was sold that day, and what that part had cost: `cost` is then what is left. */
+  shareSold: string | null;
+  costSold: string | null;
+  /** The payment and the notice on record that are the money of that part. */
+  saleFlowId: string | null;
+  saleNoticeId: string | null;
   note: string | null;
 }
 
@@ -65,12 +75,19 @@ export async function loadStatements(
       distributions: s.distributions,
       recallable: s.recallable,
       unfunded: s.unfunded,
+      periodStart: s.periodStart,
+      contributionsInPeriod: s.contributionsInPeriod,
+      distributionsInPeriod: s.distributionsInPeriod,
       value: s.value,
       currency: s.currency,
       committed: s.committed,
       ownership: s.ownership,
       statedMultiple: s.statedMultiple,
       statedIrr: s.statedIrr,
+      shareSold: s.shareSold,
+      costSold: s.costSold,
+      saleFlowId: s.saleFlowId,
+      saleNoticeId: s.saleNoticeId,
       note: s.note,
     })
     .from(s)

@@ -1,3 +1,4 @@
+import type { z } from 'zod';
 import { D } from '@pb/calc';
 import definitions from '../../../../../config/definitions.json';
 import templatesConfig from '../../../../../config/diligence_templates.json';
@@ -6,6 +7,7 @@ import {
   asOfQuery,
   clientList,
   commitmentList,
+  dealLimits,
   diligenceTaskCommandBody,
   diligenceTaskCreateBody,
   diligenceTemplateFor,
@@ -41,12 +43,15 @@ import {
   attempt,
   closingGate,
   closingMachine,
+  dealEntry,
+  dealEntryRefusal,
   dealStageMachine,
   diligenceGate,
   fitFlagApplies,
   fundCommitmentGate,
   icConditionTasks,
   icDecisionApproved,
+  isDealEntryStage,
   largestShare,
   opportunityMatches,
   tieOutFromTotals,
@@ -54,6 +59,7 @@ import {
   vehicleShares,
 } from '@pb/workflows';
 import type { FundCommitmentGate, StageMove } from '@pb/workflows';
+import { dayOf } from '../../lib/day.js';
 import { getKey } from '../keys.js';
 import { recordMiss } from '../monitor.js';
 import { overlayRecordedBody } from '../overlay.js';
@@ -77,16 +83,18 @@ import {
 } from './closings.js';
 import {
   NOT_VISIBLE,
+  canOpenDeal,
   decodeCursor,
   defineSimRoute,
-  documentVisible,
+  documentRefusal,
   encodeCursor,
   knownCode,
   personOf,
   recordActivity,
   staleIfMatch,
 } from './common.js';
-import type { SimContext } from './common.js';
+import type { SimContext, SimRequest } from './common.js';
+import { commentsCounted } from './tasks.js';
 
 /**
  * The pipeline (docs/04 M5 skeleton, M7, docs/18 section 4, decision 0013) simulated the way
@@ -148,11 +156,7 @@ export function opportunityVisibleTo(
   credential: string,
   sim: SimOpportunity,
 ): boolean {
-  return (
-    sim.origin === 'created' ||
-    ctx.recordings.status(credential, `/api/v1/opportunities/${encodeURIComponent(sim.row.id)}`) ===
-      200
-  );
+  return canOpenDeal(ctx, credential, sim.row.id);
 }
 
 /** The stage history with the session's order key of each row, as the gate rules read it. */
@@ -257,7 +261,10 @@ export function opportunityDetailOf(
     source: sim.source,
     passNote: sim.passNote,
     stageHistory: sim.stageHistory,
-    diligenceTasks: sim.tasks,
+    diligenceTasks: sim.tasks.map((task) => ({
+      ...task,
+      comments: commentsCounted(ctx, { entity: 'deal.diligence_task', id: task.id }, actor),
+    })),
     icDecisions: sim.decisions,
     allocations,
     allocationTotals: totalsForReader(totalsOfOpportunity(sim), allocations.length),
@@ -361,6 +368,31 @@ export const opportunityRoute = defineSimRoute({
   },
 });
 
+/**
+ * What the API answered this credential about a deal, as of the one day it was recorded for; a
+ * 501 that says why where nothing was recorded.
+ */
+function asRecorded(
+  { credential, url, query }: SimRequest<unknown, { asOf?: string | undefined }>,
+  { recordings }: SimContext,
+  schema: z.ZodType<{ asOf: string }>,
+  why: string,
+): Response {
+  const instance = url.pathname;
+  const recorded = recordings.byKey(getKey(credential, instance));
+  if (recorded === undefined)
+    return problem(501, 'not-implemented', why, { instance, simulated: true });
+  const asOf =
+    recorded.status === 200 ? recordings.read(credential, instance, schema)?.asOf : undefined;
+  // One date was recorded: the answer as of any other is outside the preview.
+  if (asOf !== undefined && query.asOf !== undefined && query.asOf !== asOf)
+    return problem(404, 'not-found', 'This request is outside the recorded preview', { instance });
+  return new Response(recorded.text, {
+    status: recorded.status,
+    headers: { 'content-type': recorded.contentType, 'x-request-id': 'preview' },
+  });
+}
+
 /** Why a deal made in the preview has no fit to show. */
 const FIT_NOT_RECORDED =
   'Portfolio fit is worked out by the API; a deal created in this preview has none recorded';
@@ -379,29 +411,37 @@ export const opportunityFitRoute = defineSimRoute({
   body: null,
   query: asOfQuery,
   handle: (req, ctx) => {
-    const instance = req.url.pathname;
-    const sim = opportunityFor(ctx, req.credential, req.params.id ?? '', instance);
-    if (sim instanceof Response) return sim;
-    const recorded = ctx.recordings.byKey(getKey(req.credential, instance));
-    if (recorded === undefined)
-      return problem(501, 'not-implemented', FIT_NOT_RECORDED, { instance, simulated: true });
-    const fit =
-      recorded.status === 200
-        ? ctx.recordings.read(req.credential, instance, opportunityFit)
-        : undefined;
-    // One date was recorded: the fit as of any other is outside the preview.
-    if (fit !== undefined && req.query.asOf !== undefined && req.query.asOf !== fit.asOf)
-      return problem(404, 'not-found', 'This request is outside the recorded preview', {
-        instance,
-      });
-    return new Response(recorded.text, {
-      status: recorded.status,
-      headers: { 'content-type': recorded.contentType, 'x-request-id': 'preview' },
-    });
+    const sim = opportunityFor(ctx, req.credential, req.params.id ?? '', req.url.pathname);
+    return sim instanceof Response ? sim : asRecorded(req, ctx, opportunityFit, FIT_NOT_RECORDED);
   },
 });
 
-/** POST /api/v1/opportunities (deal team): a new deal at Sourced, led by the creator, with its first stage history row. */
+/** Why what a deal would do to the limits is not to be had for it here. */
+const LIMITS_NOT_RECORDED =
+  'What a deal would do to the limits is worked out by the API; none is recorded for a deal created or shared out in this preview';
+
+/**
+ * GET /api/v1/opportunities/{id}/limits: what the deal would do to the limits of whoever takes a
+ * part of it (docs/08 rule 27.5), as the API answered it. It rests on the shares of the deal, so
+ * once they were set anew in this session the recording is of something else and is not shown.
+ */
+export const opportunityLimitsRoute = defineSimRoute({
+  method: 'GET',
+  path: '/api/v1/opportunities/{id}/limits',
+  what: 'opportunity',
+  body: null,
+  query: asOfQuery,
+  handle: (req, ctx) => {
+    const instance = req.url.pathname;
+    const sim = opportunityFor(ctx, req.credential, req.params.id ?? '', instance);
+    if (sim instanceof Response) return sim;
+    return sim.recordedTotals === null
+      ? problem(501, 'not-implemented', LIMITS_NOT_RECORDED, { instance, simulated: true })
+      : asRecorded(req, ctx, dealLimits, LIMITS_NOT_RECORDED);
+  },
+});
+
+/** POST /api/v1/opportunities (deal team): a new deal at the stage it stands at, led by the creator, with its first stage history row. */
 export const createOpportunityRoute = defineSimRoute({
   method: 'POST',
   path: '/api/v1/opportunities',
@@ -431,6 +471,9 @@ export const createOpportunityRoute = defineSimRoute({
         : ctx.book?.sponsorFunds.find((f) => f.id === body.sponsorFundId);
     if (body.sponsorFundId !== undefined && ctx.book !== null && fund?.sponsorId !== body.sponsorId)
       return validation(instance, 'sponsorFundId', 'Not a fund of the sponsor');
+    const stage = body.stage ?? 'Sourced';
+    if (!isDealEntryStage(stage)) return precondition(instance, dealEntryRefusal(stage));
+    const { reason, passReasonCode, passNote } = dealEntry(stage, body.note ?? null);
     const now = ctx.env.now();
     const row: OpportunityRow = {
       id: ctx.env.newId(),
@@ -444,28 +487,29 @@ export const createOpportunityRoute = defineSimRoute({
       dealType: body.dealType,
       sector: body.sector ?? null,
       geography: body.geography ?? null,
-      stage: 'Sourced',
+      stage,
       owner: personOf(req.actor),
       receivedDate: body.receivedDate,
       targetCommitment: body.targetCommitment ?? null,
       currency: 'USD',
-      // The first stage history row is written with the deal: Sourced is entered today.
-      stageEnteredOn: now.slice(0, 10),
+      // The first stage history row is written with the deal, today.
+      stageEnteredOn: dayOf(now),
+      broughtIn: stage !== 'Sourced',
       daysInStage: 0,
-      passReasonCode: null,
+      passReasonCode,
       investmentId: null,
       rowVersion: 1,
     };
     const sim: SimOpportunity = {
       row,
       source: body.source ?? null,
-      passNote: null,
+      passNote,
       stageHistory: [
         {
           fromStage: null,
-          toStage: 'Sourced',
+          toStage: stage,
           command: 'create',
-          reason: null,
+          reason,
           changedBy: personOf(req.actor),
           changedAt: now,
         },
@@ -480,14 +524,15 @@ export const createOpportunityRoute = defineSimRoute({
       origin: 'created',
       changed: true,
     };
+    if (stage === 'Diligence') createTemplateTasks(ctx, sim);
     ensureOpportunities(ctx.state, ctx.recordings).set(row.id, sim);
     recordActivity(ctx, req.actor, {
       action: 'opportunity.create',
       entity: 'opportunity',
       entityId: row.id,
-      reason: null,
+      reason,
       from: null,
-      to: 'Sourced',
+      to: stage,
     });
     return answer(ctx, req.actor, sim, 201);
   },
@@ -511,6 +556,7 @@ function createTemplateTasks(ctx: SimContext, sim: SimOpportunity): number {
       requiredForIc: t.requiredForIc,
       evidenceDocumentId: null,
       waivedReason: null,
+      comments: 0,
     });
     sim.order.tasks.set(id, at);
   }
@@ -609,6 +655,12 @@ function convert(
       credit: null,
       operating: null,
       statements: [],
+      // The preview takes no class of shares in, so it does not say whether there are any.
+      heldAs: null,
+      // As the API answers it: nothing is paid in yet, and a commitment to a fund has no cost of its own.
+      stillAtCost:
+        sim.row.dealType === FUND_COMMITMENT_DEAL_TYPE ? null : { amount: '0', statedOn: null },
+      partsSold: [],
     };
     ctx.state.investments.set(detail.id, {
       detail,
@@ -689,7 +741,8 @@ export const opportunityCommandRoute = defineSimRoute({
     const next: OpportunityRow = {
       ...sim.row,
       stage: to,
-      stageEnteredOn: ctx.env.now().slice(0, 10),
+      stageEnteredOn: dayOf(ctx.env.now()),
+      broughtIn: false,
       daysInStage: 0,
       rowVersion: sim.row.rowVersion + 1,
     };
@@ -836,6 +889,7 @@ export const createDiligenceTaskRoute = defineSimRoute({
       requiredForIc: body.requiredForIc,
       evidenceDocumentId: null,
       waivedReason: null,
+      comments: 0,
     };
     sim.tasks.push(task);
     sim.order.tasks.set(task.id, nextEventKey(sim.order));
@@ -877,11 +931,8 @@ export const diligenceTaskCommandRoute = defineSimRoute({
         { instance, simulated: true },
       );
     if (body.command === 'complete' && body.evidenceDocumentId !== undefined) {
-      if (!documentVisible(ctx, req.credential, body.evidenceDocumentId))
-        return precondition(
-          instance,
-          'evidenceDocumentId: the document is not in the hub or not visible to you',
-        );
+      const refusal = documentRefusal(ctx, req.credential, body.evidenceDocumentId, sim.row.id);
+      if (refusal !== null) return precondition(instance, `evidenceDocumentId: ${refusal}`);
       task.evidenceDocumentId = body.evidenceDocumentId;
     }
     const before = task.status;
@@ -930,12 +981,17 @@ export const icDecisionRoute = defineSimRoute({
         'a decision is already recorded for that date; a decision on another date supersedes it',
         { instance, simulated: true },
       );
+    if (body.memoDocumentId !== undefined) {
+      const refusal = documentRefusal(ctx, req.credential, body.memoDocumentId, sim.row.id);
+      if (refusal !== null) return precondition(instance, `memoDocumentId: ${refusal}`);
+    }
     const decision = {
       id: ctx.env.newId(),
       decisionDate: body.decisionDate,
       decision: body.decision,
       amount: body.amount ?? null,
       conditions: body.conditions,
+      memoDocumentId: body.memoDocumentId ?? null,
       recordedBy: personOf(req.actor),
     };
     // Latest first: the newest decision date leads, and among one date the one recorded last.
@@ -970,6 +1026,7 @@ export const icDecisionRoute = defineSimRoute({
         requiredForIc: false,
         evidenceDocumentId: null,
         waivedReason: null,
+        comments: 0,
       };
       sim.tasks.push(task);
       sim.order.tasks.set(task.id, nextEventKey(sim.order));

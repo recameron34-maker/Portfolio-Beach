@@ -2,6 +2,7 @@ import type { BookKind, BookValues, MissingGap, MissingItem, MissingRecord } fro
 import { BOOK_KIND_ORDER, bookFieldsOf } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { asTyped } from './form-values.js';
+import { isNeeded } from './missing-words.js';
 import type { Facts, Typed } from './record-entry.js';
 
 /*
@@ -79,10 +80,13 @@ function join(row: Row, { id, values, missing }: MissingRecord): void {
   );
 }
 
-/** The row for each record that the gaps ask for, in the order of the sheets. */
+/**
+ * The row for each record that the gaps ask for, in the order of the sheets. What is useful and not
+ * needed has none: a row that nobody fills in would come back as a problem.
+ */
 export function gapRows(gaps: readonly MissingGap[]): GapRow[] {
   const rows: Row[] = [];
-  for (const { items } of gaps)
+  for (const { items } of gaps.filter(({ need }) => isNeeded(need)))
     for (const item of items) {
       const { record } = item;
       if (record === null) continue;
@@ -94,8 +98,8 @@ export function gapRows(gaps: readonly MissingGap[]): GapRow[] {
         rows.push({ kind, id, holder, values: { ...values }, open: [...missing] });
       }
     }
-  // A row of an investment is taken with a day and a figure, so one without either asks for its
-  // value, and no other row asks for that again.
+  // The row of an investment that no figure is on record of asks for its value and the day of it,
+  // and no other row asks for that again.
   const valued = new Set<string>();
   for (const row of rows)
     if (row.kind === 'holding' && (row.values.asOf ?? null) === null) {

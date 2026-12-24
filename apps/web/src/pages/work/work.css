@@ -1,0 +1,234 @@
+/* My work, and the tasks and comments of a record (decision 0041 D32). One line is one thing to
+   do: what it is, when it is due, whom it waits for, and its one step. On a phone they stack, so
+   nothing has to be scrolled sideways to reach the step. */
+
+.pb-work-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pb-work-line {
+  display: grid;
+  grid-template-columns: minmax(16rem, 1fr) minmax(0, 17rem) minmax(0, 16rem) 9.5rem;
+  gap: var(--pb-space-1) var(--pb-space-4);
+  align-items: baseline;
+  padding: var(--pb-space-3) 0;
+  border-top: 1px solid var(--pb-border);
+}
+.pb-work-line:first-child {
+  border-top: 0;
+}
+.pb-work-what {
+  display: grid;
+  min-width: 0;
+}
+.pb-work-kind,
+.pb-work-small,
+.pb-work-with {
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  color: var(--pb-muted);
+}
+.pb-work-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.pb-work-small,
+.pb-work-with {
+  overflow-wrap: anywhere;
+}
+.pb-work-due {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--pb-space-1) var(--pb-space-2);
+}
+.pb-work-do {
+  display: flex;
+  justify-content: flex-end;
+  text-align: right;
+}
+.pb-work-look {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: var(--pb-space-3);
+  max-width: 44rem;
+  margin: var(--pb-space-2) 0;
+  padding: var(--pb-space-4);
+  border-radius: var(--pb-radius);
+  background: var(--pb-primary-tint-4);
+}
+.pb-work-look p {
+  margin: 0;
+}
+.pb-work-more {
+  padding: var(--pb-space-2) 0;
+  border-top: 1px solid var(--pb-border);
+}
+.pb-work-text {
+  margin: 0;
+  font-size: var(--pb-text-prose);
+  line-height: var(--pb-text-prose-lh);
+}
+.pb-work-figure {
+  font-size: var(--pb-text-fig);
+  line-height: var(--pb-text-fig-lh);
+}
+
+/* What a step came to, kept in sight at the foot of a long list: the line it was taken on is gone. */
+.pb-work-status {
+  position: sticky;
+  bottom: var(--pb-space-3);
+  z-index: 1;
+}
+.pb-work-status .pb-notice {
+  margin: var(--pb-space-3) 0;
+  background: var(--pb-card);
+  box-shadow: var(--pb-shadow-2);
+}
+
+.pb-work-form {
+  display: grid;
+  gap: var(--pb-space-3);
+  max-width: 44rem;
+}
+.pb-work-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  align-items: start;
+  gap: var(--pb-space-3);
+}
+/* Every control fills its track: a list of Fluent's keeps 250px of its own otherwise, and runs
+   under the field beside it. */
+.pb-work-fields :is(.fui-Dropdown, .fui-Combobox, .fui-Combobox__input, .fui-Input) {
+  width: 100%;
+  min-width: 0;
+}
+.pb-work-option {
+  display: grid;
+}
+/* A long list of records opens under its field and scrolls there. Fluent writes the height that is
+   left on the page into the element, so only an important rule reaches past it. */
+.pb-work-choices {
+  max-height: min(360px, 50vh) !important;
+}
+.pb-work-done {
+  margin-top: var(--pb-space-3);
+}
+
+.pb-comment-form {
+  position: relative;
+  display: grid;
+  gap: var(--pb-space-2);
+  max-width: 44rem;
+  margin-bottom: var(--pb-space-3);
+}
+.pb-comment-form > label {
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  color: var(--pb-muted);
+}
+.pb-comment-form p {
+  margin: 0;
+}
+.pb-comment-field {
+  width: 100%;
+  padding: var(--pb-space-2) var(--pb-space-3);
+  border: 1px solid var(--pb-border-strong);
+  border-radius: var(--pb-radius);
+  background: var(--pb-card);
+  color: inherit;
+  font: inherit;
+  font-size: var(--pb-text-prose);
+  line-height: var(--pb-text-prose-lh);
+  resize: vertical;
+}
+.pb-comment-people {
+  list-style: none;
+  margin: 0;
+  padding: var(--pb-space-1);
+  max-width: 20rem;
+  border: 1px solid var(--pb-border);
+  border-radius: var(--pb-radius);
+  background: var(--pb-card);
+  box-shadow: var(--pb-shadow-2);
+}
+.pb-comment-people > li {
+  padding: var(--pb-space-2) var(--pb-space-3);
+  border-radius: var(--pb-radius-sm);
+  cursor: pointer;
+}
+.pb-comment-people > li[aria-selected='true'],
+.pb-comment-people > li:hover {
+  background: var(--pb-primary-tint-8);
+}
+
+.pb-comments {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-width: 44rem;
+}
+.pb-comments > li {
+  display: grid;
+  gap: var(--pb-space-1);
+  padding: var(--pb-space-3) 0;
+  border-top: 1px solid var(--pb-border);
+}
+.pb-comments > li.is-new {
+  box-shadow: inset 2px 0 0 var(--pb-brass-line);
+  padding-left: var(--pb-space-3);
+}
+.pb-comment-by {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--pb-space-1) var(--pb-space-2);
+}
+.pb-comment-text {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  font-size: var(--pb-text-prose);
+  line-height: var(--pb-text-prose-lh);
+}
+
+@media (max-width: 1100px) {
+  .pb-work-line {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .pb-work-due,
+  .pb-work-with {
+    grid-column: 1;
+  }
+  .pb-work-do {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    align-self: center;
+  }
+}
+@media (pointer: coarse), (max-width: 760px) {
+  .pb-comment-field {
+    font-size: var(--pb-text-xl);
+    line-height: var(--pb-text-xl-lh);
+  }
+  .pb-comment-people > li {
+    padding-block: var(--pb-space-3);
+  }
+}
+@media (max-width: 760px) {
+  .pb-work-line,
+  .pb-work-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pb-work-do {
+    grid-column: 1;
+    grid-row: auto;
+    justify-content: flex-start;
+  }
+  .pb-work-do > a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}

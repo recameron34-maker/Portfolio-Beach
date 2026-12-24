@@ -1,42 +1,33 @@
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { useQuery } from '@tanstack/react-query';
-import {
-  Button,
-  Dropdown,
-  Input,
-  Label,
-  Option,
-  Switch,
-  ToggleButton,
-} from '@fluentui/react-components';
-import {
-  ArrowDownload16Regular,
-  ChevronLeft16Regular,
-  ChevronRight16Regular,
-  Search16Regular,
-  TextDensity16Regular,
-} from '@fluentui/react-icons';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { ToggleButton } from '@fluentui/react-components';
+import { TextDensity16Regular } from '@fluentui/react-icons';
 import { AgGridReact } from 'ag-grid-react';
-import type { ColDef, GridApi, ICellRendererParams, ValueGetterParams } from 'ag-grid-community';
-import type { InvestmentSummary } from '@pb/contracts';
-import { privateMode } from '../app/env.js';
+import type { ColDef, GridApi, ICellRendererParams, IRowNode } from 'ag-grid-community';
+import type { InvestmentPage, InvestmentSummary } from '@pb/contracts';
 import { PORTFOLIO_TABS } from '../app/nav.js';
-import { investmentsQuery } from '../app/queries.js';
+import { investmentsPage, investmentsQuery, LIST_LIMIT } from '../app/queries.js';
 import { derived, tokens } from '../app/theme.js';
+import { FilterField, FoldedFilters } from '../components/FilterFields.js';
+import { ListBar } from '../components/ListBar.js';
+import { ListSearch } from '../components/ListSearch.js';
 import { Badge, Card, EmptyState, ErrorState, PageHeader, TabNav } from '../components/ui.js';
 import { gridThemes } from '../lib/grid.js';
-import { irrFlagHint, POSITION_DEAL_TYPES } from '../lib/labels.js';
+import { irrFlagHint } from '../lib/labels.js';
+import { useListAddress } from '../lib/list-address.js';
 import { useNarrowScreen } from '../lib/media.js';
+import { everyPage } from '../lib/pages.js';
+import { tableFile } from '../lib/table-file.js';
 import {
   entryDay,
   irrBasis,
   navBasis,
   NO_INVESTMENT_DATE,
   openReasons,
+  paidInBasis,
   paymentsBasis,
-  rowNotes,
 } from '../lib/value-words.js';
 import {
   formatDate,
@@ -51,38 +42,21 @@ import { useActionLog } from '../lib/workflow.js';
 import { AddFilesLine } from './book/AddFilesLine.js';
 import { POSITIONS, useNoneOnRecord } from './book/nothing-on-record.js';
 import { RecordButton, RecordResult } from './book/RecordButton.js';
-
-const DEAL_TYPES = [{ value: '', label: 'All deal types' }, ...POSITION_DEAL_TYPES];
-
-type DecimalField = 'invested' | 'distributions' | 'nav' | 'grossMoic' | 'grossIrr';
-
-/** Orders the values of a column that are there; one that is open sorts last either way. */
-const openLast =
-  (compare: (a: string, b: string) => number) =>
-  (
-    a: string | null,
-    b: string | null,
-    _nodeA: unknown,
-    _nodeB: unknown,
-    isDescending: boolean,
-  ): number => {
-    if (a !== null && b !== null) return compare(a, b);
-    if (a === b) return 0;
-    // The grid negates the result for a descending sort, so the sign flips to keep nulls last.
-    return (a === null ? 1 : -1) * (isDescending ? -1 : 1);
-  };
-
-/** Decimal strings compared as numbers. */
-const compareDecimals = openLast((a, b) => Number(a) - Number(b));
-/** Days as the API writes them ("2021-06-30"), which sort as text. */
-const compareDays = openLast((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-
-/** The number filter reads the decimal string as a number; a null stays out of every range. */
-function decimalFilterValue(p: ValueGetterParams<InvestmentSummary>): number | null {
-  const field = p.colDef.field as DecimalField | undefined;
-  const value = field === undefined ? undefined : p.data?.[field];
-  return value === null || value === undefined ? null : Number(value);
-}
+import {
+  grouped,
+  HEADINGS,
+  inOrder,
+  isGroup,
+  ofStatus,
+  optionsOf,
+  orderOf,
+  PLACES,
+  POSITION_LIST,
+  positionsUnder,
+  STATUSES,
+  underPlaces,
+} from './portfolio/positions.js';
+import type { PositionOrder, PositionsAddress, PositionsLine } from './portfolio/positions.js';
 
 /**
  * The grid in the app's quiet table look (docs/06 section 2): an unfilled header in muted ink over
@@ -108,16 +82,18 @@ const themes = {
   compact: gridThemes.compact.withParams(quietGrid),
 };
 
-const decimalColumn: Pick<
-  ColDef<InvestmentSummary>,
-  'type' | 'cellClass' | 'comparator' | 'filter' | 'filterValueGetter'
-> = {
+const decimalColumn: Pick<ColDef<InvestmentSummary>, 'type' | 'cellClass'> = {
   type: 'rightAligned',
   // The type's own class names a right-aligned cell; a cellClass given here replaces it, so both.
   cellClass: ['ag-right-aligned-cell', 'pb-num'],
-  comparator: compareDecimals,
-  filter: 'agNumberColumnFilter',
-  filterValueGetter: decimalFilterValue,
+};
+
+const inWords = (code: string | null | undefined): string =>
+  code === null || code === undefined ? MISSING : labelOf(code);
+/** A code of the taxonomy, in words. */
+const codeColumn: Pick<ColDef<InvestmentSummary>, 'valueFormatter' | 'tooltipValueGetter'> = {
+  valueFormatter: (p) => inWords(p.value as string | null),
+  tooltipValueGetter: (p) => inWords(p.value as string | null),
 };
 
 /** What the pointer is told over a figure: what it rests on, or why it is missing. */
@@ -128,26 +104,31 @@ const said = (
 
 /** Over an amount: why it is open, or whether it is the payments or the totals of a statement. */
 const amountBasis =
-  (of: 'invested' | 'distributions') =>
+  (of: 'invested' | 'distributions', basis: typeof paymentsBasis) =>
   (row: InvestmentSummary): string | null =>
-    openReasons(row)[of] ?? paymentsBasis(row, [row.invested, row.distributions]);
+    openReasons(row)[of] ?? basis(row, [row.invested, row.distributions]);
 
-/** The column of the file that has the words for a row's figures. */
-const NOTES = 'notes';
+/** A column under the heading and the name the list is put in order by it with. */
+const column = (
+  order: PositionOrder,
+  definition: ColDef<InvestmentSummary>,
+): ColDef<InvestmentSummary> => ({
+  colId: order,
+  headerName: HEADINGS[order],
+  ...definition,
+});
 
 /**
- * Identity first and pinned, then the figures, then the state, then the details: every column the
- * grid has always had, in the order a row is read. Long names clip with their whole text in a
- * tooltip. On a phone only the number stays pinned and the company is narrower, so the first
- * figure column fits whole beside it.
+ * Identity first and pinned, then the figures, then the state, then the details, in the order a
+ * row is read. Long names clip with their whole text in a tooltip. On a phone only the number
+ * stays pinned and the company is narrower, so the first figure column fits whole beside it.
  */
 // eslint-disable-next-line react-refresh/only-export-components -- its own test reads the columns
 export const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
-  { field: 'investmentNumber', headerName: 'Inv #', width: 88, pinned: 'left' },
+  column('number', { field: 'investmentNumber', width: 88, pinned: 'left' }),
   // A pinned column keeps its width (the grid flexes only the unpinned ones).
-  {
+  column('company', {
     field: 'companyName',
-    headerName: 'Company',
     pinned: narrow ? null : 'left',
     width: narrow ? 150 : 220,
     minWidth: narrow ? 140 : 200,
@@ -156,43 +137,38 @@ export const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
     // that says which position a row is.
     wrapText: narrow,
     autoHeight: narrow,
-  },
-  {
+  }),
+  column('invested', {
     field: 'invested',
-    headerName: 'Invested',
     width: 104,
     ...decimalColumn,
     valueFormatter: (p) => formatMoneyM(p.value as string | null),
-    tooltipValueGetter: (p) => said(p.data, amountBasis('invested')),
-  },
-  {
+    tooltipValueGetter: (p) => said(p.data, amountBasis('invested', paidInBasis)),
+  }),
+  column('distributed', {
     field: 'distributions',
-    headerName: 'Distributed',
     width: 108,
     ...decimalColumn,
     valueFormatter: (p) => formatMoneyM(p.value as string | null),
-    tooltipValueGetter: (p) => said(p.data, amountBasis('distributions')),
-  },
-  {
+    tooltipValueGetter: (p) => said(p.data, amountBasis('distributions', paymentsBasis)),
+  }),
+  column('nav', {
     field: 'nav',
-    headerName: 'NAV',
     width: 100,
     ...decimalColumn,
     valueFormatter: (p) => formatMoneyM(p.value as string | null),
     // Which Locked valuation the figure rests on, and the cash since (docs/08 section 2).
     tooltipValueGetter: (p) => said(p.data, navBasis),
-  },
-  {
+  }),
+  column('moic', {
     field: 'grossMoic',
-    headerName: 'Gross MOIC',
     width: 108,
     ...decimalColumn,
     valueFormatter: (p) => formatMoic(p.value as string | null),
     tooltipValueGetter: (p) => said(p.data, (row) => openReasons(row).grossMoic ?? null),
-  },
-  {
+  }),
+  column('irr', {
     field: 'grossIrr',
-    headerName: 'Gross IRR',
     width: 100,
     ...decimalColumn,
     cellClassRules: {
@@ -201,92 +177,40 @@ export const columnsFor = (narrow: boolean): ColDef<InvestmentSummary>[] => [
     valueFormatter: (p) => (p.data === undefined ? MISSING : irrDisplay(p.data)),
     tooltipValueGetter: (p) =>
       said(p.data, (row) => irrFlagHint(row.irrFlag) ?? irrBasis(row.reported)),
-  },
-  {
-    field: 'isActive',
-    headerName: 'Status',
-    width: 96,
-    cellRenderer: StatusCell,
-  },
-  {
-    field: 'vehicleName',
-    headerName: 'Vehicle',
-    flex: 1,
-    minWidth: 170,
-    tooltipField: 'vehicleName',
-  },
-  {
-    field: 'sponsorName',
-    headerName: 'Sponsor',
-    flex: 1,
-    minWidth: 170,
-    tooltipField: 'sponsorName',
-  },
-  {
-    field: 'dealType',
-    headerName: 'Deal type',
-    width: 164,
-    valueFormatter: (p) => labelOf(p.value as string),
-    tooltipValueGetter: (p) => labelOf(p.value as string),
-  },
-  {
+  }),
+  column('status', { field: 'isActive', width: 96, cellRenderer: StatusCell }),
+  column('vehicle', { field: 'vehicleName', flex: 1, minWidth: 170, tooltipField: 'vehicleName' }),
+  column('sponsor', { field: 'sponsorName', flex: 1, minWidth: 170, tooltipField: 'sponsorName' }),
+  column('dealType', { field: 'dealType', width: 164, ...codeColumn }),
+  column('sector', { field: 'sector', width: 150, ...codeColumn }),
+  column('geography', { field: 'geography', width: 140, ...codeColumn }),
+  column('entry', {
     field: 'entryDate',
-    headerName: 'Entry',
     width: 116,
     valueGetter: (p) => (p.data === undefined ? null : entryDay(p.data)),
-    comparator: compareDays,
     valueFormatter: (p) => formatDate(p.value as string | null),
     tooltipValueGetter: (p) =>
       said(p.data, (row) => (entryDay(row) === null ? NO_INVESTMENT_DATE : null)),
-  },
-  {
-    // In the file alone: the grid says this over each figure.
-    colId: NOTES,
-    headerName: 'Notes',
-    hide: true,
-    valueGetter: (p) => (p.data === undefined ? '' : rowNotes(p.data)),
-  },
+  }),
 ];
 
-/**
- * The export keeps the columns in the order the file has always had, whatever the grid shows, and
- * ends with what the figures of a row rest on.
- */
-// eslint-disable-next-line react-refresh/only-export-components -- its own test reads the file
-export const EXPORT_COLUMNS: (keyof InvestmentSummary | typeof NOTES)[] = [
-  'investmentNumber',
-  'companyName',
-  'sponsorName',
-  'vehicleName',
-  'dealType',
-  'entryDate',
-  'invested',
-  'distributions',
-  'nav',
-  'grossMoic',
-  'grossIrr',
-  'isActive',
-  NOTES,
-];
-
-/** "12 positions shown", or "3 of 12 positions shown" while a filter hides some of the page. */
-function shownLabel(displayed: number | null, loaded: number): string {
-  const shown = displayed ?? loaded;
-  return shown === loaded
-    ? `${plural(loaded, 'position')} shown`
-    : `${shown} of ${plural(loaded, 'position')} shown`;
-}
+/** "12 positions shown", or "3 of 12 positions shown" while a filter or a search leaves some out. */
+const shownLabel = (left: number, all: number): string =>
+  left === all ? `${plural(all, 'position')} shown` : `${left} of ${plural(all, 'position')} shown`;
 
 /**
  * Marks the grid's frame while columns lie beyond its right edge, so the stylesheet shades that
  * edge as a table's frame does: the scrolled range against the width of the unpinned columns.
  */
-function markMoreAfter(frame: HTMLElement | null, api: GridApi<InvestmentSummary>): void {
+function markMoreAfter(frame: HTMLElement | null, api: GridApi<PositionsLine>): void {
   if (frame === null) return;
   const { right } = api.getHorizontalPixelRange();
   const width = api.getDisplayedCenterColumns().reduce((sum, c) => sum + c.getActualWidth(), 0);
   frame.toggleAttribute('data-more-after', right < width - 1);
 }
+
+/** How many of the filters stand in sight on a wide screen: the vehicle and the deal type. */
+const IN_SIGHT = 2;
 
 function StatusCell(p: ICellRendererParams<InvestmentSummary, boolean>): ReactNode {
   return p.value === true ? (
@@ -296,44 +220,102 @@ function StatusCell(p: ICellRendererParams<InvestmentSummary, boolean>): ReactNo
   );
 }
 
+/** The name a group of positions stands under, across the whole width of the list. */
+function GroupRow({ data }: ICellRendererParams<PositionsLine>): ReactNode {
+  return isGroup(data) ? (
+    <div className="pb-grid-group">
+      <span>{data.group}</span> <span className="pb-meta">{plural(data.count, 'position')}</span>
+    </div>
+  ) : null;
+}
+
+interface Positions {
+  /** What is read so far: the first page at once, and all of them once the rest is here. */
+  items: readonly InvestmentSummary[];
+  first: InvestmentPage | undefined;
+  /** More of them are still on their way. */
+  isReading: boolean;
+  /** Every one of them is here, and none is of the search before. */
+  isWhole: boolean;
+  error: Error | null;
+}
+
+/** Every position a search leaves, or every one the reader may see where there is none. */
+function usePositions(q: string | undefined): Positions {
+  const asked = { q, limit: LIST_LIMIT };
+  const first = useQuery({ ...investmentsQuery(asked), placeholderData: keepPreviousData });
+  const next = first.isPlaceholderData ? null : (first.data?.nextCursor ?? null);
+  const rest = useQuery({
+    queryKey: ['investments', asked, 'after', next],
+    queryFn: () =>
+      everyPage((cursor) => investmentsPage({ ...asked, cursor: cursor ?? next ?? undefined })),
+    enabled: next !== null,
+  });
+  const items = useMemo(
+    () => [...(first.data?.items ?? []), ...(next === null ? [] : (rest.data ?? []))],
+    [first.data, next, rest.data],
+  );
+  const isReading = next !== null && !rest.isSuccess;
+  return {
+    items,
+    first: first.data,
+    isReading,
+    isWhole: first.isSuccess && !first.isPlaceholderData && !isReading,
+    error: first.error ?? rest.error,
+  };
+}
+
+const lineId = (line: PositionsLine): string => (isGroup(line) ? `group:${line.group}` : line.id);
+
+/** Shows over its column what the list is in the order of, as the address has it. */
+function showOrder(api: GridApi<PositionsLine> | undefined, sort: PositionsAddress['sort']): void {
+  const order = orderOf(sort);
+  api?.applyColumnState({
+    state: order === null ? [] : [{ colId: order.by, sort: order.down ? 'desc' : 'asc' }],
+    defaultState: { sort: null },
+  });
+}
+
 export function PortfolioPage(): ReactNode {
-  const [dealType, setDealType] = useState('');
-  const [activeOnly, setActiveOnly] = useState(true);
-  const [cursors, setCursors] = useState<string[]>([]);
-  const [quick, setQuick] = useState('');
+  const [address, narrowBy] = useListAddress('positions');
   const [compact, setCompact] = useState(false);
-  // Rows the grid shows after its own quick filter and column filters, from the grid itself.
-  const [displayed, setDisplayed] = useState<number | null>(null);
-  const gridRef = useRef<AgGridReact<InvestmentSummary>>(null);
+  const gridRef = useRef<AgGridReact<PositionsLine>>(null);
   const gridFrame = useRef<HTMLDivElement>(null);
-  const edges = (e: { api: GridApi<InvestmentSummary> }): void =>
+  const edges = (e: { api: GridApi<PositionsLine> }): void =>
     markMoreAfter(gridFrame.current, e.api);
   const navigate = useNavigate();
-  const filters = useMemo(
-    () => ({
-      dealType: dealType === '' ? undefined : dealType,
-      active: activeOnly ? ('true' as const) : undefined,
-      cursor: cursors[cursors.length - 1],
-      limit: 100,
-    }),
-    [dealType, activeOnly, cursors],
-  );
-  const page = useQuery(investmentsQuery(filters));
+  const all = usePositions(undefined);
+  const found = usePositions(address.q);
   const log = useActionLog();
   const narrow = useNarrowScreen();
   const columns = useMemo(() => columnsFor(narrow), [narrow]);
-  const isEmpty = page.data?.items.length === 0 && dealType === '' && cursors.length === 0;
+  const isEmpty = all.first?.items.length === 0;
   const start = useNoneOnRecord(POSITIONS, isEmpty);
-  if (page.isError) return <ErrorState title="Portfolio unavailable" detail={page.error.message} />;
-  const open = (id: string) => void navigate({ to: '/portfolio/$id', params: { id } });
-  const morePages = cursors.length > 0 || (page.data?.nextCursor ?? null) !== null;
+  const { sort, group } = address;
+  const ofThem = useMemo(() => ofStatus(all.items, address.status), [all.items, address.status]);
+  const left = useMemo(
+    () => inOrder(underPlaces(ofStatus(found.items, address.status), address), sort),
+    [found.items, address, sort],
+  );
+  const lines = useMemo(() => grouped(left, group), [left, group]);
+  useEffect(() => showOrder(gridRef.current?.api, sort), [sort]);
+  const isFullWidthRow = useCallback(
+    ({ rowNode }: { rowNode: IRowNode<PositionsLine> }) => isGroup(rowNode.data),
+    [],
+  );
+  const failed = all.error ?? found.error;
+  if (failed !== null) return <ErrorState title="Portfolio unavailable" detail={failed.message} />;
+  const open = (line: PositionsLine | undefined): void => {
+    if (line !== undefined && !isGroup(line))
+      void navigate({ to: '/portfolio/$id', params: { id: line.id } });
+  };
   const header = (
     <>
       <PageHeader
         title="Portfolio"
         meta={
-          page.data !== undefined
-            ? `As of ${formatDate(page.data.asOf)}.${isEmpty ? '' : ' Open a row for the one-pager.'}`
+          all.first !== undefined
+            ? `As of ${formatDate(all.first.asOf)}.${isEmpty ? '' : ' Open a row for the one-pager.'}`
             : undefined
         }
         actions={<RecordButton kind="holding" primary onSaid={log.record} />}
@@ -356,54 +338,70 @@ export function PortfolioPage(): ReactNode {
         </Card>
       </>
     );
+  const status = (
+    <FilterField
+      key="status"
+      label="Status"
+      all="Active"
+      options={STATUSES}
+      value={address.status ?? ''}
+      onPick={(value) => narrowBy({ status: value })}
+    />
+  );
+  const places = PLACES.map(({ key, label, all: words }) => (
+    <FilterField
+      key={key}
+      label={label}
+      all={words}
+      options={optionsOf(all.items, key)}
+      value={address[key] ?? ''}
+      onPick={(value) => narrowBy({ [key]: value })}
+    />
+  ));
+  const groups = (
+    <FilterField
+      key="group"
+      label="Group by"
+      all="No groups"
+      options={PLACES.map(({ key, label }) => ({ value: key, label }))}
+      value={group ?? ''}
+      onPick={(value) => narrowBy({ group: value })}
+    />
+  );
+  // What a reader narrows by first stays in sight; a phone keeps every filter behind the button.
+  const inSight = narrow ? [] : [...places.slice(0, IN_SIGHT), status];
+  const folded = narrow ? [...places, status, groups] : [...places.slice(IN_SIGHT), groups];
+  const set = [
+    ...PLACES.slice(narrow ? 0 : IN_SIGHT).map(({ key }) => address[key]),
+    group,
+    ...(narrow ? [address.status] : []),
+  ].filter((value) => value !== undefined).length;
   return (
     <>
       {header}
-      {/* One row of controls over the grid; the tab names the page, so no section title. */}
-      <div className="pb-grid-toolbar">
-        <div className="pb-grid-search">
-          <Label htmlFor="quick-filter" className="pb-visually-hidden">
-            Search
-          </Label>
-          <Input
-            id="quick-filter"
-            contentBefore={<Search16Regular />}
-            placeholder="Company, sponsor, vehicle"
-            value={quick}
-            onChange={(_e, d) => setQuick(d.value)}
-          />
-        </div>
-        <div className="pb-grid-field">
-          <Label htmlFor="deal-type">Deal type</Label>
-          <Dropdown
-            id="deal-type"
-            className="pb-grid-deal-type"
-            value={DEAL_TYPES.find((d) => d.value === dealType)?.label ?? 'All deal types'}
-            selectedOptions={[dealType]}
-            onOptionSelect={(_e, d) => {
-              setDealType(d.optionValue ?? '');
-              setCursors([]);
-            }}
-          >
-            {DEAL_TYPES.map((d) => (
-              <Option key={d.value} value={d.value}>
-                {d.label}
-              </Option>
-            ))}
-          </Dropdown>
-        </div>
-        <Switch
-          label="Active only"
-          checked={activeOnly}
-          onChange={(_e, d) => {
-            setActiveOnly(d.checked);
-            setCursors([]);
-          }}
-        />
-        <div className="pb-grid-toolbar-end">
-          <p className="pb-meta" data-testid="portfolio-count">
-            {page.data === undefined ? '' : shownLabel(displayed, page.data.items.length)}
-          </p>
+      {/* The controls stand over the grid; the tab names the page, so no section title. */}
+      <ListBar
+        views="/portfolio"
+        className="pb-grid-bar"
+        file={
+          left.length > 0 && all.first !== undefined
+            ? tableFile('positions', POSITION_LIST, left, {
+                ...positionsUnder(address, all.items),
+                asOf: all.first.asOf,
+              })
+            : null
+        }
+        busy={!all.isWhole || !found.isWhole}
+        count={
+          <span data-testid="portfolio-count">
+            {found.first === undefined
+              ? ''
+              : all.isReading || found.isReading
+                ? 'Reading every position'
+                : shownLabel(left.length, ofThem.length)}
+          </span>
+        }
+        view={
           <ToggleButton
             size="small"
             appearance="subtle"
@@ -413,39 +411,44 @@ export function PortfolioPage(): ReactNode {
           >
             Compact rows
           </ToggleButton>
-          <Button
-            size="small"
-            appearance="subtle"
-            icon={<ArrowDownload16Regular />}
-            onClick={() =>
-              gridRef.current?.api.exportDataAsCsv({
-                fileName: privateMode ? 'portfolio.csv' : 'portfolio-synthetic.csv',
-                columnKeys: EXPORT_COLUMNS,
-              })
-            }
-          >
-            Export CSV
-          </Button>
-        </div>
-      </div>
+        }
+      >
+        <ListSearch words={address.q} narrowBy={narrowBy} placeholder="Company, sponsor, vehicle" />
+        {inSight}
+        <FoldedFilters label={narrow ? 'Filters' : 'More filters'} set={set}>
+          {folded}
+        </FoldedFilters>
+      </ListBar>
       <div className="pb-grid" data-testid="portfolio-grid" ref={gridFrame}>
-        <AgGridReact<InvestmentSummary>
+        <AgGridReact<PositionsLine>
           ref={gridRef}
           theme={compact ? themes.compact : themes.comfortable}
-          rowData={page.data?.items ?? []}
-          loading={page.isPending || start.isPending}
-          quickFilterText={quick}
-          columnDefs={columns}
-          defaultColDef={{ sortable: true, resizable: true, filter: true }}
-          getRowId={(p) => p.data.id}
-          onRowClicked={(e) => {
-            if (e.data !== undefined) open(e.data.id);
+          rowData={lines}
+          loading={found.first === undefined || start.isPending}
+          // A group stands across the list, so no column is ever asked about one.
+          columnDefs={columns as ColDef<PositionsLine>[]}
+          // The list comes in the order of the address, over every row and within each group; the
+          // grid only says which column was pressed.
+          defaultColDef={{ sortable: true, resizable: true, comparator: () => 0 }}
+          suppressMultiSort
+          onSortChanged={(e) => {
+            if (e.source !== 'uiColumnSorted') return;
+            const by = e.api.getColumnState().find((c) => typeof c.sort === 'string');
+            narrowBy({
+              sort: by === undefined ? '' : `${by.sort === 'desc' ? '-' : ''}${by.colId}`,
+            });
           }}
+          onGridReady={(e) => showOrder(e.api, sort)}
+          isFullWidthRow={isFullWidthRow}
+          fullWidthCellRenderer={GroupRow}
+          localeText={{
+            noRowsToShow: 'No position matches. Clear the search, or pick another filter.',
+          }}
+          getRowId={(p) => lineId(p.data)}
+          onRowClicked={(e) => open(e.data)}
           onCellKeyDown={(e) => {
-            if (e.event instanceof KeyboardEvent && e.event.key === 'Enter' && e.data !== undefined)
-              open(e.data.id);
+            if (e.event instanceof KeyboardEvent && e.event.key === 'Enter') open(e.data);
           }}
-          onModelUpdated={(e) => setDisplayed(e.api.getDisplayedRowCount())}
           onFirstDataRendered={edges}
           onBodyScroll={edges}
           onGridSizeChanged={edges}
@@ -456,29 +459,6 @@ export function PortfolioPage(): ReactNode {
           suppressCellFocus={false}
         />
       </div>
-      {morePages ? (
-        <div className="pb-grid-pager">
-          <Button
-            size="small"
-            appearance="subtle"
-            icon={<ChevronLeft16Regular />}
-            disabled={cursors.length === 0}
-            onClick={() => setCursors((c) => c.slice(0, -1))}
-          >
-            Previous
-          </Button>
-          <Button
-            size="small"
-            appearance="subtle"
-            icon={<ChevronRight16Regular />}
-            iconPosition="after"
-            disabled={page.data?.nextCursor === null || page.data === undefined}
-            onClick={() => setCursors((c) => [...c, page.data?.nextCursor ?? ''])}
-          >
-            Next
-          </Button>
-        </div>
-      ) : null}
     </>
   );
 }

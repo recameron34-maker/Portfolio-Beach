@@ -49,6 +49,8 @@ export interface PreviewBookInvestment {
   geography: string | null;
   /** The position's parents (core.investment), which a classified document inherits and the monitoring board names. */
   sponsorId: string;
+  /** The manager to ask for what is late. */
+  sponsorName: string;
   sponsorFundId: string | null;
   vehicleId: string;
   vehicleName: string;
@@ -63,17 +65,6 @@ export interface PreviewBookSponsorFund {
   aliases: string[];
   /** The fund's strategy (taxonomy `strategy.*`), which a fund commitment's position answers as its own; null when none is recorded. */
   strategy: string | null;
-}
-
-/**
- * What the expected-document generation needs beside the investments: the deal types whose
- * sponsors report quarterly figures (one quarterly_financials row each per quarter) and the
- * sponsor funds the firm has a commitment to, with the earliest commitment date (one
- * capital_account_statement row each for a quarter ending on or after it).
- */
-export interface PreviewBookExpectedDocumentDefaults {
-  reportingDealTypes: string[];
-  fundCommitments: { sponsorFundId: string; commitmentDate: string }[];
 }
 
 /**
@@ -99,6 +90,14 @@ export interface PreviewBookQuarter {
   ev: string | null;
   netDebt: string | null;
   isEntrySnapshot: boolean;
+  /** When its figures were approved; null where the record does not say. */
+  approvedAt: string | null;
+}
+
+/** An approved quarter of a direct loan, for the monitoring board: which one, and since when. */
+export interface PreviewBookLoanQuarter {
+  periodEnd: string;
+  approvedAt: string | null;
 }
 
 /** A Locked mark; the state travels so lockedNear in @pb/calc reads it the way the API's marks are read. */
@@ -145,10 +144,11 @@ export interface PreviewBook {
   asOf: string;
   investments: PreviewBookInvestment[];
   sponsorFunds: PreviewBookSponsorFund[];
-  expectedDocumentDefaults: PreviewBookExpectedDocumentDefaults;
   matchGuards: { nameA: string; nameB: string }[];
   /** Approved quarters per investment id, oldest first (period end, then id), as the API reads them. */
   quarters: Record<string, PreviewBookQuarter[]>;
+  /** The same for the direct loans, whose figures are kept beside the companies'. */
+  loanQuarters: Record<string, PreviewBookLoanQuarter[]>;
   /** Locked marks per investment id, by period end with the highest version first, so lockedNear keeps the latest version. */
   lockedMarks: Record<string, PreviewBookMark[]>;
   /**
@@ -171,10 +171,8 @@ export interface PreviewBook {
 const POSITION_CURRENCY = 'USD';
 
 /**
- * The deal types whose sponsors report quarterly figures, so the tracker expects a quarterly
- * report per quarter (apps/api/src/documents/expected.ts QUARTERLY_REPORTING_DEAL_TYPES, a
- * constant until the owner names its config key). Carried in the book so the preview reads it
- * from data rather than repeating it in browser code.
+ * The deal types with a quarterly record of a company behind them, for which the generator writes
+ * one (EQUITY_DEAL_TYPES of @pb/workflows).
  */
 export const QUARTERLY_REPORTING_DEAL_TYPES: readonly string[] = [
   'deal_type.co_invest_equity',
@@ -244,6 +242,7 @@ export function previewBook(
 ): PreviewBook {
   const companies = new Map(dataset.portfolioCompanies.map((c) => [c.id, c]));
   const vehicleName = new Map(dataset.vehicles.map((v) => [v.id, v.name]));
+  const sponsorName = new Map(dataset.sponsors.map((s) => [s.id, s.name]));
   const investments: PreviewBookInvestment[] = dataset.investments.map((inv) => {
     const company = companies.get(inv.portfolioCompanyId);
     return {
@@ -260,6 +259,7 @@ export function previewBook(
       sector: company?.sector ?? null,
       geography: company?.geography ?? null,
       sponsorId: inv.sponsorId,
+      sponsorName: sponsorName.get(inv.sponsorId) ?? '',
       sponsorFundId: inv.sponsorFundId,
       vehicleId: inv.vehicleId,
       vehicleName: vehicleName.get(inv.vehicleId) ?? '',
@@ -278,21 +278,6 @@ export function previewBook(
     strategy: f.strategy ?? null,
   }));
 
-  // The earliest commitment per sponsor fund: a statement is expected for a quarter ending on
-  // or after it (apps/api/src/documents/expected.service.ts generate).
-  const earliest = new Map<string, string>();
-  for (const c of dataset.commitments) {
-    const known = earliest.get(c.sponsorFundId);
-    if (known === undefined || c.commitmentDate < known)
-      earliest.set(c.sponsorFundId, c.commitmentDate);
-  }
-  const expectedDocumentDefaults: PreviewBookExpectedDocumentDefaults = {
-    reportingDealTypes: [...QUARTERLY_REPORTING_DEAL_TYPES],
-    fundCommitments: [...earliest]
-      .map(([sponsorFundId, commitmentDate]) => ({ sponsorFundId, commitmentDate }))
-      .sort((a, b) => byText(a.sponsorFundId, b.sponsorFundId)),
-  };
-
   const quarters: Record<string, PreviewBookQuarter[]> = {};
   const approved = dataset.quarterlyPerformance
     .filter((q) => q.status === 'record_status.approved')
@@ -306,8 +291,14 @@ export function previewBook(
       ev: q.ev,
       netDebt: q.netDebt,
       isEntrySnapshot: q.isEntrySnapshot,
+      approvedAt: q.approvedAt,
     });
   }
+  const loanQuarters: Record<string, PreviewBookLoanQuarter[]> = {};
+  for (const { investmentId, periodEnd, approvedAt } of dataset.creditPerformance
+    .filter((q) => q.status === 'record_status.approved')
+    .toSorted((a, b) => byText(a.periodEnd, b.periodEnd) || byText(a.id, b.id)))
+    (loanQuarters[investmentId] ??= []).push({ periodEnd, approvedAt });
 
   const lockedMarks: Record<string, PreviewBookMark[]> = {};
   const locked = dataset.valuations
@@ -386,9 +377,9 @@ export function previewBook(
     asOf: dataset.asOf,
     investments,
     sponsorFunds,
-    expectedDocumentDefaults,
     matchGuards: dataset.matchGuards.map((g) => ({ nameA: g.nameA, nameB: g.nameB })),
     quarters,
+    loanQuarters,
     lockedMarks,
     investedCost: investedCostByDate,
     samples,

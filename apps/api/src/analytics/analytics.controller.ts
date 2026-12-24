@@ -6,6 +6,7 @@ import type {
   AnalyticsSummary,
   InvestmentValueCreation,
   PacingView,
+  PartsSoldView,
   ValueCreation,
   Watchlist,
 } from '@pb/contracts';
@@ -57,6 +58,19 @@ export class AnalyticsController {
     @Req() req: RequestWithPrincipal,
   ): Promise<ValueCreation> {
     return this.service.valueCreation(
+      principal,
+      req.id ?? 'unknown',
+      asOfOrToday(query, this.adapters.clock),
+    );
+  }
+
+  @Get('analytics/parts-sold')
+  partsSold(
+    @Query() query: unknown,
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+  ): Promise<PartsSoldView> {
+    return this.service.partsSold(
       principal,
       req.id ?? 'unknown',
       asOfOrToday(query, this.adapters.clock),

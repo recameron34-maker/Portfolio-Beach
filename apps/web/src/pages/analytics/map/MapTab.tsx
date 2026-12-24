@@ -5,9 +5,11 @@ import { Filter16Regular, MyLocation16Regular } from '@fluentui/react-icons';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import type { InvestmentSummary } from '@pb/contracts';
-import { investmentsQuery } from '../../../app/queries.js';
+import { everyInvestmentQuery } from '../../../app/queries.js';
+import { KeepView, KeptViews } from '../../../components/KeptViews.js';
 import { MOTION, useReducedMotion } from '../../../components/motion.js';
 import { UnavailableState } from '../../../components/UnavailableState.js';
+import { TableWrap } from '../../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -18,11 +20,14 @@ import {
   PageSkeleton,
   ReasonCell,
   SectionHeader,
-  TableWrap,
   Toolbar,
 } from '../../../components/ui.js';
 import { formatDate, formatMoic, formatMoneyM, labelOf, plural } from '../../../lib/format.js';
+import { headOfficeText, whyUnplaced } from '../../../lib/head-office.js';
+import { useListAddress } from '../../../lib/list-address.js';
+import type { NarrowBy } from '../../../lib/list-address.js';
 import { useNarrowScreen } from '../../../lib/media.js';
+import { tableFile, underFilters } from '../../../lib/table-file.js';
 import { openReasons } from '../../../lib/value-words.js';
 import { AddFilesLine } from '../../book/AddFilesLine.js';
 import { WorldMap } from './WorldMap.js';
@@ -32,8 +37,10 @@ import {
   REGIONS,
   WORLD_VIEW,
   citiesText,
+  dealTypeOf,
   filterPositions,
   fitPoints,
+  mapFilters,
   placePositions,
   regionView,
   siteLabel,
@@ -42,6 +49,7 @@ import {
 import type { MapFilters, MapStatus, Site } from './map-model.js';
 import { MAP_HEIGHT, MAP_WIDTH } from './projection.js';
 import { useMapView } from './use-map-view.js';
+import { NOT_ON_THE_MAP, ON_THE_MAP } from '../analytics-files.js';
 import './map.css';
 
 /** One page of every position the reader may see; the map picks its own out of it. */
@@ -58,6 +66,8 @@ const STATUSES: readonly { key: MapStatus; label: string }[] = [
   { key: 'realized', label: 'Realized' },
   { key: 'all', label: 'All' },
 ];
+const statusLabel = (status: MapStatus): string =>
+  STATUSES.find(({ key }) => key === status)?.label ?? status;
 
 /**
  * The least zoom at which the frame fills a 4:3 canvas from top to foot. A fitted view wider than
@@ -86,6 +96,11 @@ const CITY_ZOOM = 5;
 
 const distinct = (values: readonly (string | null)[]): string[] =>
   [...new Set(values.filter((v): v is string => v !== null))].sort((a, b) => a.localeCompare(b));
+/** The vehicles of the positions, by name. */
+const vehiclesOf = (positions: readonly InvestmentSummary[]): (readonly [string, string])[] =>
+  [...new Map(positions.map((p) => [p.vehicleId, p.vehicleName]))].sort(([, a], [, b]) =>
+    a.localeCompare(b),
+  );
 
 function PositionLine({ position }: { position: InvestmentSummary }): ReactNode {
   const { nav, grossMoic } = openReasons(position);
@@ -141,13 +156,14 @@ function SelectionPanel({ sites }: { sites: readonly Site[] }): ReactNode {
 }
 
 export function MapTab(): ReactNode {
-  const page = useQuery(investmentsQuery(POSITIONS));
+  const page = useQuery(everyInvestmentQuery(POSITIONS));
   // Less motion asked for, or a display too slow for it: the map then moves at once.
   const reduced = useReducedMotion();
   const narrow = useNarrowScreen();
   const map = useMapView(reduced);
   const { flyTo, jumpTo } = map;
-  const [filters, setFilters] = useState<MapFilters>(DEFAULT_FILTERS);
+  const [address, narrowBy] = useListAddress('map');
+  const filters = useMemo(() => mapFilters(address), [address]);
   const [selected, setSelected] = useState<readonly string[]>([]);
   const [highlighted, setHighlighted] = useState<string | null>(null);
   /** The tour's place in its list of cities, or null when it is not playing. */
@@ -160,7 +176,7 @@ export function MapTab(): ReactNode {
     return {
       ...placePositions(passing),
       shown: passing,
-      vehicles: distinct(all.map((p) => p.vehicleName)),
+      vehicles: vehiclesOf(all),
       sectors: distinct(all.map((p) => p.sector)),
     };
   }, [items, filters]);
@@ -221,17 +237,16 @@ export function MapTab(): ReactNode {
   if (page.isError)
     return <UnavailableState card error={page.error} subject="The co-investment map" />;
 
-  const partial = page.data.nextCursor !== null;
-  const change = (patch: Partial<MapFilters>): void => {
+  const change: NarrowBy<'map'> = (patch) => {
     stopTour();
     setSelected([]);
-    setFilters((f) => ({ ...f, ...patch }));
+    narrowBy(patch);
   };
   const toggleType = (type: string): void =>
     change({
-      dealTypes: filters.dealTypes.includes(type)
-        ? filters.dealTypes.filter((t) => t !== type)
-        : MAP_DEAL_TYPES.filter((t) => t === type || filters.dealTypes.includes(t)),
+      dealType: dealTypeOf(
+        MAP_DEAL_TYPES.filter((t) => (t === type) !== filters.dealTypes.includes(t)),
+      ),
     });
 
   const choose = (chosen: readonly Site[]): void => {
@@ -253,7 +268,22 @@ export function MapTab(): ReactNode {
   const selectedSites = sites.filter((s) => selected.includes(s.key));
   const countries = new Set(sites.map((s) => s.country)).size;
   const placed = shown.length - unplaced.length;
+  const vehicleName = vehicles.find(([id]) => id === filters.vehicle)?.[1];
+  const under = underFilters('map', address, {
+    dealType: (type) => (type === 'none' ? 'None' : labelOf(type)),
+    status: statusLabel,
+    vehicle: () => vehicleName,
+  });
+  const narrowed = {
+    ...under,
+    asOf: page.data.asOf,
+    // The map opens on what is held, which the address leaves out and a file has to say.
+    ...(address.status === undefined
+      ? { narrowed: [['Status', statusLabel(filters.status)] as const, ...under.narrowed] }
+      : {}),
+  };
 
+  const keep = <KeepView page="/analytics/map" />;
   const filterFields = (
     <>
       <Field>
@@ -290,7 +320,9 @@ export function MapTab(): ReactNode {
               key={status.key}
               type="button"
               aria-pressed={filters.status === status.key}
-              onClick={() => change({ status: status.key })}
+              onClick={() =>
+                change({ status: status.key === DEFAULT_FILTERS.status ? '' : status.key })
+              }
             >
               {status.label}
             </button>
@@ -301,14 +333,14 @@ export function MapTab(): ReactNode {
         <Label htmlFor="map-vehicle">Vehicle</Label>
         <Dropdown
           id="map-vehicle"
-          value={filters.vehicle === '' ? 'All vehicles' : filters.vehicle}
+          value={filters.vehicle === '' ? 'All vehicles' : (vehicleName ?? 'Not in this view')}
           selectedOptions={[filters.vehicle]}
           onOptionSelect={(_e, d) => change({ vehicle: d.optionValue ?? '' })}
         >
           <Option value="">All vehicles</Option>
-          {vehicles.map((v) => (
-            <Option key={v} value={v}>
-              {v}
+          {vehicles.map(([id, name]) => (
+            <Option key={id} value={id}>
+              {name}
             </Option>
           ))}
         </Dropdown>
@@ -345,21 +377,20 @@ export function MapTab(): ReactNode {
         <CountTile
           label="Positions on the map"
           count={placed}
-          hint="Co-investments and single-asset CVs with a head office recorded"
-          partial={partial}
+          hint="Co-investments and single-asset CVs whose head office is known"
         />
-        <CountTile label="Cities" count={sites.length} hint="Head offices" partial={partial} />
-        <CountTile label="Countries" count={countries} hint="Where they sit" partial={partial} />
+        <CountTile label="Cities" count={sites.length} hint="Head offices" />
+        <CountTile label="Countries" count={countries} hint="Where they sit" />
         <CountTile
-          label="No head office recorded"
+          label="Not on the map"
           count={unplaced.length}
           hint="Listed under the table"
           tone={unplaced.length > 0 ? 'watch' : undefined}
-          partial={partial}
         />
       </div>
 
       <Card testId="map-card">
+        <KeptViews page="/analytics/map" />
         {narrow ? (
           // On a phone the four filters fold under one button that says how many are set, so
           // the map is on the first screen; the regions and the tour stay with the map.
@@ -374,12 +405,16 @@ export function MapTab(): ReactNode {
             </Button>
             {filtersOpen ? (
               <div id={filtersId}>
-                <Toolbar className="pb-map-filters">{filterFields}</Toolbar>
+                <Toolbar className="pb-map-filters" end={keep}>
+                  {filterFields}
+                </Toolbar>
               </div>
             ) : null}
           </div>
         ) : (
-          <Toolbar className="pb-map-filters">{filterFields}</Toolbar>
+          <Toolbar className="pb-map-filters" end={keep}>
+            {filterFields}
+          </Toolbar>
         )}
 
         <div className="pb-map-layout">
@@ -426,11 +461,6 @@ export function MapTab(): ReactNode {
             <SelectionPanel sites={selectedSites} />
           </aside>
         </div>
-        {partial ? (
-          <p className="pb-meta" data-testid="map-truncated">
-            Showing the first {POSITIONS.limit} positions; more exist.
-          </p>
-        ) : null}
         {/* The outline's source in words; its package and file names stay in world.ts. */}
         <p className="pb-map-credit">Map outline: Natural Earth, public domain.</p>
       </Card>
@@ -446,14 +476,22 @@ export function MapTab(): ReactNode {
               detail={
                 shown.length === 0
                   ? 'No co-investment or single-asset CV matches these filters.'
-                  : 'None of the positions shown has a head office recorded.'
+                  : 'None of the positions shown has a head office the map can place.'
               }
               testId="map-empty"
             />
             <AddFilesLine without={['holding']} />
           </>
         ) : (
-          <TableWrap label="Positions on the map">
+          <TableWrap
+            label="Positions on the map"
+            file={tableFile(
+              'map',
+              ON_THE_MAP,
+              shown.filter((p) => siteOf.has(p.id)),
+              narrowed,
+            )}
+          >
             <table className="pb-table" aria-label="Positions on the map">
               <thead>
                 <tr>
@@ -471,7 +509,7 @@ export function MapTab(): ReactNode {
               </thead>
               <tbody>
                 {shown
-                  .filter((p) => p.hq !== null)
+                  .filter((p) => siteOf.has(p.id))
                   .map((p) => {
                     const site = siteOf.get(p.id);
                     const why = openReasons(p);
@@ -522,18 +560,20 @@ export function MapTab(): ReactNode {
 
       {unplaced.length > 0 ? (
         <Card testId="map-unplaced">
-          <SectionHeader aside={plural(unplaced.length, 'position')}>
-            No head office recorded
-          </SectionHeader>
+          <SectionHeader aside={plural(unplaced.length, 'position')}>Not on the map</SectionHeader>
           <p className="pb-meta">
-            These positions are not on the map: their company has no head office on record, and a
-            place is never guessed.
+            The map shows a company where its head office is recorded, and a place is never guessed.
+            Give its city and country in the company&apos;s record to put it there.
           </p>
-          <TableWrap label="Positions with no head office recorded">
-            <table className="pb-table" aria-label="Positions with no head office recorded">
+          <TableWrap
+            label="Positions not on the map"
+            file={tableFile('map.unplaced', NOT_ON_THE_MAP, unplaced, narrowed)}
+          >
+            <table className="pb-table" aria-label="Positions not on the map">
               <thead>
                 <tr>
                   <th>Company</th>
+                  <th>Head office</th>
                   <th>Sponsor</th>
                   <th>Vehicle</th>
                   <th>Deal type</th>
@@ -548,6 +588,12 @@ export function MapTab(): ReactNode {
                         {p.companyName}
                       </Link>
                       <span className="pb-cell-sub">{p.investmentNumber}</span>
+                    </td>
+                    <td className="pb-col-text">
+                      {headOfficeText(p.hq)}
+                      {whyUnplaced(p.hq) === null ? null : (
+                        <span className="pb-cell-sub">{whyUnplaced(p.hq)}</span>
+                      )}
                     </td>
                     <td className="pb-col-text">{p.sponsorName}</td>
                     <td className="pb-col-text">{p.vehicleName}</td>

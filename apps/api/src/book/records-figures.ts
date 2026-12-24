@@ -19,13 +19,15 @@ const qp = schema.quarterlyPerformance;
 const cn = schema.capitalNotice;
 
 /**
- * Every investment and every fund account by its id, as a file names it. The position that
- * carries the value of a commitment is named as the commitment it belongs to. The sponsor is
- * joined for its wall: what is held with a sponsor is shown only with it, as on every page.
+ * Every investment and every fund account by its id, as a file names it, with the records it
+ * belongs to. The position that carries the value of a commitment is named as the commitment it
+ * belongs to. The sponsor is joined for its wall: what is held with a sponsor is shown only with
+ * it, as on every page.
  */
-const PLACE = sql`(
+export const PLACE = sql`(
   select i.id, i.investment_number as number, case when k.id is null then c.name end as company,
-         f.name as fund, v.name as vehicle, cl.name as client
+         f.name as fund, v.name as vehicle, cl.name as client, s.name as sponsor,
+         i.id as position_id, i.entry_date, i.vehicle_id, i.sponsor_id, i.sponsor_fund_id
     from core.investment i
     join core.portfolio_company c on c.id = i.portfolio_company_id
     join core.vehicle v on v.id = i.vehicle_id
@@ -34,7 +36,8 @@ const PLACE = sql`(
     left join core.commitment k on k.position_id = i.id
     left join core.client cl on cl.id = k.client_id
   union all
-  select k.id, i.investment_number, null, f.name, v.name, cl.name
+  select k.id, i.investment_number, null, f.name, v.name, cl.name, s.name,
+         i.id, i.entry_date, k.vehicle_id, f.sponsor_id, k.sponsor_fund_id
     from core.commitment k
     join core.vehicle v on v.id = k.vehicle_id
     join core.sponsor_fund f on f.id = k.sponsor_fund_id
@@ -42,22 +45,26 @@ const PLACE = sql`(
     left join core.investment i on i.id = k.position_id
     left join core.client cl on cl.id = k.client_id
 ) as place`;
-const AT = {
+export const AT = {
   investmentNumber: sql<Text>`place.number`,
   company: sql<Text>`place.company`,
   fund: sql<Text>`place.fund`,
   vehicle: sql<string>`place.vehicle`,
   client: sql<Text>`place.client`,
 };
-const NAMES = Object.values(AT);
+export const NAMES = Object.values(AT);
 
 /** The place of a figure that hangs on an investment or on a commitment (docs/03: on one alone). */
 const isAt = (table: { investmentId: PgColumn; commitmentId: PgColumn }): SQL =>
   sql`place.id = coalesce(${table.commitmentId}, ${table.investmentId})`;
 
-/** Sorted by where it belongs, then by its date. */
-const sortBy = (date: PgColumn): SQL =>
-  sql`lower(concat_ws(' ', place.company, place.fund, place.vehicle, place.client)) || ' ' || ${date}::text`;
+/** Sorted by where it belongs, then by its date, or by what else tells those of one place apart. */
+export const sortBy = (then: PgColumn | SQL): SQL =>
+  sql`lower(concat_ws(' ', place.company, place.fund, place.vehicle, place.client)) || ' ' || ${then}::text`;
+
+/** Said of a payment that a notice booked, which has no file of its own (docs/18 section 3). */
+const sourceOfFlow = (noticeId: Text, locator: Text): { source?: string } =>
+  noticeId === null || locator !== null ? {} : { source: 'Booked from a capital notice' };
 
 /** Read by the extraction of the document hub: a paper of the book says which file and which page. */
 const FROM_DOCUMENT = 'Read from a document';
@@ -89,8 +96,8 @@ export const FIGURE_RECORDS = {
       sort,
       updatedAt,
       locator,
-      // One that settled a notice came from its own file or form, and says so (docs/18 section 3).
-      ...(noticeId === null || locator !== null ? {} : { source: 'Booked from a capital notice' }),
+      // One that settled a notice later came from its own file or form, and says so.
+      ...sourceOfFlow(noticeId, locator),
       values,
     }));
   },
@@ -103,6 +110,18 @@ export const FIGURE_RECORDS = {
         sort: list.sort,
         updatedAt: val.updatedAt,
         source: sql<Text>`${val.inputs} ->> 'source'`,
+        // The statement of that day, which may be what stated it: then both say the same source.
+        // One of a fund hangs on the commitment, and its value on the position that carries it.
+        locator: sql<Text>`(
+          select stated.source_locator from ${ps} stated
+           where (stated.investment_id = ${val.investmentId}
+               or stated.commitment_id = (
+                 select k.id from core.commitment k where k.position_id = ${val.investmentId}))
+             and stated.as_of = ${val.periodEnd}
+             and stated.source_kind = 'capital_account'
+             and stated.status = 'record_status.approved'
+           order by stated.updated_at desc, stated.id
+           limit 1)`,
         ...AT,
         asOf: val.periodEnd,
         value: val.fairValue,
@@ -115,11 +134,12 @@ export const FIGURE_RECORDS = {
       .where(and(list.where, eq(val.state, 'Locked')))
       .orderBy(...list.orderBy)
       .limit(list.limit);
-    return rows.map(({ id, sort, updatedAt, source, ...values }) => ({
+    return rows.map(({ id, sort, updatedAt, source, locator, ...values }) => ({
       id,
       sort,
       updatedAt,
       source,
+      locator,
       values,
     }));
   },
@@ -182,7 +202,8 @@ export const FIGURE_RECORDS = {
         updatedAt: qp.updatedAt,
         locator: qp.sourceLocator,
         isEntrySnapshot: qp.isEntrySnapshot,
-        fromDocument: sql<boolean>`${qp.sourceDocumentId} is not null`,
+        documentId: qp.sourceDocumentId,
+        page: qp.sourcePage,
         ...AT,
         periodEnd: qp.periodEnd,
         revenueLtm: qp.revenueLtm,
@@ -200,16 +221,16 @@ export const FIGURE_RECORDS = {
       .orderBy(...list.orderBy)
       .limit(list.limit);
     return rows.map(
-      ({ id, sort, updatedAt, locator, isEntrySnapshot, fromDocument, ...values }) => ({
+      ({ id, sort, updatedAt, locator, isEntrySnapshot, documentId, page, ...values }) => ({
         id,
         sort,
         updatedAt,
         locator,
         ...(isEntrySnapshot
           ? { source: 'The quarter the investment is measured from' }
-          : fromDocument
-            ? { otherwise: FROM_DOCUMENT }
-            : {}),
+          : documentId === null
+            ? {}
+            : { otherwise: FROM_DOCUMENT, document: { id: documentId, page } }),
         values: { ...values, atEntry: isEntrySnapshot ? 'true' : null },
       }),
     );
@@ -222,7 +243,7 @@ export const FIGURE_RECORDS = {
         id: cn.id,
         sort: list.sort,
         updatedAt: cn.updatedAt,
-        fromDocument: sql<boolean>`${cn.sourceDocumentId} is not null`,
+        documentId: cn.sourceDocumentId,
         ...AT,
         noticeType: cn.noticeType,
         issueDate: cn.issueDate,
@@ -235,11 +256,13 @@ export const FIGURE_RECORDS = {
       .where(list.where)
       .orderBy(...list.orderBy)
       .limit(list.limit);
-    return rows.map(({ id, sort, updatedAt, fromDocument, ...values }) => ({
+    return rows.map(({ id, sort, updatedAt, documentId, ...values }) => ({
       id,
       sort,
       updatedAt,
-      ...(fromDocument ? { otherwise: FROM_DOCUMENT } : {}),
+      ...(documentId === null
+        ? {}
+        : { otherwise: FROM_DOCUMENT, document: { id: documentId, page: null } }),
       values,
     }));
   },

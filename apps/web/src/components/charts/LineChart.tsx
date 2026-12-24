@@ -33,6 +33,8 @@ const BREAK_GAP = 12;
 /** A tick's type size against the 12px a category label is estimated at (labelPx). */
 const TICK_PX = 11;
 const LABEL_PX = 12;
+/** Between the marked point and what is printed beside it. */
+const MARK_GAP = 8;
 /** The least space between the pinned label before an axis break and the next label named. */
 const TICK_LABEL_GAP = 10;
 
@@ -48,7 +50,8 @@ const TICK_LABEL_GAP = 10;
  * the first date, say), so points that are unevenly spaced in time are drawn that far apart and a
  * straight line in time is a straight line on the chart. `breakAfter` marks the axis broken after
  * a point (an entry date before evenly spaced quarters). With `baselineZero` false the axis spans
- * the figures only, and its lowest gridline is labelled like every other.
+ * the figures only, and its lowest gridline is labelled like every other. `marked` names one point
+ * the rest of the page is about: a hairline to the axis and its label beside a rising line.
  */
 export function LineChart({
   title,
@@ -56,6 +59,7 @@ export function LineChart({
   hideCaption,
   subtitle,
   x,
+  xLabel = 'Period',
   at,
   series,
   kind,
@@ -64,6 +68,7 @@ export function LineChart({
   height = 240,
   baselineZero = true,
   breakAfter,
+  marked,
   testId,
 }: {
   title: string;
@@ -72,6 +77,8 @@ export function LineChart({
   hideCaption?: boolean | undefined;
   subtitle?: string | undefined;
   x: string[];
+  /** What the points along the axis are, as the head of their column in the chart's table. */
+  xLabel?: string | undefined;
   /** Where each point sits along the axis, in any unit; left out, the points are evenly spaced. */
   at?: readonly number[] | undefined;
   series: LineSeries[];
@@ -82,6 +89,8 @@ export function LineChart({
   baselineZero?: boolean | undefined;
   /** The axis is broken between this point and the next: their spacing is not to scale. */
   breakAfter?: number | undefined;
+  /** The point the page is about, of the first series, and what to print beside it. */
+  marked?: { index: number; label: string } | undefined;
   testId?: string | undefined;
 }): ReactNode {
   const [ref, width, measured] = useWidth();
@@ -210,6 +219,15 @@ export function LineChart({
       .sort((a, b) => a.y - b.y);
     endLabels.push(...dodge(candidates, PAD.top, PAD.top + plotH));
   }
+  // The label of the marked point lies under a line that rises to the right of it, or over one that
+  // rose from the left: beside the point where it fits, else on its other side.
+  const markedAt = marked === undefined ? null : (series[0]?.values[marked.index] ?? null);
+  const mark =
+    marked === undefined || markedAt === null
+      ? null
+      : { x: xAt(marked.index), y: yAt(markedAt), label: marked.label };
+  const markFits =
+    mark !== null && mark.x + MARK_GAP + labelPx(mark.label) <= PAD.left + plotW + padRight;
   // An axis break: a gap in the gridlines half way between the two points, two strokes across
   // the foot. The lines themselves run on, since a gap in a line means a missing figure.
   const breakAt =
@@ -239,7 +257,7 @@ export function LineChart({
       subtitle={subtitle}
       series={keys}
       table={{
-        columns: ['Period', ...series.map((s) => s.name)],
+        columns: [xLabel, ...series.map((s) => s.name)],
         rows: x.map((label, i) => [
           label,
           ...series.map((s) =>
@@ -290,13 +308,7 @@ export function LineChart({
           )}
           {x.map((label, i) =>
             named.has(i) ? (
-              <text
-                key={label}
-                x={xAt(i)}
-                y={height - 8}
-                className="pb-chart-tick"
-                textAnchor="middle"
-              >
+              <text key={i} x={xAt(i)} y={height - 8} className="pb-chart-tick" textAnchor="middle">
                 {label}
               </text>
             ) : null,
@@ -362,6 +374,35 @@ export function LineChart({
               </text>
             </g>
           ))}
+          {mark === null ? null : (
+            <g className="pb-chart-end" data-testid="chart-mark">
+              <line
+                x1={mark.x}
+                x2={mark.x}
+                y1={mark.y}
+                y2={PAD.top + plotH}
+                className="pb-chart-crosshair"
+              />
+              <circle
+                cx={mark.x}
+                cy={mark.y}
+                r={4}
+                fill={seriesColor(1)}
+                stroke="var(--pb-bg)"
+                strokeWidth={2}
+              />
+              <text
+                x={markFits ? mark.x + MARK_GAP : mark.x - MARK_GAP}
+                y={
+                  markFits ? Math.min(mark.y + 18, PAD.top + plotH - 6) : Math.max(mark.y - 10, 12)
+                }
+                textAnchor={markFits ? 'start' : 'end'}
+                className="pb-chart-label"
+              >
+                {mark.label}
+              </text>
+            </g>
+          )}
           {active !== null ? (
             <g>
               <line

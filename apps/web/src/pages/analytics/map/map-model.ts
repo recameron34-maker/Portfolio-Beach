@@ -6,8 +6,9 @@
  * Money is never added up here for display. A marker's size comes from how many positions it
  * holds; every figure a reader sees is the API's own, formatted (docs/06 section 3).
  */
-import type { InvestmentSummary } from '@pb/contracts';
+import type { InvestmentSummary, ListAddress } from '@pb/contracts';
 import { plural } from '../../../lib/format.js';
+import { headOfficeText } from '../../../lib/head-office.js';
 import { MAP_HEIGHT, MAP_WIDTH, project } from './projection.js';
 
 /* ---- Which positions ---- */
@@ -23,18 +24,28 @@ export type MapStatus = 'held' | 'realized' | 'all';
 export interface MapFilters {
   dealTypes: readonly string[];
   status: MapStatus;
-  /** A vehicle's name, or '' for every vehicle. */
+  /** A vehicle's id, or '' for every vehicle. */
   vehicle: string;
   /** A sector code, or '' for every sector. */
   sector: string;
 }
 
-export const DEFAULT_FILTERS: MapFilters = {
-  dealTypes: MAP_DEAL_TYPES,
-  status: 'held',
-  vehicle: '',
-  sector: '',
-};
+/** The filters as the address has them: what it leaves out is what the map opens on. */
+export const mapFilters = (address: ListAddress<'map'>): MapFilters => ({
+  dealTypes:
+    address.dealType === undefined
+      ? MAP_DEAL_TYPES
+      : MAP_DEAL_TYPES.filter((type) => type === address.dealType),
+  status: address.status ?? 'held',
+  vehicle: address.vehicle ?? '',
+  sector: address.sector ?? '',
+});
+
+export const DEFAULT_FILTERS: MapFilters = mapFilters({});
+
+/** What the address says for the deal types that are shown: nothing for both of them. */
+export const dealTypeOf = (shown: readonly string[]): string =>
+  shown.length === MAP_DEAL_TYPES.length ? '' : (shown[0] ?? 'none');
 
 const byText =
   <T>(text: (item: T) => string) =>
@@ -55,13 +66,15 @@ export function filterPositions(
         MAP_DEAL_TYPES.includes(p.dealType) &&
         filters.dealTypes.includes(p.dealType) &&
         (filters.status === 'all' || (filters.status === 'held') === p.isActive) &&
-        (filters.vehicle === '' || p.vehicleName === filters.vehicle) &&
+        (filters.vehicle === '' || p.vehicleId === filters.vehicle) &&
         (filters.sector === '' || p.sector === filters.sector),
     )
     .sort(byText((p) => p.companyName));
 }
 
 /* ---- Where they sit ---- */
+
+const NOWHERE = { city: null, country: null, latitude: null, longitude: null };
 
 /** One head office and the positions whose company is there. */
 export interface Site {
@@ -78,7 +91,8 @@ export interface Site {
 
 /**
  * Positions by head office, cities in name order, and apart from them the positions whose company
- * has none recorded: those are listed, never placed.
+ * has none recorded, or one whose place is not known: those are listed, never placed. One place is
+ * one city however two companies write it, under the shortest name it is given.
  */
 export function placePositions(items: readonly InvestmentSummary[]): {
   sites: Site[];
@@ -87,22 +101,24 @@ export function placePositions(items: readonly InvestmentSummary[]): {
   const sites = new Map<string, Site>();
   const unplaced: InvestmentSummary[] = [];
   for (const position of items) {
-    const hq = position.hq;
-    if (hq === null) {
+    const { city, country, latitude, longitude } = position.hq ?? NOWHERE;
+    if (city === null || country === null || latitude === null || longitude === null) {
       unplaced.push(position);
       continue;
     }
-    const key = `${hq.country}|${hq.city}|${hq.latitude}|${hq.longitude}`;
+    const key = `${country}|${latitude}|${longitude}`;
     const site = sites.get(key);
-    if (site !== undefined) site.positions.push(position);
-    else
+    if (site !== undefined) {
+      site.positions.push(position);
+      if (city.length < site.city.length) site.city = city;
+    } else
       sites.set(key, {
         key,
-        city: hq.city,
-        country: hq.country,
-        longitude: hq.longitude,
-        latitude: hq.latitude,
-        ...project(hq.longitude, hq.latitude),
+        city,
+        country,
+        longitude,
+        latitude,
+        ...project(longitude, latitude),
         positions: [position],
       });
   }
@@ -183,23 +199,10 @@ export function steppedZoom(zoom: number): number {
   return Math.pow(2, Math.round(Math.log2(Math.max(zoom, 1)) * 2) / 2);
 }
 
-let regionNames: Intl.DisplayNames | undefined;
-
-/** "United States" for US; the code itself when the browser has no name for it. */
-export function countryName(code: string): string {
-  regionNames ??= new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' });
-  try {
-    return regionNames.of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
-
 /** "1 city", "3 cities". */
 export const citiesText = (count: number): string => (count === 1 ? '1 city' : `${count} cities`);
 
-export const siteLabel = (site: Pick<Site, 'city' | 'country'>): string =>
-  `${site.city}, ${countryName(site.country)}`;
+export const siteLabel = (site: Pick<Site, 'city' | 'country'>): string => headOfficeText(site);
 
 /** The marker in words: its city, or how many cities, and its positions. */
 export function markerLabel(marker: Marker): string {

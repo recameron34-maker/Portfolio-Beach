@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { generateDataset } from '@pb/synthetic';
-import { loadDataset, settled, signInAs } from './fixtures.js';
+import { expectToFit, loadDataset, settled, signInAs } from './fixtures.js';
 
 /**
  * Vehicles and sponsors (M17, M6): operations reads a vehicle's client commitments, and so does
@@ -31,7 +31,10 @@ function busiestSponsor(): { id: string; name: string } {
 
 async function openVehicleFromList(page: Page, name: string): Promise<void> {
   await page.goto('/portfolio/vehicles');
-  await page.getByRole('table', { name: 'Vehicles' }).getByRole('link', { name }).click();
+  await page
+    .getByRole('table', { name: 'Vehicles' })
+    .getByRole('link', { name, exact: true })
+    .click();
   await expect(page.getByTestId('vehicle-banner')).toContainText(name);
 }
 
@@ -82,6 +85,63 @@ test('a viewer sees who may read client commitments instead of the table', async
   await expect(page.getByRole('table', { name: 'Schedule of investments' })).toBeVisible();
 });
 
+test('operations reads what a vehicle has left to invest, opens a line of it and keeps a reserve back', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const FUND = 'Beach Co-Invest Fund II';
+  const millions = (text: string | null): number =>
+    Number(/^-?\$([\d,.]+)M/.exec(text ?? '')?.[1]?.replaceAll(',', '') ?? Number.NaN);
+  await signInAs(page, 'ops.one', d);
+  await page.goto('/portfolio/vehicles');
+  const row = page
+    .getByRole('table', { name: 'Left to invest, by vehicle' })
+    .getByRole('row')
+    .filter({ has: page.getByRole('link', { name: FUND, exact: true }) });
+  await expect(row).toContainText('$200.0M');
+  const inList = millions(await row.getByRole('cell').nth(1).textContent());
+  await row.getByRole('link', { name: FUND, exact: true }).click();
+
+  const card = page.getByTestId('vehicle-capital-left');
+  const left = card.getByRole('group', { name: 'Left to invest' }).locator('.pb-stat-value');
+  await expect(left).toHaveText(`$${inList.toFixed(1)}M`);
+  const lines = card.getByRole('list', { name: 'How what is left is worked out' });
+  await lines.locator('summary', { hasText: 'Paid in' }).click();
+  const paid = lines.getByRole('list', { name: 'Paid in' });
+  await expect(paid.getByRole('link').first()).toHaveAttribute(
+    'href',
+    /^\/portfolio\/[\da-f-]{36}$/,
+  );
+  await expectToFit(page, 'the page of a vehicle with a line open');
+
+  await card.getByRole('button', { name: 'Set a reserve' }).click();
+  const panel = page.getByRole('dialog', { name: 'Set a reserve' });
+  await panel.getByLabel('Kept from').fill('2025-01-31');
+  await panel.getByRole('textbox', { name: 'Reserve' }).fill('12,000,000');
+  await panel.getByRole('textbox', { name: 'Reason' }).fill('Follow-on investments');
+  await panel.getByRole('button', { name: 'Set a reserve' }).click();
+  await expect(panel).toHaveCount(0);
+  const reserve = card.getByRole('group', { name: 'Reserve' });
+  await expect(reserve).toContainText('$12.0M');
+  await expect(left).toHaveText(`$${(inList - 12).toFixed(1)}M`);
+
+  // It is put right where it stands, and what is left follows.
+  await lines.locator('summary', { hasText: 'Reserve' }).click();
+  await lines.getByRole('button', { name: 'Edit the reserve from Jan 31, 2025' }).click();
+  const edit = page.getByRole('dialog');
+  await edit.getByRole('textbox', { name: 'Reserve' }).fill('10,000,000');
+  await edit.getByRole('button', { name: 'Save' }).click();
+  await expect(edit).toHaveCount(0);
+  await expect(reserve).toContainText('$10.0M');
+  await expect(left).toHaveText(`$${(inList - 10).toFixed(1)}M`);
+
+  // A viewer is not told what clients committed, and so not what is left of it.
+  await signInAs(page, 'viewer.one', d);
+  await openVehicleFromList(page, FUND);
+  await expect(page.getByRole('table', { name: 'Schedule of investments' })).toBeVisible();
+  await expect(card).toHaveCount(0);
+});
+
 test("a vehicle's stamp keeps rows 32px and its paper lined up on both pages", async ({ page }) => {
   await signInAs(page, 'viewer.one', d);
   await page.goto('/portfolio/vehicles');
@@ -94,7 +154,9 @@ test("a vehicle's stamp keeps rows 32px and its paper lined up on both pages", a
       if (cell === null || stamp === null) return [0, Number.NaN];
       const x = cell.getBoundingClientRect().left + parseFloat(getComputedStyle(cell).paddingLeft);
       const box = stamp.getBoundingClientRect();
-      return [tr.getBoundingClientRect().height, Math.round(box.left + box.width / 8 - x)];
+      // Where a row starts is a fraction of a pixel, which leaves its trace in the height.
+      const height = Math.round(tr.getBoundingClientRect().height * 1000) / 1000;
+      return [height, Math.round(box.left + box.width / 8 - x)];
     }),
   );
   expect(measured.length).toBeGreaterThan(1);
@@ -110,7 +172,7 @@ test('a sponsor opens from the Sponsors list', async ({ page }) => {
   const sponsor = busiestSponsor();
   await signInAs(page, 'viewer.one', d);
   await page.goto('/sponsors');
-  await page.getByRole('textbox', { name: 'Search' }).fill(sponsor.name.slice(0, 5));
+  await page.getByRole('searchbox', { name: 'Search' }).fill(sponsor.name.slice(0, 5));
   await page
     .getByRole('table', { name: 'Sponsors' })
     .getByRole('link', { name: sponsor.name })
@@ -119,7 +181,8 @@ test('a sponsor opens from the Sponsors list', async ({ page }) => {
   await expect(page.getByTestId('sponsor-banner')).toContainText(sponsor.name);
   await expect(page.getByTestId('sponsor-tiles')).toBeVisible();
   await expect(page.getByRole('group', { name: 'NAV by position' })).toBeVisible();
-  await expect(page.getByRole('table', { name: 'Funds' })).toBeVisible();
+  // Beside it stands the table of what those funds hold, whose name has the word in it as well.
+  await expect(page.getByRole('table', { name: 'Funds', exact: true })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Our positions' })).toBeVisible();
   // Contacts are personal data: a viewer is told who reads them, and sees none.
   await expect(page.getByTestId('sponsor-relationship')).toContainText(
@@ -167,6 +230,63 @@ test('the deal team reads the contacts and the interaction timeline of a sponsor
   await expect(
     brief.getByRole('list', { name: 'Latest interactions' }).getByRole('listitem'),
   ).toHaveCount(Math.min(3, interactions.length));
+});
+
+test('the deal team writes a call down, does what comes next, and takes it back @a11y', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const sponsor = busiestSponsor();
+  const position = full.investments.find((i) => i.sponsorId === sponsor.id && i.isActive);
+  const contact = (full.contacts ?? []).find((c) => c.sponsorId === sponsor.id);
+  if (position === undefined || contact === undefined)
+    throw new Error('the busiest sponsor has no active position or no contact');
+  await signInAs(page, 'deal.one', d);
+  await page.goto(`/portfolio/${position.id}/activity`);
+  await page.getByRole('button', { name: 'Add a note' }).click();
+  const form = page.getByRole('dialog');
+  await form.getByRole('button', { name: 'Call' }).click();
+  await form.getByRole('checkbox', { name: contact.fullName }).check();
+  await form
+    .getByRole('textbox', { name: 'What was said' })
+    .fill('The second add-on closes in the autumn.');
+  await form.getByRole('button', { name: 'Add a next step' }).click();
+  await form.getByRole('textbox', { name: 'What has to happen' }).fill('Ask for the new covenant');
+  await form.getByRole('group', { name: 'Next step' }).getByLabel(/^By/).fill(d.asOf);
+  await expectNoSeriousViolations(page);
+  await form.getByRole('button', { name: 'Add a note' }).click();
+  await expect(page.getByTestId('deal-timeline-status')).toContainText('Call of');
+  const written = page.getByRole('listitem').filter({ hasText: 'The second add-on closes' });
+  await expect(written).toContainText(contact.fullName);
+  await expectNoSeriousViolations(page);
+
+  // What comes next waits on Home for whose it is.
+  await page.goto('/');
+  const steps = page.getByTestId('home-next-steps');
+  await expect(steps).toContainText('Ask for the new covenant');
+  await expectNoSeriousViolations(page);
+  const done = steps.getByRole('button', { name: 'Done, Ask for the new covenant' });
+  await done.click();
+  await expect(page.getByTestId('home-next-steps-status')).toContainText('is done');
+  await expect(done).toHaveCount(0);
+
+  // It stands with the sponsor too, is put right there, and leaves every list when it is taken back.
+  await page.goto(`/sponsors/${sponsor.id}`);
+  await page
+    .getByRole('button', { name: /^Correct, Call of/ })
+    .first()
+    .click();
+  await form
+    .getByRole('textbox', { name: 'What was said' })
+    .fill('The second add-on closes in October.');
+  await form.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('closes in October')).toBeVisible();
+  await page.getByRole('button', { name: /^What it said before, Call of/ }).click();
+  await expect(page.getByText('closes in the autumn')).toBeVisible();
+  await expectNoSeriousViolations(page);
+  await page.getByRole('button', { name: /^Take back, Call of/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Take it back' }).click();
+  await expect(page.getByText('closes in October')).toHaveCount(0);
 });
 
 test('a viewer reads commitments against plan and exposure against target ranges', async ({

@@ -3,18 +3,23 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Input, Label, Option } from '@fluentui/react-components';
-import type { ExtractionBatch, ExtractionRun, ExtractionRunState } from '@pb/contracts';
+import { D } from '@pb/calc';
+import type { ExtractionBatch, ExtractionRun } from '@pb/contracts';
 import { useStartExtractionBatch } from '../../app/mutations.js';
 import { DOCUMENTS_TABS } from '../../app/nav.js';
 import {
+  extractionBatchesPage,
   extractionBatchesQuery,
+  extractionRunsPage,
   extractionRunsQuery,
   LIST_LIMIT,
   meQuery,
   taxonomyQuery,
 } from '../../app/queries.js';
+import { ListBar } from '../../components/ListBar.js';
 import { plainWords } from '../../components/plain-words.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -26,13 +31,15 @@ import {
   RowsSkeleton,
   SectionHeader,
   SimulatedBadge,
-  TableWrap,
   TabNav,
-  Toolbar,
 } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { formatDate, formatDateTime, labelOf, MISSING, plural } from '../../lib/format.js';
+import { useListAddress } from '../../lib/list-address.js';
 import { runStateTone, runStateWord } from '../../lib/states.js';
+import { everyRow, isBehind } from '../../lib/pages.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
+import type { FileColumn, TableFile } from '../../lib/table-file.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import {
   approvalText,
@@ -51,7 +58,6 @@ import {
   EXTRACTION_FORBIDDEN,
   EXTRACTION_META,
   flagsText,
-  isRunState,
   RUN_STATES,
   runsByState,
 } from './extraction.js';
@@ -165,9 +171,39 @@ function countText(n: number | null): string {
   return n === null ? MISSING : String(n);
 }
 
-function BatchesTable({ batches }: { batches: readonly ExtractionBatch[] }): ReactNode {
+const BATCHES: readonly FileColumn<ExtractionBatch>[] = [
+  ['Started', 'moment', (b) => b.createdAt],
+  ['State', 'text', (b) => batchStateWord(b.state)],
+  ['Error', 'text', (b) => b.errorCode],
+  ['Progress', 'percent', (b) => D(String(b.progress)).div(100).toFixed()],
+  ['Runs', 'count', (b) => b.runs.total],
+  ['Runs by state', 'text', runsByState],
+  ['Tokens in', 'count', (b) => b.tokensIn],
+  ['Tokens out', 'count', (b) => b.tokensOut],
+  ['Cost', 'money', (b) => b.costUsd],
+  ['Requested by', 'text', (b) => b.requestedBy],
+];
+const RUNS: readonly FileColumn<ExtractionRun>[] = [
+  ['Document', 'text', (r) => r.documentTitle],
+  ['File', 'text', (r) => r.fileName],
+  ['Company', 'text', (r) => r.companyName],
+  ['Inv #', 'text', (r) => r.investmentNumber],
+  ['Period', 'day', (r) => r.periodEnd],
+  ['State', 'text', (r) => runStateWord(r.state)],
+  ['Error', 'text', (r) => r.errorCode],
+  ['Flags', 'text', (r) => flagsText(r.counts)],
+  ['Approval', 'text', approvalText],
+];
+
+function BatchesTable({
+  batches,
+  file,
+}: {
+  batches: readonly ExtractionBatch[];
+  file: TableFile;
+}): ReactNode {
   return (
-    <TableWrap label="Extraction batches">
+    <TableWrap label="Extraction batches" file={file}>
       <table className="pb-table" aria-label="Extraction batches" data-testid="extraction-batches">
         <thead>
           <tr>
@@ -238,7 +274,10 @@ function BatchesCard(): ReactNode {
         />
       ) : (
         <>
-          <BatchesTable batches={q.data.items} />
+          <BatchesTable
+            batches={q.data.items}
+            file={tableFile('batches', BATCHES, () => everyRow([q.data], extractionBatchesPage))}
+          />
           {q.data.nextCursor === null ? null : (
             <p className="pb-meta">Showing the latest {LIST_LIMIT} batches; more exist.</p>
           )}
@@ -250,7 +289,7 @@ function BatchesCard(): ReactNode {
 
 function RunsTable({ runs, busy }: { runs: readonly ExtractionRun[]; busy: boolean }): ReactNode {
   return (
-    <TableWrap label="Extraction runs" busy={busy}>
+    <TableWrap label="Extraction runs" busy={busy} file="above">
       <table className="pb-table" aria-label="Extraction runs" data-testid="extraction-runs">
         <thead>
           <tr>
@@ -321,9 +360,11 @@ function RunsTable({ runs, busy }: { runs: readonly ExtractionRun[]; busy: boole
 
 function RunsCard(): ReactNode {
   const stateId = useId();
-  const [state, setState] = useState<ExtractionRunState | ''>('');
+  const [address, narrowBy] = useListAddress('runs');
+  const { state = '' } = address;
+  const filters = state === '' ? {} : { state };
   const runs = useInfiniteQuery({
-    ...extractionRunsQuery(state === '' ? {} : { state }),
+    ...extractionRunsQuery(filters),
     placeholderData: keepPreviousData,
   });
   const items = runs.data?.pages.flatMap((p) => p.items) ?? [];
@@ -332,7 +373,23 @@ function RunsCard(): ReactNode {
       <SectionHeader aside={runs.data === undefined ? undefined : plural(items.length, 'run')}>
         Runs
       </SectionHeader>
-      <Toolbar>
+      <ListBar
+        views="/documents/extraction"
+        file={
+          items.length === 0
+            ? null
+            : tableFile(
+                'runs',
+                RUNS,
+                () =>
+                  everyRow(runs.data?.pages ?? [], (cursor) => extractionRunsPage(filters, cursor)),
+                underFilters('runs', address, {
+                  state: () => (state === '' ? undefined : runStateWord(state)),
+                }),
+              )
+        }
+        busy={isBehind(runs)}
+      >
         <Field>
           <Label htmlFor={stateId}>State</Label>
           <Dropdown
@@ -340,10 +397,7 @@ function RunsCard(): ReactNode {
             className="pb-extraction-filter"
             value={state === '' ? 'All states' : runStateWord(state)}
             selectedOptions={[state]}
-            onOptionSelect={(_e, d) => {
-              const v = d.optionValue ?? '';
-              setState(isRunState(v) ? v : '');
-            }}
+            onOptionSelect={(_e, d) => narrowBy({ state: d.optionValue ?? '' })}
           >
             <Option value="">All states</Option>
             {RUN_STATES.map((s) => (
@@ -353,7 +407,7 @@ function RunsCard(): ReactNode {
             ))}
           </Dropdown>
         </Field>
-      </Toolbar>
+      </ListBar>
       {runs.isPending ? (
         <RowsSkeleton rows={4} label="Loading extraction runs" />
       ) : runs.isError ? (

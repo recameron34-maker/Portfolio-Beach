@@ -9,7 +9,7 @@ import * as u from './underwriting.js';
  * and edits a Draft; the deal team and approvers move a case on, each command narrowed to its
  * role by the state machine. Refusals map as on the control routes: 403 role, 409 transition,
  * 422 precondition, 412 a stale If-Match. Every write answers the version it wrote, with its row
- * version as the ETag.
+ * version as the ETag; the confirmation of several names the row version of each in its body.
  */
 export const UNDERWRITING_ROUTES: readonly RouteDefinition[] = [
   {
@@ -61,5 +61,27 @@ export const UNDERWRITING_ROUTES: readonly RouteDefinition[] = [
     response: u.underwritingCaseVersion,
     idempotent: true,
     ifMatch: 'underwriting_case',
+  },
+  {
+    method: 'GET',
+    path: `${API_PREFIX}/underwriting-cases/waiting`,
+    summary:
+      'The Draft base cases that wait for a second person, by company: each with its figures, its plan and its source, and what keeps the caller from confirming it, if anything does',
+    tags: ['analytics'],
+    roles: [],
+    auth: true,
+    response: u.underwritingWaiting,
+  },
+  {
+    method: 'POST',
+    path: `${API_PREFIX}/underwriting-cases/batch-commands`,
+    summary:
+      'Confirm several Draft base cases in one act, each as the row version named in the body: all of them or none, and an audit event for each',
+    tags: ['analytics'],
+    roles: ['deal_team', 'approver'],
+    auth: true,
+    body: u.underwritingBatchBody,
+    response: u.underwritingBatchResult,
+    idempotent: true,
   },
 ];

@@ -168,8 +168,7 @@ function sentEdits(): [string, unknown, string | null][] {
     ]);
 }
 
-const MONEY_SHAPE =
-  'An amount above zero: at most 18 digits before the decimal point and two after';
+const MONEY_SHAPE = 'An amount in digits: at most 18 before the decimal point and two after';
 
 describe('valuation version screen', () => {
   afterEach(() => {
@@ -262,7 +261,7 @@ describe('valuation version screen', () => {
     expect(
       screen.getByText(/Creates a new Draft version and alerts prior approvers/),
     ).toBeInTheDocument();
-    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    expect(screen.getByTestId('valuation-action-status')).toBeEmptyDOMElement();
     expect(document.body.textContent).not.toContain(String.fromCharCode(0x2014));
   });
 
@@ -360,7 +359,7 @@ describe('valuation version screen', () => {
     expect(within(tile('Locked')).getByText('Not locked')).toBeInTheDocument();
     await userEvent.click(approve);
     expect(
-      await within(screen.getByRole('status')).findByText(
+      await within(screen.getByTestId('valuation-action-status')).findByText(
         'Deal team approve for Meridian Data Partners, Jun 30, 2025 v1: Blocked by a rule. The preparer cannot approve their own valuation',
       ),
     ).toHaveClass('pb-notice-bad');
@@ -414,6 +413,35 @@ describe('valuation version screen', () => {
     expect(screen.getByTestId('valuation-lock-text')).toHaveTextContent(
       '"inputs":{"basis":"LTM EBITDA","comps":{"count":6,"set":"peers"},"multiple":11.5}',
     );
+  });
+
+  it('names what a file of the book wrote beside a value as the page names things, and leaves a given name as given', async () => {
+    mockApi(
+      routes(['viewer'], {
+        [detailPath(VAL_ID.locked)]: ok(
+          valuationDetailFixture({
+            inputs: {
+              source: 'Sample holdings.xlsx, row 3 of Holdings',
+              note: 'From the quarterly report',
+              'exit multiple': 11.5,
+            },
+          }),
+        ),
+      }),
+    );
+    renderWithQuery(<ValuationDetailPage />);
+    const table = within(await screen.findByTestId('valuation-inputs')).getByRole('table', {
+      name: 'Method inputs',
+    });
+    expect(
+      within(table)
+        .getAllByRole('row')
+        .map((r) => r.textContent),
+    ).toEqual([
+      'exit multiple11.5',
+      'NoteFrom the quarterly report',
+      'SourceSample holdings.xlsx, row 3 of Holdings',
+    ]);
   });
 
   it('names who signed a Locked version that holds no decision rows, from the version itself (WEB-5)', async () => {
@@ -611,15 +639,16 @@ describe('valuation version screen', () => {
       // Nothing changed yet, so there is nothing to send.
       expect(save).toBeDisabled();
 
-      // The fair value is checked with the contract (positiveMoney) and refused in its words.
+      // The fair value is checked with the contract (fairValueMoney) and refused in its words.
+      // Zero passes: it is a value of a sold position, and the API knows whether this one was.
       await userEvent.clear(value);
       await userEvent.type(value, '28000000.505');
       expect(within(dialog).getByText(MONEY_SHAPE)).toBeInTheDocument();
       expect(save).toBeDisabled();
       await userEvent.clear(value);
       await userEvent.type(value, '0');
-      expect(within(dialog).getByText('Must be above zero')).toBeInTheDocument();
-      expect(save).toBeDisabled();
+      expect(within(dialog).getByText('Reads as $0.0M.')).toBeInTheDocument();
+      expect(save).toBeEnabled();
       await userEvent.clear(value);
       await userEvent.type(value, '28000000.5');
       expect(within(dialog).getByText('Reads as $28.0M.')).toBeInTheDocument();
@@ -832,7 +861,7 @@ describe('valuation version screen', () => {
     expect(from).toHaveTextContent('Started from a suggestion of $20.9M. Source document, page 1.');
     expect(within(from).getByRole('link', { name: 'Source document' })).toHaveAttribute(
       'href',
-      `/documents/${SOURCE.statementDocument}`,
+      `/documents/${SOURCE.statementDocument}?page=1`,
     );
     expect(within(from).getByRole('link', { name: 'Open the suggestion' })).toHaveAttribute(
       'href',

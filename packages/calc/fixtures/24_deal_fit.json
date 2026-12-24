@@ -1,7 +1,7 @@
 {
   "id": "24_deal_fit",
   "function": "deal_fit",
-  "note": "Deal fit measures, by hand (docs/08 section 8). Thresholds: tiers core 100, active 70, new 40, watch 15; track record 1.0x scores 0 and 2.5x scores 100; a commitment to the deal's own fund 100, to another fund of the sponsor 60, to none 0; caps of 25% for a sector, 20% for a sponsor and 70% for a geography; size 100 between 0.5 and 1.5 times the median held position, 0 at nothing and at 3 times. Case 1: active 70; MOIC 1.75 is (1.75 - 1) / 1.5 = 0.5, 50; own fund 100; sector share 10% of a 25% cap leaves 1 - 0.4 = 0.6, 60; sponsor share 5% of 20% leaves 0.75, 75; geography 35% of 70% leaves 0.5, 50; target 20,000,000 against a median of 16,000,000 is 1.25 times, inside the band, 100. Case 2: watch 15; MOIC 0.8 is below 1.0x, 0; no commitment 0; sector share 30% is over the cap, 0; nothing held with the sponsor, 100; no geography on the deal, no score; target 4,000,000 is 0.25 times, half way up to 0.5, 50. Case 3: a tier config does not score has none; no position with the sponsor, no score; another fund of the sponsor 60; no sector, no score; sponsor share at its cap exactly, 0; geography at its cap, 0; target 36,000,000 is 2.25 times, (3 - 2.25) / 1.5 = 0.5, 50. Case 4: core 100; MOIC 2.0 is 1 / 1.5 = 0.666..., 66.6666666667 at the ten places a result travels with; MOIC of 3.0 would be over the top and is held at 100 in case 5; no target, no score. Case 5: target 56,000,000 is 3.5 times, beyond the limit, 0; no held position to compare with in case 6, no score. Medians: one value is itself; two give their mean; an odd count the middle; an even count the mean of the two middle; none has no median.",
+  "note": "Deal fit measures, by hand (docs/08 section 8). Thresholds: tiers core 100, active 70, new 40, watch 15; track record 1.0x scores 0 and 2.5x scores 100; a commitment to the deal's own fund 100, to another fund of the sponsor 60, to none 0; caps of 25% for a sector, 20% for a sponsor and 70% for a geography; size 100 between 0.5 and 1.5 times the median held position, 0 at nothing and at 3 times. Case 1: active 70; MOIC 1.75 is (1.75 - 1) / 1.5 = 0.5, 50; own fund 100; sector share 10% of a 25% cap leaves 1 - 0.4 = 0.6, 60; sponsor share 5% of 20% leaves 0.75, 75; geography 35% of 70% leaves 0.5, 50; target 20,000,000 against a median of 16,000,000 is 1.25 times, inside the band, 100. Case 2: watch 15; MOIC 0.8 is below 1.0x, 0; no commitment 0; sector share 30% is over the cap, 0; nothing held with the sponsor, 100; no geography on the deal, no score; target 4,000,000 is 0.25 times, half way up to 0.5, 50. Case 3: a tier config does not score has none; no position with the sponsor, no score; another fund of the sponsor 60; no sector, no score; sponsor share at its cap exactly, 0; geography at its cap, 0; target 36,000,000 is 2.25 times, (3 - 2.25) / 1.5 = 0.5, 50. Case 4: core 100; MOIC 2.0 is 1 / 1.5 = 0.666..., 66.6666666667 at the ten places a result travels with; MOIC of 3.0 would be over the top and is held at 100 in case 5; no target, no score. Case 5: target 56,000,000 is 3.5 times, beyond the limit, 0; no held position to compare with in case 6, no score. Case 7: 5% of held NAV has no sector on record, so the sector is between 10% (60) and 15% (40) and has no score; the geography is at 72% against a cap of 70%, and what has none on record could only add to it, 0 either way. Case 8: no position has its sector on record, so the sector is anything from nothing (100) to all of it (0), no score; every position has its geography, 50. Medians: one value is itself; two give their mean; an odd count the middle; an even count the mean of the two middle; none has no median.",
   "tolerance": "1e-10",
   "input": {
     "thresholds": {
@@ -22,8 +22,10 @@
         "sponsorMoic": "1.75",
         "commitment": "fund",
         "sectorShare": "0.10",
+        "sectorUnplaced": "0",
         "sponsorShare": "0.05",
         "geographyShare": "0.35",
+        "geographyUnplaced": "0",
         "targetCommitment": "20000000",
         "medianPosition": "16000000"
       },
@@ -32,8 +34,10 @@
         "sponsorMoic": "0.8",
         "commitment": "none",
         "sectorShare": "0.30",
+        "sectorUnplaced": "0",
         "sponsorShare": "0",
         "geographyShare": null,
+        "geographyUnplaced": "0",
         "targetCommitment": "4000000",
         "medianPosition": "16000000"
       },
@@ -42,8 +46,10 @@
         "sponsorMoic": null,
         "commitment": "otherFund",
         "sectorShare": null,
+        "sectorUnplaced": "0",
         "sponsorShare": "0.20",
         "geographyShare": "0.70",
+        "geographyUnplaced": "0",
         "targetCommitment": "36000000",
         "medianPosition": "16000000"
       },
@@ -52,8 +58,10 @@
         "sponsorMoic": "2.0",
         "commitment": "fund",
         "sectorShare": "0",
+        "sectorUnplaced": "0",
         "sponsorShare": "0.10",
         "geographyShare": "0.07",
+        "geographyUnplaced": "0",
         "targetCommitment": null,
         "medianPosition": "16000000"
       },
@@ -62,8 +70,10 @@
         "sponsorMoic": "3.0",
         "commitment": "fund",
         "sectorShare": "0.125",
+        "sectorUnplaced": "0",
         "sponsorShare": "0.15",
         "geographyShare": "1",
+        "geographyUnplaced": "0",
         "targetCommitment": "56000000",
         "medianPosition": "16000000"
       },
@@ -72,9 +82,35 @@
         "sponsorMoic": "1.0",
         "commitment": "none",
         "sectorShare": "0.05",
+        "sectorUnplaced": "0",
         "sponsorShare": "0.02",
         "geographyShare": "0.14",
+        "geographyUnplaced": "0",
         "targetCommitment": "8000000",
+        "medianPosition": null
+      },
+      {
+        "sponsorTier": "sponsor_tier.core",
+        "sponsorMoic": "1.0",
+        "commitment": "otherFund",
+        "sectorShare": "0.10",
+        "sectorUnplaced": "0.05",
+        "sponsorShare": "0.05",
+        "geographyShare": "0.72",
+        "geographyUnplaced": "0.10",
+        "targetCommitment": "20000000",
+        "medianPosition": "20000000"
+      },
+      {
+        "sponsorTier": "sponsor_tier.active",
+        "sponsorMoic": null,
+        "commitment": "none",
+        "sectorShare": "0",
+        "sectorUnplaced": "1",
+        "sponsorShare": "0",
+        "geographyShare": "0.35",
+        "geographyUnplaced": "0",
+        "targetCommitment": null,
         "medianPosition": null
       }
     ],
@@ -134,6 +170,24 @@
         "sector_room": "80",
         "sponsor_room": "90",
         "geography_room": "80",
+        "size_fit": null
+      },
+      {
+        "sponsor_relationship": "100",
+        "track_record": "0",
+        "fund_relationship": "60",
+        "sector_room": null,
+        "sponsor_room": "75",
+        "geography_room": "0",
+        "size_fit": "100"
+      },
+      {
+        "sponsor_relationship": "70",
+        "track_record": null,
+        "fund_relationship": "0",
+        "sector_room": null,
+        "sponsor_room": "100",
+        "geography_room": "50",
         "size_fit": null
       }
     ],

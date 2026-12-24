@@ -1,24 +1,13 @@
 import { daysInMonth, parseIso } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
-import {
-  datesIn,
-  endsAName,
-  JOINS,
-  MADE,
-  nameApart,
-  spanOf,
-  upToDay,
-  VERSION,
-  WHAT_IT_IS,
-  withoutMeasure,
-  wordsIn,
-} from './beside-name.js';
-import { isFundLike, isVehicleLike } from './contents.js';
+import { datesIn, MADE, nameAmong, nameApart, spanOf, upToDay, wordsIn } from './beside-name.js';
+import { isFundLike, isNumber, isVehicleLike } from './contents.js';
 import {
   dayIn,
   fieldsOfHeading,
   headingKey,
   kindOfSheetName,
+  namesFigure,
   oneDay,
   readHeading,
   timeAmong,
@@ -39,13 +28,17 @@ import {
   measureOf,
   NO_ONE_CURRENCY,
   OF_A_RATE,
+  SENTENCE_END,
   UNIT_WORDS,
   unmarked,
 } from './measures.js';
 import type { Measure } from './measures.js';
+import { namesInPart, withoutOthers } from './names-in-title.js';
+import type { NameInTitle } from './names-in-title.js';
 import type { BookCell } from './reading.js';
 import { filledIn, titlesOver } from './table.js';
 import type { GridTable, PlacedCell } from './table.js';
+import { WHAT_IT_IS } from './title-words.js';
 import { dayOfNoYear, lastTime } from './values.js';
 import type { Unit } from './values.js';
 
@@ -97,7 +90,15 @@ export interface SheetFacts {
   otherDays: Fact[];
   /** Years that stand by themselves, for the quarters and days that name none: "NAV by quarter, 2026". */
   years: Fact[];
-  unit: { unit: Unit; from: string } | null;
+  unit: {
+    unit: Unit;
+    from: string;
+    /**
+     * The sheet asks for whole amounts. So the unit holds only where the amounts are too small to be
+     * whole, and is asked about where they are not: such a line can be about the file they came from.
+     */
+    asksWhole?: true;
+  } | null;
   /** As `currencyNamed` gives it. */
   currency: Fact | null;
   /** Every currency that is stated, the one above first. */
@@ -113,6 +114,12 @@ export interface SheetFacts {
   labelled: ReadonlyMap<string, LabelledFact & NamedFact>;
   /** What is left of the titles, the tab and the file once all else is taken out: names, most often. */
   names: NamedFact[];
+  /** What is left of them and only says what a sheet is: a name where the file lists it, and else none. */
+  phrases?: readonly NamedFact[];
+  /** Figures beside a label over the table, by the label: of all its rows together, most often. */
+  figures: readonly Fact[];
+  /** The titles of a table that was put together, and has none of its own. */
+  titles?: readonly string[];
 }
 
 /** For a table that says everything itself. */
@@ -128,6 +135,7 @@ export const NO_FACTS: SheetFacts = {
   unread: {},
   labelled: new Map(),
   names: [],
+  figures: [],
 };
 
 /** A unit with what another place says instead. */
@@ -198,6 +206,7 @@ function readAround(
 ): { pairs: Pair[]; lines: Line[] } {
   const pairs: Pair[] = [];
   const lines: Line[] = [];
+  const { headings } = table;
   const { over, above, notes } = rowsAround(table, titleRows);
   for (const row of [...over, ...above, ...notes]) {
     const where = notes.includes(row) ? 'note' : 'title';
@@ -210,7 +219,12 @@ function readAround(
       const next = cells[i + 1];
       if (inside !== null)
         pairs.push({ label: inside.label, value: asText(inside.value), from, cell: at, isOver });
-      else if (next !== undefined && cell.kind === 'text' && isLabel(cell.text)) {
+      else if (
+        next !== undefined &&
+        !(headings?.has(at) === true && headings.has(next.at)) &&
+        cell.kind === 'text' &&
+        isLabel(cell.text)
+      ) {
         const label = cell.text.trim();
         pairs.push({
           label: unmarked(label, ': '),
@@ -244,14 +258,25 @@ export const titlesOf = (table: GridTable): string[] =>
     .flat()
     .flatMap(({ cell: { kind, text } }) => (kind === 'text' ? [text.trim()] : []));
 
+const CAPITAL_ACCOUNT = /\b(?:capital accounts?|pcaps?|partners?['\u2019]?s?['\u2019]? capital)\b/i;
+/** Whether some words say that a table is of an account with a fund, whatever its columns are called. */
+export const saysCapitalAccount = (text: string): boolean => CAPITAL_ACCOUNT.test(text);
+
 /* ---- Days ---- */
 
 /** What stands before a day that has nothing to do with the figures. */
 const NOT_OF_FIGURES =
-  /\b(?:printed|prepared|created|updated|generated|exported|run|saved|modified|sent|issued|downloaded|retrieved|published|revised|refreshed|extracted|vintage|since|inception|founded|formed|closed|closing|due|version)\b/i;
+  /\b(?:printed|prepared|created|updated|generated|exported|run|saved|modified|sent|issued|downloaded|retrieved|published|revised|refreshed|extracted|vintage|since|inception|founded|formed|closed|closing|(?:first|second|interim|final|last|initial) close|due|version)\b/i;
+/** "Closed" of the things a list is of, and not of the day they closed. */
+const CLOSED_ONES =
+  /\bclosed (?=(?:co|deals?|investments?|coinvestments?|transactions?|funds?|positions?|holdings?)\b)/gi;
 /** What says a day is the one the figures are of. */
 const OF_FIGURES =
   /\b(?:as (?:of|at)|end(?:ed|ing|s)?|per|through|thru|until|quarter|period|months?|year|reporting date|valuation date|nav date|balance|valued)\b/i;
+
+/** Whether a day in some words is one the figures can be of, and not when the sheet was printed. */
+export const isOfFigures = (words: string, day: string): boolean =>
+  !NOT_OF_FIGURES.test(words) && (OF_FIGURES.test(words) || isMonthEnd(day));
 
 /** A whole year, and no end of one: "FY26", "fiscal year 2026". */
 const WHOLE_YEAR = /^(?:fy|cy|year)\W?\d+$/i;
@@ -272,7 +297,10 @@ function readDays(line: Line, kind: BookKind, lead: string, found: Finding): voi
     return;
   }
   for (const { at, text, parts } of dates) {
-    const before = [lead, ...words.slice(Math.max(0, at - 4), at)].join(' ');
+    // "Closed co-investments at 30 June 2026" is a list of closed ones, and that is its day.
+    const before = [lead, ...words.slice(Math.max(0, at - 4), at)]
+      .join(' ')
+      .replace(CLOSED_ONES, '');
     if (NOT_OF_FIGURES.test(`${before} ${text}`)) continue;
     const isYear = WHOLE_YEAR.test(text);
     const stated = OF_FIGURES.test(isYear ? before : `${before} ${text}`);
@@ -397,8 +425,8 @@ const LONGEST_NAME = 80;
 const MOST_WORDS = 9;
 
 /** The names left in a line once its dates, units and what the sheet is are taken out of it. */
-function namesIn(line: Line): string[] {
-  let text = line.where === 'title' ? line.text : line.text.replace(/_+/g, ' ');
+function namesIn(line: Line): NameInTitle[] {
+  let text = line.where === 'title' ? withoutOthers(line.text) : line.text.replace(/_+/g, ' ');
   text = text.replace(/[([][^()[\]]*[)\]]/g, (inside) => (/^.\d+.$/.test(inside) ? '' : ' - '));
   const words = wordsIn(text);
   const time = timeAmong(words);
@@ -415,9 +443,9 @@ function namesIn(line: Line): string[] {
   if (year !== null) text = text.replace(year, ' - ');
   return text
     .split(/ [-\u2013\u2014] |[|;:\n]|\s-$|^-\s/)
-    .map((part) => trimmed(part))
+    .flatMap((part) => namesInPart(nameAmong(part)))
     .filter(
-      (part) =>
+      ({ name: part }) =>
         /\p{L}{2}/u.test(part) &&
         // A title that names somebody has a capital in it; a tab or a file may do without.
         (line.where !== 'title' || /\p{Lu}|\p{Lo}/u.test(part)) &&
@@ -438,7 +466,9 @@ export const isSaidIn = ({ from }: Pick<Fact, 'from'>, cells: readonly string[])
 
 /** The names a title holds, for telling one that is the heading of the first group of rows. */
 export const namesInTitle = (text: string): string[] =>
-  namesIn({ text, from: '', cell: null, where: 'title' });
+  namesIn({ text, from: '', cell: null, where: 'title' }).flatMap(({ name, isOfSheet }) =>
+    isOfSheet === true ? [] : [name],
+  );
 
 /** The name with the unit or the currency right behind it, as a list of the file can have it. */
 function wholeOf(name: string, { text }: Line): { whole?: string } {
@@ -451,32 +481,6 @@ function wholeOf(name: string, { text }: Line): { whole?: string } {
 /** What a sheet of this very name would hold; null for a name of its own. */
 const kindOfWholeName = (part: string): BookKind | null =>
   part.split(/\s+/).length <= 2 && !/[ivx\d]$/i.test(part) ? kindOfSheetName(part) : null;
-
-/** A part of a title without the words at its ends that say what the sheet is. */
-function trimmed(part: string): string {
-  let words = unmarked(part, ' ,-').split(/\s+/);
-  const says = (some: readonly string[]): boolean => {
-    const text = unmarked(some.join(' '), ',:-');
-    return WHAT_IT_IS.has(headingKey(text)) || VERSION.test(text);
-  };
-  const lengths = [4, 3, 2, 1];
-  for (;;) {
-    const unmeasured = withoutMeasure(words.join(' '));
-    if (unmeasured !== null && unmeasured !== '') {
-      words = unmeasured.split(' ');
-      continue;
-    }
-    const last = lengths.find((n) => n <= words.length && says(words.slice(-n)));
-    if (last !== undefined && !(last === 1 && endsAName(words))) {
-      words = words.slice(0, -last);
-      continue;
-    }
-    const first = lengths.find((n) => n <= words.length && says(words.slice(0, n)));
-    if (first === undefined) break;
-    words = words.slice(first + (JOINS.test(words[first] ?? '') ? 1 : 0));
-  }
-  return unmarked(words.join(' '), ' ,:-');
-}
 
 /* ---- Together ---- */
 
@@ -504,6 +508,10 @@ const DATE_KEY = headingKey('date');
 /** The records that are themselves of a day. Over a list of any others a date is of the list. */
 const OF_A_DAY: ReadonlySet<BookKind> = new Set(['cash_flow', 'notice'] as const);
 
+/** The day one of the periods of a fund ends, which is no day of its figures: "Investment period end". */
+const OF_ITS_TERMS =
+  /\b(?:(?:re)?invest(?:ment|ing)|commitment|drawdown) period\b|\bterm (?:end|expir)/i;
+
 /** Whether a label says the day beside it is the one of the figures. */
 function labelsDay(kind: BookKind, label: string, heading: Heading): boolean {
   if (heading.key === AS_OF_KEY) return true;
@@ -511,7 +519,8 @@ function labelsDay(kind: BookKind, label: string, heading: Heading): boolean {
     fieldsOfHeading(of, heading).some(
       ({ field, strength }) => field !== null && DAY_FIELDS.has(field) && strength === 'strong',
     );
-  return strong(kind) || strong('holding') || strong('quarter') || OF_FIGURES.test(label);
+  if (strong(kind) || strong('holding') || strong('quarter')) return true;
+  return OF_FIGURES.test(label) && !OF_ITS_TERMS.test(label);
 }
 
 /**
@@ -539,6 +548,7 @@ export function factsAround(
     parts: [],
   };
   const labelled = new Map<string, LabelledFact & NamedFact>();
+  const figures: Fact[] = [];
   const units: (Fact & { unit: Unit; isOver: boolean })[] = [];
   const currencies: StatedCurrency[] = [];
   const unread: SheetFacts['unread'] = {};
@@ -552,6 +562,9 @@ export function factsAround(
 
   for (const { label, value, from, cell, isOver } of pairs) {
     if (MADE_LABEL.test(label)) continue;
+    // "All amounts in USD thousands. Source: ledger.xlsx" says the unit before its label.
+    const [ahead = '', ...labels] = label.split(SENTENCE_END);
+    if (labels.length > 0) measure(measureIn(ahead), ahead, from, isOver);
     const heading = readHeading(label);
     const line: Line = { text: value.text, from, cell, where: 'title' };
     const field = fieldOfLabel(kind, heading, value.text);
@@ -573,6 +586,13 @@ export function factsAround(
         continue;
       }
     }
+    if (isOver && isNumber(value) && namesFigure(heading)) figures.push({ value: label, from });
+    // "Commitments: all vehicles (US$ millions)" is a title, whatever its first word is.
+    const isFigure = field === null || field.type === 'amount' || field.type === 'signed';
+    if (isOver && value.kind === 'text' && isFigure) {
+      const words = [...text.matchAll(/\(([^()\d]+)\)/g)].map((found) => found[1] ?? '').join('; ');
+      measure(measureIn(words), words, from, isOver);
+    }
     // "Cost ($000)" beside a figure says what the figure is, not what the rows are.
     if (field === null || DAY_FIELDS.has(field.key) || labelled.has(field.key)) continue;
     if (field.type === 'amount' || field.type === 'signed') continue;
@@ -582,18 +602,28 @@ export function factsAround(
     }
     const { name, beside, isNobody } = nameApart(text);
     const own = isNobody ? text : name;
-    labelled.set(field.key, { value: own, whole: text, from, cell: { ...value, text: own } });
+    // "Investment" and "Value at 30-Sep-26" are the headings of two blocks, and no label with its value.
+    const isOfBlock = beside.length > 0 && (isNobody || namesFigure(readHeading(own)));
+    if (!isOfBlock)
+      labelled.set(field.key, { value: own, whole: text, from, cell: { ...value, text: own } });
     const words = beside.join('; ');
     measure(measureIn(words), words, from, isOver);
     readDays({ ...line, text: words }, kind, '', found);
   }
   const names: NamedFact[] = [];
+  const phrases: NamedFact[] = [];
   for (const line of lines) {
     measure(measureIn(line.text), line.text, line.from, line.isOver);
     readDays(line, kind, '', found);
-    if (line.where !== 'note')
-      for (const value of namesIn(line))
-        names.push({ value, from: line.from, ...wholeOf(value, line) });
+    if (line.where === 'note') continue;
+    for (const { name: value, whole, isOfSheet } of namesIn(line)) {
+      const fact = {
+        value,
+        from: line.from,
+        ...(whole === undefined ? wholeOf(value, line) : { whole }),
+      };
+      (isOfSheet === true ? phrases : names).push(fact);
+    }
   }
   joinParts(found, unread);
   if (found.year !== null) unread.day ??= found.year;
@@ -619,5 +649,25 @@ export function factsAround(
     unread,
     labelled,
     names,
+    phrases,
+    figures,
+  };
+}
+
+/**
+ * What is said around a sheet of the entry workbook, of its amounts alone: the unit and the
+ * currency. The sheet says all else in its columns, and the line over its headings explains it, so
+ * no day and no name is taken from there.
+ */
+export function measuresAround(...around: Parameters<typeof factsAround>): SheetFacts {
+  const { unit, apart, currency, currencies, unread } = factsAround(...around);
+  const { day: _day, ...ofAmounts } = unread;
+  return {
+    ...NO_FACTS,
+    unit: unit === null || unit.unit === '1' ? unit : { ...unit, asksWhole: true },
+    ...(apart === undefined ? {} : { apart }),
+    currency,
+    currencies,
+    unread: ofAmounts,
   };
 }

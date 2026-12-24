@@ -1,7 +1,7 @@
 import { ApiError } from '../api/client.js';
 
 /** Said when a request got no answer: the browser's own words for it say nothing to a person. */
-export const NO_ANSWER = 'The portal did not answer. Check your connection, then try again.';
+const NO_ANSWER = 'The portal did not answer. Check your connection, then try again.';
 
 /** Why a request failed, or undefined when all there is to say is that it did. */
 export function whyFailed(error: unknown): string | undefined {

@@ -145,8 +145,14 @@ describe('ops-drop intake (M2 ops-drop-import, SEC-9.1): workbooks by template s
   const base64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64');
   const count = async (sql: string, params: unknown[] = []): Promise<number> =>
     (await h.runtime.db.query<{ n: number }>(sql, params))[0]!.n;
-  const files = (): Promise<number> => count('select count(*)::int as n from stg.intake_file');
-  const stagedRows = (): Promise<number> => count('select count(*)::int as n from stg.intake_row');
+  const files = (): Promise<number> =>
+    count("select count(*)::int as n from stg.intake_file where source not in ('book', 'entry')");
+  /** Rows staged by this intake: the made-up classes of shares came in through the book, before it. */
+  const stagedRows = (): Promise<number> =>
+    count(
+      `select count(*)::int as n from stg.intake_row r join stg.intake_file f on f.id = r.intake_file_id
+        where f.source not in ('book', 'entry')`,
+    );
   const productionRows = (): Promise<number> =>
     count('select count(*)::int as n from mon.quarterly_performance');
   const auditCount = (action: string, requestId: string): Promise<number> =>
@@ -423,9 +429,12 @@ describe('ops-drop intake (M2 ops-drop-import, SEC-9.1): workbooks by template s
         ).body,
       );
     const all = await list('auditor', '?limit=50');
-    expect(all.items.map((f) => f.id)).toEqual([unknownFile.id, defectsFile.id, cleanFile.id]);
-    expect(all.items.map((f) => f.source)).toEqual(['ops_drop', 'ops_drop', 'ops_drop']);
-    expect(all.items.map((f) => f.templateSignature)).toEqual([null, TEMPLATE, TEMPLATE]);
+    // The files the made-up classes of shares came in with are older than every one of these.
+    const drops = all.items.slice(0, 3);
+    expect(all.items.length - 3).toBe(h.dataset.intakeFiles?.length);
+    expect(drops.map((f) => f.id)).toEqual([unknownFile.id, defectsFile.id, cleanFile.id]);
+    expect(drops.map((f) => f.source)).toEqual(['ops_drop', 'ops_drop', 'ops_drop']);
+    expect(drops.map((f) => f.templateSignature)).toEqual([null, TEMPLATE, TEMPLATE]);
     const byDrop = await list('deal_team', '?source=ops_drop');
     expect(byDrop.items.length).toBe(3);
     expect((await list('operations', '?source=accounting')).items).toEqual([]);

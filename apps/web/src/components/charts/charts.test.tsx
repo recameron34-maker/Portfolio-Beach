@@ -86,9 +86,15 @@ describe('charts', () => {
     const bar = screen.getByRole('img', { name: 'Beach Credit Partners: $40.0M' });
     fireEvent.focus(bar);
     expect(screen.getByRole('tooltip')).toHaveTextContent('Beach Credit Partners');
-    await userEvent.click(screen.getByRole('button', { name: 'Show table' }));
+    // A page has several of these buttons: each says which chart it is of, and only by its words
+    // which of the two is shown.
+    const toggle = screen.getByRole('button', { name: 'Show table' });
+    expect(toggle).toHaveAccessibleDescription('NAV by vehicle');
+    expect(toggle).not.toHaveAttribute('aria-pressed');
+    await userEvent.click(toggle);
     expect(screen.getByRole('table', { name: 'NAV by vehicle, as a table' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Show chart' })).toBeVisible();
+    expect(toggle).toHaveAccessibleDescription('NAV by vehicle');
   });
 
   it('shows a legend for two series and walks the crosshair with the keyboard', () => {
@@ -247,6 +253,7 @@ describe('charts', () => {
               { name: 'Healthcare', value: 3, display: '$3.0M' },
               { name: 'Software', value: 2, display: '$2.0M' },
             ],
+            total: '$5.0M',
           },
         ]}
         segmentNames={['Healthcare', 'Software']}
@@ -257,7 +264,9 @@ describe('charts', () => {
     const legend = screen.getByRole('list', { name: 'Legend' });
     expect(legend.textContent).toBe('HealthcareSoftware');
     expect(
-      screen.getByRole('img', { name: 'Fund I: Healthcare $3.0M, Software $2.0M' }),
+      screen.getByRole('img', {
+        name: 'Fund I: $5.0M in total, Healthcare $3.0M, Software $2.0M',
+      }),
     ).toBeTruthy();
   });
 
@@ -293,9 +302,9 @@ describe('charts', () => {
       <StackedBars
         title="Exposure by vehicle"
         data={[
-          { label: 'Seagrass Fund II', segments: segments(3) },
-          { label: 'Seagrass Growth Fund II', segments: segments(4) },
-          { label: 'Beach Co-Invest Fund III', segments: segments(5) },
+          { label: 'Seagrass Fund II', segments: segments(3), total: '$5.0M' },
+          { label: 'Seagrass Growth Fund II', segments: segments(4), total: '$6.0M' },
+          { label: 'Beach Co-Invest Fund III', segments: segments(5), total: '$7.0M' },
         ]}
         segmentNames={['Healthcare', 'Software']}
         kind="money"
@@ -310,7 +319,7 @@ describe('charts', () => {
     ]);
     expect(
       screen.getByRole('img', {
-        name: 'Seagrass Growth Fund II: Healthcare $4.0M, Software $2.0M',
+        name: 'Seagrass Growth Fund II: $6.0M in total, Healthcare $4.0M, Software $2.0M',
       }),
     ).toBeTruthy();
     for (const tick of container.querySelectorAll('.pb-chart-tick')) {

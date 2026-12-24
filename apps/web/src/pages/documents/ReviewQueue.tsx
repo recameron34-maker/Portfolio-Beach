@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { DOCUMENTS_TABS } from '../../app/nav.js';
-import { LIST_LIMIT, reviewQueueQuery } from '../../app/queries.js';
+import { LIST_LIMIT, reviewQueuePage, reviewQueueQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import {
   Card,
@@ -11,9 +11,11 @@ import {
   SectionHeader,
   TabNav,
 } from '../../components/ui.js';
-import { plural } from '../../lib/format.js';
-import { REVIEW_QUEUE_EMPTY, REVIEW_QUEUE_META } from './documents.js';
+import { everyRow } from '../../lib/pages.js';
+import { tableFile } from '../../lib/table-file.js';
+import { countLine, REVIEW_QUEUE_EMPTY, REVIEW_QUEUE_META } from './documents.js';
 import { DocumentsTable } from './DocumentsTable.js';
+import { DOCUMENTS } from './document-files.js';
 import './documents.css';
 
 /**
@@ -33,7 +35,7 @@ export function ReviewQueuePage(): ReactNode {
           aside={
             q.data === undefined || q.data.items.length === 0
               ? undefined
-              : plural(q.data.items.length, 'document')
+              : countLine(q.data.items.length, q.data.nextCursor !== null)
           }
         >
           Waiting for a person
@@ -54,7 +56,12 @@ export function ReviewQueuePage(): ReactNode {
             testId="review-queue-empty"
           />
         ) : (
-          <DocumentsTable items={q.data.items} label="Review queue" testId="review-queue" />
+          <DocumentsTable
+            items={q.data.items}
+            label="Review queue"
+            testId="review-queue"
+            file={tableFile('review_queue', DOCUMENTS, () => everyRow([q.data], reviewQueuePage))}
+          />
         )}
         {q.data !== undefined && q.data.nextCursor !== null ? (
           <p className="pb-meta" data-testid="review-queue-truncated">

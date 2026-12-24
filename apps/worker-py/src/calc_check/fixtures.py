@@ -13,9 +13,11 @@ from typing import Any, cast
 from calc_check import attribution as attr
 from calc_check import bridge as vc
 from calc_check import (
+    capital,
     credit,
     fit,
     fund,
+    limits,
     liquidity,
     marks,
     multiples,
@@ -26,10 +28,12 @@ from calc_check import (
     pme,
     rollforward,
     rollup,
+    sale,
     securities,
     units,
 )
 from calc_check import suggestion as sg
+from calc_check import through_fund as tf
 from calc_check import underwriting as uw
 from calc_check.irr import Flow, xirr
 from calc_check.periods import PeriodRow
@@ -285,6 +289,58 @@ def _position_on_date(inp: dict[str, Any], exp: dict[str, Any], _tol: str) -> No
 def _stated_totals(inp: dict[str, Any], exp: dict[str, Any], _tol: str) -> None:
     # The rate of a record that holds what is stated among them, to the tenth place.
     _fail_on(uw.differences(fund.stated_answers(inp), exp, "stated"))
+
+
+def _after_a_sale(inp: dict[str, Any], exp: dict[str, Any], _tol: str) -> None:
+    _fail_on(uw.differences(fund.after_a_sale_answers(inp), exp, "after a sale"))
+
+
+def _sales_and_capital(inp: dict[str, Any], exp: dict[str, Any], _tol: str) -> None:
+    answers = {
+        "sales": [sale.sale_of_all(c) for c in inp["sales"]],
+        "costs": [sale.cost_held_on(c) for c in inp["costs"]],
+        "parts": [sale.part_sold(c) for c in inp["parts"]],
+        "pools": [sale.parts_sold_together(c["parts"]) for c in inp["pools"]],
+        "throughFunds": [tf.part_through_fund(c) for c in inp["throughFunds"]],
+        "investments": [capital.investment_takes(c) for c in inp["investments"]],
+        "commitments": [capital.commitment_takes(c) for c in inp["commitments"]],
+        "vehicles": [capital.capital_left(c) for c in inp["vehicles"]],
+        "investmentCounts": [limits.investment_counts(c) for c in inp["investmentCounts"]],
+        "commitmentCounts": [limits.commitment_counts(c) for c in inp["commitmentCounts"]],
+        "limits": [limits.against_limit(c) for c in inp["limits"]],
+        "refused": [_refusal_of(c) for c in inp["refused"]],
+    }
+    assert set(answers) == set(exp)
+    for name, mine in answers.items():
+        _fail_on(uw.differences(mine, exp[name], name))
+
+
+# The rules of section 27 that can refuse what they are given, by the name a case gives them.
+SECTION_27: dict[str, Callable[[dict[str, Any]], object]] = {
+    "sale": sale.sale_of_all,
+    "part": sale.part_sold,
+    "through_fund": tf.part_through_fund,
+    "investment": capital.investment_takes,
+    "commitment": capital.commitment_takes,
+    "vehicle": capital.capital_left,
+    "investment_counts": limits.investment_counts,
+    "commitment_counts": limits.commitment_counts,
+    "limit": limits.against_limit,
+}
+
+
+def _refusal_of(case: dict[str, Any]) -> str | None:
+    """The code the rule a case names refuses it with; nothing when it is taken."""
+    try:
+        SECTION_27[case["rule"]](case)
+    except (
+        sale.SaleError,
+        tf.ThroughFundError,
+        capital.CapitalError,
+        limits.LimitError,
+    ) as error:
+        return error.code
+    return None
 
 
 def _refused(run: Callable[[], object], code: str, what: str) -> None:
@@ -686,6 +742,8 @@ HANDLERS: dict[str, Callable[[dict[str, Any], dict[str, Any], str], None]] = {
     "value_creation_rollup": _rollup,
     "position_on_date": _position_on_date,
     "stated_totals": _stated_totals,
+    "after_a_sale": _after_a_sale,
+    "sales_and_capital": _sales_and_capital,
     "entry_bands": _bands,
     "deal_fit": _deal_fit,
     "pacing_and_exposure": _pacing_and_exposure,

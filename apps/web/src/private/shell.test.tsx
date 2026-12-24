@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -20,7 +20,7 @@ vi.mock('@tanstack/react-router', async () =>
 vi.mock('./leave.js', () => ({ leavePortal: vi.fn() }));
 
 /** The app's own frame around an empty page, for the owner. */
-async function shell(): Promise<BookDesk> {
+async function shell(ready = 'Take a second look'): Promise<BookDesk> {
   const store = new SmallStore();
   store.seat = { ...store.seat, role: 'owner' };
   const desk = await BookDesk.open({
@@ -54,7 +54,7 @@ async function shell(): Promise<BookDesk> {
       </FocusManagerHost>
     </QueryClientProvider>,
   );
-  await screen.findByRole('button', { name: 'Take a second look' });
+  await screen.findByRole('button', { name: ready });
   return desk;
 }
 
@@ -73,6 +73,24 @@ describe('the frame of every private page', () => {
     expect(screen.queryByText(/Prototype/)).toBeNull();
     const own = within(screen.getByRole('group', { name: 'Private portal' }));
     expect(own.getByRole('link', { name: 'Versions and team' })).toHaveAttribute('href', '/team');
+    expect(own.getByRole('link', { name: 'Guide' })).toHaveAttribute('href', '/guide');
+  });
+
+  it("has the firm's logo in the menu on a phone, where the bar has no room for it", async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(max-width: 760px)',
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    const desk = await shell('Open navigation');
+    await act(() => desk.changeLogo(new File(['png'], 'first.png')));
+    expect(screen.queryByRole('img', { name: 'Example Capital' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
+    const menu = within(await screen.findByRole('dialog', { name: 'Navigation' }));
+    expect(await menu.findByRole('img', { name: 'Example Capital' })).toHaveAttribute(
+      'src',
+      '/secret/team/logo?v=of first.png',
+    );
   });
 
   it('keeps the keyboard on the button for a second look, there and back', async () => {

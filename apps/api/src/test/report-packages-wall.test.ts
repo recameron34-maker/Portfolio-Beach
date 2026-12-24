@@ -360,7 +360,8 @@ describe('reporting packages: an override on a walled position that a later gene
     // An override is set while the package is Draft or QA failed.
     if (pkg.state === 'QAPassed') pkg = await run('sendBack', 'To set an override');
 
-    // A position of the package entered before the quarter and still held, on no wall.
+    // A position of the package entered before the quarter and still held, on no wall, for which
+    // no money moved in the quarter.
     const onWall = new Set(h.dataset.walls.flatMap((w) => w.records.map((r) => r.entityId)));
     const refs = new Set(pkg.content?.lines.map((l) => l.ref) ?? []);
     const pick = h.dataset.investments.find(
@@ -368,7 +369,8 @@ describe('reporting packages: an override on a walled position that a later gene
         refs.has(i.investmentNumber) &&
         !onWall.has(i.id) &&
         i.exitDate === null &&
-        i.entryDate < priorQuarterEnd,
+        i.entryDate < priorQuarterEnd &&
+        !h.dataset.cashFlows.some((f) => f.investmentId === i.id && f.flowDate > priorQuarterEnd),
     );
     const company = h.dataset.portfolioCompanies.find((c) => c.id === pick?.portfolioCompanyId);
     if (pick === undefined || company === undefined) throw new Error('no position to wall');
@@ -410,12 +412,25 @@ describe('reporting packages: an override on a walled position that a later gene
   });
 
   it('the position leaves the quarter, and the next generation no longer holds it', async () => {
-    // An exit dated at the end of the quarter before, written as the database owner: no route
-    // of the prototype records an exit.
+    // Sold at the end of the quarter before with nothing owed from that day on (docs/08 section 2,
+    // "After a sale"): its marks from then on are reopened and a zero is Locked. Written as the
+    // database owner.
     const period = latestQuarterEndOnOrBefore(h.dataset.asOf);
-    await h.runtime.db.query(
+    const exit = containingQuarterEnd(addMonths(period, -3));
+    const query = (text: string, params: unknown[]) => h.runtime.db.query(text, params);
+    await query(
       'update core.investment set exit_date = $1::date, is_active = false where id = $2::uuid',
-      [containingQuarterEnd(addMonths(period, -3)), position.id],
+      [exit, position.id],
+    );
+    await query(
+      "update mon.valuation set state = 'Reopened', reopen_reason = 'Sold and paid in full' where investment_id = $1::uuid and state = 'Locked' and period_end >= $2::date",
+      [position.id, exit],
+    );
+    await query(
+      `insert into mon.valuation (investment_id, period_end, version, method, fair_value, state, lock_hash, approved_by, approved_at)
+       select investment_id, $2::date, max(version) + 1, min(method), 0, 'Locked', 'hand-built-for-a-test', $3::uuid, now()
+       from mon.valuation where investment_id = $1::uuid group by investment_id`,
+      [position.id, exit, h.dataset.users.find((u) => u.externalId === 'head.one')?.id],
     );
     pkg = await run(pkg.state === 'Draft' ? 'generate' : 'regenerate');
     expect(pkg.content?.lines.map((l) => l.ref)).not.toContain(position.number);

@@ -12,7 +12,6 @@ import {
   latestPeriod,
   latestQuarterEndOnOrBefore,
   lockedNear,
-  positionOnDate,
   valueChange,
   yearOf,
 } from '@pb/calc';
@@ -20,8 +19,8 @@ import type { DayOfEach, Decimal, MissingPayments, PeriodRow, StatedTotals } fro
 import type {
   AnalyticsSummary,
   ExposureBucket,
-  InvestmentSummary,
   InvestmentValueCreation,
+  PartsSoldView,
   ValueCreation,
   ValueCreationFilters,
   Watchlist,
@@ -42,18 +41,26 @@ import {
   figuresInput,
   heldOn,
   loadInvestmentRows,
+  loadInvestmentsOnRecord,
+  loadInvestmentsWithFigures,
   loadInvestmentsWithMetrics,
+  withValue,
 } from '../portfolio/loaders.js';
-import type { InvestmentBaseRow } from '../portfolio/loaders.js';
+import type {
+  InvestmentBaseRow,
+  InvestmentFigures,
+  PositionOnRecord,
+} from '../portfolio/loaders.js';
 import {
   lockedNavSeries,
+  onDate,
   operatingView,
   pooledPositionMetrics,
   statedEntryDate,
   str,
-  typedFlows,
 } from '../portfolio/metrics.js';
 import type { FlowRow, OperatingRow, OperatingView, ValuationRow } from '../portfolio/metrics.js';
+import { loadPartsSold } from '../portfolio/parts-sold.js';
 import { compareDecimalDesc, compareText, sumCalculable } from '../common/order.js';
 import { fmtDate } from '../common/dates.js';
 import { fmtMoneyM, plural } from '../common/format.js';
@@ -71,7 +78,7 @@ import {
 import type { EntryBands } from './value-creation.js';
 
 /** Calculation settings from config/definitions.json (docs/03 section 4); only the keys this service reads. */
-interface Definitions {
+export interface Definitions {
   priorYearPeriodEndToleranceDays?: number;
   watchlist?: Record<string, number | string>;
   analytics?: {
@@ -88,7 +95,7 @@ type WatchFlag = WatchlistItem['flags'][number];
 /** One visible investment with everything the aggregate views derive from (loaders.ts). */
 interface Position {
   row: InvestmentBaseRow;
-  summary: InvestmentSummary;
+  summary: InvestmentFigures;
   flows: FlowRow[];
   valuations: ValuationRow[];
 }
@@ -145,7 +152,7 @@ const FUND_COMMITMENTS_BUCKET = { key: 'fund_commitments', label: 'Fund commitme
 const navOf = (p: Position): Decimal | null => (p.summary.nav === null ? null : D(p.summary.nav));
 
 /** Share of a total as a rate; null when either side is not calculable or the total is zero. */
-function navShareOf(nav: Decimal | null, total: Decimal | null): string | null {
+export function navShareOf(nav: Decimal | null, total: Decimal | null): string | null {
   return nav === null || total === null || total.isZero() ? null : str(nav.div(total));
 }
 
@@ -153,58 +160,47 @@ function navShareOf(nav: Decimal | null, total: Decimal | null): string | null {
 const pct = (rate: Decimal): string => rate.times(100).toFixed(1);
 
 /**
- * Buckets over the active positions: count, invested and NAV sums, NAV share of the active total,
- * and how many positions each sum leaves out (docs/08 section 18).
+ * Buckets over the positions the value is in, with each NAV's share of the total. The count, what
+ * was invested and how many positions each sum leaves out (docs/08 section 18) are of the active
+ * ones, as the figures beside them are: a sold one adds what is still owed for it, nothing else.
  */
 function exposures(
   positions: readonly Position[],
   totalNav: Decimal | null,
   keyOf: (p: Position) => { key: string; label: string },
 ): ExposureBucket[] {
-  const groups = new Map<
-    string,
-    {
-      label: string;
-      count: number;
-      invested: Decimal | null;
-      nav: Decimal | null;
-      withoutValue: number;
-      withoutPayments: number;
-    }
-  >();
+  const groups = new Map<string, { label: string; members: Position[] }>();
   for (const p of positions) {
     const { key, label } = keyOf(p);
-    const g = groups.get(key) ?? {
-      label,
-      count: 0,
-      invested: null,
-      nav: null,
-      withoutValue: 0,
-      withoutPayments: 0,
-    };
-    g.count += 1;
-    if (p.summary.nav === null) g.withoutValue += 1;
-    if (p.summary.payments === 'missing') g.withoutPayments += 1;
-    if (p.summary.invested !== null) g.invested = (g.invested ?? ZERO).plus(p.summary.invested);
-    if (p.summary.nav !== null) g.nav = (g.nav ?? ZERO).plus(p.summary.nav);
-    groups.set(key, g);
+    const group = groups.get(key) ?? { label, members: [] };
+    group.members.push(p);
+    groups.set(key, group);
   }
   return [...groups.entries()]
-    .sort(([, a], [, b]) => compareDecimalDesc(a.nav, b.nav) || compareText(a.label, b.label))
-    .map(([key, g]) => ({
-      key,
-      label: g.label,
-      count: g.count,
+    .map(([key, { label, members }]) => {
+      const active = members.filter((p) => p.row.isActive);
+      return {
+        key,
+        label,
+        count: active.length,
+        // With only money of sales still to come nothing is invested: zero, and not unknown.
+        invested: active.length === 0 ? ZERO : sumCalculable(active, (p) => p.summary.invested),
+        nav: sumCalculable(members, navOf),
+        withoutValue: active.filter((p) => p.summary.nav === null).length,
+        withoutPayments: active.filter((p) => p.summary.payments === 'missing').length,
+      };
+    })
+    .sort((a, b) => compareDecimalDesc(a.nav, b.nav) || compareText(a.label, b.label))
+    .map((g) => ({
+      ...g,
       invested: str(g.invested),
       nav: str(g.nav),
       navShare: navShareOf(g.nav, totalNav),
-      withoutValue: g.withoutValue,
-      withoutPayments: g.withoutPayments,
     }));
 }
 
 /** The bucket of the positions whose value in a cut nobody recorded. */
-const NOT_RECORDED = { key: 'unknown', label: 'Not recorded' } as const;
+export const NOT_RECORDED = { key: 'unknown', label: 'Not recorded' } as const;
 
 /** The bucket of a taxonomy code with its label; a code nobody recorded is its own bucket. */
 const taxonomyBucket =
@@ -220,27 +216,27 @@ function entryYearBucket({ summary }: Position): { key: string; label: string } 
 }
 
 /**
- * The cut of the active positions by a company's sector or geography: the Exposure tab's buckets,
+ * The cut of the NAV by a company's sector or geography: the Exposure tab's buckets,
  * and the ones the pacing view sets beside its target ranges, so one share is one figure on both
  * (decision 0033). A fund position has no sector and no country of its own: its NAV is one bucket
  * in both cuts, never spread over the fund's holdings and never read as a value nobody recorded
  * (decision 0027, D15).
  */
 export function companyExposures(
-  active: readonly Position[],
-  activeNav: Decimal | null,
+  positions: readonly Position[],
+  totalNav: Decimal | null,
   labels: ReadonlyMap<string, string>,
   dimension: 'sector' | 'geography',
 ): ExposureBucket[] {
   const taxonomy = taxonomyBucket(labels);
-  return exposures(active, activeNav, (p) =>
+  return exposures(positions, totalNav, (p) =>
     p.row.dealType === FUND_COMMITMENT_DEAL_TYPE
       ? FUND_COMMITMENTS_BUCKET
       : taxonomy(p.row[dimension]),
   );
 }
 
-/** The active positions the transaction can see with the NAV their shares are of and both company cuts. */
+/** The NAV of the positions the transaction can see, which the shares are of, and both company cuts of it. */
 export async function loadCompanyExposures(
   tx: Tx,
   asOf: string,
@@ -252,29 +248,29 @@ export async function loadCompanyExposures(
   labels: ReadonlyMap<string, string>;
   cuts: Record<'sector' | 'geography', ExposureBucket[]>;
 }> {
-  const active = (await loadInvestmentsWithMetrics(tx, asOf)).filter((p) => p.row.isActive);
+  const positions = withValue(await loadInvestmentsWithFigures(tx, asOf));
   const labels = await loadLabels(tx);
-  const activeNav = sumCalculable(active, navOf);
+  const nav = sumCalculable(positions, navOf);
   return {
-    activePositions: active.length,
-    withoutValue: active.filter((p) => p.summary.nav === null).length,
-    heldNav: str(activeNav),
+    activePositions: positions.filter((p) => p.row.isActive).length,
+    withoutValue: positions.filter((p) => p.summary.nav === null).length,
+    heldNav: str(nav),
     labels,
     cuts: {
-      sector: companyExposures(active, activeNav, labels, 'sector'),
-      geography: companyExposures(active, activeNav, labels, 'geography'),
+      sector: companyExposures(positions, nav, labels, 'sector'),
+      geography: companyExposures(positions, nav, labels, 'geography'),
     },
   };
 }
 
 /**
- * NAV per vehicle split by deal type (the stacked chart on the Exposure tab): the active
- * positions with a Locked mark, grouped by vehicle, each vehicle's segments the deal type buckets
- * of its positions (Decimal sums, shares of the total active NAV). Vehicles by total NAV, largest
- * first, then name; segments follow the order of the deal type buckets so every bar stacks alike.
+ * NAV per vehicle split by deal type (the stacked chart on the Exposure tab): the positions with a
+ * value, grouped by vehicle, each vehicle's segments the deal type buckets of its positions
+ * (Decimal sums, shares of the total NAV). Vehicles by total NAV, largest first, then name;
+ * segments follow the order of the deal type buckets so every bar stacks alike.
  */
 export function vehicleByDealType(
-  active: readonly Position[],
+  positions: readonly Position[],
   totalNav: Decimal | null,
   dealTypes: readonly ExposureBucket[],
   dealTypeOf: (p: Position) => { key: string; label: string },
@@ -282,7 +278,7 @@ export function vehicleByDealType(
   const rank = new Map(dealTypes.map((b, i) => [b.key, i]));
   const rankOf = (key: string): number => rank.get(key) ?? dealTypes.length;
   const byVehicle = new Map<string, { label: string; positions: Position[] }>();
-  for (const p of active) {
+  for (const p of positions) {
     if (p.summary.nav === null) continue;
     const vehicle = byVehicle.get(p.row.vehicleId) ?? { label: p.row.vehicleName, positions: [] };
     vehicle.positions.push(p);
@@ -341,11 +337,11 @@ function flowsByYear(
 }
 
 function topPositions(
-  active: readonly Position[],
+  positions: readonly Position[],
   totalNav: Decimal | null,
   limit: number,
 ): AnalyticsSummary['topPositions'] {
-  return active
+  return positions
     .map((p) => ({ p, nav: navOf(p) }))
     .sort(
       (a, b) =>
@@ -367,16 +363,18 @@ function topPositions(
     }));
 }
 
-/** What shows that payments are missing (docs/08 section 18), in words; `more`: what of is stated. */
+/** What shows that payments are missing (docs/08 section 18), in words; `more`: of which total a statement gives more. */
 const PAYMENTS_MISSING: Record<MissingPayments['shownBy'], (date: string, more: string) => string> =
   {
     receipt: (date) => `No payment is on record before the first money received, on ${date}`,
     mark: (date) => `No payment is on record on or before the Locked valuation for ${date}`,
     statement: (date, more) =>
       `The statement of ${date} says that more was ${more} than is on record`,
+    exit: (date) => `No payment is on record on or before the sale on ${date}`,
+    sale: (date) => `What was received for the sale on ${date} is not on record`,
   };
 
-/** The same of a position: a statement gives more of what was paid in, of what was received or of both. */
+/** The same of a position, from the day of the statement that each of its totals falls short of. */
 export function paymentsMissing(
   { shownBy, date }: MissingPayments,
   { paidIn, received }: DayOfEach,
@@ -398,13 +396,7 @@ function cashFlags(
   input: Pick<WatchInputs, 'flows' | 'statements' | 'valuations'>,
   asOf: string,
 ): WatchFlag[] {
-  const { reported, missing, shortOf } = positionOnDate({
-    flows: typedFlows(input.flows),
-    statements: input.statements,
-    marks: input.valuations,
-    asOf,
-    isActive: true,
-  });
+  const { reported, missing, shortOf } = onDate({ ...input, exitDate: null }, asOf);
   const flags: WatchFlag[] = [];
   if (reported?.usedUp === true) {
     const received = str(reported.receivedSince)!;
@@ -459,7 +451,7 @@ const asPeriods = <Row extends { status: string }>(rows: readonly Row[]): Row[] 
   rows.map((row) => ({ ...row, status: row.status.replace('record_status.', '') }));
 
 /** The quarters a company has given figures for: one approved with its commentary alone has not come. */
-const withFigures = (rows: readonly OperatingRow[]): OperatingRow[] =>
+export const withFigures = <Row extends OperatingRow>(rows: readonly Row[]): Row[] =>
   rows.filter((r) => [r.revenueLtm, r.ebitdaLtm, r.ev, r.netDebt].some((v) => v !== null));
 
 /** The quarters that give every one of these figures. */
@@ -565,13 +557,13 @@ export function evaluateFlags(
     if (indebted !== null && indebted.netDebtToEbitda !== null) {
       const leverage = D(indebted.netDebtToEbitda);
       if (leverage.gt(t.netDebtToEbitdaMax)) {
-        // Two decimals unless the figure rounds onto the limit, when the message would read as equal.
+        // Two decimals unless the figure rounds onto the threshold, when the message would read as equal.
         const limit = t.netDebtToEbitdaMax.toFixed(2);
         const shown = leverage.toFixed(2) === limit ? leverage.toFixed(4) : leverage.toFixed(2);
         flags.push({
           code: 'leverage_above_max',
           severity: 'bad',
-          message: `Net debt to EBITDA of ${shown}x for ${fmtDate(indebted.periodEnd)} is above the ${limit}x limit`,
+          message: `Net debt to EBITDA of ${shown}x for ${fmtDate(indebted.periodEnd)} is above the threshold of ${limit}x`,
           value: indebted.netDebtToEbitda,
           threshold: str(t.netDebtToEbitdaMax),
         });
@@ -584,7 +576,7 @@ export function evaluateFlags(
         flags.push({
           code: 'ebitda_decline',
           severity: 'watch',
-          message: `EBITDA LTM for ${fmtDate(compared.periodEnd)} fell ${pct(yoy.neg())}% against the same quarter last year (limit ${pct(t.ebitdaYoYDeclinePct)}%)`,
+          message: `EBITDA LTM for ${fmtDate(compared.periodEnd)} fell ${pct(yoy.neg())}% against the same quarter last year (threshold ${pct(t.ebitdaYoYDeclinePct)}%)`,
           value: compared.ebitdaYoy,
           threshold: str(limit),
         });
@@ -610,7 +602,7 @@ export function evaluateFlags(
         flags.push({
           code: 'markdown',
           severity: 'watch',
-          message: `Locked fair value for ${fmtDate(locked.periodEnd)} is ${pct(change.neg())}% below ${fmtDate(previous.periodEnd)} (limit ${pct(t.markdownPct)}%)`,
+          message: `Locked fair value for ${fmtDate(locked.periodEnd)} is ${pct(change.neg())}% below ${fmtDate(previous.periodEnd)} (threshold ${pct(t.markdownPct)}%)`,
           value: str(change),
           threshold: str(limit),
         });
@@ -677,9 +669,61 @@ export function evaluateFlags(
 const severityRank = (item: WatchlistItem): number =>
   item.flags.some((f) => f.severity === 'bad') ? 0 : 1;
 
+/** The watchlist's thresholds, from config. */
+export function watchThresholds(definitions: Definitions): Thresholds {
+  const raw = definitions.watchlist;
+  if (raw === undefined || typeof raw !== 'object') throw configError('watchlist');
+  return {
+    raw,
+    netDebtToEbitdaMax: configDecimal(raw.netDebtToEbitdaMax, 'watchlist.netDebtToEbitdaMax'),
+    ebitdaYoYDeclinePct: configDecimal(raw.ebitdaYoYDeclinePct, 'watchlist.ebitdaYoYDeclinePct'),
+    markdownPct: configDecimal(raw.markdownPct, 'watchlist.markdownPct'),
+    missingFinancialsDays: configInteger(
+      raw.missingFinancialsDays,
+      'watchlist.missingFinancialsDays',
+    ),
+    missingValuationDays: configInteger(raw.missingValuationDays, 'watchlist.missingValuationDays'),
+    maturityWithinMonths: configInteger(raw.maturityWithinMonths, 'watchlist.maturityWithinMonths'),
+    priorYearToleranceDays: configInteger(
+      definitions.priorYearPeriodEndToleranceDays,
+      'priorYearPeriodEndToleranceDays',
+    ),
+  };
+}
+
+/** What the watchlist says of a position, and how it stands to the quarter whose figures are due. */
+export interface Watched {
+  position: WatchlistPosition;
+  flags: WatchFlag[];
+  standing: QuarterlyStanding;
+}
+
+/** The watch over the positions held on a date: the watchlist and the companies ask it of each. */
+export function watchOn(
+  asOf: string,
+  thresholds: Thresholds,
+  labels: ReadonlyMap<string, string>,
+): (held: PositionOnRecord, quarterly: QuarterlyInputs) => Watched {
+  const { financials } = dueOn(asOf, thresholds);
+  return ({ row, flows, statements, valuations }, quarterly) => {
+    const input = { ...quarterly, flows, statements, valuations };
+    return {
+      position: {
+        investmentId: row.id,
+        investmentNumber: row.investmentNumber,
+        companyName: row.companyName,
+        vehicleName: row.vehicleName,
+        dealType: row.dealType,
+      },
+      flags: evaluateFlags(input, asOf, thresholds, labels),
+      standing: figuresStanding(input, asOf, financials, thresholds.priorYearToleranceDays),
+    };
+  };
+}
+
 /* ---- batched loaders (row-level security applies through the transaction) ---- */
 
-async function loadLabels(tx: Tx): Promise<Map<string, string>> {
+export async function loadLabels(tx: Tx): Promise<Map<string, string>> {
   const rows = await tx
     .select({ code: schema.taxonomyTerm.code, label: schema.taxonomyTerm.label })
     .from(schema.taxonomyTerm);
@@ -781,36 +825,14 @@ export class AnalyticsService {
     @Inject(DEFINITIONS) private readonly definitions: Definitions,
   ) {}
 
-  private thresholds(): Thresholds {
-    const raw = this.definitions.watchlist;
-    if (raw === undefined || typeof raw !== 'object') throw configError('watchlist');
-    return {
-      raw,
-      netDebtToEbitdaMax: configDecimal(raw.netDebtToEbitdaMax, 'watchlist.netDebtToEbitdaMax'),
-      ebitdaYoYDeclinePct: configDecimal(raw.ebitdaYoYDeclinePct, 'watchlist.ebitdaYoYDeclinePct'),
-      markdownPct: configDecimal(raw.markdownPct, 'watchlist.markdownPct'),
-      missingFinancialsDays: configInteger(
-        raw.missingFinancialsDays,
-        'watchlist.missingFinancialsDays',
-      ),
-      missingValuationDays: configInteger(
-        raw.missingValuationDays,
-        'watchlist.missingValuationDays',
-      ),
-      maturityWithinMonths: configInteger(
-        raw.maturityWithinMonths,
-        'watchlist.maturityWithinMonths',
-      ),
-      priorYearToleranceDays: configInteger(
-        this.definitions.priorYearPeriodEndToleranceDays,
-        'priorYearPeriodEndToleranceDays',
-      ),
-    };
+  /** What was sold of the positions still held, part by part (docs/08 rule 27.2). */
+  async partsSold(principal: Principal, requestId: string, asOf: string): Promise<PartsSoldView> {
+    return this.db.run(principal, requestId, (tx) => loadPartsSold(tx, asOf));
   }
 
   /**
    * Portfolio analytics over every investment the caller can see (SEC-5.1, SEC-5.3): pooled
-   * metrics for all, active and realized positions, exposure buckets, the Locked NAV series,
+   * metrics for all, active and realized positions, the NAV by bucket, the Locked NAV series,
    * flows by year and the largest positions. Every figure is a Decimal; null means not calculable.
    */
   async summary(principal: Principal, requestId: string, asOf: string): Promise<AnalyticsSummary> {
@@ -824,14 +846,15 @@ export class AnalyticsService {
       'priorYearPeriodEndToleranceDays',
     );
     return this.db.run(principal, requestId, async (tx, audit) => {
-      const positions = await loadInvestmentsWithMetrics(tx, asOf);
+      const positions = await loadInvestmentsWithFigures(tx, asOf);
       const labels = await loadLabels(tx);
       const active = positions.filter((p) => p.row.isActive);
       const realized = positions.filter((p) => !p.row.isActive);
-      const activeNav = sumCalculable(active, navOf);
+      const valued = withValue(positions);
+      const nav = sumCalculable(valued, navOf);
       const taxonomy = taxonomyBucket(labels);
       const dealTypeOf = (p: Position): { key: string; label: string } => taxonomy(p.row.dealType);
-      const dealTypes = exposures(active, activeNav, dealTypeOf);
+      const dealTypes = exposures(valued, nav, dealTypeOf);
       await audit({ action: 'analytics.read', entity: 'core.investment' });
       return {
         asOf,
@@ -841,28 +864,28 @@ export class AnalyticsService {
         active: pooledPositionMetrics(active.map(figuresInput), asOf),
         realized: pooledPositionMetrics(realized.map(figuresInput), asOf),
         exposures: {
-          sector: companyExposures(active, activeNav, labels, 'sector'),
-          geography: companyExposures(active, activeNav, labels, 'geography'),
+          sector: companyExposures(valued, nav, labels, 'sector'),
+          geography: companyExposures(valued, nav, labels, 'geography'),
           dealType: dealTypes,
-          vehicle: exposures(active, activeNav, (p) => ({
+          vehicle: exposures(valued, nav, (p) => ({
             key: p.row.vehicleId,
             label: p.row.vehicleName,
           })),
-          sponsor: exposures(active, activeNav, (p) => ({
+          sponsor: exposures(valued, nav, (p) => ({
             key: p.row.sponsorId,
             label: p.row.sponsorName,
           })),
-          vintage: exposures(active, activeNav, entryYearBucket),
-          vehicleByDealType: vehicleByDealType(active, activeNav, dealTypes, dealTypeOf),
+          vintage: exposures(valued, nav, entryYearBucket),
+          vehicleByDealType: vehicleByDealType(valued, nav, dealTypes, dealTypeOf),
         },
-        // Every position, not only those held today: a position exited since still held its
-        // marks at the earlier quarter ends, as each vehicle's own series counts them.
+        // Every position, not only those held today: one sold since still had its value at the
+        // earlier quarter ends, as each vehicle's own series counts it.
         navSeries: lockedNavSeries(positions.map(figuresInput), asOf, {
           quarters,
           toleranceDays: tolerance,
         }),
         flowsByYear: flowsByYear(positions, asOf),
-        topPositions: topPositions(active, activeNav, top),
+        topPositions: topPositions(valued, nav, top),
         calcVersion: CALC_VERSION,
       };
     });
@@ -993,10 +1016,10 @@ export class AnalyticsService {
    * look at is not a clear one.
    */
   async watchlist(principal: Principal, requestId: string, asOf: string): Promise<Watchlist> {
-    const thresholds = this.thresholds();
+    const thresholds = watchThresholds(this.definitions);
     const due = dueOn(asOf, thresholds);
     return this.db.run(principal, requestId, async (tx, audit) => {
-      const positions = await loadInvestmentsWithMetrics(tx, asOf, heldOn(asOf));
+      const positions = await loadInvestmentsOnRecord(tx, asOf, heldOn(asOf));
       const labels = await loadLabels(tx);
       const quarterly = await loadQuarterly(
         tx,
@@ -1005,24 +1028,10 @@ export class AnalyticsService {
       const items: WatchlistItem[] = [];
       const withoutFigures: WatchlistPosition[] = [];
       const counts = { watch: 0, bad: 0, clear: 0, unknown: 0 };
+      const watch = watchOn(asOf, thresholds, labels);
       for (const p of positions) {
-        const { flows, statements, valuations } = p;
-        const input = { ...quarterly.get(p.row.id)!, flows, statements, valuations };
-        const position: WatchlistPosition = {
-          investmentId: p.row.id,
-          investmentNumber: p.row.investmentNumber,
-          companyName: p.row.companyName,
-          vehicleName: p.row.vehicleName,
-          dealType: p.row.dealType,
-        };
-        const standing = figuresStanding(
-          input,
-          asOf,
-          due.financials,
-          thresholds.priorYearToleranceDays,
-        );
+        const { position, flags, standing } = watch(p, quarterly.get(p.row.id)!);
         if (standing === 'none_on_record') withoutFigures.push(position);
-        const flags = evaluateFlags(input, asOf, thresholds, labels);
         if (flags.length === 0) {
           counts[standing === 'none_on_record' ? 'unknown' : 'clear'] += 1;
           continue;

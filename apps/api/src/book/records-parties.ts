@@ -3,8 +3,12 @@ import type { SQL } from 'drizzle-orm';
 import type { BookKind } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import { namesOf } from '../common/names.js';
 import { FUND_STAND_IN_DESCRIPTION } from '../portfolio/commitment-position.js';
+import { stageCode, stageNote } from '../pipeline/rows.js';
+import { FUND_TERMS, fundTermsOf } from '../portfolio/fund-terms.js';
 import { NOT_STATED, namedSponsor } from './model.js';
+import type { Text } from './model.js';
 import { companiesPastWalls, plain } from './record.js';
 import type { RecordRow, RecordsOf } from './records.js';
 
@@ -32,14 +36,14 @@ const ct = schema.contact;
 const o = schema.opportunity;
 
 /** Leaves out a company the reader may not know is held, in whatever list it is named. */
-async function mayBeNamed(tx: Tx): Promise<SQL | undefined> {
+export async function mayBeNamed(tx: Tx): Promise<SQL | undefined> {
   const hidden = [...(await companiesPastWalls(tx))];
   return hidden.length === 0 ? undefined : notInArray(c.id, hidden);
 }
 
 export const PARTY_RECORDS = {
   vehicle: async (tx, ask) => {
-    const list = ask({ sort: sql`lower(${v.name})`, id: v.id, names: [v.name] });
+    const list = ask({ sort: sql`lower(${v.name})`, id: v.id, names: namesOf('vehicle') });
     const rows = await tx
       .select({
         id: v.id,
@@ -50,6 +54,8 @@ export const PARTY_RECORDS = {
         vintage: v.vintage,
         currency: v.currency,
         finalCloseDate: v.finalCloseDate,
+        investmentPeriodEnd: v.investmentPeriodEnd,
+        termEnd: v.termEnd,
       })
       .from(v)
       .where(list.where)
@@ -60,7 +66,7 @@ export const PARTY_RECORDS = {
 
   // The sponsor that stands for "nobody has said" is no manager to choose or to change.
   sponsor: async (tx, ask) => {
-    const list = ask({ sort: sql`lower(${s.name})`, id: s.id, names: [s.name] });
+    const list = ask({ sort: sql`lower(${s.name})`, id: s.id, names: namesOf('sponsor') });
     const rows = await tx
       .select({
         id: s.id,
@@ -79,7 +85,7 @@ export const PARTY_RECORDS = {
   },
 
   fund: async (tx, ask) => {
-    const list = ask({ sort: sql`lower(${f.name})`, id: f.id, names: [f.name, s.name] });
+    const list = ask({ sort: sql`lower(${f.name})`, id: f.id, names: namesOf('fund') });
     const rows = await tx
       .select({
         id: f.id,
@@ -93,6 +99,7 @@ export const PARTY_RECORDS = {
         sizeHardCap: f.sizeHardCap,
         sizeFinal: f.sizeFinal,
         currency: f.currency,
+        ...FUND_TERMS,
       })
       .from(f)
       .innerJoin(s, eq(s.id, f.sponsorId))
@@ -100,7 +107,12 @@ export const PARTY_RECORDS = {
       .orderBy(...list.orderBy)
       .limit(list.limit);
     return rows.map((row) =>
-      rowOf(row, (g) => ({ ...g, sponsor: namedSponsor(g.sponsor), vintage: year(g.vintage) })),
+      rowOf(row, (g) => ({
+        ...g,
+        ...fundTermsOf(g),
+        sponsor: namedSponsor(g.sponsor),
+        vintage: year(g.vintage),
+      })),
     );
   },
 
@@ -109,7 +121,7 @@ export const PARTY_RECORDS = {
     const alsoKnownAs = sql<
       string | null
     >`(select string_agg(a.alias, '; ' order by a.alias) from core.company_alias a where a.portfolio_company_id = ${sql.raw('"core"."portfolio_company"."id"')})`;
-    const list = ask({ sort: sql`lower(${c.name})`, id: c.id, names: [c.name, alsoKnownAs] });
+    const list = ask({ sort: sql`lower(${c.name})`, id: c.id, names: namesOf('company') });
     const rows = await tx
       .select({
         id: c.id,
@@ -120,6 +132,8 @@ export const PARTY_RECORDS = {
         geography: c.geography,
         description: c.description,
         alsoKnownAs,
+        headOfficeCity: c.hqCity,
+        headOfficeCountry: c.hqCountry,
       })
       .from(c)
       .where(
@@ -135,7 +149,7 @@ export const PARTY_RECORDS = {
   },
 
   client: async (tx, ask) => {
-    const list = ask({ sort: sql`lower(${cl.name})`, id: cl.id, names: [cl.name] });
+    const list = ask({ sort: sql`lower(${cl.name})`, id: cl.id, names: namesOf('client') });
     const rows = await tx
       .select({ id: cl.id, sort: list.sort, updatedAt: cl.updatedAt, client: cl.name })
       .from(cl)
@@ -176,6 +190,7 @@ export const PARTY_RECORDS = {
     );
   },
 
+  // With the figures of the latest date, which is the one its form changes.
   fund_holding: async (tx, ask) => {
     const sort = sql`lower(${f.name} || ' ' || ${c.name})`;
     const list = ask({ sort, id: h.id, names: [f.name, c.name, s.name] });
@@ -183,26 +198,50 @@ export const PARTY_RECORDS = {
       .select({
         id: h.id,
         sort: list.sort,
-        updatedAt: h.updatedAt,
+        updatedAt: sql<Date>`greatest(${h.updatedAt}, held.updated_at)`.mapWith(h.updatedAt),
+        locator: sql<Text>`held.source_locator`,
         fund: f.name,
         company: c.name,
         sponsor: s.name,
         sector: c.sector,
         geography: c.geography,
+        asOf: sql<Text>`held.as_of::text`,
+        cost: sql<Text>`held.cost::text`,
+        value: sql<Text>`held.value::text`,
+        ownership: sql<Text>`held.ownership::text`,
+        currency: sql<Text>`held.currency::text`,
       })
       .from(h)
       .innerJoin(f, eq(f.id, h.sponsorFundId))
       .innerJoin(c, eq(c.id, h.portfolioCompanyId))
       .innerJoin(s, eq(s.id, f.sponsorId))
+      .leftJoin(
+        sql`lateral (
+          select x.as_of, x.cost, x.value, x.ownership, x.currency, x.source_locator, x.updated_at
+            from mon.fund_holding_value x
+           where x.sponsor_fund_id = ${h.sponsorFundId}
+             and x.portfolio_company_id = ${h.portfolioCompanyId}
+             and x.status = 'record_status.approved'
+           order by x.as_of desc limit 1
+        ) held`,
+        sql`true`,
+      )
       .where(and(list.where, await mayBeNamed(tx)))
       .orderBy(...list.orderBy)
       .limit(list.limit);
-    return rows.map((row) => rowOf(row, (g) => ({ ...g, sponsor: namedSponsor(g.sponsor) })));
+    return rows.map(({ locator, ...row }) => ({
+      ...rowOf(row, (g) => ({
+        ...g,
+        sponsor: namedSponsor(g.sponsor),
+        ownership: plain(g.ownership),
+      })),
+      locator,
+    }));
   },
 
   contact: async (tx, ask) => {
     const sort = sql`lower(${ct.fullName})`;
-    const list = ask({ sort, id: ct.id, names: [ct.fullName, ct.email, s.name] });
+    const list = ask({ sort, id: ct.id, names: namesOf('contact') });
     const rows = await tx
       .select({
         id: ct.id,
@@ -223,7 +262,7 @@ export const PARTY_RECORDS = {
 
   deal: async (tx, ask) => {
     const sort = sql`lower(${o.name})`;
-    const list = ask({ sort, id: o.id, names: [o.name, o.companyName, s.name] });
+    const list = ask({ sort, id: o.id, names: [...namesOf('deal'), s.name] });
     const rows = await tx
       .select({
         id: o.id,
@@ -240,6 +279,8 @@ export const PARTY_RECORDS = {
         targetCommitment: o.targetCommitment,
         currency: o.currency,
         source: o.source,
+        stage: stageCode,
+        note: stageNote,
       })
       .from(o)
       .innerJoin(s, eq(s.id, o.sponsorId))

@@ -7,10 +7,11 @@ import { wholeUnits } from './facts.js';
 import type { Fact } from './facts.js';
 import { gap } from './reading.js';
 import { shownFor } from './say.js';
-import { WHOLE, bestRank, isCurrent, isKnown, of, ranked } from './stated.js';
+import { UNSAID, WHOLE, bestRank, isCurrent, isKnown, of, ranked } from './stated.js';
 import type { Stated } from './stated.js';
 import { OF_THE_WHOLE } from './strips.js';
 import type { Concept } from './vocabulary.js';
+import { goesBack, wayOf } from './ways.js';
 import { sizeOf } from './whose.js';
 
 /*
@@ -26,8 +27,9 @@ interface Part {
   /** It is taken off. */
   off?: boolean;
 }
+const INVESTED: Part = { key: 'investments', concept: 'investments', words: 'for investments' };
 const CALL_PARTS: readonly Part[] = [
-  { key: 'investments', concept: 'investments', words: 'for investments' },
+  INVESTED,
   { key: 'management_fees', concept: 'management_fees', words: 'for management fees' },
   { key: 'partnership_expenses', concept: 'partnership_expenses', words: 'for expenses' },
   { key: null, concept: 'fees_and_expenses', words: 'for fees and expenses' },
@@ -54,7 +56,7 @@ interface PartLine {
 }
 export interface Parts {
   payment: boolean;
-  /** The amount is printed below nought, as "called / (distributed)" has it, and its parts with it. */
+  /** The paper prints what this notice moves below nought, as "called / (distributed)" does over a payment. */
   flipped: boolean;
   lines: PartLine[];
   /** The amount before anything is kept back, where the paper prints it as a step on the way. */
@@ -63,23 +65,31 @@ export interface Parts {
   others: Fact[];
   /** What the paper gives of a part for the whole fund alone. */
   whole: PartLine[];
+  /** Those of a sentence that does not say whose they are. */
+  unsaid: ReadonlySet<Fact>;
 }
 
 /** The lines the amount is made of: those that stand with it, or else the best there are. */
 export function partsIn(stated: readonly Stated[], amount: Fact | null, payment: boolean): Parts {
   const every = stated.filter(isCurrent);
-  const all = every.filter(({ owner }) => owner !== 'whole');
+  const size = sizeOf(amount);
+  // A part of which no word says whose it is, and which is more than our amount, is not ours.
+  const isWhole = ({ owner, doubt, fact }: Stated): boolean =>
+    owner === 'whole' || (doubt === UNSAID && size !== null && sizeOf(fact)?.gt(size) === true);
+  const all = every.filter((one) => !isWhole(one));
   const names = payment ? PAYMENT_PARTS : CALL_PARTS;
   const named = names.flatMap((part) => linesOf(part, all, amount).map((fact) => ({ part, fact })));
   const beside = all.filter(({ fact }) => amount !== null && standsWith(fact, amount));
-  const parts: Parts = {
+  const upright: Parts = {
     payment,
-    flipped: amount?.value?.startsWith('-') === true && areBelow(named),
+    flipped: false,
     lines: named,
     gross: beside.find(of('gross'))?.fact ?? null,
     others: beside.filter((one) => !isKnown(one)).map(({ fact }) => fact),
     whole: [],
+    unsaid: new Set(all.filter(({ doubt }) => doubt === UNSAID).map(({ fact }) => fact)),
   };
+  const parts: Parts = { ...upright, flipped: areFlipped(upright, amount) };
   // "Recallable return of capital" is a line of its own where the sum needs it, and else says how
   // much of the line above it may be called again.
   const again = beside
@@ -93,34 +103,75 @@ export function partsIn(stated: readonly Stated[], amount: Fact | null, payment:
   const whole = names.flatMap((part) => {
     const fact = lines.some((line) => line.part === part)
       ? undefined
-      : every.find((one) => one.owner === 'whole' && of(part.concept)(one))?.fact;
+      : every.find((one) => isWhole(one) && of(part.concept)(one))?.fact;
     return fact === undefined ? [] : [{ part, fact }];
   });
   return { ...parts, lines, whole };
 }
 
-/** Whether the parts are printed below nought: what is taken off is not, or not that alone. */
-const areBelow = (lines: readonly PartLine[]): boolean =>
-  lines
-    .filter(({ part }) => part.off !== true)
-    .reduce((sum, { fact }) => sum.plus(wholeUnits(fact) ?? ZERO), ZERO)
-    .isNegative();
+const isBelow = ({ value }: Fact): boolean => value?.startsWith('-') === true;
+
+/**
+ * Whether the paper prints below nought what the notice moves. The name of the amount may say so.
+ * Else the parts do, the main one before the others. Beside an amount above nought a part in
+ * brackets may be a credit, so there the sum has to say it.
+ */
+function areFlipped(parts: Parts, amount: Fact | null): boolean {
+  const way = amount === null ? null : wayOf(amount);
+  if (amount !== null && way !== null) return goesBack(amount, parts.payment) !== isBelow(amount);
+  const added = parts.lines.filter(
+    ({ part, fact }) => part.off !== true && sizeOf(fact)?.isZero() === false,
+  );
+  const main = added.filter(({ part }) => part === (parts.payment ? RETURNED : INVESTED));
+  const telling = main.length > 0 ? main : added;
+  if (telling.length === 0 || !telling.every(({ fact }) => isBelow(fact))) return false;
+  if (amount === null || isBelow(amount)) return true;
+  return sumsTo(parts, amount) === null && sumsTo({ ...parts, flipped: true }, amount) !== null;
+}
+
+/** Asked for, or paid, as the notice says; or as much the other way. */
+type Course = 'own' | 'back';
+
+/**
+ * What a sum says of the amount, or null where it is another one. An amount printed below nought is
+ * asked for all the same where the sum is above it, and comes back where the sum is below it too.
+ */
+function courseBy(way: readonly Term[], amount: Fact, { flipped }: Parts): Course | null {
+  const [sum, size] = [sumOf(way), sizeOf(amount)];
+  if (way.length === 0 || size === null) return null;
+  const facts = [amount, ...way.map(({ fact }) => fact)];
+  if (meets(sum, size, facts)) return 'own';
+  return !flipped && isBelow(amount) && meets(sum, size.neg(), facts) ? 'back' : null;
+}
+
+/** The same of all the sums together: one that has it come back is heard before the others. */
+function sumsTo(parts: Parts, amount: Fact): Course | null {
+  const said = waysOf(parts).map((way) => courseBy(way, amount, parts));
+  return said.includes('back') ? 'back' : said.includes('own') ? 'own' : null;
+}
+
+/** Which way the amount goes, or null where nothing tells why it is printed below nought. */
+export function courseOf(parts: Parts, amount: Fact): Course | null {
+  if (wayOf(amount) !== null) return goesBack(amount, parts.payment) ? 'back' : 'own';
+  // "Less: this call", on the way from what was left to what is left now.
+  const isPlain = !isBelow(amount) || amount.label.sign === '-' || parts.flipped;
+  return isPlain ? 'own' : sumsTo(parts, amount);
+}
 
 /** Whether the parts come to the amount. */
-export function makes(parts: Parts, amount: Fact | null): boolean {
-  const [sum, total] = [sumOfParts(parts), sizeOf(amount)];
-  return (
-    sum !== null &&
-    total !== null &&
-    amount !== null &&
-    meets(sum, total, [amount, ...parts.lines.map(({ fact }) => fact)])
-  );
-}
+export const makes = (parts: Parts, amount: Fact | null): boolean =>
+  amount !== null &&
+  courseBy(
+    parts.lines.map((line) => termOf(line, parts)),
+    amount,
+    parts,
+  ) !== null;
 
 function linesOf({ concept }: Part, all: readonly Stated[], amount: Fact | null): Fact[] {
   const named = all.filter(of(concept));
   const tabled = named.filter(({ written }) => !written);
-  const some = tabled.length > 0 ? tabled : named;
+  const said = named.filter(({ doubt }) => doubt !== UNSAID);
+  const some = [tabled, said].find((ones) => ones.length > 0) ?? named;
   const beside = some.filter(({ fact }) => amount !== null && standsWith(fact, amount));
   if (beside.length > 0) return distinct(beside.map(({ fact }) => fact));
   const order = ranked(some, all);
@@ -134,7 +185,7 @@ const standsWith = (a: Fact, b: Fact): boolean =>
   a.table === b.table && (a.column === b.column || a.across !== b.across);
 
 /** The same line printed twice, on a summary and on its detail, is one line. */
-const distinct = (facts: readonly Fact[]): Fact[] =>
+export const distinct = (facts: readonly Fact[]): Fact[] =>
   facts.filter(
     (fact, index) =>
       facts.findIndex(
@@ -152,11 +203,9 @@ const printed = (fact: Fact, { flipped }: Parts): DecimalValue => {
 };
 const valueOf = ({ part, fact }: PartLine, parts: Parts): DecimalValue =>
   part.off === true ? (wholeUnits(fact) ?? ZERO).abs().neg() : printed(fact, parts);
-/** What the parts come to, or null when there are none. */
+/** The size of what the parts come to, or null when there are none. */
 export const sumOfParts = (parts: Parts): DecimalValue | null =>
-  parts.lines.length === 0
-    ? null
-    : parts.lines.reduce((sum, line) => sum.plus(valueOf(line, parts)), ZERO).abs();
+  parts.lines.length === 0 ? null : sumOf(parts.lines.map((line) => termOf(line, parts))).abs();
 
 /** The parts that stand in the column of the amount, a line of an unknown name with them. */
 export const keysBeside = ({ lines, others }: Parts, amount: Fact): string[] => {
@@ -201,17 +250,20 @@ interface Term {
   value: DecimalValue;
   words: string;
 }
+const termOf = (line: PartLine, parts: Parts): Term => ({
+  fact: line.fact,
+  value: valueOf(line, parts),
+  words: line.part.words,
+});
+const sumOf = (way: readonly Term[]): DecimalValue =>
+  way.reduce((sum, { value }) => sum.plus(value), ZERO);
 
 /**
  * The sums that could make the amount, the plainest first: the parts, the parts with the lines of
  * unknown names, and the gross amount less what is kept back.
  */
 function waysOf(parts: Parts): Term[][] {
-  const lines = parts.lines.map((line): Term => ({
-    fact: line.fact,
-    value: valueOf(line, parts),
-    words: line.part.words,
-  }));
+  const lines = parts.lines.map((line) => termOf(line, parts));
   const others = parts.others.map((fact): Term => ({
     fact,
     value: printed(fact, parts),
@@ -230,17 +282,46 @@ function waysOf(parts: Parts): Term[][] {
   ];
 }
 
+/** These may be a loss, and stand below nought for that. */
+const MAY_BE_LOST: ReadonlySet<Concept> = new Set<Concept>(['realized_gain', 'income']);
+export const UNSAID_SIGN = 'It is printed as a negative amount, and nothing on the paper says why.';
+
+/** Fees in brackets are a credit where a sum says so. Where none does, they may be fees all the same. */
+export function doubtSigns(parts: Parts, amount: Fact | null, draft: Draft): void {
+  const isTold =
+    amount !== null &&
+    (wayOf(amount) !== null ||
+      (parts.flipped && isBelow(amount)) ||
+      sumsTo(parts, amount) !== null);
+  if (isTold) return;
+  const open = parts.lines.filter(
+    ({ part, fact }) =>
+      part.off !== true &&
+      isBelow(fact) &&
+      fact.label.sign !== '-' &&
+      !MAY_BE_LOST.has(part.concept),
+  );
+  doubt(
+    draft,
+    open.flatMap(({ part }) => part.key ?? []),
+    UNSAID_SIGN,
+  );
+}
+
 /** Holds the parts to the amount, with a line of an unknown name taken in where the sum needs it. */
 export function checkParts(parts: Parts, amount: Fact, draft: Draft): void {
-  const { payment, lines, others } = parts;
-  const total = wholeUnits(amount)?.abs();
-  if (total === undefined) return;
-  const sumOf = (way: readonly Term[]): DecimalValue =>
-    way.reduce((sum, { value }) => sum.plus(value), ZERO);
-  const fits = (way: readonly Term[]): boolean =>
-    way.length > 0 && meets(sumOf(way).abs(), total, [amount, ...way.map(({ fact }) => fact)]);
+  const { payment, lines, others, unsaid, flipped } = parts;
+  const size = sizeOf(amount);
+  if (size === null) return;
   const ways = waysOf(parts);
-  const fitting = ways.find(fits);
+  const fitting = ways.find((way) => courseBy(way, amount, parts) !== null);
+  // Parts that make our amount are ours, whether their sentence says so or not. Where they do not,
+  // they say nothing against it.
+  if (fitting === undefined && unsaid.size > 0) {
+    const keys = lines.flatMap(({ part, fact }) => (unsaid.has(fact) ? (part.key ?? []) : []));
+    doubt(draft, keys, UNSAID);
+    return;
+  }
   // "Of which $50,000 for expenses" leaves the rest unsaid, and unsaid is no contradiction.
   const main = lines.some(
     ({ part }) => part.concept === (payment ? 'return_of_capital' : 'investments'),
@@ -259,7 +340,8 @@ export function checkParts(parts: Parts, amount: Fact, draft: Draft): void {
       return `${sign}${show(value.abs())} ${words}`;
     })
     .join(' ');
-  const made = sumOf(way).abs();
+  const made = sumOf(way);
+  const total = isBelow(amount) && !flipped ? size.neg() : size;
   const agrees = fitting !== undefined;
   draft.checks.push({
     name: payment ? 'Parts of the payment' : 'Parts of the call',

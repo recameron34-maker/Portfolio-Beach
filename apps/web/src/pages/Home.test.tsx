@@ -10,6 +10,7 @@ import {
   ID,
   noticeFixture,
   openPooledFixture,
+  owedOnASaleFixture,
   pooledFixture,
   principalFixture,
   watchlistFixture,
@@ -86,7 +87,7 @@ describe('home dashboard', () => {
     expect(watchlistLink).toHaveAttribute('href', '/portfolio/watchlist');
     // How many positions were looked at, on the line that leads to all of them.
     expect(watchlistLink.closest('p')).toHaveTextContent(
-      '2 of 5 positions flagged as of Jun 30, 2025. Open the watchlist for the limits and every flag.',
+      '2 of 5 positions flagged as of Jun 30, 2025. Open the watchlist for the thresholds and every flag.',
     );
     // The limits have their page; here they are listed only when nothing is flagged.
     expect(screen.queryByRole('table', { name: 'Monitoring thresholds' })).not.toBeInTheDocument();
@@ -147,7 +148,7 @@ describe('home dashboard', () => {
     expect(await within(card).findByText('Nothing needs attention')).toBeInTheDocument();
     expect(
       within(card).getByText(
-        'All 5 positions you can see that were held on Jun 30, 2025 were checked against the limits below and none is flagged.',
+        'All 5 positions you can see that were held on Jun 30, 2025 were checked against the thresholds below and none is flagged.',
       ),
     ).toBeInTheDocument();
     // One count, not three of which two are zero.
@@ -160,7 +161,7 @@ describe('home dashboard', () => {
     expect(
       within(card).getByRole('link', { name: 'Open the watchlist' }).closest('p'),
     ).toHaveTextContent(
-      /^A limit is tested where the figures for it are on record\. Open the watchlist for everything that raises a flag\.$/,
+      /^A threshold is tested where the figures for it are on record\. Open the watchlist for everything that raises a flag\.$/,
     );
   });
 
@@ -433,6 +434,35 @@ describe('home dashboard', () => {
     });
     renderWithQuery(<HomePage />);
     expect(await screen.findByText('Nothing due')).toBeInTheDocument();
+  });
+
+  it('counts what is still owed after a sale in the current NAV, as the parts and the trend do, and says how much', async () => {
+    mockApi({ ...routes(), '/api/v1/analytics/summary': ok(owedOnASaleFixture()) });
+    renderWithQuery(<HomePage />);
+    const nav = within(await screen.findByTestId('home-tiles')).getByRole('group', {
+      name: 'Current NAV',
+    });
+    expect(nav).toHaveTextContent('$465.7M');
+    expect(nav).toHaveTextContent('Includes $1.4M still owed on sales');
+  });
+
+  it('says that a sale has no value yet where that leaves the current NAV open', async () => {
+    const { totals, realized } = analyticsFixture();
+    mockApi({
+      ...routes(),
+      '/api/v1/analytics/summary': ok(
+        analyticsFixture({
+          totals: { ...totals, nav: null },
+          realized: { ...realized, nav: null },
+        }),
+      ),
+    });
+    renderWithQuery(<HomePage />);
+    const nav = within(await screen.findByTestId('home-tiles')).getByRole('group', {
+      name: 'Current NAV',
+    });
+    expect(nav).not.toHaveTextContent('$');
+    expect(nav).toHaveTextContent('Includes a sale with no value on record yet');
   });
 
   it('shows NM with the reason when the pooled IRR is flagged', async () => {

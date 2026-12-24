@@ -2,9 +2,11 @@ import type { IsoDate } from '@pb/calc';
 import { CURRENCY_CODES } from './amounts.js';
 import { datesIn, periodIn, placesOf, withoutDates } from './dates.js';
 import type { DayOrder } from './dates.js';
-import { moneyNote } from './scale.js';
+import { withoutNote } from './scale.js';
 import type { MoneyNote } from './scale.js';
+import { EITHER_WAY } from './vocabulary.js';
 import type { Concept, Name, Vocabulary } from './vocabulary.js';
+import { eitherWay } from './ways.js';
 import { plainWords } from './words.js';
 
 /*
@@ -46,6 +48,8 @@ export interface Label extends Said {
   asOf: IsoDate | null;
   /** The first day, when the label names a stretch of time. */
   start: IsoDate | null;
+  /** A year beside words that say a time and name nothing: "YTD 2026". */
+  year: number | null;
   note: MoneyNote | null;
   /** What the part of a notice is said to be about: "sale of Sample Tide Energy". */
   about: string | null;
@@ -169,6 +173,7 @@ say({ when: 'quarter' }, [
   'three months ended',
   '3 months ended',
   'three months',
+  '3 months',
 ]);
 say({ when: 'month' }, [
   'month',
@@ -177,6 +182,10 @@ say({ when: 'month' }, [
   'mtd',
   'month to date',
   'month ended',
+  'one month ended',
+  '1 month ended',
+  'one month',
+  '1 month',
 ]);
 say({ when: 'year' }, [
   'year',
@@ -192,8 +201,12 @@ say({ when: 'year' }, [
   'year ended',
   'six months ended',
   '6 months ended',
+  'six months',
+  '6 months',
   'nine months ended',
   '9 months ended',
+  'nine months',
+  '9 months',
 ]);
 say({ when: 'to_date' }, [
   'to date',
@@ -221,6 +234,9 @@ say({ when: 'to_date' }, [
   'since commencement',
   'since commencement of operations',
   'si',
+  'so far',
+  'total so far',
+  'until now',
 ]);
 say({ when: 'ltm' }, [
   'ltm',
@@ -333,6 +349,7 @@ say({}, [
   'unaudited',
   'audited',
   'estimated',
+  'actual',
   'reported',
   'stated',
   'basis',
@@ -366,9 +383,17 @@ say(
     'current capital call',
     'current distribution',
     'current drawdown',
+    ...['with', 'by', 'under', 'in'].flatMap((word) =>
+      ['this call', 'this capital call', 'this notice', 'this distribution'].map(
+        (event) => `${word} ${event}`,
+      ),
+    ),
+    'hereby',
   ],
   'after',
 );
+say({ call: 'this' }, ['now']);
+say({ call: 'before' }, ['already'], 'before');
 say({ percent: true }, ['%', 'percent', 'in %'], 'after');
 say(
   { carry: 'net' },
@@ -575,6 +600,16 @@ function saidOnly(words: readonly string[]): Partial<Said> | null {
   return null;
 }
 
+/** A year with no day, month or decimal beside it. */
+export const YEAR_IN = /(?<![\d.,/-])(?:19|20)\d{2}(?![\d.,/-])/;
+
+/** What is said beside a year, when nothing is that names a figure: "YTD 2026", "2026". */
+function saidInYear(text: string): { year: number; effect: Partial<Said> } | null {
+  const year = YEAR_IN.exec(text)?.[0];
+  const effect = year === undefined ? null : saidOnly(plainWords(text.replace(YEAR_IN, ' ')));
+  return effect === null ? null : { year: Number(year), effect };
+}
+
 /**
  * Lines named with a company of their own: "Investment in Trial Cedar Holdings" on a call, and
  * "Distribution of proceeds from Trial Cedar Holdings" set off against one. The list of a paper
@@ -594,6 +629,12 @@ const namedWithACompany = (text: string, vocabulary: Vocabulary): Name | null =>
   const found = WITH_A_COMPANY.find(([words]) => words.test(text.trim()));
   return found === undefined ? null : (vocabulary.get(found[1]) ?? null);
 };
+
+/** Whether the names are those of a notice. */
+const isOfNotice = (vocabulary: Vocabulary): boolean => vocabulary.has('distribution from company');
+
+/** "Less: distribution of proceeds from Trial Cedar Holdings": the word holds before a name the list has not. */
+const LESS: Partial<Said> = { sign: '-' };
 
 /** What the amount of a notice is made of. */
 const PARTS: ReadonlySet<Concept> = new Set<Concept>([
@@ -624,7 +665,7 @@ const RECALLABLE = /\b(non[- ]?)?recallable\b/i;
  * The name holds when the other words name nothing else.
  */
 function partIn(text: string, vocabulary: Vocabulary): (Named & { about: string }) | null {
-  if (!vocabulary.has('distribution from company')) return null;
+  if (!isOfNotice(vocabulary)) return null;
   for (const { 0: mark, index } of text.matchAll(BREAKS)) {
     const sides = [text.slice(0, index), text.slice(index + mark.length)];
     const [first, second] = sides.map((side) => nameIn(plainWords(side), vocabulary));
@@ -675,8 +716,7 @@ const TO_A_DAY = /\b(?:by|on or (?:before|about|around)|(?:no|not) later than)[ 
 
 /** A label taken apart: its name, and what its other words say about it. */
 export function readLabel(text: string, vocabulary: Vocabulary, order: DayOrder | null): Label {
-  const note = moneyNote(text);
-  const plain = note === null ? text : `${text.slice(0, note.from)} ${text.slice(note.end)}`;
+  const { rest: plain, note } = withoutNote(text);
   const dates = datesIn(plain, order);
   const period = dates.length === 0 ? null : periodIn(plain, order);
   const places = placesOf(dates, period).map(({ from, end }) => {
@@ -684,12 +724,15 @@ export function readLabel(text: string, vocabulary: Vocabulary, order: DayOrder 
     return { from: from - lead, end };
   });
   const undated = withoutAmounts(withoutDates(plain, places));
-  const words = plainWords(undated);
-  const known = nameIn(words, vocabulary);
+  const either = isOfNotice(vocabulary) ? eitherWay(undated) : null;
+  const words = plainWords(either?.rest ?? undated);
+  const known = (either && nameIn(words, EITHER_WAY)) ?? nameIn(words, vocabulary);
   const part = known === null ? partIn(undated, vocabulary) : null;
   const aside = known === null && part === null ? asideIn(undated, vocabulary) : null;
   const found = known ?? part ?? aside;
-  const effect = found?.effect ?? saidOnly(words) ?? {};
+  const said = found?.effect ?? saidOnly(words);
+  const inYear = said === null && dates.length === 0 ? saidInYear(undated) : null;
+  const effect = said ?? inYear?.effect ?? (/^\s*less\b/i.test(undated) ? LESS : {});
   return {
     ...SILENT,
     ...effect,
@@ -697,6 +740,7 @@ export function readLabel(text: string, vocabulary: Vocabulary, order: DayOrder 
     name: found?.name ?? namedWithACompany(text, vocabulary),
     asOf: period?.end ?? null,
     start: period?.start ?? null,
+    year: inYear?.year ?? null,
     note,
     about: part?.about ?? null,
     aside: aside?.aside ?? null,
@@ -705,6 +749,6 @@ export function readLabel(text: string, vocabulary: Vocabulary, order: DayOrder 
 
 /** What a phrase says when every word of it is known and none of them is a name, or null. */
 export function readPhrase(text: string): Said | null {
-  const effect = saidOnly(plainWords(text));
+  const effect = saidOnly(plainWords(text)) ?? saidInYear(text)?.effect ?? null;
   return effect === null ? null : { ...SILENT, ...effect };
 }

@@ -20,6 +20,7 @@ import type {
   HighlightStyle,
   ValidationFinding,
 } from '@pb/ai';
+import { UTC, dayIn } from '@pb/calc';
 import { extractionRunState } from '@pb/contracts';
 import type { ExtractionDefinitions, ExtractionFinding } from '@pb/contracts';
 import { SYSTEM_USER_ID, asSystemActor, schema } from '@pb/db';
@@ -68,8 +69,8 @@ import {
  *   failure (anything else the client threw) each schedule a retry while their budget allows
  *   (config, with the machine's own ceiling), then fail.
  * - Token budgets: a run whose tokens exceed runTokenBudget fails with 'run_budget'; when the runs
- *   started on the same calendar day (by the clock) already exceed dayTokenBudget, the run fails
- *   with 'day_budget' before any model call.
+ *   started on the same day in UTC already exceed dayTokenBudget, the run fails with 'day_budget'
+ *   before any model call.
  * - Success validates the output deterministically and stages one stg.extracted_value row per
  *   schema field plus the highlights and the commentary rows, each with its validation state and
  *   findings; nothing reaches the record until a reviewer approves (SEC-9.1).
@@ -298,8 +299,9 @@ export class ExtractionRunner {
 
   /** Queued > Running (start) or NeedsRetry > Running (retry), with started_at and the day's token use. */
   private start(principal: Principal, requestId: string, runId: string): Promise<RunContext> {
-    const today = this.adapters.clock.today();
     const now = new Date(this.adapters.clock.now());
+    // A budget is no date of the business: it begins anew at midnight in UTC wherever the portal is.
+    const today = dayIn(now, UTC);
     return this.db.run(principal, requestId, async (tx, audit) => {
       const ctx = await asSystemActor(tx, async (stx) => {
         // The run row is locked on its own (a locking clause cannot name a joined table), then

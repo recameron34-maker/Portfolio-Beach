@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { dayIn } from '@pb/calc';
 import { HostClock, hostAhead } from './host-clock.js';
 
 /** A computer's clock: the first moment it gives, then the second. */
@@ -34,6 +35,14 @@ describe("the host's clock", () => {
     expect(clock.nowMs()).toBeGreaterThanOrEqual(moment);
     expect(clock.nowMs()).toBeLessThan(from + 60_000);
     expect(clock.today()).toBe(clock.now().slice(0, 10));
+  });
+
+  it('counts its days where the computer is', () => {
+    // The two furthest apart: whatever the hour, one of them is a day ahead of the other.
+    const [first, last] = ['Etc/GMT-14', 'Etc/GMT+12'].map((zone) => new HostClock(0, zone));
+    expect(first!.zone).toBe('Etc/GMT-14');
+    expect(first!.today() > last!.today()).toBe(true);
+    expect(last!.today()).toBe(dayIn(last!.now(), 'Etc/GMT+12'));
   });
 
   it('stays right when the time of the worker is set to it', () => {

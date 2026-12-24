@@ -73,7 +73,7 @@ export function openBandNotes(
     lacking(NOTHING_SAID_RECEIVED, (p) => p.payments === 'stated' && p.distributions === null),
   ]);
   const undated = openNote(positions.length, [
-    lacking('what was paid in only as a total, without dates', (p) => p.payments === 'stated'),
+    lacking('payments known only as totals, without their dates', (p) => p.payments === 'stated'),
   ]);
   return [
     ...(open === null ? [] : [`${open}: a band that holds one has no MOIC and no IRR.`]),
@@ -449,6 +449,3 @@ export function leftOutText(leftOut: ValueCreation['leftOut']): string | null {
 
 /** "16 positions": the count the headline is over. */
 export const positionsText = (n: number): string => plural(n, 'position');
-
-/** The file the export saves as; the same name the API puts in its Content-Disposition. */
-export const exportFileName = (asOf: string): string => `value-creation-${asOf}.csv`;

@@ -2939,3 +2939,357 @@ The owner asked for the full portal to work on data they give it, from workbooks
 - **From here on migration 0055 is frozen:** saved books are opened with it. A change to the record needs a new migration.
 - **Next:** notices settled by the payment on record; what is still owed after a sale, and package lines from totals; a page that says what is missing; the columns and sheets of the entry workbook that are not kept yet (other currencies with a rate, base cases, the commitment plan, fund and vehicle terms, securities and their rights); documents of a deal; calls and meetings recorded by hand.
 - **Open:** the row-level rule that decides what a reader may see runs a query for every row and is now the largest part of the slow pages (a decision of its own); the calculation package's own coverage gate is not run by CI and is short on twelve files; the engine was tried in Chromium only; and `CLAUDE.md` rule 1, `docs/05` and `docs/10` still say real data belongs only in the firm's Azure: the words that would match what the owner said are in decision 0041, for the owner to decide.
+
+### Session 58 (2026-12-22): issue 86, the second and the third release of the portal on the team's own files (pull requests 107, 108, 109, 101, 110, 112 and 113; decision 0041 D7, D10 and D14 to D17)
+
+"Keep working until the entire build is complete." Each part of the first release had one adversarial review running when it went live; what those reviews found, and the parts that were nearly ready, went out in seven more pull requests on the same day. Made-up data only.
+
+- **A notice is settled by its payment** (0041 D14, `docs/18` section 3). The private portal sends no money, so a call or a distribution read from a file could never be finished there. A payment on record that can only be its own settles it; where two could be, the page asks. A notice paid in another amount says so and how to put it right.
+- **Data > What is missing** (D17): every gap that keeps a figure from being worked out, the ones that hold back most first, each with the form that closes it. A gap is found by the functions the figures use. "As stated" sets a manager's or an administrator's statement beside our record.
+- **Reading.** The entry workbook however a program writes it again: 72 ways as a workbook and 23 as text files read as given or say why not. Statements in the names and the layouts administrators use, a paper that lists every partner, a PDF locked against changes. Budgets, forecasts and plans are never read as what happened. In a letter, each amount is read by whose it is.
+- **Figures** (`docs/08` section 18). Totals and values rest on the same payments on every day after a statement; a statement that nothing was paid in answers for its own day only; a day nobody gave is shown as missing.
+- **After a sale** (D16, `docs/08` sections 2 and 7, rule 18.4 (e), migration 0056). A sale is worth what is still owed until it is paid. The parts add up to the total, and a line of a client package says what moved between its two days or leaves it open.
+- **A saved book that does not open** lists the versions before it, on the page that says so. **A book of 8,016 made-up rows** opens every page: the Records overview went from 28 seconds to under one of processor time, because the database in the page now looks at its tables again after a write, as a server does by itself.
+- **Checks on GitHub** run in parts side by side (`.github/workflows/ci.yml`): every test still runs, `ci` stands for the first group and `e2e` for the browser's.
+
+**Verified.** Each pull request on the head that was merged: `ci`, `e2e`, `security` and the guard on GitHub, and a merged tree equal to the tested one; after each merge `main`'s own checks and the live site from outside, without signing in. The calculation library with the sales part: 454 tests, 48 Python tests, 111 properties, and the cross-check of 1,240 cases for each of the seeds 42, 7, 11 and 2026 with 0 mismatches. One property test failed once on the clock (one example took 261 ms where the tool allows 200): the file has no such limit any more.
+
+**Open.** What each review left is in decision 0041 beside its part. Not matched yet: a payment made in parts, one payment for two notices, a net payment. A duplicate notice cannot be withdrawn. A first instalment of a tenth or more of the last value is read as the whole price of a sale. A company that reports twice a year is flagged for the quarters it skips. The parts still to be built are in `docs/handoff/plan-86`.
+
+### Session 59 (2026-12-22): issue 86, the fourth release (pull request 116; decision 0041 D8, D10, D17; decisions 0018 and 0033)
+
+The second reviews of the parts that were live ended while the sales part was being checked. What they found went out together with one thing a made-up book of four sales showed. Made-up data only.
+
+- **An investment whose figures stand on other sheets.** A sold investment often has its payments and its values elsewhere, and its row of Holdings gives nothing but the vehicle, the company and two dates. That row was refused for want of a date of figures, and all the rest of the investment waited for it. It opens the investment now, in a schedule, in a list of all investments and in the form (0041 D8).
+- **Names over some figures of a report** are asked about once where nothing settles whether they are the next company or a part of this one. **A 0 paid in beside a value** is asked about before it is approved.
+- **Papers.** What a page does not show is not read; a letter or digit without a name in its file is said and never closed up; in a list of partners our row is found by our own name; a letter set to both margins reads as one text.
+- **Figures.** A target range and a deal's room in its sector have no verdict while positions without a sector could change it (`docs/08` section 8 and rule 14.2). The largest positions say how many positions are in no share.
+
+**Open.** A list of names alone is still refused, because a name alone may be the heading of a group.
+
+### Session 60 (2026-12-22): issue 86, the second part of the fourth release and the fifth (pull requests 118 and 119; decision 0041 D25 and D45)
+
+- **The portal explains itself** (118, D45). *Guide*, in the menu of the private portal, says what to do when: filling the portal, day by day, each quarter, and what each person may do. *Data dictionary* says how each figure is worked out, when it is left open and what it is judged by, in the words of the pages; tests hold both to the pages and to the settings. The tab of the browser names the page, and of a record only its kind.
+- **The private area is checked on every pull request** (118, D25). The small portal's own tests, and a walk through every page of the full one in a browser with a workbook and a statement, on a screen, on a phone and as a reader. The rows of the earlier portal can be brought over from Add files. The steps for a lost authenticator are in `ChatGPT/hosting/README.md`.
+- **The walk is taken in the engines of Safari and Firefox too** (119). Until now only Chromium's had been tried. It showed one thing the page does without: a library tries once whether it may make a program of a text, which the page's policy forbids. The page now tells it not to, and the walk listens for that in every engine. The demo's own check, which ran only where somebody started it, runs with it: a change of the menu had broken it unseen.
+- **The words were read a second time** (119, D45). A reader held every sentence of the guide, the dictionary and the limits against the code: one in three was not quite right, and a few would have misled (which totals to compare, what a viewer may see, that a copy of the book does not hold the documents, that a workbook does not bring the report in). They are put right, 39 words that tiles and columns stand under have their explanation, and a test finds every such word in the pages.
+- **Reading** (119). Names or a day where the heading of the names belongs are said of the rows under them. Rows under "By sector" or "Top 10 investments" are set aside as sums. A report whose years are the company's own, one with a plan over a column or a table, and one with headings side by side give each figure under its own words, and a word over a column that is not known leaves its figures open.
+- **The same words everywhere** (119). What is missing says since when a position is held as the position's own page does. "Unfunded" names a statement only where the statement gives that figure. A page that does not exist and a page that could not be shown have a heading.
+- **Three engines, and the demo's own check** (119). The first run of the private portal in the engines of Chrome, Safari and Firefox together, and of the demo's check on GitHub, found what opening each page once had not. The Documents tab of an investment broke after a form there had listed the same documents, and such a form broke after the tab: both kept their list under one key in two shapes, live since a form can choose a document. Each has a key of its own now, and a test holds every key of the web app to it. The earlier portal tried once to make a program of a text, which its policy forbids; it no longer tries. The demo's check looked for a record's id at the end of an exported line, where a column now follows. Safari's engine says when a chart has fitted itself to its width and looks once more: the walk counts that, and calls it a fault only when it goes on.
+
+**Verified.** Pull request 118 on the head that was merged, then `main` and the live site from outside. For 119: the pull request says what ran.
+
+### Session 61 (2026-12-22): issue 86, the sixth release (pull request 120; decision 0041 D16)
+
+- **Sales were read by a second pair of eyes** (docs/08 sections 2 and 18, rules 18.4 (e) and 18.10, D16). A sale that is not paid yet was read as paid by money its last value was net of already, and its value went to zero: a loss nobody made. Two sources that give two totals for one day made a gain of the difference, and a payment only one of them had counted ahead stood in the lines of two quarters. Now a source counts for a day only while it says what the one in force says, so the quarters of a position add up to its last page. A package asks for money that only a later total shows, in the quarter that first has it.
+- **A sold investment with nothing on record leaves its pool open** (rule 18.4 (f)). A list of old investments gives each its two dates and no figure. Such a row counted as nothing paid in, so a pool read the multiple of the ones with payments over all of them. Nobody sells what was never paid for: what was paid in is missing from the day of the sale on, a pool says over how many positions its multiple stands, and What is missing asks for the payment. A statement of that day or later that says nothing was paid in is believed. Golden file 55 had such a position and called it nothing paid in; its answer is corrected by hand.
+- **Reports and notices of more than one investor** (the review of the statement reader). A schedule is read by what its rows and columns are: a list by sector, by year, of another fund, of one investor or in local money is not taken for the fund's companies, and cash counts in the sums and is no company. In a notice that lists what every partner pays, only our own line is ours; a list of 400 partners takes half a second where 80 took six.
+- **Every form is opened on every pull request.** The walk through the private portal takes the deal of the workbook from the pipeline through its closing to a position, opens every form the pages have a button for with each of its lists, leaves it by its Cancel and looks at every page again. The book has to be as it was. Over the build that still had it, the walk finds the broken Documents tab of the release before, both ways round. In Safari's engine the forms are opened on a phone. The first full run in Safari's engine found a window that nobody can hear: a window whose first field is a date (retire a statistic, open a closing, change a close date) lost its focus there, and was hidden from a screen reader while it stood on the screen. Those three now open on their title, and a test finds any other that begins that way. The check of the store asks again when the runtime closes the connection on a file it has already refused.
+
+**Verified.** The calculation library in both languages, with the random cross-check on four seeds (4,960 cases, no difference). The walk over the build of this branch. The rest is in the checks of the pull request.
+
+### Session 62 (2026-12-22): issue 86, the seventh release (pull request 121; decision 0041 D21, D22 and D23)
+
+**What changed.** Three parts, each built on a branch of its own, joined into one.
+
+- **What is held of a company, and what it entitles to** (D21, migrations 0060 to 0062). The sheets Securities and Security rights load. An investment has a tab for them: what we hold, each class in the order a sale pays it with its terms, its rights in plain words, where each came from and every earlier version, and what a sale at any value would pay each class and us. A term nobody gave is named, with the button that adds it, and no sale is worked out without it.
+- **Terms, base cases, the commitment plan and what our funds hold** (D22, migrations 0057 and 0059). When investment periods and terms end, fees, carry and preferred return; a plan by year beside a base case, and every case that waits confirmed in one act by the second seat; what a vehicle plans to commit each vintage year; the cost, value and share of each company in a sponsor's fund; a city that puts a company on the map; deals that come in at the stage they stand at. Of the entry workbook the owner has, only the exchange rates still wait.
+- **A first load can be checked** (D23). Beside each sheet stand its rows and its sums, split by what becomes of them, and beside them what they should be, typed or pasted from the list the team's own AI gives. A difference names the rows that could explain it, and approving asks why. Holdings with a date and a total paid in are asked about once. The note of a payment, a notice or a value is shown again. The blank workbook in the portal is the one teams were given.
+
+**What joining them settled.** A row somebody sets aside counts as left out in the sum of its sheet. A base case, the terms of a fund and the classes of a company are useful and not needed: they are asked last, are not counted as missing, and have no row in the workbook of what is missing, since one nobody fills in would come back as a problem. A sheet that is read by now stays where it stood in the blank workbook, and a column added since stands behind the others, so a row copied from the workbook teams have fits. Rule 18.10 of `docs/08` is what moved between two totals, so the rule for a payment a person answers for is 18.11. The votes of a share have eight decimals, before migration 0060 freezes. The guide says what the figures of a sale, of a fund's companies and beside a load are.
+
+**Verified.** Types, lint and the rules of the repository over the joined tree. The tests of all packages before the last merge, and after it those of everything it touched: 182 of the API, 17 of the engine (a book saved before these migrations opens, with nothing in it changed), 1,881 of the reader, 811 of the pages. The entry workbook as it was sent, rewritten in 72 ways by other programs and as 23 sets of text files, is read as given, its later sheets too. The full run and the walk in three browsers are in the checks of the pull request.
+
+**Not done.** None of the three parts had a reader other than its builder; the plan asks for one, and it is still owed. The papers (`pb/86-papers`, D24) are built and not joined. Six more parts were being built when the owner wrote "At 94% usage so sometime soon make sure all complete work is merged": they were stopped, what they had is on their branches, and `docs/handoff/plan-86/README.md` says where each stands.
+
+### Session 63 (2026-12-23): issue 86, the eighth release (pull request 122; decision 0041 D24)
+
+**What changed.** Papers and notes (D24, migration 0064), built on a branch of its own and joined with the seventh release.
+
+- **Any paper on "Add files" can be kept**: a memo, a letter, an agreement or a scan holds no figures and was turned away. It is offered as a document with its type, its deal, position or fund and its date filled in from what it says of itself. Word and PowerPoint files go in too.
+- **A paper stands beside its figures**, at the page of the figure in hand, with the words each was read from. A document lists what was read from it, and a record leads to the document at its page.
+- **A deal has its own documents**, behind its wall before and after it closes, and each position finds the papers of the deal that made it.
+- **A call, a meeting or a note is written down by hand**, with who was there and what comes next. Its writer alone corrects it or takes it back.
+
+**The last of the statement reader's review** came in with it (`pb/86-statements`, D10).
+
+- **An amount with its own unit decides for itself alone.** On a statement in thousands that says "$25.0 million" once, a balance of 9,000 was taken for nine thousand dollars, for sure. It is asked about now, and the unit a person gives goes to the amounts whose unit is open.
+- **An answer stays with its figure.** It went by the figure's place among those found, so another answer could move it to the one beside it. Each figure of a kind of paper has one letter of its own.
+- **A notice says which way its money goes**: "Amount payable to you", or brackets under "Called / (distributed)". A call that comes back is no call. Where nothing says why an amount is below nought, it is asked about.
+
+**What joining it settled.** 31 files had changed on both sides. A file's page keeps the totals, the figures before and after, and the payments made from an answer, and shows all of it beside the paper when there is one. The names the audit trail gives its records are one list by table, with the classes, rights, holdings, tables of shares, plans and fund holdings in it. The panel of a record shows a source that is not in force yet, and the document it leads to.
+
+**Not done.** Papers had no reader other than its builder, like the three parts before it. The other five parts of the build stand where `docs/handoff/plan-86/README.md` says.
+
+### Session 64 (2026-12-23): issue 86, the ninth release (pull request 123; decision 0041 D7)
+
+**What changed.** The last of the file reader's review, built on `pb/86-import` and joined with the eighth release. No migration, no new page: the team's own Excel and CSV files are read further.
+
+- **A group over its rows gives them its name.** A vehicle, a sector or a sponsor on a row of its own, as outlines and pivot tables write it, belongs to the rows under it, one group inside another. With its sum beside it such a row was recorded as a company, and the book had the amounts twice. The sum is compared like any total now.
+- **What several sheets say of one investment is joined**: a list of terms, one of dates, a schedule for each vehicle. Two such lists cancelled each other out. A schedule titled with one vehicle was recorded under another when a list of deals named that one for the same company; its own title counts now.
+- **Words beside a name are no part of it**: "Sample Beach Co-Invest I - Realized Investments" was a second vehicle, "Trial Cedar Holdings KPIs" a second company.
+- **The size of a whole fund** is left out of a statement and of a client's commitment, where it was read as ours with a warning.
+- **A schedule of 10,000 rows** is read in about the time it took before all this.
+
+**What joining it settled.** Three places had changed on both sides. A test written for the join found a fault that was live: where a vehicle is given once and its first row is its cash, the companies under that row went to the vehicle above. "Cash" is no company, but the vehicle beside it is a name.
+
+**Not done.** This part had no reader other than its builder and the one who joined it. The other four parts of the build stand where `docs/handoff/plan-86/README.md` says.
+- **Found by the walk in WebKit, and fixed (01:30).** Safari's engine refused the paper beside its figures: what a page shows from its own memory takes over the page's rules, and one of them said that nothing may frame it. The page now lets this site frame it, and lets a PDF be an object, which older Safari asks for; no other site can put the portal in a frame. The walk also no longer counts what a browser's own PDF viewer asks for itself. Test first in `portal-routes.test.ts`. The walk of the pull request (01:46) proves it as far as it can: WebKit refuses the paper no more. That WebKit has no PDF viewer, says that it has one, and loads no PDF in any frame, so whether the paper is drawn in Safari itself was not seen; the walk no longer counts that as a fault of the page, and a refusal by its rules is still one.
+
+### Session 65 (2026-12-23): issue 86, the tenth release (pull request 124; decision 0041 D30)
+
+**What changed.** The portal stays quick with a book of a real size, built on `pb/86-speed` and joined with the ninth release. Migration 0068 makes the read rules again and adds no table and no column. Nothing of what anyone sees, of what is recorded or of what a figure comes to changed.
+
+- **A read rule is worked out once for a query**, not once for a row.
+- **A file is taken in with a few statements**: 219 for 8,016 rows, where it took 2,839.
+- **A position is worked out once for a page.**
+- **A saved book from before the newest migration** starts from a database that is ready, and runs only the steps that came since.
+- **Measured by its builder** on a made-up workbook of 8,016 rows, in a real browser on this machine: to add it 84 and 34 seconds, the 34 pages opened after it 172 and 56.
+
+**A file that is read better now is taken in again.** What makes a file the same is its content, what was said about it and, new, what was read of it. A paper loaded before a fault of the reader was put right was answered "This file was taken in before. Nothing was added again.", although the page showed the right figures. It is taken in now, once, and its rows say what they would change. Test first.
+
+**What joining it settled.** Twelve files had changed on both sides. The rules of the securities (0060) and the new read rules asked each other, and Postgres refused every row of every file as a circle: a file of a securities source asks about its rows through a function now, which runs as whoever is asking. The test that reads a whole book as everybody in it, before and after the migration, has such files in it now and finds no difference. The test of the order of 0060 to 0062 keeps to the steps up to them. Four parts of the plan that are not built had migration numbers below 0068 and got new ones, because a saved book takes what it lacks last.
+
+**What the whole test run found (02:06).** To open a book this part deleted the rows the migrations wrote, where the engine had made every table anew. Postgres then puts a short row wherever a longer one left a gap, so the rows came back in another order: nothing was lost, but the book written again was another file, and a page that had only looked at a file would have saved a new version. On this tree it showed in three tests by the length of a few rows; with the made-up book of 8,016 rows it showed as well. The tables are made anew again (0.2 seconds of an opening), and a test with short and long rows in turn holds it.
+
+**That nothing anyone sees has changed** was looked at once more on that book, before and after this part: 228 answers of the pages for an owner, and the same for a reader and a reviewer, are the same field by field. They took 7 seconds where they took 18.
+
+**Not done.** This part had no reader other than its builder and the one who joined it. The other three parts that were started stand where `docs/handoff/plan-86/README.md` says.
+
+### Session 66 (2026-12-23): issue 86, the firm's own logo (decision 0041 D46)
+
+**Asked for.** The owner wants the firm's logo on the site when the firm's people are on it, and sent the picture. It was not used: this repository is public and holds no name, brand or logo (docs/10). What was built is the place for it: the owner gives the logo in the portal, under Versions and team.
+
+**What there is now.** The private store keeps one logo beside the firm's name, in a table of its own; nothing that was there changed. Who is signed in sees it at the top of every page in the place of the name, on a phone in the menu. The sign-in page does not have it. The owner alone gives it, replaces it and takes it away. A PNG, JPEG or WebP picture of up to 1 MB is taken, told by its first bytes.
+
+**Checked.** Tests came first, all with a made-up picture and the made-up firm. The store's own runtime keeps a logo of the largest size and gives it back unchanged. Every address answers a reader, a reviewer, an editor and the owner as it should, and nobody else. The walk through the whole portal in a browser gives a logo and finds it on a screen, on a phone and as a colleague. Found on the way and fixed: an answer of the store that was under way when the owner gave a new logo could have brought the one before back for up to 45 seconds.
+
+**A test that failed by chance.** GitHub's first full run of this part stopped at journey 6, a deal of the ordinary app, which this part does not touch. The journey took the first document of the hub and expected a form to offer that very one. A scan gives all its documents one time, so chance decides which stands first, and one of the 78 is a copy, for which a form offers the document it repeats. The journey takes the first that is no copy now; made to take the copy on purpose, it failed in the same way.
+
+**Before it.** The ninth and tenth releases (pull requests 123 and 124) went to `main` at 02:29 and 02:56 and the live site was looked at after each, without signing in. With them everything that was finished is on `main`; the parts that are not finished stand on their branches (`docs/handoff/plan-86/README.md`).
+
+**Not done.** The logo on the covers of reports and client packages. No reader other than its builder has gone through this part.
+
+### Session 67 (2026-12-23): issue 86, the parts that are live read by people who built none of them, first fixes (decision 0041 D48)
+
+**Why now.** The seventh to tenth releases and the logo went live on 2026-12-22 and 23 with no reader but their builders, and the owner starts to load the firm's own files on 2026-12-23. Six readers got a part each: securities; terms, base cases and totals; papers, notes and the logo; the readers of workbooks and of papers; the read rules and the speed; and the first evening of an owner, walked in a browser. Each fault got its failing test before its fix. This is what was done by 05:30 UTC. The readers go on, and what they find after that follows in the next pull request.
+
+**What could have put a wrong figure in the book.**
+
+- **Amounts a thousand times too large.** A line above or under a table with a number of six digits and more in it ("commitment of 25,000,000") was cut at its commas, and the "000" that was left read as "in thousands". The page said so in a note, and nothing else did. The live version did it with made-up sheets of small amounts; with larger ones it asked. After the fix, 118 ways to write a number or a unit around a table all read as they are meant.
+- **A quarter read as twelve months.** "3 Months Ended", "9 Months Ended" and "Month" in a report or a statement came out as the last twelve months.
+- **A payment counted twice.** A holding whose payments stood in the file under a misspelled name was asked about as one with none. A "yes" recorded its whole total as a payment, and once the name was put right its own payments came on top: 27.5 million paid in for a made-up holding of 13.75.
+- **"Paid in (USD 000)"** was not read as what was paid in.
+
+**What was left out or opened twice.** Sheets of one file whose names differ only in the legal form ("Trial Cedar Holdings, LLC") are joined. The other name a row gives under "Also known as" counts in the same file.
+
+**What said more than it knew.** A stated total said "Agrees, by rounding" where rounding could not explain the difference, and compared amounts in two currencies.
+
+**Papers and notes.** A paper of a deal stays with the deal when the same file is added for its position. A correction of a note sends only what its writer changed, keeps what is typed when the list changes under it, and is no longer refused for a character nobody sees.
+
+**Held against paper.** Four capital tables were worked out by hand (a senior preferred beside common, a capped participating preferred, two preferred classes of equal and of different rank, a preferred at 2:1 with its dividend added), typed into the entry workbook and sold at several values. Every payout is the one on paper.
+
+**No migration, no new column, no new setting.** A book that is saved opens as before.
+
+**Checked here** on the joined branch: types, 8,530 tests (every test of the packages, of the readers and of the engine, the API's tests of the book, documents, notes and terms, and the pages these fixes touch), lint and format on the changed files, the style and employer-data checks. GitHub runs all tests, the browser journeys and the walk through the private portal in three engines before it is merged.
+
+**Not done.** The readers are not at the end of their parts. The day of the firm (D47) is planned and started on `pb/86-day`.
+
+### Session 68 (2026-12-23): issue 86, the rest of the reading by people who built none of it (decision 0041 D48)
+
+**What this is.** The six readers of session 67 went on to the end of their parts. Each fault got its failing test before its fix. There is no migration, no new column and no new setting: a book that is saved opens as before.
+
+**What could have put a wrong figure in the book.**
+
+- **A total read as a company.** On the entry workbook's own sheets a row "Subtotal" and a vehicle was opened as a company of that name: a made-up book of 110.3 million came out as 220.6. "Whole portfolio" and the total of a plan's year are told from holdings too.
+- **A list in thousands that does not say so.** It was asked about only while half its amounts were under 100,000. It is asked now up to a billion.
+- **"Year to date September 30"** was read as twelve months, and a downside case as the base case.
+- **Distributions in brackets**, a small table beside the holdings, a notice that replaces another one, and a notice due on two days are each read for what they are.
+- **A sheet with a column for each investment** gave the day an investment was bought as the day of its figures. It is known for what it is now, and left out with words that say how to turn it.
+- **Securities.** A dividend paid in shares was paid twice in a sale. A warrant past its last day was paid. A class with the word "total" in one column was left out, and a line "Total" was counted as a class. Interest paid in cash counted as never paid. A second purchase at another price moved the preference of every share. A company's own table of shares was read as ours. What the words of a table cannot settle is asked before the rows are approved.
+
+**What a page said wrongly.** A half was rounded down on some pages where the sentence beside it rounded up. After a payment was recorded, returns stood still for up to a minute. What was typed for one record stood in the form of the next. The page of values named the day a new deal was valued on as the latest quarter. A portfolio that holds nothing was called complete.
+
+**Papers and the logo.** A PDF whose program wrote a character it could not name was refused. Now no file is refused for its name or for such a character, and a PDF with a slip in it is kept and said not to be read. A report on a company that two vehicles hold counts for both. A damaged picture no longer takes the place of the firm's logo. When somebody else signs in from a second tab, the first tab no longer keeps papers under their name.
+
+**New on the pages.** "Edit vehicle" and "Edit sponsor" on their own pages. A paper whose figures are all on record already can be kept as a document. The movers of a quarter say that called money counts in the change.
+
+**How it went out.** Pull request 127 brought the first forty of these fixes at 07:38 UTC, once GitHub was green on them. The rest and these records follow in the next one.
+
+**What the readers held against something else.** 1,500 made-up tables of shares and 9,000 sales agree with a second, slower method written apart from the code. A book of sixty rows with known sums was damaged in eleven ways, and each was found by the totals or named on the page. Every write was held against the rules as they stood before migration 0068, with the same answer. 128 ways to write a number or a unit around a table are read as they are meant or asked about.
+
+**Left open.** `docs/handoff/plan-86/left.md` has what was found and not changed. Three things that went in without a word on the page were closed right after, in a pull request of their own: one amount in another unit inside a column, a downside case that only a line or a note names, and one share of ownership written as a fraction among percentages. With them a fund called past its commitment is no longer refused for the minus before its unfunded amount.
+
+**Asked by the owner this morning (07:09 UTC):** "I would also like the team schedule stuff to be functional as a part of what i can use in the morning". It is read as who does what and when: tasks for people with a day, everything that is due, and the team's own meetings, travel and time away, on one page. Two builders are at work on it (`pb/86-my-work`, `pb/86-team-schedule`).
+
+
+### Session 69 (2026-12-23): issue 86, small faults of the pages, and the browser tests in four parts
+
+**What changed.** Everything here was found by the readers of session 68 or on the way, and no figure of a book changes.
+
+- Realizations listed the first 100 sold positions, the map, the form that files a document and the parts of a package the first 200, mostly without a word. They read their list to its end now (`apps/web/src/lib/pages.ts`, `wholeList` in `app/queries.ts`).
+- What is missing asked a company for a quarter that ended before it was bought.
+- Pacing said that a year is within its range where no range is set.
+- A PDF whose text cannot be read says so in plain words on its page, with what to do.
+- A share earned against the plan reads "Over 1,000%" where little was planned, and says why that means little.
+- The browser tests run in four parts, and the scans of every page are dealt out over them one by one: the same 102 tests, the longest part in about 17 minutes where it took 30.
+
+**Verified.** Each fault was first seen in a failing test. The 388 tests of the pages touched, those of the server's list of what is missing and of documents, types, lint and format pass here; the rest runs on GitHub.
+
+
+### Session 70 (2026-12-23): issue 86, the team schedule, My work, tasks and comments (decision 0041 D32 and D50)
+
+**Asked by the owner this morning (07:09 UTC):** "I would also like the team schedule stuff to be functional as a part of what i can use in the morning". Read as in session 68: who does what and when.
+
+**What a person can do now.**
+
+- **Team schedule.** This week, with a row for each person, one for the whole team and one for what is due, as a month or as a list, for everybody, one person or some kinds. A meeting, a manager's annual meeting, a trip, time away or something else is added, once or again and again, for named people or everybody, about a record or nothing. The form says who is away on those days and stops nobody. One day of a repeated entry is left out and put back; an entry is taken off, never deleted. A schedule kept in Excel is pasted in: a table shows how each row is read, what is wrong with it and what is there already. What is shown and still open is saved as a calendar file, without amounts, clients or notes. Days with nothing on them say what comes next and what is still open before them.
+- **My work.** Everything in the book that waits for a person, by the day it is due, with one step on each line, for oneself or for everyone. A phone opens on it.
+- **Tasks and comments.** Something to do for one person or for nobody yet, with a day, about any record or none; done with a note, opened again. A comment on a record is never changed or deleted, and a colleague named with @ finds it in their work.
+- **Expected documents.** A quarter opens by itself, and what each manager owes is worked out from what is held and what is on file. Late papers stand by manager with a reminder to copy. The portal sends nothing.
+- **Names.** Everybody who was given access is a name in the book from the moment they are invited, so a colleague can be given a task before their first visit. The private area tells a signed-in person the names and nothing else.
+
+**Two migrations**, 0096 and 0097: five new tables, and new columns on the tables of tasks and of expected documents. Books saved by the live version open with them, and every list answers.
+
+**Two pages count from whole lists now** (`pb/86-small-faults-b`): Valuations reads the whole of the quarter it shows, and Capital activity takes its counts of overdue, due soon and in flight from the server.
+
+**Found on the way.** With a slow calendar the form opened before the portal had said which day it is, and the entry began on the browser's day: adding waits for it now. A week with nothing on it said "Nothing on record" on the first morning, while the next day of the book was six days off: it leads on now.
+
+**How it was made.** Two builders side by side, each on a branch of its own, then one other reader who joined both and tried to break them.
+
+**What the other reader found and mended**, each with a test that failed first.
+
+- What was given to somebody who left the team, or who was put outside a wall later, stood in nobody's own list and no page said so. It waits with nobody again, says who had it, and has a list of its own ("Nobody's") beside Mine and Everyone's.
+- The day a loan matures stood on no schedule.
+- On an empty week "Next" could name a notice that was paid already.
+- The audit trail named a task by its bare id. Whoever may read the task finds it by name now, and nobody else.
+- A name typed wrong after "@" told nobody, without a word.
+- With the keyboard alone the place on the page was lost after a form or an entry had gone.
+- The lists teams really keep could not be pasted: hours under Start and End, a list of days off with a reason, whole days from midnight to midnight, columns called Meeting, Participants or Employee.
+
+**Verified.** GitHub on 572d19a, the head the reader left: types, lint and every test (778 files, 18,669 tests), the walk through the private portal in three browsers. One of its four browser parts failed on a slip of a test, which looked at the week before it had been read again; the journeys of the schedule and of My work were then run with every answer two seconds late, two more places of that kind were mended, and that head (d891cec) is what was released. Here: the rules of the walls with an entry, a task and a comment about every walled position and deal, asked for by one person of every set of roles outside (no trace); two books saved by the version that is live, of 3 and of 19 investments, opened (all 53 lists answer) and saved again; the first morning of an owner walked in a real browser: signed in to an empty book, a filled made-up workbook loaded, Home, the schedule and My work.
+
+**Not done.** `docs/handoff/plan-86/work.md`, items 6 to 11: what changed between two dates, a day in one text, due days for one fund, what each client is owed and when, the days a security ends or a loan is repaid in part, a task its reader cannot open. A repeated entry cannot be pasted as one. In the private portal a viewer sees a task given to them without a button to finish it. The day is still counted in UTC until the next release (D47).
+
+
+### Session 71 (2026-12-23): issue 86, the day of the firm (decision 0041 D47)
+
+**What was wrong.** The whole product counted its days by UTC. In Chicago the portal said from six in the evening (seven in summer) that it was tomorrow already: on Home, on files taken in, on notices due, on the schedule, and on the last evening of a quarter.
+
+**What changed for a person.**
+
+- The portal says today until midnight where the person is. Nobody is asked for a zone: the private portal goes by the computer it runs on, as mail and calendar do.
+- Files, deals, notices, approvals and messages carry the day it was where the reader is. A time of day carries the name of its zone.
+- A note written by hand keeps the day its writer gave it, everywhere. A date of the business has no hour and is never moved.
+- A file sent on the evening its package was released can be written down. It was refused as sent before the release.
+- A client's file prints the day of its approval where it was approved.
+- The audit trail and the issue time of a weekly report stay in UTC and say so, because people in several places hold them against each other. The hold after changed wire instructions ends at the same moment as before, in every zone (SEC-12.3).
+
+**For whoever runs a server.** `PB_TIME_ZONE` takes the name of a zone (UTC when it is not given). The server does not start with one its database does not know, nor with letters alone such as IST, which a database reads as another place.
+
+**Migration 0098** replaces one function, the guard of the distribution log. No new table, no new column. The contract has three new fields: the day of an interaction, the day a contact was last spoken to, and the day a package was released.
+
+**Verified.** The other reader held the clock against the database at 5.3 million moments in 25 zones, the hold at 17,520 moments in five zones, and one saved book opened and written under five zones: the same bytes. One made-up book was opened in a real browser in UTC, Honolulu and Chicago, 69 pages each: the pages differ in the days and times of moments and in nothing else. On the tree with the schedule in it: the database's tests (4,960), the engine's (149), those of the packages (4,751), of the API (2,137) and of the pages (4,233), lint, format and classification; the private portal and the demo built and walked in Chromium (76 forms opened and left again; 324 checks of the demo); both saved books of the live version opened at migration 0098, every list answers.
+
+**Left open.** With a server, two people in different zones can read two days for one moment, each their own. The queue of exceptions counts full 24 hours. A page says the end of a hold as a day in UTC.
+
+
+### Session 72 (2026-12-23): issue 86, two releases merged and not published; branches are not built any more
+
+**What happened.** The team schedule (pull request 114, 12:57 UTC) and the day of the firm (pull request 133, 13:05 UTC) were merged with every gate green on the merged head and the merged tree equal to the tested one. The website did not follow: since 11:47 UTC the host skips every build, `main` too. What is live is still pull request 130 of 09:46 UTC, and it works.
+
+**Why.** The free plan of the host has 3,000 build minutes a month, and seven in eight of the minutes GitHub knows of went to branches, which never publish anything. The numbers and the sources are in decision 0015, amendment of this day. The dashboard, which only the owner sees, has the last word.
+
+**What changed.** `scripts/branch-build.mjs` ends the host's build of any branch but `main` within a second, before anything is installed. Tests first (6); proven with pnpm itself: with a branch named the install stops with exit 1, with `main` it goes through. Whoever releases looks at the check "Workers Builds" of the merge commit: one that failed in the second it started was skipped.
+
+**For the owner.** Either the host's paid plan (from 5 US dollars a month) and "Retry build" on the newest build of `main`, or wait for the day the free minutes are filled again. Either way "Enable Preview Builds" can go off.
+
+
+### Session 73 (2026-12-23): issue 86, three small faults of the pages
+
+**What changed for a person.**
+
+- The list of exceptions counts days by the calendar of where the reader is, as an exception's own page does. One opened at ten in the evening said "today" until ten the next evening.
+- Rows pasted into the team schedule are not said to be added before the schedule was looked at. While it is being read the panel says so. It said "Will be added" of a row that was there already, for as long as the answer took.
+- Every chart's "Show table" button says which chart it is of to someone who uses a screen reader. Performance has five of them, and they all had the same name. The button's words change with what is shown, so it no longer says "pressed" as well: with both, a reader heard "Show chart, pressed" while the table was up.
+
+**Verified.** Each has a test that failed first. The tests of the schedule, of the exceptions, of the charts and of the pages with charts (371) pass, with types, lint, format, style and employer-data checks.
+
+
+### Session 74 (2026-12-23): issue 86, what holds no record puts none on record (decision 0041 D51, first part)
+
+**What was asked.** The owner loads the firm's own files from this morning on. The reader had been tried with the files we thought of. So four people who did not know its rules wrote about 480 made-up sheets the way a team keeps them and said what came out wrong. Three have reported so far: 113 faults. This release has the gravest of them; five builders have the rest.
+
+**What a person sees now that is different.**
+
+- A list of cash flows with plus and minus amounts keeps its signs whatever its title says. With "investment" in the title or the file's name every payment was taken for a contribution, money received too.
+- A page with a label and its value on each row (a tear sheet, the page of a fund, a notice) is read as one record, with every label it has no place for named. Before, its labels became vehicles, sponsors or companies, or it was refused.
+- Lines over a table: a return or a value beside a label is of all the rows together. It was written on each of them.
+- A checklist with an "Owner", a fee schedule and the like are left out with words. Returns by vintage no longer put values on record for investments called 6, 4 and 9.
+- What a label is read as can be changed on the page, by the cell of the label.
+
+**Verified.** Each rule has a test that failed first. The numbers of the last run are in the pull request.
+
+**Left open.** The other faults of the three reports, and the fourth report. Tables with the investments, the vehicles or the years across the top are still left out with words. In the version that is live until this one is published, all of the above is as it was: look at what each sheet "is read as" before adding it.
+
+
+
+### Session 75 (2026-12-23): issue 86, a name is not cut where a word of its day stands inside it
+
+**What was wrong.** A title or a label often gives a name and a day: "Trial Eastern Holdings as of September 30, 2026". The reader takes the day off and keeps the name. It looked for the words of the day letter by letter, so the "as" was found in "Eastern", and the company went on record as "Trial E", with nothing asked. "at" stands in "Platform" and "Water", "per" in "Harper", "to" in "Storage". It was so since the first release that reads the team's own files, and is so in the version that is live until this one is published. A vehicle cut like that was asked for, because "Trial E" has not the form of a vehicle; behind the label "Vehicle:" it was taken as it was.
+
+**What changed.** The words of a day are found as whole words, one right after the other, in titles, labels and the names of tabs and files.
+
+**A second one beside it.** A page about one company often has two blocks of labels, each with a heading: "Investment" on the left and "Valuation at 30-Sep-26" on the right. The right heading was taken for the value of the left one, so the company was called "Valuation at 30-Sep-26". What stands over the labels of two blocks is a heading of each now, and its day is still the one of the figures. The company comes from the title. And a name that a label gives over such a page ("Company | Northwind") is taken where the labels under it stand further to the right.
+
+**How it was found.** While tables on their side were built (the next part of this issue): the page of one company had "Valuation at 30-Sep-26" beside the word "Investment", and came in as a company called "Valu".
+
+**Verified.** Ten names with each of six ways to write the day, in a title, behind a comma, in brackets and behind a label, all failed first. The page with two blocks failed first too. All tests of the reader pass.
+
+**A speed test that measured the machine.** On GitHub a test of the reader of papers failed by one part in a hundred: a long board paper had to be read in 3,000 ms of work, and a slow machine took 3,035. It compares two papers on the same machine now, one with totals in its tables and one without: 1.4 times as long today, and more than six times with the code it was written against.
+
+**For whoever loaded files before this was live.** Look through the companies, vehicles and funds for a name that stops in the middle of a word. The name can be changed under Records.
+
+
+### Session 76 (2026-12-23): issue 86, find a record, take every list away, keep a view (decision 0041 D31, pull request 115)
+
+**What was asked.** The owner's team loads its own files. It needs to find a record from anywhere by a few letters, take any list away as a file, keep the view of a list and share it, hand the audit trail to somebody as evidence, and have the whole book in one file for its own models.
+
+**What a person can do now.**
+
+- Press / or Ctrl K on any page and type how a name begins, with or without its accents. The answer holds what that person may see and nothing else.
+- Press Download on any table: a workbook of every row under the filters, with figures as figures, behind a sheet that says what it is. A file of more than 2,000 rows asks what it is for, and the trail keeps the answer.
+- Keep a view of a list on 27 pages under a name, for oneself or for the team, and have one open first.
+- Filter the audit trail and take it away with a hash of its rows (operations, approvers, auditors, platform admins).
+- Take "Everything, for your own models" as one workbook, or as CSV files for Power BI: 28 sheets whose names and columns do not change from one release to the next.
+
+**Read before release** by somebody who built none of it: 28 faults, all fixed. The gravest showed people outside a wall a name from behind it (the company of a deal in the search, a word of a name in a shared view, a reason typed on the trail). Two could give a file the rows of one filter under the name of another.
+
+**Joined with what comes before it.** The file reader's first two parts (137, 139). A sheet that says itself that it holds no records ("About this file", "Cover", "Read me") is no page of one record until a person says so, because the files made here begin with such a sheet.
+
+**The walk of the private portal in two parts.** It took 25 of its 30 minutes on GitHub, and once a slow download of the browsers alone took 20 of them. Chrome's engine with the demo and the engines of Safari and Firefox run side by side now.
+
+**Verified.** The numbers of the last run are in the pull request. Every cell of 102 files was compared with its page, and the data workbook with the portal's own answers: no difference. Loaded into an empty book, the data workbook comes back equal but for approved or closed deals and second base cases, which wait for a decision, and quarters whose books close some days early, which are read as the quarter end.
+
+**Left open.** The files were not opened in Excel or Power BI, which are not available here. My work has no download, and notes, tasks, documents and the steps of a deal are not in the file of everything. The words of a document's own text are searched in its first 2,000 characters. Two brochures and the tour video still speak of a CSV export. The other points are in `docs/handoff/plan-86/left.md`.
+
+
+### Session 77 (2026-12-23): issue 86, the file reader takes no rubbish (decision 0041 D51, the first part)
+
+**What was asked.** The owner's team loads its own spreadsheets. Most of what a team keeps holds no record of the portal, and most people press the button without reading every line. Four people who did not know the reader's rules wrote 491 made-up files (711 sheets) as such a team keeps them. The reader read 486 of the sheets, and offered 2,545 records.
+
+**What was wrong.** Task lists, bank accounts and bills became deals, investments or payments. Tables that add the book up by sector, year or sponsor became values of a company called after the file. A proposal the committee had declined became a commitment. The size of a deal on offer was taken for our own amount. What a sponsor's fund holds became ours. A call with its fee and its total on one row was counted twice, and today's value at the end of the working of a return was money received.
+
+**What changed.** Five builders took one theme each, in a working copy of their own, and every rule has a test that failed first:
+
+- *Lists about something else* are named and left alone: about forty kinds, told by three signs or more. From a list of people only those at sponsors are offered. What a client paid in or is worth is no investment.
+- *Days, periods and amounts:* our own amount and not the one on offer; a value brought forward on its own day; one, three or nine months not as twelve; the final value before an estimate.
+- *Names and totals:* a title is weighed part by part, words of a file such as "backup" are no names, and a last line that adds up all the others is their total under any name. What stands under a total is left out.
+- *Payments:* each once, on the day the money moved, as money paid or received.
+- *Sums, and figures that are not ours:* what cuts the book by something, what stands under dates and is no figure of an investment, the totals of our own vehicles, and what a sponsor's fund holds.
+
+**Joined.** The five touched the same places in the reader. Where two of them had a rule for the same thing it is one rule now, and four rules were added while joining: rows of nothing but our own vehicles hold nothing to record; the one investment a list is about is told from its title; the allocation of a deal to our vehicles is read as holdings; a page with labels never takes its name from the file.
+
+**Verified.** The numbers of the last run are in the pull request. Of the same 711 sheets the reader now reads 376 and offers 1,759 records. Four people with fresh eyes go through every one of the files before the second part is released, and their counts stand in that pull request.
+
+**Left open.** Tables with the vehicles, clients, companies, funds, years or days across the top are still left out with words: the second part. The reader has no clock, so a day still to come raises no doubt. Revenue by quarter that does not say how long it covers is still read as twelve months, with a request to check it. A vehicle of ours that is called like any sponsor's fund, with nothing else on the sheet that says it is ours, gets a question it did not get before. Names already on record cannot help the reader yet.

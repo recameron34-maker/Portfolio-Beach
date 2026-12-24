@@ -15,10 +15,6 @@ import { labelOf } from '../../lib/format.js';
 /** The five states in the order of docs/18 section 8. */
 export const CHANGE_REQUEST_STATES: readonly ChangeRequestState[] = dealChangeRequestMachine.states;
 
-export function isChangeRequestState(value: string): value is ChangeRequestState {
-  return (CHANGE_REQUEST_STATES as readonly string[]).includes(value);
-}
-
 /** Requests still to be applied: the quarter-end check lists every one of these (M11). */
 export const OPEN_STATES: readonly ChangeRequestState[] = ['Submitted', 'Routed', 'InProgress'];
 

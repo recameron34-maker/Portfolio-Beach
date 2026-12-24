@@ -504,8 +504,9 @@ const WK_XREF_03: WeeklyRule = {
         )
       : null,
 };
-// Approval opens a Draft valuation, and (new) > Draft needs an active investment (docs/18 section
-// 1): an exited position is flagged here so one row never blocks the whole file's approval. The
+// A weekly value is of a position still held, and its approval opens a Draft valuation. What is
+// owed for one that was sold is given on the valuation board or by file (docs/18 section 1), so an
+// exited position is flagged here, and one row never blocks the whole file's approval. The
 // service's own check stays as the last guard, for a position exited between staging and approval.
 const WK_XREF_04: WeeklyRule = {
   id: 'WK-XREF-04',

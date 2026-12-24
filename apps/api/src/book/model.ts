@@ -5,8 +5,11 @@ import type {
   BookKind,
   BookLink,
   BookValues,
+  UnderwritingCaseBody,
+  UnderwritingCaseState,
 } from '@pb/contracts';
 import { bookField, normalizeName } from '@pb/validation';
+import { fmtDate } from '../common/dates.js';
 
 /*
  * The book as the staging works on it (decision 0041): what is on record, with what the rows of a
@@ -15,15 +18,26 @@ import { bookField, normalizeName } from '@pb/validation';
  */
 
 export type Text = string | null;
-export type PartyKind = 'vehicle' | 'sponsor' | 'fund' | 'company' | 'client';
+export const PARTY_KINDS = ['vehicle', 'sponsor', 'fund', 'company', 'client'] as const;
+export type PartyKind = (typeof PARTY_KINDS)[number];
 
-/** The kinds that say a figure of a position: a row of one is about that figure, not about the position. */
-export const FIGURE_KINDS: ReadonlySet<BookKind> = new Set([
+/** The kinds that say a figure of a position. Its form may name another position for it. */
+export const POSITION_FIGURES: ReadonlySet<BookKind> = new Set([
   'cash_flow',
   'mark',
   'statement',
   'quarter',
   'notice',
+  'security',
+  'security_right',
+]);
+/** Every kind whose rows are about a figure, and not about what the figure is of. */
+export const FIGURE_KINDS: ReadonlySet<BookKind> = new Set([
+  ...POSITION_FIGURES,
+  'base_case_year',
+  'commitment_plan',
+  'reserve',
+  'limit',
 ]);
 /** The fields that say where a figure belongs. */
 export const NAMING = ['investmentNumber', 'company', 'fund', 'vehicle', 'client'] as const;
@@ -96,6 +110,36 @@ export interface FundHolding extends Kept {
   readonly kind: 'fund_holding';
   readonly fund: Party;
   readonly company: Party;
+  /** What the whole fund has in the company, by date: the figures in force. */
+  readonly dated: readonly HeldOnRecord[];
+}
+
+/**
+ * What the sponsor planned for an investment, as of the day it was made (mon.underwriting_case):
+ * its terms as facts, and each figure of its plan as one too, by date (plan-base-cases.ts).
+ */
+export interface BaseCase extends Kept {
+  readonly kind: 'base_case';
+  readonly position: Position;
+  readonly caseDate: string;
+  /** Where it stands in docs/18 section 13; null for one that is not on record. */
+  readonly state: UnderwritingCaseState | null;
+  /** Its number among the versions of the position; 0 for one that is not on record. */
+  readonly version: number;
+  /** The dates of its plan on record, each with the id of its row. */
+  readonly years: ReadonlyMap<string, string>;
+  /** Where its figures come from, as its record says it (SEC-9.4). */
+  readonly source: CaseSource;
+  /** As it was read: whoever changes it changes that version of it. */
+  readonly rowVersion: number;
+}
+/** Where the facts of a case keep one figure of its plan: "2026-12-31 netDebt". */
+export const planKey = (date: string, field: string): string => `${date} ${field}`;
+export interface CaseSource {
+  documentId: Text;
+  page: number | null;
+  locator: Text;
+  note: Text;
 }
 
 export interface Contact extends Kept {
@@ -107,14 +151,28 @@ export interface Deal extends Kept {
   readonly kind: 'deal';
   sponsor: Party;
   fund: Party | null;
-  /** Its stage: a deal that is closed or passed is not opened again by a file. */
-  readonly stage: Text;
+}
+
+/** A class of shares or notes of a company, as one investment in it knows it (docs/03). */
+export interface SecurityClass extends Kept {
+  readonly kind: 'security_class';
+  readonly position: Position;
+  /** What it is called on record; for a new one, as the first row that names it does. */
+  readonly name: string;
 }
 
 /** Where money flows, a statement or a value belongs. */
 export type Holder = Position | Commitment;
 export type Entity =
-  Party | Position | Commitment | ClientCommitment | FundHolding | Contact | Deal;
+  | Party
+  | Position
+  | Commitment
+  | ClientCommitment
+  | FundHolding
+  | BaseCase
+  | Contact
+  | Deal
+  | SecurityClass;
 
 /* ---- What a row would write ---- */
 
@@ -160,6 +218,59 @@ export interface StatementWrite {
   replaces: StatementOnRecord | null;
 }
 
+/** What a fund has in one of its companies at a date. */
+export interface FundHeldWrite {
+  what: 'fund_held';
+  holding: FundHolding;
+  asOf: string;
+  /** What the row gives and nothing else, by field key. */
+  figures: Facts;
+  /** The figures of that date they restate. */
+  replaces: HeldOnRecord | null;
+}
+
+/** What a vehicle plans to commit in a vintage year. */
+export interface PlanWrite {
+  what: 'plan';
+  vehicle: Party;
+  year: string;
+  figures: Facts;
+  /** The plan of that year it takes the place of. */
+  replaces: PlanOnRecord | null;
+}
+
+/** What a vehicle keeps back and does not invest, from a day on. */
+export interface ReserveWrite {
+  what: 'reserve';
+  vehicle: Party;
+  asOf: string;
+  /** What the row gives and the record does not hold yet, by the name of its column. */
+  figures: Facts;
+  /** The one it takes the place of, which had another day when its form moves it. */
+  replaces: ReserveOnRecord | null;
+}
+
+/** At most a share of what was committed in one thing of a sort, from a day on. */
+export interface LimitWrite {
+  what: 'limit';
+  /** A vehicle or a client. */
+  holder: Party;
+  measure: string;
+  asOf: string;
+  /** What the row gives and the record does not hold yet, by the name of its column. */
+  figures: Facts;
+  /** The one it takes the place of, which had another day when its form moves it. */
+  replaces: LimitOnRecord | null;
+}
+
+/** A base case with its whole plan, as every row about it leaves it: written once, by one of them. */
+export interface CaseWrite {
+  what: 'case';
+  kase: BaseCase;
+  /** All of it but its source, which is the file or the form it comes with. */
+  body: UnderwritingCaseBody;
+}
+
 export interface ValueWrite {
   what: 'value';
   holder: Holder;
@@ -200,8 +311,63 @@ export interface NoticeWrite {
   movedFrom: Holder | null;
 }
 
+/** What a class entitles to from a day on: a version of its terms (docs/18 section 24). */
+export interface TermsWrite {
+  what: 'terms';
+  cls: SecurityClass;
+  from: string;
+  /** The class as the row writes it; null when a form does not speak of its name. */
+  nameInDocuments: Text;
+  /** What the row states, by field key, its note among them; null for a term its form takes out. */
+  terms: Facts;
+  /** The version it puts right, which had another day when that day was wrong. */
+  replaces: TermsOnRecord | null;
+}
+
+/** Shares that came in or went out on a day, read from what is held from then on. */
+export interface HeldWrite {
+  what: 'held';
+  cls: SecurityClass;
+  date: string;
+  /** Signed. Null when nothing is left of the movement on record: it is taken out. */
+  moved: { kind: string; shares: string; cost: Text } | null;
+  /** The first of the class: what was held when the record began. */
+  opening: boolean;
+  replaces: MovementOnRecord | null;
+}
+
+export interface CountWrite {
+  what: 'count';
+  cls: SecurityClass;
+  asOf: string;
+  /** Every share of the class, ours and the others'. Null when the count on record is taken out. */
+  outstanding: Text;
+  replaces: CountOnRecord | null;
+}
+
+export interface RightWrite {
+  what: 'right';
+  cls: SecurityClass;
+  /** Its type, its words, whether it changes who is paid what, and its note, by field key. */
+  right: Facts;
+  replaces: RightOnRecord | null;
+}
+
+export type SecurityWrite = TermsWrite | HeldWrite | CountWrite | RightWrite;
 export type Write =
-  FactWrite | AliasWrite | FlowWrite | StatementWrite | ValueWrite | QuarterWrite | NoticeWrite;
+  | FactWrite
+  | AliasWrite
+  | FlowWrite
+  | StatementWrite
+  | FundHeldWrite
+  | PlanWrite
+  | ReserveWrite
+  | LimitWrite
+  | CaseWrite
+  | ValueWrite
+  | QuarterWrite
+  | NoticeWrite
+  | SecurityWrite;
 
 /* ---- The figures on record that rows are compared with ---- */
 
@@ -221,6 +387,39 @@ export interface StatementOnRecord {
   kind: StatementKind;
   asOf: string;
   /** Every figure by field key, with the note and the start of the period. */
+  figures: Facts;
+}
+
+export interface HeldOnRecord {
+  id: string;
+  asOf: string;
+  /** Cost, value and ownership, by field key: the whole fund's (mon.fund_holding_value). */
+  figures: Facts;
+}
+
+export interface PlanOnRecord {
+  id: string;
+  vehicleId: string;
+  year: string;
+  /** The amount, by the name of its column (mon.pacing_plan). */
+  figures: Facts;
+}
+
+export interface ReserveOnRecord {
+  id: string;
+  vehicleId: string;
+  asOf: string;
+  /** The amount, what it is for and its day, by the name of the column (mon.vehicle_reserve). */
+  figures: Facts;
+}
+
+export interface LimitOnRecord {
+  id: string;
+  /** The vehicle or the client. */
+  holderId: string;
+  measure: string;
+  asOf: string;
+  /** The share, where it is written and its day, by the name of the column (mon.exposure_limit). */
   figures: Facts;
 }
 
@@ -258,6 +457,59 @@ export interface NoticeOnRecord {
   inParts: boolean;
 }
 
+/** The terms of a class from a day on, each as its version states it. */
+export interface TermsOnRecord {
+  id: string;
+  from: string;
+  /** By field key; `convertsInto` holds the id of the class. */
+  terms: Facts;
+}
+
+export interface MovementOnRecord {
+  id: string;
+  recordKey: string;
+  version: number;
+  date: string;
+  kind: string;
+  shares: string;
+  cost: Text;
+}
+
+export interface CountOnRecord {
+  id: string;
+  recordKey: string;
+  version: number;
+  asOf: string;
+  outstanding: string;
+  /** Its table counts this class and nothing else, so a row about the class can put it right. */
+  alone: boolean;
+}
+
+export interface RightOnRecord {
+  id: string;
+  recordKey: string;
+  version: number;
+  /** As a write gives it. */
+  right: Facts;
+}
+
+/** A class on record with what is Current of it, each list by its date. */
+export interface ClassOnRecord {
+  id: string;
+  name: string;
+  securityType: string;
+  terms: readonly TermsOnRecord[];
+  movements: readonly MovementOnRecord[];
+  counts: readonly CountOnRecord[];
+  rights: readonly RightOnRecord[];
+}
+
+export interface SecuritiesOnRecord {
+  classes: readonly ClassOnRecord[];
+  /** Somebody said that these are all the classes of the company. */
+  saidToBeAll: boolean;
+}
+
 /* ---- A row on its way ---- */
 
 export interface DraftRow {
@@ -272,11 +524,17 @@ export interface DraftRow {
   readonly given: ReadonlySet<string>;
   readonly values: BookValues;
   readonly cells: Readonly<Record<string, string>>;
+  /** The words each value was read from on a paper; none for a row of a sheet. */
+  readonly words: Readonly<Record<string, string>>;
+  /** The id of the record it opens, given before it is: another row of its form points at it. */
+  readonly newId: Text;
+  /** What is kept with its figures and no column of a file gives (book/sale.ts). */
+  readonly beside: Facts;
   /** Taken in before: it only keeps what is its own from being matched by another row. */
   readonly done: boolean;
   readonly findings: BookFinding[];
   /** What was said of the row before it was linked: kept apart, because the rest is worked out again at approval. */
-  readonly read: readonly BookFinding[];
+  readonly read: BookFinding[];
   readonly links: BookLink[];
   /** The record each name of the row was linked to, by the field that gives it. */
   readonly named: Map<string, Party>;
@@ -377,10 +635,14 @@ export function entityName(entity: Entity): string {
       return `${entity.client.name} in ${entity.vehicle.name}`;
     case 'fund_holding':
       return `${entity.company.name} held by ${entity.fund.name}`;
+    case 'base_case':
+      return `the base case of ${holderName(entity.position)} dated ${fmtDate(entity.caseDate)}`;
     case 'contact':
       return entity.facts.fullName ?? entity.sponsor.name;
     case 'deal':
       return entity.facts.name ?? entity.sponsor.name;
+    case 'security_class':
+      return `${entity.name} of ${holderName(entity.position)}`;
     case 'vehicle':
     case 'sponsor':
     case 'fund':

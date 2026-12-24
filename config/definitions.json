@@ -136,6 +136,7 @@
     "staleValuationFootnote": "Carried at the latest Locked valuation of {lockedPeriodEnd}, with the cash paid in and received since; no Locked mark for {periodEnd}.",
     "noValuationFootnote": "No Locked valuation on record; NAV is not calculable this quarter.",
     "packageQuarterChoices": 8,
+    "clientReportDueDays": { "quarter": 90, "yearEnd": 120 },
     "fileMaxBytes": 5000000,
     "statisticExpiryDays": 365
   },
@@ -169,16 +170,37 @@
     "workbookMaxPartBytes": 16777216
   },
   "book": {
-    "_note": "The team's own files and forms (decision 0041). currency is the one currency the book holds for now: a row in another is held as a problem and says so. maxRowsPerFile is how many rows one file may hold; how large a file may be is documents.maxFileBytes. sameFlowDays is how many days apart two cash flows of one position, type and amount may be and still be asked about, and how far each of the two dates of a notice may have moved: a ledger that comes back with a date put right would otherwise count the money twice.",
+    "_note": "The team's own files and forms (decision 0041). currency is the one currency the book holds for now: a row in another is held as a problem and says so. maxRowsPerFile is how many rows one file may hold; how large a file may be is documents.maxFileBytes. sameFlowDays is how many days apart two cash flows of one position, type and amount may be and still be asked about, and how far each of the two dates of a notice may have moved: a ledger that comes back with a date put right would otherwise count the money twice. askAboutTermsAbove is the share from which each term of a sponsor's fund is asked about, since it is then more often a slip, or two columns changed over, than what the fund charges.",
     "currency": "USD",
     "sameFlowDays": 7,
-    "maxRowsPerFile": 10000
+    "maxRowsPerFile": 10000,
+    "askAboutTermsAbove": {
+      "managementFee": "0.03",
+      "carriedInterest": "0.35",
+      "preferredReturn": "0.15"
+    }
+  },
+  "limits": {
+    "_note": "The limits of vehicles and clients (docs/08 rule 27.5, decision 0041, D27). nearAt is the part of what a limit allows from which on what counts against it is said to be near. The limits themselves are records with their document, and never stand here.",
+    "nearAt": 0.9
+  },
+  "exports": {
+    "_note": "Taking a list away as a file (SEC-5.5, decision 0041 D31). A file of more rows than reasonAboveRows needs a reason, which the audit trail keeps with it. classification is the line every such file carries (SEC-2.2); it cannot be left out.",
+    "reasonAboveRows": 2000,
+    "classification": "Highly Confidential: internal data, for the investment team only."
   },
   "documents": {
-    "_note": "Document hub (docs/04 M3, decision 0012). expectedDueDaysAfterQuarterEnd is when a quarter's report is due; lateAfterDays and missingAfterDays count from the due date and give the expected-document status (expected, received, late, missing), derived when read and never stored; searchPageSize is the hub's page; maxFileBytes is the largest file a person may add; maxPdfBytes and maxPages are the limits the PDF reader works to.",
+    "_note": "Document hub (docs/04 M3, decision 0012). expectedDueDaysAfterQuarterEnd is when the report of a company or a borrower is due; fundReportDueDays is when the papers of a fund are, after a quarter and after the last quarter of a year (the statement, the audited accounts and the tax form), later for a fund that holds funds, which its strategy says (decision 0041, D32); lateAfterDays and missingAfterDays count from the due date and give the expected-document status (expected, received, late, missing), derived when read and never stored; usualArrival is how many of a manager's last papers of a kind say when it usually sends, and how many it takes to say so; askAgainAfterDays is how many days a manager that was asked for its late papers has to answer before My work asks for them again; searchPageSize is the hub's page; maxFileBytes is the largest file a person may add; maxPdfBytes and maxPages are the limits the PDF reader works to.",
     "expectedDueDaysAfterQuarterEnd": 45,
+    "fundReportDueDays": {
+      "fund": { "quarter": 60, "yearEnd": 120 },
+      "fundOfFunds": { "quarter": 120, "yearEnd": 180 },
+      "fundOfFundsStrategies": ["strategy.fund_of_funds", "strategy.secondaries"]
+    },
     "lateAfterDays": 15,
     "missingAfterDays": 75,
+    "usualArrival": { "ofLast": 8, "atLeast": 3 },
+    "askAgainAfterDays": 14,
     "searchPageSize": 50,
     "maxFileBytes": 20971520,
     "maxPdfBytes": 20971520,

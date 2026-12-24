@@ -49,6 +49,24 @@ function apartFrom(
 }
 
 /**
+ * The sale of a part that gives no figure of a source is our own record of it (docs/08 rule 27.2),
+ * and stands with the parts sold: there is nothing of ours to set beside it.
+ */
+const isPartAlone = (said: StatementRow): boolean =>
+  said.shareSold !== null &&
+  [
+    said.committed,
+    said.paidIn,
+    said.distributions,
+    said.recallable,
+    said.unfunded,
+    said.value,
+    said.ownership,
+    said.statedMultiple,
+    said.statedIrr,
+  ].every((figure) => figure === null);
+
+/**
  * Each approved statement of a position dated on or before a date, the newest first, with what the
  * record gives on the statement's own date beside it (docs/08 section 18; decision 0041, D17).
  * `commitment` is the amount of the commitment the position is held under, null for a deal.
@@ -66,20 +84,20 @@ export function besideStatements(
   const upTo = (day: string): FlowSummary => summarizeFlows(flows.filter((f) => f.date <= day));
   return (
     position.statements
-      .filter((said) => said.asOf <= asOf)
+      .filter((said) => said.asOf <= asOf && !isPartAlone(said))
       // A stable sort: of one date, the source that counts first stays first (loadStatements).
       .sort((a, b) => compareText(b.asOf, a.asOf))
       .map((said) => {
-        const isActive = position.exitDate === null || position.exitDate > said.asOf;
-        const ours = positionMetrics({ ...position, isActive }, said.asOf);
+        const ours = positionMetrics(position, said.asOf);
         const paidIn = statementInForce([said], said.asOf)?.paidIn ?? null;
         const received = said.distributions === null ? null : D(said.distributions);
         const heldOn = totalsHeldOn({ ...said, paidIn }, flows);
         const now = upTo(said.asOf);
-        const known = ours.payments === 'dated' && ours.invested !== null;
+        // What a sale brought can be missing alone: every payment into it is on record then.
+        const known = ours.payments !== 'stated' && ours.invested !== null;
         // Where some payments are missing, a sum of none of them is not a zero.
-        const onRecord = (sum: Decimal): string | null =>
-          known || !sum.isZero() ? decimalStringOf(sum) : null;
+        const onRecord = (sum: Decimal, isWhole: boolean): string | null =>
+          isWhole || !sum.isZero() ? decimalStringOf(sum) : null;
         return {
           asOf: said.asOf,
           source: said.source,
@@ -98,8 +116,8 @@ export function besideStatements(
           },
           ours: {
             committed: read(commitment),
-            paidIn: onRecord(now.contributions),
-            distributions: onRecord(now.distributions),
+            paidIn: onRecord(now.contributions, known),
+            distributions: onRecord(now.distributions, known && ours.distributions !== null),
             unfunded: known ? str(unfunded(commitment, now.contributions, now.recallable)) : null,
             value: ours.nav,
             multiple: ours.grossMoic,

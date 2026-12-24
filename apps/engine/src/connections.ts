@@ -68,13 +68,19 @@ const LONGEST_WAIT_MS = 120_000;
 /** A file that is sent has longer the larger it is: these bytes a millisecond are a slow line's. */
 const SLOW_LINE_BYTES = 50;
 
-/** The kept files at `<address>/<hash>`, with the session of the page that opened the engine. */
+/**
+ * The kept files at `<address>/<hash>`, with the session of the page that opened the engine. A
+ * browser holds one session for all its tabs, and it can be another person's by now: each request
+ * says whose page it comes from, as the page's own saves do, so the store refuses it then.
+ */
 export function filesAt(
   address: string,
+  seat: string,
   send: typeof fetch = fetch,
   longestWaitMs = LONGEST_WAIT_MS,
 ): FilePort {
   const base = address.replace(/\/$/, '');
+  const from = { 'x-pb-seat': seat };
   const ask = async (
     asked: Asked,
     name: string,
@@ -90,16 +96,19 @@ export function filesAt(
   };
   return {
     async get(name) {
-      const answer = await ask('read', name, { method: 'GET' });
+      const answer = await ask('read', name, { method: 'GET', headers: from });
       return new Uint8Array(await reached(answer.arrayBuffer()));
     },
     async put(name, bytes) {
       const init = {
         method: 'PUT',
-        headers: { 'content-type': 'application/octet-stream' },
+        headers: { 'content-type': 'application/octet-stream', ...from },
         body: bytes as Uint8Array<ArrayBuffer>,
       };
-      await ask('saved', name, init, bytes.byteLength);
+      const answer = await ask('saved', name, init, bytes.byteLength);
+      // Its status has said that the file is kept. The rest is read because a browser takes the
+      // request for open until then, and ended it as a failed one when the time above was over.
+      await answer.arrayBuffer().catch(() => null);
     },
   };
 }
@@ -116,7 +125,9 @@ function keptDocuments(files: FilePort, clock: Clock): DocumentStore {
       if (!/^[0-9a-f]{64}$/.test(id)) throw new Error(NOT_KEPT);
       const bytes = await files.get(id);
       if (sha256(bytes) !== id)
-        throw new Error('This file has changed since it was put here, so it is not shown.');
+        throw notAnswered(
+          'This file did not come whole from the store, so it is not shown. Try again.',
+        );
       return bytes;
     },
     async put(folder, name, bytes) {

@@ -5,6 +5,9 @@ import {
   bookEntryBody,
   bookKind,
   bookRecordQuery,
+  bookSaleBody,
+  bookSaleStartQuery,
+  bookTotalsBody,
   bookUploadBody,
 } from '@pb/contracts';
 import type {
@@ -12,6 +15,7 @@ import type {
   BookReading,
   BookRecordCounts,
   BookRecordList,
+  BookSaleStart,
   BookUploadBody,
 } from '@pb/contracts';
 import { CurrentPrincipal, Roles } from '../auth/principal.js';
@@ -68,6 +72,19 @@ export class BookController {
     return this.service.file(principal, req.id ?? 'unknown', id);
   }
 
+  @Post('files/:id/totals')
+  @Roles('operations', 'deal_team', 'approver')
+  @HttpCode(200)
+  totals(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+  ): Promise<BookFile> {
+    const given = legible(parseOrProblem(bookTotalsBody, body, 'totals'));
+    return this.service.totals(principal, req.id ?? 'unknown', id, given);
+  }
+
   @Post('files/:id/commands')
   @Roles('operations', 'deal_team', 'approver')
   @HttpCode(200)
@@ -92,6 +109,29 @@ export class BookController {
     // The values are checked one by one, so what cannot be read is said beside its own field.
     const { values, ...said } = parseOrProblem(bookEntryBody, body, 'body');
     return this.service.entry(principal, req.id ?? 'unknown', { ...legible(said), values });
+  }
+
+  @Get('sales/start')
+  @Roles('operations', 'deal_team', 'approver')
+  saleStart(
+    @Query() query: Record<string, unknown>,
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+  ): Promise<BookSaleStart> {
+    const asked = parseOrProblem(bookSaleStartQuery, query, 'query');
+    return this.service.saleStart(principal, req.id ?? 'unknown', asked);
+  }
+
+  @Post('sales')
+  @Roles('operations', 'deal_team', 'approver')
+  @HttpCode(201)
+  sell(
+    @Body() body: unknown,
+    @CurrentPrincipal() principal: Principal,
+    @Req() req: RequestWithPrincipal,
+  ): Promise<BookFile> {
+    const { values, ...said } = parseOrProblem(bookSaleBody, body, 'body');
+    return this.service.sell(principal, req.id ?? 'unknown', { ...legible(said), values });
   }
 
   @Get('records')

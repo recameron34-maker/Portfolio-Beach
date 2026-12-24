@@ -1,0 +1,283 @@
+/* The team schedule (decision 0041 D32): which days, the month as a table and the days as a list.
+   Tokens only; scoped to pb-schedule-* and pb-month-*. The week is in week.css. */
+
+/* ---- Which days ---- */
+.pb-schedule-steps {
+  align-items: center;
+}
+.pb-schedule-go {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pb-space-1);
+  /* The first button is drawn without a frame: its arrow stands on the page's text edge. */
+  margin-left: calc(var(--pb-space-2) * -1);
+}
+.pb-schedule-period {
+  margin: 0;
+  font-size: var(--pb-text-lg);
+  line-height: var(--pb-text-lg-lh);
+  font-weight: 600;
+}
+.pb-schedule-body {
+  transition: opacity var(--pb-dur-fast) var(--pb-ease);
+}
+.pb-schedule-body[aria-busy='true'] {
+  opacity: 0.6;
+}
+/* What is said below them, that days are not shown, stands clear of what they end with. */
+.pb-schedule-body + .pb-meta {
+  margin-top: var(--pb-space-3);
+}
+
+/* ---- The month ---- */
+.pb-month {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.pb-month th {
+  padding: 0 var(--pb-space-2) var(--pb-space-2);
+  text-align: left;
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  font-weight: 600;
+  color: var(--pb-muted-strong);
+  border-bottom: 1px solid var(--pb-border-strong);
+}
+.pb-month td {
+  height: 104px;
+  padding: var(--pb-space-1) var(--pb-space-2) var(--pb-space-2);
+  vertical-align: top;
+  border-bottom: 1px solid var(--pb-border);
+}
+.pb-month td + td {
+  border-left: 1px solid var(--pb-hairline);
+}
+/* A month's own days read apart from the days around it, which are left empty. */
+.pb-month td.is-outside {
+  background: var(--pb-primary-tint-4);
+}
+.pb-month-number {
+  margin: 0 0 var(--pb-space-1);
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-lg-lh);
+  font-weight: 600;
+  color: var(--pb-muted-strong);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+/* Today: the accent over the day, and its number in ink. */
+.pb-month td.is-today {
+  box-shadow: inset 0 2px 0 var(--pb-brand-accent);
+}
+.pb-month td.is-today .pb-month-number {
+  color: var(--pb-text);
+}
+.pb-month ul {
+  display: grid;
+  gap: var(--pb-space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pb-month li {
+  display: grid;
+  overflow-wrap: anywhere;
+}
+.pb-month li.is-late {
+  padding-left: var(--pb-space-2);
+  box-shadow: inset 2px 0 0 var(--pb-watch);
+}
+.pb-month li > :is(a, span, button):first-child,
+.pb-schedule-what > :first-child {
+  font-weight: 500;
+}
+.pb-month li.is-done > :is(a, span, button):first-child,
+.pb-schedule-lines > li.is-done .pb-schedule-what > :first-child {
+  font-weight: 400;
+}
+.pb-month td > .pb-btn-quiet {
+  margin: var(--pb-space-1) 0 0 calc(var(--pb-space-2) * -1);
+}
+.pb-schedule-small {
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  color: var(--pb-muted-strong);
+}
+/* What the team wrote opens in a panel: a button that reads like the links around it. */
+.pb-schedule-open {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--pb-accent-ink);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline 1px rgba(var(--pb-accent-ink-rgb), 0.35);
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.pb-schedule-open:hover {
+  text-decoration-color: var(--pb-accent-ink);
+}
+
+/* The month of a phone: the days say how much is on them, and the chosen one is written out below. */
+.pb-month.is-short {
+  margin-bottom: var(--pb-space-5);
+}
+.pb-month.is-short th {
+  padding-inline: 0;
+  text-align: center;
+}
+.pb-month.is-short td {
+  height: auto;
+  padding: 0;
+}
+.pb-month.is-short button {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--pb-text);
+  font: inherit;
+  font-variant-numeric: tabular-nums lining-nums;
+  cursor: pointer;
+}
+.pb-month.is-short button[aria-pressed='true'] {
+  background: var(--pb-primary-tint-12);
+  font-weight: 600;
+}
+.pb-month-count {
+  min-height: var(--pb-text-sm-lh);
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  color: var(--pb-accent-ink);
+}
+.pb-month-count::after {
+  content: attr(data-count);
+}
+
+/* ---- The list ---- */
+.pb-schedule-earlier {
+  margin: 0 0 var(--pb-space-3) calc(var(--pb-space-2) * -1);
+}
+/* Days with nothing on them lead on: what comes next, and what before them is still open. While it is
+   looked for its line keeps the place, so that nothing below moves. */
+.pb-schedule-nearest,
+.pb-schedule-looking {
+  margin: var(--pb-space-1) 0;
+}
+.pb-schedule-nearest {
+  display: grid;
+  justify-items: start;
+}
+.pb-schedule-nearest > button {
+  margin-left: calc(var(--pb-space-2) * -1);
+  text-align: left;
+}
+.pb-schedule-nearest > p,
+.pb-schedule-looking {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+}
+.pb-schedule-nearest > p {
+  margin: 0;
+}
+.pb-schedule-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pb-schedule-lines > li {
+  display: grid;
+  grid-template-columns: 8.5rem minmax(0, 1fr) minmax(0, 14rem) 7rem;
+  gap: var(--pb-space-1) var(--pb-space-4);
+  align-items: baseline;
+  padding: var(--pb-space-2) 0;
+  border-top: 1px solid var(--pb-hairline);
+}
+.pb-schedule-lines > li:first-child {
+  border-top: 0;
+}
+.pb-schedule-kind,
+.pb-schedule-for {
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  color: var(--pb-muted-strong);
+  overflow-wrap: anywhere;
+}
+.pb-schedule-what {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  /* The choices side by side: stacked they would take half of the first screen. */
+  .pb-schedule-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pb-schedule-filters .fui-Dropdown {
+    min-width: 0;
+  }
+  .pb-schedule-lines > li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: var(--pb-space-3) 0;
+  }
+  .pb-schedule-kind {
+    grid-column: 1;
+  }
+  .pb-schedule-what,
+  .pb-schedule-for {
+    grid-column: 1 / -1;
+  }
+  /* A line of nobody's keeps no empty row, and how it stands is said beside what it is. */
+  .pb-schedule-for:empty,
+  .pb-schedule-state:empty {
+    display: none;
+  }
+  .pb-schedule-state {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .pb-schedule-steps .pb-toolbar-end {
+    margin-left: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pb-schedule-body {
+    transition: none;
+  }
+}
+
+/* ---- Rows pasted from a sheet ---- */
+.pb-pasted-words {
+  margin: var(--pb-space-4) 0 var(--pb-space-3);
+}
+.pb-pasted-words > p {
+  margin: 0;
+}
+.pb-pasted td {
+  vertical-align: top;
+}
+.pb-pasted-when {
+  min-width: 8rem;
+}
+.pb-pasted-what {
+  min-width: 11rem;
+  overflow-wrap: anywhere;
+}
+.pb-pasted-what .pb-meta,
+.pb-pasted-wrong {
+  display: block;
+}
+.pb-pasted-wrong {
+  min-width: 11rem;
+  color: var(--pb-bad-ink);
+}

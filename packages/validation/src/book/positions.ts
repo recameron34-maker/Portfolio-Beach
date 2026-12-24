@@ -2,7 +2,7 @@ import { D } from '@pb/calc';
 import type { BookFinding, BookKind } from '@pb/contracts';
 import { parseCellReference } from '@pb/xlsx';
 import { normalizeName } from '../linking.js';
-import { isMoney } from './columns.js';
+import { isMeasure, isMoney } from './columns.js';
 import type { BookField } from './kinds.js';
 import { inSentence, listed, moneyWords, say, spans, upper } from './say.js';
 import { DAY_OF } from './sections.js';
@@ -35,6 +35,8 @@ export interface PositionLine {
 export interface AddedLine<Line extends PositionLine> {
   line: Line;
   reason: string;
+  /** The line of the company over it, where that is what the position is read from. */
+  lead?: Line;
 }
 
 /** What two lines of one position cannot say differently. */
@@ -157,19 +159,19 @@ function together(
       findings: [],
     };
   }
-  const isMeasure = type === 'percent' || type === 'multiple';
+  const isOfLine = isMeasure(field);
   // A return on one line of several is that line's, not the position's.
-  if (distinct.size === 1 && (!isMeasure || all.length === lines.length))
+  if (distinct.size === 1 && (!isOfLine || all.length === lines.length))
     return { filled: asIs, findings: [] };
   if (key === 'note') return { filled: { ...asIs, value: [...distinct].join('; ') }, findings: [] };
   if (type === 'name' || type === 'text') return { filled: asIs, findings: [] };
-  const message = isMeasure
+  const message = isOfLine
     ? `The ${inSentence(label)} is given line by line, so none is read for the position.`
     : `The lines give different values for the ${inSentence(label)}, so none is read for the position.`;
   return {
     filled: none,
     findings: [
-      say(isMeasure ? 'lines_own' : 'lines_differ', isMeasure ? 'note' : 'warning', message, key),
+      say(isOfLine ? 'lines_own' : 'lines_differ', isOfLine ? 'note' : 'warning', message, key),
     ],
   };
 }
@@ -210,6 +212,67 @@ function addUp<Line extends PositionLine>(
   };
 }
 
+/** The one line of the company over the lines of its securities, or null. */
+function leadOf<Line extends PositionLine>(
+  group: readonly Line[],
+): { lead: Line; parts: Line[] } | null {
+  const parts = group.filter(({ part }) => part !== null);
+  const [lead, ...others] = group.filter(({ part }) => part === null);
+  return lead === undefined || others.length > 0 || parts.length === 0 ? null : { lead, parts };
+}
+
+/** The amounts that a line of the company leaves to the lines of its securities. */
+const leftTo = (lead: PositionLine, parts: readonly PositionLine[]): BookField[] =>
+  [...new Map(parts.flatMap(({ values }) => [...values])).values()]
+    .map(({ field }) => field)
+    .filter(
+      (field) =>
+        isMoney(field) &&
+        valueOf(lead, field.key) === null &&
+        parts.some((line) => valueOf(line, field.key) !== null),
+    );
+
+const currenciesOf = (lines: readonly PositionLine[]): string[] => [
+  ...new Set(lines.flatMap((line) => valueOf(line, 'currency') ?? [])),
+];
+
+/**
+ * Gives a line of the company what only its securities say: their figures added up, and their day.
+ * It is done before anything is said to be missing, and never across currencies. What is left are
+ * the lines somebody has to answer for: a security leaves its vehicle and its day to that line.
+ */
+export function takeFromParts<Line extends PositionLine>(
+  kind: BookKind,
+  lines: readonly Line[],
+): readonly Line[] {
+  if (!lines.some(({ part }) => part !== null)) return lines;
+  const led = new Set<Line>();
+  for (const group of groupsOf(kind, lines)) {
+    const { lead, parts = [] } = leadOf(group) ?? {};
+    if (lead === undefined || currenciesOf(group).length > 1) continue;
+    for (const part of parts) led.add(part);
+    const taken = leftTo(lead, parts);
+    const fields = new Map(parts.flatMap(({ values }) => [...values]));
+    for (const [key, { field }] of fields) {
+      if (valueOf(lead, key) !== null) continue;
+      // A cell of its own that could not be read says so, and is not passed over.
+      if (lead.findings.some((said) => said.severity === 'error' && said.field === key)) continue;
+      const { filled, findings } = together(field, parts);
+      lead.values.set(key, filled);
+      lead.findings.push(...findings);
+    }
+    if (taken.length === 0) continue;
+    const what = listed(taken.map(({ label }) => `the ${inSentence(label)}`));
+    const how =
+      parts.length > 1
+        ? `${taken.length > 1 ? 'they are' : 'it is'} added up from its securities`
+        : `${taken.length > 1 ? 'they are' : 'it is'} read from its security`;
+    const message = `Row ${lead.row} does not give ${what} itself: ${how} on ${rowsOf(parts)}.`;
+    lead.findings.push(say('lines_added', 'note', message));
+  }
+  return lines.filter((line) => !led.has(line));
+}
+
 /** Findings without the ones that say the same of the same thing, as each line does of the sheet. */
 function once(findings: readonly BookFinding[]): BookFinding[] {
   const said = new Set<string>();
@@ -229,7 +292,8 @@ function checkLead<Line extends PositionLine>(lead: Line, parts: readonly Line[]
     const sum = own.reduce((all, one) => all.plus(one), D('0'));
     if (sum.eq(value)) continue;
     const label = inSentence(field.label);
-    const message = `Row ${lead.row} gives a ${label} of ${moneyWords(value)}, and its securities on ${rowsOf(parts)} add up to ${moneyWords(sum.toFixed(2))}. Leave out row ${lead.row} or the rows under it, whichever is wrong.`;
+    const where = parts.every(({ row }) => row < lead.row) ? 'over' : 'under';
+    const message = `Row ${lead.row} gives a ${label} of ${moneyWords(value)}, and its securities on ${rowsOf(parts)} add up to ${moneyWords(sum.toFixed(2))}. Leave out row ${lead.row} or the rows ${where} it, whichever is wrong.`;
     return [say('lines_disagree', 'error', message, key, cell)];
   }
   return [];
@@ -251,16 +315,17 @@ export function positionsOf<Line extends PositionLine>(
   for (const group of groupsOf(kind, lines)) {
     const [first] = group;
     if (first === undefined) continue;
-    const parts = group.filter(({ part }) => part !== null);
-    const [lead, ...others] = group.filter(({ part }) => part === null);
-    if (lead !== undefined && others.length === 0 && parts.length > 0) {
+    const led = leadOf(group);
+    const currencies = currenciesOf(group);
+    if (led !== null && (currencies.length <= 1 || leftTo(led.lead, led.parts).length === 0)) {
+      const { lead, parts } = led;
+      const isTaken = lead.findings.some(({ code }) => code === 'lines_added');
       kept.set(lead, { ...lead, findings: [...checkLead(lead, parts), ...lead.findings] });
-      const reason = `It is one security of the position on row ${lead.row}, which has it added up already.`;
-      added.push(...parts.map((line) => ({ line, reason })));
+      const reason = `It is one security of the position on row ${lead.row}, ${isTaken ? 'and is added to it' : 'which has it added up already'}.`;
+      added.push(...parts.map((line) => ({ line, reason, lead })));
       continue;
     }
-    const by = group.length > 1 ? toldBy(group) : null;
-    const currencies = [...new Set(group.flatMap((line) => valueOf(line, 'currency') ?? []))];
+    const by = led !== null ? 'part' : group.length > 1 ? toldBy(group) : null;
     if (by === null || currencies.length > 1) {
       const message = `${upper(rowsOf(group))} are lines of one position in ${listed(currencies)}, so they cannot be added up. Give the position on one row, in one currency.`;
       const apart = by === null ? [] : [say('lines_apart', 'error', message, 'currency')];

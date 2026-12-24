@@ -79,6 +79,26 @@
   white-space: nowrap;
   font-weight: 600;
 }
+/* A logo is mostly a picture on a white ground: multiplied, the white takes the colour behind it. */
+.pb-private-logo {
+  display: block;
+  min-width: 0;
+  max-width: min(200px, 100%);
+  max-height: 32px;
+  object-fit: contain;
+  object-position: left center;
+  mix-blend-mode: multiply;
+}
+/* It keeps its height, so that the menu does not move when the picture comes. */
+.pb-drawer-firm {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  margin: 0 var(--pb-space-2) var(--pb-space-2);
+}
+.pb-drawer-firm:empty {
+  display: none;
+}
 .pb-save-sign {
   --pb-sign: var(--pb-muted);
   display: inline-flex;
@@ -129,6 +149,12 @@
 }
 .pb-private-lost > .pb-notice-action {
   margin-left: 0;
+}
+
+/* On Add files: what of the earlier portal's rows is not read here, a line for each reason. */
+.pb-earlier-stays {
+  margin: var(--pb-space-4) 0 var(--pb-space-2);
+  color: var(--pb-muted-strong);
 }
 
 /* The lock screen: a modal dialog as large as the window, with nothing of the page behind it. */
@@ -182,10 +208,41 @@
   width: 100%;
   height: 8px;
 }
+.pb-team-logo {
+  display: grid;
+  gap: var(--pb-space-1);
+  margin: var(--pb-space-3) 0;
+}
 .pb-team-file {
   display: block;
   margin-top: var(--pb-space-1);
 }
 .pb-team-file [aria-disabled='true'] {
   opacity: 0.5;
+}
+
+/* The guide: the list of the start card, with text to be read where that has a hint beside a name. */
+.pb-start-list.pb-guide > li {
+  grid-template-columns: 2ch 21ch minmax(0, 72ch);
+}
+/* Without its number a step keeps the room of one, so what the steps say lines up down the page. */
+.pb-start-list.pb-guide-loose > li {
+  grid-template-columns: calc(23ch + var(--pb-space-3)) minmax(0, 72ch);
+}
+.pb-start-list.pb-guide-loose > li::before {
+  content: none;
+}
+.pb-guide .pb-start-gives {
+  color: var(--pb-text);
+}
+@media (max-width: 760px) {
+  .pb-start-list.pb-guide > li {
+    grid-template-columns: 2ch minmax(0, 1fr);
+  }
+  .pb-start-list.pb-guide-loose > li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pb-guide-loose .pb-start-gives {
+    grid-column: 1;
+  }
 }

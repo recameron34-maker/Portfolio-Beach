@@ -31,6 +31,19 @@ export const PUBLIC_PATHS = ['/health/live', '/health/ready', '/api/v1/auth/mock
  */
 export const VALUATION_DETAIL_INVESTMENTS = 10;
 
+/** How many years of the team schedule are recorded: the one the book ends in and the two after it. */
+export const CALENDAR_YEARS = 3;
+/** A year in one answer, the most the calendar gives; recordedFrom of src/preview/routes/schedule.ts. */
+export const CALENDAR_MONTHS = 12;
+
+/** The first month of each recorded year: the first of them ends with the month of the book's day. */
+export function calendarYears(asOf) {
+  const [year, month] = asOf.split('-').map(Number);
+  return Array.from({ length: CALENDAR_YEARS }, (_, i) =>
+    new Date(Date.UTC(year + i - 1, month, 1)).toISOString().slice(0, 7),
+  );
+}
+
 /**
  * `${credential}|${METHOD} ${pathname}?${sorted query}`. Parameters are sorted by name in code
  * point order (not locale order, so every runtime agrees) and re-encoded, so the order a page
@@ -71,6 +84,21 @@ export function dealTypeCodes(taxonomy) {
   if (codes.length === 0) throw new Error('the taxonomy lists no active deal types');
   return codes;
 }
+
+/**
+ * The lists the demo takes a part out of itself where a page asks for more than is recorded: a
+ * search, a state, a vehicle (src/preview/narrow.ts). Each is whole in its first page; the recorder
+ * stops when one no longer is.
+ */
+export const WHOLE_LISTS = [
+  '/api/v1/vehicles',
+  '/api/v1/clients',
+  withQuery('/api/v1/sponsors', { limit: LIST_LIMIT }),
+  withQuery('/api/v1/investments', { limit: LIST_LIMIT }),
+  withQuery('/api/v1/valuations', { limit: LIST_LIMIT }),
+  withQuery('/api/v1/capital-notices', { limit: LIST_LIMIT }),
+  withQuery('/api/v1/audit/events', { limit: AUDIT_LIMIT }),
+];
 
 const segment = (prefix, id, suffix = '') => `${prefix}/${encodeURIComponent(id)}${suffix}`;
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -130,15 +158,20 @@ export function buildPlan(dataset, { dealTypes }) {
         name: 'portfolio aggregates',
         paths: [
           '/api/v1/vehicles',
+          // Every company once, whoever holds it (decision 0041, D27); the page narrows it.
+          '/api/v1/companies',
+          // What each vehicle has left to invest: for those who read every client, 403 for others.
+          '/api/v1/capital-left',
+          // Where the limits stand: those of a vehicle for the same readers, a client's for its own.
+          '/api/v1/limits',
           withQuery('/api/v1/sponsors', { limit: LIST_LIMIT }),
           '/api/v1/analytics/summary',
           // Value creation and entry metrics (M13, M20): the two tabs read one answer and filter,
-          // roll up and sort it in the page, and the export replays the recorded CSV, narrowed in
-          // the shim to the rows the view's filters leave (src/preview/routes/valueCreation.ts),
-          // so each credential's own rows (the wall decides) are all the preview needs: no
-          // recording per filter.
+          // roll up and sort it in the page, so each credential's own rows (the wall decides) are
+          // all the preview needs: no recording per filter.
           '/api/v1/analytics/value-creation',
-          '/api/v1/analytics/value-creation/export',
+          // Parts sold (docs/08 rule 27.2), below the realized positions.
+          '/api/v1/analytics/parts-sold',
           '/api/v1/monitoring/watchlist',
           '/api/v1/reports/weekly',
           '/api/v1/commitments',
@@ -153,6 +186,8 @@ export function buildPlan(dataset, { dealTypes }) {
         name: 'audit trail',
         recordFirst: true,
         paths: [
+          // Who and what the trail can be narrowed by (auditChoicesQuery).
+          '/api/v1/audit/choices',
           // As both pages open, and with what was only opened (auditQuery in src/app/queries.ts).
           ...[undefined, ...investmentIds].flatMap((entityId) =>
             ['changes', undefined].map((show) =>
@@ -166,6 +201,9 @@ export function buildPlan(dataset, { dealTypes }) {
         paths: [
           withQuery('/api/v1/valuations', { limit: LIST_LIMIT }),
           withQuery('/api/v1/capital-notices', { limit: LIST_LIMIT }),
+          // The ledger: every payment a reader sees, in one answer. The shim narrows it and adds up
+          // what is left (src/preview/routes/cashFlows.ts).
+          withQuery('/api/v1/cash-flows', { limit: LIST_LIMIT }),
         ],
       },
       // Intake is not recorded: its files, the weekly values files, the look-through runs and the
@@ -192,6 +230,34 @@ export function buildPlan(dataset, { dealTypes }) {
       {
         name: 'investment underwriting',
         paths: investmentIds.map((id) => segment('/api/v1/investments', id, '/underwriting')),
+      },
+      // Those that wait for a second person (decision 0041, D22): the shim draws the list from the
+      // reads above, and the probe holds it against the API's own answer.
+      {
+        name: 'underwriting waiting',
+        paths: ['/api/v1/underwriting-cases/waiting'],
+      },
+      // The Securities tab of a position (decision 0041, D21): its classes, today or on the day of
+      // its exit, and a sale of its company at the value the record starts from. Every position,
+      // so one that is no equity holding replays the API's own 422, a walled one its 404 and a
+      // role outside the routes its 403. A sale at a value somebody types is worked out over the
+      // recorded stack in the page (src/preview/routes/capitalStructure.ts). Each class the
+      // dataset seeds is recorded with its history.
+      {
+        name: 'investment securities',
+        paths: dataset.investments.map(({ id, exitDate }) =>
+          withQuery(segment('/api/v1/investments', id, '/securities'), {
+            asOf: exitDate ?? undefined,
+          }),
+        ),
+      },
+      {
+        name: 'investment capital structure',
+        paths: investmentIds.map((id) => segment('/api/v1/investments', id, '/capital-structure')),
+      },
+      {
+        name: 'security class detail',
+        paths: idsOf(dataset.securityClasses).map((id) => segment('/api/v1/security-classes', id)),
       },
       {
         name: 'investment valuations',
@@ -235,6 +301,22 @@ export function buildPlan(dataset, { dealTypes }) {
       {
         name: 'vehicle detail',
         paths: dataset.vehicles.map((v) => segment('/api/v1/vehicles', v.id)),
+      },
+      {
+        name: 'capital left',
+        paths: dataset.vehicles.map((v) => segment('/api/v1/capital-left', v.id)),
+      },
+      {
+        name: 'limits',
+        paths: [
+          ...dataset.vehicles.map((v) => withQuery('/api/v1/limits', { vehicleId: v.id })),
+          ...dataset.clients.map((c) => withQuery('/api/v1/limits', { clientId: c.id })),
+        ],
+      },
+      // Every company, so one that is held only behind a wall replays the API's own 404.
+      {
+        name: 'company detail',
+        paths: idsOf(dataset.portfolioCompanies).map((id) => segment('/api/v1/companies', id)),
       },
       {
         name: 'sponsor detail',
@@ -294,11 +376,34 @@ export function buildPlan(dataset, { dealTypes }) {
           ...idsOf(dataset.opportunities).map((id) => segment('/api/v1/opportunities', id)),
           // How each deal sits against the portfolio (docs/08 section 8): the radar chart's figures.
           ...idsOf(dataset.opportunities).map((id) => segment('/api/v1/opportunities', id, '/fit')),
+          // What each deal would do to the limits of whoever takes a part of it (docs/08 rule 27.5).
+          ...idsOf(dataset.opportunities).map((id) =>
+            segment('/api/v1/opportunities', id, '/limits'),
+          ),
         ],
       },
       {
         name: 'closings',
         paths: idsOf(dataset.closings).map((id) => segment('/api/v1/closings', id)),
+      },
+      // My work (decision 0041 D32) is worked out in the page from the lists above as the session
+      // stands (src/preview/routes/work.ts). The API's own answer is recorded beside it, so the
+      // probe can hold the demo's opening list against it, line by line.
+      { name: 'my work', paths: [withQuery('/api/v1/work', { who: 'everyone' })] },
+      // The team schedule (docs/18 section 26): the days of the records, a year in each answer,
+      // which the shim cuts to the months asked for, and the made-up tasks and entries the
+      // session opens on (src/preview/routes/schedule.ts), each as its reader is shown it.
+      {
+        name: 'team schedule',
+        paths: [
+          ...calendarYears(dataset.asOf).map((month) =>
+            withQuery('/api/v1/calendar', { month, months: CALENDAR_MONTHS }),
+          ),
+          ...['open', 'done'].map((state) =>
+            withQuery('/api/v1/tasks', { state, limit: LIST_LIMIT }),
+          ),
+          ...idsOf(dataset.scheduleEntries).map((id) => segment('/api/v1/schedule-entries', id)),
+        ],
       },
     ],
   };

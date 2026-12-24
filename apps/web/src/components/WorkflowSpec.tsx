@@ -3,7 +3,8 @@ import type { Machine } from '@pb/workflows';
 import { humanizeState } from '../lib/states.js';
 import { stepRows } from '../lib/workflow-spec.js';
 import { plainWords } from './plain-words.js';
-import { Card, TableWrap } from './ui.js';
+import { TableWrap } from './TableWrap.js';
+import { Card } from './ui.js';
 
 /*
  * A workflow as built and tested in packages/workflows (docs/18): every step, who may take it and
@@ -25,14 +26,19 @@ export function WorkflowSpec({
   detail: string;
 }): ReactNode {
   const rows = stepRows(machine);
+  const others = (machine.entries ?? []).filter((state) => state !== machine.initial);
   return (
     <Card testId={`workflow-${machine.name}`}>
       <details className="pb-details pb-workflow-spec">
         <summary>{summary}</summary>
         <p className="pb-meta">
-          {detail} Starts at {humanizeState(machine.initial)}; anything not listed is refused.
+          {detail} Starts at {humanizeState(machine.initial)}
+          {others.length === 0
+            ? ''
+            : `, or where it stands when it is brought in (${others.map(humanizeState).join(', ')})`}
+          ; anything not listed is refused.
         </p>
-        <TableWrap label={`${title}: steps`}>
+        <TableWrap label={`${title}: steps`} file={{ none: 'how something works' }}>
           <table className="pb-table" aria-label={`${title}: steps`}>
             <thead>
               <tr>

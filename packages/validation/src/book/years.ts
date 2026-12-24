@@ -322,7 +322,8 @@ export function withYears(
   table: GridTable,
   upTo: () => UpTo | null,
 ): YearsTaken & { table: GridTable } {
-  const all = table.columns.filter(({ heading }) => isDay(heading));
+  // "Change in Q3" is no day: it stands beside the quarters and is worked out from them.
+  const all = table.columns.filter(({ heading }) => isDay(heading) && !heading.flags.has('change'));
   if (all.length === 0) return { table, taken: [], open: null };
   // A quarter with nothing under it yet is still to come, and says nothing of the others.
   const filled = all.filter((column) => isFilled(table, column));

@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react';
 import { Link, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import type { DealStage, OpportunityDetail } from '@pb/contracts';
+import type { DealStage, OpportunityDetail, RecordRef } from '@pb/contracts';
 import { ApiError } from '../../api/client.js';
 import { meQuery } from '../../app/queries.js';
+import { TablesOf } from '../../components/DownloadTable.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Breadcrumbs,
@@ -17,30 +19,29 @@ import {
   SectionHeader,
   SimulatedBadge,
   StatTile,
-  TableWrap,
 } from '../../components/ui.js';
 import { StepStrip } from '../../components/StepStrip.js';
 import { ActionLogCard, ActionStatus } from '../../components/WorkflowActions.js';
-import {
-  formatDate,
-  formatDateTime,
-  formatMoneyM,
-  labelOf,
-  MISSING,
-  plural,
-} from '../../lib/format.js';
+import { formatDate, formatDateTime, formatMoneyM, labelOf, MISSING } from '../../lib/format.js';
 import { humanizeState } from '../../lib/states.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { useActionLog } from '../../lib/workflow.js';
 import { EditRecordButton } from '../book/RecordButton.js';
+import { DocumentsCard } from '../documents/DocumentsCard.js';
+import { NotesCard } from '../notes/NotesCard.js';
+import { RecordComments } from '../work/Comments.js';
+import { RecordTasks } from '../work/Tasks.js';
 import { AllocationsEditor } from './AllocationsEditor.js';
 import { opportunityQuery } from './api.js';
 import { DealFitCard } from './DealFit.js';
+import { DealLimitsCard } from './DealLimits.js';
 import { DealPositionsCard } from './DealPositions.js';
 import { DiligenceTasksCard } from './DiligenceTasks.js';
 import { IcDecisionsCard } from './IcDecisions.js';
 import {
   agingHint,
+  broughtInHint,
+  daysWords,
   allocationsLock,
   gateLines,
   isAging,
@@ -50,6 +51,8 @@ import {
 } from './pipeline.js';
 import { StageActions } from './StageActions.js';
 import { closingTone } from '../../lib/states.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import './pipeline.css';
 
 const TRAIL = [{ label: 'Pipeline', to: '/pipeline' }];
@@ -75,14 +78,16 @@ function StageStrip({ stage }: { stage: DealStage }): ReactNode {
 export function StageWord({
   stage,
   daysInStage,
+  broughtIn = false,
 }: {
   stage: DealStage;
   daysInStage: number;
+  broughtIn?: boolean;
 }): ReactNode {
   const settled = stage === 'Closed' || stage === 'Passed';
   const word = settled
     ? humanizeState(stage)
-    : `${humanizeState(stage)}, ${plural(daysInStage, 'day')}`;
+    : `${humanizeState(stage)}, ${daysWords({ daysInStage, broughtIn })}`;
   const hint = agingHint(stage, daysInStage);
   return (
     <span className="pb-pipe-stage" title={hint ?? undefined}>
@@ -121,6 +126,15 @@ function GatesCard({ detail }: { detail: OpportunityDetail }): ReactNode {
   );
 }
 
+const STAGE_MOVES: readonly FileColumn<OpportunityDetail['stageHistory'][number]>[] = [
+  ['When', 'moment', (h) => h.changedAt],
+  ['From', 'text', (h) => (h.fromStage === null ? null : humanizeState(h.fromStage))],
+  ['To', 'text', (h) => humanizeState(h.toStage)],
+  ['Command', 'text', (h) => humanizeState(h.command)],
+  ['By', 'text', (h) => h.changedBy.name],
+  ['Reason', 'text', (h) => h.reason],
+];
+
 function HistoryCard({ detail }: { detail: OpportunityDetail }): ReactNode {
   const rows = [...detail.stageHistory].sort((a, b) => b.changedAt.localeCompare(a.changedAt));
   return (
@@ -131,7 +145,7 @@ function HistoryCard({ detail }: { detail: OpportunityDetail }): ReactNode {
       {rows.length === 0 ? (
         <p className="pb-meta">No stage changes recorded.</p>
       ) : (
-        <TableWrap label="Stage history">
+        <TableWrap label="Stage history" file={tableFile('opportunity.stages', STAGE_MOVES, rows)}>
           <table className="pb-table" aria-label="Stage history">
             <thead>
               <tr>
@@ -206,6 +220,14 @@ function ClosingSummaryCard({ detail }: { detail: OpportunityDetail }): ReactNod
   );
 }
 
+/** What the deal's documents say while there is none. */
+const noPapers = (adds: boolean): { title: string; detail: string } => ({
+  title: 'No documents for this deal',
+  detail: adds
+    ? 'Add what the deal is judged on: the investment memo, reports, letters and drafts. When it closes they are found from its position too.'
+    : 'What the deal is judged on is kept here once it is added, and is found from its position too when it closes.',
+});
+
 /**
  * The record facts after who and when: where the deal came from, its sector, geography and
  * currency. A fact the record lacks keeps its name and shows the missing placeholder (docs/06).
@@ -235,6 +257,12 @@ function Body({
   const log = useActionLog();
   const requiredOpen = detail.gates.diligence.requiredOpen;
   const agingNote = agingHint(detail.stage, detail.daysInStage);
+  const about: RecordRef = {
+    entity: 'deal.opportunity',
+    id: detail.id,
+    name: detail.name,
+    under: null,
+  };
   return (
     <div data-testid="opportunity-detail">
       <PageHeader
@@ -250,7 +278,11 @@ function Body({
         }
         actions={
           <span className="pb-pipe-head-actions">
-            <StageWord stage={detail.stage} daysInStage={detail.daysInStage} />
+            <StageWord
+              stage={detail.stage}
+              daysInStage={detail.daysInStage}
+              broughtIn={detail.broughtIn}
+            />
             <StageActions detail={detail} roles={roles} log={log} />
             {/* A closed deal lives on in its positions, and one that was passed is history. */}
             {detail.stage === 'Closed' || detail.stage === 'Passed' ? null : (
@@ -270,8 +302,8 @@ function Body({
         />
         <StatTile
           label="Days in stage"
-          value={String(detail.daysInStage)}
-          hint={agingNote ?? undefined}
+          value={`${detail.daysInStage}${detail.broughtIn ? '+' : ''}`}
+          hint={agingNote ?? broughtInHint(detail) ?? undefined}
           tone={agingNote === null ? undefined : 'watch'}
         />
         <StatTile
@@ -299,6 +331,17 @@ function Body({
       </div>
       <DealPositionsCard detail={detail} onSaid={log.record} />
       <GatesCard detail={detail} />
+      <DocumentsCard
+        home={{ opportunityId: detail.id }}
+        empty={noPapers}
+        onSaid={log.list}
+        testId="opportunity-documents"
+      />
+      <NotesCard
+        about={{ kind: 'deal', id: detail.id, name: detail.name, sponsor: detail.sponsor }}
+        onSaid={log.list}
+        testId="opportunity-notes"
+      />
       <DiligenceTasksCard
         opportunityId={detail.id}
         tasks={detail.diligenceTasks}
@@ -326,9 +369,16 @@ function Body({
           lock={allocationsLock(detail.stage, detail.closing)}
         />
       </div>
+      <DealLimitsCard detail={detail} />
       <DealFitCard detail={detail} />
       <HistoryCard detail={detail} />
       <ClosingSummaryCard detail={detail} />
+      <RecordTasks
+        about={about}
+        title="Other tasks"
+        empty="What is to be done on this deal beside its diligence tasks stands here until it is done."
+      />
+      <RecordComments about={about} />
       <ActionLogCard entries={log.entries} />
     </div>
   );
@@ -337,9 +387,9 @@ function Body({
 /**
  * One opportunity (docs/04 M5): the stage and its commands of docs/18 section 4 in the header, the
  * stage strip and figures, the positions a closed deal became, the gates the commands check (the
- * operations confirmation of the closing among them), the diligence tasks, IC decisions beside the allocations (read only while
- * the closing is confirmed), the portfolio fit, stage history and the closing summary with the
- * way to the closing page.
+ * operations confirmation of the closing among them), the deal's documents, the diligence tasks,
+ * IC decisions beside the allocations (read only while the closing is confirmed), the portfolio
+ * fit, stage history and the closing summary with the way to the closing page.
  */
 export function OpportunityPage(): ReactNode {
   const { id } = useParams({ from: '/app/pipeline/$id' });
@@ -369,5 +419,9 @@ export function OpportunityPage(): ReactNode {
       </>
     );
   }
-  return <Body detail={q.data} roles={me.data?.roles ?? []} />;
+  return (
+    <TablesOf id={id} name={`${q.data.name}: ${q.data.companyName}`}>
+      <Body detail={q.data} roles={me.data?.roles ?? []} />
+    </TablesOf>
+  );
 }

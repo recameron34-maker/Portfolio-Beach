@@ -1,10 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, gte, inArray, lte, max } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNotNull, lte, max } from 'drizzle-orm';
 import type { AdapterSet, Principal } from '@pb/adapters';
-import { D, addDays, alignedQuarterEnd, isQuarterEnd } from '@pb/calc';
+import { addDays, alignedQuarterEnd, isQuarterEnd } from '@pb/calc';
 import {
   API_PREFIX,
   ROUTES,
+  fairValueRefusal,
   valuationApprovalDecision,
   valuationApprovalStep,
   valuationLockText,
@@ -30,6 +31,7 @@ import {
   keepSuggestionKeys,
   sourceReviewersOf,
   valuationMachine,
+  periodOfValue,
 } from '@pb/workflows';
 import { fmtDate } from '../common/dates.js';
 import { valuationLockHash } from '../common/lock.js';
@@ -162,6 +164,18 @@ export interface DraftOrigin {
   suggestionId: string;
 }
 
+/** The amount a version may carry for its position: above zero, or zero from the day it was sold on. */
+function requireFairValue(
+  fairValue: string,
+  at: { periodEnd: string; exitDate: string | null },
+): void {
+  const refusal = fairValueRefusal(fairValue, at);
+  if (refusal !== null)
+    throw new ProblemError(400, 'validation', 'Invalid body', [
+      { path: 'fairValue', message: refusal },
+    ]);
+}
+
 /** A valuation_method code by its shape; whether the taxonomy carries it is checked in the transaction. */
 function requireMethodCode(method: string): void {
   if (!METHOD_CODE.test(method))
@@ -180,14 +194,16 @@ export class ValuationWorkflowService {
   ) {}
 
   /**
-   * The "(new) to Draft" row of docs/18 section 1. The investment must be visible and active
-   * (404 otherwise, never a hint that it exists), the period end a quarter end or within the
+   * The "(new) to Draft" row of docs/18 section 1. The investment must be visible (404 otherwise,
+   * never a hint that it exists), sold since or not; the period end a quarter end or within the
    * tolerance of one (the quarter the version reports for, alignedQuarterEnd), on or after the
-   * entry date; the fair value above zero and the method a valuation_method code on the taxonomy.
+   * entry date; the fair value above zero, or zero from the day the investment was sold on, when a
+   * mark says what is still owed for it (docs/08 section 2); and the method a valuation_method
+   * code on the taxonomy.
    * One chain per investment and quarter: a Locked version must be reopened first and a version
    * in progress continued. The version number follows the period end's highest; when another
    * writer takes that number first the unique key refuses the insert and the answer is 409, never
-   * a 500. The fair value is one the column stores exactly as sent (the contract's positiveMoney),
+   * a 500. The fair value is one the column stores exactly as sent (the contract's fairValueMoney),
    * and the audit event records the method and the value read back from the row written. Nobody
    * has prepared the Draft yet (prepared_by stays null until the prepare command), so whoever
    * starts it on the board may still be the one who prepares it.
@@ -204,7 +220,7 @@ export class ValuationWorkflowService {
     );
   }
 
-  /** What a create is refused for before anything is read: the period end, the value and the method's shape. */
+  /** What a create is refused for before anything is read: the period end and the method's shape. */
   private requireCreatable(body: ValuationCreateBody): { quarterEnd: string; tolerance: number } {
     const tolerance = this.board.tolerance();
     const quarterEnd = alignedQuarterEnd(body.periodEnd, tolerance);
@@ -212,10 +228,6 @@ export class ValuationWorkflowService {
       throw precondition(
         `valuation: the period end must be a quarter end or within ${tolerance} days of one`,
       );
-    if (!D(body.fairValue).gt(0))
-      throw new ProblemError(400, 'validation', 'Invalid body', [
-        { path: 'fairValue', message: 'Must be above zero' },
-      ]);
     requireMethodCode(body.method);
     return { quarterEnd, tolerance };
   }
@@ -239,14 +251,15 @@ export class ValuationWorkflowService {
         .select({
           id: schema.investment.id,
           investmentNumber: schema.investment.investmentNumber,
-          isActive: schema.investment.isActive,
           entryDate: schema.investment.entryDate,
+          exitDate: schema.investment.exitDate,
           entryDateBasis: schema.investment.entryDateBasis,
         })
         .from(schema.investment)
         .where(eq(schema.investment.id, body.investmentId))
     )[0];
-    if (!position?.isActive) throw new ProblemError(404, 'not-found', 'Investment not found');
+    if (position === undefined) throw new ProblemError(404, 'not-found', 'Investment not found');
+    requireFairValue(body.fairValue, { periodEnd: body.periodEnd, exitDate: position.exitDate });
     await this.requireMethod(tx, body.method);
     if (body.periodEnd < position.entryDate)
       throw precondition(
@@ -255,7 +268,7 @@ export class ValuationWorkflowService {
           : `valuation: the record knows this investment only from ${fmtDate(position.entryDate)}, and nobody gave its investment date; give that date first if it was held at this period end`,
       );
 
-    const chain = await this.sameQuarter(tx, body.investmentId, quarterEnd, tolerance);
+    const chain = await this.samePeriod(tx, body.investmentId, body.periodEnd, tolerance);
     if (chain.some((v) => v.state === 'Locked'))
       throw precondition(
         'valuation: a Locked version exists for this investment and quarter; reopen it to start a new version',
@@ -369,14 +382,13 @@ export class ValuationWorkflowService {
         'workflow-transition',
         `valuation: edit is not allowed from ${from}; only a Draft can be edited`,
       );
-    const position = (
-      await tx
-        .select({ investmentNumber: schema.investment.investmentNumber })
-        .from(schema.investment)
-        .where(eq(schema.investment.id, locked.investmentId))
-    )[0];
-    if (position === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
+    const position = await this.positionOf(tx, locked);
     const patch = change(this.storedInputs(locked.inputs));
+    if (patch.fairValue !== undefined)
+      requireFairValue(patch.fairValue, {
+        periodEnd: locked.periodEnd,
+        exitDate: position.exitDate,
+      });
     if (patch.method !== undefined) await this.requireMethod(tx, patch.method);
 
     const written = await this.claim(tx, locked, from, patch);
@@ -484,13 +496,7 @@ export class ValuationWorkflowService {
       if (locked === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
       requireFreshRow(ifMatch, locked.rowVersion, 'valuation');
       const from = this.stateOf(locked);
-      const position = (
-        await tx
-          .select({ investmentNumber: schema.investment.investmentNumber })
-          .from(schema.investment)
-          .where(eq(schema.investment.id, locked.investmentId))
-      )[0];
-      if (position === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
+      const position = await this.positionOf(tx, locked);
 
       // The hash the lock would write, computed before the machine is asked so its precondition
       // sees it; every other command carries the hash the row holds.
@@ -501,7 +507,11 @@ export class ValuationWorkflowService {
         ...(body.reason !== undefined ? { reason: body.reason } : {}),
         record: {
           inputsComplete: locked.method.length > 0 && locked.fairValue.length > 0,
-          validationPassed: D(locked.fairValue).gt(0),
+          validationPassed:
+            fairValueRefusal(locked.fairValue, {
+              periodEnd: locked.periodEnd,
+              exitDate: position.exitDate,
+            }) === null,
           preparedBy: locked.preparedBy,
           lockHash,
           // Read for the two approvals that ask for it: no list bars nobody.
@@ -551,14 +561,9 @@ export class ValuationWorkflowService {
           break;
         case 'lock': {
           // One Locked version per investment and quarter: the partial unique index of migration
-          // 0004 guards the exact period end, the quarter rule (alignedQuarterEnd) is checked here.
+          // 0004 guards the exact period end, the rule of the quarter (periodOfValue) is checked here.
           const tolerance = this.board.tolerance();
-          const chain = await this.sameQuarter(
-            tx,
-            locked.investmentId,
-            alignedQuarterEnd(locked.periodEnd, tolerance),
-            tolerance,
-          );
+          const chain = await this.samePeriod(tx, locked.investmentId, locked.periodEnd, tolerance);
           if (chain.some((v) => v.state === 'Locked' && v.id !== locked.id))
             throw new ProblemError(
               409,
@@ -754,6 +759,20 @@ export class ValuationWorkflowService {
     }
   }
 
+  /** The position of a version, for its number and the day it was sold; 404 when it cannot be seen. */
+  private async positionOf(
+    tx: Tx,
+    version: Pick<LockedVersion, 'investmentId'>,
+  ): Promise<{ investmentNumber: string; exitDate: string | null }> {
+    const { investmentNumber, exitDate, id } = schema.investment;
+    const [position] = await tx
+      .select({ investmentNumber, exitDate })
+      .from(schema.investment)
+      .where(eq(id, version.investmentId));
+    if (position === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
+    return position;
+  }
+
   /** 400 on the method field unless the taxonomy carries the code as an active valuation method. */
   private async requireMethod(tx: Tx, method: string): Promise<void> {
     const term = (
@@ -811,12 +830,7 @@ export class ValuationWorkflowService {
   private async sourceReviewers(tx: Tx, locked: LockedVersion): Promise<string[]> {
     const tolerance = this.board.tolerance();
     return asSystemActor(tx, async (stx) => {
-      const chain = await this.sameQuarter(
-        stx,
-        locked.investmentId,
-        alignedQuarterEnd(locked.periodEnd, tolerance),
-        tolerance,
-      );
+      const chain = await this.samePeriod(stx, locked.investmentId, locked.periodEnd, tolerance);
       const accepted = await stx
         .select({
           state: schema.valuationSuggestion.state,
@@ -861,13 +875,17 @@ export class ValuationWorkflowService {
     return written;
   }
 
-  /** The versions of an investment that report for a quarter end (alignedQuarterEnd). */
-  private async sameQuarter(
+  /**
+   * The versions of an investment that share one value with a period end (periodOfValue): those that
+   * report for its quarter, and on a day it was sold on, all of it or a part, those of that day.
+   */
+  private async samePeriod(
     tx: Tx,
     investmentId: string,
-    quarterEnd: string,
+    periodEnd: string,
     tolerance: number,
   ): Promise<{ id: string; periodEnd: string; version: number; state: ValuationState }[]> {
+    const quarterEnd = alignedQuarterEnd(periodEnd, tolerance);
     const rows = await tx
       .select({
         id: valuation.id,
@@ -883,7 +901,27 @@ export class ValuationWorkflowService {
           lte(valuation.periodEnd, addDays(quarterEnd, tolerance)),
         ),
       );
-    return rows.filter((v) => alignedQuarterEnd(v.periodEnd, tolerance) === quarterEnd);
+    if (rows.every((v) => v.periodEnd === periodEnd)) return rows;
+    const { investment, positionStatement: said } = schema;
+    const exits = await tx
+      .select({ day: investment.exitDate })
+      .from(investment)
+      .where(eq(investment.id, investmentId));
+    const parts = await tx
+      .select({ day: said.asOf })
+      .from(said)
+      .where(
+        and(
+          eq(said.investmentId, investmentId),
+          eq(said.status, 'record_status.approved'),
+          isNotNull(said.shareSold),
+        ),
+      );
+    const saleDays = new Set(
+      [...exits, ...parts].flatMap(({ day }) => (day === null ? [] : [day])),
+    );
+    const period = periodOfValue(periodEnd, saleDays, tolerance);
+    return rows.filter((v) => periodOfValue(v.periodEnd, saleDays, tolerance) === period);
   }
 
   /** max(version) + 1 for the investment and the exact period end (the unique key of mon.valuation). */

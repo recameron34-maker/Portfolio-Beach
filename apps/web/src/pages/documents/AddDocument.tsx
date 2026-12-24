@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -14,50 +14,24 @@ import {
   Input,
   Option,
 } from '@fluentui/react-components';
+import { DocumentAdd16Regular } from '@fluentui/react-icons';
 import { taxonomyQuery } from '../../app/queries.js';
+import type { DocumentHome } from '../../app/queries.js';
 import { dialogSurfaceMotion, useReducedMotion } from '../../components/motion.js';
+import type { ActionLog } from '../../lib/workflow.js';
+import { useIsHere } from '../book/is-here.js';
 import { AddFile } from './AddFile.js';
 import type { FileSaid } from './AddFile.js';
-import { addedLine, docTypeLabel, docTypeOptions } from './documents.js';
+import { addedLine, docTypeLabel, docTypeOptions, FILES_TAKEN } from './documents.js';
 
-/**
- * Adds a file to the documents of one position, with what it is and the date it is about. Both
- * the wall of the position and its Documents tab reach the file through the link written here, so
- * the type is always asked: a file is filed for a position only with one (docs/18 section 6).
- */
-export function AddDocument({
-  investmentId,
-  onSaid,
-}: {
-  investmentId: string;
-  onSaid: (words: string) => void;
-}): ReactNode {
-  const [isOpen, setIsOpen] = useState(false);
-  return (
-    <>
-      <Button size="small" onClick={() => setIsOpen(true)}>
-        Add a document
-      </Button>
-      {/* Only while it is open: Fluent sets hidden stops for the Tab key around a page that has a
-          dialog, open or not. */}
-      {isOpen ? (
-        <DocumentForm
-          investmentId={investmentId}
-          onSaid={onSaid}
-          onClosed={() => setIsOpen(false)}
-        />
-      ) : null}
-    </>
-  );
-}
-
-function DocumentForm({
-  investmentId,
+/** What the file is and the date it is about, then the file itself. */
+function AddDialog({
+  home,
   onSaid,
   onClosed,
 }: {
-  investmentId: string;
-  onSaid: (words: string) => void;
+  home: DocumentHome;
+  onSaid: ActionLog['record'];
   onClosed: () => void;
 }): ReactNode {
   const taxonomy = useQuery(taxonomyQuery);
@@ -65,10 +39,16 @@ function DocumentForm({
   const [docType, setDocType] = useState('');
   const [periodEnd, setPeriodEnd] = useState('');
   const [said, setSaid] = useState<FileSaid | null>(null);
+  const isHere = useIsHere();
+  /** A refusal stays in the form; once that is closed, it stands beside the documents. */
+  const say = (next: FileSaid): void => {
+    if (isHere.current) setSaid(next);
+    else if (next.tone === 'error') onSaid('bad', `The file was not added. ${next.words}`);
+  };
   return (
     <Dialog
-      open
       surfaceMotion={motion}
+      open
       onOpenChange={(_e, d) => {
         if (!d.open) onClosed();
       }}
@@ -94,6 +74,7 @@ function DocumentForm({
             <Field label="The quarter or date it is about" hint="Optional.">
               <Input type="date" value={periodEnd} onChange={(_e, d) => setPeriodEnd(d.value)} />
             </Field>
+            <p className="pb-meta">{FILES_TAKEN}</p>
             {said === null ? null : (
               <p
                 className={said.tone === 'error' ? 'pb-notice pb-notice-bad' : 'pb-meta'}
@@ -105,28 +86,73 @@ function DocumentForm({
           </DialogContent>
           <DialogActions>
             <Button appearance="secondary" onClick={onClosed}>
-              Cancel
+              {/* A file on its way is added whether this stays open or not. */}
+              {said?.tone === 'none' ? 'Close' : 'Cancel'}
             </Button>
             <AddFile
               label="Choose the file"
               appearance="primary"
               disabled={docType === ''}
+              saysWhatItTakes={false}
               facts={{
                 docType,
-                investmentId,
+                ...home,
                 ...(periodEnd === '' ? {} : { periodEnd }),
               }}
-              onSaid={setSaid}
+              onSaid={say}
               onAdded={(result) => {
                 const words = addedLine(result);
-                if (result.document === null) return setSaid({ tone: 'error', words });
-                onClosed();
-                onSaid(words);
+                if (result.document === null) return say({ tone: 'error', words });
+                if (isHere.current) onClosed();
+                onSaid('good', words);
               }}
             />
           </DialogActions>
         </DialogBody>
       </DialogSurface>
     </Dialog>
+  );
+}
+
+/**
+ * Adds a file to the documents of one position or one deal, with what it is and the date it is
+ * about. The wall of that record and its list of documents reach the file through the link written
+ * here (docs/18 section 6).
+ */
+export function AddDocument({
+  home,
+  onSaid,
+}: {
+  home: DocumentHome;
+  onSaid: ActionLog['record'];
+}): ReactNode {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement | null>(null);
+  const captureButton = useCallback((el: HTMLButtonElement | null): void => {
+    button.current = el;
+  }, []);
+  // The dialog has no trigger of its own: when it closes, focus goes back to what opened it.
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (open || !returnFocus.current) return;
+    returnFocus.current = false;
+    button.current?.focus();
+  }, [open]);
+  return (
+    <>
+      <Button
+        ref={captureButton}
+        icon={<DocumentAdd16Regular />}
+        onClick={() => {
+          returnFocus.current = true;
+          setOpen(true);
+        }}
+      >
+        Add a document
+      </Button>
+      {/* In the page only while it is open: Fluent plants hidden stops for the keyboard around one
+          that is closed too, and a screen reader is not told of them. */}
+      {open ? <AddDialog home={home} onSaid={onSaid} onClosed={() => setOpen(false)} /> : null}
+    </>
   );
 }

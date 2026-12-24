@@ -16,15 +16,19 @@ export {
 export {
   writeWorkbook,
   writeStyledWorkbook,
+  writeTableWorkbook,
   validateSheetNames,
   sheetNameProblem,
   MAX_SHEET_NAME_LENGTH,
   MAX_CELL_TEXT_LENGTH,
   MAX_COLUMN_WIDTH,
+  type ColumnChoices,
   type SheetInput,
   type StyledCell,
   type StyledSheetInput,
   type StyledWorkbookInput,
+  type TableCell,
+  type TableSheetInput,
 } from './write.js';
 export {
   STYLE_NAMES,
@@ -32,6 +36,8 @@ export {
   NUMBER_STYLES,
   isStyleName,
   numberFormatOf,
+  type FormStyleName,
+  type HeadingShades,
   type StyleName,
   type TextStyleName,
   type NumberStyleName,

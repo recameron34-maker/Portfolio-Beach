@@ -1,13 +1,17 @@
 import type { BookKind, BookParty } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
-import { isFundLike, isVehicleLike } from './contents.js';
+import { isFundLike, isNumbered, isVehicleLike } from './contents.js';
 import { firstWord, headingKey, readHeading } from './headings.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
 import { fieldOfLabel } from './labels.js';
 import type { LineOver } from './line-over.js';
-import { termOf, wordsOfList } from './terms.js';
+import { canBePlanned, isOfPlans, planOf } from './plan-words.js';
+import type { BookQuestion } from './questions.js';
+import { listed, spans } from './say.js';
+import { termKey, termOf, wordsOfList } from './terms.js';
 import type { TermLists } from './terms.js';
+import { isHowFar } from './title-words.js';
 
 /*
  * What a name alone over a group of rows says of them (decision 0041, D7): their vehicle, their
@@ -39,10 +43,50 @@ export interface SectionInput {
   context: TermLists;
 }
 
-/** How far the investments or the deals of a group are, which is said of them elsewhere. */
-const HOW_FAR =
-  /^(?:(?:(?:fully|partially|partly) )?(?:un)?reali[sz]ed|(?:in)?active|exited|sold|current|former|legacy|live|open|closed|closing|on hold|paused|passed|declined|dead|lost|won|signed|approved|rejected|withdrawn|new|early stage|screening|due diligence|diligence|ic|investment committee|pre-ic|pending|completed|in progress|in process|in diligence|under review|pipeline|prospective|monitoring|written off|write-offs?)(?: (?:investments?|holdings?|positions?|companies|deals|funds|opportunities|projects|portfolio|stage))?$/i;
-export const isHowFar = (name: string): boolean => HOW_FAR.test(name);
+/** A name alone over a group of rows, by its row from 1. */
+export interface NamedRow {
+  row: number;
+  text: string;
+}
+
+/** How many names a question quotes. */
+const NAMES_SAID = 3;
+/** The question about names over groups of rows that could be of anything, asked once for them all. */
+export function askNames(names: readonly NamedRow[]): {
+  question: BookQuestion;
+  label: string;
+  reason: string;
+} {
+  const quoted = listed(names.slice(0, NAMES_SAID).map(({ text }) => `"${text}"`));
+  const rows = spans(names.map(({ row }) => row));
+  const which =
+    names.length === 1
+      ? `Row ${rows} (${quoted}) stands`
+      : `Rows ${rows} (${quoted}${names.length > NAMES_SAID ? ' and more' : ''}) stand`;
+  return {
+    question: 'sections',
+    label: 'The headings over the rows name',
+    reason: `${which} over a group of rows, and nothing says what a name there is of.`,
+  };
+}
+
+/** What figures are added up by: "By sector", "Geographic mix", "Vintage summary". */
+const DIMENSION =
+  '(?:sub-?)?(?:sector|industry|geograph(?:y|ic)|region(?:al)?|country|strategy|style|vintage(?: year)?|stage|currency)';
+const OF_SUMS = [
+  /^(?:our )?(?:top|largest|biggest) (?:\d{1,3}|five|ten|twenty|exposures?|positions?|holdings?|investments?|companies|funds?|managers?|sponsors?)\b/i,
+  new RegExp(
+    `\\bby (?:${DIMENSION}|year|sponsor|gp|manager|fund|vehicle|client|investor|(?:deal |fund |asset |investment )?(?:type|size|status)|asset class)$`,
+    'i',
+  ),
+  new RegExp(`^${DIMENSION} (?:summary|overview|analysis|distribution)$`, 'i'),
+  new RegExp(
+    `^(?:${DIMENSION}|portfolio|asset(?: class)?|sponsor|manager|fund|client|risk) (?:mix|split|breakdown|allocation|exposures?|concentration|diversification)$`,
+    'i',
+  ),
+];
+/** Whether a heading says that the rows under it add up others in another way. */
+export const isOfSums = (name: string): boolean => OF_SUMS.some((words) => words.test(name));
 
 /** The fields that name what a row is of, by kind: a row without any of them names nothing. */
 export const IDENTITY: Readonly<Record<BookKind, readonly string[]>> = {
@@ -62,7 +106,17 @@ export const IDENTITY: Readonly<Record<BookKind, readonly string[]>> = {
   contact: ['fullName', 'email'],
   deal: ['name', 'company'],
   fund_holding: ['company'],
+  base_case: ['company', 'investmentNumber'],
+  base_case_year: ['company', 'investmentNumber'],
+  commitment_plan: ['vehicle'],
+  security: ['company', 'investmentNumber'],
+  security_right: ['company', 'investmentNumber'],
+  reserve: ['vehicle'],
+  limit: ['vehicle', 'client'],
 };
+
+/** The fields that name an investment, or the fund it is in. */
+export const NAMES_INVESTMENT: ReadonlySet<string> = new Set(IDENTITY.cash_flow);
 
 /** The field that holds the day the figures of a kind are of. */
 export const DAY_OF: Partial<Record<BookKind, string>> = {
@@ -71,6 +125,9 @@ export const DAY_OF: Partial<Record<BookKind, string>> = {
   mark: 'asOf',
   statement: 'asOf',
   quarter: 'periodEnd',
+  fund_holding: 'asOf',
+  reserve: 'asOf',
+  limit: 'asOf',
 };
 
 /** A name without the numeral at its end: "Sample Beach II" and "Sample Beach III" are one family. */
@@ -89,12 +146,17 @@ export type SectionGives =
   | { is: 'given'; field: string; text: string }
   /** What it names is known, and a column gives that on each row. */
   | { is: 'in column'; field: string }
-  /** What its label says has no place in a record of the kind. */
-  | { is: 'placeless' }
+  /** What its label says, or the list its name is on, has no place in a record of the kind. */
+  | { is: 'placeless'; what?: string }
   /** It gives a figure, by the words of its label. */
   | { is: 'figure' }
   | { is: 'nobody' }
   | { is: 'how far' }
+  /** It says that what is under it is planned, or that it came true. */
+  | { is: 'planned' }
+  | { is: 'actual' }
+  /** It says that what is under it adds up other rows in another way. */
+  | { is: 'sums' }
   | { is: 'unknown' };
 
 const FIGURES: ReadonlySet<BookFieldType> = new Set([
@@ -102,6 +164,7 @@ const FIGURES: ReadonlySet<BookFieldType> = new Set([
   'signed',
   'percent',
   'multiple',
+  'quantity',
   'count',
 ]);
 
@@ -117,6 +180,31 @@ function sisters(rows: readonly AloneRow[]): ReadonlySet<string> {
   return new Set([...currencies].flatMap(([key, named]) => (named.size > 1 ? [key] : [])));
 }
 
+/** The lists whose values rows are grouped or added up by, as a person calls one of each. */
+export const GROUPED_BY: Readonly<Record<string, string>> = {
+  sector: 'sector',
+  geography: 'region',
+  strategy: 'strategy',
+  deal_type: 'type of deal',
+};
+/** What a name is by the list that has it: a sector, a region, a strategy. */
+export function groupedBy(name: string, context: TermLists): string | null {
+  const isOn = onLists(name, context);
+  return Object.entries(GROUPED_BY).find(([list]) => isOn(list))?.[1] ?? null;
+}
+/** Whether a name, or one of what it names, is on a list. */
+function onLists(name: string, context: TermLists): (domain: string) => boolean {
+  const one = singular(name);
+  const [key, keyOfOne] = [termKey(name), one === name ? null : termKey(one)];
+  return (domain) => {
+    const words = wordsOfList(context, domain);
+    return (
+      termOf(name, words, key) !== null ||
+      (keyOfOne !== null && termOf(one, words, keyOfOne) !== null)
+    );
+  };
+}
+
 /** What each heading over a group gives, by its label, by the rest of the file or by its form. */
 export function whatSectionsGive(
   rows: readonly AloneRow[],
@@ -128,6 +216,10 @@ export function whatSectionsGive(
   const terms = [...open.values()].filter(({ type }) => type === 'term');
   const families = rows.map(({ line }) => family(line.name));
   const unidentified = !IDENTITY[kind].some(gives);
+  const canPlan = canBePlanned(kind) || isOfPlans(kind);
+  // "Estimated" is planned beside "Actual", and over payments. Over values it is how they were made.
+  const isLoose =
+    kind === 'cash_flow' || rows.some(({ line }) => planOf(line, kind, false) === 'actual');
   const parted = sisters(rows);
   const give = (field: string, text: string): SectionGives =>
     open.has(field) ? { is: 'given', field, text } : { is: 'in column', field };
@@ -145,10 +237,8 @@ export function whatSectionsGive(
     return give(field.key, own ?? textOf(line));
   };
   const byForm = (name: string, i: number): string | null => {
-    for (const { key, domain = '' } of terms) {
-      const words = wordsOfList(context, domain);
-      if ((termOf(name, words) ?? termOf(singular(name), words)) !== null) return key;
-    }
+    const isOn = onLists(name, context);
+    for (const { key, domain = '' } of terms) if (isOn(domain)) return key;
     if (isHowFar(name)) return null;
     if (open.has('vehicle')) {
       const kin = families[i];
@@ -158,6 +248,9 @@ export function whatSectionsGive(
       const hasKin = kin !== null && families.filter((other) => other === kin).length > 1;
       if (hasKin && !isOfFund) return 'vehicle';
     }
+    // A look through several funds has each of them over what it holds.
+    if (kind === 'fund_holding' && open.has('fund') && (isFundLike(name) || isNumbered(name)))
+      return 'fund';
     if (unidentified && open.has('company'))
       return isFundLike(name) && open.has('fund') ? 'fund' : 'company';
     if (unidentified && open.has('fund')) return 'fund';
@@ -169,6 +262,9 @@ export function whatSectionsGive(
   };
   return rows.map(({ line, inColumn }, i): SectionGives => {
     const { name, label, isNobody } = line;
+    const plan = canPlan ? planOf(line, kind, isLoose) : null;
+    const isListed = PARTIES.some((party) => party !== inColumn && listed(party, line) !== null);
+    if (plan !== null && !isListed) return { is: plan };
     if (label !== null && !isNobody) return byLabel(line, label);
     const names = PARTIES.flatMap((party) => {
       const own = bookField(kind, party) === undefined ? null : listed(party, line);
@@ -177,11 +273,14 @@ export function whatSectionsGive(
     const known = names.find(({ party }) => open.has(party));
     if (known !== undefined) return give(known.party, known.own);
     if (isNobody) return { is: 'nobody' };
+    if (isOfSums(name)) return { is: 'sums' };
     const field = byForm(name, i);
     if (field !== null) return give(field, textOf(line));
     const other = names.find(({ party }) => party !== inColumn);
     if (other !== undefined) return give(other.party, other.own);
     if (isHowFar(name)) return { is: 'how far' };
-    return answer !== null && open.has(answer) ? give(answer, textOf(line)) : { is: 'unknown' };
+    if (answer !== null && open.has(answer)) return give(answer, textOf(line));
+    const what = groupedBy(name, context);
+    return what === null ? { is: 'unknown' } : { is: 'placeless', what };
   });
 }

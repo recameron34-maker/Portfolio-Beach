@@ -32,6 +32,19 @@ const VALUE_TOO = listOf(
     'remaining unrealized unrealised opening beginning starting reported estimated latest brought ' +
     'carried forward b c f',
 );
+/**
+ * What the last line of an IRR's working is called: the value of today, or what it would be sold
+ * for. A company can be called "Mark Capital", so these are for a type and a remark alone.
+ */
+const VALUE_NOW = listOf([...VALUE, 'fv rv tv mtm mark marks unrealized unrealised'].join(' '));
+const AS_IF_SOLD = listOf('hypothetical assumed notional deemed theoretical implied if');
+const VALUE_NOW_TOO = listOf(
+  [...VALUE_TOO, 'est today now year end quarter month equity'].join(' '),
+);
+const SOLD = listOf('exit sale sold liquidation realization realisation proceeds');
+/** "30 Sep", without the year that would make it a day by itself. */
+const IN_A_DAY =
+  /^(?:\d{1,4}|q[1-4]|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/;
 const COMMITMENT = listOf('commitment commitments unfunded uncalled undrawn');
 const COMMITMENT_TOO = listOf(
   'original initial new additional revised increase increased remaining available open outstanding',
@@ -112,13 +125,30 @@ export function ledgerLineOf(text: string, types: TermWords): LedgerLine | null 
   return named.types.size === 0 ? null : { is: 'total', ...named };
 }
 
+/** How something is shared out or worked out, and no value: a bill split "By NAV", a fee "on NAV". */
+const BY_WHAT = /^\W*(?:by|per|on|pro|based|using)\b/i;
+/** Whether a type or a remark says that its line is what the investment is worth: "Q3 mark", "NAV (est.)". */
+export function isValueNow(text: string): boolean {
+  if (BY_WHAT.test(text)) return false;
+  const words = wordsOf(text).filter((word) => !IN_A_DAY.test(word));
+  const has = (list: ReadonlySet<string>): boolean => words.some((word) => list.has(word));
+  const all = [VALUE_NOW, VALUE_NOW_TOO, AS_IF_SOLD, SOLD, FILL];
+  if (!words.every((word) => all.some((list) => list.has(word)))) return false;
+  // "Sale at NAV" was one, and "Assumed sale at NAV" was none.
+  return has(SOLD) ? has(AS_IF_SOLD) : has(VALUE_NOW);
+}
+
 /* ---- The flows by type ---- */
 
 type Amount = ReturnType<typeof D>;
 const ZERO: Amount = D('0');
 
 /** Money paid in, and money paid back. A total that names one type is often of its whole side. */
-const PAID_IN = ['flow_type.contribution', 'flow_type.fee', 'flow_type.expense'];
+export const PAID_IN: readonly string[] = [
+  'flow_type.contribution',
+  'flow_type.fee',
+  'flow_type.expense',
+];
 const PAID_BACK = [
   'flow_type.distribution',
   'flow_type.recallable',

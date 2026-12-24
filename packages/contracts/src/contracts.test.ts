@@ -128,10 +128,19 @@ describe('contracts', () => {
     expect(ok.data?.reported).toBeNull();
   });
 
-  it('carries a head office whole or as null, on the globe, with a two-letter country', () => {
+  it('carries a head office on the globe, or says why it is not on the map', () => {
     const hq = { city: 'Austin', country: 'US', latitude: 30.2672, longitude: -97.7431 };
-    expect(companyHq.safeParse(hq).success).toBe(true);
+    // An answer recorded before the reason travelled reads as one that is on the map.
+    expect(companyHq.parse(hq)).toEqual({ ...hq, unplaced: null });
     expect(investmentSummary.shape.hq.safeParse(null).success).toBe(true);
+    const nowhere = { ...hq, latitude: null, longitude: null };
+    for (const good of [
+      { ...nowhere, unplaced: 'city_not_listed' },
+      { ...nowhere, unplaced: 'several_cities' },
+      { ...nowhere, city: null, unplaced: 'no_city' },
+      { ...nowhere, country: null, unplaced: 'no_country' },
+    ])
+      expect(companyHq.safeParse(good).success, JSON.stringify(good)).toBe(true);
     for (const bad of [
       { ...hq, city: '' },
       { ...hq, country: 'usa' },
@@ -140,6 +149,10 @@ describe('contracts', () => {
       { ...hq, longitude: -180.5 },
       { ...hq, latitude: '30.2672' },
       { city: 'Austin', country: 'US' },
+      nowhere,
+      { ...hq, longitude: null },
+      { ...hq, unplaced: 'several_cities' },
+      { ...nowhere, city: null, country: null, unplaced: 'no_city' },
     ])
       expect(companyHq.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
     expect(investmentSummary.shape.hq.safeParse(undefined).success).toBe(false);
@@ -208,6 +221,16 @@ describe('contracts', () => {
     expect(pageQuery.safeParse({ cursor: 'SU5WLTAwMTI' }).success).toBe(true);
   });
 
+  it('refuses half of a character in a filter, which a view and the trail could not keep', () => {
+    const cedar = 'Cedar \u{1f332}';
+    expect(filterText.safeParse(cedar).success).toBe(true);
+    const halves = [cedar.slice(0, -1), `${cedar.slice(-1)} Cedar`];
+    for (const half of halves)
+      expect(filterText.safeParse(half).error?.issues.map(({ message }) => message)).toEqual([
+        'Half of a character is not allowed',
+      ]);
+  });
+
   it('reports a malformed date once, by its shape, and never runs the calendar on it', () => {
     for (const bad of ['2025-2-3', '20250630', '2025-06-30T00:00:00Z', '', 'today']) {
       const result = isoDate.safeParse(bad);
@@ -238,11 +261,14 @@ describe('contracts', () => {
       .flatMap((p) => Object.values(p) as { parameters: { name: string; schema: unknown }[] }[])
       .flatMap((op) => op.parameters)
       .filter((p) => ['asOf', 'periodEnd', 'dueFrom', 'dueTo'].includes(p.name));
-    // asOf on twenty-four routes (data health, the expected documents, the board and its export,
-    // the three value creation routes, the pacing view, the deal fit, the base case of a position
-    // and what is missing among them), periodEnd on six (valuations, valuation suggestions, documents,
-    // expected documents, the board and its export), dueFrom and dueTo on one.
-    expect(dateParams.length).toBe(32);
+    // asOf on thirty-four routes (data health, the expected documents, the board and its export, the
+    // three value creation routes, the pacing view, the deal fit, the base case of a position, what
+    // is missing, the parts sold, the companies and one of them, what the vehicles and one of them
+    // have left, the limits and what a deal would do to them, and the securities of a position,
+    // their payoff curve and its company's capital structure among them), periodEnd on seven (valuations, valuation suggestions, documents,
+    // expected documents, the board and its export, and the waterfall at a position's mark), dueFrom
+    // and dueTo on one.
+    expect(dateParams.length).toBe(43);
     for (const p of dateParams) {
       expect(p.schema, p.name).toEqual({
         type: 'string',

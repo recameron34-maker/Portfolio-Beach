@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { investmentFixture } from '../../test/fixtures.js';
-import { sponsorPageFixture } from '../../test/fixtures-vehicles-sponsors.js';
 import {
-  filterSponsors,
+  chartedWords,
   fundSizeLabel,
   navByPosition,
   sponsorCountLabel,
@@ -23,16 +22,6 @@ describe('sponsor page helpers', () => {
     expect(fundSizeLabel(null, 'EUR')).toBe('-');
   });
 
-  it('filters by name ignoring case and surrounding spaces', () => {
-    const items = sponsorPageFixture().items;
-    expect(filterSponsors(items, '').map((s) => s.name)).toEqual(items.map((s) => s.name));
-    expect(filterSponsors(items, '  marram ').map((s) => s.name)).toEqual([
-      'Marram Equity Partners',
-    ]);
-    expect(filterSponsors(items, 'partners')).toHaveLength(3);
-    expect(filterSponsors(items, 'nobody')).toEqual([]);
-  });
-
   it('counts sponsors, saying how many of them a search shows', () => {
     expect(sponsorCountLabel(8, 8)).toBe('8 sponsors');
     expect(sponsorCountLabel(1, 1)).toBe('1 sponsor');
@@ -41,7 +30,7 @@ describe('sponsor page helpers', () => {
   });
 
   it('charts NAV for active positions with a Locked mark, largest first, with distinct labels', () => {
-    const { bars, withoutNav } = navByPosition([
+    const { bars, sold, withoutNav } = navByPosition([
       investmentFixture({ investmentNumber: 'INV-0001', companyName: 'Alder Co', nav: '1000000' }),
       investmentFixture({
         investmentNumber: 'INV-0002',
@@ -62,6 +51,46 @@ describe('sponsor page helpers', () => {
       { label: 'Alder Co (INV-0003)', value: 2500000, display: '$2.5M' },
       { label: 'Alder Co (INV-0001)', value: 1000000, display: '$1.0M' },
     ]);
-    expect(withoutNav).toBe(1);
+    expect([sold, withoutNav]).toEqual([0, 1]);
+  });
+
+  it('says what the bars are of, so a sale is never called an active position', () => {
+    expect(chartedWords(1, 0)).toBe('1 active position');
+    expect(chartedWords(2, 0)).toBe('2 active positions');
+    expect(chartedWords(3, 1)).toBe('3 positions, 1 of them sold');
+    expect(chartedWords(1, 1)).toBe('1 sold position');
+    expect(chartedWords(2, 2)).toBe('2 sold positions');
+  });
+
+  it('charts what is still owed after a sale too, as the NAV beside it counts it, and says it was sold', () => {
+    const sale = { isActive: false, exitDate: '2025-05-30' } as const;
+    const { bars, sold, withoutNav } = navByPosition([
+      investmentFixture({ investmentNumber: 'INV-0001', companyName: 'Alder Co', nav: '1000000' }),
+      investmentFixture({
+        ...sale,
+        investmentNumber: 'INV-0002',
+        companyName: 'Birch Co',
+        nav: '3000000',
+      }),
+      investmentFixture({
+        ...sale,
+        investmentNumber: 'INV-0003',
+        companyName: 'Alder Co',
+        nav: '2500000',
+      }),
+      // Sold with no value yet: the total beside the chart is open, and no active position is.
+      investmentFixture({
+        ...sale,
+        investmentNumber: 'INV-0004',
+        companyName: 'Cedar Co',
+        nav: null,
+      }),
+    ]);
+    expect(bars.map((b) => [b.label, b.display])).toEqual([
+      ['Birch Co (sold)', '$3.0M'],
+      ['Alder Co (INV-0003, sold)', '$2.5M'],
+      ['Alder Co (INV-0001)', '$1.0M'],
+    ]);
+    expect([sold, withoutNav]).toEqual([2, 0]);
   });
 });

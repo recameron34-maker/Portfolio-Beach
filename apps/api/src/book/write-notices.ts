@@ -57,7 +57,7 @@ function readInItsRow(): CapitalNoticeState {
 
 async function addNotices(work: Work, notices: readonly NoticeToWrite[]): Promise<void> {
   const { tx, currency } = work.approval;
-  const all = notices.map((notice) => ({ ...notice, id: randomUUID() }));
+  const all = notices.map((notice) => ({ ...notice, id: notice.row.newId ?? randomUUID() }));
   const state = readInItsRow();
   for (const batch of inChunks(all))
     await tx.insert(schema.capitalNotice).values(

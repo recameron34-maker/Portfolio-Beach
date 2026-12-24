@@ -1,6 +1,10 @@
 /** Navigation groups from docs/06 section 2, with the secondary tabs each area shows. */
 export const NAV_GROUPS: { label: string; to: string }[] = [
   { label: 'Home', to: '/' },
+  // What waits for the person signed in (decision 0041 D32); a phone opens on it.
+  { label: 'My work', to: '/work' },
+  // Who does what and when, and what is due (decision 0041 D32).
+  { label: 'Team schedule', to: '/schedule' },
   { label: 'Pipeline', to: '/pipeline' },
   { label: 'Portfolio', to: '/portfolio' },
   { label: 'Sponsors', to: '/sponsors' },
@@ -30,6 +34,7 @@ export const VALUATION_TABS = [
 
 export const PORTFOLIO_TABS = [
   { to: '/portfolio', label: 'Positions', exact: true },
+  { to: '/portfolio/companies', label: 'Companies' },
   { to: '/portfolio/vehicles', label: 'Vehicles' },
   { to: '/portfolio/watchlist', label: 'Watchlist' },
   { to: '/portfolio/monitoring', label: 'Monitoring' },
@@ -43,6 +48,7 @@ export const DOCUMENTS_TABS = [
 ];
 export const CAPITAL_TABS = [
   { to: '/capital-activity', label: 'Notices', exact: true },
+  { to: '/capital-activity/cash-flows', label: 'Cash flows' },
   { to: '/capital-activity/commitments', label: 'Commitments and unfunded' },
   // Phase 3 W2: capital activity (M16), the wire register and the trade tickets.
   { to: '/capital-activity/wires', label: 'Wire register' },
@@ -116,6 +122,9 @@ export const NOT_IN_PRIVATE: ReadonlySet<string> = new Set([
   '/admin/health',
 ]);
 
+/** The tab of the classes of shares and notes: for a position that holds a company of its own. */
+export const SECURITIES_TAB = '/securities';
+
 /** Deal workspace tabs (docs/06 section 2). The Overview tab is the one-pager. */
 export const DEAL_TABS = [
   { path: '', label: 'Overview' },
@@ -123,6 +132,7 @@ export const DEAL_TABS = [
   { path: '/sponsor', label: 'Sponsor and contacts' },
   { path: '/diligence', label: 'Diligence' },
   { path: '/closing', label: 'Closing' },
+  { path: SECURITIES_TAB, label: 'Securities' },
   { path: '/valuations', label: 'Valuations' },
   { path: '/capital', label: 'Capital activity' },
   { path: '/documents', label: 'Documents' },

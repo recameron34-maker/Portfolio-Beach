@@ -1,7 +1,13 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { QueryClient, QueryKey, UseMutationResult } from '@tanstack/react-query';
 import type { z } from 'zod';
-import { closingDetail, opportunityDetail, opportunityFit, opportunityPage } from '@pb/contracts';
+import {
+  closingDetail,
+  dealLimits,
+  opportunityDetail,
+  opportunityFit,
+  opportunityPage,
+} from '@pb/contracts';
 import type {
   AllocationsPutBody,
   ClosingCommandBody,
@@ -18,8 +24,9 @@ import type {
   OpportunityDetail,
 } from '@pb/contracts';
 import type { OpportunitySearch } from '@pb/workflows';
-import { api } from '../../api/client.js';
-import { LIST_LIMIT } from '../../app/queries.js';
+import { api, withFilters } from '../../api/client.js';
+import { FIGURE_READS } from '../../app/mutations.js';
+import { LIST_LIMIT, wholeList } from '../../app/queries.js';
 import { retryUnlessUnavailable } from '../../lib/unavailable.js';
 
 /*
@@ -33,28 +40,42 @@ export interface OpportunityFilters extends OpportunitySearch {
   ownerId?: string | undefined;
 }
 
-/** The search of the pass log, in the order the route's query lists it. */
-const SEARCH_KEYS = ['q', 'sponsorId', 'passReasonCode', 'enteredFrom', 'enteredTo'] as const;
-
 /**
  * Opportunities for the board, one page (the board groups them by stage client side), or the
  * passed ones searched for the pass log: the search travels in the query, never over a loaded page.
  */
+export const opportunitiesPage = (
+  { stage, ownerId, q, sponsorId, passReasonCode, enteredFrom, enteredTo }: OpportunityFilters,
+  cursor?: string,
+) =>
+  api(
+    withFilters('/api/v1/opportunities', {
+      limit: String(LIST_LIMIT),
+      stage,
+      ownerId,
+      q,
+      sponsorId,
+      passReasonCode,
+      enteredFrom,
+      enteredTo,
+      cursor,
+    }),
+    opportunityPage,
+  );
 export function opportunitiesQuery(filters: OpportunityFilters = {}) {
-  const params = new URLSearchParams();
-  params.set('limit', String(LIST_LIMIT));
-  if (filters.stage) params.set('stage', filters.stage);
-  if (filters.ownerId) params.set('ownerId', filters.ownerId);
-  for (const key of SEARCH_KEYS) {
-    const value = filters[key];
-    if (value) params.set(key, value);
-  }
   return queryOptions({
     queryKey: ['opportunities', filters],
-    queryFn: () => api(`/api/v1/opportunities?${params.toString()}`, opportunityPage),
+    queryFn: () => opportunitiesPage(filters),
     retry: retryUnlessUnavailable,
   });
 }
+
+/** Every deal there is, for a form that offers them. */
+export const everyOpportunityQuery = queryOptions({
+  queryKey: ['opportunities', 'every-page'],
+  queryFn: () => wholeList((cursor) => opportunitiesPage({}, cursor)),
+  retry: retryUnlessUnavailable,
+});
 
 const opportunityPath = (id: string): string => `/api/v1/opportunities/${encodeURIComponent(id)}`;
 const closingPath = (id: string): string => `/api/v1/closings/${encodeURIComponent(id)}`;
@@ -80,6 +101,18 @@ export function opportunityFitQuery(id: string) {
   });
 }
 
+/**
+ * What the deal would do to the limits of whoever takes a part of it (docs/08 rule 27.5): for those
+ * who read every client, 403 for others.
+ */
+export function dealLimitsQuery(id: string) {
+  return queryOptions({
+    queryKey: ['limits', 'deal', id],
+    queryFn: () => api(`${opportunityPath(id)}/limits`, dealLimits),
+    retry: retryUnlessUnavailable,
+  });
+}
+
 /** One closing record with its checklist, allocations, tie-out and legal terms. */
 export function closingQuery(id: string) {
   return queryOptions({
@@ -100,13 +133,17 @@ function send<T>(
 
 /**
  * The reads a pipeline write can change: the board and the detail, the closing the detail
- * summarizes, and the audit trail every command writes to.
+ * summarizes, what a vehicle has left and where limits stand (a deal agreed takes of both), the page
+ * of the deal's company, and the audit trail every command writes to.
  */
 const PIPELINE_KEYS: QueryKey[] = [
   ['opportunities'],
   ['opportunity'],
   ['opportunity-fit'],
   ['closing'],
+  ['capital-left'],
+  ['limits'],
+  ['company'],
   ['audit'],
 ];
 
@@ -115,20 +152,7 @@ const PIPELINE_KEYS: QueryKey[] = [
  * command moves the close date every one-pager reads, so both refresh the portfolio reads too:
  * the grid, the detail, the vehicle and sponsor pages and every page that pools positions.
  */
-const CONVERSION_KEYS: QueryKey[] = [
-  ...PIPELINE_KEYS,
-  ['investments'],
-  ['investment'],
-  ['investment-performance'],
-  ['vehicles'],
-  ['vehicle'],
-  ['sponsors'],
-  ['sponsor'],
-  ['analytics-summary'],
-  ['missing'],
-  ['watchlist'],
-  ['weekly-report'],
-];
+const CONVERSION_KEYS: QueryKey[] = [...PIPELINE_KEYS, ...FIGURE_READS];
 
 function invalidate(queryClient: QueryClient, keys: QueryKey[]): void {
   void Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));

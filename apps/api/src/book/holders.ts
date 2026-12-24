@@ -2,6 +2,7 @@ import { bookField, normalizeName } from '@pb/validation';
 import { listNames, showLink } from './links.js';
 import { NAMING, factNow, finding, holderName, mention } from './model.js';
 import type { DraftRow, Holder, Party, Position, Text } from './model.js';
+import { nameIsKnown } from './paper.js';
 import type { Plan } from './plan.js';
 import { PositionLinks } from './positions.js';
 
@@ -67,10 +68,11 @@ function namedHolder(plan: Plan, row: DraftRow, at: Text): Holder | null {
 function investorIsClient({ parties }: Plan, row: DraftRow): void {
   const { vehicle: name = null, client = null } = row.values;
   if (name === null || client !== null || bookField(row.kind, 'client') === undefined) return;
-  if (parties.exact('vehicle', name).length > 0 || parties.exact('client', name).length === 0)
+  if (parties.known('vehicle', name).length > 0 || parties.known('client', name).length === 0)
     return;
   row.values.client = name;
   row.values.vehicle = null;
+  nameIsKnown(row, 'vehicle');
   finding(
     row,
     'note',
@@ -85,8 +87,8 @@ export function meantBy(plan: Plan, row: DraftRow, field: 'company' | 'fund'): '
   const name = row.values[field] ?? '';
   const other = field === 'company' ? 'fund' : 'company';
   const { parties } = plan;
-  if (parties.exact(field, name).length > 0) return field;
-  if (parties.exact(other, name).length > 0) return other;
+  if (parties.known(field, name).length > 0) return field;
+  if (parties.known(other, name).length > 0) return other;
   return !parties.isClose(field, name) && parties.isClose(other, name) ? other : field;
 }
 
@@ -100,13 +102,13 @@ function boughtByFund(plan: Plan, row: DraftRow, vehicle: Party | null): boolean
   if (meantBy(plan, row, 'company') === 'fund' || plan.parties.isClose('company', company))
     return false;
   const holds = plan.parties
-    .exact('company', company)
+    .known('company', company)
     .some((c) =>
       vehicle === null
         ? plan.positions.holding(c).length > 0
         : plan.positions.pair(c, vehicle).length > 0,
     );
-  const [account] = plan.parties.exact('fund', fund);
+  const [account] = plan.parties.known('fund', fund);
   if (holds || account === undefined || !plan.positions.hasAccount(account, vehicle)) return false;
   finding(
     row,
@@ -180,7 +182,7 @@ function sameFund(plan: Plan, row: DraftRow, position: Position): void {
   if (name === null || row.named.has('fund') || !position.onRecord) return;
   const { fund } = position;
   if (fund !== null && normalizeName(fund.name) === normalizeName(name)) return;
-  if (fund !== null && plan.parties.exact('fund', name).includes(fund)) return;
+  if (fund !== null && plan.parties.known('fund', name).includes(fund)) return;
   finding(
     row,
     fund === null ? 'note' : 'warning',

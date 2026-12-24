@@ -473,7 +473,7 @@ describe('PATCH /api/v1/valuations/{id}: the edit of a Draft (VAL-1)', () => {
       expect(answer.status).toBe(404);
       expect(problemOf(answer)).toEqual({ code: 'not-found', detail: 'Valuation not found' });
     }
-    const MONEY = 'An amount above zero: at most 18 digits before the decimal point and two after';
+    const MONEY = 'An amount in digits: at most 18 before the decimal point and two after';
     const cases: [unknown, string, string][] = [
       [{}, '(root)', 'Give at least one of method, fairValue and inputs'],
       [{ fairValue: '0' }, 'fairValue', 'Must be above zero'],
@@ -565,7 +565,7 @@ describe('PATCH /api/v1/valuations/{id}: the edit of a Draft (VAL-1)', () => {
     expect(problemDetails.parse(third.json).errors).toEqual([
       {
         path: 'fairValue',
-        message: 'An amount above zero: at most 18 digits before the decimal point and two after',
+        message: 'An amount in digits: at most 18 before the decimal point and two after',
       },
     ]);
     expect(problemDetails.parse((await create('0.00')).json).errors).toEqual([

@@ -1,0 +1,6448 @@
+{
+  "id": "70_sales_and_capital",
+  "function": "sales_and_capital",
+  "note": "A sale recorded by a person (docs/08 section 27), by hand. The position paid in 10,000,000.00 on 2021-09-30 and is marked at 14,000,000.00 on 2026-06-30. RULE 27.1, the value kept for the day of a sale on 2026-09-28. Where the money came that day and nothing is to come, the record says that nothing is owed and no value is kept. Money that comes twelve days later is owed until then: 14,400,000.00, which the June value does not say; had the price been 14,000,000.00, it would, and also for money that comes 99 days later, which shows that the sale was still open. 1,400,000.00 held back beside 13,000,000.00 received gives 14,400,000.00: the money of the day is in the value of the day and comes off it (section 2). What is still to come is always kept, because the last value stands for 90 days alone. A sale for nothing keeps 0, and one for 1,000,000.00, less than a tenth of what was left, keeps what was received: nothing is owed after it. A value of 14,200,000.00 for the very day makes room for the one of the sale only where the two differ. Interest of 200,000.00 on the day comes off as well, so it is in the value: 15,100,000.00 leaves 500,000.00. A Locked value of a later day counts from that day on, and is told where it says another amount. RULE 27.2, what is left at cost: the last cost a source states and what was paid in since, else all that was paid in; less what came back as capital, which is principal and what may be called again. A part sold relieves cost: 10,000,000.00 x 50% is 5,000,000.00, half a cent goes up, and 10,000,000.01 x 33.333333% is 3,333,333.30. Received 7,000,000.00 with 1,000,000.00 to come is 8,000,000.00, 1.6 times its cost. The pool adds the parts whose money is on record: 11,000,000.00 over 9,000,000.00. RULE 27.3, our part of what a fund holds: 25,000,000.00 and 15,000,000.00 committed to a fund of 800,000,000.00 are 5% of it, so of a company it holds at 96,000,000.00 our part is 4,800,000.00. A part is worked out in one step: 10,000,000.00 x 50,000,000.00 / 300,000,000.00 is 1,666,666.6666666667, where the share of ten places would give 1,666,666.665. A company that is not in the fund's last report has no part. RULE 27.4, what is left to invest. An investment takes the most that was ever paid in, net of what came back and may be called again: 10,000,000.00 with 2,000,000.00 back still takes 10,000,000.00, and after a call of 1,500,000.00 it still does, of which 500,000.00 is open. One of 9,000,000.00 paid of the 15,000,000.00 its vehicle committed to it takes 15,000,000.00, and 13,000,000.00 where a schedule says that 4,000,000.00 may still be called. Where nobody knows what was paid it counts with what was committed to it. Once sold it takes what was paid in less what came back and may be called again. A commitment to a fund takes the whole of it, or what was called where that is more. Together: 37,000,000.00 paid in, less 4,000,000.00 back, with 17,000,000.00 still to be paid are 50,000,000.00; with a deal of 8,000,000.00 and a reserve of 5,000,000.00, 63,000,000.00 of 200,000,000.00 are taken and 137,000,000.00 are left, 68.5%. Where the shares of the clients come to 60% a commitment is missing, and then nothing is said to be left. RULE 27.5, a limit of 15% of 200,000,000.00 committed in one company allows 30,000,000.00. 20,000,000.00 are 10% with 10,000,000.00 left; with a deal of 9,600,000.00 it is 14.8% with 400,000.00 left, and near, which begins at 90% of the limit: 27,000,000.00. 30,000,000.00 reach it and are not over it; one cent more is. Amounts are compared, never shares: one cent below 27,000,000.00 is 13.5% too, to ten places, and is not near. What an investment counts is its cost still held and what is still to be paid: 9,000,000.00 paid of 15,000,000.00 count 15,000,000.00, a half that is sold counts no more, and fees never do. A commitment to a fund counts whole. Where a part is not on record a warning stands on what is known and nothing says that all is well; an amount that nobody has placed may belong to any line, so 20,000,000.00 beside 9,000,000.00 without a place may be near (29,000,000.00) and no answer is given, while 5,000,000.00 without a place change nothing (25,000,000.00).",
+  "input": {
+    "sales": [
+      {
+        "name": "paid_that_day",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": {
+          "date": "2026-09-28",
+          "amount": "14400000.00"
+        },
+        "toCome": "0.00"
+      },
+      {
+        "name": "paid_twelve_days_later",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": {
+          "date": "2026-10-10",
+          "amount": "14400000.00"
+        },
+        "toCome": "0.00"
+      },
+      {
+        "name": "paid_later_at_its_value",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": {
+          "date": "2026-10-10",
+          "amount": "14000000.00"
+        },
+        "toCome": "0.00"
+      },
+      {
+        "name": "paid_after_ninety_days_at_its_value",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": {
+          "date": "2027-01-05",
+          "amount": "14000000.00"
+        },
+        "toCome": "0.00"
+      },
+      {
+        "name": "part_held_back",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": {
+          "date": "2026-09-28",
+          "amount": "13000000.00"
+        },
+        "toCome": "1400000.00"
+      },
+      {
+        "name": "nothing_yet",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": null,
+        "toCome": "14000000.00"
+      },
+      {
+        "name": "for_nothing",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": null,
+        "toCome": "0.00"
+      },
+      {
+        "name": "a_poor_price",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": {
+          "date": "2026-09-28",
+          "amount": "1000000.00"
+        },
+        "toCome": "0.00"
+      },
+      {
+        "name": "valued_that_day",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          },
+          {
+            "periodEnd": "2026-09-30",
+            "state": "Locked",
+            "fairValue": "14200000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-30",
+        "received": {
+          "date": "2026-09-30",
+          "amount": "13000000.00"
+        },
+        "toCome": "1400000.00"
+      },
+      {
+        "name": "valued_and_paid_that_day",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          },
+          {
+            "periodEnd": "2026-09-30",
+            "state": "Locked",
+            "fairValue": "14200000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-30",
+        "received": {
+          "date": "2026-09-30",
+          "amount": "14400000.00"
+        },
+        "toCome": "0.00"
+      },
+      {
+        "name": "interest_that_day",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          },
+          {
+            "date": "2026-09-28",
+            "amount": "200000.00",
+            "kind": "interest"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": {
+          "date": "2026-09-28",
+          "amount": "14400000.00"
+        },
+        "toCome": "500000.00"
+      },
+      {
+        "name": "a_later_value_says_less",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          },
+          {
+            "periodEnd": "2026-12-31",
+            "state": "Locked",
+            "fairValue": "1000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": {
+          "date": "2026-09-28",
+          "amount": "13000000.00"
+        },
+        "toCome": "1400000.00"
+      },
+      {
+        "name": "a_later_value_says_the_same",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          },
+          {
+            "periodEnd": "2026-12-31",
+            "state": "Locked",
+            "fairValue": "1400000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": {
+          "date": "2026-09-28",
+          "amount": "13000000.00"
+        },
+        "toCome": "1400000.00"
+      },
+      {
+        "name": "a_draft_says_nothing",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          },
+          {
+            "periodEnd": "2026-12-31",
+            "state": "Draft",
+            "fairValue": "1000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": {
+          "date": "2026-09-28",
+          "amount": "13000000.00"
+        },
+        "toCome": "1400000.00"
+      },
+      {
+        "name": "its_money_is_on_record",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          },
+          {
+            "date": "2026-10-10",
+            "amount": "14400000.00",
+            "kind": "distribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": null,
+        "toCome": "0.00"
+      },
+      {
+        "name": "never_valued",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": {
+          "date": "2026-09-28",
+          "amount": "12000000.00"
+        },
+        "toCome": "0.00"
+      },
+      {
+        "name": "on_stated_totals",
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [
+          {
+            "asOf": "2026-06-30",
+            "source": "schedule",
+            "paidIn": "10000000.00",
+            "cost": null,
+            "distributions": "2000000.00",
+            "recallable": null,
+            "unfunded": null
+          }
+        ],
+        "soldOn": "2026-09-28",
+        "received": {
+          "date": "2026-09-28",
+          "amount": "14400000.00"
+        },
+        "toCome": "0.00"
+      }
+    ],
+    "costs": [
+      {
+        "name": "what_was_paid_in",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          },
+          {
+            "date": "2023-03-31",
+            "amount": "-2500000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [],
+        "statements": [],
+        "asOf": "2026-09-28",
+        "exitDate": null
+      },
+      {
+        "name": "a_stated_cost_and_what_was_paid_since",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          },
+          {
+            "date": "2023-03-31",
+            "amount": "-2500000.00",
+            "kind": "contribution"
+          },
+          {
+            "date": "2026-07-15",
+            "amount": "-500000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [],
+        "statements": [
+          {
+            "asOf": "2026-06-30",
+            "source": "schedule",
+            "paidIn": null,
+            "cost": "12000000.00",
+            "distributions": null,
+            "recallable": null,
+            "unfunded": null
+          }
+        ],
+        "asOf": "2026-09-28",
+        "exitDate": null
+      },
+      {
+        "name": "a_loan_partly_repaid",
+        "flows": [
+          {
+            "date": "2024-01-31",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          },
+          {
+            "date": "2025-12-31",
+            "amount": "4000000.00",
+            "kind": "principal"
+          },
+          {
+            "date": "2026-03-31",
+            "amount": "250000.00",
+            "kind": "interest"
+          }
+        ],
+        "marks": [],
+        "statements": [],
+        "asOf": "2026-09-28",
+        "exitDate": null
+      },
+      {
+        "name": "a_stated_loan_repaid_since",
+        "flows": [
+          {
+            "date": "2024-01-31",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          },
+          {
+            "date": "2025-12-31",
+            "amount": "4000000.00",
+            "kind": "principal"
+          },
+          {
+            "date": "2026-03-31",
+            "amount": "1000000.00",
+            "kind": "principal"
+          }
+        ],
+        "marks": [],
+        "statements": [
+          {
+            "asOf": "2025-12-31",
+            "source": "schedule",
+            "paidIn": null,
+            "cost": "6000000.00",
+            "distributions": null,
+            "recallable": null,
+            "unfunded": null
+          }
+        ],
+        "asOf": "2026-09-28",
+        "exitDate": null
+      },
+      {
+        "name": "given_back_and_called_again",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          },
+          {
+            "date": "2025-06-30",
+            "amount": "1000000.00",
+            "kind": "recallable"
+          },
+          {
+            "date": "2025-09-30",
+            "amount": "-1000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [],
+        "statements": [],
+        "asOf": "2026-09-28",
+        "exitDate": null
+      },
+      {
+        "name": "after_a_part_was_sold",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          },
+          {
+            "date": "2026-09-28",
+            "amount": "8000000.00",
+            "kind": "distribution"
+          }
+        ],
+        "marks": [],
+        "statements": [
+          {
+            "asOf": "2026-06-30",
+            "source": "schedule",
+            "paidIn": null,
+            "cost": "10000000.00",
+            "distributions": null,
+            "recallable": null,
+            "unfunded": null
+          },
+          {
+            "asOf": "2026-09-28",
+            "source": "schedule",
+            "paidIn": null,
+            "cost": "5000000.00",
+            "distributions": null,
+            "recallable": null,
+            "unfunded": null
+          }
+        ],
+        "asOf": "2026-12-31",
+        "exitDate": null
+      },
+      {
+        "name": "a_later_statement_does_not_count",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [],
+        "statements": [
+          {
+            "asOf": "2026-12-31",
+            "source": "schedule",
+            "paidIn": null,
+            "cost": "5000000.00",
+            "distributions": null,
+            "recallable": null,
+            "unfunded": null
+          }
+        ],
+        "asOf": "2026-09-28",
+        "exitDate": null
+      },
+      {
+        "name": "payments_missing",
+        "flows": [],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [],
+        "asOf": "2026-09-28",
+        "exitDate": null
+      },
+      {
+        "name": "sold",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [],
+        "statements": [],
+        "asOf": "2026-09-28",
+        "exitDate": "2026-09-28"
+      },
+      {
+        "name": "still_held_the_day_before",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [],
+        "statements": [],
+        "asOf": "2026-09-27",
+        "exitDate": "2026-09-28"
+      },
+      {
+        "name": "more_repaid_than_lent",
+        "flows": [
+          {
+            "date": "2024-01-31",
+            "amount": "-1000000.00",
+            "kind": "contribution"
+          },
+          {
+            "date": "2025-12-31",
+            "amount": "1200000.00",
+            "kind": "principal"
+          }
+        ],
+        "marks": [],
+        "statements": [],
+        "asOf": "2026-09-28",
+        "exitDate": null
+      }
+    ],
+    "parts": [
+      {
+        "name": "half",
+        "costHeld": "10000000.00",
+        "shareSold": "0.5",
+        "costSold": "5000000.00",
+        "received": "7000000.00",
+        "toCome": "1000000.00"
+      },
+      {
+        "name": "a_third_to_the_cent",
+        "costHeld": "10000000.01",
+        "shareSold": "0.33333333",
+        "costSold": "3333333.30",
+        "received": "4000000.00",
+        "toCome": "0.00"
+      },
+      {
+        "name": "half_a_cent_goes_up",
+        "costHeld": "100.01",
+        "shareSold": "0.5",
+        "costSold": "50.01",
+        "received": "75.00",
+        "toCome": "0.00"
+      },
+      {
+        "name": "another_cost_than_offered",
+        "costHeld": "10000000.00",
+        "shareSold": "0.5",
+        "costSold": "4000000.00",
+        "received": "3000000.00",
+        "toCome": "0.00"
+      },
+      {
+        "name": "of_no_cost",
+        "costHeld": "0.00",
+        "shareSold": "0.25",
+        "costSold": "0.00",
+        "received": "500000.00",
+        "toCome": "0.00"
+      },
+      {
+        "name": "cost_held_not_known",
+        "costHeld": null,
+        "shareSold": "0.5",
+        "costSold": "5000000.00",
+        "received": "6000000.00",
+        "toCome": "0.00"
+      },
+      {
+        "name": "its_money_is_not_on_record",
+        "costHeld": "10000000.00",
+        "shareSold": "0.5",
+        "costSold": "5000000.00",
+        "received": null,
+        "toCome": "0.00"
+      }
+    ],
+    "pools": [
+      {
+        "name": "three_parts",
+        "parts": [
+          {
+            "name": "half",
+            "costHeld": "10000000.00",
+            "shareSold": "0.5",
+            "costSold": "5000000.00",
+            "received": "7000000.00",
+            "toCome": "1000000.00"
+          },
+          {
+            "name": "another_cost_than_offered",
+            "costHeld": "10000000.00",
+            "shareSold": "0.5",
+            "costSold": "4000000.00",
+            "received": "3000000.00",
+            "toCome": "0.00"
+          },
+          {
+            "name": "its_money_is_not_on_record",
+            "costHeld": "10000000.00",
+            "shareSold": "0.5",
+            "costSold": "5000000.00",
+            "received": null,
+            "toCome": "0.00"
+          }
+        ]
+      },
+      {
+        "name": "none",
+        "parts": []
+      },
+      {
+        "name": "of_no_cost_alone",
+        "parts": [
+          {
+            "name": "of_no_cost",
+            "costHeld": "0.00",
+            "shareSold": "0.25",
+            "costSold": "0.00",
+            "received": "500000.00",
+            "toCome": "0.00"
+          }
+        ]
+      }
+    ],
+    "throughFunds": [
+      {
+        "name": "two_vehicles_in_one_fund",
+        "commitments": [
+          {
+            "amount": "25000000.00",
+            "currency": "USD"
+          },
+          {
+            "amount": "15000000.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "800000000.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": "96000000.00",
+          "cost": "60000000.00"
+        },
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "name": "a_share_without_an_end",
+        "commitments": [
+          {
+            "amount": "10000000.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "300000000.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": "50000000.00",
+          "cost": "20000000.00"
+        },
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "name": "written_off",
+        "commitments": [
+          {
+            "amount": "25000000.00",
+            "currency": "USD"
+          },
+          {
+            "amount": "15000000.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "800000000.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": "0.00",
+          "cost": "60000000.00"
+        },
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "name": "below_zero",
+        "commitments": [
+          {
+            "amount": "25000000.00",
+            "currency": "USD"
+          },
+          {
+            "amount": "15000000.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "800000000.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": "-2000000.00",
+          "cost": "0.00"
+        },
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "name": "a_value_without_its_cost",
+        "commitments": [
+          {
+            "amount": "25000000.00",
+            "currency": "USD"
+          },
+          {
+            "amount": "15000000.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "800000000.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": "96000000.00",
+          "cost": null
+        },
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "name": "a_cost_without_its_value",
+        "commitments": [
+          {
+            "amount": "25000000.00",
+            "currency": "USD"
+          },
+          {
+            "amount": "15000000.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "800000000.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": null,
+          "cost": "60000000.00"
+        },
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "name": "nothing_stated_of_it",
+        "commitments": [
+          {
+            "amount": "25000000.00",
+            "currency": "USD"
+          },
+          {
+            "amount": "15000000.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "800000000.00",
+        "currency": "USD",
+        "stated": null,
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "name": "nothing_stated_of_the_fund",
+        "commitments": [
+          {
+            "amount": "25000000.00",
+            "currency": "USD"
+          },
+          {
+            "amount": "15000000.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "800000000.00",
+        "currency": "USD",
+        "stated": null,
+        "fundStatedOn": null
+      },
+      {
+        "name": "not_in_the_last_report",
+        "commitments": [
+          {
+            "amount": "25000000.00",
+            "currency": "USD"
+          },
+          {
+            "amount": "15000000.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "800000000.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-09-30",
+          "value": "96000000.00",
+          "cost": "60000000.00"
+        },
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "name": "we_only_follow_the_fund",
+        "commitments": [],
+        "finalSize": "800000000.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": "96000000.00",
+          "cost": "60000000.00"
+        },
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "name": "no_final_size",
+        "commitments": [
+          {
+            "amount": "25000000.00",
+            "currency": "USD"
+          },
+          {
+            "amount": "15000000.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": null,
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": "96000000.00",
+          "cost": "60000000.00"
+        },
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "name": "a_final_size_of_nothing",
+        "commitments": [
+          {
+            "amount": "25000000.00",
+            "currency": "USD"
+          },
+          {
+            "amount": "15000000.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "0.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": "96000000.00",
+          "cost": "60000000.00"
+        },
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "name": "a_commitment_in_another_currency",
+        "commitments": [
+          {
+            "amount": "25000000.00",
+            "currency": "USD"
+          },
+          {
+            "amount": "15000000.00",
+            "currency": "EUR"
+          }
+        ],
+        "finalSize": "800000000.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": "96000000.00",
+          "cost": "60000000.00"
+        },
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "name": "the_whole_fund",
+        "commitments": [
+          {
+            "amount": "800000000.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "800000000.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": "96000000.00",
+          "cost": "60000000.00"
+        },
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "name": "a_cent_more_than_the_fund",
+        "commitments": [
+          {
+            "amount": "800000000.01",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "800000000.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": "96000000.00",
+          "cost": "60000000.00"
+        },
+        "fundStatedOn": "2025-12-31"
+      }
+    ],
+    "investments": [
+      {
+        "name": "paid_in",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2021-09-30",
+              "amount": "-10000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "committed": null,
+        "open": null,
+        "atCost": null,
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "an_ordinary_distribution_frees_nothing",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2021-09-30",
+              "amount": "-10000000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-06-30",
+              "amount": "4000000.00",
+              "kind": "distribution"
+            }
+          ]
+        },
+        "committed": null,
+        "open": null,
+        "atCost": null,
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "came_back_and_may_be_called_again",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2021-09-30",
+              "amount": "-10000000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-06-30",
+              "amount": "2000000.00",
+              "kind": "recallable"
+            }
+          ]
+        },
+        "committed": null,
+        "open": null,
+        "atCost": null,
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "partly_called_again",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2021-09-30",
+              "amount": "-10000000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-06-30",
+              "amount": "2000000.00",
+              "kind": "recallable"
+            },
+            {
+              "date": "2025-09-30",
+              "amount": "-1500000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "committed": null,
+        "open": null,
+        "atCost": null,
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "called_again_and_more",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2021-09-30",
+              "amount": "-10000000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-06-30",
+              "amount": "2000000.00",
+              "kind": "recallable"
+            },
+            {
+              "date": "2025-09-30",
+              "amount": "-3000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "committed": null,
+        "open": null,
+        "atCost": null,
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "back_and_called_again_in_one_day",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2021-09-30",
+              "amount": "-10000000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-06-30",
+              "amount": "-2000000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-06-30",
+              "amount": "2000000.00",
+              "kind": "recallable"
+            }
+          ]
+        },
+        "committed": null,
+        "open": null,
+        "atCost": null,
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "partly_paid",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2026-02-28",
+              "amount": "-9000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "committed": "15000000.00",
+        "open": null,
+        "atCost": null,
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "nothing_paid_yet",
+        "paid": {
+          "by": "payments",
+          "flows": []
+        },
+        "committed": "15000000.00",
+        "open": null,
+        "atCost": null,
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "a_call_within_what_it_got",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2026-02-28",
+              "amount": "-9000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "committed": "15000000.00",
+        "open": null,
+        "atCost": null,
+        "called": "4000000.00",
+        "isSold": false
+      },
+      {
+        "name": "a_call_beyond_what_it_got",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2026-02-28",
+              "amount": "-9000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "committed": "15000000.00",
+        "open": null,
+        "atCost": null,
+        "called": "6500000.00",
+        "isSold": false
+      },
+      {
+        "name": "paid_more_than_it_got",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2026-02-28",
+              "amount": "-16000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "committed": "15000000.00",
+        "open": null,
+        "atCost": null,
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "with_fees_beside_it",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2021-09-30",
+              "amount": "-10000000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2021-09-30",
+              "amount": "-100000.00",
+              "kind": "fee"
+            },
+            {
+              "date": "2022-01-31",
+              "amount": "-25000.00",
+              "kind": "expense"
+            }
+          ]
+        },
+        "committed": null,
+        "open": null,
+        "atCost": null,
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "sold",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2021-09-30",
+              "amount": "-10000000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-06-30",
+              "amount": "2000000.00",
+              "kind": "recallable"
+            },
+            {
+              "date": "2026-03-31",
+              "amount": "21000000.00",
+              "kind": "distribution"
+            }
+          ]
+        },
+        "committed": "10000000.00",
+        "open": null,
+        "atCost": null,
+        "called": "0.00",
+        "isSold": true
+      },
+      {
+        "name": "sold_with_a_call_open",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2021-09-30",
+              "amount": "-10000000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-06-30",
+              "amount": "2000000.00",
+              "kind": "recallable"
+            }
+          ]
+        },
+        "committed": null,
+        "open": null,
+        "atCost": null,
+        "called": "300000.00",
+        "isSold": true
+      },
+      {
+        "name": "on_stated_totals",
+        "paid": {
+          "by": "totals",
+          "paidIn": "12000000.00",
+          "recallable": null,
+          "backSince": "0.00"
+        },
+        "committed": null,
+        "open": null,
+        "atCost": null,
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "on_totals_that_say_what_may_be_called_again",
+        "paid": {
+          "by": "totals",
+          "paidIn": "12000000.00",
+          "recallable": "1000000.00",
+          "backSince": "0.00"
+        },
+        "committed": null,
+        "open": null,
+        "atCost": null,
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "a_schedule_says_less_is_open_than_the_rest",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2026-02-28",
+              "amount": "-9000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "committed": "15000000.00",
+        "open": "4000000.00",
+        "atCost": null,
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "a_schedule_says_nothing_is_open",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2026-02-28",
+              "amount": "-9000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "committed": "15000000.00",
+        "open": "0.00",
+        "atCost": null,
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "a_call_beyond_what_a_schedule_says_is_open",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2026-02-28",
+              "amount": "-9000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "committed": "15000000.00",
+        "open": "4000000.00",
+        "atCost": null,
+        "called": "5000000.00",
+        "isSold": false
+      },
+      {
+        "name": "paid_more_than_was_committed_and_a_schedule_says_so",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2026-02-28",
+              "amount": "-16000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "committed": "15000000.00",
+        "open": "-1000000.00",
+        "atCost": null,
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "on_totals_more_is_open_than_the_rest",
+        "paid": {
+          "by": "totals",
+          "paidIn": "15000000.00",
+          "recallable": null,
+          "backSince": "0.00"
+        },
+        "committed": "15000000.00",
+        "open": "2000000.00",
+        "atCost": null,
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "on_totals_more_was_paid_and_nothing_is_open",
+        "paid": {
+          "by": "totals",
+          "paidIn": "15350000.00",
+          "recallable": null,
+          "backSince": "0.00"
+        },
+        "committed": "15000000.00",
+        "open": "0.00",
+        "atCost": null,
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "on_totals_with_money_back_since",
+        "paid": {
+          "by": "totals",
+          "paidIn": "6000000.00",
+          "recallable": null,
+          "backSince": "400000.00"
+        },
+        "committed": "8000000.00",
+        "open": "1900000.00",
+        "atCost": null,
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "on_totals_with_money_back_since_and_nobody_says_what_is_open",
+        "paid": {
+          "by": "totals",
+          "paidIn": "6000000.00",
+          "recallable": null,
+          "backSince": "400000.00"
+        },
+        "committed": "8000000.00",
+        "open": null,
+        "atCost": null,
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "payments_missing",
+        "paid": null,
+        "committed": null,
+        "open": null,
+        "atCost": "12000000.00",
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "payments_missing_and_what_was_committed_known",
+        "paid": null,
+        "committed": "15000000.00",
+        "open": null,
+        "atCost": "12000000.00",
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "payments_missing_and_more_at_cost_than_was_committed",
+        "paid": null,
+        "committed": "10000000.00",
+        "open": null,
+        "atCost": "10350000.00",
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "payments_missing_with_a_call_beyond_what_was_committed",
+        "paid": null,
+        "committed": "10000000.00",
+        "open": null,
+        "atCost": "10000000.00",
+        "called": "2500000.00",
+        "isSold": false
+      },
+      {
+        "name": "payments_missing_and_sold",
+        "paid": null,
+        "committed": "15000000.00",
+        "open": null,
+        "atCost": null,
+        "called": "0.00",
+        "isSold": true
+      }
+    ],
+    "commitments": [
+      {
+        "name": "partly_called",
+        "amount": "25000000.00",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2022-03-31",
+              "amount": "-12000000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2024-03-31",
+              "amount": "2000000.00",
+              "kind": "recallable"
+            },
+            {
+              "date": "2025-03-31",
+              "amount": "-6000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "unfunded": "9000000.00",
+        "isSold": false
+      },
+      {
+        "name": "with_fees_beside_it",
+        "amount": "25000000.00",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2022-03-31",
+              "amount": "-18000000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2022-03-31",
+              "amount": "-500000.00",
+              "kind": "fee"
+            }
+          ]
+        },
+        "unfunded": "7000000.00",
+        "isSold": false
+      },
+      {
+        "name": "called_more_than_committed",
+        "amount": "10000000.00",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2022-03-31",
+              "amount": "-12000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "unfunded": "-2000000.00",
+        "isSold": false
+      },
+      {
+        "name": "called_more_than_committed_by_a_total",
+        "amount": "10000000.00",
+        "paid": {
+          "by": "totals",
+          "paidIn": "12000000.00",
+          "recallable": null,
+          "backSince": "0.00"
+        },
+        "unfunded": "-2000000.00",
+        "isSold": false
+      },
+      {
+        "name": "nothing_known_of_its_calls",
+        "amount": "10000000.00",
+        "paid": null,
+        "unfunded": null,
+        "isSold": false
+      },
+      {
+        "name": "on_totals_the_fund_says_more_is_open",
+        "amount": "20000000.00",
+        "paid": {
+          "by": "totals",
+          "paidIn": "15000000.00",
+          "recallable": null,
+          "backSince": "0.00"
+        },
+        "unfunded": "6000000.00",
+        "isSold": false
+      },
+      {
+        "name": "on_totals_the_fund_says_less_is_open",
+        "amount": "20000000.00",
+        "paid": {
+          "by": "totals",
+          "paidIn": "15000000.00",
+          "recallable": null,
+          "backSince": "0.00"
+        },
+        "unfunded": "3000000.00",
+        "isSold": false
+      },
+      {
+        "name": "on_totals_nobody_says_what_is_open",
+        "amount": "20000000.00",
+        "paid": {
+          "by": "totals",
+          "paidIn": "15000000.00",
+          "recallable": "1000000.00",
+          "backSince": "0.00"
+        },
+        "unfunded": null,
+        "isSold": false
+      },
+      {
+        "name": "on_totals_with_money_back_since",
+        "amount": "20000000.00",
+        "paid": {
+          "by": "totals",
+          "paidIn": "15000000.00",
+          "recallable": null,
+          "backSince": "1000000.00"
+        },
+        "unfunded": "3000000.00",
+        "isSold": false
+      },
+      {
+        "name": "sold",
+        "amount": "25000000.00",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2022-03-31",
+              "amount": "-12000000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2024-03-31",
+              "amount": "2000000.00",
+              "kind": "recallable"
+            },
+            {
+              "date": "2025-03-31",
+              "amount": "-6000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "unfunded": "9000000.00",
+        "isSold": true
+      },
+      {
+        "name": "sold_with_nothing_known",
+        "amount": "25000000.00",
+        "paid": null,
+        "unfunded": null,
+        "isSold": true
+      }
+    ],
+    "vehicles": [
+      {
+        "name": "the_worked_example",
+        "asOf": "2026-06-30",
+        "clients": [
+          {
+            "amount": "120000000.00",
+            "date": "2021-06-30",
+            "share": "0.60000000"
+          },
+          {
+            "amount": "80000000.00",
+            "date": "2021-06-30",
+            "share": "0.40000000"
+          }
+        ],
+        "investments": [
+          {
+            "name": "came_back_and_may_be_called_again",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2021-09-30",
+                  "amount": "-10000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2025-06-30",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                }
+              ]
+            },
+            "committed": null,
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          },
+          {
+            "name": "partly_paid",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2026-02-28",
+                  "amount": "-9000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "committed": "15000000.00",
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          }
+        ],
+        "commitments": [
+          {
+            "name": "partly_called",
+            "amount": "25000000.00",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2022-03-31",
+                  "amount": "-12000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2024-03-31",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                },
+                {
+                  "date": "2025-03-31",
+                  "amount": "-6000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "unfunded": "9000000.00",
+            "isSold": false
+          }
+        ],
+        "deals": ["8000000.00"],
+        "reserve": "5000000.00"
+      },
+      {
+        "name": "no_reserve_on_record",
+        "asOf": "2026-06-30",
+        "clients": [
+          {
+            "amount": "120000000.00",
+            "date": "2021-06-30",
+            "share": "0.60000000"
+          },
+          {
+            "amount": "80000000.00",
+            "date": "2021-06-30",
+            "share": "0.40000000"
+          }
+        ],
+        "investments": [
+          {
+            "name": "came_back_and_may_be_called_again",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2021-09-30",
+                  "amount": "-10000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2025-06-30",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                }
+              ]
+            },
+            "committed": null,
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          },
+          {
+            "name": "partly_paid",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2026-02-28",
+                  "amount": "-9000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "committed": "15000000.00",
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          }
+        ],
+        "commitments": [
+          {
+            "name": "partly_called",
+            "amount": "25000000.00",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2022-03-31",
+                  "amount": "-12000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2024-03-31",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                },
+                {
+                  "date": "2025-03-31",
+                  "amount": "-6000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "unfunded": "9000000.00",
+            "isSold": false
+          }
+        ],
+        "deals": ["8000000.00"],
+        "reserve": null
+      },
+      {
+        "name": "a_reserve_of_nothing",
+        "asOf": "2026-06-30",
+        "clients": [
+          {
+            "amount": "120000000.00",
+            "date": "2021-06-30",
+            "share": "0.60000000"
+          },
+          {
+            "amount": "80000000.00",
+            "date": "2021-06-30",
+            "share": "0.40000000"
+          }
+        ],
+        "investments": [
+          {
+            "name": "came_back_and_may_be_called_again",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2021-09-30",
+                  "amount": "-10000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2025-06-30",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                }
+              ]
+            },
+            "committed": null,
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          },
+          {
+            "name": "partly_paid",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2026-02-28",
+                  "amount": "-9000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "committed": "15000000.00",
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          }
+        ],
+        "commitments": [
+          {
+            "name": "partly_called",
+            "amount": "25000000.00",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2022-03-31",
+                  "amount": "-12000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2024-03-31",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                },
+                {
+                  "date": "2025-03-31",
+                  "amount": "-6000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "unfunded": "9000000.00",
+            "isSold": false
+          }
+        ],
+        "deals": ["8000000.00"],
+        "reserve": "0.00"
+      },
+      {
+        "name": "more_taken_than_committed",
+        "asOf": "2026-06-30",
+        "clients": [
+          {
+            "amount": "40000000.00",
+            "date": "2021-06-30",
+            "share": "1"
+          }
+        ],
+        "investments": [
+          {
+            "name": "came_back_and_may_be_called_again",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2021-09-30",
+                  "amount": "-10000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2025-06-30",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                }
+              ]
+            },
+            "committed": null,
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          },
+          {
+            "name": "partly_paid",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2026-02-28",
+                  "amount": "-9000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "committed": "15000000.00",
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          }
+        ],
+        "commitments": [
+          {
+            "name": "partly_called",
+            "amount": "25000000.00",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2022-03-31",
+                  "amount": "-12000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2024-03-31",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                },
+                {
+                  "date": "2025-03-31",
+                  "amount": "-6000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "unfunded": "9000000.00",
+            "isSold": false
+          }
+        ],
+        "deals": ["8000000.00"],
+        "reserve": "5000000.00"
+      },
+      {
+        "name": "all_of_it_taken",
+        "asOf": "2026-06-30",
+        "clients": [
+          {
+            "amount": "63000000.00",
+            "date": "2021-06-30",
+            "share": null
+          }
+        ],
+        "investments": [
+          {
+            "name": "came_back_and_may_be_called_again",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2021-09-30",
+                  "amount": "-10000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2025-06-30",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                }
+              ]
+            },
+            "committed": null,
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          },
+          {
+            "name": "partly_paid",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2026-02-28",
+                  "amount": "-9000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "committed": "15000000.00",
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          }
+        ],
+        "commitments": [
+          {
+            "name": "partly_called",
+            "amount": "25000000.00",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2022-03-31",
+                  "amount": "-12000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2024-03-31",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                },
+                {
+                  "date": "2025-03-31",
+                  "amount": "-6000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "unfunded": "9000000.00",
+            "isSold": false
+          }
+        ],
+        "deals": ["8000000.00"],
+        "reserve": "5000000.00"
+      },
+      {
+        "name": "the_commitment_of_a_client_is_missing",
+        "asOf": "2026-06-30",
+        "clients": [
+          {
+            "amount": "120000000.00",
+            "date": "2021-06-30",
+            "share": "0.60000000"
+          }
+        ],
+        "investments": [
+          {
+            "name": "came_back_and_may_be_called_again",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2021-09-30",
+                  "amount": "-10000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2025-06-30",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                }
+              ]
+            },
+            "committed": null,
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          },
+          {
+            "name": "partly_paid",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2026-02-28",
+                  "amount": "-9000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "committed": "15000000.00",
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          }
+        ],
+        "commitments": [
+          {
+            "name": "partly_called",
+            "amount": "25000000.00",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2022-03-31",
+                  "amount": "-12000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2024-03-31",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                },
+                {
+                  "date": "2025-03-31",
+                  "amount": "-6000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "unfunded": "9000000.00",
+            "isSold": false
+          }
+        ],
+        "deals": ["8000000.00"],
+        "reserve": "5000000.00"
+      },
+      {
+        "name": "the_shares_are_more_than_the_whole",
+        "asOf": "2026-06-30",
+        "clients": [
+          {
+            "amount": "120000000.00",
+            "date": "2021-06-30",
+            "share": "0.60000000"
+          },
+          {
+            "amount": "80000000.00",
+            "date": "2021-06-30",
+            "share": "0.40000000"
+          },
+          {
+            "amount": "40000000.00",
+            "date": "2021-06-30",
+            "share": "0.2"
+          }
+        ],
+        "investments": [
+          {
+            "name": "came_back_and_may_be_called_again",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2021-09-30",
+                  "amount": "-10000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2025-06-30",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                }
+              ]
+            },
+            "committed": null,
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          },
+          {
+            "name": "partly_paid",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2026-02-28",
+                  "amount": "-9000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "committed": "15000000.00",
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          }
+        ],
+        "commitments": [
+          {
+            "name": "partly_called",
+            "amount": "25000000.00",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2022-03-31",
+                  "amount": "-12000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2024-03-31",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                },
+                {
+                  "date": "2025-03-31",
+                  "amount": "-6000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "unfunded": "9000000.00",
+            "isSold": false
+          }
+        ],
+        "deals": ["8000000.00"],
+        "reserve": "5000000.00"
+      },
+      {
+        "name": "shares_as_rounded_percentages",
+        "asOf": "2026-06-30",
+        "clients": [
+          {
+            "amount": "50000000.00",
+            "date": "2021-06-30",
+            "share": "0.3333"
+          },
+          {
+            "amount": "50000000.00",
+            "date": "2021-06-30",
+            "share": "0.3333"
+          },
+          {
+            "amount": "50000000.00",
+            "date": "2021-06-30",
+            "share": "0.3333"
+          }
+        ],
+        "investments": [
+          {
+            "name": "came_back_and_may_be_called_again",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2021-09-30",
+                  "amount": "-10000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2025-06-30",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                }
+              ]
+            },
+            "committed": null,
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          },
+          {
+            "name": "partly_paid",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2026-02-28",
+                  "amount": "-9000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "committed": "15000000.00",
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          }
+        ],
+        "commitments": [
+          {
+            "name": "partly_called",
+            "amount": "25000000.00",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2022-03-31",
+                  "amount": "-12000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2024-03-31",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                },
+                {
+                  "date": "2025-03-31",
+                  "amount": "-6000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "unfunded": "9000000.00",
+            "isSold": false
+          }
+        ],
+        "deals": ["8000000.00"],
+        "reserve": "5000000.00"
+      },
+      {
+        "name": "shares_half_a_percent_off",
+        "asOf": "2026-06-30",
+        "clients": [
+          {
+            "amount": "200000000.00",
+            "date": "2021-06-30",
+            "share": "0.995"
+          }
+        ],
+        "investments": [
+          {
+            "name": "came_back_and_may_be_called_again",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2021-09-30",
+                  "amount": "-10000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2025-06-30",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                }
+              ]
+            },
+            "committed": null,
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          },
+          {
+            "name": "partly_paid",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2026-02-28",
+                  "amount": "-9000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "committed": "15000000.00",
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          }
+        ],
+        "commitments": [
+          {
+            "name": "partly_called",
+            "amount": "25000000.00",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2022-03-31",
+                  "amount": "-12000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2024-03-31",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                },
+                {
+                  "date": "2025-03-31",
+                  "amount": "-6000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "unfunded": "9000000.00",
+            "isSold": false
+          }
+        ],
+        "deals": ["8000000.00"],
+        "reserve": "5000000.00"
+      },
+      {
+        "name": "shares_a_little_further_off",
+        "asOf": "2026-06-30",
+        "clients": [
+          {
+            "amount": "200000000.00",
+            "date": "2021-06-30",
+            "share": "0.9949"
+          }
+        ],
+        "investments": [
+          {
+            "name": "came_back_and_may_be_called_again",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2021-09-30",
+                  "amount": "-10000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2025-06-30",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                }
+              ]
+            },
+            "committed": null,
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          },
+          {
+            "name": "partly_paid",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2026-02-28",
+                  "amount": "-9000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "committed": "15000000.00",
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          }
+        ],
+        "commitments": [
+          {
+            "name": "partly_called",
+            "amount": "25000000.00",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2022-03-31",
+                  "amount": "-12000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2024-03-31",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                },
+                {
+                  "date": "2025-03-31",
+                  "amount": "-6000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "unfunded": "9000000.00",
+            "isSold": false
+          }
+        ],
+        "deals": ["8000000.00"],
+        "reserve": "5000000.00"
+      },
+      {
+        "name": "one_share_is_not_on_record",
+        "asOf": "2026-06-30",
+        "clients": [
+          {
+            "amount": "120000000.00",
+            "date": "2021-06-30",
+            "share": "0.60000000"
+          },
+          {
+            "amount": "80000000.00",
+            "date": "2021-06-30",
+            "share": null
+          }
+        ],
+        "investments": [
+          {
+            "name": "came_back_and_may_be_called_again",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2021-09-30",
+                  "amount": "-10000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2025-06-30",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                }
+              ]
+            },
+            "committed": null,
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          },
+          {
+            "name": "partly_paid",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2026-02-28",
+                  "amount": "-9000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "committed": "15000000.00",
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          }
+        ],
+        "commitments": [
+          {
+            "name": "partly_called",
+            "amount": "25000000.00",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2022-03-31",
+                  "amount": "-12000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2024-03-31",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                },
+                {
+                  "date": "2025-03-31",
+                  "amount": "-6000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "unfunded": "9000000.00",
+            "isSold": false
+          }
+        ],
+        "deals": ["8000000.00"],
+        "reserve": "5000000.00"
+      },
+      {
+        "name": "a_client_that_joins_later",
+        "asOf": "2026-06-30",
+        "clients": [
+          {
+            "amount": "90000000.00",
+            "date": "2021-06-30",
+            "share": "0.45000000"
+          },
+          {
+            "amount": "60000000.00",
+            "date": "2021-06-30",
+            "share": "0.30000000"
+          },
+          {
+            "amount": "50000000.00",
+            "date": "2026-09-30",
+            "share": "0.25000000"
+          }
+        ],
+        "investments": [
+          {
+            "name": "came_back_and_may_be_called_again",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2021-09-30",
+                  "amount": "-10000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2025-06-30",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                }
+              ]
+            },
+            "committed": null,
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          },
+          {
+            "name": "partly_paid",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2026-02-28",
+                  "amount": "-9000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "committed": "15000000.00",
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          }
+        ],
+        "commitments": [
+          {
+            "name": "partly_called",
+            "amount": "25000000.00",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2022-03-31",
+                  "amount": "-12000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2024-03-31",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                },
+                {
+                  "date": "2025-03-31",
+                  "amount": "-6000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "unfunded": "9000000.00",
+            "isSold": false
+          }
+        ],
+        "deals": ["8000000.00"],
+        "reserve": "5000000.00"
+      },
+      {
+        "name": "no_client_by_the_day",
+        "asOf": "2026-06-30",
+        "clients": [
+          {
+            "amount": "50000000.00",
+            "date": "2026-09-30",
+            "share": "0.25000000"
+          }
+        ],
+        "investments": [
+          {
+            "name": "came_back_and_may_be_called_again",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2021-09-30",
+                  "amount": "-10000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2025-06-30",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                }
+              ]
+            },
+            "committed": null,
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          },
+          {
+            "name": "partly_paid",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2026-02-28",
+                  "amount": "-9000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "committed": "15000000.00",
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          }
+        ],
+        "commitments": [
+          {
+            "name": "partly_called",
+            "amount": "25000000.00",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2022-03-31",
+                  "amount": "-12000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2024-03-31",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                },
+                {
+                  "date": "2025-03-31",
+                  "amount": "-6000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "unfunded": "9000000.00",
+            "isSold": false
+          }
+        ],
+        "deals": ["8000000.00"],
+        "reserve": "5000000.00"
+      },
+      {
+        "name": "no_client_on_record",
+        "asOf": "2026-06-30",
+        "clients": [],
+        "investments": [
+          {
+            "name": "came_back_and_may_be_called_again",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2021-09-30",
+                  "amount": "-10000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2025-06-30",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                }
+              ]
+            },
+            "committed": null,
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          },
+          {
+            "name": "partly_paid",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2026-02-28",
+                  "amount": "-9000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "committed": "15000000.00",
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          }
+        ],
+        "commitments": [
+          {
+            "name": "partly_called",
+            "amount": "25000000.00",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2022-03-31",
+                  "amount": "-12000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2024-03-31",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                },
+                {
+                  "date": "2025-03-31",
+                  "amount": "-6000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "unfunded": "9000000.00",
+            "isSold": false
+          }
+        ],
+        "deals": ["8000000.00"],
+        "reserve": "5000000.00"
+      },
+      {
+        "name": "the_payments_of_one_are_missing",
+        "asOf": "2026-06-30",
+        "clients": [
+          {
+            "amount": "120000000.00",
+            "date": "2021-06-30",
+            "share": "0.60000000"
+          },
+          {
+            "amount": "80000000.00",
+            "date": "2021-06-30",
+            "share": "0.40000000"
+          }
+        ],
+        "investments": [
+          {
+            "name": "came_back_and_may_be_called_again",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2021-09-30",
+                  "amount": "-10000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2025-06-30",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                }
+              ]
+            },
+            "committed": null,
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          },
+          {
+            "name": "partly_paid",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2026-02-28",
+                  "amount": "-9000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "committed": "15000000.00",
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          },
+          {
+            "name": "payments_missing",
+            "paid": null,
+            "committed": null,
+            "open": null,
+            "atCost": "12000000.00",
+            "called": "0.00",
+            "isSold": false
+          }
+        ],
+        "commitments": [
+          {
+            "name": "partly_called",
+            "amount": "25000000.00",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2022-03-31",
+                  "amount": "-12000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2024-03-31",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                },
+                {
+                  "date": "2025-03-31",
+                  "amount": "-6000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "unfunded": "9000000.00",
+            "isSold": false
+          }
+        ],
+        "deals": ["8000000.00"],
+        "reserve": "5000000.00"
+      },
+      {
+        "name": "a_commitment_nothing_is_known_of",
+        "asOf": "2026-06-30",
+        "clients": [
+          {
+            "amount": "120000000.00",
+            "date": "2021-06-30",
+            "share": "0.60000000"
+          },
+          {
+            "amount": "80000000.00",
+            "date": "2021-06-30",
+            "share": "0.40000000"
+          }
+        ],
+        "investments": [
+          {
+            "name": "came_back_and_may_be_called_again",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2021-09-30",
+                  "amount": "-10000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2025-06-30",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                }
+              ]
+            },
+            "committed": null,
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          },
+          {
+            "name": "partly_paid",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2026-02-28",
+                  "amount": "-9000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "committed": "15000000.00",
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          }
+        ],
+        "commitments": [
+          {
+            "name": "partly_called",
+            "amount": "25000000.00",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2022-03-31",
+                  "amount": "-12000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2024-03-31",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                },
+                {
+                  "date": "2025-03-31",
+                  "amount": "-6000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "unfunded": "9000000.00",
+            "isSold": false
+          },
+          {
+            "name": "nothing_known_of_its_calls",
+            "amount": "10000000.00",
+            "paid": null,
+            "unfunded": null,
+            "isSold": false
+          }
+        ],
+        "deals": ["8000000.00"],
+        "reserve": "5000000.00"
+      },
+      {
+        "name": "an_investment_known_by_what_was_committed_to_it",
+        "asOf": "2026-06-30",
+        "clients": [
+          {
+            "amount": "120000000.00",
+            "date": "2021-06-30",
+            "share": "0.60000000"
+          },
+          {
+            "amount": "80000000.00",
+            "date": "2021-06-30",
+            "share": "0.40000000"
+          }
+        ],
+        "investments": [
+          {
+            "name": "came_back_and_may_be_called_again",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2021-09-30",
+                  "amount": "-10000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2025-06-30",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                }
+              ]
+            },
+            "committed": null,
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          },
+          {
+            "name": "partly_paid",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2026-02-28",
+                  "amount": "-9000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "committed": "15000000.00",
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          },
+          {
+            "name": "payments_missing_and_what_was_committed_known",
+            "paid": null,
+            "committed": "15000000.00",
+            "open": null,
+            "atCost": "12000000.00",
+            "called": "0.00",
+            "isSold": false
+          }
+        ],
+        "commitments": [
+          {
+            "name": "partly_called",
+            "amount": "25000000.00",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2022-03-31",
+                  "amount": "-12000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2024-03-31",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                },
+                {
+                  "date": "2025-03-31",
+                  "amount": "-6000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "unfunded": "9000000.00",
+            "isSold": false
+          }
+        ],
+        "deals": ["8000000.00"],
+        "reserve": "5000000.00"
+      },
+      {
+        "name": "nothing_held_yet",
+        "asOf": "2026-06-30",
+        "clients": [
+          {
+            "amount": "120000000.00",
+            "date": "2021-06-30",
+            "share": "0.60000000"
+          },
+          {
+            "amount": "80000000.00",
+            "date": "2021-06-30",
+            "share": "0.40000000"
+          }
+        ],
+        "investments": [],
+        "commitments": [],
+        "deals": [],
+        "reserve": null
+      },
+      {
+        "name": "fees_beside_it",
+        "asOf": "2026-06-30",
+        "clients": [
+          {
+            "amount": "120000000.00",
+            "date": "2021-06-30",
+            "share": "0.60000000"
+          },
+          {
+            "amount": "80000000.00",
+            "date": "2021-06-30",
+            "share": "0.40000000"
+          }
+        ],
+        "investments": [
+          {
+            "name": "with_fees_beside_it",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2021-09-30",
+                  "amount": "-10000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2021-09-30",
+                  "amount": "-100000.00",
+                  "kind": "fee"
+                },
+                {
+                  "date": "2022-01-31",
+                  "amount": "-25000.00",
+                  "kind": "expense"
+                }
+              ]
+            },
+            "committed": null,
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          }
+        ],
+        "commitments": [],
+        "deals": ["0.01"],
+        "reserve": null
+      }
+    ],
+    "investmentCounts": [
+      {
+        "name": "paid_in",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2021-09-30",
+              "amount": "-10000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "committed": null,
+        "open": null,
+        "atCost": "10000000.00",
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "partly_paid",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2026-02-28",
+              "amount": "-9000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "committed": "15000000.00",
+        "open": null,
+        "atCost": "9000000.00",
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "a_schedule_says_less_is_open",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2026-02-28",
+              "amount": "-9000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "committed": "15000000.00",
+        "open": "4000000.00",
+        "atCost": "9000000.00",
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "half_of_it_sold",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2021-09-30",
+              "amount": "-10000000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2026-03-31",
+              "amount": "8000000.00",
+              "kind": "distribution"
+            }
+          ]
+        },
+        "committed": "10000000.00",
+        "open": null,
+        "atCost": "5000000.00",
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "came_back_and_may_be_called_again",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2021-09-30",
+              "amount": "-10000000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2025-06-30",
+              "amount": "2000000.00",
+              "kind": "recallable"
+            }
+          ]
+        },
+        "committed": null,
+        "open": null,
+        "atCost": "8000000.00",
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "with_fees_beside_it",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2021-09-30",
+              "amount": "-10000000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2021-09-30",
+              "amount": "-100000.00",
+              "kind": "fee"
+            }
+          ]
+        },
+        "committed": null,
+        "open": null,
+        "atCost": "10000000.00",
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "a_call_beyond_what_was_committed",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2026-02-28",
+              "amount": "-9000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "committed": "15000000.00",
+        "open": null,
+        "atCost": "9000000.00",
+        "called": "6500000.00",
+        "isSold": false
+      },
+      {
+        "name": "on_stated_totals",
+        "paid": {
+          "by": "totals",
+          "paidIn": "12000000.00",
+          "recallable": null,
+          "backSince": "0.00"
+        },
+        "committed": null,
+        "open": null,
+        "atCost": "11500000.00",
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "its_cost_is_not_on_record",
+        "paid": {
+          "by": "totals",
+          "paidIn": "12000000.00",
+          "recallable": null,
+          "backSince": "0.00"
+        },
+        "committed": null,
+        "open": null,
+        "atCost": null,
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "payments_missing_and_what_was_committed_known",
+        "paid": null,
+        "committed": "15000000.00",
+        "open": null,
+        "atCost": "12000000.00",
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "payments_missing_and_its_cost_known",
+        "paid": null,
+        "committed": null,
+        "open": null,
+        "atCost": "12000000.00",
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "payments_missing_with_a_call_beside_its_cost",
+        "paid": null,
+        "committed": null,
+        "open": null,
+        "atCost": "12000000.00",
+        "called": "1000000.00",
+        "isSold": false
+      },
+      {
+        "name": "nothing_known_of_it",
+        "paid": null,
+        "committed": null,
+        "open": null,
+        "atCost": null,
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "name": "sold",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2021-09-30",
+              "amount": "-10000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "committed": "10000000.00",
+        "open": null,
+        "atCost": "0",
+        "called": "300000.00",
+        "isSold": true
+      },
+      {
+        "name": "sold_and_nothing_known_of_it",
+        "paid": null,
+        "committed": null,
+        "open": null,
+        "atCost": null,
+        "called": "0.00",
+        "isSold": true
+      }
+    ],
+    "commitmentCounts": [
+      {
+        "name": "partly_called",
+        "amount": "25000000.00",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2022-03-31",
+              "amount": "-12000000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2024-03-31",
+              "amount": "2000000.00",
+              "kind": "recallable"
+            },
+            {
+              "date": "2025-03-31",
+              "amount": "-6000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "unfunded": "9000000.00",
+        "isSold": false
+      },
+      {
+        "name": "with_fees_beside_it",
+        "amount": "25000000.00",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2022-03-31",
+              "amount": "-18000000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2022-03-31",
+              "amount": "-500000.00",
+              "kind": "fee"
+            }
+          ]
+        },
+        "unfunded": "7000000.00",
+        "isSold": false
+      },
+      {
+        "name": "called_more_than_committed",
+        "amount": "10000000.00",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2022-03-31",
+              "amount": "-12000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "unfunded": "-2000000.00",
+        "isSold": false
+      },
+      {
+        "name": "the_fund_says_less_is_open",
+        "amount": "20000000.00",
+        "paid": {
+          "by": "totals",
+          "paidIn": "15000000.00",
+          "recallable": null,
+          "backSince": "0.00"
+        },
+        "unfunded": "3000000.00",
+        "isSold": false
+      },
+      {
+        "name": "nothing_known_of_its_calls",
+        "amount": "10000000.00",
+        "paid": null,
+        "unfunded": null,
+        "isSold": false
+      },
+      {
+        "name": "sold",
+        "amount": "25000000.00",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2022-03-31",
+              "amount": "-12000000.00",
+              "kind": "contribution"
+            },
+            {
+              "date": "2024-03-31",
+              "amount": "2000000.00",
+              "kind": "recallable"
+            },
+            {
+              "date": "2025-03-31",
+              "amount": "-6000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "unfunded": "9000000.00",
+        "isSold": true
+      },
+      {
+        "name": "sold_with_nothing_known",
+        "amount": "25000000.00",
+        "paid": null,
+        "unfunded": null,
+        "isSold": true
+      }
+    ],
+    "limits": [
+      {
+        "name": "the_worked_example",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["20000000.00"]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "the_worked_example_with_a_deal",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["20000000.00", "9600000.00"]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "reached_exactly",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["20000000.00", "10000000.00"]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "a_cent_over",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["20000000.00", "10000000.01"]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "near_exactly",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["27000000.00"]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "a_cent_from_near",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["26999999.99"]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "nothing_held",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [],
+        "unplaced": []
+      },
+      {
+        "name": "a_share_without_an_end",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "300000000.00",
+        "lines": [
+          {
+            "key": "cedar",
+            "amounts": ["10000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "one_of_them_not_on_record",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["20000000.00", null]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "near_with_one_not_on_record",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["28000000.00", null]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "over_with_one_not_on_record",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["31000000.00", null]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "nothing_of_it_on_record",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "cedar",
+            "amounts": [null]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "one_without_a_place_could_bring_it_near",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["20000000.00"]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": ["9000000.00"]
+      },
+      {
+        "name": "those_without_a_place_change_nothing",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["20000000.00"]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": ["4000000.00", "1000000.00"]
+      },
+      {
+        "name": "one_without_a_place_could_take_it_over",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["28000000.00"]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": ["5000000.00"]
+      },
+      {
+        "name": "near_wherever_it_belongs",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["28000000.00"]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": ["2000000.00"]
+      },
+      {
+        "name": "one_without_a_place_is_not_on_record",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          }
+        ],
+        "unplaced": [null]
+      },
+      {
+        "name": "only_ones_without_a_place",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [],
+        "unplaced": ["28000000.00"]
+      },
+      {
+        "name": "nothing_committed_on_record",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": null,
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["20000000.00"]
+          },
+          {
+            "key": "harbor",
+            "amounts": ["8000000.00", "4000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "nothing_committed",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "0.00",
+        "lines": [
+          {
+            "key": "fern",
+            "amounts": ["5000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "all_of_it_allowed",
+        "limit": "1",
+        "nearAt": "0.9",
+        "base": "10000000.00",
+        "lines": [
+          {
+            "key": "north",
+            "amounts": ["12000000.00"]
+          },
+          {
+            "key": "south",
+            "amounts": ["8000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "as_large_as_one_another",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "b",
+            "amounts": ["5000000.00"]
+          },
+          {
+            "key": "a",
+            "amounts": ["5000000.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "name": "a_limit_in_parts_of_a_percent",
+        "limit": "0.12500001",
+        "nearAt": "0.9",
+        "base": "98765432.10",
+        "lines": [
+          {
+            "key": "cedar",
+            "amounts": ["12345678.90"]
+          }
+        ],
+        "unplaced": []
+      }
+    ],
+    "refused": [
+      {
+        "rule": "sale",
+        "name": "less_than_nothing_to_come",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": null,
+        "toCome": "-0.01"
+      },
+      {
+        "rule": "sale",
+        "name": "less_than_nothing_received",
+        "flows": [
+          {
+            "date": "2021-09-30",
+            "amount": "-10000000.00",
+            "kind": "contribution"
+          }
+        ],
+        "marks": [
+          {
+            "periodEnd": "2026-06-30",
+            "state": "Locked",
+            "fairValue": "14000000.00"
+          }
+        ],
+        "statements": [],
+        "soldOn": "2026-09-28",
+        "received": {
+          "date": "2026-09-28",
+          "amount": "-1.00"
+        },
+        "toCome": "0.00"
+      },
+      {
+        "rule": "part",
+        "name": "none_of_it",
+        "costHeld": "10000000.00",
+        "shareSold": "0",
+        "costSold": "5000000.00",
+        "received": "7000000.00",
+        "toCome": "1000000.00"
+      },
+      {
+        "rule": "part",
+        "name": "all_of_it",
+        "costHeld": "10000000.00",
+        "shareSold": "1",
+        "costSold": "5000000.00",
+        "received": "7000000.00",
+        "toCome": "1000000.00"
+      },
+      {
+        "rule": "part",
+        "name": "more_than_all_of_it",
+        "costHeld": "10000000.00",
+        "shareSold": "1.5",
+        "costSold": "5000000.00",
+        "received": "7000000.00",
+        "toCome": "1000000.00"
+      },
+      {
+        "rule": "part",
+        "name": "more_cost_than_is_held",
+        "costHeld": "10000000.00",
+        "shareSold": "0.5",
+        "costSold": "10000000.01",
+        "received": "7000000.00",
+        "toCome": "1000000.00"
+      },
+      {
+        "rule": "part",
+        "name": "a_cost_below_zero",
+        "costHeld": "10000000.00",
+        "shareSold": "0.5",
+        "costSold": "-1.00",
+        "received": "7000000.00",
+        "toCome": "1000000.00"
+      },
+      {
+        "rule": "part",
+        "name": "received_below_zero",
+        "costHeld": "10000000.00",
+        "shareSold": "0.5",
+        "costSold": "5000000.00",
+        "received": "-1.00",
+        "toCome": "1000000.00"
+      },
+      {
+        "rule": "through_fund",
+        "name": "a_commitment_below_zero",
+        "commitments": [
+          {
+            "amount": "-1.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "800000000.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": "96000000.00",
+          "cost": "60000000.00"
+        },
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "rule": "through_fund",
+        "name": "a_size_below_zero",
+        "commitments": [
+          {
+            "amount": "25000000.00",
+            "currency": "USD"
+          },
+          {
+            "amount": "15000000.00",
+            "currency": "USD"
+          }
+        ],
+        "finalSize": "-1.00",
+        "currency": "USD",
+        "stated": {
+          "asOf": "2025-12-31",
+          "value": "96000000.00",
+          "cost": "60000000.00"
+        },
+        "fundStatedOn": "2025-12-31"
+      },
+      {
+        "rule": "investment",
+        "name": "a_call_below_zero",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2021-09-30",
+              "amount": "-10000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "committed": null,
+        "open": null,
+        "atCost": null,
+        "called": "-1.00",
+        "isSold": false
+      },
+      {
+        "rule": "investment",
+        "name": "a_commitment_to_it_below_zero",
+        "paid": {
+          "by": "payments",
+          "flows": [
+            {
+              "date": "2021-09-30",
+              "amount": "-10000000.00",
+              "kind": "contribution"
+            }
+          ]
+        },
+        "committed": "-1.00",
+        "open": null,
+        "atCost": null,
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "rule": "investment",
+        "name": "a_total_below_zero",
+        "paid": {
+          "by": "totals",
+          "paidIn": "-1.00",
+          "recallable": null,
+          "backSince": "0.00"
+        },
+        "committed": null,
+        "open": null,
+        "atCost": null,
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "rule": "investment",
+        "name": "money_back_below_zero",
+        "paid": {
+          "by": "totals",
+          "paidIn": "1.00",
+          "recallable": null,
+          "backSince": "-1.00"
+        },
+        "committed": null,
+        "open": null,
+        "atCost": null,
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "rule": "investment",
+        "name": "a_cost_below_zero",
+        "paid": null,
+        "committed": "1.00",
+        "open": null,
+        "atCost": "-1.00",
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "rule": "commitment",
+        "name": "a_commitment_below_zero",
+        "amount": "-1.00",
+        "paid": null,
+        "unfunded": null,
+        "isSold": false
+      },
+      {
+        "rule": "vehicle",
+        "name": "a_client_below_zero",
+        "asOf": "2026-06-30",
+        "clients": [
+          {
+            "amount": "-1.00",
+            "date": "2021-06-30",
+            "share": null
+          }
+        ],
+        "investments": [
+          {
+            "name": "came_back_and_may_be_called_again",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2021-09-30",
+                  "amount": "-10000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2025-06-30",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                }
+              ]
+            },
+            "committed": null,
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          },
+          {
+            "name": "partly_paid",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2026-02-28",
+                  "amount": "-9000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "committed": "15000000.00",
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          }
+        ],
+        "commitments": [
+          {
+            "name": "partly_called",
+            "amount": "25000000.00",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2022-03-31",
+                  "amount": "-12000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2024-03-31",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                },
+                {
+                  "date": "2025-03-31",
+                  "amount": "-6000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "unfunded": "9000000.00",
+            "isSold": false
+          }
+        ],
+        "deals": ["8000000.00"],
+        "reserve": "5000000.00"
+      },
+      {
+        "rule": "vehicle",
+        "name": "a_share_below_zero",
+        "asOf": "2026-06-30",
+        "clients": [
+          {
+            "amount": "1.00",
+            "date": "2021-06-30",
+            "share": "-0.1"
+          }
+        ],
+        "investments": [
+          {
+            "name": "came_back_and_may_be_called_again",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2021-09-30",
+                  "amount": "-10000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2025-06-30",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                }
+              ]
+            },
+            "committed": null,
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          },
+          {
+            "name": "partly_paid",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2026-02-28",
+                  "amount": "-9000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "committed": "15000000.00",
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          }
+        ],
+        "commitments": [
+          {
+            "name": "partly_called",
+            "amount": "25000000.00",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2022-03-31",
+                  "amount": "-12000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2024-03-31",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                },
+                {
+                  "date": "2025-03-31",
+                  "amount": "-6000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "unfunded": "9000000.00",
+            "isSold": false
+          }
+        ],
+        "deals": ["8000000.00"],
+        "reserve": "5000000.00"
+      },
+      {
+        "rule": "vehicle",
+        "name": "a_deal_below_zero",
+        "asOf": "2026-06-30",
+        "clients": [
+          {
+            "amount": "120000000.00",
+            "date": "2021-06-30",
+            "share": "0.60000000"
+          },
+          {
+            "amount": "80000000.00",
+            "date": "2021-06-30",
+            "share": "0.40000000"
+          }
+        ],
+        "investments": [
+          {
+            "name": "came_back_and_may_be_called_again",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2021-09-30",
+                  "amount": "-10000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2025-06-30",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                }
+              ]
+            },
+            "committed": null,
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          },
+          {
+            "name": "partly_paid",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2026-02-28",
+                  "amount": "-9000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "committed": "15000000.00",
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          }
+        ],
+        "commitments": [
+          {
+            "name": "partly_called",
+            "amount": "25000000.00",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2022-03-31",
+                  "amount": "-12000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2024-03-31",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                },
+                {
+                  "date": "2025-03-31",
+                  "amount": "-6000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "unfunded": "9000000.00",
+            "isSold": false
+          }
+        ],
+        "deals": ["-1.00"],
+        "reserve": "5000000.00"
+      },
+      {
+        "rule": "vehicle",
+        "name": "a_reserve_below_zero",
+        "asOf": "2026-06-30",
+        "clients": [
+          {
+            "amount": "120000000.00",
+            "date": "2021-06-30",
+            "share": "0.60000000"
+          },
+          {
+            "amount": "80000000.00",
+            "date": "2021-06-30",
+            "share": "0.40000000"
+          }
+        ],
+        "investments": [
+          {
+            "name": "came_back_and_may_be_called_again",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2021-09-30",
+                  "amount": "-10000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2025-06-30",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                }
+              ]
+            },
+            "committed": null,
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          },
+          {
+            "name": "partly_paid",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2026-02-28",
+                  "amount": "-9000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "committed": "15000000.00",
+            "open": null,
+            "atCost": null,
+            "called": "0.00",
+            "isSold": false
+          }
+        ],
+        "commitments": [
+          {
+            "name": "partly_called",
+            "amount": "25000000.00",
+            "paid": {
+              "by": "payments",
+              "flows": [
+                {
+                  "date": "2022-03-31",
+                  "amount": "-12000000.00",
+                  "kind": "contribution"
+                },
+                {
+                  "date": "2024-03-31",
+                  "amount": "2000000.00",
+                  "kind": "recallable"
+                },
+                {
+                  "date": "2025-03-31",
+                  "amount": "-6000000.00",
+                  "kind": "contribution"
+                }
+              ]
+            },
+            "unfunded": "9000000.00",
+            "isSold": false
+          }
+        ],
+        "deals": ["8000000.00"],
+        "reserve": "-1.00"
+      },
+      {
+        "rule": "limit",
+        "name": "a_limit_of_nothing",
+        "limit": "0",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "cedar",
+            "amounts": ["1.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "rule": "limit",
+        "name": "a_limit_above_everything",
+        "limit": "1.0001",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "cedar",
+            "amounts": ["1.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "rule": "limit",
+        "name": "near_from_nothing",
+        "limit": "0.15",
+        "nearAt": "0",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "cedar",
+            "amounts": ["1.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "rule": "limit",
+        "name": "near_from_beyond_the_limit",
+        "limit": "0.15",
+        "nearAt": "1.01",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "cedar",
+            "amounts": ["1.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "rule": "limit",
+        "name": "committed_below_zero",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "-0.01",
+        "lines": [
+          {
+            "key": "cedar",
+            "amounts": ["1.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "rule": "limit",
+        "name": "an_amount_below_zero",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "cedar",
+            "amounts": ["-0.01"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "rule": "limit",
+        "name": "without_a_place_below_zero",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "cedar",
+            "amounts": ["1.00"]
+          }
+        ],
+        "unplaced": ["-0.01"]
+      },
+      {
+        "rule": "limit",
+        "name": "listed_twice",
+        "limit": "0.15",
+        "nearAt": "0.9",
+        "base": "200000000.00",
+        "lines": [
+          {
+            "key": "cedar",
+            "amounts": ["1.00"]
+          },
+          {
+            "key": "cedar",
+            "amounts": ["2.00"]
+          }
+        ],
+        "unplaced": []
+      },
+      {
+        "rule": "investment_counts",
+        "name": "a_cost_below_zero",
+        "paid": null,
+        "committed": null,
+        "open": null,
+        "atCost": "-1.00",
+        "called": "0.00",
+        "isSold": false
+      },
+      {
+        "rule": "investment_counts",
+        "name": "a_call_below_zero",
+        "paid": null,
+        "committed": null,
+        "open": null,
+        "atCost": "1.00",
+        "called": "-1.00",
+        "isSold": false
+      },
+      {
+        "rule": "commitment_counts",
+        "name": "a_commitment_below_zero",
+        "amount": "-1.00",
+        "paid": null,
+        "unfunded": null,
+        "isSold": false
+      }
+    ]
+  },
+  "expected": {
+    "sales": [
+      {
+        "owed": "0",
+        "value": null,
+        "saidLater": null
+      },
+      {
+        "owed": "14400000",
+        "value": "14400000",
+        "saidLater": null
+      },
+      {
+        "owed": "14000000",
+        "value": null,
+        "saidLater": null
+      },
+      {
+        "owed": "14000000",
+        "value": null,
+        "saidLater": null
+      },
+      {
+        "owed": "1400000",
+        "value": "14400000",
+        "saidLater": null
+      },
+      {
+        "owed": "14000000",
+        "value": "14000000",
+        "saidLater": null
+      },
+      {
+        "owed": "0",
+        "value": "0",
+        "saidLater": null
+      },
+      {
+        "owed": "0",
+        "value": "1000000",
+        "saidLater": null
+      },
+      {
+        "owed": "1400000",
+        "value": "14400000",
+        "saidLater": null
+      },
+      {
+        "owed": "0",
+        "value": null,
+        "saidLater": null
+      },
+      {
+        "owed": "500000",
+        "value": "15100000",
+        "saidLater": null
+      },
+      {
+        "owed": "1400000",
+        "value": "14400000",
+        "saidLater": {
+          "date": "2026-12-31",
+          "value": "1000000",
+          "owed": "1400000"
+        }
+      },
+      {
+        "owed": "1400000",
+        "value": "14400000",
+        "saidLater": null
+      },
+      {
+        "owed": "1400000",
+        "value": "14400000",
+        "saidLater": null
+      },
+      {
+        "owed": "14400000",
+        "value": "14400000",
+        "saidLater": null
+      },
+      {
+        "owed": "0",
+        "value": null,
+        "saidLater": null
+      },
+      {
+        "owed": "0",
+        "value": null,
+        "saidLater": null
+      }
+    ],
+    "costs": [
+      {
+        "cost": "12500000",
+        "statedOn": null
+      },
+      {
+        "cost": "12500000",
+        "statedOn": "2026-06-30"
+      },
+      {
+        "cost": "6000000",
+        "statedOn": null
+      },
+      {
+        "cost": "5000000",
+        "statedOn": "2025-12-31"
+      },
+      {
+        "cost": "10000000",
+        "statedOn": null
+      },
+      {
+        "cost": "5000000",
+        "statedOn": "2026-09-28"
+      },
+      {
+        "cost": "10000000",
+        "statedOn": null
+      },
+      {
+        "cost": null,
+        "statedOn": null
+      },
+      {
+        "cost": "0",
+        "statedOn": null
+      },
+      {
+        "cost": "10000000",
+        "statedOn": null
+      },
+      {
+        "cost": "0",
+        "statedOn": null
+      }
+    ],
+    "parts": [
+      {
+        "costOffered": "5000000",
+        "costLeft": "5000000",
+        "proceeds": "8000000",
+        "gain": "3000000",
+        "multiple": "1.6",
+        "reason": null
+      },
+      {
+        "costOffered": "3333333.3",
+        "costLeft": "6666666.71",
+        "proceeds": "4000000",
+        "gain": "666666.7",
+        "multiple": "1.200000012",
+        "reason": null
+      },
+      {
+        "costOffered": "50.01",
+        "costLeft": "50",
+        "proceeds": "75",
+        "gain": "24.99",
+        "multiple": "1.49970006",
+        "reason": null
+      },
+      {
+        "costOffered": "5000000",
+        "costLeft": "6000000",
+        "proceeds": "3000000",
+        "gain": "-1000000",
+        "multiple": "0.75",
+        "reason": null
+      },
+      {
+        "costOffered": "0",
+        "costLeft": "0",
+        "proceeds": "500000",
+        "gain": "500000",
+        "multiple": null,
+        "reason": "no_cost"
+      },
+      {
+        "costOffered": null,
+        "costLeft": null,
+        "proceeds": "6000000",
+        "gain": "1000000",
+        "multiple": "1.2",
+        "reason": null
+      },
+      {
+        "costOffered": "5000000",
+        "costLeft": "5000000",
+        "proceeds": null,
+        "gain": null,
+        "multiple": null,
+        "reason": "no_proceeds"
+      }
+    ],
+    "pools": [
+      {
+        "count": 3,
+        "withProceeds": 2,
+        "received": "10000000",
+        "toCome": "1000000",
+        "proceeds": "11000000",
+        "costSold": "9000000",
+        "gain": "2000000",
+        "multiple": "1.2222222222"
+      },
+      {
+        "count": 0,
+        "withProceeds": 0,
+        "received": "0",
+        "toCome": "0",
+        "proceeds": "0",
+        "costSold": "0",
+        "gain": "0",
+        "multiple": null
+      },
+      {
+        "count": 1,
+        "withProceeds": 1,
+        "received": "500000",
+        "toCome": "0",
+        "proceeds": "500000",
+        "costSold": "0",
+        "gain": "500000",
+        "multiple": null
+      }
+    ],
+    "throughFunds": [
+      {
+        "share": "0.05",
+        "value": "4800000",
+        "cost": "3000000",
+        "reason": null
+      },
+      {
+        "share": "0.0333333333",
+        "value": "1666666.6666666667",
+        "cost": "666666.6666666667",
+        "reason": null
+      },
+      {
+        "share": "0.05",
+        "value": "0",
+        "cost": "3000000",
+        "reason": null
+      },
+      {
+        "share": "0.05",
+        "value": "-100000",
+        "cost": "0",
+        "reason": null
+      },
+      {
+        "share": "0.05",
+        "value": "4800000",
+        "cost": null,
+        "reason": null
+      },
+      {
+        "share": "0.05",
+        "value": null,
+        "cost": "3000000",
+        "reason": "not_stated"
+      },
+      {
+        "share": "0.05",
+        "value": null,
+        "cost": null,
+        "reason": "not_stated"
+      },
+      {
+        "share": "0.05",
+        "value": null,
+        "cost": null,
+        "reason": "not_stated"
+      },
+      {
+        "share": "0.05",
+        "value": null,
+        "cost": null,
+        "reason": "no_longer_stated"
+      },
+      {
+        "share": null,
+        "value": null,
+        "cost": null,
+        "reason": "no_commitment"
+      },
+      {
+        "share": null,
+        "value": null,
+        "cost": null,
+        "reason": "no_final_size"
+      },
+      {
+        "share": null,
+        "value": null,
+        "cost": null,
+        "reason": "no_final_size"
+      },
+      {
+        "share": null,
+        "value": null,
+        "cost": null,
+        "reason": "other_currency"
+      },
+      {
+        "share": "1",
+        "value": "96000000",
+        "cost": "60000000",
+        "reason": null
+      },
+      {
+        "share": null,
+        "value": null,
+        "cost": null,
+        "reason": "above_final_size"
+      }
+    ],
+    "investments": [
+      {
+        "paidIn": "10000000",
+        "fees": "0",
+        "cameBack": "0",
+        "promised": "0",
+        "takes": "10000000"
+      },
+      {
+        "paidIn": "10000000",
+        "fees": "0",
+        "cameBack": "0",
+        "promised": "0",
+        "takes": "10000000"
+      },
+      {
+        "paidIn": "10000000",
+        "fees": "0",
+        "cameBack": "2000000",
+        "promised": "2000000",
+        "takes": "10000000"
+      },
+      {
+        "paidIn": "11500000",
+        "fees": "0",
+        "cameBack": "2000000",
+        "promised": "500000",
+        "takes": "10000000"
+      },
+      {
+        "paidIn": "13000000",
+        "fees": "0",
+        "cameBack": "2000000",
+        "promised": "0",
+        "takes": "11000000"
+      },
+      {
+        "paidIn": "12000000",
+        "fees": "0",
+        "cameBack": "2000000",
+        "promised": "0",
+        "takes": "10000000"
+      },
+      {
+        "paidIn": "9000000",
+        "fees": "0",
+        "cameBack": "0",
+        "promised": "6000000",
+        "takes": "15000000"
+      },
+      {
+        "paidIn": "0",
+        "fees": "0",
+        "cameBack": "0",
+        "promised": "15000000",
+        "takes": "15000000"
+      },
+      {
+        "paidIn": "9000000",
+        "fees": "0",
+        "cameBack": "0",
+        "promised": "6000000",
+        "takes": "15000000"
+      },
+      {
+        "paidIn": "9000000",
+        "fees": "0",
+        "cameBack": "0",
+        "promised": "6500000",
+        "takes": "15500000"
+      },
+      {
+        "paidIn": "16000000",
+        "fees": "0",
+        "cameBack": "0",
+        "promised": "0",
+        "takes": "16000000"
+      },
+      {
+        "paidIn": "10000000",
+        "fees": "125000",
+        "cameBack": "0",
+        "promised": "0",
+        "takes": "10125000"
+      },
+      {
+        "paidIn": "10000000",
+        "fees": "0",
+        "cameBack": "2000000",
+        "promised": "0",
+        "takes": "8000000"
+      },
+      {
+        "paidIn": "10000000",
+        "fees": "0",
+        "cameBack": "2000000",
+        "promised": "300000",
+        "takes": "8300000"
+      },
+      {
+        "paidIn": "12000000",
+        "fees": "0",
+        "cameBack": "0",
+        "promised": "0",
+        "takes": "12000000"
+      },
+      {
+        "paidIn": "12000000",
+        "fees": "0",
+        "cameBack": "1000000",
+        "promised": "1000000",
+        "takes": "12000000"
+      },
+      {
+        "paidIn": "9000000",
+        "fees": "0",
+        "cameBack": "0",
+        "promised": "4000000",
+        "takes": "13000000"
+      },
+      {
+        "paidIn": "9000000",
+        "fees": "0",
+        "cameBack": "0",
+        "promised": "0",
+        "takes": "9000000"
+      },
+      {
+        "paidIn": "9000000",
+        "fees": "0",
+        "cameBack": "0",
+        "promised": "5000000",
+        "takes": "14000000"
+      },
+      {
+        "paidIn": "16000000",
+        "fees": "0",
+        "cameBack": "0",
+        "promised": "0",
+        "takes": "16000000"
+      },
+      {
+        "paidIn": "15000000",
+        "fees": "0",
+        "cameBack": "2000000",
+        "promised": "2000000",
+        "takes": "15000000"
+      },
+      {
+        "paidIn": "15350000",
+        "fees": "0",
+        "cameBack": "0",
+        "promised": "0",
+        "takes": "15350000"
+      },
+      {
+        "paidIn": "6000000",
+        "fees": "0",
+        "cameBack": "400000",
+        "promised": "1900000",
+        "takes": "7500000"
+      },
+      {
+        "paidIn": "6000000",
+        "fees": "0",
+        "cameBack": "400000",
+        "promised": "2400000",
+        "takes": "8000000"
+      },
+      {
+        "paidIn": null,
+        "fees": "0",
+        "cameBack": "0",
+        "promised": "0",
+        "takes": null
+      },
+      {
+        "paidIn": null,
+        "fees": "0",
+        "cameBack": "0",
+        "promised": "15000000",
+        "takes": "15000000"
+      },
+      {
+        "paidIn": null,
+        "fees": "0",
+        "cameBack": "0",
+        "promised": "10350000",
+        "takes": "10350000"
+      },
+      {
+        "paidIn": null,
+        "fees": "0",
+        "cameBack": "0",
+        "promised": "12500000",
+        "takes": "12500000"
+      },
+      {
+        "paidIn": null,
+        "fees": "0",
+        "cameBack": "0",
+        "promised": "0",
+        "takes": null
+      }
+    ],
+    "commitments": [
+      {
+        "paidIn": "18000000",
+        "fees": "0",
+        "cameBack": "2000000",
+        "promised": "9000000",
+        "takes": "25000000"
+      },
+      {
+        "paidIn": "18000000",
+        "fees": "500000",
+        "cameBack": "0",
+        "promised": "7000000",
+        "takes": "25500000"
+      },
+      {
+        "paidIn": "12000000",
+        "fees": "0",
+        "cameBack": "0",
+        "promised": "0",
+        "takes": "12000000"
+      },
+      {
+        "paidIn": "12000000",
+        "fees": "0",
+        "cameBack": "0",
+        "promised": "0",
+        "takes": "12000000"
+      },
+      {
+        "paidIn": null,
+        "fees": "0",
+        "cameBack": "0",
+        "promised": "10000000",
+        "takes": "10000000"
+      },
+      {
+        "paidIn": "15000000",
+        "fees": "0",
+        "cameBack": "1000000",
+        "promised": "6000000",
+        "takes": "20000000"
+      },
+      {
+        "paidIn": "15000000",
+        "fees": "0",
+        "cameBack": "0",
+        "promised": "3000000",
+        "takes": "18000000"
+      },
+      {
+        "paidIn": "15000000",
+        "fees": "0",
+        "cameBack": "1000000",
+        "promised": "6000000",
+        "takes": "20000000"
+      },
+      {
+        "paidIn": "15000000",
+        "fees": "0",
+        "cameBack": "1000000",
+        "promised": "3000000",
+        "takes": "17000000"
+      },
+      {
+        "paidIn": "18000000",
+        "fees": "0",
+        "cameBack": "2000000",
+        "promised": "0",
+        "takes": "16000000"
+      },
+      {
+        "paidIn": null,
+        "fees": "0",
+        "cameBack": "0",
+        "promised": "0",
+        "takes": null
+      }
+    ],
+    "vehicles": [
+      {
+        "committed": "200000000",
+        "committedOnRecord": "200000000",
+        "clients": null,
+        "shares": "1",
+        "paidIn": "37000000",
+        "fees": "0",
+        "cameBack": "4000000",
+        "promised": "17000000",
+        "countedWhole": "0",
+        "deals": "8000000",
+        "reserve": "5000000",
+        "taken": "63000000",
+        "left": "137000000",
+        "leftShare": "0.685"
+      },
+      {
+        "committed": "200000000",
+        "committedOnRecord": "200000000",
+        "clients": null,
+        "shares": "1",
+        "paidIn": "37000000",
+        "fees": "0",
+        "cameBack": "4000000",
+        "promised": "17000000",
+        "countedWhole": "0",
+        "deals": "8000000",
+        "reserve": null,
+        "taken": "58000000",
+        "left": "142000000",
+        "leftShare": "0.71"
+      },
+      {
+        "committed": "200000000",
+        "committedOnRecord": "200000000",
+        "clients": null,
+        "shares": "1",
+        "paidIn": "37000000",
+        "fees": "0",
+        "cameBack": "4000000",
+        "promised": "17000000",
+        "countedWhole": "0",
+        "deals": "8000000",
+        "reserve": "0",
+        "taken": "58000000",
+        "left": "142000000",
+        "leftShare": "0.71"
+      },
+      {
+        "committed": "40000000",
+        "committedOnRecord": "40000000",
+        "clients": null,
+        "shares": "1",
+        "paidIn": "37000000",
+        "fees": "0",
+        "cameBack": "4000000",
+        "promised": "17000000",
+        "countedWhole": "0",
+        "deals": "8000000",
+        "reserve": "5000000",
+        "taken": "63000000",
+        "left": "-23000000",
+        "leftShare": "-0.575"
+      },
+      {
+        "committed": "63000000",
+        "committedOnRecord": "63000000",
+        "clients": null,
+        "shares": null,
+        "paidIn": "37000000",
+        "fees": "0",
+        "cameBack": "4000000",
+        "promised": "17000000",
+        "countedWhole": "0",
+        "deals": "8000000",
+        "reserve": "5000000",
+        "taken": "63000000",
+        "left": "0",
+        "leftShare": "0"
+      },
+      {
+        "committed": null,
+        "committedOnRecord": "120000000",
+        "clients": "not_whole",
+        "shares": "0.6",
+        "paidIn": "37000000",
+        "fees": "0",
+        "cameBack": "4000000",
+        "promised": "17000000",
+        "countedWhole": "0",
+        "deals": "8000000",
+        "reserve": "5000000",
+        "taken": "63000000",
+        "left": null,
+        "leftShare": null
+      },
+      {
+        "committed": null,
+        "committedOnRecord": "240000000",
+        "clients": "not_whole",
+        "shares": "1.2",
+        "paidIn": "37000000",
+        "fees": "0",
+        "cameBack": "4000000",
+        "promised": "17000000",
+        "countedWhole": "0",
+        "deals": "8000000",
+        "reserve": "5000000",
+        "taken": "63000000",
+        "left": null,
+        "leftShare": null
+      },
+      {
+        "committed": "150000000",
+        "committedOnRecord": "150000000",
+        "clients": null,
+        "shares": "0.9999",
+        "paidIn": "37000000",
+        "fees": "0",
+        "cameBack": "4000000",
+        "promised": "17000000",
+        "countedWhole": "0",
+        "deals": "8000000",
+        "reserve": "5000000",
+        "taken": "63000000",
+        "left": "87000000",
+        "leftShare": "0.58"
+      },
+      {
+        "committed": "200000000",
+        "committedOnRecord": "200000000",
+        "clients": null,
+        "shares": "0.995",
+        "paidIn": "37000000",
+        "fees": "0",
+        "cameBack": "4000000",
+        "promised": "17000000",
+        "countedWhole": "0",
+        "deals": "8000000",
+        "reserve": "5000000",
+        "taken": "63000000",
+        "left": "137000000",
+        "leftShare": "0.685"
+      },
+      {
+        "committed": null,
+        "committedOnRecord": "200000000",
+        "clients": "not_whole",
+        "shares": "0.9949",
+        "paidIn": "37000000",
+        "fees": "0",
+        "cameBack": "4000000",
+        "promised": "17000000",
+        "countedWhole": "0",
+        "deals": "8000000",
+        "reserve": "5000000",
+        "taken": "63000000",
+        "left": null,
+        "leftShare": null
+      },
+      {
+        "committed": "200000000",
+        "committedOnRecord": "200000000",
+        "clients": null,
+        "shares": null,
+        "paidIn": "37000000",
+        "fees": "0",
+        "cameBack": "4000000",
+        "promised": "17000000",
+        "countedWhole": "0",
+        "deals": "8000000",
+        "reserve": "5000000",
+        "taken": "63000000",
+        "left": "137000000",
+        "leftShare": "0.685"
+      },
+      {
+        "committed": "150000000",
+        "committedOnRecord": "150000000",
+        "clients": null,
+        "shares": "1",
+        "paidIn": "37000000",
+        "fees": "0",
+        "cameBack": "4000000",
+        "promised": "17000000",
+        "countedWhole": "0",
+        "deals": "8000000",
+        "reserve": "5000000",
+        "taken": "63000000",
+        "left": "87000000",
+        "leftShare": "0.58"
+      },
+      {
+        "committed": null,
+        "committedOnRecord": "0",
+        "clients": "none",
+        "shares": "0.25",
+        "paidIn": "37000000",
+        "fees": "0",
+        "cameBack": "4000000",
+        "promised": "17000000",
+        "countedWhole": "0",
+        "deals": "8000000",
+        "reserve": "5000000",
+        "taken": "63000000",
+        "left": null,
+        "leftShare": null
+      },
+      {
+        "committed": null,
+        "committedOnRecord": "0",
+        "clients": "none",
+        "shares": null,
+        "paidIn": "37000000",
+        "fees": "0",
+        "cameBack": "4000000",
+        "promised": "17000000",
+        "countedWhole": "0",
+        "deals": "8000000",
+        "reserve": "5000000",
+        "taken": "63000000",
+        "left": null,
+        "leftShare": null
+      },
+      {
+        "committed": "200000000",
+        "committedOnRecord": "200000000",
+        "clients": null,
+        "shares": "1",
+        "paidIn": null,
+        "fees": "0",
+        "cameBack": "4000000",
+        "promised": "17000000",
+        "countedWhole": "0",
+        "deals": "8000000",
+        "reserve": "5000000",
+        "taken": null,
+        "left": null,
+        "leftShare": null
+      },
+      {
+        "committed": "200000000",
+        "committedOnRecord": "200000000",
+        "clients": null,
+        "shares": "1",
+        "paidIn": "37000000",
+        "fees": "0",
+        "cameBack": "4000000",
+        "promised": "17000000",
+        "countedWhole": "10000000",
+        "deals": "8000000",
+        "reserve": "5000000",
+        "taken": "73000000",
+        "left": "127000000",
+        "leftShare": "0.635"
+      },
+      {
+        "committed": "200000000",
+        "committedOnRecord": "200000000",
+        "clients": null,
+        "shares": "1",
+        "paidIn": "37000000",
+        "fees": "0",
+        "cameBack": "4000000",
+        "promised": "17000000",
+        "countedWhole": "15000000",
+        "deals": "8000000",
+        "reserve": "5000000",
+        "taken": "78000000",
+        "left": "122000000",
+        "leftShare": "0.61"
+      },
+      {
+        "committed": "200000000",
+        "committedOnRecord": "200000000",
+        "clients": null,
+        "shares": "1",
+        "paidIn": "0",
+        "fees": "0",
+        "cameBack": "0",
+        "promised": "0",
+        "countedWhole": "0",
+        "deals": "0",
+        "reserve": null,
+        "taken": "0",
+        "left": "200000000",
+        "leftShare": "1"
+      },
+      {
+        "committed": "200000000",
+        "committedOnRecord": "200000000",
+        "clients": null,
+        "shares": "1",
+        "paidIn": "10000000",
+        "fees": "125000",
+        "cameBack": "0",
+        "promised": "0",
+        "countedWhole": "0",
+        "deals": "0.01",
+        "reserve": null,
+        "taken": "10125000.01",
+        "left": "189874999.99",
+        "leftShare": "0.949375"
+      }
+    ],
+    "investmentCounts": [
+      "10000000",
+      "15000000",
+      "13000000",
+      "5000000",
+      "10000000",
+      "10000000",
+      "15500000",
+      "11500000",
+      null,
+      "15000000",
+      "12000000",
+      "13000000",
+      null,
+      "0",
+      "0"
+    ],
+    "commitmentCounts": ["25000000", "25000000", "12000000", "20000000", "10000000", "0", "0"],
+    "limits": [
+      {
+        "allowed": "30000000",
+        "standing": "within",
+        "reason": null,
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "20000000",
+            "amount": "20000000",
+            "share": "0.1",
+            "room": "10000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "0.06",
+            "room": "18000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "30000000",
+        "standing": "near",
+        "reason": null,
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "29600000",
+            "amount": "29600000",
+            "share": "0.148",
+            "room": "400000",
+            "standing": "near",
+            "reason": null
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "0.06",
+            "room": "18000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "30000000",
+        "standing": "near",
+        "reason": null,
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "30000000",
+            "amount": "30000000",
+            "share": "0.15",
+            "room": "0",
+            "standing": "near",
+            "reason": null
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "0.06",
+            "room": "18000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "30000000",
+        "standing": "over",
+        "reason": null,
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "30000000.01",
+            "amount": "30000000.01",
+            "share": "0.1500000001",
+            "room": "-0.01",
+            "standing": "over",
+            "reason": null
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "0.06",
+            "room": "18000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "30000000",
+        "standing": "near",
+        "reason": null,
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "27000000",
+            "amount": "27000000",
+            "share": "0.135",
+            "room": "3000000",
+            "standing": "near",
+            "reason": null
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "0.06",
+            "room": "18000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "30000000",
+        "standing": "within",
+        "reason": null,
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "26999999.99",
+            "amount": "26999999.99",
+            "share": "0.135",
+            "room": "3000000.01",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "0.06",
+            "room": "18000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "30000000",
+        "standing": "within",
+        "reason": null,
+        "lines": [],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "45000000",
+        "standing": "within",
+        "reason": null,
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "10000000",
+            "amount": "10000000",
+            "share": "0.0333333333",
+            "room": "35000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "30000000",
+        "standing": null,
+        "reason": "no_amount",
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "20000000",
+            "amount": null,
+            "share": "0.1",
+            "room": null,
+            "standing": null,
+            "reason": "no_amount"
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "0.06",
+            "room": "18000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "30000000",
+        "standing": "near",
+        "reason": "no_amount",
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "28000000",
+            "amount": null,
+            "share": "0.14",
+            "room": null,
+            "standing": "near",
+            "reason": "no_amount"
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "0.06",
+            "room": "18000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "30000000",
+        "standing": "over",
+        "reason": null,
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "31000000",
+            "amount": null,
+            "share": "0.155",
+            "room": null,
+            "standing": "over",
+            "reason": null
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "0.06",
+            "room": "18000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "30000000",
+        "standing": null,
+        "reason": "no_amount",
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "0",
+            "amount": null,
+            "share": "0",
+            "room": null,
+            "standing": null,
+            "reason": "no_amount"
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "30000000",
+        "standing": null,
+        "reason": "unplaced",
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "20000000",
+            "amount": "20000000",
+            "share": "0.1",
+            "room": "10000000",
+            "standing": null,
+            "reason": "unplaced"
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "0.06",
+            "room": "18000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "9000000"
+      },
+      {
+        "allowed": "30000000",
+        "standing": "within",
+        "reason": null,
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "20000000",
+            "amount": "20000000",
+            "share": "0.1",
+            "room": "10000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "0.06",
+            "room": "18000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "5000000"
+      },
+      {
+        "allowed": "30000000",
+        "standing": "near",
+        "reason": "unplaced",
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "28000000",
+            "amount": "28000000",
+            "share": "0.14",
+            "room": "2000000",
+            "standing": "near",
+            "reason": "unplaced"
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "0.06",
+            "room": "18000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "5000000"
+      },
+      {
+        "allowed": "30000000",
+        "standing": "near",
+        "reason": null,
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "28000000",
+            "amount": "28000000",
+            "share": "0.14",
+            "room": "2000000",
+            "standing": "near",
+            "reason": null
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "0.06",
+            "room": "18000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "2000000"
+      },
+      {
+        "allowed": "30000000",
+        "standing": null,
+        "reason": "unplaced",
+        "lines": [
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": null,
+            "reason": "unplaced"
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "30000000",
+        "standing": null,
+        "reason": "unplaced",
+        "lines": [],
+        "unplaced": "28000000"
+      },
+      {
+        "allowed": null,
+        "standing": null,
+        "reason": "no_base",
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "20000000",
+            "amount": "20000000",
+            "share": null,
+            "room": null,
+            "standing": null,
+            "reason": "no_base"
+          },
+          {
+            "key": "harbor",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": null,
+            "room": null,
+            "standing": null,
+            "reason": "no_base"
+          },
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": null,
+            "room": null,
+            "standing": null,
+            "reason": "no_base"
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": null,
+        "standing": null,
+        "reason": "no_base",
+        "lines": [
+          {
+            "key": "fern",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": null,
+            "room": null,
+            "standing": null,
+            "reason": "no_base"
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "10000000",
+        "standing": "over",
+        "reason": null,
+        "lines": [
+          {
+            "key": "north",
+            "known": "12000000",
+            "amount": "12000000",
+            "share": "1.2",
+            "room": "-2000000",
+            "standing": "over",
+            "reason": null
+          },
+          {
+            "key": "south",
+            "known": "8000000",
+            "amount": "8000000",
+            "share": "0.8",
+            "room": "2000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "30000000",
+        "standing": "within",
+        "reason": null,
+        "lines": [
+          {
+            "key": "a",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          },
+          {
+            "key": "b",
+            "known": "5000000",
+            "amount": "5000000",
+            "share": "0.025",
+            "room": "25000000",
+            "standing": "within",
+            "reason": null
+          }
+        ],
+        "unplaced": "0"
+      },
+      {
+        "allowed": "12345680.000154321",
+        "standing": "near",
+        "reason": null,
+        "lines": [
+          {
+            "key": "cedar",
+            "known": "12345678.9",
+            "amount": "12345678.9",
+            "share": "0.1249999989",
+            "room": "1.100154321",
+            "standing": "near",
+            "reason": null
+          }
+        ],
+        "unplaced": "0"
+      }
+    ],
+    "refused": [
+      "invalid_sale",
+      "invalid_sale",
+      "invalid_share_sold",
+      "invalid_share_sold",
+      "invalid_share_sold",
+      "cost_above_held",
+      "invalid_sale",
+      "invalid_sale",
+      "invalid_commitment",
+      "invalid_commitment",
+      "invalid_capital",
+      "invalid_capital",
+      "invalid_capital",
+      "invalid_capital",
+      "invalid_capital",
+      "invalid_capital",
+      "invalid_capital",
+      "invalid_capital",
+      "invalid_capital",
+      "invalid_capital",
+      "invalid_limit",
+      "invalid_limit",
+      "invalid_limit",
+      "invalid_limit",
+      "invalid_limit",
+      "invalid_limit",
+      "invalid_limit",
+      "invalid_limit",
+      "invalid_limit",
+      "invalid_capital",
+      "invalid_capital"
+    ]
+  },
+  "tolerance": "0"
+}

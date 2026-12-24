@@ -4,12 +4,14 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Field as FluentField, Input, Option } from '@fluentui/react-components';
 import type { OpportunityCreateBody } from '@pb/contracts';
-import { FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
+import { DEAL_ENTRY_STAGES, FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
+import type { DealEntryStage } from '@pb/workflows';
 import { describeActionError } from '../../app/mutations.js';
 import { meQuery, sponsorQuery, sponsorsQuery, taxonomyQuery } from '../../app/queries.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { Card, Notice, PageHeader, PageSkeleton, SectionHeader } from '../../components/ui.js';
 import { formatMoneyM, labelOf } from '../../lib/format.js';
+import { humanizeState } from '../../lib/states.js';
 import { offered } from '../../lib/offered.js';
 import { blockedTitle, resultSuffix, useActionLog } from '../../lib/workflow.js';
 import { useCreateOpportunity } from './api.js';
@@ -27,6 +29,9 @@ interface Draft {
   receivedDate: string;
   targetCommitment: string;
   source: string;
+  stage: DealEntryStage;
+  /** Kept with a stage it is brought in at; for a passed deal, why it was. */
+  note: string;
 }
 
 const EMPTY: Draft = {
@@ -40,6 +45,8 @@ const EMPTY: Draft = {
   receivedDate: '',
   targetCommitment: '',
   source: '',
+  stage: 'Sourced',
+  note: '',
 };
 
 const isFundDeal = (d: Draft): boolean => d.dealType === FUND_COMMITMENT_DEAL_TYPE;
@@ -57,6 +64,7 @@ function bodyOf(d: Draft, fundName: string): OpportunityCreateBody | null {
   if (!isIsoDate(d.receivedDate)) return null;
   if (commitment !== '' && !isPositiveAmount(commitment)) return null;
   const source = d.source.trim();
+  const note = d.note.trim();
   return {
     name,
     companyName,
@@ -68,7 +76,18 @@ function bodyOf(d: Draft, fundName: string): OpportunityCreateBody | null {
     receivedDate: d.receivedDate,
     ...(commitment === '' ? {} : { targetCommitment: commitment }),
     ...(source === '' ? {} : { source }),
+    ...(d.stage === 'Sourced' ? {} : { stage: d.stage, ...(note === '' ? {} : { note }) }),
   };
+}
+
+/** What follows from the stage a deal is brought in at, beside the button that logs it. */
+function startWords(stage: DealEntryStage): string {
+  if (stage === 'Passed') return 'Goes straight to the pass log, with the reason Other.';
+  if (stage === 'Diligence')
+    return 'Starts at Diligence, with the standard diligence tasks for its deal type.';
+  return stage === 'IC'
+    ? 'Starts at IC. Record the decision and approve it here.'
+    : `Starts at ${humanizeState(stage)}. Its diligence tasks are made when it reaches Diligence.`;
 }
 
 function TermPicker({
@@ -136,7 +155,10 @@ function Form({ roles }: { roles: readonly string[] }): ReactNode {
     if (body === null || blocked !== null) return;
     create.mutate(body, {
       onSuccess: (created) => {
-        log.record('good', `${created.name} logged at Sourced ${resultSuffix()}`);
+        log.record(
+          'good',
+          `${created.name} logged at ${humanizeState(created.stage)} ${resultSuffix()}`,
+        );
         void navigate({ to: '/pipeline/$id', params: { id: created.id } });
       },
       onError: (error) => log.record('bad', `New opportunity: ${describeActionError(error)}`),
@@ -292,6 +314,37 @@ function Form({ roles }: { roles: readonly string[] }): ReactNode {
           <FluentField label="Source" hint="Optional: how the deal reached us, in plain words.">
             <Input value={draft.source} onChange={(_e, d) => set({ source: d.value })} />
           </FluentField>
+          <FluentField
+            label="Stage"
+            hint="Where the deal stands today. From there it moves step by step."
+          >
+            <Dropdown
+              value={humanizeState(draft.stage)}
+              selectedOptions={[draft.stage]}
+              onOptionSelect={(_e, d) => {
+                const stage = DEAL_ENTRY_STAGES.find((one) => one === d.optionValue);
+                if (stage !== undefined) set({ stage });
+              }}
+            >
+              {DEAL_ENTRY_STAGES.map((stage) => (
+                <Option key={stage} value={stage}>
+                  {humanizeState(stage)}
+                </Option>
+              ))}
+            </Dropdown>
+          </FluentField>
+          {draft.stage === 'Sourced' ? null : (
+            <FluentField
+              label={draft.stage === 'Passed' ? 'Why it was passed' : 'Note'}
+              hint={
+                draft.stage === 'Passed'
+                  ? 'Optional. Without it the deal says that it was passed before it was recorded here.'
+                  : 'Optional. Kept with this stage in the history of the deal.'
+              }
+            >
+              <Input value={draft.note} onChange={(_e, d) => set({ note: d.value })} />
+            </FluentField>
+          )}
         </div>
         <div className="pb-actions pb-pipe-new-actions">
           <Button
@@ -303,16 +356,14 @@ function Form({ roles }: { roles: readonly string[] }): ReactNode {
             Log opportunity
           </Button>
           <Link to="/pipeline">Back to the board</Link>
-          <span className="pb-note">
-            Starts at Sourced with the standard diligence tasks for its deal type.
-          </span>
+          <span className="pb-note">{startWords(draft.stage)}</span>
         </div>
       </form>
     </Card>
   );
 }
 
-/** Logs a new opportunity at Sourced (docs/04 M5): the deal team's first record of a deal. */
+/** Logs a new opportunity (docs/04 M5): the deal team's first record of a deal, at Sourced or where it stands. */
 export function NewOpportunityPage(): ReactNode {
   const me = useQuery(meQuery);
   if (me.isPending) return <PageSkeleton rows={8} />;
@@ -321,7 +372,7 @@ export function NewOpportunityPage(): ReactNode {
       <PageHeader
         crumbs={[{ label: 'Pipeline', to: '/pipeline' }]}
         title="New opportunity"
-        meta="What the deal team records at first look. Everything else is captured as the deal moves through its stages."
+        meta="What the deal team records at first look, or of a deal already under way. Everything else is captured as the deal moves through its stages."
       />
       <Form roles={me.data?.roles ?? []} />
     </>

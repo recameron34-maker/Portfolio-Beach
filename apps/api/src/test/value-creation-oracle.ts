@@ -53,7 +53,7 @@ export interface ExpectedPosition {
   invested: Decimal | null;
   distributions: Decimal | null;
   nav: Decimal | null;
-  /** The Locked mark behind the NAV: its date and what it says; null once realized or unmarked. */
+  /** The Locked mark behind the NAV: its date and what it says; null unmarked or with nothing owed after a sale. */
   mark: { date: string; amount: Decimal } | null;
   moic: Decimal | null;
   gain: Decimal | null;
@@ -127,9 +127,13 @@ export function expectedPosition(
   const contributed = sumOf((t) => t === 'flow_type.contribution');
   const invested = contributed.isZero() ? null : contributed;
   const distributions = invested === null ? null : sumOf((t) => INFLOWS.has(t));
-  const isActive = investment.exitDate === null || investment.exitDate > asOf;
+  const { exitDate } = investment;
+  const isActive = exitDate === null || exitDate > asOf;
+  // Once it is sold only a mark dated from that day on counts, for what is still owed: every
+  // seeded sale was paid on its day, so without one nothing is (docs/08 section 2).
   const mark = dataset.valuations
     .filter((v) => v.investmentId === investment.id && v.state === 'Locked' && v.periodEnd <= asOf)
+    .filter((v) => isActive || v.periodEnd >= exitDate)
     .sort((a, b) => (a.periodEnd < b.periodEnd ? 1 : -1))[0];
   // The value on the date: the mark, with what was paid in and without what came back after it
   // (docs/08 section 2). Every seeded position was paid for before its first mark.
@@ -137,10 +141,10 @@ export function expectedPosition(
     flows
       .filter((f) => f.flowDate > mark!.periodEnd && pick(f.flowType))
       .reduce((acc, f) => acc.plus(D(f.amount).abs()), ZERO);
-  const nav = !isActive
-    ? ZERO
-    : mark === undefined
-      ? null
+  const unmarked = isActive ? null : ZERO;
+  const nav =
+    mark === undefined
+      ? unmarked
       : D(mark.fairValue)
           .plus(after((t) => t === 'flow_type.contribution'))
           .minus(after((t) => INFLOWS.has(t)));
@@ -172,7 +176,9 @@ export function expectedPosition(
     distributions,
     nav,
     mark:
-      isActive && mark !== undefined ? { date: mark.periodEnd, amount: D(mark.fairValue) } : null,
+      mark === undefined || (!isActive && nav?.isZero() === true)
+        ? null
+        : { date: mark.periodEnd, amount: D(mark.fairValue) },
     moic: calculable ? moic(distributions, nav, invested) : null,
     gain,
     stake: entryStake(
@@ -287,8 +293,8 @@ export interface ExpectedPool {
 /**
  * A cohort pooled by the rule every pooled view follows (docs/08 sections 2 and 3): flows pooled,
  * NAV summed (not calculable while a held position has no Locked mark), MOIC over the sums and
- * the IRR over each held position's flows up to its mark with the mark itself last, and every
- * flow of a realized one.
+ * the IRR over each position's flows up to its mark with the mark itself last, and every flow of
+ * a sold one for which nothing is owed.
  */
 export function expectedPool(
   dataset: SyntheticDataset,

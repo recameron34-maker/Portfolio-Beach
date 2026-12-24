@@ -436,6 +436,119 @@ p:last-child {
   color: var(--pb-text);
 }
 
+/* The search (components/SearchBox.tsx): its button in the bar, then a box near the top of the page
+   with its results by kind under it, on a phone the whole screen. */
+.fui-Button.pb-search-open {
+  flex: none;
+  justify-content: flex-start;
+  min-width: 132px;
+  border-color: var(--pb-border);
+  color: var(--pb-muted-strong);
+  font-weight: 500;
+}
+.pb-search-open > kbd {
+  margin-left: auto;
+  padding: 0 var(--pb-space-1);
+  border: 1px solid var(--pb-border);
+  border-radius: var(--pb-radius-sm);
+  font-family: inherit;
+  font-size: var(--pb-text-sm);
+  line-height: 16px;
+}
+.fui-DialogSurface.pb-dialog.pb-search {
+  width: min(640px, calc(100vw - var(--pb-space-6) * 2));
+  max-width: none;
+  max-height: min(76vh, 720px);
+  margin-top: 10vh;
+  padding: var(--pb-space-4);
+}
+.pb-search-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(min(76vh, 720px) - var(--pb-space-4) * 2);
+}
+.pb-search-head {
+  display: flex;
+  align-items: center;
+  gap: var(--pb-space-2);
+}
+.pb-search-words {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.pb-search-status {
+  display: flex;
+  align-items: center;
+  gap: var(--pb-space-3);
+  min-height: 24px;
+  margin: var(--pb-space-3) var(--pb-space-2) var(--pb-space-1);
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  color: var(--pb-muted-strong);
+}
+.pb-search-results {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.pb-search-heading {
+  padding: var(--pb-space-3) var(--pb-space-2) var(--pb-space-1);
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  font-weight: 600;
+  color: var(--pb-muted-strong);
+}
+.pb-search-heading::first-letter {
+  text-transform: uppercase;
+}
+.pb-search-line {
+  display: block;
+  padding: var(--pb-space-2);
+  border-radius: var(--pb-radius);
+  color: var(--pb-text);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.pb-search-line[aria-selected='true'] {
+  background: var(--pb-primary-tint-12);
+}
+.pb-search-name {
+  display: block;
+  font-weight: 500;
+}
+.pb-search-detail {
+  display: block;
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  color: var(--pb-muted-strong);
+}
+.pb-search-all {
+  font-weight: 500;
+  color: var(--pb-brand-primary);
+}
+.pb-search-note {
+  margin: var(--pb-space-3) var(--pb-space-2) 0;
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  color: var(--pb-muted-strong);
+}
+@media (max-width: 760px) {
+  .fui-DialogSurface.pb-dialog.pb-search {
+    width: 100vw;
+    max-height: none;
+    height: 100dvh;
+    margin: 0;
+    padding: var(--pb-space-2) var(--pb-space-3);
+    border: 0;
+    border-radius: 0;
+  }
+  .pb-search-panel {
+    height: 100%;
+    max-height: none;
+  }
+}
+
 /* The phone's navigation: a drawer from the start edge, the rail's surface, the same groups. */
 .fui-OverlayDrawer.pb-drawer {
   --fui-Drawer--size: 300px;
@@ -1062,6 +1175,33 @@ p:last-child {
 .pb-table-wrap + .pb-meta {
   margin-top: var(--pb-space-2);
 }
+/* Under a table, at its right: the button that takes it away, and what came of it. */
+.pb-table-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--pb-space-1);
+}
+.pb-table-foot + :is(.pb-table-wrap, .pb-notice, .pb-toolbar) {
+  margin-top: var(--pb-space-2);
+}
+.pb-download {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0 var(--pb-space-2);
+}
+/* The pages before this one and after it, under a list that is read in parts. */
+.pb-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pb-space-2);
+  margin: var(--pb-space-3) 0 0;
+}
+/* A hash in full: it breaks where the cell ends, and is copied in one piece. */
+.pb-hash {
+  overflow-wrap: anywhere;
+}
 /* A short table of a few columns (checks, flags, switches, a deal's financial performance) stops
    at a reading width, so a state or a command sits near the words it belongs to; a register keeps
    the page's width. */
@@ -1345,6 +1485,39 @@ p:last-child {
   gap: var(--pb-space-2);
   margin-left: auto;
 }
+/* Filters behind one button: what stands beside it on the right, the fields in a row under it, on a
+   phone two across. */
+.pb-folded-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pb-space-2) var(--pb-space-3);
+}
+.pb-folded-filters-end {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pb-space-2);
+  margin-left: auto;
+}
+.pb-folded-filters-fields {
+  flex: 1 1 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(136px, 1fr));
+  gap: var(--pb-space-2) var(--pb-space-3);
+}
+.pb-folded-filters-fields
+  :is(.fui-Dropdown, .fui-Combobox, .fui-Combobox__input, .fui-Input, .fui-Input__input) {
+  width: 100%;
+  min-width: 0;
+}
+/* A long value takes a second line: its text is an item of the button's grid, which no ellipsis
+   shortens, and it would push the arrow out of the field. */
+.pb-folded-filters-fields .fui-Dropdown__button {
+  grid-template-columns: [content] minmax(0, 1fr) [icon] auto [end];
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .pb-toolbar .pb-header-spacer {
   flex: 1;
 }
@@ -1363,6 +1536,11 @@ p:last-child {
   letter-spacing: 0;
   text-transform: none;
   color: var(--pb-muted-strong);
+}
+/* A field of Fluent's own among them: the grid sets the distance to its label, and nothing else. */
+.pb-field > .fui-Field__label {
+  margin: 0;
+  padding: 0;
 }
 /* A form's fields in a row that wraps, their controls on one bottom line; or in an even grid. */
 .pb-form-row {
@@ -1498,6 +1676,43 @@ p:last-child {
 .pb-tabs a[aria-current='page'] {
   color: var(--pb-text);
   font-weight: 600;
+}
+
+/* The views kept of a page, in a row over its list: quieter than the page's tabs, the open one in
+   ink over the same rule. What is said about the open one stands under the row. */
+.pb-views {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pb-space-1) var(--pb-space-3);
+  margin: 0 0 var(--pb-space-3);
+}
+.pb-views > nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--pb-space-4);
+}
+.pb-views > nav > a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pb-space-1);
+  min-height: 28px;
+  color: var(--pb-muted-strong);
+  font-size: var(--pb-text-sm);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+.pb-views > nav > a:hover {
+  color: var(--pb-text);
+}
+.pb-views > nav > a[aria-current='page'] {
+  color: var(--pb-text);
+  font-weight: 600;
+  border-bottom-color: var(--pb-brass-line);
+}
+.pb-views > .pb-meta {
+  flex-basis: 100%;
+  margin: 0;
 }
 
 /* ---- Empty, notice, loading ---- */
@@ -2323,55 +2538,19 @@ p:last-child {
 .pb-grid .ag-cell-wrap-text .ag-cell-value {
   padding-block: calc((var(--ag-row-height) - var(--pb-text-md-lh)) / 2 - 1px);
 }
-/* The grid's controls in one row over it: search, deal type, active only, then on the right the
-   count, the row density and the export. Previous and Next sit under the grid, right-aligned, and
-   only when there is a second page. On a phone the search takes its own line. */
-.pb-grid-toolbar {
+/* The list has a control for the rows (the density) beside its count and its file, and a group
+   stands under a line of its name across the whole of it. */
+.pb-grid-bar .pb-toolbar-end {
+  align-items: center;
+}
+.pb-grid-group {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--pb-space-2) var(--pb-space-4);
-  margin: 0 0 var(--pb-space-3);
-}
-.pb-grid-search {
-  flex: 0 1 280px;
-  min-width: 260px;
-}
-.pb-grid-search > .fui-Input {
-  width: 100%;
-}
-.pb-grid-field {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--pb-space-2);
-}
-.pb-grid-field > .fui-Label {
-  font-size: var(--pb-text-sm);
-  line-height: var(--pb-text-sm-lh);
-  font-weight: 500;
-  color: var(--pb-muted-strong);
-  white-space: nowrap;
-}
-.pb-grid-field > .pb-grid-deal-type {
-  width: 200px;
-  min-width: 0;
-}
-.pb-grid-toolbar-end {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--pb-space-1) var(--pb-space-2);
-  margin-left: auto;
-}
-.pb-grid-toolbar-end > .pb-meta {
-  margin: 0 var(--pb-space-2) 0 0;
-  white-space: nowrap;
-}
-.pb-grid-pager {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--pb-space-2);
-  margin-top: var(--pb-space-2);
+  gap: var(--pb-space-3);
+  height: 100%;
+  padding-inline: var(--pb-space-2);
+  font-weight: 600;
+  background: var(--pb-surface);
 }
 .pb-grid .ag-row {
   cursor: pointer;
@@ -2381,17 +2560,12 @@ p:last-child {
   text-align: right;
   font-variant-numeric: tabular-nums lining-nums;
 }
-/* A column's filter and resize controls show under the pointer or the keyboard, and stay shown
-   while a filter is set; at rest the header is just its words. A touch screen has no pointer
-   resting on a header, so there they always show. */
-.pb-grid .ag-header-cell-filter-button,
+/* A column's resize control shows under the pointer or the keyboard; at rest the header is just
+   its words. A touch screen has no pointer resting on a header, so there it always shows. */
 .pb-grid .ag-header-cell-resize {
   transition: opacity var(--pb-dur-fast) var(--pb-ease);
 }
 @media (hover: hover) {
-  .pb-grid
-    .ag-header-cell:not(:hover, :focus-within, .ag-header-cell-filtered)
-    .ag-header-cell-filter-button,
   .pb-grid .ag-header-cell:not(:hover, :focus-within) .ag-header-cell-resize {
     opacity: 0;
   }
@@ -2620,9 +2794,14 @@ p:last-child {
 .pb-dict tbody + tbody > tr:first-child > * {
   border-top: 1px solid var(--pb-hairline);
 }
+/* The name of a sheet heads the group of its columns, and reads as the heading of a row does. */
 .pb-dict .pb-dict-name {
   width: 32%;
   min-width: 20ch;
+  padding: var(--pb-cell-py) var(--pb-space-2);
+  font-weight: 500;
+  text-align: left;
+  vertical-align: top;
 }
 .pb-dict .pb-dict-name[data-depth='1'] {
   padding-left: calc(var(--pb-space-2) + var(--pb-space-4));
@@ -2638,6 +2817,41 @@ p:last-child {
   min-width: 24ch;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* What each figure is: its name with what is said of it beside it, or under it on a phone. */
+.pb-meanings {
+  margin: 0;
+}
+.pb-meaning-group + .pb-meaning-group {
+  margin-top: var(--pb-space-5);
+}
+.pb-meanings > div {
+  display: grid;
+  grid-template-columns: 24ch minmax(0, 76ch);
+  column-gap: var(--pb-space-4);
+  padding: var(--pb-space-2) 0;
+  border-top: 1px solid var(--pb-hairline);
+}
+.pb-meanings dt {
+  font-weight: 600;
+}
+.pb-meanings dd {
+  margin: 0;
+}
+.pb-meaning-also,
+.pb-meaning-open {
+  display: block;
+  color: var(--pb-muted-strong);
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  font-weight: 400;
+}
+@media (max-width: 760px) {
+  .pb-meanings > div {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--pb-space-1);
+  }
 }
 
 /* ---- Taxonomy: one table of every domain, a sticky index beside it from 1100px ---- */
@@ -3050,27 +3264,9 @@ p:last-child {
   .pb-grid {
     height: 62vh;
   }
-  .pb-grid-search {
-    flex: 1 1 100%;
-    min-width: 0;
-  }
-  .pb-grid-toolbar-end {
-    flex: 1 1 100%;
+  /* A switch that starts a row of controls starts on the page's text edge: Fluent sets it 8px in. */
+  .pb-main .pb-toolbar > .fui-Switch > .fui-Switch__indicator {
     margin-left: 0;
-  }
-  .pb-grid-toolbar-end > .pb-meta {
-    flex: 1 1 100%;
-  }
-  .pb-grid-toolbar-end > .fui-Button {
-    white-space: nowrap;
-  }
-  /* A switch or a quiet button that starts a row of controls starts on the page's text edge:
-     Fluent sets the switch 8px in, and a quiet button's icon sits inside its own padding. */
-  .pb-main :is(.pb-toolbar, .pb-grid-toolbar) > .fui-Switch > .fui-Switch__indicator {
-    margin-left: 0;
-  }
-  .pb-grid-toolbar-end > .pb-meta + * {
-    margin-left: calc(var(--pb-space-2) * -1);
   }
   /* Sign-in: the data rule under the wordmark, the column at the phone's gutter. */
   .pb-signin-bar {
@@ -3085,6 +3281,7 @@ p:last-child {
   .pb-main .fui-Button,
   .pb-drawer .fui-Button,
   .pb-tabs a,
+  .pb-views > nav > a,
   .pb-nav-item,
   .pb-signin-row,
   .pb-chart-toggle,
@@ -3226,7 +3423,9 @@ p:last-child {
   .pb-topbar,
   .pb-skip,
   .pb-no-print,
-  .pb-tabs {
+  .pb-tabs,
+  .pb-views,
+  .pb-table-foot {
     display: none;
   }
   .pb-shell {
@@ -3490,7 +3689,6 @@ p:last-child {
   .pb-taxonomy-index button,
   .pb-file::file-selector-button,
   .pb-table-wrap,
-  .pb-grid .ag-header-cell-filter-button,
   .pb-grid .ag-header-cell-resize {
     transition: none;
   }

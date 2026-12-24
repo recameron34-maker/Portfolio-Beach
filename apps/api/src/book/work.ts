@@ -1,7 +1,8 @@
 import type { Principal } from '@pb/adapters';
-import type { IntakeFile } from '@pb/contracts';
+import type { DiligenceTemplates, IntakeFile, UnderwritingRevenueBounds } from '@pb/contracts';
 import type { Tx } from '@pb/db';
 import type { SettlementRule } from '@pb/workflows';
+import type { NamedKind } from '../audit/records.js';
 import { ProblemError } from '../common/problem.js';
 import { systemStep } from '../common/system-step.js';
 import type { AuditEntry, AuditWriter } from '../db/db.service.js';
@@ -46,9 +47,12 @@ export interface Approval {
   at: Date;
   currency: string;
   today: string;
+  /** The revenue a plan may hold, as the page of an investment takes it. */
+  revenueBounds: UnderwritingRevenueBounds;
   clientIds: readonly string[];
   suggestions: SuggestionDerivationService;
   settlement: SettlementRule;
+  templates: DiligenceTemplates;
   rows: readonly ApprovedRow[];
 }
 
@@ -147,7 +151,7 @@ export class Work {
 
   event(
     action: string,
-    entity: string,
+    entity: NamedKind,
     entityId: string,
     row: ApprovedRow,
     details: Record<string, unknown>,
@@ -164,7 +168,7 @@ export class Work {
   }
 
   /** One event for each row that brings facts of the record, with each fact before and after. */
-  changeEvents(action: string, entity: string, id: string, facts: readonly NewFact[]): void {
+  changeEvents(action: string, entity: NamedKind, id: string, facts: readonly NewFact[]): void {
     const byRow = new Map<ApprovedRow, Record<string, unknown>>();
     for (const { write, row } of facts) {
       const details = byRow.get(row) ?? {};
@@ -202,10 +206,14 @@ function dependsOn(entity: Entity): Entity[] {
       return [entity.client, entity.vehicle];
     case 'fund_holding':
       return [entity.fund, entity.company];
+    case 'base_case':
+      return [entity.position];
     case 'contact':
       return [entity.sponsor];
     case 'deal':
       return named(entity.sponsor, entity.fund);
+    case 'security_class':
+      return [entity.position];
     case 'vehicle':
     case 'sponsor':
     case 'company':

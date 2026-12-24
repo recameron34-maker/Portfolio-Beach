@@ -13,6 +13,7 @@ import { useMay } from '../book/may.js';
 import { EditRecordButton, RecordButton } from '../book/RecordButton.js';
 import { noticeSubject } from './notices.js';
 import {
+  editWords,
   missingForm,
   noticeCommandLabel,
   offeredWords,
@@ -166,6 +167,7 @@ export function OtherAmounts({
                       kind="cash_flow"
                       id={flow.id}
                       name={notice.investmentNumber ?? noticeSubject(notice)}
+                      label={editWords(other, currency)}
                       onSaid={onSaid}
                     />
                   )}

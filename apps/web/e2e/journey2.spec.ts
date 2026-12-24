@@ -5,7 +5,6 @@ import type { ExtractedValue, ExtractionRun, ExtractionRunDetail } from '@pb/con
 import { generateDataset, generateDocuments } from '@pb/synthetic';
 import {
   ensureExtractionOn,
-  generateExpectedDocuments,
   indexDocuments,
   latestQuarter,
   listRuns,
@@ -18,8 +17,8 @@ import {
 
 /**
  * Critical journey 2 (docs/12 section 3, decision 0012) over the real API: operations indexes the
- * synthetic document set, generates the expected documents of the latest quarter and starts an
- * extraction batch over its quarterly financials from the Extraction page; a reviewer opens a run,
+ * synthetic document set and starts an extraction batch over the latest quarter's quarterly
+ * financials from the Extraction page; a reviewer opens a run,
  * accepts the clean values, edits a value (a flagged one when the run has any, and the revenue
  * figure so the promotion is seen to write the reviewer's number), rejects a flagged or invalid
  * value when one is left, and approves; the deal team then reads the promoted figure on the
@@ -98,7 +97,7 @@ test('operations indexes, generates and extracts; a reviewer accepts, edits, rej
   await signInAs(page, 'ops.one', d);
   await ensureExtractionOn(page, d);
 
-  // The hub and the tracker through the API (documents.spec.ts covers their pages).
+  // The hub through the API (documents.spec.ts covers its page).
   const indexed = await indexDocuments(page);
   expect(indexed.indexed + indexed.duplicates + indexed.unchanged).toBe(
     documents.expectations.total,
@@ -106,8 +105,6 @@ test('operations indexes, generates and extracts; a reviewer accepts, edits, rej
   expect(indexed.duplicates + indexed.unchanged).toBeGreaterThanOrEqual(
     documents.expectations.scenarioFiles.duplicate_doc.length - 1,
   );
-  const generated = await generateExpectedDocuments(page, quarter);
-  expect(generated.created + generated.existing).toBeGreaterThan(0);
 
   // The batch from the Extraction page: the latest quarter's quarterly financials.
   await page.goto('/documents/extraction');
@@ -252,7 +249,7 @@ test('operations indexes, generates and extracts; a reviewer accepts, edits, rej
   // Click-to-source on the record (I1): the quarter links to the document the figures came from,
   // on the page the revenue was read from, and to the run that read it.
   const source = page.getByTestId(`performance-source-${quarter}`);
-  await expect(source).toHaveAttribute('href', `/documents/${run.documentId}`);
+  await expect(source).toHaveAttribute('href', `/documents/${run.documentId}?page=${revenue.page}`);
   await expect(source).toContainText(`page ${revenue.page}`);
   await expect(
     page.getByRole('link', { name: `run that read ${shownDate(quarter)}`, exact: true }),

@@ -1,3 +1,4 @@
+import { NO_FUND_TERMS, NO_FUND_HOLDINGS } from '@pb/contracts';
 import type {
   AuditPage,
   CapitalNoticePage,
@@ -130,6 +131,9 @@ export function dealDetailFixture(overrides: Partial<InvestmentDetail> = {}): In
       },
     },
     statements: [],
+    heldAs: null,
+    stillAtCost: null,
+    partsSold: [],
     ...overrides,
   };
   return { ...row, reported: overrides.reported ?? markBehind(row) };
@@ -513,10 +517,12 @@ export function sponsorDetailFixture(overrides: Partial<SponsorDetail> = {}): Sp
         sizeTarget: '500000000.00',
         sizeFinal: null,
         currency: 'USD',
+        terms: NO_FUND_TERMS,
         aliases: ['KF IV'],
         holdings: 4,
         ourPositions: 2,
         ourCommitment: '22000000',
+        held: NO_FUND_HOLDINGS,
       },
       {
         id: DEAL_IDS.fundI,
@@ -526,10 +532,12 @@ export function sponsorDetailFixture(overrides: Partial<SponsorDetail> = {}): Sp
         sizeTarget: '4000000000.00',
         sizeFinal: '3916747832.95',
         currency: 'USD',
+        terms: NO_FUND_TERMS,
         aliases: [],
         holdings: 3,
         ourPositions: 1,
         ourCommitment: null,
+        held: NO_FUND_HOLDINGS,
       },
     ],
     positions: [
@@ -550,6 +558,8 @@ export function sponsorDetailFixture(overrides: Partial<SponsorDetail> = {}): Sp
         dealType: 'deal_type.cv_single_asset',
         isActive: false,
         exitDate: '2020-09-01',
+        nav: '0',
+        navDate: null,
       }),
     ],
     commitments: [],
@@ -578,6 +588,7 @@ export function auditPageFixture(overrides: Partial<AuditPage> = {}): AuditPage 
         entityId: DEAL_ID,
         record: { name: 'PB-0001 Harborview Marine Holdings', date: null },
         changes: [],
+        taken: null,
         reason: null,
         requestId: 'req-2',
       },
@@ -591,11 +602,13 @@ export function auditPageFixture(overrides: Partial<AuditPage> = {}): AuditPage 
         entityId: DEAL_ID,
         record: { name: 'Harborview Marine Holdings in Beach Co-Invest', date: '2025-06-30' },
         changes: [],
+        taken: null,
         reason: 'Quarter-end close',
         requestId: 'req-1',
       },
     ],
     nextCursor: null,
+    previousCursor: null,
     ...overrides,
   };
 }
@@ -632,6 +645,8 @@ export function dealDocumentFixture(overrides: Partial<DocumentSummary> = {}): D
     investmentId: DEAL_ID,
     investmentNumber: 'INV-0001',
     companyName: 'Meridian Data Partners',
+    opportunityId: null,
+    opportunityName: null,
     periodEnd: AS_OF,
     confidentiality: 'confidential',
     contentHash: 'c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00',

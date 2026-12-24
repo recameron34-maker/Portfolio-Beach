@@ -53,11 +53,15 @@ const STACKS: StackDatum[] = [
     segments: [
       { name: 'Equity', value: 60, display: '$60.0M' },
       { name: 'Credit', value: 40, display: '$40.0M' },
-      // Too narrow for its figure: the tooltip and the table carry it.
       { name: 'Fund', value: 1, display: '$1.0M' },
     ],
+    total: '$101.0M',
   },
-  { label: 'Fund II', segments: [{ name: 'Equity', value: 30, display: '$30.0M' }] },
+  {
+    label: 'Fund II',
+    segments: [{ name: 'Equity', value: 30, display: '$30.0M' }],
+    total: '$30.0M',
+  },
 ];
 
 afterEach(() => {
@@ -145,7 +149,7 @@ describe('chart marks', () => {
     expect(topOf(second) - top).toBe(26);
   });
 
-  it('prints each stacked value that fits inside its segment, and a lone segment past its tip', () => {
+  it('prints what a stacked bar comes to past its tip, and leaves the bar whole', async () => {
     measureAs(600);
     const { container } = render(
       <StackedBars
@@ -156,25 +160,32 @@ describe('chart marks', () => {
         summary="two stacks"
       />,
     );
-    const inside = [...container.querySelectorAll('.pb-chart-inlabel-text')].map(
-      (t) => t.textContent,
-    );
-    expect(inside).toEqual(['$60.0M', '$40.0M']);
-    for (const plate of container.querySelectorAll('.pb-chart-inlabel-plate')) {
-      expect(plate.getAttribute('rx')).toBe('2');
-    }
-    // The bar of one segment carries its figure after its end, as a single bar does.
+    // No figure stands inside a bar: a plate behind it would cut the bar in pieces.
+    expect([...container.querySelectorAll('.pb-chart-mark rect')]).toHaveLength(STACKS.length);
+    const several = screen.getByRole('img', {
+      name: 'Fund I: $101.0M in total, Equity $60.0M, Credit $40.0M, Fund $1.0M',
+    });
     const lone = screen.getByRole('img', { name: 'Fund II: Equity $30.0M' });
-    const value = lone.querySelector('.pb-chart-value');
-    expect(value).toHaveTextContent('$30.0M');
-    expect(lone.querySelector('.pb-chart-inlabel')).toBeNull();
-    const path = lone.querySelector('.pb-chart-bar')?.getAttribute('d') ?? '';
-    const barEnd = Number(/H([\d.]+)a/.exec(path)?.[1]) + 1;
-    expect(Number(value?.getAttribute('x'))).toBeGreaterThan(barEnd);
+    for (const [bar, total] of [
+      [several, '$101.0M'],
+      [lone, '$30.0M'],
+    ] as const) {
+      const values = [...bar.querySelectorAll('.pb-chart-value')];
+      expect(values.map((v) => v.textContent)).toEqual([total]);
+      const ends = [...bar.querySelectorAll('.pb-chart-bar')].map(
+        (path) => Number(/H([\d.]+)a/.exec(path.getAttribute('d') ?? '')?.[1]) + 1,
+      );
+      expect(Number(values[0]?.getAttribute('x'))).toBeGreaterThan(Math.max(...ends));
+    }
     // The segments are parted by a 1px rule in the page colour.
     const parted = container.querySelectorAll('.pb-chart-bar[stroke="var(--pb-bg)"]');
     expect(parted).toHaveLength(3);
     for (const p of parted) expect(p.getAttribute('stroke-width')).toBe('1');
+    // The table has every part and what they come to.
+    await userEvent.click(screen.getByRole('button', { name: 'Show table' }));
+    const table = screen.getByRole('table');
+    expect(within(table).getAllByRole('columnheader').at(-1)).toHaveTextContent('Total');
+    expect(within(table).getByRole('row', { name: /^Fund I / })).toHaveTextContent('$101.0M');
   });
 
   it('gives charts set side by side in a SharedScale one value axis', () => {
@@ -573,6 +584,40 @@ describe('scatter outliers', () => {
       />,
     );
     expect(screen.getByRole('group', { name: 'Narrow' }).getAttribute('height')).toBe('300');
+  });
+});
+
+describe('a line chart about one of its points', () => {
+  const chart = (index: number) => (
+    <LineChart
+      title="What we receive"
+      x={['$0M', '$50M', '$60M']}
+      xLabel="Equity value"
+      at={[0, 50, 60]}
+      series={[{ name: 'What we receive', values: [0, 12, 15] }]}
+      kind="money"
+      format={(v) => `$${v}M`}
+      summary="three points"
+      marked={{ index, label: '$12M here' }}
+    />
+  );
+
+  it('prints the label beside the point, and on its other side where it would leave the chart', () => {
+    measureAs(600);
+    render(chart(1));
+    const beside = within(screen.getByTestId('chart-mark')).getByText('$12M here');
+    expect(beside).toHaveAttribute('text-anchor', 'start');
+    cleanup();
+    render(chart(2));
+    const before = within(screen.getByTestId('chart-mark')).getByText('$12M here');
+    expect(before).toHaveAttribute('text-anchor', 'end');
+  });
+
+  it('heads the first column of its table with what the axis is', async () => {
+    measureAs(600);
+    render(chart(1));
+    await userEvent.click(screen.getByRole('button', { name: 'Show table' }));
+    expect(screen.getByRole('columnheader', { name: 'Equity value' })).toBeInTheDocument();
   });
 });
 

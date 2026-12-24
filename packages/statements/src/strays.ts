@@ -33,6 +33,7 @@ export function withoutStrays(
     const strays = runs.map(({ first, last }): Table => ({
       page: table.page,
       headings: headings.map(() => NO_HEADING),
+      naming: null,
       rows: rows.slice(first, last + 1).map((row): Row => ({
         ...row,
         figures: row.figures.map((figure) => ({ ...figure, heading: NO_HEADING })),

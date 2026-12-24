@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { InvestmentDetail } from '@pb/contracts';
 import { clearCredential, setCredential } from '../../app/session.js';
 import { mockApi, ok, problemFixture } from '../../test/api-mock.js';
 import type { MockResponse } from '../../test/api-mock.js';
@@ -16,6 +17,7 @@ import {
   fundDetailFixture,
   statedFixture,
 } from '../../test/fixtures-deal.js';
+import { rolePrincipal } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
 import { InvestmentDetailPage } from '../InvestmentDetail.js';
 import { DealWorkspace } from './DealWorkspace.js';
@@ -68,6 +70,12 @@ const requested = (): string[] =>
     const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     return new URL(raw, 'http://test.local').pathname;
   });
+
+/** The tabs of the workspace, by the words on them. */
+const tabNames = (): (string | null)[] =>
+  within(screen.getByRole('navigation', { name: 'Deal workspace' }))
+    .getAllByRole('link')
+    .map((link) => link.textContent);
 
 const serverError = (): MockResponse => ({
   status: 500,
@@ -138,8 +146,8 @@ describe('deal workspace', () => {
     const nav = screen.getByRole('navigation', { name: 'Deal workspace' });
     // Still the tabs' row (and so still out of the page's entrance), kept in view by the stylesheet.
     expect(nav).toHaveClass('pb-tabs', 'pb-deal-tabs');
-    const links = within(nav).getAllByRole('link');
-    expect(links.map((l) => l.textContent)).toEqual([
+    // All but the classes of shares, which wait for who is signed in.
+    expect(tabNames()).toEqual([
       'Overview',
       'Performance',
       'Sponsor and contacts',
@@ -163,6 +171,31 @@ describe('deal workspace', () => {
     expect(document.body.textContent).not.toContain(EM_DASH);
   });
 
+  it('has the classes of shares between the closing and the valuations, for whoever reads them', async () => {
+    mockApi({
+      [DEAL_PATHS.detail]: ok(dealDetailFixture()),
+      [DEAL_PATHS.me]: ok(rolePrincipal(['auditor'])),
+    });
+    renderWithQuery(<DealWorkspace />);
+    expect(await screen.findByRole('link', { name: 'Securities' })).toHaveAttribute(
+      'href',
+      `/portfolio/${DEAL_ID}/securities`,
+    );
+    expect(tabNames().slice(4, 7)).toEqual(['Closing', 'Securities', 'Valuations']);
+  });
+
+  it('leaves the classes of shares out for a role that does not read them', async () => {
+    mockApi({
+      [DEAL_PATHS.detail]: ok(dealDetailFixture()),
+      [DEAL_PATHS.me]: ok(rolePrincipal(['viewer'])),
+    });
+    renderWithQuery(<DealWorkspace />);
+    await screen.findByTestId('detail-banner');
+    await waitFor(() => expect(requested()).toContain(DEAL_PATHS.me));
+    expect(tabNames()).toHaveLength(10);
+    expect(tabNames()).not.toContain('Securities');
+  });
+
   it('shows the private credit tiles from docs/06: funded, par, fair value, current yield and IRR', async () => {
     mockApi({ [DEAL_PATHS.detail]: ok(creditDetailFixture()) });
     renderWithQuery(<DealWorkspace />);
@@ -180,6 +213,7 @@ describe('deal workspace', () => {
   it('shows a fund position by its commitment: committed, called, unfunded and NAV, and no company or loan tile', async () => {
     mockApi({
       [DEAL_PATHS.detail]: ok(fundDetailFixture()),
+      [DEAL_PATHS.me]: ok(rolePrincipal(['operations'])),
       [COMMITMENTS]: ok(withFundCommitment()),
     });
     renderWithQuery(<DealWorkspace />);
@@ -208,10 +242,9 @@ describe('deal workspace', () => {
       '$22.2MLocked Jun 30, 2025',
     );
     expect(requested()).toContain(COMMITMENTS);
-    // Every tab of the workspace is still there.
-    expect(
-      within(screen.getByRole('navigation', { name: 'Deal workspace' })).getAllByRole('link'),
-    ).toHaveLength(10);
+    // Every tab is there but the classes of shares: a fund position holds no company of its own.
+    expect(tabNames()).toHaveLength(10);
+    expect(tabNames()).not.toContain('Securities');
     expect(document.body.textContent).not.toContain(EM_DASH);
   });
 
@@ -360,7 +393,7 @@ describe('deal workspace', () => {
     const tiles = await screen.findByTestId('deal-tiles');
     for (const name of ['Invested capital', 'Gross MOIC'])
       expect(within(tiles).getByRole('group', { name })).toHaveTextContent(
-        `${name}-No payment on record`,
+        `${name}-No contribution on record`,
       );
     expect(screen.getByTestId('detail-banner')).toHaveTextContent(/No investment date on record$/);
     unmount();
@@ -369,7 +402,7 @@ describe('deal workspace', () => {
     renderWithQuery(<DealWorkspace />);
     expect(
       within(await screen.findByTestId('deal-tiles')).getByRole('group', { name: 'Funded' }),
-    ).toHaveTextContent('Funded-No payment on record');
+    ).toHaveTextContent('Funded-No contribution on record');
   });
 
   it('says what was Locked and what moved since, when cash came after the last valuation', async () => {
@@ -517,6 +550,31 @@ describe('deal workspace', () => {
       'Called$23.5MStated for Jun 30, 2025',
     );
     unmount();
+    // What may still be called is the statement's own word only where the statement says it.
+    const total = {
+      asOf: '2025-06-30',
+      source: 'capital_account',
+      paidIn: '23500000',
+      distributions: '3315000',
+    } as const;
+    for (const [unfunded, said, words] of [
+      ['9700000', '9700000', '$9.7MStated for Jun 30, 2025'],
+      ['9200000', '9700000', '$9.2MStated for Jun 30, 2025, with the payments since'],
+      ['1500000', null, '$1.5MCommitted less called, plus recallable'],
+    ] as const) {
+      const { asOf, source } = total;
+      const statements = [
+        statedFixture({ asOf, source: 'schedule', stated: { unfunded: '1' } }),
+        statedFixture({ asOf, source, stated: { unfunded: said } }),
+      ];
+      mockApi(answers({ payments: 'stated', unfunded, stated: total }, { statements }));
+      const { unmount: leave } = renderWithQuery(<DealWorkspace />);
+      const tile = within(await screen.findByTestId('deal-tiles')).getByRole('group', {
+        name: 'Unfunded',
+      });
+      expect(tile.textContent).toBe(`Unfunded${words}`);
+      leave();
+    }
     mockApi(
       answers({
         payments: 'missing',
@@ -558,6 +616,21 @@ describe('deal workspace', () => {
       expect(tile).toHaveTextContent(words);
       leave();
     }
+    // Sold, and what it brought is not on record: what was called is known, and with it what may
+    // still be called, from every payment or as a statement gives it.
+    const sold = { ...some, called: '23500000' };
+    for (const [unfunded, said, words] of [
+      ['1500000', [], '$1.5MCommitted less called, plus recallable'],
+      ['9700000', statements, `$9.7M${from}`],
+    ] as const) {
+      mockApi(answers({ ...sold, unfunded }, { statements: [...said] }));
+      const { unmount: leave } = renderWithQuery(<DealWorkspace />);
+      const tiles = within(await screen.findByTestId('deal-tiles'));
+      const textOf = (name: string) => tiles.getByRole('group', { name }).textContent;
+      expect(textOf('Called')).toBe('Called$23.5MContributions to date');
+      expect(textOf('Unfunded')).toBe(`Unfunded${words}`);
+      leave();
+    }
   });
 
   it('gives no date to a fund commitment nobody dated', async () => {
@@ -588,6 +661,79 @@ describe('deal workspace', () => {
     expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent(
       'Position cash flows, XIRR',
     );
+  });
+
+  it('says of a sold position what is still owed, what stands for it until it is paid, or what to add', async () => {
+    const mark = (amount: string, date: string) => ({
+      amount,
+      date,
+      countedFrom: date,
+      paidInSince: '0',
+      receivedSince: '0',
+      usedUp: false,
+    });
+    const nav = async (sale: Parameters<typeof dealDetailFixture>[0]): Promise<HTMLElement> => {
+      cleanup();
+      mockApi({
+        [DEAL_PATHS.detail]: ok(
+          dealDetailFixture({ isActive: false, exitDate: '2023-09-28', navDate: null, ...sale }),
+        ),
+      });
+      renderWithQuery(<DealWorkspace />);
+      const tiles = await screen.findByTestId('deal-tiles');
+      return within(tiles).getByRole('group', { name: 'Current NAV' });
+    };
+    expect(
+      await nav({ nav: '1400000', navDate: '2023-12-31', reported: mark('1400000', '2023-12-31') }),
+    ).toHaveTextContent(
+      '$1.4MSold on Sep 28, 2023. $1,400,000 is still owed, valued on Dec 31, 2023.',
+    );
+    expect(
+      await nav({
+        nav: '14000000',
+        navDate: '2023-06-30',
+        reported: mark('14000000', '2023-06-30'),
+      }),
+    ).toHaveTextContent(
+      '$14.0MSold on Sep 28, 2023. Its last value stands until the money is on record.',
+    );
+    // Ninety days later nobody has said what came: what was paid in is known, and no return is.
+    expect(
+      await nav({
+        nav: '0',
+        reported: null,
+        payments: 'missing',
+        distributions: null,
+        grossMoic: null,
+        grossIrr: null,
+        irrFlag: 'payments_missing',
+      }),
+    ).toHaveTextContent(
+      '$0.0MSold on Sep 28, 2023. What was received is not on record: add the payment, or a value of zero if nothing was.',
+    );
+    const tiles = screen.getByTestId('deal-tiles');
+    // What was paid in is right as it stands: what is missing is said where it is missing.
+    expect(within(tiles).getByRole('group', { name: 'Invested capital' })).toHaveTextContent(
+      /^Invested capital\$[\d.]+M$/,
+    );
+    expect(within(tiles).getByRole('group', { name: 'Gross MOIC' })).toHaveTextContent(
+      'What was received is not on record',
+    );
+    expect(within(tiles).getByRole('group', { name: 'Gross IRR' })).toHaveTextContent(
+      'Not calculable: payments are missing from the record',
+    );
+  });
+
+  it('says nothing of a date on a position that has no figure yet', async () => {
+    mockApi({
+      [DEAL_PATHS.detail]: ok(
+        dealDetailFixture({ navDate: null, latestPeriodEnd: null, operating: null }),
+      ),
+    });
+    renderWithQuery(<DealWorkspace />);
+    const banner = await screen.findByTestId('detail-banner');
+    expect(banner).toHaveTextContent(/Investment date \w+ \d{4}$/);
+    expect(banner).not.toHaveTextContent('As of');
   });
 
   it('lets those who keep the records add a figure from its header, and says under it what came of it', async () => {
@@ -771,6 +917,7 @@ describe('overview tab (the one-pager body)', () => {
       expect.stringMatching(/^As stated/),
       'Valuations',
       'Cash flows',
+      'Comments',
     ]);
     unmount();
     // Nobody stated anything of it: no card, and nothing said about that.
@@ -781,16 +928,64 @@ describe('overview tab (the one-pager body)', () => {
   });
 
   it('keeps the company rows and the financial performance of an equity position', async () => {
-    mockApi({ [DEAL_PATHS.detail]: ok(dealDetailFixture()) });
+    const hq = {
+      city: 'Leeds',
+      country: null,
+      latitude: null,
+      longitude: null,
+      unplaced: 'no_country' as const,
+    };
+    mockApi({ [DEAL_PATHS.detail]: ok(dealDetailFixture({ hq })) });
     renderWithQuery(<InvestmentDetailPage />);
     const details = await screen.findByRole('table', { name: 'Deal details' });
     expect(
       within(details)
         .getAllByRole('rowheader')
         .map((th) => th.textContent),
-    ).toEqual(['Sponsor', 'Sponsor fund', 'Sector', 'Geography', 'Investment number']);
+    ).toEqual([
+      'Company',
+      'Sponsor',
+      'Sponsor fund',
+      'Sector',
+      'Geography',
+      'Head office',
+      'Investment number',
+    ]);
+    const { companyId, companyName } = dealDetailFixture();
+    expect(within(details).getByRole('link', { name: companyName })).toHaveAttribute(
+      'href',
+      `/portfolio/companies/${companyId ?? ''}`,
+    );
+    expect(within(details).getByRole('row', { name: /Head office/ })).toHaveTextContent('Leeds');
     expect(screen.getByRole('table', { name: 'Financial performance' })).toBeInTheDocument();
     expect(screen.queryByRole('table', { name: 'Credit terms' })).not.toBeInTheDocument();
+  });
+
+  it('says what a position is held as, with the way to its classes', async () => {
+    const cls = (shortName: string, securityType: string, held: string) => ({
+      classId: '5ec00000-0000-4000-8000-000000000001',
+      shortName,
+      securityType,
+      terms: null,
+      held,
+    });
+    const show = async (heldAs: InvestmentDetail['heldAs']): Promise<HTMLElement> => {
+      mockApi({ [DEAL_PATHS.detail]: ok(dealDetailFixture({ heldAs })) });
+      renderWithQuery(<InvestmentDetailPage />);
+      const details = await screen.findByRole('table', { name: 'Deal details' });
+      return within(details).getByRole('rowheader', { name: 'Held as' })
+        .nextElementSibling as HTMLElement;
+    };
+    const line = await show([
+      cls('Common', 'security_type.common', '0'),
+      cls('Series B Preferred', 'security_type.preferred', '1250000'),
+    ]);
+    expect(
+      within(line).getByRole('link', { name: '1,250,000 Series B Preferred' }),
+    ).toHaveAttribute('href', `/portfolio/${DEAL_ID}/securities`);
+    cleanup();
+    // None on record is said, and the same link leads to where one is added.
+    expect(within(await show([])).getByRole('link')).toHaveTextContent('No class recorded yet');
   });
 
   it('says why growth is not calculable when the quarter a year earlier is not on record', async () => {

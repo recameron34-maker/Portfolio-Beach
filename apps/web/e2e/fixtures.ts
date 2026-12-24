@@ -4,7 +4,6 @@ import type { Page } from '@playwright/test';
 import { latestQuarterEndOnOrBefore } from '@pb/calc';
 import {
   documentIndexResult,
-  expectedDocumentGenerateResult,
   extractionBatch,
   extractionRunDetail,
   extractionRunPage,
@@ -13,7 +12,6 @@ import {
 } from '@pb/contracts';
 import type {
   DocumentIndexResult,
-  ExpectedDocumentGenerateResult,
   ExtractionBatch,
   ExtractionBatchBody,
   ExtractionRun,
@@ -29,9 +27,11 @@ export interface E2eDataset {
     id: string;
     investmentNumber: string;
     portfolioCompanyId: string;
+    vehicleId: string;
     isActive: boolean;
   }[];
   portfolioCompanies: { id: string; name: string }[];
+  vehicles: { id: string; name: string }[];
   scenarios: Record<string, string[]>;
 }
 
@@ -88,6 +88,21 @@ export async function seriousViolations(page: Page): Promise<string[]> {
     .map((v) => `${v.id}: ${v.help} (${v.nodes.length})`);
 }
 
+/** Nothing serious on the page for a reader with a screen reader, wide and at phone width, where it is no wider than the screen. */
+export async function expectToFit(page: Page, what: string): Promise<void> {
+  expect(await seriousViolations(page), what).toEqual([]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await seriousViolations(page), `${what}, on a phone`).toEqual([]);
+  // The filters a phone keeps behind a button are part of the page as well.
+  for (const filters of await page.getByRole('button', { name: /^Filters/, expanded: false }).all())
+    await filters.click();
+  const wider = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(wider, `${what} is wider than a 390px screen`).toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
+}
+
 /** Switches the acting user through the shell's role switcher (the prototype's sign-in). */
 export async function switchTo(page: Page, externalId: string, d: E2eDataset): Promise<void> {
   const user = d.users.find((u) => u.externalId === externalId);
@@ -134,22 +149,6 @@ export async function apiCall<T>(
 /** POST /documents/index as operations: the store's inbox into the hub (idempotent: a second call answers unchanged). */
 export function indexDocuments(page: Page, who = 'ops.one'): Promise<DocumentIndexResult> {
   return apiCall(page, 'POST', '/api/v1/documents/index', who, documentIndexResult);
-}
-
-/** POST /expected-documents/generate as operations for a quarter end (idempotent: existing rows are counted). */
-export function generateExpectedDocuments(
-  page: Page,
-  periodEnd: string,
-  who = 'ops.one',
-): Promise<ExpectedDocumentGenerateResult> {
-  return apiCall(
-    page,
-    'POST',
-    '/api/v1/expected-documents/generate',
-    who,
-    expectedDocumentGenerateResult,
-    { periodEnd },
-  );
 }
 
 /**

@@ -287,6 +287,7 @@ export const auditPageFixture = (over: Partial<AuditPage> = {}): AuditPage => ({
       entityId: null,
       record: null,
       changes: [],
+      taken: null,
       reason: 'Enable the assistant for the demo',
       requestId: 'req-0042',
     },
@@ -300,11 +301,13 @@ export const auditPageFixture = (over: Partial<AuditPage> = {}): AuditPage => ({
       entityId: uuid(31),
       record: null,
       changes: [],
+      taken: null,
       reason: null,
       requestId: null,
     },
   ],
   nextCursor: null,
+  previousCursor: null,
   ...over,
 });
 
@@ -499,7 +502,7 @@ export const watchlistFixture = (over: Partial<Watchlist> = {}): Watchlist => ({
         {
           code: 'markdown',
           severity: 'bad',
-          message: 'Locked fair value for 2025-06-30 is 8.0% below 2025-03-31 (limit 20.0%)',
+          message: 'Locked fair value for 2025-06-30 is 8.0% below 2025-03-31 (threshold 20.0%)',
           value: '-0.08',
           threshold: '0.2',
         },

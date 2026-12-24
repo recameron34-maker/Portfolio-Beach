@@ -2,9 +2,11 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { DocumentSummary } from '@pb/contracts';
 import { privateMode } from '../../app/env.js';
-import { Badge, NumCell, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, NumCell } from '../../components/ui.js';
 import { formatDate, MISSING } from '../../lib/format.js';
 import { reviewStatusTone, runStateTone, runStateWord } from '../../lib/states.js';
+import type { TableFile } from '../../lib/table-file.js';
 import {
   confidenceText,
   dayOf,
@@ -15,7 +17,7 @@ import {
 } from './documents.js';
 import './documents.css';
 
-/** The company or fund a document is about, as a link where the reader may follow it, its number after it. */
+/** The company, fund or deal a document is about, as a link where the reader may follow it, its number after it. */
 function SubjectCell({ doc }: { doc: DocumentSummary }): ReactNode {
   const subject = subjectOf(doc);
   return (
@@ -40,31 +42,33 @@ function SubjectCell({ doc }: { doc: DocumentSummary }): ReactNode {
 /**
  * The hub's table, shared by the hub, the review queue and any tab that lists documents: title
  * (a link to the document) with its file name and, for a statement held because the position it
- * names did not link, what the reviewer is asked to choose; then type, company or fund, period, status, received,
- * the classifier's confidence and the latest extraction run (a link to its review page). The
- * private portal has no model that reads a report, so the last two are not there. The title and
- * the file name keep one line each, cut short with their whole text in the title. `busy` dims the
- * rows while a new search or filter replaces them.
+ * names did not link, what the reviewer is asked to choose; then type, company, fund or deal,
+ * period, status, received, the classifier's confidence and the latest extraction run (a link to
+ * its review page). The private portal has no model that reads a report, so the last two are not
+ * there. The title and the file name keep one line each, cut short with their whole text in the
+ * title. `busy` dims the rows while a new search or filter replaces them.
  */
 export function DocumentsTable({
   items,
   label,
   testId,
   busy = false,
+  file,
 }: {
   items: readonly DocumentSummary[];
   label: string;
   testId: string;
   busy?: boolean;
+  file: TableFile | 'above';
 }): ReactNode {
   return (
-    <TableWrap label={label} busy={busy}>
+    <TableWrap label={label} busy={busy} file={file}>
       <table className="pb-table pb-documents-table" aria-label={label} data-testid={testId}>
         <thead>
           <tr>
             <th>Title</th>
             <th>Type</th>
-            <th>Company or fund</th>
+            <th>Company, fund or deal</th>
             <th>Period</th>
             <th>Status</th>
             <th>Received</th>

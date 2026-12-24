@@ -98,6 +98,40 @@ describe('the book: statements, other names and staged rows (migration 0055)', (
       );
     });
 
+    it('says of a part sold its share, what that had cost and what cost is left, or none of it (0103)', async () => {
+      const part = { ...schedule, share_sold: '0.5', cost_sold: '5000000', cost: '5000000' };
+      const partSold = /position_statement_part_sold/;
+      await allowed('owner', statement(part));
+      // A part may have cost nothing, and what is left may stand at nothing.
+      await allowed('owner', statement({ ...part, cost_sold: '0', cost: '0' }));
+      for (const gap of ['share_sold', 'cost_sold', 'cost']) {
+        const rest = Object.entries(part).filter(([column]) => column !== gap);
+        await refused('owner', partSold, statement(Object.fromEntries(rest)));
+      }
+      for (const share of ['0', '1', '-0.2', '1.5'])
+        await refused('owner', partSold, statement({ ...part, share_sold: share }));
+      await refused('owner', partSold, statement({ ...part, cost_sold: '-1' }));
+    });
+
+    it('names the money of a part and of nothing else, and only money that is on record (0103)', async () => {
+      const part = { ...schedule, share_sold: '0.5', cost_sold: '1', cost: '1' };
+      const nobody = "'00000000-0000-4000-8000-00000000dead'";
+      const atOnce = 'set constraints all immediate';
+      for (const link of ['sale_flow_id', 'sale_notice_id']) {
+        await refused(
+          'owner',
+          /position_statement_sale_records/,
+          statement({ ...schedule, cost: '1', [link]: nobody }),
+        );
+        await refused('owner', /foreign key/, statement({ ...part, [link]: nobody }), atOnce);
+      }
+      await allowed(
+        'owner',
+        statement({ ...part, sale_flow_id: `(select id from mon.cash_flow limit 1)` }),
+        atOnce,
+      );
+    });
+
     it('is a schedule or a capital account statement, and its period ends on its date', async () => {
       await refused(
         'owner',

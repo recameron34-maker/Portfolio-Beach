@@ -8,6 +8,8 @@ import type { GeneratedDataset } from './generate.js';
 import { lookthroughExtract } from './lookthrough-extract.js';
 import { opsDropWorkbooks } from './ops-drop.js';
 import { generateMailbox, mailboxFiles } from './relationships.js';
+import { withSalesCapitalAndLimits } from './sales-capital-limits.js';
+import { withTeamWork } from './team-work.js';
 import { verifyDataset } from './verify.js';
 import { weeklyValuesSet } from './weekly-values.js';
 
@@ -113,7 +115,7 @@ if (command === 'generate') {
   const profile = arg('profile', 'default');
   const seed = Number(arg('seed', '42'));
   const out = arg('out', '.synthetic');
-  const dataset = generateDataset({ profile, seed });
+  const dataset = withSalesCapitalAndLimits(withTeamWork(generateDataset({ profile, seed })));
   const report = verifyDataset(dataset);
   if (!report.ok) {
     for (const p of report.problems) process.stderr.write(`synth: ${p}\n`);

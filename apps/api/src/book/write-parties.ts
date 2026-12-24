@@ -2,6 +2,8 @@ import { eq } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import { DEAL_ENTRY_STAGES, dealStageCode } from '@pb/workflows';
+import type { DealEntryStage } from '@pb/workflows';
 import { inChunks } from '../common/batch.js';
 import { canonicalName } from '../pipeline/convert.js';
 import { openOpportunities } from '../pipeline/open.js';
@@ -29,6 +31,8 @@ const VEHICLE: To<typeof schema.vehicle> = {
   vintage: (v) => ({ vintage: year(v) }),
   currency: (v) => ({ currency: sure(v) }),
   finalCloseDate: (v) => ({ finalCloseDate: v }),
+  investmentPeriodEnd: (v) => ({ investmentPeriodEnd: v }),
+  termEnd: (v) => ({ termEnd: v }),
 };
 const SPONSOR: To<typeof schema.sponsor> = {
   sponsor: (v) => named(v),
@@ -45,12 +49,20 @@ const FUND: To<typeof schema.sponsorFund> = {
   sizeHardCap: (v) => ({ sizeHardCap: v }),
   sizeFinal: (v) => ({ sizeFinal: v }),
   currency: (v) => ({ currency: sure(v) }),
+  managementFee: (v) => ({ managementFee: v }),
+  carriedInterest: (v) => ({ carriedInterest: v }),
+  preferredReturn: (v) => ({ preferredReturn: v }),
+  investmentPeriodEnd: (v) => ({ investmentPeriodEnd: v }),
+  termEnd: (v) => ({ termEnd: v }),
 };
 const COMPANY: To<typeof schema.portfolioCompany> = {
   company: (v) => named(v),
   sector: (v) => ({ sector: v }),
   geography: (v) => ({ geography: v }),
   description: (v) => ({ description: v }),
+  // Where the old city stood says nothing of the new one; the map looks it up (`loaders.ts`).
+  headOfficeCity: (v) => ({ hqCity: v, hqLatitude: null, hqLongitude: null }),
+  headOfficeCountry: (v) => ({ hqCountry: v, hqLatitude: null, hqLongitude: null }),
 };
 const CLIENT: To<typeof schema.client> = { client: (v) => ({ name: sure(v) }) };
 const CONTACT: To<typeof schema.contact> = {
@@ -189,9 +201,13 @@ async function keepName(tx: Tx, party: Party, alias: string): Promise<string | u
   return (await tx.insert(a).values(values).onConflictDoNothing().returning())[0]?.id;
 }
 
+/** Where a new deal starts: at the stage the row gives, which the plan has held against the rule. */
+const startOf = (code: Text): DealEntryStage =>
+  DEAL_ENTRY_STAGES.find((stage) => dealStageCode(stage) === code) ?? 'Sourced';
+
 /** What clients committed to our vehicles, what funds hold, people at sponsors and deals. */
 export async function writeRelations(work: Work): Promise<void> {
-  const { tx, currency, principal } = work.approval;
+  const { tx, currency, principal, templates } = work.approval;
   const lp = schema.lpCommitment;
   const commitments = work.newOf('client_commitment');
   for (const batch of inChunks(commitments))
@@ -283,9 +299,12 @@ export async function writeRelations(work: Work): Promise<void> {
         targetCommitment: entity.facts.targetCommitment ?? null,
         currency,
         source: entity.facts.source ?? null,
+        stage: startOf(entity.facts.stage ?? null),
+        note: entity.facts.note ?? null,
         details: work.source(row),
       })),
       principal.userId,
+      templates,
     );
   for (const { entity, facts } of work.changesOf('deal')) {
     const o = schema.opportunity;

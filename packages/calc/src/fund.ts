@@ -174,8 +174,8 @@ export interface CommitmentAccountInput {
   /** The marks of the commitment's position, in any state; null when it has no position. */
   marks: readonly FundMark[] | null;
   /**
-   * The day the commitment's position was realized; null while it is held. A position realized
-   * on or before `asOf` holds nothing (section 2). Not read for a commitment with no position.
+   * The day the commitment's position was sold; null while it is held. From that day it is worth
+   * what is still owed (section 2, "After a sale"). Not read for a commitment with no position.
    */
   exitDate: IsoDate | null;
 }
@@ -203,14 +203,14 @@ export interface CommitmentAccount {
   notSplitToDate: string | null;
   /**
    * The position's value on the date (docs/08 section 2): its latest Locked mark, plus what was
-   * called and less what was distributed since; 0 for a position realized by the date; null with
-   * `markReason`.
+   * called and less what was distributed since; for a position sold by the date what is still
+   * owed; null with `markReason`.
    */
   nav: string | null;
-  /** The period end of that mark; null with no mark, and for a realized position. */
+  /** The period end of that mark; null with no mark, and once nothing is owed after a sale. */
   navDate: IsoDate | null;
   markReason: CommitmentMarkReason | null;
-  /** The mark behind the NAV and what moved since; null with no mark, and for a realized position. */
+  /** The mark behind the NAV and what moved since; null where `navDate` is. */
   reported: ReportedFacts | null;
   dpi: string | null;
   rvpi: string | null;
@@ -264,11 +264,12 @@ function openOn(
 /**
  * The same where nothing is known of the payments, or some are missing: the last word on it. What
  * is missing beside a statement in force was paid after that one, by the day of the one that shows
- * it, so an older word no longer says what may still be called, and then nothing does.
+ * it, so an older word no longer says what may still be called, and then nothing does. For an
+ * investment in a company it is the only word there is (rule 27.4).
  */
-function openAsLastStated(
+export function openAsLastStated(
   record: PaymentRecord,
-  { stated, missing }: PositionOnDate,
+  { stated, missing }: Pick<PositionOnDate, 'stated' | 'missing'>,
 ): Decimal | null {
   const said = latestStatement(record.statements, record.asOf, (s) => s.unfunded !== null);
   const open = said?.unfunded ?? null;
@@ -287,9 +288,9 @@ function openAsLastStated(
  *
  * With no approved flow and no statement every figure of the flows is null, never 0 (decision
  * 0008). With no position, or no Locked mark, the NAV, RVPI, TVPI and IRR are null with the
- * reason. A position realized on or before the date holds nothing, as every realized position
- * (section 2): the NAV is 0 with no date and no reason, never its last mark, and the IRR is over
- * the cash alone. Unfunded is answered as it comes out, also below zero; nothing is floored. A
+ * reason. A position sold on or before the date is worth what is still owed, as every sold
+ * position (section 2): once nothing is, the NAV is 0 with no date and no reason, and the IRR is
+ * over the cash alone. Unfunded is answered as it comes out, also below zero; nothing is floored. A
  * flow whose character is not one of the four codes is refused.
  */
 export function commitmentAccount(input: CommitmentAccountInput): CommitmentAccount {
@@ -299,9 +300,9 @@ export function commitmentAccount(input: CommitmentAccountInput): CommitmentAcco
   const record: PaymentRecord = { flows: input.flows, statements: input.statements ?? [], asOf };
   const held = positionOnDate({
     ...record,
-    // A commitment with no position is one with no mark, never a realized one.
+    // A commitment with no position is one with no mark, never a sold one.
     marks: input.marks ?? [],
-    isActive: input.marks === null || input.exitDate === null || input.exitDate > asOf,
+    exitDate: input.marks === null ? null : input.exitDate,
   });
   const { nav, reported, payments, stated, addedAfter, totals } = held;
   // Nothing is on record and nobody states anything: no figure of the flows, never a zero.
@@ -327,7 +328,8 @@ export function commitmentAccount(input: CommitmentAccountInput): CommitmentAcco
     distributed: travels(distributed),
     recallable: nothing ? null : travels(totals.recallable),
     unfunded: travels(
-      nothing || payments === 'missing'
+      // What a sale brought changes nothing of what may still be called.
+      nothing || totals.contributions === null
         ? openAsLastStated(record, held)
         : openOn(input.commitment, record, held),
     ),

@@ -16,6 +16,7 @@ import {
 import { refusalFixture, rolePrincipal } from '../../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../../test/render.js';
 import { MISSING } from '../../../lib/format.js';
+import { otherButtons } from '../../../test/downloads.js';
 import { PackageDetailPage } from './PackageDetail.js';
 import {
   OVERRIDES_FIRST,
@@ -178,7 +179,7 @@ describe('the overrides of a reporting package (decision 0031, S24)', () => {
       // The header's commands answer the sign-in read: once they show, so would the card's.
       await waitFor(() => expect(screen.getByTestId('package-actions')).toBeInTheDocument());
       expect(headersOf('Realization boxes')).not.toContain('Actions');
-      expect(within(card).queryByRole('button')).toBeNull();
+      expect(otherButtons(card)).toEqual([]);
       expect(card).toHaveTextContent(OVERRIDE_REASON);
       cleanup();
       vi.restoreAllMocks();
@@ -345,7 +346,7 @@ describe('the overrides of a reporting package (decision 0031, S24)', () => {
         OVERRIDE_REASON,
       ],
     ]);
-    expect(within(card).queryByRole('button')).toBeNull();
+    expect(otherButtons(card)).toEqual([]);
     cleanup();
     vi.restoreAllMocks();
     open(IR, { ...realizedDetailFixture(), state: 'Approved', overrides: [] });

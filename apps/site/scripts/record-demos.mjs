@@ -130,9 +130,6 @@ const DEMOS = [
         enabled: true,
         reason: 'Enabled for the demo recording',
       });
-      await p.send('ops.one', 'POST', '/api/v1/expected-documents/generate', {
-        periodEnd: quarter,
-      });
       await p.send('ops.one', 'POST', '/api/v1/extraction/batches', {
         periodEnd: quarter,
         docType: 'doc_type.quarterly_financials',
@@ -179,8 +176,12 @@ const DEMOS = [
         investments.find(
           (i) => i.isActive && i.dealType === 'deal_type.co_invest_equity' && i.navDate === quarter,
         ) ?? investments[0];
-      await d.caption('Search, filter by deal type, or export the grid to CSV.');
-      await d.type(page.getByLabel('Search'), featured.companyName.split(' ')[0], 1500);
+      await d.caption('Search, filter by deal type, or take the rows away as a workbook.');
+      await d.type(
+        page.getByRole('searchbox', { name: 'Search', exact: true }),
+        featured.companyName.split(' ')[0],
+        1500,
+      );
       await d.poster();
       await d.caption('Opening a row shows the one-pager for that deal.');
       await d.click(page.getByTestId('portfolio-grid').getByText(featured.companyName).first());

@@ -57,11 +57,14 @@ const GIVEN: Record<BookField['type'], { typed: string; sent: string }> = {
   signed: { typed: '(1,250.50)', sent: '-1250.5' },
   percent: { typed: '12.5', sent: '0.125' },
   multiple: { typed: '1.8x', sent: '1.8' },
+  // Shares, a price and a ratio alike.
+  quantity: { typed: '2.5', sent: '2.5' },
   count: { typed: '2', sent: '2' },
   year: { typed: '2024', sent: '2024' },
   date: { typed: '2026-09-30', sent: '2026-09-30' },
   quarter_end: { typed: '2026-09-30', sent: '2026-09-30' },
   currency: { typed: 'usd', sent: 'USD' },
+  country: { typed: 'germany', sent: 'DE' },
   flag: { typed: 'Yes', sent: 'true' },
   term: { typed: '', sent: '' },
   email: { typed: 'sample.person@example.com', sent: 'sample.person@example.com' },
@@ -116,13 +119,12 @@ describe('the form for a new record', () => {
       expect(dialog).not.toHaveTextContent(/column/i);
       const shown = fieldsShown(kind, {}, null);
       const needed = fieldsNeeded(kind, {}, null);
+      // As the empty form marks them: what is typed can take a mark away ("adds an investment ...").
+      for (const field of shown)
+        if (needed.has(field.key)) expect(input(field.label)).toBeRequired();
+        else expect(input(field.label)).not.toBeRequired();
       const sent: Record<string, string> = {};
-      for (const field of shown) {
-        const control = input(field.label);
-        if (needed.has(field.key)) expect(control).toBeRequired();
-        else expect(control).not.toBeRequired();
-        sent[field.key] = await give(field);
-      }
+      for (const field of shown) sent[field.key] = await give(field);
       await press(`Add ${label.charAt(0).toLowerCase()}${label.slice(1)}`);
       await waitFor(() => expect(entries()).toHaveLength(1));
       const [body] = entries() as { kind: BookKind; values: Record<string, string> }[];
@@ -143,7 +145,9 @@ describe('the form for a new record', () => {
   it('sends nothing until what is needed is given, and goes to the first of it', async () => {
     await open({ kind: 'holding' });
     expect(
-      screen.getByText('Give at least one of Cost, Paid in to date, Value or Commitment.'),
+      screen.getByText(
+        'Give at least one of Cost, Paid in to date, Value or Commitment. To add its payments and values later, give its investment date or its exit date instead, and leave As of empty.',
+      ),
     ).toBeInTheDocument();
     await press('Add holding');
     expect(entries()).toEqual([]);
@@ -156,6 +160,27 @@ describe('the form for a new record', () => {
     // What was put right is not held against the person any longer.
     fireEvent.change(input('Company'), { target: { value: 'Trial Cedar Holdings' } });
     expect(under('Company')).not.toContain('This is needed.');
+  });
+
+  it('adds an investment whose payments and values come later, by its dates alone', async () => {
+    await open({ kind: 'holding' });
+    expect(input('As of')).toBeRequired();
+    fireEvent.change(input('Company'), { target: { value: 'Trial Heron Works' } });
+    fireEvent.change(input('Vehicle'), { target: { value: 'Sample Beach Co-Invest I' } });
+    fireEvent.change(input('Investment date'), { target: { value: '2020-03-31' } });
+    fireEvent.change(input('Exit date'), { target: { value: '2026-11-10' } });
+    expect(input('As of')).not.toBeRequired();
+    await press('Add holding');
+    await waitFor(() => expect(entries()).toHaveLength(1));
+    expect(entries()[0]).toMatchObject({
+      kind: 'holding',
+      values: {
+        company: 'Trial Heron Works',
+        vehicle: 'Sample Beach Co-Invest I',
+        entryDate: '2020-03-31',
+        exitDate: '2026-11-10',
+      },
+    });
   });
 
   it('says what cannot be read once the person has left the field, and not while they type', async () => {
@@ -174,6 +199,22 @@ describe('the form for a new record', () => {
   ] as const)('says under the investment number of a %s what it is', async (kind, words) => {
     await open({ kind });
     expect(under('Investment number')).toBe(`Investment number${words}`);
+  });
+
+  it('asks for a payment in the words of a form, and says what each field means at its foot', async () => {
+    await open({ kind: 'cash_flow' });
+    // What a file needs to say of the two is said where a file is read.
+    expect(under('Type')).toContain(
+      'Contribution is money we paid, distribution money we received.',
+    );
+    expect(under('Amount')).toContain('No sign is needed: the type says which way it went.');
+    const means = screen.getByText('What each field means').closest('details');
+    expect(means).not.toHaveAttribute('open');
+    expect(means).toHaveTextContent(
+      /Amount\s*The amount\. The type says which way it went, so it needs no sign\. For example: 2500000/,
+    );
+    // Only of the fields the form has.
+    expect(means).not.toHaveTextContent('in a file with a column for each type');
   });
 
   it('says that a name is not on record yet, and nothing about one that is', async () => {
@@ -646,5 +687,113 @@ describe('what becomes of what was typed', () => {
     await press('Add client');
     await waitFor(() => expect(onSaid).toHaveBeenCalled());
     expect(onSaid.mock.calls[0]?.[1]).toContain('not on record yet');
+  });
+});
+
+describe('a form with many fields', () => {
+  const part = (label: string): HTMLDetailsElement => {
+    const found = screen.getByText(label, { selector: 'summary' }).closest('details');
+    if (found === null) throw new Error(`no part called ${label}`);
+    return found;
+  };
+  const PARTS = [
+    'The class',
+    'What we hold',
+    'In a sale',
+    'Dividend or interest',
+    'Conversion or exercise',
+    'Where it stands',
+  ];
+  const openParts = (): string[] => PARTS.filter((label) => part(label).open);
+  const choose = async (label: string, option: string): Promise<void> => {
+    await userEvent.click(input(label));
+    await userEvent.click(await screen.findByRole('option', { name: option }));
+  };
+  const ALWAYS = ['The class', 'What we hold', 'Where it stands'];
+
+  it('opens the parts that count for the type that is chosen, and folds the others', async () => {
+    await open({ kind: 'security' });
+    expect(openParts()).toEqual(ALWAYS);
+    await choose('Type', 'Preferred');
+    expect(openParts()).toEqual(PARTS);
+    await choose('Type', 'Warrant');
+    expect(openParts()).toEqual([
+      'The class',
+      'What we hold',
+      'Conversion or exercise',
+      'Where it stands',
+    ]);
+    await choose('Type', 'Common');
+    expect(openParts()).toEqual(ALWAYS);
+  });
+
+  it('says what the chosen value of a list means, and what it was once it is changed', async () => {
+    await open({ kind: 'security' });
+    await choose('Type', 'Warrant');
+    expect(input('Type')).toHaveAccessibleDescription(
+      'A right to buy shares of a class at a fixed price until an expiry date.',
+    );
+    await choose('Type', 'Common');
+    expect(input('Type')).toHaveAccessibleDescription(/^Ordinary shares with no preference/);
+  });
+
+  it('opens the parts of the type that the page has settled, and does not ask for it', async () => {
+    const fixed = { securityClass: 'Series B Preferred', securityType: 'security_type.preferred' };
+    await open({ kind: 'security', fixed });
+    expect(screen.queryByLabelText('Type')).toBeNull();
+    expect(openParts()).toEqual(PARTS);
+  });
+
+  it('needs what the page has to be told, and says under it what the page says of it', async () => {
+    const fixed = {
+      investmentNumber: 'INV-0012',
+      securityClass: 'Series B Preferred',
+      securityType: 'security_type.preferred',
+    };
+    const asks = { termsFrom: 'The day the terms changed.' };
+    await open({ kind: 'security', title: 'Add new terms', fixed, asks });
+    expect(input('Terms from')).toBeRequired();
+    expect(under('Terms from')).toBe('Terms from*The day the terms changed.');
+    fireEvent.change(input('Dividend or interest rate'), { target: { value: '9' } });
+    await press('Add new terms');
+    expect(entries()).toEqual([]);
+    expect(under('Terms from')).toContain('This is needed.');
+    fireEvent.change(input('Terms from'), { target: { value: '2025-06-30' } });
+    await press('Add new terms');
+    await waitFor(() => expect(entries()).toHaveLength(1));
+  });
+
+  it('keeps a part as the person left it, and one that holds something open', async () => {
+    await open({ kind: 'security' });
+    await userEvent.click(screen.getByText('In a sale'));
+    expect(part('In a sale').open).toBe(true);
+    await choose('Type', 'Common');
+    expect(part('In a sale').open).toBe(true);
+    fireEvent.change(input('Dividend or interest rate'), { target: { value: '8%' } });
+    expect(part('Dividend or interest').open).toBe(true);
+    await userEvent.click(screen.getByText('The class'));
+    expect(part('The class').open).toBe(false);
+  });
+
+  it('begins at a field of a part that would be folded', async () => {
+    renderWithQuery(
+      <RecordPanel kind="security" beginAt="dayCount" onSaid={onSaid} onClosed={onClosed} />,
+    );
+    await screen.findByRole('dialog');
+    await waitFor(() => expect(input('Day count')).toHaveFocus());
+    expect(part('Dividend or interest').open).toBe(true);
+  });
+
+  it('opens a part again that holds what needs another look', async () => {
+    await open({ kind: 'security' });
+    fireEvent.change(input('Conversion ratio'), { target: { value: 'about two' } });
+    await userEvent.click(screen.getByText('Conversion or exercise'));
+    expect(part('Conversion or exercise').open).toBe(false);
+    await userEvent.click(screen.getByText('The class'));
+    await press('Add security');
+    expect(part('The class').open).toBe(true);
+    expect(part('Conversion or exercise').open).toBe(true);
+    expect(entries()).toEqual([]);
+    await waitFor(() => expect(input('Investment number')).toHaveFocus());
   });
 });

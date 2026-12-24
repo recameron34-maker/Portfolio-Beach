@@ -20,7 +20,8 @@ import type { DiligenceTask, DiligenceTaskCommandBody } from '@pb/contracts';
 import { describeActionError } from '../../app/mutations.js';
 import { taxonomyQuery } from '../../app/queries.js';
 import { ReasonDialog } from '../../components/WorkflowActions.js';
-import { Badge, Card, EmptyState, SectionHeader, TableWrap } from '../../components/ui.js';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, Card, EmptyState, SectionHeader } from '../../components/ui.js';
 import { formatDate, labelOf, MISSING, plural } from '../../lib/format.js';
 import { humanizeState } from '../../lib/states.js';
 import { blockedTitle, resultSuffix } from '../../lib/workflow.js';
@@ -28,6 +29,7 @@ import type { ActionLog } from '../../lib/workflow.js';
 import { useCreateDiligenceTask, useDiligenceTaskCommand } from './api.js';
 import { DocumentField } from '../documents/DocumentField.js';
 import type { ChosenDocument } from '../documents/DocumentField.js';
+import { CommentsButton } from '../work/Comments.js';
 import {
   carriedOverNote,
   isIsoDate,
@@ -38,20 +40,25 @@ import {
   termsOf,
 } from './pipeline.js';
 import { dialogSurfaceMotion, useJustChanged, useReducedMotion } from '../../components/motion.js';
+import { tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 
 type Pending = { kind: 'complete'; task: DiligenceTask } | { kind: 'waive'; task: DiligenceTask };
 
 /** Completing a task may name the document that shows it. */
 function EvidenceDialog({
+  opportunityId,
   task,
   onCancel,
   onSubmit,
 }: {
+  opportunityId: string;
   task: DiligenceTask;
   onCancel: () => void;
   onSubmit: (evidenceDocumentId: string | null) => void;
 }): ReactNode {
   const [evidence, setEvidence] = useState<ChosenDocument | null>(null);
+  const [isAdding, setIsAdding] = useState(false);
   const motion = dialogSurfaceMotion(useReducedMotion());
   return (
     <Dialog
@@ -78,13 +85,15 @@ function EvidenceDialog({
                 hint="Optional: the document that shows the task is done."
                 value={evidence}
                 onChange={setEvidence}
+                onAdding={setIsAdding}
+                opportunityId={opportunityId}
               />
             </DialogContent>
             <DialogActions>
               <Button appearance="secondary" onClick={onCancel}>
                 Cancel
               </Button>
-              <Button appearance="primary" type="submit">
+              <Button appearance="primary" type="submit" disabled={isAdding}>
                 Complete
               </Button>
             </DialogActions>
@@ -238,6 +247,18 @@ function TaskActions({
   );
 }
 
+const TASKS: readonly FileColumn<DiligenceTask>[] = [
+  ['Workstream', 'text', (t) => labelOf(t.workstream)],
+  ['Task', 'text', (t) => t.title],
+  ['Waived because', 'text', (t) => t.waivedReason],
+  ['Owner', 'text', (t) => personName(t.owner)],
+  ['Due', 'day', (t) => t.dueDate],
+  ['Status', 'text', (t) => humanizeState(t.status)],
+  ['For IC', 'text', (t) => (t.requiredForIc ? 'Required' : 'Optional')],
+  ['Evidence', 'text', (t) => (t.evidenceDocumentId === null ? null : 'On record')],
+];
+const COMMENTS: FileColumn<DiligenceTask> = ['Comments', 'count', (t) => t.comments];
+
 /**
  * The diligence tasks of an opportunity (docs/04 M7 skeleton, docs/18 section 4): the template
  * tasks of its deal type plus any added by hand, with the IC gate's required flag. Read only on
@@ -267,6 +288,8 @@ export function DiligenceTasksCard({
   const [pending, setPending] = useState<Pending | null>(null);
   const requiredOpen = tasks.filter((t) => t.requiredForIc && t.status === 'open').length;
   const carried = carriedOverNote(carriedOver);
+  // What is said about a task is not for every reader of the deal (docs/18 section 26).
+  const said = tasks.some((t) => t.comments !== null);
   const issue = (task: DiligenceTask, body: DiligenceTaskCommandBody): void => {
     command.mutate(
       { id: opportunityId, taskId: task.id, body },
@@ -306,7 +329,10 @@ export function DiligenceTasksCard({
           testId="diligence-tasks-empty"
         />
       ) : (
-        <TableWrap label="Diligence tasks">
+        <TableWrap
+          label="Diligence tasks"
+          file={tableFile('opportunity.tasks', said ? [...TASKS, COMMENTS] : TASKS, tasks)}
+        >
           <table className="pb-table" aria-label="Diligence tasks">
             <thead>
               <tr>
@@ -317,6 +343,7 @@ export function DiligenceTasksCard({
                 <th className="pb-col-fit">Status</th>
                 <th className="pb-col-fit">For IC</th>
                 <th className="pb-col-fit">Evidence</th>
+                {said ? <th className="pb-col-fit">Comments</th> : null}
                 {readOnly ? null : <th className="pb-col-fit">Actions</th>}
               </tr>
             </thead>
@@ -345,6 +372,15 @@ export function DiligenceTasksCard({
                       </Link>
                     )}
                   </td>
+                  {said ? (
+                    <td className="pb-col-fit">
+                      <CommentsButton
+                        about={{ entity: 'deal.diligence_task', id: t.id }}
+                        name={t.title}
+                        count={t.comments ?? 0}
+                      />
+                    </td>
+                  ) : null}
                   {readOnly ? null : (
                     <td className="pb-col-fit">
                       <TaskActions
@@ -367,6 +403,7 @@ export function DiligenceTasksCard({
       )}
       {pending?.kind === 'complete' ? (
         <EvidenceDialog
+          opportunityId={opportunityId}
           task={pending.task}
           onCancel={close}
           onSubmit={(evidenceDocumentId) => {

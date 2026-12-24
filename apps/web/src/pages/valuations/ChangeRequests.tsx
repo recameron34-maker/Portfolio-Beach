@@ -30,7 +30,10 @@ import { previewMode } from '../../app/env.js';
 import { describeActionError } from '../../app/mutations.js';
 import { ValuationTabs } from './ValuationTabs.js';
 import { dataHealthQuery, LIST_LIMIT, meQuery, mockUsersQuery } from '../../app/queries.js';
+import { FilterField } from '../../components/FilterFields.js';
+import { ListBar } from '../../components/ListBar.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   Badge,
   Card,
@@ -41,7 +44,6 @@ import {
   PageSkeleton,
   SectionHeader,
   SimulatedBadge,
-  TableWrap,
   Toolbar,
 } from '../../components/ui.js';
 import {
@@ -50,6 +52,7 @@ import {
   CommandButtons,
   ReasonDialog,
 } from '../../components/WorkflowActions.js';
+import { dayOf, today } from '../../lib/day.js';
 import { formatDate, labelOf, MISSING, plural } from '../../lib/format.js';
 import {
   changeRequestTone,
@@ -61,14 +64,18 @@ import type { CommandOption } from '../../lib/states.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { blockedTitle, resultSuffix, useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
-import { useChangeRequestCommand, useQuarterEndCheck, changeRequestsQuery } from './api.js';
+import {
+  changeRequestsPage,
+  changeRequestsQuery,
+  useChangeRequestCommand,
+  useQuarterEndCheck,
+} from './api.js';
 import {
   applicablePeriods,
   canRunQuarterEndCheck,
   CHANGE_REQUEST_STATES,
   filterRequests,
   investmentOptions,
-  isChangeRequestState,
   ownerCandidates,
   QUARTER_END_CHECK_ROLES,
   recentQuarterEnds,
@@ -78,6 +85,10 @@ import {
 import type { NamedOption } from './changes.js';
 import './valuations.css';
 import { dialogSurfaceMotion, useJustChanged, useReducedMotion } from '../../components/motion.js';
+import { useListAddress } from '../../lib/list-address.js';
+import { everyRow } from '../../lib/pages.js';
+import { tableFile, underFilters } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 
 type RequestOption = CommandOption<ChangeRequestState, ChangeRequestCommand>;
 
@@ -91,11 +102,6 @@ const FORBIDDEN = {
 
 /** How many recent quarter ends the check offers. */
 const QUARTER_ENDS_OFFERED = 12;
-
-/** The day of this machine as an ISO date: the fallback when the record's day cannot be read. */
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
-}
 
 function PeriodDialog({
   title,
@@ -263,6 +269,28 @@ function RouteDialog({
   );
 }
 
+const REQUESTS: readonly FileColumn<ChangeRequestRow>[] = [
+  ['Position', 'text', (r) => r.investmentName],
+  ['Change', 'text', (r) => labelOf(r.changeType)],
+  ['Effective', 'day', (r) => r.effectiveDate],
+  ['Summary', 'text', (r) => r.summary],
+  ['Owner', 'text', (r) => r.owner?.name],
+  ['Submitted by', 'text', (r) => r.submittedBy.name],
+  ['Submitted at', 'moment', (r) => r.createdAt],
+  ['State', 'text', (r) => humanizeState(r.state)],
+  ['Applied in', 'day', (r) => r.appliedPeriod],
+  ['Rejected because', 'text', (r) => r.rejectionReason],
+];
+
+type Unapplied = QuarterEndCheckResult['unapplied'][number];
+const UNAPPLIED: readonly FileColumn<Unapplied>[] = [
+  ['Position', 'text', (r) => r.investmentName],
+  ['Change', 'text', (r) => labelOf(r.changeType)],
+  ['Effective', 'day', (r) => r.effectiveDate],
+  ['Owner', 'text', (r) => r.owner?.name],
+  ['State', 'text', (r) => humanizeState(r.state)],
+];
+
 function QueueTable({
   rows,
   roles,
@@ -278,7 +306,7 @@ function QueueTable({
   rowProps: ReturnType<typeof useJustChanged>['rowProps'];
 }): ReactNode {
   return (
-    <TableWrap label="Change requests">
+    <TableWrap label="Change requests" file="above">
       <table
         className="pb-table pb-val-table"
         aria-label="Change requests"
@@ -319,7 +347,7 @@ function QueueTable({
               <td className="pb-val-period">
                 <span>{r.submittedBy.name}</span>
                 <span className="pb-cell-sub">
-                  <span>{formatDate(r.createdAt.slice(0, 10))}</span>
+                  <span>{formatDate(dayOf(r.createdAt))}</span>
                 </span>
               </td>
               <td className="pb-val-state">
@@ -469,7 +497,12 @@ function QuarterEndCard({
               />
             )
           ) : (
-            <TableWrap label="Unapplied change requests">
+            <TableWrap
+              label="Unapplied change requests"
+              file={tableFile('change_requests.unapplied', UNAPPLIED, result.unapplied, {
+                asOf: result.periodEnd,
+              })}
+            >
               <table className="pb-table" aria-label="Unapplied change requests">
                 <thead>
                   <tr>
@@ -523,8 +556,8 @@ function Queue({
   /** The API's day where the page could read it, else the day of this machine. */
   today: string;
 }): ReactNode {
-  const [stateFilter, setStateFilter] = useState<ChangeRequestState | ''>('');
-  const [investmentId, setInvestmentId] = useState('');
+  const [address, narrowBy] = useListAddress('change_requests');
+  const { state = '', position: investmentId = '' } = address;
   const [pending, setPending] = useState<Pending | null>(null);
   const [routeError, setRouteError] = useState<string | null>(null);
   const log = useActionLog();
@@ -532,7 +565,9 @@ function Queue({
   const command = useChangeRequestCommand();
   const counts = requestCounts(page.items);
   const partial = page.nextCursor !== null;
-  const rows = filterRequests(page.items, { state: stateFilter, investmentId });
+  const narrow = (requests: readonly ChangeRequestRow[]): ChangeRequestRow[] =>
+    filterRequests(requests, { state, investmentId });
+  const rows = narrow(page.items);
   const positions = investmentOptions(page.items);
   const position = positions.find((p) => p.id === investmentId);
   const owners = ownerCandidates(users, page.items);
@@ -579,7 +614,7 @@ function Queue({
         break;
     }
   };
-  const narrowed = stateFilter !== '' || investmentId !== '';
+  const narrowed = state !== '' || investmentId !== '';
   return (
     <>
       <PageHeader title="Change requests" meta={META} />
@@ -615,18 +650,32 @@ function Queue({
         <SectionHeader aside={`${rows.length} of ${plural(page.items.length, 'request')}`}>
           Queue
         </SectionHeader>
-        <Toolbar>
+        <ListBar
+          views="/valuations/changes"
+          file={
+            rows.length === 0
+              ? null
+              : tableFile(
+                  'change_requests',
+                  REQUESTS,
+                  async () =>
+                    narrow(await everyRow([page], (cursor) => changeRequestsPage({}, cursor))),
+                  underFilters('change_requests', address, {
+                    state: humanizeState,
+                    position: () => position?.name,
+                  }),
+                )
+          }
+          busy={false}
+        >
           <Field>
             <Label htmlFor="change-request-state">State</Label>
             <Dropdown
               id="change-request-state"
               className="pb-val-filter"
-              value={stateFilter === '' ? 'All states' : humanizeState(stateFilter)}
-              selectedOptions={[stateFilter]}
-              onOptionSelect={(_e, d) => {
-                const v = d.optionValue ?? '';
-                setStateFilter(isChangeRequestState(v) ? v : '');
-              }}
+              value={state === '' ? 'All states' : humanizeState(state)}
+              selectedOptions={[state]}
+              onOptionSelect={(_e, d) => narrowBy({ state: d.optionValue ?? '' })}
             >
               <Option value="">All states</Option>
               {CHANGE_REQUEST_STATES.map((s) => (
@@ -636,24 +685,16 @@ function Queue({
               ))}
             </Dropdown>
           </Field>
-          <Field>
-            <Label htmlFor="change-request-position">Position</Label>
-            <Dropdown
-              id="change-request-position"
-              className="pb-val-filter is-wide"
-              value={position?.name ?? 'All positions'}
-              selectedOptions={[investmentId]}
-              onOptionSelect={(_e, d) => setInvestmentId(d.optionValue ?? '')}
-            >
-              <Option value="">All positions</Option>
-              {positions.map((p) => (
-                <Option key={p.id} value={p.id} text={p.name}>
-                  {p.name}
-                </Option>
-              ))}
-            </Dropdown>
-          </Field>
-        </Toolbar>
+          <FilterField
+            id="change-request-position"
+            className="pb-val-filter is-wide"
+            label="Position"
+            all="All positions"
+            options={positions.map((p) => ({ value: p.id, label: p.name }))}
+            value={investmentId}
+            onPick={(picked) => narrowBy({ position: picked })}
+          />
+        </ListBar>
         <ActionStatus latest={log.latest} testId="change-request-action-status" />
         {rows.length === 0 ? (
           <EmptyState
@@ -765,7 +806,7 @@ export function ChangeRequestsPage(): ReactNode {
       page={list.data}
       roles={me.data?.roles ?? []}
       users={users.data?.users}
-      today={health.data?.asOf ?? todayIso()}
+      today={health.data?.asOf ?? today()}
     />
   );
 }

@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { capitalNoticePageFixture, principalFixture } from '../../test/fixtures.js';
-import { failing, mockApi, ok } from '../../test/api-mock.js';
+import { failing, mockApi as mockRoutes, ok } from '../../test/api-mock.js';
+import type { MockRoutes } from '../../test/api-mock.js';
 import {
   auditPageFixture,
   DEAL_PATHS,
@@ -9,6 +11,14 @@ import {
   dealNoticePageFixture,
   operationsPrincipalFixture,
 } from '../../test/fixtures-deal.js';
+import {
+  ON_DEAL,
+  contactsOfNotes,
+  noteFixture,
+  standInNotes,
+  theirNote,
+} from '../../test/notes-api.js';
+import type { NotesApi } from '../../test/notes-api.js';
 import { renderWithQuery } from '../../test/render.js';
 import { ActivityTab } from './ActivityTab.js';
 
@@ -17,6 +27,12 @@ vi.mock('@tanstack/react-router', async () => {
   const { DEAL_ID: id } = await import('../../test/fixtures-deal.js');
   return { ...routerMock(), useParams: () => ({ id }) };
 });
+
+/** The page's routes, and nothing written down unless a test says so. */
+function mockApi(routes: MockRoutes, notes: NotesApi = standInNotes()): NotesApi {
+  mockRoutes(routes, notes.answer);
+  return notes;
+}
 
 const EM_DASH = String.fromCharCode(0x2014);
 
@@ -68,7 +84,7 @@ describe('activity tab', () => {
     expect(within(first).getByText('Valuation')).toHaveClass('pb-deal-timeline-kind');
     expect(first.querySelector('.pb-badge')).toBeNull();
     expect(screen.queryByText(/Showing the latest/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
     expect(document.body.textContent).not.toContain(EM_DASH);
   });
 
@@ -87,6 +103,63 @@ describe('activity tab', () => {
     expect(await screen.findByText('Showing the latest 40 of 49 entries.')).toBeInTheDocument();
     expect(timelineTexts()).toHaveLength(40);
     expect(timelineTexts()[0]).toBe('Jun 30, 2025ValuationVersion 1: Ops prepared');
+  });
+
+  it('takes in what was written down about the position and about the deal it came from', async () => {
+    const notes = mockApi(
+      {
+        [DEAL_PATHS.me]: ok(principalFixture()),
+        [DEAL_PATHS.detail]: ok(dealDetailFixture()),
+        [DEAL_PATHS.notices]: ok(capitalNoticePageFixture([])),
+        [`/api/v1/sponsors/${dealDetailFixture().sponsorId}/contacts`]: contactsOfNotes(),
+      },
+      standInNotes([
+        noteFixture(1, { note: 'The new CFO starts in May.' }),
+        theirNote(2, {
+          type: 'meeting',
+          occurredAt: '2025-03-31T12:00:00.000Z',
+          note: 'They want to close by the summer.',
+          about: ON_DEAL,
+        }),
+      ]),
+    );
+    renderWithQuery(<ActivityTab />);
+    await waitFor(() => expect(timelineTexts()).toHaveLength(8));
+    const [latest, , meeting] = timelineTexts();
+    expect(latest).toMatch(/^Aug 19, 2025CallThe new CFO starts in May\.Written by you/);
+    // Of one day, what was said stands before what was booked.
+    expect(meeting).toMatch(/^Mar 31, 2025MeetingThey want to close by the summer\./);
+    expect(meeting).toContain(`About ${ON_DEAL.name}`);
+    // One more, from the page itself.
+    await userEvent.click(screen.getByRole('button', { name: 'Add a note' }));
+    const form = await screen.findByRole('dialog');
+    await userEvent.type(within(form).getByLabelText(/^What was said/), 'Price agreed.');
+    await userEvent.click(within(form).getByRole('button', { name: 'Add a note' }));
+    await waitFor(() => expect(timelineTexts()).toHaveLength(9));
+    expect(notes.sent[0]?.[0]).toBe(`POST investments/${dealDetailFixture().id}/interactions`);
+    expect(screen.getByTestId('deal-timeline-status')).toHaveTextContent(/^Note of .+ added\.$/);
+    // And one of the reader's own put right.
+    await userEvent.click(screen.getByRole('button', { name: 'Correct, Call of Aug 19, 2025' }));
+    const words = within(await screen.findByRole('dialog')).getByLabelText(/^What was said/);
+    await userEvent.type(words, ' From the outside.');
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(notes.sent[1]).toMatchObject([
+      `PATCH interactions/${noteFixture(1).id}`,
+      { note: 'The new CFO starts in May. From the outside.' },
+    ]);
+  });
+
+  it('asks for no notes for a role that reads none', async () => {
+    mockApi({
+      [DEAL_PATHS.me]: ok({ ...principalFixture(), roles: ['investor_relations'] }),
+      [DEAL_PATHS.detail]: ok(dealDetailFixture()),
+      [DEAL_PATHS.notices]: ok(dealNoticePageFixture()),
+    });
+    renderWithQuery(<ActivityTab />);
+    await waitFor(() => expect(timelineTexts()).toHaveLength(9));
+    expect(requestedPaths().some((path) => path.includes('/interactions'))).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Add a note' })).toBeNull();
   });
 
   it('leaves notices out with a note while the notices list answers 501', async () => {

@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { Watchlist } from '@pb/contracts';
+import type { LimitList, Watchlist } from '@pb/contracts';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import { ID, watchlistFixture, withoutFiguresFixture } from '../../test/fixtures.js';
+import { rolePrincipal } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
+import { limitListOf } from './limit-fixtures.js';
 import { WatchlistPage } from './Watchlist.js';
 
 vi.mock('@tanstack/react-router', async () =>
@@ -95,10 +97,30 @@ describe('watchlist page', () => {
     expect(thresholds).not.toHaveTextContent('0.15');
     expect(thresholds.querySelector('.pb-key')).toBeNull();
     expect(
-      screen.getByText(/^Each flag above names the limit it was tested against\./),
+      screen.getByText(/^Each flag above names the threshold it was tested against\./),
     ).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent('config/');
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('has the limits near or over after the positions that need a look, for who may know of them', async () => {
+    const open = async (roles: Parameters<typeof rolePrincipal>[0], limits: LimitList) => {
+      mockApi({
+        '/api/v1/auth/me': ok(rolePrincipal(roles)),
+        [WATCHLIST]: ok(watchlistFixture()),
+        '/api/v1/limits': ok(limits),
+      });
+      renderWithQuery(<WatchlistPage />);
+      await screen.findByRole('table', { name: 'Flagged positions' });
+    };
+    await open(['deal_team'], limitListOf());
+    await screen.findByRole('table', { name: 'Limits near or over' });
+    expect(
+      screen.getAllByRole('heading', { level: 2 }).map((title) => title.firstChild?.textContent),
+    ).toEqual(['Flagged positions', 'Limits near or over', 'Monitoring thresholds']);
+    cleanup();
+    await open(['viewer'], limitListOf([]));
+    expect(screen.queryByTestId('watchlist-limits')).not.toBeInTheDocument();
   });
 
   it('shows a limit with the decimals it was configured with, never a rounded one', async () => {
@@ -185,7 +207,7 @@ describe('watchlist page', () => {
     expect(await screen.findByText('Nothing needs attention')).toBeInTheDocument();
     expect(
       screen.getByText(
-        'All 5 positions you can see that were held on Jun 30, 2025 were checked against the limits below and none is flagged.',
+        'All 5 positions you can see that were held on Jun 30, 2025 were checked against the thresholds below and none is flagged.',
       ),
     ).toBeInTheDocument();
     expect(screen.getByText('None of 5 positions')).toBeInTheDocument();
@@ -200,7 +222,7 @@ describe('watchlist page', () => {
     expect(thresholds).toHaveTextContent('Due now: Mar 31, 2025, since Jun 14, 2025');
     // What raises a flag without a limit to set, and what a limit cannot say, are said as well.
     expect(
-      screen.getByText(/^A limit is tested where the figures for it are on record\./),
+      screen.getByText(/^A threshold is tested where the figures for it are on record\./),
     ).toHaveTextContent('Also flagged: no value on record or none left, payments missing');
     // Nothing above to filter or to compare with a limit.
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
@@ -211,11 +233,11 @@ describe('watchlist page', () => {
   it.each([
     [
       1,
-      'The one position you can see that was held on Jun 30, 2025 was checked against the limits below and is not flagged.',
+      'The one position you can see that was held on Jun 30, 2025 was checked against the thresholds below and is not flagged.',
     ],
     [
       2,
-      'Both positions you can see that were held on Jun 30, 2025 were checked against the limits below and none is flagged.',
+      'Both positions you can see that were held on Jun 30, 2025 were checked against the thresholds below and none is flagged.',
     ],
   ])('counts a small book in words: %i', async (positions, words) => {
     clean(positions);
@@ -244,7 +266,7 @@ describe('watchlist page', () => {
     expect(screen.queryByText('Nothing needs attention')).not.toBeInTheDocument();
     expect(
       screen.getByText(
-        'All 5 positions you can see that were held on Jun 30, 2025 were checked against the limits below and none is flagged. 2 of them have no quarterly figures since entry, so what their companies report could not be checked.',
+        'All 5 positions you can see that were held on Jun 30, 2025 were checked against the thresholds below and none is flagged. 2 of them have no quarterly figures since entry, so what their companies report could not be checked.',
       ),
     ).toBeInTheDocument();
     // The counts still add up to the positions checked.

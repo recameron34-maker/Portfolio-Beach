@@ -3,7 +3,7 @@ import { paperOfPdf } from './paper.js';
 import { readPaper } from './read.js';
 import type { ReadOptions } from './read.js';
 import type { PaperReading } from './reading.js';
-import { left, page, pdfOf, right, slipOf } from './test/papers.js';
+import { center, left, page, pdfOf, right, slipOf } from './test/papers.js';
 import type { PaperPage } from './test/papers.js';
 import { REPORTS } from './test/reports.js';
 import { tell } from './test/telling.js';
@@ -80,6 +80,28 @@ describe('a quarterly report on a company', () => {
       ],
       notes: [],
     });
+  });
+
+  it('takes its day from the columns when nothing else says one, and never from a plan', async () => {
+    const said = await told([
+      page((p) => {
+        p.text('Trial Birch Foods, LLC');
+        p.text('Consolidated Statement of Operations (USD in thousands)');
+        p.stops([left(54), center(280), center(440)]);
+        p.row('', 'Three Months Ended September 30,', 'Twelve Months Ended September 30,');
+        p.stops([left(54), right(270), right(340), right(430), right(500), right(560)]);
+        p.row('', '2026', '2025', '2026', '2025', '2027B');
+        p.row('Net sales', '47,100', '41,000', '184,200', '160,100', '199,000');
+        p.row('EBITDA', '9,600', '7,900', '36,900', '30,200', '41,000');
+      }),
+    ]);
+    expect(said.figures).toEqual([
+      'period_end = 2026-09-30 DATE, p1 "Three Months Ended September 30,"',
+      'revenue_ltm = 184200 USD_K, p1 "Net sales 47,100 41,000 184,200"',
+      'ebitda_ltm = 36900 USD_K, p1 "EBITDA 9,600 7,900 36,900"',
+      'revenue_ltm_prior_year = 160100 USD_K, p1 "Net sales 47,100 41,000 184,200 160,100"',
+      'ebitda_ltm_prior_year = 30200 USD_K, p1 "EBITDA 9,600 7,900 36,900 30,200"',
+    ]);
   });
 
   it('leaves twelve months a gap when the paper has the quarter only', async () => {

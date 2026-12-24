@@ -16,6 +16,22 @@
   margin: 0;
 }
 
+/* Under the plan of a vehicle: where it is kept, and the form of one year of it at the end of the
+   line. On a phone the button stands under the words. */
+.pb-pacing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pb-space-2) var(--pb-space-4);
+  margin: var(--pb-space-3) 0 0;
+}
+.pb-pacing-actions > .pb-meta {
+  flex: 1 1 320px;
+  max-width: 72ch;
+  margin: 0;
+}
+
 /* Two charts set side by side to compare: captions of one height, so their plots start level
    whether or not each has a subtitle. */
 .pb-analytics-pair .pb-chart-caption {
@@ -65,6 +81,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.pb-vc-filters > .pb-folded-filters-fields {
+  margin-top: var(--pb-space-3);
+}
 @media (max-width: 1320px) {
   .pb-vc-filters > .pb-toolbar {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -74,27 +93,6 @@
     justify-content: flex-end;
   }
 }
-/* On a phone: one Filters button with the count beside it, the fields two across under it. */
-.pb-vc-filters-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--pb-space-2) var(--pb-space-3);
-}
-.pb-vc-filters-end {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--pb-space-2);
-  margin-left: auto;
-}
-.pb-vc-filters-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--pb-space-2) var(--pb-space-3);
-  margin-top: var(--pb-space-3);
-}
-
 /* The measure selector of a chart, in the toolbar over it. */
 .pb-toolbar .pb-analytics-filter {
   min-width: 0;

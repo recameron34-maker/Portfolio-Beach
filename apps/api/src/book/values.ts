@@ -1,7 +1,15 @@
 import { z } from 'zod';
 import { D, isCalendarDate } from '@pb/calc';
 import type { BookFinding, BookKind, BookValues } from '@pb/contracts';
-import { BOOK_KIND_SPECS, bookField, normalizeName } from '@pb/validation';
+import {
+  BOOK_KIND_SPECS,
+  bookField,
+  countryOf,
+  normalizeName,
+  opensAlone,
+  placesOfQuantity,
+  tooManyFor,
+} from '@pb/validation';
 import type { BookField, BookLists } from '@pb/validation';
 import { isNotStated } from './model.js';
 
@@ -73,6 +81,14 @@ const checkOf = (field: BookField, text: string, lists: BookLists): Checked => {
       return number(text, 8, '10000', 'Write a share as a decimal: 0.125 is 12.5%');
     case 'multiple':
       return number(text, 6, '1000000', 'Write a multiple in digits: 1.8');
+    case 'quantity': {
+      const hint =
+        field.counts === 'ratio' ? 'Write 2 for 2:1' : 'Write it in digits, such as 1250000';
+      const kept = number(text, placesOfQuantity(field), tooManyFor(field), hint);
+      return 'value' in kept && D(kept.value).isNegative()
+        ? { problem: 'It cannot be negative' }
+        : kept;
+    }
     case 'count':
       return whole(text, 1, 1000, 'Write a whole number from 1 to 1000');
     case 'year':
@@ -93,6 +109,10 @@ const checkOf = (field: BookField, text: string, lists: BookLists): Checked => {
       return /^[A-Z]{3}$/.test(text)
         ? { value: text }
         : { problem: 'Write the three letters of the currency, such as USD' };
+    case 'country':
+      return countryOf(text) === text
+        ? { value: text }
+        : { problem: 'Write the two letters of the country, such as US' };
     case 'flag':
       return text === 'true' || text === 'false' ? { value: text } : { problem: 'Write yes or no' };
     case 'term': {
@@ -128,8 +148,19 @@ export interface CheckedValues {
 }
 
 /** The values of one row, each as the record keeps it, with an error for each that it cannot keep. */
-export function checkValues(
+export const checkValues = (
   kind: BookKind,
+  given: BookValues,
+  lists: BookLists,
+  cells: Readonly<Record<string, string>> = {},
+): CheckedValues => {
+  const { fields, label } = BOOK_KIND_SPECS[kind];
+  return checkFields({ fields, of: label.toLowerCase() }, given, lists, cells);
+};
+
+/** The same for any set of fields; `of` is what they are the fields of. */
+export function checkFields(
+  { fields, of }: { fields: readonly BookField[]; of: string },
   given: BookValues,
   lists: BookLists,
   cells: Readonly<Record<string, string>> = {},
@@ -146,9 +177,9 @@ export function checkValues(
     });
   };
   for (const key of Object.keys(given))
-    if (bookField(kind, key) === undefined && given[key] !== null)
-      refuse(key, key, `a ${BOOK_KIND_SPECS[kind].label.toLowerCase()} has no such field`);
-  for (const field of BOOK_KIND_SPECS[kind].fields) {
+    if (!fields.some((field) => field.key === key) && given[key] !== null)
+      refuse(key, key, `a ${of} has no such field`);
+  for (const field of fields) {
     const text = given[field.key]?.trim() ?? '';
     values[field.key] = null;
     if (text === '' || (field.key === 'sponsor' && isNotStated(text))) continue;
@@ -161,6 +192,15 @@ export function checkValues(
   return { values, findings };
 }
 
+/** What is said of a field that has to be given and is not. */
+export const fieldMissing = ({ key, label }: BookField): BookFinding => ({
+  code: 'missing',
+  severity: 'error',
+  message: `${label} is missing.`,
+  field: key,
+  cell: null,
+});
+
 const labelsOf = (kind: BookKind, keys: readonly string[]): string => {
   const labels = keys.map((key) => (bookField(kind, key)?.label ?? key).toLowerCase());
   const last = labels.pop() ?? '';
@@ -169,25 +209,32 @@ const labelsOf = (kind: BookKind, keys: readonly string[]): string => {
 
 /**
  * What a row of a kind cannot do without and does not give. A field that already has an error is
- * not said to be missing as well.
+ * not said to be missing as well, and an investment that is only opened needs no figure and no date.
  */
 export function missingFrom(
   kind: BookKind,
   values: BookValues,
   said: readonly BookFinding[],
+  isOpenedAlone = opensAlone,
 ): BookFinding[] {
   const spec = BOOK_KIND_SPECS[kind];
   const wrong = new Set(said.filter((f) => f.severity === 'error').map((f) => f.field));
   const absent = (key: string): boolean => (values[key] ?? null) === null;
   const findings: BookFinding[] = [];
-  const missing = (field: string | null, message: string): void => {
-    findings.push({ code: 'missing', severity: 'error', message, field, cell: null });
-  };
-  for (const field of spec.fields)
-    if (field.required === true && absent(field.key) && !wrong.has(field.key))
-      missing(field.key, `${field.label} is missing.`);
+  const isAlone = isOpenedAlone(kind, (key) => !absent(key) || wrong.has(key));
+  for (const field of spec.fields) {
+    const isNeeded = field.required === true && !(isAlone && field.key === 'asOf');
+    if (isNeeded && absent(field.key) && !wrong.has(field.key)) findings.push(fieldMissing(field));
+  }
+  if (isAlone) return findings;
   for (const group of spec.oneOf ?? [])
     if (group.every((key) => absent(key) && !wrong.has(key)) && !wrong.has(null))
-      missing(null, `Give at least one of: ${labelsOf(kind, group)}.`);
+      findings.push({
+        code: 'missing',
+        severity: 'error',
+        message: `Give at least one of: ${labelsOf(kind, group)}.`,
+        field: null,
+        cell: null,
+      });
   return findings;
 }

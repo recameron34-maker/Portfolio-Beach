@@ -29,7 +29,6 @@ import {
   filterRequests,
   formProblems,
   investmentOptions,
-  isChangeRequestState,
   isOpenRequest,
   ownerCandidates,
   recentQuarterEnds,
@@ -60,8 +59,6 @@ describe('change request helpers (docs/18 section 8)', () => {
 
   it('takes the states from the transition table and knows which are still open', () => {
     expect(CHANGE_REQUEST_STATES).toEqual(dealChangeRequestMachine.states);
-    expect(isChangeRequestState('InProgress')).toBe(true);
-    expect(isChangeRequestState('Open')).toBe(false);
     expect(isOpenRequest('Submitted')).toBe(true);
     expect(isOpenRequest('Routed')).toBe(true);
     expect(isOpenRequest('InProgress')).toBe(true);

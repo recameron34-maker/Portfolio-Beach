@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Switch } from '@fluentui/react-components';
+import { D } from '@pb/calc';
 import type {
   InvestmentValueCreation,
   ValueCreationBridge,
@@ -10,13 +11,13 @@ import type {
 import { ApiError } from '../../api/client.js';
 import { BridgeChart, LineChart } from '../../components/charts/index.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
+import { TableWrap } from '../../components/TableWrap.js';
 import {
   EmptyState,
   NumCell,
   RowsSkeleton,
   StatTile,
   Subhead,
-  TableWrap,
   Toolbar,
 } from '../../components/ui.js';
 import {
@@ -27,6 +28,8 @@ import {
   formatPct,
   lowerFirst,
 } from '../../lib/format.js';
+import { as, tableFile } from '../../lib/table-file.js';
+import type { FileColumn } from '../../lib/table-file.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { openReasons } from '../../lib/value-words.js';
 import { investmentValueCreationQuery } from '../analytics/value-creation-queries.js';
@@ -129,7 +132,8 @@ function BridgeBlock({ p, company }: { p: ValueCreationPosition; company: string
   );
 }
 
-const indexLabel = (value: number): string => value.toFixed(1);
+/** A level with one decimal, rounded from its digits as every figure is (docs/08 section 1). */
+const indexLabel = (value: number): string => D(String(value)).toFixed(1);
 
 type SeriesPoint = InvestmentValueCreation['series'][number];
 type IndexKey = 'ebitdaIndex' | 'evIndex' | 'equityValueIndex' | 'markIndex';
@@ -232,59 +236,62 @@ function IndexedLines({
   );
 }
 
+const SHOWN = { money: formatMoneyM, multiple: formatMultiple };
+const SHOWN_CHANGE = {
+  percent: formatPct,
+  money: formatSignedMoneyM,
+  multiple: formatSignedTurns,
+};
+type Snapshot = NonNullable<ValueCreationPosition['entry']>;
+/** What stands beside its change since entry: a figure, how it is shown, and how the change is. */
+const ENTRY_LINES: readonly (readonly [
+  label: string,
+  kind: keyof typeof SHOWN,
+  figure: Extract<
+    keyof Snapshot,
+    'ebitdaLtm' | 'ev' | 'netDebt' | 'equityValue' | 'evToEbitda' | 'netDebtToEbitda'
+  >,
+  changeKind: keyof typeof SHOWN_CHANGE,
+  change: keyof ValueCreationPosition['growth'],
+])[] = [
+  ['EBITDA, LTM', 'money', 'ebitdaLtm', 'percent', 'ebitdaGrowth'],
+  ['Enterprise value', 'money', 'ev', 'percent', 'evGrowth'],
+  ['Net debt', 'money', 'netDebt', 'money', 'netDebtChange'],
+  ['Equity value', 'money', 'equityValue', 'percent', 'equityValueGrowth'],
+  ['EV / EBITDA', 'multiple', 'evToEbitda', 'multiple', 'multipleChange'],
+  ['Net debt / EBITDA', 'multiple', 'netDebtToEbitda', 'multiple', 'netLeverageChange'],
+];
+
 /** Entry against current: the figures of the two quarters and what changed between them. */
 function EntryCurrentTable({ p }: { p: ValueCreationPosition }): ReactNode {
   const { entry, current, growth } = p;
-  const rows: { label: string; entry: string; current: string; change: string }[] = [
-    {
-      label: 'EBITDA, LTM',
-      entry: formatMoneyM(entry?.ebitdaLtm ?? null),
-      current: formatMoneyM(current?.ebitdaLtm ?? null),
-      change: formatPct(growth.ebitdaGrowth),
-    },
-    {
-      label: 'Enterprise value',
-      entry: formatMoneyM(entry?.ev ?? null),
-      current: formatMoneyM(current?.ev ?? null),
-      change: formatPct(growth.evGrowth),
-    },
-    {
-      label: 'Net debt',
-      entry: formatMoneyM(entry?.netDebt ?? null),
-      current: formatMoneyM(current?.netDebt ?? null),
-      change: formatSignedMoneyM(growth.netDebtChange),
-    },
-    {
-      label: 'Equity value',
-      entry: formatMoneyM(entry?.equityValue ?? null),
-      current: formatMoneyM(current?.equityValue ?? null),
-      change: formatPct(growth.equityValueGrowth),
-    },
-    {
-      label: 'EV / EBITDA',
-      entry: formatMultiple(entry?.evToEbitda ?? null),
-      current: formatMultiple(current?.evToEbitda ?? null),
-      change: formatSignedTurns(growth.multipleChange),
-    },
-    {
-      label: 'Net debt / EBITDA',
-      entry: formatMultiple(entry?.netDebtToEbitda ?? null),
-      current: formatMultiple(current?.netDebtToEbitda ?? null),
-      change: formatSignedTurns(growth.netLeverageChange),
-    },
+  const rows = ENTRY_LINES.map(([label, kind, figure, changeKind, change]) => ({
+    label,
+    kind,
+    entry: entry?.[figure],
+    current: current?.[figure],
+    changeKind,
+    change: growth[change],
+  }));
+  const entryHead = entry === null ? 'Entry' : `Entry, ${formatDate(entry.periodEnd)}`;
+  const currentHead = current === null ? 'Current' : `Current, ${formatDate(current.periodEnd)}`;
+  const columns: readonly FileColumn<(typeof rows)[number]>[] = [
+    ['Metric', 'text', (r) => r.label],
+    [entryHead, 'money', (r) => as(r.kind, r.entry)],
+    [currentHead, 'money', (r) => as(r.kind, r.current)],
+    ['Change since entry', 'percent', (r) => as(r.changeKind, r.change)],
   ];
   return (
-    <TableWrap label="Entry against current">
+    <TableWrap
+      label="Entry against current"
+      file={tableFile('deal.since_entry', columns, rows, { asOf: current?.periodEnd })}
+    >
       <table className="pb-table" aria-label="Entry against current">
         <thead>
           <tr>
             <th>Metric</th>
-            <th className="num">
-              {entry === null ? 'Entry' : `Entry, ${formatDate(entry.periodEnd)}`}
-            </th>
-            <th className="num">
-              {current === null ? 'Current' : `Current, ${formatDate(current.periodEnd)}`}
-            </th>
+            <th className="num">{entryHead}</th>
+            <th className="num">{currentHead}</th>
             <th className="num">Change since entry</th>
           </tr>
         </thead>
@@ -292,9 +299,9 @@ function EntryCurrentTable({ p }: { p: ValueCreationPosition }): ReactNode {
           {rows.map((r) => (
             <tr key={r.label}>
               <td>{r.label}</td>
-              <NumCell>{r.entry}</NumCell>
-              <NumCell>{r.current}</NumCell>
-              <NumCell>{r.change}</NumCell>
+              <NumCell>{SHOWN[r.kind](r.entry)}</NumCell>
+              <NumCell>{SHOWN[r.kind](r.current)}</NumCell>
+              <NumCell>{SHOWN_CHANGE[r.changeKind](r.change)}</NumCell>
             </tr>
           ))}
         </tbody>

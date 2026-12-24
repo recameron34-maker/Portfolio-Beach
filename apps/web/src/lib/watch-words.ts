@@ -9,7 +9,7 @@ import { formatDate } from './format.js';
  */
 
 /** A figure that is not on record is not tested: said wherever a list is called clean. */
-export const WHERE_ON_RECORD = 'A limit is tested where the figures for it are on record.';
+export const WHERE_ON_RECORD = 'A threshold is tested where the figures for it are on record.';
 
 /** How many positions were looked at: each one held on the day is in one of the counts. */
 export const checkedCount = ({ counts }: Pick<Watchlist, 'counts'>): number =>
@@ -41,12 +41,12 @@ export function unknownWords(of: number, unknown: number): string {
 
 /**
  * The sentence under the title: every position the reader can see that was held on the day was
- * checked, and how many that is. A page with the limits under the sentence (WatchLimits) says that
- * they are what was checked against.
+ * checked, and how many that is. A page with the thresholds under the sentence (WatchLimits) says
+ * that they are what was checked against.
  */
-export function cleanWords(list: Watchlist, limitsBelow = false): string {
+export function cleanWords(list: Watchlist, thresholdsBelow = false): string {
   const held = `held on ${formatDate(list.asOf)}`;
-  const by = limitsBelow ? 'checked against the limits below' : 'checked';
+  const by = thresholdsBelow ? 'checked against the thresholds below' : 'checked';
   const n = checkedCount(list);
   if (n === 0) return `No position you can see was ${held}.`;
   const checked =

@@ -8,6 +8,7 @@ import { Badge, Card, EmptyLine, Notice, SectionHeader, Subhead } from '../../co
 import {
   amountText,
   columnFindings,
+  columnPlace,
   count,
   isApart,
   isSheetLeftOut,
@@ -97,7 +98,10 @@ function TotalLine({
     <li className="pb-book-left">
       <span className="pb-book-left-where">{where}</span>
       <span>
-        {totalOf(sheet, total)}: the file says {stated}, the rows read from it add up to {added}.
+        {totalOf(sheet, total)}: the file says {stated}
+        {mixed
+          ? '. Its rows are in more than one currency, so there is no one sum to hold it against.'
+          : `, the rows read from it add up to ${added}.`}
       </span>
       {total.agrees ? (
         <Badge tone="good">They agree</Badge>
@@ -105,7 +109,7 @@ function TotalLine({
         <Badge tone="watch">{apart} apart</Badge>
       ) : (
         <Badge tone="neutral">
-          {mixed ? 'Its rows are in more than one currency' : `${apart} apart, by rounding`}
+          {mixed ? 'Not compared' : `${apart} apart, which rounding can explain`}
         </Badge>
       )}
     </li>
@@ -217,7 +221,7 @@ export function LeftOutSection({
         .filter((column) => column.field === null && column.samples.length > 0)
         .map((column) => ({
           key: `column|${sheet.name}|${column.letter}`,
-          where: at(sheet, `column ${column.letter}`),
+          where: at(sheet, columnPlace(column.letter)),
           why:
             columnFindings(sheet, column.letter)
               .map((finding) => finding.message)

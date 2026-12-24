@@ -8,6 +8,7 @@ import type {
   ExpectedDocument,
   ExpectedDocumentGenerateResult,
   ExpectedDocumentPage,
+  LateDocuments,
   Taxonomy,
 } from '@pb/contracts';
 import { ID } from '../../test/fixtures.js';
@@ -22,7 +23,11 @@ export const DOC_ID = {
   copy: '00000000-0000-4000-8000-000000000903',
   statement: '00000000-0000-4000-8000-000000000904',
   notice: '00000000-0000-4000-8000-000000000905',
+  memo: '00000000-0000-4000-8000-000000000906',
 } as const;
+
+/** The deal the memo below is kept with. */
+export const DEAL = { id: '00000000-0000-4000-8000-000000000931', name: 'Project Sample Reef' };
 
 export const RUN_ID_FIXTURE = '00000000-0000-4000-8000-000000000911';
 
@@ -31,6 +36,11 @@ export const EXPECTED_ID = {
   late: '00000000-0000-4000-8000-000000000922',
   missing: '00000000-0000-4000-8000-000000000923',
   fund: '00000000-0000-4000-8000-000000000924',
+} as const;
+
+export const CONTACT_ID = {
+  reporting: '00000000-0000-4000-8000-000000000931',
+  partner: '00000000-0000-4000-8000-000000000932',
 } as const;
 
 export const INDEXED_AT = '2025-07-01T09:15:00.000Z';
@@ -55,6 +65,8 @@ export function documentFixture(overrides: Partial<DocumentSummary> = {}): Docum
     investmentId: POSITION_ID.meridian,
     investmentNumber: 'INV-0001',
     companyName: 'Meridian Data Partners',
+    opportunityId: null,
+    opportunityName: null,
     periodEnd: '2025-06-30',
     confidentiality: 'confidential',
     contentHash: CONTENT_HASH,
@@ -73,6 +85,31 @@ export function documentFixture(overrides: Partial<DocumentSummary> = {}): Docum
     latestRun: { id: RUN_ID_FIXTURE, state: 'Succeeded' },
     ...overrides,
   };
+}
+
+/** An investment memo that was never read: kept with a deal, so of no position and no fund. */
+export function memoFixture(overrides: Partial<DocumentSummary> = {}): DocumentSummary {
+  return documentFixture({
+    id: DOC_ID.memo,
+    title: 'Investment memo, draft 2',
+    fileName: 'Investment memo, draft 2.docx',
+    folder: 'uploads',
+    docType: 'doc_type.investment_memo',
+    sponsorFundId: null,
+    sponsorFundName: null,
+    investmentId: null,
+    investmentNumber: null,
+    companyName: null,
+    opportunityId: DEAL.id,
+    opportunityName: DEAL.name,
+    periodEnd: null,
+    pageCount: null,
+    classificationConfidence: null,
+    classifierEvidence: { keywords: [], candidates: [] },
+    classifiedBy: 'Blake Mbeki',
+    latestRun: null,
+    ...overrides,
+  });
 }
 
 /** The untagged scan the classifier was not sure about: no type, no links, a candidate by reason. */
@@ -236,64 +273,124 @@ export function expectedDocumentFixture(
     companyName: 'Meridian Data Partners',
     sponsorFundId: null,
     sponsorFundName: null,
+    commitmentId: null,
+    vehicleId: VS_ID.vehicleCoInvest,
+    vehicleName: 'Beach Co-Invest Fund I',
+    sponsorId: VS_ID.sponsorKelpwood,
+    sponsorName: 'Kelpwood Capital Partners',
     periodEnd: '2025-06-30',
     docType: 'doc_type.quarterly_financials',
     dueDate: '2025-08-14',
     receivedDocumentId: DOC_ID.report,
+    receivedOn: '2025-06-30',
+    fundOnly: false,
     status: 'received',
     ageDays: -45,
+    usualOn: null,
+    reminded: null,
     ...overrides,
   };
 }
 
-/** The tracker's rows: a received report, a late one, a missing one and a fund statement still expected. */
+/** A line nothing has answered yet. */
+const waiting = (overrides: Partial<ExpectedDocument>): ExpectedDocument =>
+  expectedDocumentFixture({ receivedDocumentId: null, receivedOn: null, ...overrides });
+
+/**
+ * The tracker's rows: a received report, one that is late and was asked for, one that is missing
+ * and usually comes sooner, and the statement of a commitment still expected.
+ */
 export function expectedDocuments(): ExpectedDocument[] {
   return [
     expectedDocumentFixture(),
-    expectedDocumentFixture({
+    waiting({
       id: EXPECTED_ID.late,
       investmentId: POSITION_ID.silverline,
       investmentNumber: 'INV-0004',
       companyName: 'Silverline Staffing Holdings',
-      receivedDocumentId: null,
+      sponsorId: VS_ID.sponsorMarram,
+      sponsorName: 'Marram Equity Partners',
       status: 'late',
       ageDays: 16,
+      reminded: { on: '2025-08-29', by: 'Deal Team One' },
     }),
-    expectedDocumentFixture({
+    waiting({
       id: EXPECTED_ID.missing,
       investmentId: POSITION_ID.cobalt,
       investmentNumber: 'INV-0007',
       companyName: 'Cobalt Ridge Logistics',
-      receivedDocumentId: null,
       status: 'missing',
       ageDays: 76,
+      usualOn: '2025-08-04',
     }),
-    expectedDocumentFixture({
+    waiting({
       id: EXPECTED_ID.fund,
       investmentId: null,
       investmentNumber: null,
       companyName: null,
       sponsorFundId: VS_ID.fundOne,
       sponsorFundName: FUND_NAME,
+      commitmentId: VS_ID.commitmentOne,
+      vehicleId: VS_ID.vehiclePrimary,
+      vehicleName: 'Beach Primary Program',
       docType: 'doc_type.capital_account_statement',
-      receivedDocumentId: null,
+      dueDate: '2025-08-29',
       status: 'expected',
-      ageDays: -45,
+      ageDays: -60,
     }),
   ];
+}
+
+/** What of the tracker's rows is late, by the manager to ask: the one waited for longest first. */
+export function lateFixture(asOf = '2025-10-29'): LateDocuments {
+  const rows = expectedDocuments();
+  const of = (id: string): ExpectedDocument[] => rows.filter((row) => row.id === id);
+  return {
+    asOf,
+    managers: [
+      {
+        sponsorId: VS_ID.sponsorKelpwood,
+        sponsorName: 'Kelpwood Capital Partners',
+        contacts: [
+          {
+            id: CONTACT_ID.reporting,
+            fullName: 'Wren Alder',
+            title: 'Investor reporting',
+            email: 'wren.alder@kelpwood.example',
+          },
+          {
+            id: CONTACT_ID.partner,
+            fullName: 'Moss Teal',
+            title: null,
+            email: 'moss.teal@kelpwood.example',
+          },
+        ],
+        items: [
+          ...of(EXPECTED_ID.missing),
+          ...of(EXPECTED_ID.fund).map((row) => ({ ...row, status: 'late' as const, ageDays: 61 })),
+        ],
+      },
+      {
+        sponsorId: VS_ID.sponsorMarram,
+        sponsorName: 'Marram Equity Partners',
+        contacts: [],
+        items: of(EXPECTED_ID.late),
+      },
+    ],
+  };
 }
 
 export function expectedPageFixture(
   items: ExpectedDocument[] = expectedDocuments(),
   nextCursor: string | null = null,
 ): ExpectedDocumentPage {
-  return { items, nextCursor };
+  return { items, nextCursor, followedFrom: '2025-06-30' };
 }
 
 export function generateResultFixture(
   overrides: Partial<ExpectedDocumentGenerateResult> = {},
 ): ExpectedDocumentGenerateResult {
-  return { periodEnd: '2025-06-30', created: 18, existing: 0, ...overrides };
+  return { periodEnd: '2025-03-31', created: 18, existing: 0, ...overrides };
 }
 
 /** The doc_type domain of the taxonomy, three terms in order, one retired. */

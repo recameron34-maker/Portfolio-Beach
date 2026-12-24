@@ -246,6 +246,8 @@ export function documentFixture(overrides: Partial<DocumentSummary> = {}): Docum
     investmentId: ID.inv1,
     investmentNumber: 'INV-0001',
     companyName: 'Meridian Data Partners',
+    opportunityId: null,
+    opportunityName: null,
     periodEnd: PERIOD,
     confidentiality: 'confidential',
     contentHash: 'a'.repeat(64),

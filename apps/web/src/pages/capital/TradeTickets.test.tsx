@@ -3,9 +3,11 @@ import { cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import type { MockRoutes } from '../../test/api-mock.js';
+import { downloadOf, exportRoute } from '../../test/downloads.js';
 import {
   NOTICE_ID,
   noticePageFixture,
+  noticeRows,
   ticketPageFixture,
   ticketRows,
 } from '../../test/fixtures-capital.js';
@@ -103,6 +105,26 @@ describe('trade tickets', () => {
     open({ [NOTICES]: failing(403, '/api/v1/capital-notices') });
     const table = await screen.findByRole('table', { name: 'Trade tickets' });
     expect(within(table).getAllByRole('link', { name: 'Notice 00000000' })).toHaveLength(3);
+  });
+
+  it('names the notice of every ticket in the file, past the first page of either list', async () => {
+    const [ticket, ...tickets] = ticketRows();
+    const [notice, ...notices] = noticeRows();
+    open({
+      [TICKETS]: ok(ticketPageFixture([ticket!], 't2')),
+      [`${TICKETS}&cursor=t2`]: ok(ticketPageFixture(tickets)),
+      [NOTICES]: ok(noticePageFixture([notice!], 'n2')),
+      [`${NOTICES}&cursor=n2`]: ok(noticePageFixture(notices)),
+      '/api/v1/exports': exportRoute,
+    });
+    await screen.findByRole('link', { name: 'Capital call: Silverline Staffing Holdings' });
+    const { file } = await downloadOf('Trade tickets');
+    const [subject, type] = ['Notice', 'Notice type'].map((name) => file.headings.indexOf(name));
+    expect(file.rows.map((row) => [row[subject!]?.text, row[type!]?.text])).toEqual([
+      ['Silverline Staffing Holdings', 'Capital call'],
+      ['Summit Services Co', 'Capital call'],
+      ['Summit Services Co', 'Interest payment'],
+    ]);
   });
 
   it('filters by state in the browser', async () => {

@@ -6,19 +6,26 @@ import type { Tx } from '@pb/db';
 import { bookField } from '@pb/validation';
 import type { BookLists } from '@pb/validation';
 import { FUND_STAND_IN_DESCRIPTION } from '../portfolio/commitment-position.js';
+import { stageCode, stageNote } from '../pipeline/rows.js';
+import { FUND_TERMS, fundTermsOf } from '../portfolio/fund-terms.js';
 import type { NameGuard } from './names.js';
-import { positionOf } from './model.js';
+import { planKey, positionOf } from './model.js';
 import type {
+  BaseCase,
   ClientCommitment,
   Commitment,
   Contact,
   Deal,
   Facts,
   FundHolding,
+  HeldOnRecord,
   Holder,
+  LimitOnRecord,
   Party,
   PartyKind,
+  PlanOnRecord,
   Position,
+  ReserveOnRecord,
   Said,
   Text,
   Walled,
@@ -41,6 +48,14 @@ export interface OnRecord {
   commitments: readonly Commitment[];
   clientCommitments: readonly ClientCommitment[];
   fundHoldings: readonly FundHolding[];
+  /** Every version of a base case, the ones withdrawn or corrected since among them. */
+  baseCases: readonly BaseCase[];
+  /** The plan in force for each vehicle and year. */
+  commitmentPlans: readonly PlanOnRecord[];
+  /** The reserve of each vehicle from each of its days on. */
+  reserves: readonly ReserveOnRecord[];
+  /** The limits of each vehicle and client, from each of their days on. */
+  limits: readonly LimitOnRecord[];
   contacts: readonly Contact[];
   deals: readonly Deal[];
   /**
@@ -81,22 +96,25 @@ export const readsAll = (about: ReadonlyMap<string, Walled>, sees: ReaderSees): 
   );
 
 /**
- * The companies the reader may not know are held: every position in them is past a wall, its own
- * or its sponsor's. A company's own record has no wall, so this is asked of the positions; what
- * the system reads here only takes names out of an answer.
+ * The companies the reader may not know are held or looked at: every position in them and every
+ * deal for them is past a wall, its own or its sponsor's. A company's own record has no wall, so
+ * this is asked of those two, as pb.company_open asks it of one company (migration 0096); what the
+ * system reads here only takes names out of an answer.
  */
 export async function companiesPastWalls(tx: Tx): Promise<ReadonlySet<string>> {
-  const i = schema.investment;
-  const companies = { id: i.portfolioCompanyId };
-  const shown = await tx
-    .selectDistinct(companies)
-    .from(i)
-    .innerJoin(schema.sponsor, eq(schema.sponsor.id, i.sponsorId));
-  const hidden = new Set(
-    (await asSystemActor(tx, (stx) => stx.selectDistinct(companies).from(i))).map((r) => r.id),
-  );
-  for (const { id } of shown) hidden.delete(id);
-  return hidden;
+  const { investment: i, opportunity: o, sponsor: s } = schema;
+  const held = { id: i.portfolioCompanyId };
+  const lookedAt = { id: o.portfolioCompanyId };
+  const shown = [
+    ...(await tx.selectDistinct(held).from(i).innerJoin(s, eq(s.id, i.sponsorId))),
+    ...(await tx.selectDistinct(lookedAt).from(o).innerJoin(s, eq(s.id, o.sponsorId))),
+  ];
+  const onRecord = await asSystemActor(tx, async (stx) => [
+    ...(await stx.selectDistinct(held).from(i)),
+    ...(await stx.selectDistinct(lookedAt).from(o)),
+  ]);
+  const named = new Set(shown.map(({ id }) => id));
+  return new Set(onRecord.flatMap(({ id }) => (id === null || named.has(id) ? [] : [id])));
 }
 
 /** Read in the person's own transaction, under row-level security. */
@@ -181,17 +199,13 @@ async function loadParties(
         vintage: schema.vehicle.vintage,
         currency: schema.vehicle.currency,
         finalCloseDate: schema.vehicle.finalCloseDate,
+        investmentPeriodEnd: schema.vehicle.investmentPeriodEnd,
+        termEnd: schema.vehicle.termEnd,
       })
       .from(schema.vehicle)
       .orderBy(asc(schema.vehicle.name))
-  ).map((r) =>
-    party('vehicle', r, {
-      vehicle: r.name,
-      vehicleType: r.vehicleType,
-      vintage: year(r.vintage),
-      currency: r.currency,
-      finalCloseDate: r.finalCloseDate,
-    }),
+  ).map(({ id, name, vintage, ...facts }) =>
+    party('vehicle', { id, name }, { vehicle: name, vintage: year(vintage), ...facts }),
   );
   const sponsors = (
     await tx
@@ -219,6 +233,7 @@ async function loadParties(
         sizeHardCap: f.sizeHardCap,
         sizeFinal: f.sizeFinal,
         currency: f.currency,
+        ...FUND_TERMS,
       })
       .from(f)
       .orderBy(asc(f.name), asc(f.id))
@@ -227,7 +242,13 @@ async function loadParties(
     return party(
       'fund',
       { id, name },
-      { fund: name, sponsor: sponsor.name, vintage: year(vintage), ...facts },
+      {
+        fund: name,
+        sponsor: sponsor.name,
+        vintage: year(vintage),
+        ...facts,
+        ...fundTermsOf(facts),
+      },
       { sponsor },
     );
   });
@@ -240,6 +261,8 @@ async function loadParties(
         sector: c.sector,
         geography: c.geography,
         description: c.description,
+        headOfficeCity: c.hqCity,
+        headOfficeCountry: c.hqCountry,
       })
       .from(c)
       .orderBy(asc(c.name), asc(c.id))
@@ -399,6 +422,13 @@ export function loadRecord(
           ? await loadClientCommitments(stx, find)
           : [],
         fundHoldings: kinds.has('fund_holding') ? await loadFundHoldings(stx, find) : [],
+        baseCases:
+          kinds.has('base_case') || kinds.has('base_case_year')
+            ? await loadBaseCases(stx, positionById)
+            : [],
+        commitmentPlans: kinds.has('commitment_plan') ? await loadCommitmentPlans(stx) : [],
+        reserves: kinds.has('reserve') ? await loadReserves(stx) : [],
+        limits: kinds.has('limit') ? await loadLimits(stx) : [],
         contacts: kinds.has('contact') ? await loadContacts(stx, find) : [],
         // A deal follows its fund to another sponsor, so they are read for whatever may name one.
         deals: [...kinds].some((kind) => bookField(kind, 'sponsor') !== undefined)
@@ -467,6 +497,25 @@ async function loadClientCommitments(tx: Tx, find: Find): Promise<ClientCommitme
 
 async function loadFundHoldings(tx: Tx, find: Find): Promise<FundHolding[]> {
   const h = schema.fundHolding;
+  const x = schema.fundHoldingValue;
+  const pair = (fundId: string, companyId: string): string => `${fundId}|${companyId}`;
+  const dated = new Map<string, HeldOnRecord[]>();
+  for (const { id, fundId, companyId, asOf, cost, value, ownership } of await tx
+    .select({
+      id: x.id,
+      fundId: x.sponsorFundId,
+      companyId: x.portfolioCompanyId,
+      asOf: x.asOf,
+      cost: x.cost,
+      value: x.value,
+      ownership: x.ownership,
+    })
+    .from(x)
+    .where(eq(x.status, 'record_status.approved'))) {
+    const held = dated.get(pair(fundId, companyId)) ?? [];
+    held.push({ id, asOf, figures: { cost, value, ownership: plain(ownership) } });
+    dated.set(pair(fundId, companyId), held);
+  }
   return (
     await tx
       .select({ id: h.id, fundId: h.sponsorFundId, companyId: h.portfolioCompanyId })
@@ -477,8 +526,123 @@ async function loadFundHoldings(tx: Tx, find: Find): Promise<FundHolding[]> {
     id,
     fund: known(find.fund, fundId, 'fund'),
     company: known(find.company, companyId, 'company'),
+    dated: dated.get(pair(fundId, companyId)) ?? [],
     ...kept({}),
   }));
+}
+
+async function loadBaseCases(
+  tx: Tx,
+  positions: ReadonlyMap<string, Position>,
+): Promise<BaseCase[]> {
+  const c = schema.underwritingCase;
+  const p = schema.underwritingCasePoint;
+  const plans = new Map<string, { years: Map<string, string>; figures: Facts }>();
+  for (const { id, caseId, periodEnd, ...figures } of await tx
+    .select({
+      id: p.id,
+      caseId: p.caseId,
+      periodEnd: p.periodEnd,
+      revenueLtm: p.revenueLtm,
+      ebitdaLtm: p.ebitdaLtm,
+      netDebt: p.netDebt,
+    })
+    .from(p)
+    .orderBy(asc(p.periodEnd))) {
+    const plan = plans.get(caseId) ?? { years: new Map<string, string>(), figures: {} };
+    plans.set(caseId, plan);
+    plan.years.set(periodEnd, id);
+    for (const [field, value] of Object.entries(figures))
+      plan.figures[planKey(periodEnd, field)] = value;
+  }
+  return (await tx.select().from(c).orderBy(asc(c.investmentId), asc(c.version))).map((kase) => {
+    const plan = plans.get(kase.id);
+    return {
+      kind: 'base_case' as const,
+      id: kase.id,
+      position: known(positions, kase.investmentId, 'position'),
+      caseDate: kase.caseDate,
+      state: kase.state,
+      version: kase.version,
+      years: plan?.years ?? new Map<string, string>(),
+      source: {
+        documentId: kase.sourceDocumentId,
+        page: kase.sourcePage,
+        locator: kase.sourceLocator,
+        note: kase.sourceNote,
+      },
+      rowVersion: kase.rowVersion,
+      ...kept({
+        caseDate: kase.caseDate,
+        plannedExit: kase.plannedExitDate,
+        exitMultiple: plain(kase.exitMultiple),
+        moic: plain(kase.grossMoic),
+        irr: plain(kase.grossIrr),
+        // The forms have one field for both (records-plans.ts).
+        note: kase.note ?? kase.revisionReason,
+        reason: kase.revisionReason,
+        ...plan?.figures,
+      }),
+    };
+  });
+}
+
+async function loadCommitmentPlans(tx: Tx): Promise<PlanOnRecord[]> {
+  const p = schema.pacingPlan;
+  return (
+    await tx
+      .select({ id: p.id, vehicleId: p.vehicleId, year: p.year, planned: p.targetCommitments })
+      .from(p)
+      .where(eq(p.status, 'record_status.approved'))
+      .orderBy(asc(p.year), asc(p.id))
+  ).map(({ planned, year, ...plan }) => ({
+    ...plan,
+    year: String(year),
+    figures: { targetCommitments: planned },
+  }));
+}
+
+async function loadReserves(tx: Tx): Promise<ReserveOnRecord[]> {
+  const r = schema.vehicleReserve;
+  return (
+    await tx
+      .select({
+        id: r.id,
+        vehicleId: r.vehicleId,
+        asOf: r.asOf,
+        amount: r.amount,
+        reason: r.reason,
+      })
+      .from(r)
+      .where(eq(r.status, 'record_status.approved'))
+      .orderBy(asc(r.asOf), asc(r.id))
+  ).map(({ amount, reason, ...one }) => ({ ...one, figures: { asOf: one.asOf, amount, reason } }));
+}
+
+async function loadLimits(tx: Tx): Promise<LimitOnRecord[]> {
+  const l = schema.exposureLimit;
+  return (
+    await tx
+      .select({
+        id: l.id,
+        vehicleId: l.vehicleId,
+        clientId: l.clientId,
+        measure: l.measure,
+        asOf: l.asOf,
+        share: l.share,
+        document: l.document,
+        page: l.page,
+        note: l.note,
+      })
+      .from(l)
+      .where(eq(l.status, 'record_status.approved'))
+      .orderBy(asc(l.asOf), asc(l.id))
+  ).flatMap(({ id, vehicleId, clientId, measure, asOf, share, ...texts }) => {
+    // The table holds exactly one of the two.
+    const holderId = vehicleId ?? clientId;
+    const figures = { asOf, share: plain(share), ...texts };
+    return holderId === null ? [] : [{ id, holderId, measure, asOf, figures }];
+  });
 }
 
 async function loadContacts(tx: Tx, find: Find): Promise<Contact[]> {
@@ -510,7 +674,6 @@ async function loadDeals(tx: Tx, find: Find): Promise<Deal[]> {
         id: o.id,
         sponsorId: o.sponsorId,
         fundId: o.sponsorFundId,
-        stage: o.stage,
         name: o.name,
         company: o.companyName,
         dealType: o.dealType,
@@ -520,15 +683,16 @@ async function loadDeals(tx: Tx, find: Find): Promise<Deal[]> {
         targetCommitment: o.targetCommitment,
         currency: o.currency,
         source: o.source,
+        stage: stageCode,
+        note: stageNote,
       })
       .from(o)
       .orderBy(asc(o.id))
-  ).map(({ id, sponsorId, fundId, stage, ...facts }) => ({
+  ).map(({ id, sponsorId, fundId, ...facts }) => ({
     kind: 'deal' as const,
     id,
     sponsor: known(find.sponsor, sponsorId, 'sponsor'),
     fund: fundId === null ? null : known(find.fund, fundId, 'fund'),
-    stage,
     ...kept(facts),
   }));
 }

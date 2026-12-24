@@ -4,11 +4,13 @@ import {
   FIXTURE_FILE,
   FIXTURE_ISSUE,
   FIXTURE_RELEASE,
+  FIXTURE_SECURITIES,
   fixtureCipher,
   fixtureFileValues,
   fixtureIssueContent,
   ids,
   PACKAGE_NOTE_SCOPE,
+  securitiesPayload,
 } from './fixture.js';
 
 /**
@@ -68,10 +70,11 @@ const row = (
  * holds no client entitlement, no wall membership and no audit or history read).
  */
 export const READ_MATRIX: Record<string, Row> = {
-  // Four positions: the open one, the walled one, the walled fund position (migration 0025) and
+  // Five positions: the open one, the walled one, the walled fund position (migration 0025),
   // the position of the walled sponsor (migration 0044), which is on no wall of its own: the
-  // row is every signed-in reader's, and what holds it follows the wall of its sponsor.
-  'core.investment': row(2, 2, 2, 2, 2, 2, 2, 4, 4),
+  // row is every signed-in reader's, and what holds it follows the wall of its sponsor; and the
+  // walled follow-on in the company of the open one (migration 0060).
+  'core.investment': row(2, 2, 2, 2, 2, 2, 2, 5, 5),
   // The second sponsor is behind the wall (the contacts and interactions fixture).
   'core.sponsor': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   'core.vehicle': row(1, 1, 1, 1, 1, 1, 1, 1, 1),
@@ -94,8 +97,9 @@ export const READ_MATRIX: Record<string, Row> = {
   // (migration 0025) share the fixture wall, and the second wall covers the walled investment
   // too. A member reads the rows of their own walls only (three of the four), and the service
   // role reads them all to carry the walls of a deal to the position it becomes (migration 0016).
-  // One more since the walled sponsor of the contacts and interactions fixture.
-  'core.walled_record': row(0, 0, 0, 5, 0, 5, 0, 4, 5),
+  // One more since the walled sponsor of the contacts and interactions fixture, and one more
+  // since the walled follow-on of the securities fixture (migration 0060).
+  'core.walled_record': row(0, 0, 0, 6, 0, 6, 0, 5, 6),
   'mon.quarterly_performance': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   'mon.valuation': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   // Three flows on the two positions, and one keyed by the commitment whose position is walled
@@ -103,18 +107,23 @@ export const READ_MATRIX: Record<string, Row> = {
   'mon.cash_flow': row(2, 2, 2, 2, 2, 2, 2, 4, 4),
   'mon.valuation_history': row(0, 0, 2, 2, 0, 0, 2, 0, 0),
   'ops.feature_flag': row(11, 11, 11, 11, 11, 11, 11, 11, 11),
-  // An exception about a staged row, a document, an extraction run or a change request is visible
-  // to whoever that record's own policy admits (migrations 0010, 0012 and 0014): three fixture
-  // exceptions are about the open, the walled and the unlinked accounting row (reviewers only), four
-  // are about the open and the walled document and run, and two about the open and the walled
-  // change request (every authenticated user, under the wall).
-  'ops.data_exception': row(3, 5, 5, 5, 3, 3, 5, 9, 9),
+  // An exception about a staged row, a document, an extraction run, a change request or a
+  // capitalization table is visible to whoever that record's own policy admits (migrations 0010,
+  // 0012, 0014 and 0061): three fixture exceptions are about the open, the walled and the unlinked
+  // accounting row (reviewers only), four are about the open and the walled document and run, two
+  // about the open and the walled change request (every authenticated user, under the wall), and
+  // two about the open and the walled follow-on's Current table (the roles that read the table,
+  // under the wall).
+  'ops.data_exception': row(3, 6, 6, 6, 3, 3, 6, 11, 11),
   'audit.event': row(0, 0, 2, 2, 0, 2, 2, 0, 0),
   // Staging: reviewers (operations, deal team, approver, auditor) and the service read files, and
   // rows under the wall of the investment they link to (migration 0009); an unlinked row is every
-  // reviewer's. Three rows: linked to the open investment, linked to the walled one, unlinked.
-  'stg.intake_file': row(0, 1, 1, 1, 0, 0, 1, 1, 1),
-  'stg.intake_row': row(0, 2, 2, 2, 0, 0, 2, 3, 3),
+  // reviewer's. Three accounting rows: linked to the open investment, linked to the walled one,
+  // unlinked. A securities file is read by a reviewer who reads one of its rows (migration 0060):
+  // the open position's file with its twelve rows, the walled follow-on's with its seven (inside
+  // the wall only), and a refused one with no row, which no reader is shown.
+  'stg.intake_file': row(0, 2, 2, 2, 0, 0, 2, 3, 3),
+  'stg.intake_row': row(0, 14, 14, 14, 0, 0, 14, 22, 22),
   // Weekly values carry the wall of the investment they link to the same way (migration 0010).
   'stg.valuation': row(0, 2, 2, 2, 0, 0, 2, 3, 3),
   'core.company_alias': row(1, 1, 1, 1, 1, 1, 1, 1, 1),
@@ -123,8 +132,26 @@ export const READ_MATRIX: Record<string, Row> = {
   // report per investment, one of them walled, each expected, with one run and two values; and
   // for the next quarter (migration 0023) a report and a capital account statement on the open
   // investment and a statement on the walled one, each with one approved run and no staged value.
-  'doc.document': row(3, 3, 3, 3, 3, 3, 3, 5, 5),
-  'doc.expected_document': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
+  // A document of a deal carries the wall of the deal (migration 0064): a memo on the open deal and
+  // one on the walled deal.
+  'doc.document': row(4, 4, 4, 4, 4, 4, 4, 7, 7),
+  // The statement of the commitment whose position is walled stays inside its wall (migration 0096).
+  'doc.expected_document': row(1, 1, 1, 1, 1, 1, 1, 3, 3),
+  // Migration 0096. A task is read where its record is: one about the open position, one about
+  // nothing, one about client Beta (whoever reads every client), and two inside the wall, of
+  // which one is about a company only the walled position and deal stand for. The next steps of the
+  // two notes (migration 0064) are read where their note is, by the roles that read notes.
+  'ops.task': row(2, 4, 4, 4, 2, 2, 4, 7, 6),
+  // Migration 0097. What the team wrote on its schedule is read as a task is: about the open
+  // position, about nothing, about client Beta, and one inside the wall. Whom it is for is read by
+  // whoever reads it; the one about nothing is the whole team's and names nobody.
+  'ops.schedule_entry': row(2, 3, 3, 3, 2, 2, 3, 4, 3),
+  'ops.schedule_person': row(1, 2, 2, 2, 1, 1, 2, 3, 2),
+  // A comment is read with its record; on a deal by the roles decision 0040 D8 names: the deal
+  // team, approvers, the auditor and the system actor.
+  'ops.comment': row(1, 3, 2, 3, 2, 1, 3, 4, 3),
+  'ops.comment_mention': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
+  'doc.expected_reminder': row(1, 1, 1, 1, 1, 1, 1, 2, 2),
   'doc.extraction_run': row(3, 3, 3, 3, 3, 3, 3, 5, 5),
   'stg.extracted_value': row(2, 2, 2, 2, 2, 2, 2, 4, 4),
   // The Phase 3 controls (migration 0013). The wire register is an operations control read by
@@ -157,6 +184,10 @@ export const READ_MATRIX: Record<string, Row> = {
   // system actor, the auditor and the platform admin included. The fixture holds one completed
   // key of operations and one pending key of the deal team.
   'ops.idempotency_key': row(0, 1, 1, 0, 0, 0, 0, 0, 0),
+  // The views that are kept (migration 0100): the one operations shares is everyone's to open, the
+  // deal team's own is its owner's alone, and so is which view a page shows a person first.
+  'ops.kept_view': row(1, 2, 1, 1, 1, 1, 1, 1, 1),
+  'ops.first_view': row(0, 1, 0, 0, 0, 0, 0, 0, 0),
   // Reporting packages and their QA findings (migration 0019, SEC-5.2): client data, and from
   // migration 0027 under the walls of the positions a package holds (SEC-5.3). Four packages:
   // client Alpha's and client Beta's, each holding the open position; a second of client Alpha
@@ -237,15 +268,57 @@ export const READ_MATRIX: Record<string, Row> = {
   // and the supersession.
   'mon.valuation_suggestion': row(0, 2, 2, 2, 0, 0, 2, 3, 3),
   'mon.valuation_suggestion_history': row(0, 0, 4, 4, 0, 0, 4, 0, 0),
+  // Securities held in a company (migration 0060, decision 0035, D21, SEC-5.1, SEC-5.3, SEC-5.4):
+  // operations, the deal team, approvers, auditors and the system actor read them under the wall
+  // of the position they were entered through; a viewer, investor relations and a platform admin
+  // read none. The open position has two classes (a preferred class in two versions, the first
+  // Superseded, with a right, and a common class); the walled follow-on in the same company has
+  // its own preferred class, with a right. The history is no wider than the table:
+  // the three history roles read the images of the open position's records only (two class
+  // inserts; three version inserts and the supersession; one right).
+  'mon.security_class': row(0, 2, 2, 2, 0, 0, 2, 3, 3),
+  'mon.security_class_version': row(0, 3, 3, 3, 0, 0, 3, 4, 4),
+  'mon.security_right': row(0, 1, 1, 1, 0, 0, 1, 2, 2),
+  'mon.security_class_history': row(0, 0, 2, 2, 0, 0, 2, 0, 0),
+  'mon.security_class_version_history': row(0, 0, 4, 4, 0, 0, 4, 0, 0),
+  'mon.security_right_history': row(0, 0, 1, 1, 0, 0, 1, 0, 0),
+  // Capitalization tables, their lines and capital events (migration 0061), read as the classes
+  // are: the open position's table in two versions (the first Superseded), each with a line, and
+  // two events; the walled follow-on's table with its line, and one event. The history is no
+  // wider than the table: the open position's two table inserts and the supersession, its two
+  // lines and its two events.
+  'mon.capital_table': row(0, 2, 2, 2, 0, 0, 2, 3, 3),
+  'mon.capital_table_line': row(0, 2, 2, 2, 0, 0, 2, 3, 3),
+  'mon.capital_event': row(0, 2, 2, 2, 0, 0, 2, 3, 3),
+  'mon.capital_table_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
+  'mon.capital_table_line_history': row(0, 0, 2, 2, 0, 0, 2, 0, 0),
+  'mon.capital_event_history': row(0, 0, 2, 2, 0, 0, 2, 0, 0),
+  // Holdings and our share of a vehicle (migration 0062), read as the classes are: the open
+  // position's purchase in two versions (the first Superseded) and its share of the vehicle; the
+  // walled follow-on's purchase and share. The history is no wider than the table: the open
+  // position's two movement inserts and the supersession, and its share's insert.
+  'mon.holding_movement': row(0, 2, 2, 2, 0, 0, 2, 3, 3),
+  'mon.vehicle_interest': row(0, 1, 1, 1, 0, 0, 1, 2, 2),
+  'mon.holding_movement_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
+  'mon.vehicle_interest_history': row(0, 0, 1, 1, 0, 0, 1, 0, 0),
+  // Who said whether the classes on record are all the company has (migration 0062), read as the
+  // classes are: one statement of each position.
+  'mon.class_list_statement': row(0, 1, 1, 1, 0, 0, 1, 2, 2),
+  'mon.class_list_statement_history': row(0, 0, 1, 1, 0, 0, 1, 0, 0),
   // Contacts and interactions (docs/04 M6, SEC-5.3, SEC-5.4, SEC-13.1): the deal team, approvers,
   // operations, the auditor and the system actor read them under the wall of the sponsor; a
   // viewer, investor relations and a platform admin read none. One contact and one interaction
   // (two attendees) at the open sponsor, and the same again behind the wall. An opt-in is read
   // by its own person, the auditor and the system actor: the deal team and the wall member
   // have one each.
+  // Beside them two calls written down by hand (migration 0064), each about a deal of the open
+  // sponsor, with one attendee: the one about the walled deal is read inside the wall of the deal,
+  // though its sponsor is everyone's. Their history is no wider than they are, and holds nothing
+  // of a captured message. The next step of each is a task, read where its note is (ops.task above).
   'rel.contact': row(0, 1, 1, 1, 0, 0, 1, 2, 2),
-  'rel.interaction': row(0, 1, 1, 1, 0, 0, 1, 2, 2),
-  'rel.interaction_attendee': row(0, 2, 2, 2, 0, 0, 2, 4, 4),
+  'rel.interaction': row(0, 2, 2, 2, 0, 0, 2, 4, 4),
+  'rel.interaction_attendee': row(0, 3, 3, 3, 0, 0, 3, 6, 6),
+  'rel.interaction_history': row(0, 1, 1, 1, 0, 0, 1, 2, 2),
   'rel.capture_optin': row(0, 1, 0, 0, 0, 0, 2, 1, 2),
   // The disclosure library (migration 0034, decision 0031 D25, SEC-5.6): every signed-in role
   // reads the Approved and Retired versions, the published wording (Public in docs/05); a
@@ -287,6 +360,32 @@ export const READ_MATRIX: Record<string, Row> = {
   // of two clients. The history is no wider.
   'core.record_alias': row(2, 4, 4, 4, 3, 2, 4, 5, 3),
   'core.record_alias_history': row(0, 0, 4, 4, 0, 0, 4, 0, 0),
+  // What a sponsor's fund holds at a date (migration 0057, decision 0041 D22): read by whoever
+  // reads the fund's sponsor. Two of the open sponsor's fund (one superseded, one in force) and
+  // one of a fund of the sponsor behind the wall. The history is no wider: the three images of
+  // the open fund, the supersession among them.
+  'mon.fund_holding_value': row(2, 2, 2, 2, 2, 2, 2, 3, 3),
+  'mon.fund_holding_value_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
+  // What a vehicle plans to commit in a year (migration 0059): everyone reads the pooled
+  // commitment of the vehicle, so everyone reads its plan, the superseded one and the one in
+  // force. A vehicle with none they read is in terms.test.ts. Three images in the history.
+  'mon.pacing_plan': row(2, 2, 2, 2, 2, 2, 2, 2, 2),
+  'mon.pacing_plan_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
+  // What a vehicle keeps back (migration 0103, SEC-5.2): read by whoever reads every client, and by
+  // nobody through one client's entitlement. Three images in the history, for the same readers.
+  'mon.vehicle_reserve': row(0, 2, 2, 2, 0, 0, 2, 2, 2),
+  'mon.vehicle_reserve_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
+  // Limits (migration 0103, SEC-5.2): those of a vehicle for whoever reads every client, those of a
+  // client for whoever reads that one: client relations entitled to client A read its own.
+  'mon.exposure_limit': row(0, 4, 4, 4, 1, 0, 4, 4, 4),
+  'mon.exposure_limit_history': row(0, 0, 5, 5, 0, 0, 5, 0, 0),
+  // The change history of a vehicle, a sponsor, a fund and a company (migration 0057) reads like
+  // every history table, one image per insert; a sponsor's past, and that of its funds with their
+  // terms, stay inside the sponsor's wall: one of two sponsors, two of three funds.
+  'core.vehicle_history': row(0, 0, 1, 1, 0, 0, 1, 0, 0),
+  'core.sponsor_history': row(0, 0, 1, 1, 0, 0, 1, 0, 0),
+  'core.sponsor_fund_history': row(0, 0, 2, 2, 0, 0, 2, 0, 0),
+  'core.portfolio_company_history': row(0, 0, 3, 3, 0, 0, 3, 0, 0),
 };
 
 /** The clients the count is asked about, in order: Alpha and Beta, committed to the vehicle, and Delta, committed to nothing. */
@@ -312,7 +411,7 @@ const NOT_ASKED = answersOf(
 );
 
 /**
- * What pb.client_position_counts answers each actor (migrations 0035 and 0044, decision 0031 S11
+ * What pb.client_position_counts answers each actor (migrations 0035, 0044 and 0056, decision 0031 S11
  * as amended), for the clients of POSITION_COUNT_CLIENTS on two quarter ends and each count of
  * POSITION_READS given as the caller's own read: whether that count is the count on record, the
  * walled positions in it (three on 2024-06-30, two of them walled; two on 2023-12-31, before the
@@ -368,6 +467,25 @@ const SUGGESTION_DECIDED = 'decided_by = pb.current_user_id(), decided_at = now(
 const distributionOf = (packageId: string, fileId: string, recordedBy: string): string =>
   `insert into rpt.distribution_log (package_id, file_id, version, file_sha256, recipient, sent_on, recorded_by, recorded_at) values ('${packageId}', '${fileId}', 1, '${FIXTURE_FILE.sha256}', 'Morgan Ellery', '${FIXTURE_RELEASE.releasedOn}', ${recordedBy}, now())`;
 
+/**
+ * The ids of the securities records the writes below try (migrations 0060 to 0062): a first
+ * version is its own key.
+ */
+const SECURITIES_WRITE = {
+  table: 'f7000000-0000-4000-8000-0000000000e1',
+  event: 'f7000000-0000-4000-8000-0000000000e2',
+  movement: 'f7000000-0000-4000-8000-0000000000e3',
+  vehicleShare: 'f7000000-0000-4000-8000-0000000000e4',
+  right: 'f7000000-0000-4000-8000-0000000000e5',
+} as const;
+
+/**
+ * A person's word on whether the classes of a position are all the company has (migration 0062):
+ * the second of the position, by the person named.
+ */
+const classListOf = (investmentId: string, classId: string, statedBy: string): string =>
+  `insert into mon.class_list_statement (investment_id, portfolio_company_id, is_complete, class_ids, stated_by, stated_at, sequence) values ('${investmentId}', '${ids.company1}', true, '{${classId}}', ${statedBy}, now(), 2)`;
+
 /** Representative writes. Everyone not listed must be rejected by RLS or a missing grant. */
 export const WRITE_MATRIX: WriteCase[] = [
   {
@@ -385,6 +503,131 @@ export const WRITE_MATRIX: WriteCase[] = [
     sql: "update ops.feature_flag set enabled = true where key = 'ai.extraction'",
     // Kill switches: an administrator, or the system actor on behalf of Beach Ops (docs/15).
     allowed: ['platform_admin', 'service'],
+  },
+  // My work (migration 0096): a task, a comment and a reminder follow the record they are about.
+  {
+    name: 'give a task about the open position',
+    sql: `insert into ops.task (regarding_entity, regarding_id, title) values ('core.investment', '${ids.investment1}', 'Ask for the budget')`,
+    allowed: [
+      'deal_team',
+      'operations',
+      'approver',
+      'investor_relations(A)',
+      'wall_member(deal_team)',
+      'service',
+    ],
+  },
+  {
+    name: 'give a task about the walled position',
+    sql: `insert into ops.task (regarding_entity, regarding_id, title) values ('core.investment', '${ids.investmentWalled}', 'Ask for the budget')`,
+    allowed: ['wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'record a question of client Beta',
+    sql: `insert into ops.task (regarding_entity, regarding_id, title, asked_by, asked_on) values ('core.client', '${ids.clientB}', 'What is left to call?', 'Their controller', '2024-10-07')`,
+    allowed: ['deal_team', 'operations', 'approver', 'wall_member(deal_team)'],
+  },
+  {
+    name: 'take a task about the walled value',
+    sql: `update ops.task set owner_id = pb.current_user_id() where id = '${ids.taskWalled}'`,
+    allowed: ['wall_member(deal_team)', 'service'],
+  },
+  // The schedule of the team (migration 0097): whoever writes a task writes on it, and the
+  // system writes nothing there.
+  {
+    name: 'put a meeting about nothing on the schedule',
+    sql: `insert into ops.schedule_entry (kind, title, first_day, last_day) values ('meeting', 'Weekly call', '2024-10-07', '2024-10-07')`,
+    allowed: [
+      'deal_team',
+      'operations',
+      'approver',
+      'investor_relations(A)',
+      'wall_member(deal_team)',
+    ],
+  },
+  {
+    name: 'put a meeting about the walled position on the schedule',
+    sql: `insert into ops.schedule_entry (kind, title, first_day, last_day, regarding_entity, regarding_id) values ('meeting', 'Weekly call', '2024-10-07', '2024-10-07', 'core.investment', '${ids.investmentWalled}')`,
+    allowed: ['wall_member(deal_team)'],
+  },
+  {
+    name: 'move the walled meeting to another day',
+    sql: `update ops.schedule_entry set first_day = '2024-10-11', last_day = '2024-10-11' where id = '${ids.scheduleWalled}'`,
+    allowed: ['wall_member(deal_team)'],
+  },
+  {
+    name: "take somebody else's time away off the schedule",
+    sql: `update ops.schedule_entry set cancelled_at = now(), cancelled_by = '${ids.users.operations}' where id = '${ids.scheduleAboutNothing}'`,
+    allowed: [
+      'deal_team',
+      'operations',
+      'approver',
+      'investor_relations(A)',
+      'wall_member(deal_team)',
+    ],
+  },
+  {
+    name: 'name somebody for the open entry of the schedule',
+    sql: `insert into ops.schedule_person (entry_id, user_id) values ('${ids.scheduleOpen}', '${ids.users.auditor}')`,
+    allowed: [
+      'deal_team',
+      'operations',
+      'approver',
+      'investor_relations(A)',
+      'wall_member(deal_team)',
+    ],
+  },
+  {
+    name: 'take somebody off the walled entry of the schedule',
+    sql: `delete from ops.schedule_person where entry_id = '${ids.scheduleWalled}'`,
+    allowed: ['wall_member(deal_team)'],
+  },
+  {
+    name: 'comment on the open position',
+    sql: `insert into ops.comment (entity, entity_id, body, created_by) values ('core.investment', '${ids.investment1}', 'Seen.', pb.current_user_id())`,
+    allowed: [
+      'deal_team',
+      'operations',
+      'approver',
+      'investor_relations(A)',
+      'wall_member(deal_team)',
+    ],
+  },
+  {
+    name: 'comment on the open deal',
+    sql: `insert into ops.comment (entity, entity_id, body, created_by) values ('deal.opportunity', '${ids.opportunityOpen}', 'Seen.', pb.current_user_id())`,
+    allowed: ['deal_team', 'approver', 'wall_member(deal_team)'],
+  },
+  {
+    name: 'comment on the walled position',
+    sql: `insert into ops.comment (entity, entity_id, body, created_by) values ('core.investment', '${ids.investmentWalled}', 'Seen.', pb.current_user_id())`,
+    allowed: ['wall_member(deal_team)'],
+  },
+  {
+    name: 'comment in the name of somebody else',
+    sql: `insert into ops.comment (entity, entity_id, body, created_by) values ('core.investment', '${ids.investment1}', 'Seen.', '${ids.users.auditor}')`,
+    allowed: [],
+  },
+  {
+    name: 'say that operations have opened what names them',
+    sql: `update ops.comment_mention set opened_at = now() where comment_id = '${ids.commentOpen}' and user_id = '${ids.users.operations}'`,
+    allowed: ['operations'],
+  },
+  {
+    name: 'name somebody in a comment another person wrote',
+    sql: `insert into ops.comment_mention (comment_id, user_id) values ('${ids.commentOpen}', '${ids.users.approver}')`,
+    // The deal team wrote it; the wall member is deal team too, and another person.
+    allowed: ['deal_team'],
+  },
+  {
+    name: 'record a reminder for the walled commitment',
+    sql: `insert into doc.expected_reminder (sending_id, sponsor_id, commitment_id, period_end, doc_type, sent_on, created_by) values (gen_random_uuid(), '${ids.sponsor}', '${ids.commitmentFundWalled}', '2024-06-30', 'doc_type.capital_account_statement', '2024-09-20', pb.current_user_id())`,
+    allowed: ['wall_member(deal_team)'],
+  },
+  {
+    name: 'record a reminder for the open position',
+    sql: `insert into doc.expected_reminder (sending_id, sponsor_id, investment_id, period_end, doc_type, sent_on, created_by) values (gen_random_uuid(), '${ids.sponsor}', '${ids.investment1}', '2024-06-30', 'doc_type.quarterly_financials', '2024-09-20', pb.current_user_id())`,
+    allowed: ['deal_team', 'operations', 'wall_member(deal_team)'],
   },
   // The Idempotency-Key store (migration 0015): each case names one owner, so only that actor may.
   {
@@ -418,6 +661,43 @@ export const WRITE_MATRIX: WriteCase[] = [
     name: 'delete the completed idempotency key of operations',
     sql: "delete from ops.idempotency_key where key = 'fixture-key-completed'",
     allowed: [],
+  },
+  // The views that are kept (migration 0100): shared or not, a view is changed by its owner alone.
+  {
+    name: 'keep a view that names the viewer as its owner',
+    sql: `insert into ops.kept_view (owner_id, page, name, filters) values ('${ids.users.viewer}', '/portfolio', 'Another', '{}')`,
+    allowed: ['viewer'],
+  },
+  {
+    name: 'rename the view that operations shares',
+    sql: `update ops.kept_view set name = 'Every position' where id = '${ids.viewShared}'`,
+    allowed: ['operations'],
+  },
+  {
+    name: 'hand the view that operations shares to the deal team',
+    sql: `update ops.kept_view set owner_id = '${ids.users.dealTeam}' where id = '${ids.viewShared}'`,
+    allowed: [],
+  },
+  {
+    name: "remove the deal team's own view",
+    sql: `delete from ops.kept_view where id = '${ids.viewOwn}'`,
+    allowed: ['deal_team'],
+  },
+  {
+    name: 'have a page show the shared view first',
+    sql: `insert into ops.first_view (user_id, page, view_id) values (pb.current_user_id(), '/portfolio', '${ids.viewShared}')`,
+    allowed: ACTOR_NAMES,
+  },
+  {
+    // Known by its id to someone who may not read it, a view is still refused.
+    name: "have a page show the deal team's own view first",
+    sql: `insert into ops.first_view (user_id, page, view_id) values (pb.current_user_id(), '/sponsors', '${ids.viewOwn}') on conflict (user_id, page) do update set view_id = excluded.view_id`,
+    allowed: ['deal_team'],
+  },
+  {
+    name: 'choose the first view of a page for the viewer',
+    sql: `insert into ops.first_view (user_id, page, view_id) values ('${ids.users.viewer}', '/portfolio', '${ids.viewShared}')`,
+    allowed: ['viewer'],
   },
   {
     name: 'change the request an idempotency key was reserved for',
@@ -473,6 +753,14 @@ export const WRITE_MATRIX: WriteCase[] = [
     // The wall on the investment is the wall on its staged row (migration 0009): only a member or
     // the system actor can act on it; everyone else is shown no such row.
     allowed: ['wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'put a staged row into the securities file of the walled position',
+    sql: `insert into stg.intake_row (intake_file_id, row_no, natural_key, target_entity, payload, status) values ('${ids.securitiesFileWalled}', 90, 'INV-0005|matrix', 'security_class_version', '${securitiesPayload(ids.investmentSharedWalled, 'INV-0005')}', 'new')`,
+    // A row would open its file to whoever reads the row, so a file takes a row only from someone
+    // who reads it, or from the system actor that stages it (migration 0060). Operations outside
+    // the wall reads nothing of the walled file; the wall member is deal team, which imports nothing.
+    allowed: ['service'],
   },
   {
     name: 'insert a company alias',
@@ -535,6 +823,32 @@ export const WRITE_MATRIX: WriteCase[] = [
     name: 'classify the document attached to the walled investment',
     sql: "update doc.document set review_status = 'Classified', doc_type = 'doc_type.quarterly_letter' where id = 'a0000000-0000-4000-8000-000000000002'",
     // The wall on the investment is the wall on its document: everyone else is shown no such row.
+    allowed: ['wall_member(deal_team)', 'service'],
+  },
+  // The papers of a deal (migration 0064, SEC-5.3): as any document, inside the wall of the deal.
+  {
+    name: 'file a document for the open deal',
+    sql: `insert into doc.document (source_system, source_item_id, file_name, folder, title, content_hash, size_bytes, received_at, opportunity_id) values ('local_folder', 'uploads/matrix.docx', 'matrix.docx', 'uploads', 'matrix', 'matrix-hash', 4096, now(), '${ids.opportunityOpen}')`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'file a document for the walled deal',
+    sql: `insert into doc.document (source_system, source_item_id, file_name, folder, title, content_hash, size_bytes, received_at, opportunity_id) values ('local_folder', 'uploads/matrix.docx', 'matrix.docx', 'uploads', 'matrix', 'matrix-hash', 4096, now(), '${ids.opportunityWalled}')`,
+    allowed: ['service'],
+  },
+  {
+    name: 'classify the document of the open deal',
+    sql: `update doc.document set doc_type = 'doc_type.cim' where id = '${ids.documentDealOpen}'`,
+    allowed: ['deal_team', 'operations', 'wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'classify the document of the walled deal',
+    sql: `update doc.document set doc_type = 'doc_type.cim' where id = '${ids.documentDealWalled}'`,
+    allowed: ['wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'move the document of the open deal to the walled one',
+    sql: `update doc.document set opportunity_id = '${ids.opportunityWalled}' where id = '${ids.documentDealOpen}'`,
     allowed: ['wall_member(deal_team)', 'service'],
   },
   {
@@ -1081,6 +1395,54 @@ export const WRITE_MATRIX: WriteCase[] = [
     // Removal is an update that keeps the message id, so nobody holds the delete grant.
     allowed: [],
   },
+  // What a person writes down by hand (migration 0064, decision 0041 D24): in their own name, with
+  // no opt-in, inside the walls of the sponsor and of the deal. Only its writer corrects it.
+  {
+    name: 'write down a call as themselves',
+    sql: `insert into rel.interaction (sponsor_id, type, occurred_at, note, captured_by) values ('${ids.sponsor}', 'call', '2024-10-01T12:00:00Z', 'They will send the letter.', pb.current_user_id())`,
+    allowed: ['deal_team', 'operations', 'approver', 'wall_member(deal_team)'],
+  },
+  {
+    name: "write down a call in the deal team's name",
+    sql: `insert into rel.interaction (sponsor_id, type, occurred_at, note, captured_by) values ('${ids.sponsor}', 'call', '2024-10-01T12:00:00Z', 'They will send the letter.', '${ids.users.dealTeam}')`,
+    allowed: ['deal_team'],
+  },
+  {
+    name: 'write down a call about the walled deal',
+    sql: `insert into rel.interaction (sponsor_id, opportunity_id, type, occurred_at, note, captured_by) values ('${ids.sponsor}', '${ids.opportunityWalled}', 'call', '2024-10-01T12:00:00Z', 'They will send the letter.', pb.current_user_id())`,
+    allowed: ['wall_member(deal_team)'],
+  },
+  {
+    name: 'write down a call about the walled position',
+    sql: `insert into rel.interaction (sponsor_id, investment_id, type, occurred_at, note, captured_by) values ('${ids.sponsor}', '${ids.investmentWalled}', 'call', '2024-10-01T12:00:00Z', 'They will send the letter.', pb.current_user_id())`,
+    allowed: ['wall_member(deal_team)'],
+  },
+  {
+    name: 'correct the note the deal team wrote',
+    sql: `update rel.interaction set note = 'The sponsor expects to sign in November.' where id = '${ids.noteDealOpen}'`,
+    allowed: ['deal_team'],
+  },
+  {
+    name: 'correct the note the wall member wrote',
+    sql: `update rel.interaction set note = 'The seller asked for a longer exclusivity.' where id = '${ids.noteDealWalled}'`,
+    allowed: ['wall_member(deal_team)'],
+  },
+  {
+    name: 'add a next step to the open note',
+    sql: `insert into ops.task (regarding_entity, regarding_id, title) values ('rel.interaction', '${ids.noteDealOpen}', 'Call again')`,
+    // Investor relations write tasks and read no note, so they add none to one.
+    allowed: ['deal_team', 'operations', 'approver', 'wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'add a next step to the walled note',
+    sql: `insert into ops.task (regarding_entity, regarding_id, title) values ('rel.interaction', '${ids.noteDealWalled}', 'Call again')`,
+    allowed: ['wall_member(deal_team)', 'service'],
+  },
+  {
+    name: 'finish the next step of the walled note',
+    sql: `update ops.task set state = 'done' where id = '${ids.nextStepWalled}'`,
+    allowed: ['wall_member(deal_team)', 'service'],
+  },
   // The disclosure library (migration 0034, docs/18 section 20, SEC-5.6, SEC-9.1). Investor
   // relations write a Draft in their own name; an approver approves another person's Draft or
   // retires an Approved version. Nobody writes a version of origin reference or an Approved
@@ -1321,5 +1683,379 @@ export const WRITE_MATRIX: WriteCase[] = [
     name: 'keep another name for Client Alpha',
     sql: `insert into core.record_alias (client_id, alias) values ('${ids.clientA}', 'Alpha Pension Fund')`,
     allowed: ['operations', 'service'],
+  },
+  // The terms of a vehicle and of a fund (migration 0057) are written by whoever writes the
+  // record itself, and what a fund holds at a date by whoever writes a statement, inside the wall
+  // of the fund's sponsor; it is restated by superseding, never deleted.
+  {
+    name: "set the end of the vehicle's term",
+    sql: `update core.vehicle set term_end = '2031-03-31' where id = '${ids.vehicle}'`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: "set the management fee of the open sponsor's fund",
+    sql: `update core.sponsor_fund set management_fee = 0.0175 where id = '${ids.sponsorFund}'`,
+    allowed: ['deal_team', 'operations', 'wall_member(deal_team)', 'service'],
+  },
+  {
+    name: "record what the open sponsor's fund holds at a date",
+    sql: `insert into mon.fund_holding_value (sponsor_fund_id, portfolio_company_id, as_of, cost, value) values ('${ids.sponsorFund}', '${ids.company1}', '2024-09-30', 60000000, 95000000)`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: "record what the walled sponsor's fund holds at a date",
+    sql: `insert into mon.fund_holding_value (sponsor_fund_id, portfolio_company_id, as_of, cost, value) values ('${ids.sponsorFundWalled}', '${ids.company2}', '2024-09-30', 40000000, 53000000)`,
+    // The wall member is deal team, which writes no figure of a fund anywhere.
+    allowed: ['service'],
+  },
+  {
+    name: 'supersede what the open fund holds at a date',
+    sql: `update mon.fund_holding_value set status = 'record_status.superseded' where id = '${ids.fundHoldingValueOpen}'`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'delete what the open fund holds at a date',
+    sql: `delete from mon.fund_holding_value where id = '${ids.fundHoldingValueOpen}'`,
+    allowed: [],
+  },
+  {
+    name: 'plan what a vehicle commits in a year',
+    sql: `insert into mon.pacing_plan (vehicle_id, year, target_commitments) values ('${ids.vehicle}', 2026, 50000000)`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'supersede what a vehicle plans to commit in a year',
+    sql: `update mon.pacing_plan set status = 'record_status.superseded' where id = '${ids.pacingPlanOpen}'`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'delete what a vehicle plans to commit in a year',
+    sql: `delete from mon.pacing_plan where id = '${ids.pacingPlanOpen}'`,
+    allowed: [],
+  },
+  {
+    name: 'record what a vehicle keeps back',
+    sql: `insert into mon.vehicle_reserve (vehicle_id, as_of, amount, reason) values ('${ids.vehicle}', '2025-06-30', 6000000, 'Follow-on')`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'supersede what a vehicle keeps back',
+    sql: `update mon.vehicle_reserve set status = 'record_status.superseded' where id = '${ids.reserveOpen}'`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'delete what a vehicle keeps back',
+    sql: `delete from mon.vehicle_reserve where id = '${ids.reserveOpen}'`,
+    allowed: [],
+  },
+  {
+    name: 'record a limit of a vehicle',
+    sql: `insert into mon.exposure_limit (vehicle_id, measure, as_of, share) values ('${ids.vehicle}', 'limit_measure.fund', '2025-06-30', 0.1)`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'record a limit of a client',
+    sql: `insert into mon.exposure_limit (client_id, measure, as_of, share) values ('${ids.clientA}', 'limit_measure.fund', '2025-06-30', 0.1)`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'supersede a limit',
+    sql: `update mon.exposure_limit set status = 'record_status.superseded' where id = '${ids.limitOfClientA}'`,
+    allowed: ['operations', 'service'],
+  },
+  {
+    name: 'delete a limit',
+    sql: `delete from mon.exposure_limit where id = '${ids.limitOpen}'`,
+    allowed: [],
+  },
+  // Securities held in a company (migration 0060, docs/18 section 24, decision 0035). The system
+  // actor records a class, a version and a right through a position it reads, supersedes a Current
+  // version and corrects the name or the type of a class; an approver who reads the position
+  // withdraws a version; nobody else writes, no term and no right is ever changed, and nothing is
+  // deleted. What the guard triggers refuse (a version that starts other than Current, one out of
+  // order, a staged row of another position) is tested in securities.test.ts, where the message is
+  // read.
+  {
+    name: 'record a class through the open position',
+    sql: `insert into mon.security_class (investment_id, portfolio_company_id, short_name, security_type, intake_row_id) values ('${ids.investment1}', '${ids.company1}', 'Series B Preferred', 'security_type.preferred', '${ids.securitiesRowSpare}')`,
+    allowed: ['service'],
+  },
+  {
+    name: 'record a class through the walled follow-on',
+    sql: `insert into mon.security_class (investment_id, portfolio_company_id, short_name, security_type, intake_row_id) values ('${ids.investmentSharedWalled}', '${ids.company1}', 'Common', 'security_type.common', '${ids.securitiesRowWalledSpare}')`,
+    allowed: ['service'],
+  },
+  {
+    name: 'record a later version of the open common class',
+    sql: `insert into mon.security_class_version (class_id, version, revision_reason, investment_id, portfolio_company_id, effective_from, name_in_documents, votes_per_share, source_note, intake_row_id, entered_by, approved_by, approved_at) values ('${ids.classCommon}', 2, 'The company gave each common share ten votes from 1 April 2024.', '${ids.investment1}', '${ids.company1}', '2024-04-01', 'Common Stock', 10, '${FIXTURE_SECURITIES.sourceNote}', '${ids.securitiesRowSpare}', '${ids.users.dealTeam}', '${ids.users.operations}', now())`,
+    allowed: ['service'],
+  },
+  {
+    name: 'supersede the Current version of the open preferred class',
+    sql: `update mon.security_class_version set state = 'Superseded' where id = '${ids.versionPreferredV2}'`,
+    allowed: ['service'],
+  },
+  {
+    name: 'withdraw the Current version of the open common class with a reason',
+    sql: `update mon.security_class_version set state = 'Withdrawn', withdrawn_reason = 'Entered through the wrong position.' where id = '${ids.versionCommon}'`,
+    allowed: ['approver'],
+  },
+  {
+    name: 'withdraw the Current version of the walled preferred class with a reason',
+    // The wall member is deal team, and the approver is outside the wall.
+    sql: `update mon.security_class_version set state = 'Withdrawn', withdrawn_reason = 'Entered through the wrong position.' where id = '${ids.versionWalledPreferred}'`,
+    allowed: [],
+  },
+  {
+    name: 'change a term of a Current class version',
+    sql: `update mon.security_class_version set conversion_price = 9 where id = '${ids.versionPreferredV2}'`,
+    allowed: [],
+  },
+  {
+    name: 'delete a class version',
+    sql: `delete from mon.security_class_version where id = '${ids.versionCommon}'`,
+    allowed: [],
+  },
+  {
+    name: 'record a right of the open preferred class',
+    sql: `insert into mon.security_right (id, record_key, version, investment_id, portfolio_company_id, security_class_id, right_type, summary, affects_waterfall, source_note, intake_row_id, entered_by, approved_by, approved_at) values ('${SECURITIES_WRITE.right}', '${SECURITIES_WRITE.right}', 1, '${ids.investment1}', '${ids.company1}', '${ids.classPreferred}', 'right_type.pre_emptive', 'May buy its share of any new issue of shares.', false, '${FIXTURE_SECURITIES.sourceNote}', '${ids.securitiesRowSpare}', '${ids.users.dealTeam}', '${ids.users.operations}', now())`,
+    allowed: ['service'],
+  },
+  {
+    name: 'supersede the Current right of the open preferred class',
+    sql: `update mon.security_right set state = 'Superseded' where id = '${ids.rightPreferred}'`,
+    allowed: ['service'],
+  },
+  {
+    name: 'withdraw the Current right of the open preferred class with a reason',
+    sql: `update mon.security_right set state = 'Withdrawn', withdrawn_reason = 'Entered for the wrong class.' where id = '${ids.rightPreferred}'`,
+    allowed: ['approver'],
+  },
+  {
+    name: 'withdraw the right of the walled preferred class with a reason',
+    // The wall member is deal team, and the approver is outside the wall.
+    sql: `update mon.security_right set state = 'Withdrawn', withdrawn_reason = 'Entered for the wrong class.' where id = '${ids.rightWalledPreferred}'`,
+    allowed: [],
+  },
+  {
+    name: 'change a right',
+    sql: `update mon.security_right set summary = 'Receives the accounts once a year.' where id = '${ids.rightPreferred}'`,
+    allowed: [],
+  },
+  {
+    name: 'delete a right',
+    sql: `delete from mon.security_right where id = '${ids.rightPreferred}'`,
+    allowed: [],
+  },
+  {
+    name: 'correct the name and the type of a class',
+    sql: `update mon.security_class set short_name = 'Preferred A', security_type = 'security_type.other' where id = '${ids.classPreferred}'`,
+    allowed: ['service'],
+  },
+  {
+    name: 'move a class to another company',
+    sql: `update mon.security_class set portfolio_company_id = '${ids.company2}' where id = '${ids.classPreferred}'`,
+    allowed: [],
+  },
+  {
+    name: 'delete a class',
+    sql: `delete from mon.security_class where id = '${ids.classCommon}'`,
+    allowed: [],
+  },
+  // Capitalization tables, their lines and capital events (migration 0061), written as class
+  // versions are: the system actor records a version or a line through a position it reads and
+  // supersedes a Current version; an approver who reads the position withdraws one, and the system
+  // a count its form empties; nobody else writes, no count, line or event changes, and nothing is
+  // deleted. A first version is its own record key. What the guard triggers refuse is tested in
+  // securities.test.ts.
+  {
+    name: 'record a capitalization table through the open position',
+    sql: `insert into mon.capital_table (id, record_key, version, investment_id, portfolio_company_id, as_of_date, is_complete, source_note, intake_row_id, entered_by, approved_by, approved_at) values ('${SECURITIES_WRITE.table}', '${SECURITIES_WRITE.table}', 1, '${ids.investment1}', '${ids.company1}', '2024-06-30', true, '${FIXTURE_SECURITIES.sourceNote}', '${ids.securitiesRowSpare}', '${ids.users.dealTeam}', '${ids.users.operations}', now())`,
+    allowed: ['service'],
+  },
+  {
+    name: 'record a capitalization table through the walled follow-on',
+    sql: `insert into mon.capital_table (id, record_key, version, investment_id, portfolio_company_id, as_of_date, is_complete, source_note, intake_row_id, entered_by, approved_by, approved_at) values ('${SECURITIES_WRITE.table}', '${SECURITIES_WRITE.table}', 1, '${ids.investmentSharedWalled}', '${ids.company1}', '2024-09-30', false, '${FIXTURE_SECURITIES.sourceNote}', '${ids.securitiesRowWalledSpare}', '${ids.users.wallMember}', '${ids.users.approver}', now())`,
+    allowed: ['service'],
+  },
+  {
+    name: 'record a line with the Current table of the open position',
+    sql: `insert into mon.capital_table_line (capital_table_id, investment_id, portfolio_company_id, security_class_id, outstanding) values ('${ids.capitalTableOpenV2}', '${ids.investment1}', '${ids.company1}', '${ids.classCommon}', 1100000)`,
+    allowed: ['service'],
+  },
+  {
+    name: 'supersede the Current table of the open position',
+    sql: `update mon.capital_table set state = 'Superseded' where id = '${ids.capitalTableOpenV2}'`,
+    allowed: ['service'],
+  },
+  {
+    name: 'withdraw the Current table of the open position with a reason',
+    sql: `update mon.capital_table set state = 'Withdrawn', withdrawn_reason = 'Entered through the wrong position.' where id = '${ids.capitalTableOpenV2}'`,
+    allowed: ['approver', 'service'],
+  },
+  {
+    name: 'withdraw the table of the walled follow-on with a reason',
+    // The wall member is deal team, and the approver is outside the wall.
+    sql: `update mon.capital_table set state = 'Withdrawn', withdrawn_reason = 'Entered through the wrong position.' where id = '${ids.capitalTableWalled}'`,
+    allowed: ['service'],
+  },
+  {
+    name: 'change a count of a Current table',
+    sql: `update mon.capital_table set reserved_unissued_options = 60000 where id = '${ids.capitalTableOpenV2}'`,
+    allowed: [],
+  },
+  {
+    name: 'delete a capitalization table',
+    sql: `delete from mon.capital_table where id = '${ids.capitalTableOpenV1}'`,
+    allowed: [],
+  },
+  {
+    name: 'change a line',
+    sql: `update mon.capital_table_line set held_by_management = 0 where id = '${ids.capitalLineOpenV2}'`,
+    allowed: [],
+  },
+  {
+    name: 'delete a line',
+    sql: `delete from mon.capital_table_line where id = '${ids.capitalLineOpenV2}'`,
+    allowed: [],
+  },
+  {
+    name: 'record a capital event through the open position',
+    sql: `insert into mon.capital_event (id, record_key, version, investment_id, portfolio_company_id, event_date, event_kind, pool_after, reason, source_note, intake_row_id, entered_by, approved_by, approved_at) values ('${SECURITIES_WRITE.event}', '${SECURITIES_WRITE.event}', 1, '${ids.investment1}', '${ids.company1}', '2024-05-01', 'capital_event_kind.pool_change', 80000, 'The board enlarged the option pool.', '${FIXTURE_SECURITIES.sourceNote}', '${ids.securitiesRowSpare}', '${ids.users.dealTeam}', '${ids.users.operations}', now())`,
+    allowed: ['service'],
+  },
+  {
+    name: 'record a capital event through the walled follow-on',
+    sql: `insert into mon.capital_event (id, record_key, version, investment_id, portfolio_company_id, event_date, event_kind, security_class_id, shares, price_per_share, source_note, intake_row_id, entered_by, approved_by, approved_at) values ('${SECURITIES_WRITE.event}', '${SECURITIES_WRITE.event}', 1, '${ids.investmentSharedWalled}', '${ids.company1}', '2024-09-01', 'capital_event_kind.repurchase', '${ids.classWalledPreferred}', -10000, 11, '${FIXTURE_SECURITIES.sourceNote}', '${ids.securitiesRowWalledSpare}', '${ids.users.wallMember}', '${ids.users.approver}', now())`,
+    allowed: ['service'],
+  },
+  {
+    name: 'supersede the Current issuance of the open position',
+    sql: `update mon.capital_event set state = 'Superseded' where id = '${ids.eventIssueOpen}'`,
+    allowed: ['service'],
+  },
+  {
+    name: 'withdraw the Current adjustment of the open position with a reason',
+    sql: `update mon.capital_event set state = 'Withdrawn', withdrawn_reason = 'The adjustment was entered twice.' where id = '${ids.eventAdjustmentOpen}'`,
+    allowed: ['approver'],
+  },
+  {
+    name: 'withdraw the issuance of the walled follow-on with a reason',
+    sql: `update mon.capital_event set state = 'Withdrawn', withdrawn_reason = 'Entered through the wrong position.' where id = '${ids.eventIssueWalled}'`,
+    allowed: [],
+  },
+  {
+    name: 'change a figure of a Current event',
+    sql: `update mon.capital_event set shares = 110000 where id = '${ids.eventIssueOpen}'`,
+    allowed: [],
+  },
+  {
+    name: 'delete a capital event',
+    sql: `delete from mon.capital_event where id = '${ids.eventIssueOpen}'`,
+    allowed: [],
+  },
+  // Holdings and our share of a vehicle (migration 0062), written as the records of migration 0061
+  // are: the system actor records a version through a position it reads and supersedes a Current
+  // version; an approver who reads the position withdraws one, and the system a movement that a
+  // correction leaves nothing of; nobody else writes, no figure changes, and nothing is deleted. What the guard triggers and checks refuse (a movement through
+  // a fund commitment, a class or a cash flow of another position, a sign against its kind) is
+  // tested in securities.test.ts.
+  {
+    name: 'record a holding movement through the open position',
+    sql: `insert into mon.holding_movement (id, record_key, version, investment_id, portfolio_company_id, security_class_id, movement_date, movement_kind, held_via, shares, cost, source_note, intake_row_id, entered_by, approved_by, approved_at) values ('${SECURITIES_WRITE.movement}', '${SECURITIES_WRITE.movement}', 1, '${ids.investment1}', '${ids.company1}', '${ids.classPreferred}', '2024-06-30', 'movement_kind.sale', 'held_via.vehicle', -20000, -200000, '${FIXTURE_SECURITIES.sourceNote}', '${ids.securitiesRowSpare}', '${ids.users.dealTeam}', '${ids.users.operations}', now())`,
+    allowed: ['service'],
+  },
+  {
+    name: 'record a holding movement through the walled follow-on',
+    sql: `insert into mon.holding_movement (id, record_key, version, investment_id, portfolio_company_id, security_class_id, movement_date, movement_kind, held_via, shares, cost, capital_event_key, source_note, intake_row_id, entered_by, approved_by, approved_at) values ('${SECURITIES_WRITE.movement}', '${SECURITIES_WRITE.movement}', 1, '${ids.investmentSharedWalled}', '${ids.company1}', '${ids.classWalledPreferred}', '${FIXTURE_SECURITIES.walledEntry}', 'movement_kind.purchase', 'held_via.vehicle', 10000, 100000, '${ids.eventIssueWalled}', '${FIXTURE_SECURITIES.sourceNote}', '${ids.securitiesRowWalledSpare}', '${ids.users.wallMember}', '${ids.users.approver}', now())`,
+    allowed: ['service'],
+  },
+  {
+    name: 'supersede the Current movement of the open position',
+    sql: `update mon.holding_movement set state = 'Superseded' where id = '${ids.movementOpenV2}'`,
+    allowed: ['service'],
+  },
+  {
+    name: 'withdraw the Current movement of the open position with a reason',
+    sql: `update mon.holding_movement set state = 'Withdrawn', withdrawn_reason = 'Entered through the wrong position.' where id = '${ids.movementOpenV2}'`,
+    allowed: ['approver', 'service'],
+  },
+  {
+    name: 'withdraw the movement of the walled follow-on with a reason',
+    // The wall member is deal team, and the approver is outside the wall.
+    sql: `update mon.holding_movement set state = 'Withdrawn', withdrawn_reason = 'Entered through the wrong position.' where id = '${ids.movementWalled}'`,
+    allowed: ['service'],
+  },
+  {
+    name: 'change a figure of a Current movement',
+    sql: `update mon.holding_movement set shares = 210000 where id = '${ids.movementOpenV2}'`,
+    allowed: [],
+  },
+  {
+    name: 'delete a holding movement',
+    sql: `delete from mon.holding_movement where id = '${ids.movementOpenV1}'`,
+    allowed: [],
+  },
+  {
+    name: 'record our share of the vehicle through the open position',
+    sql: `insert into mon.vehicle_interest (id, record_key, version, investment_id, portfolio_company_id, as_of_date, share_of_vehicle, source_note, intake_row_id, entered_by, approved_by, approved_at) values ('${SECURITIES_WRITE.vehicleShare}', '${SECURITIES_WRITE.vehicleShare}', 1, '${ids.investment1}', '${ids.company1}', '2023-12-31', 0.45, '${FIXTURE_SECURITIES.sourceNote}', '${ids.securitiesRowSpare}', '${ids.users.dealTeam}', '${ids.users.operations}', now())`,
+    allowed: ['service'],
+  },
+  {
+    name: 'record our share of the vehicle through the walled follow-on',
+    sql: `insert into mon.vehicle_interest (id, record_key, version, investment_id, portfolio_company_id, as_of_date, share_of_vehicle, source_note, intake_row_id, entered_by, approved_by, approved_at) values ('${SECURITIES_WRITE.vehicleShare}', '${SECURITIES_WRITE.vehicleShare}', 1, '${ids.investmentSharedWalled}', '${ids.company1}', '2024-12-31', 0.2, '${FIXTURE_SECURITIES.sourceNote}', '${ids.securitiesRowWalledSpare}', '${ids.users.wallMember}', '${ids.users.approver}', now())`,
+    allowed: ['service'],
+  },
+  {
+    name: 'supersede the Current share of the vehicle of the open position',
+    sql: `update mon.vehicle_interest set state = 'Superseded' where id = '${ids.vehicleInterestOpen}'`,
+    allowed: ['service'],
+  },
+  {
+    name: 'withdraw the Current share of the vehicle of the open position with a reason',
+    sql: `update mon.vehicle_interest set state = 'Withdrawn', withdrawn_reason = 'Entered through the wrong position.' where id = '${ids.vehicleInterestOpen}'`,
+    allowed: ['approver'],
+  },
+  {
+    name: 'withdraw the share of the vehicle of the walled follow-on with a reason',
+    sql: `update mon.vehicle_interest set state = 'Withdrawn', withdrawn_reason = 'Entered through the wrong position.' where id = '${ids.vehicleInterestWalled}'`,
+    allowed: [],
+  },
+  {
+    name: 'change a Current share of the vehicle',
+    sql: `update mon.vehicle_interest set share_of_vehicle = 0.6 where id = '${ids.vehicleInterestOpen}'`,
+    allowed: [],
+  },
+  {
+    name: 'delete a share of the vehicle',
+    sql: `delete from mon.vehicle_interest where id = '${ids.vehicleInterestOpen}'`,
+    allowed: [],
+  },
+  // Whether the classes on record are all the company has (migration 0062): whoever may approve a
+  // row of the book says it, in their own name and inside the wall. It is never changed.
+  {
+    name: 'say in their own name that the classes of the open position are all there are',
+    sql: classListOf(ids.investment1, ids.classPreferred, 'pb.current_user_id()'),
+    allowed: ['deal_team', 'operations', 'approver', 'wall_member(deal_team)'],
+  },
+  {
+    name: "say it in another person's name",
+    sql: classListOf(ids.investment1, ids.classPreferred, `'${ids.users.operations2}'`),
+    allowed: [],
+  },
+  {
+    name: 'say it of the walled follow-on',
+    sql: classListOf(ids.investmentSharedWalled, ids.classWalledPreferred, 'pb.current_user_id()'),
+    allowed: ['wall_member(deal_team)'],
+  },
+  {
+    name: 'change what was said of the classes of the open position',
+    sql: `update mon.class_list_statement set is_complete = true where id = '${ids.classListOpen}'`,
+    allowed: [],
+  },
+  {
+    name: 'delete what was said of the classes of the open position',
+    sql: `delete from mon.class_list_statement where id = '${ids.classListOpen}'`,
+    allowed: [],
   },
 ];

@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { documentPage } from '@pb/contracts';
+import type { BookFile } from '@pb/contracts';
 import { STAND_IN_FILES as FILES, standInBook } from '../src/pages/book/test-api.js';
-import { loadDataset, seriousViolations, signInAs } from './fixtures.js';
+import { apiCall, indexDocuments, loadDataset, seriousViolations, signInAs } from './fixtures.js';
 
 /**
  * The way a person's files go (decision 0041), from dropping them to the records they became: every
@@ -12,10 +14,14 @@ import { loadDataset, seriousViolations, signInAs } from './fixtures.js';
 const d = loadDataset();
 const NOBODY = '00000000-0000-4000-8000-00000000dead';
 
+/** A fund of the stand-in's book, and the same under a name that is one long word. */
+const FUND = 'Example Growth Partners III';
+const LONG_NAME = 'Example Unternehmensbeteiligungsgesellschaft';
+
 /** Puts the stand-in before the API, and says who signs in to it. */
 async function openBook(
   page: Page,
-  { empty = false }: { empty?: boolean } = {},
+  { empty = false, fund = FUND }: { empty?: boolean; fund?: string } = {},
 ): Promise<(externalId: string) => Promise<void>> {
   let roles: readonly string[] = [];
   const book = standInBook({ empty, roles: () => roles });
@@ -27,7 +33,7 @@ async function openBook(
     return route.fulfill({
       status: answer.status,
       contentType: answer.status >= 400 ? 'application/problem+json' : 'application/json',
-      body: JSON.stringify(answer.body),
+      body: JSON.stringify(answer.body).replaceAll(FUND, fund),
     });
   });
   return async (externalId) => {
@@ -36,12 +42,12 @@ async function openBook(
   };
 }
 
-/** Answers a read of the API with nothing on it, whatever this suite's own data hold. */
-async function without(page: Page, path: string, nothing: object): Promise<void> {
+/** Answers a read of the API with this in it, whatever this suite's own data say of it. */
+async function instead(page: Page, path: string, said: object): Promise<void> {
   await page.route(path, async (route) => {
     const response = await route.fetch();
     const body = (await response.json()) as object;
-    await route.fulfill({ response, json: { ...body, ...nothing } });
+    await route.fulfill({ response, json: { ...body, ...said } });
   });
 }
 
@@ -55,13 +61,39 @@ const choose = (page: Page, names: readonly string[]): Promise<void> =>
     })),
   );
 
+/** What cannot be read as it is set: a figure broken over two lines, or words over the next cell. */
+const badlySet = (page: Page): Promise<string[]> =>
+  page.evaluate(() => {
+    const found: string[] = [];
+    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const part = document.createRange();
+    for (let node = texts.nextNode(); node !== null; node = texts.nextNode())
+      for (const match of (node.textContent ?? '').matchAll(
+        /[-$(]*\d{1,3}(?:,\d{3})+(?:\.\d+)?\)?|\d+\.\d+[%x]/g,
+      )) {
+        part.setStart(node, match.index);
+        part.setEnd(node, match.index + match[0].length);
+        const lines = new Set([...part.getClientRects()].map(({ top }) => Math.round(top)));
+        if (lines.size > 1) found.push(`${match[0]} is broken over two lines`);
+      }
+    for (const cell of document.querySelectorAll('td, th'))
+      if (cell.scrollWidth > cell.clientWidth + 1)
+        found.push(`${cell.textContent} runs over the next cell`);
+    return found;
+  });
+
 /** What is wrong with the page as it stands, under the name of its state. */
 async function look(page: Page, state: string): Promise<void> {
-  const wider = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  const wider = await page.evaluate(() =>
+    Math.max(
+      ...[document.documentElement, ...document.querySelectorAll('.pb-drawer-body')].map(
+        ({ scrollWidth, clientWidth }) => scrollWidth - clientWidth,
+      ),
+    ),
   );
   expect.soft(await seriousViolations(page), state).toEqual([]);
-  expect.soft(wider, `${state}: pixels wider than the window`).toBeLessThanOrEqual(0);
+  expect.soft(wider, `${state}: pixels wider than its window or panel`).toBeLessThanOrEqual(0);
+  expect.soft(await badlySet(page), state).toEqual([]);
 }
 
 /** Whether what has the focus can be seen: no bar or heading that stays in view lies over it. */
@@ -86,7 +118,11 @@ for (const width of [1280, 360]) {
       await signIn('ops.one');
       await page.goto('/data/add');
       await page.getByRole('button', { name: 'Choose files' }).waitFor();
-      await expect(page.getByTestId('taken-in')).toContainText(FILES.takenIn);
+      const before = page.getByTestId('taken-in');
+      await expect(before).toContainText(FILES.takenIn);
+      // What became of a file is said beside its name, also where the rest of the table is cut off.
+      await before.getByRole('link', { name: FILES.takenIn }).scrollIntoViewIfNeeded();
+      await expect(before.getByText('Added', { exact: true })).toBeInViewport({ ratio: 1 });
       await look(page, 'nothing chosen');
 
       const waiting = page.getByRole('list', { name: 'Files to add' });
@@ -119,6 +155,21 @@ for (const width of [1280, 360]) {
       await page.goto('/data/add/gone');
       await page.getByTestId('file-gone').waitFor();
       await look(page, 'a file that is no longer held');
+
+      // What a row changes stands beside what is on record, however much either of them says.
+      await page.getByRole('main').getByRole('link', { name: 'Add files' }).first().click();
+      await choose(page, [FILES.holdings]);
+      await waiting.getByRole('button', { name: `Check and add, ${FILES.holdings}` }).click();
+      await page.getByRole('button', { name: 'Changed 3' }).click();
+      await look(page, 'the rows that change what is on record');
+      // Old words start a line of their own, so that the new ones are seen to end.
+      const startOf = (words: RegExp): Promise<number | undefined> =>
+        page.getByText(words).evaluate((part) => part.getClientRects()[0]?.left);
+      expect(await startOf(/^was The manager/)).toBe(await startOf(/^Note: Orders came back/));
+      await page.getByRole('button', { name: /^Sample Dune Logistics in/ }).click();
+      const changed = page.getByRole('dialog').getByRole('row', { name: /^Note/ });
+      await expect(changed).toContainText('was The manager reports');
+      await look(page, 'a note that changes, beside the page');
     });
 
     test('a file is taken in, and what is left of it settled @a11y', async ({ page }) => {
@@ -128,8 +179,31 @@ for (const width of [1280, 360]) {
       await page.goto('/data/add');
       await choose(page, [FILES.holdings, FILES.values]);
       await page.getByRole('button', { name: `Check and add, ${FILES.holdings}` }).click();
+      // What it should add up to, held against it before anything is added.
+      const totals = page.getByTestId('control-totals');
+      const cost = totals.getByRole('textbox', { name: 'Holdings, Cost, USD should be' });
+      await cost.fill('855.75m');
+      await cost.press('Enter');
+      await expect(totals).toContainText('The total you gave differs.');
+      await look(page, 'a total that differs, with why it could');
+      await totals.getByRole('button', { name: 'Paste a list' }).click();
+      await look(page, 'the place for a list of totals');
+      await totals
+        .getByRole('textbox', { name: 'The list of totals' })
+        .fill(
+          [
+            'Sheet\tColumn\tCurrency\tSource',
+            'Holdings\tCost\tUSD\t828,250,000',
+            'Loans\tCost\tUSD\t5',
+          ].join('\n'),
+        );
+      await totals.getByRole('button', { name: 'Compare' }).click();
+      await expect(totals).toContainText('The total you gave agrees.');
+      await look(page, 'a list of totals read, one line of it with no place');
+
       await page.getByRole('button', { name: 'Add 41 rows' }).click();
       await expect(page.getByText('41 rows added to the book')).toBeVisible();
+      await expect(page.getByTestId('figures')).toContainText('as on Home');
       await look(page, 'a file taken in with one row left');
       await page.getByRole('link', { name: 'Settle it' }).click();
       await page.getByTestId('taken-before').waitFor();
@@ -186,30 +260,76 @@ for (const width of [1280, 360]) {
       await expect(page.getByRole('button', { name: 'Show more' })).toBeFocused();
     });
 
-    test('papers are read, and what one does not say is given @a11y', async ({ page }) => {
+    test('what a file asks about its totals is answered once @a11y', async ({ page }) => {
       test.setTimeout(180_000);
       const signIn = await openBook(page);
+      await signIn('ops.one');
+      await page.goto('/data/add');
+      await choose(page, [FILES.once]);
+      await page.getByRole('button', { name: `Check and add, ${FILES.once}` }).click();
+      const asked = page.getByTestId('to-settle');
+      await asked.getByRole('button', { name: 'Show all 7' }).click();
+      await look(page, 'a question about many rows');
+      await asked.getByRole('button', { name: 'There were none so far' }).click();
+      await asked.getByRole('button', { name: 'Yes, each in one payment' }).click();
+      await expect(asked).toContainText('7 payments are made from it');
+      await asked.getByRole('checkbox', { name: /^Trial Beacon Optics .* on / }).uncheck();
+      await expect(asked).toContainText('6 payments are made from it');
+      await look(page, 'two questions answered, one of them for all rows but one');
+
+      await asked.getByRole('button', { name: 'Show them' }).click();
+      const made = page.getByRole('button', { name: /^Sample Atrium Bakery in .*Jan 15, 2021$/ });
+      await made.click();
+      await page.getByRole('dialog').waitFor();
+      await look(page, 'a payment made from an answer, beside the page');
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Add to the book' }).click();
+      await expect(page.getByText('13 rows added to the book')).toBeVisible();
+      await look(page, 'payments made from an answer, taken in');
+    });
+
+    test('papers are read, and what one does not say is given @a11y', async ({ page }) => {
+      test.setTimeout(180_000);
+      const signIn = await openBook(page, { fund: LONG_NAME });
       await signIn('ops.one');
       await page.goto('/data/add');
       const waiting = page.getByRole('list', { name: 'Files to add' });
       const back = (): Promise<void> =>
         page.getByRole('main').getByRole('link', { name: 'Add files' }).click();
-      const open = async (name: string): Promise<void> => {
-        await waiting.getByRole('button', { name: `Check and add, ${name}` }).click();
-        await page.getByTestId('add-bar').waitFor();
-        await page.evaluate(() => {
+      const unfold = (): Promise<void> =>
+        page.evaluate(() => {
           for (const fold of document.querySelectorAll('main details'))
             fold.setAttribute('open', '');
         });
+      const open = async (name: string): Promise<void> => {
+        await waiting.getByRole('button', { name: `Check and add, ${name}` }).click();
+        await page.getByTestId('add-bar').waitFor();
+        await unfold();
       };
-      await choose(page, [FILES.statement, FILES.doubtful, FILES.letter, FILES.report]);
+      await choose(page, [
+        ...[FILES.statement, FILES.doubtful, FILES.letter, FILES.report],
+        ...[FILES.memo, FILES.quarterLetter, FILES.deck, FILES.scan],
+      ]);
       await expect(waiting.getByText('Reading', { exact: true })).toHaveCount(0);
-      await look(page, 'papers read');
+      const papers = page.getByTestId('files-to-keep');
+      await expect(papers.getByRole('rowheader')).toHaveCount(5);
+      await look(page, 'papers read, with those that hold no figures');
+      await open(FILES.report);
+      await look(page, 'the report of a fund with a long name');
+      await back();
 
-      await open(FILES.letter);
+      // A paper without a figure is asked about: it may be one of ours that says so nowhere.
+      await papers.getByRole('button', { name: `See how it was read, ${FILES.letter}` }).click();
+      await page.getByTestId('keep-as-document').waitFor();
+      await unfold();
       await expect(page.getByTestId('to-settle')).toContainText('This paper is');
       await look(page, 'a paper that does not say what it is');
       await back();
+      // Those that say what they are are kept together; the others wait for a person.
+      await papers.getByRole('button', { name: /^Keep the 3 that are ready/ }).click();
+      await expect(papers.getByText('Kept', { exact: true })).toHaveCount(3);
+      await look(page, 'files kept as documents');
       await open(FILES.doubtful);
       await expect(page.getByTestId('to-settle')).toContainText('do not add up');
       await look(page, 'a statement that does not add up');
@@ -233,7 +353,7 @@ for (const width of [1280, 360]) {
       await back();
       await open(FILES.report);
       await page
-        .getByRole('button', { name: /held by Example Growth/ })
+        .getByRole('button', { name: `held by ${LONG_NAME}` })
         .first()
         .click();
       await page.getByRole('dialog').waitFor();
@@ -246,6 +366,42 @@ for (const width of [1280, 360]) {
       await page.getByRole('button', { name: 'Add to the book' }).click();
       await expect(page.getByText('added to the book')).toBeVisible();
       await look(page, 'a statement taken in');
+    });
+
+    test('what was read from a document stands on its page @a11y', async ({ page }) => {
+      test.setTimeout(120_000);
+      const signIn = await openBook(page);
+      await signIn('ops.one');
+      // The stand-in takes a report in, and a report of the hub is the document it came as.
+      const taken = await page.evaluate(async (fileName) => {
+        const answer = await fetch('/api/v1/book/files', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ fileName, contentBase64: 'AAAA' }),
+        });
+        return (await answer.json()) as BookFile;
+      }, FILES.report);
+      await indexDocuments(page);
+      const reports = '/api/v1/documents?docType=doc_type.quarterly_financials&limit=1';
+      const { items } = await apiCall(page, 'GET', reports, 'ops.one', documentPage);
+      const address = `/documents/${items[0]?.id ?? ''}`;
+      await instead(page, `**/api/v1${address}`, {
+        takenInAs: [{ fileId: taken.id, receivedAt: taken.receivedAt }],
+      });
+      await page.goto(`${address}?page=2`);
+      await page.getByRole('link', { name: 'Open the file as it was taken in' }).waitFor();
+      const rows = page.getByTestId('rows');
+      await expect(rows.getByRole('button', { name: /held by Example Growth/ })).toHaveCount(4);
+      await expect(page.getByTestId('document-pages')).toContainText('Page 2 of', {
+        timeout: 20_000,
+      });
+      await look(page, 'a document with what was read from it');
+      await rows
+        .getByRole('button', { name: /held by Example Growth/ })
+        .first()
+        .click();
+      await page.getByRole('dialog').waitFor();
+      await look(page, 'a row of it beside the page');
     });
 
     test('the records and their form @a11y', async ({ page }) => {
@@ -288,12 +444,17 @@ for (const width of [1280, 360]) {
     test('a book with nothing in it leads to the files that fill it @a11y', async ({ page }) => {
       test.setTimeout(120_000);
       const signIn = await openBook(page, { empty: true });
-      await without(page, '**/api/v1/analytics/summary*', {
+      await instead(page, '**/api/v1/analytics/summary*', {
         activeInvestments: 0,
         realizedInvestments: 0,
       });
-      await without(page, '**/api/v1/investments?*', { items: [], nextCursor: null });
+      await instead(page, '**/api/v1/investments?*', { items: [], nextCursor: null });
       await signIn('ops.one');
+      // A phone opens on My work; Home is one link away.
+      if (width === 360) {
+        await page.getByRole('button', { name: 'Open navigation' }).click();
+        await page.getByRole('dialog').getByRole('link', { name: 'Home', exact: true }).click();
+      }
       await page.getByTestId('start-here').waitFor();
       await look(page, 'Home with nothing on record');
       await page.goto('/portfolio');

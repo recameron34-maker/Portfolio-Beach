@@ -68,6 +68,8 @@ Two things to know about the recordings and screenshots:
 
 `pnpm --filter @pb/site check:artifact` runs the same checks over the private preview build (see below), with the fragment placed in the `<body>` of a minimal host document, and adds its own: the fragment's shape and order, `publish.json`, the limits on file size and count, the address of the demo, the background on `<body>` and the theme following the host's root element.
 
+`pnpm --filter @pb/site check:private` runs the private area over the built site (`build:site-only` is enough), on this machine only and with made-up records: its store in Cloudflare's own runtime, then the full portal in a browser (`scripts/check-private-app.mjs`, decision 0041). An owner signs in with a time code, takes in a workbook and a statement that the script writes, finds the figures on Home that it works out by hand, approves from the second look, finds a company with the search, takes a list, everything and the audit trail away as files, keeps a view over a reload and signs out. A colleague who may only read searches and takes the list away, and finds nothing to change. Every page of the menu is opened at 1440 and 390 pixels, and so are the pages of the earlier portal, whose rows are then brought over. It fails on a page without its heading, an error in the console, a failed request, a page wider than the screen or a figure that differs, and says on which page. `node scripts/check-private-app.mjs --in=webkit` (Safari's engine) and `--in=firefox` walk the full portal in the other browsers people have; Playwright has to have them installed. A pull request runs all three, in the two parts of the job "private portal in a browser".
+
 The repository's own gates cover the source: `pnpm typecheck`, `pnpm lint`, `bash scripts/check-style.sh` and `bash scripts/check-employer-data.sh` (stage new files first: both read tracked files).
 
 ## Hosting the folder
@@ -115,7 +117,8 @@ What to expect:
 
 - **The media is committed.** Cloudflare's build cannot run a browser, so the screenshots, recordings and brochures are generated in a development session (`pnpm --filter @pb/site build`) and committed under `apps/site/media` (about 29 MB). When the tool changes, regenerate and commit them, or the site shows the old pictures. `build:site-only` works from a clean clone: it builds the interactive preview itself (no browser needed) and takes the media as committed.
 - **The repository that held the domain before will take it back on its next deploy** for as long as its configuration names the domain. Its change to stop that is a pull request in that repository, to merge after this site has published.
-- **Other branches do not publish.** Cloudflare builds them as previews at their own addresses; a preview never takes the domain.
+- **Other branches do not publish, and are not built.** All builds count against one allowance of minutes a month, and once it is used up Cloudflare does not build `main` either: a merge then publishes nothing until the allowance is filled or the plan is a paid one (decision 0015, amendment of 2026-12-23). `scripts/branch-build.mjs` ends the build of a branch before anything is installed. Its check on GitHub is red on every branch and is no gate.
+- **Look whether a merge was published.** The check "Workers Builds" on the merge commit takes about five minutes. One that failed in the second it started was skipped.
 - The pages carry `<meta name="robots" content="noindex">` until `SITE.findable` is set in `src/content/site.ts` (see "Search engines"), so search engines are asked not to list them.
 - `.github/workflows/site.yml` only builds and checks the site (links, media, accessibility, no request to another origin) when a person starts it; it publishes nothing.
 

@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { QueryKey } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import { IDEMPOTENCY_KEY_HEADER } from '@pb/contracts';
 import type { ProblemDetails } from '@pb/contracts';
 import { ApiError } from '../../../api/client.js';
+import { DUE_KEYS } from '../../../app/mutations.js';
 import { clearCredential, setCredential } from '../../../app/session.js';
 import {
   CLIENT_ID,
@@ -55,6 +57,10 @@ function harness<T>(hook: () => T): {
     keys: () => spy.mock.calls.map(([filters]) => JSON.stringify(filters?.queryKey)),
   };
 }
+
+/** These reads, with what waits and what is due: any write can change both. */
+const readAgain = (keys: readonly QueryKey[]): string[] =>
+  [...keys, ...DUE_KEYS].map((key) => JSON.stringify(key)).sort();
 
 describe('reporting package reads', () => {
   beforeEach(() => setCredential('ir.one'));
@@ -129,7 +135,7 @@ describe('reporting package writes', () => {
     // Starting carries no row version: there is no row yet.
     expect(headers.has('if-match')).toBe(false);
     expect(client.getQueryData(['report-package', PKG_ID.draft])).toEqual(created);
-    expect(keys().sort()).toEqual(PACKAGE_KEYS.map((key) => JSON.stringify(key)).sort());
+    expect(keys().sort()).toEqual(readAgain(PACKAGE_KEYS));
     for (const key of ['report-packages', 'report-package', 'audit'])
       expect(keys()).toContain(JSON.stringify([key]));
   });
@@ -151,9 +157,7 @@ describe('reporting package writes', () => {
       expect(client.getQueryData(['report-package', PKG_ID.draft])).toBeUndefined();
       // Somebody started the same package, or released the one in progress: the list says which.
       // Nothing was written, so the audit trail is left alone.
-      expect(keys().sort(), String(status)).toEqual(
-        PACKAGE_READS.map((key) => JSON.stringify(key)).sort(),
-      );
+      expect(keys().sort(), String(status)).toEqual(readAgain(PACKAGE_READS));
       vi.restoreAllMocks();
     }
   });
@@ -189,7 +193,7 @@ describe('reporting package writes', () => {
     expect(client.getQueryData(['report-package', PKG_ID.failed])).toBeUndefined();
     // What refuses a command is most often what somebody else did meanwhile, so the page reads
     // where the package stands now. Nothing was written, so the audit trail is left alone.
-    expect(keys().sort()).toEqual(PACKAGE_READS.map((key) => JSON.stringify(key)).sort());
+    expect(keys().sort()).toEqual(readAgain(PACKAGE_READS));
     expect(keys()).not.toContain(JSON.stringify(['audit']));
   });
 });
