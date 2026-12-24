@@ -54,7 +54,7 @@ function Relations({ kind, client, onSaid }: OfClient & { kind: RelationKind }):
             file={tableFile('client.records', (all) => recordColumns(kind, all), records, {
               title: plural,
             })}
-            nameOf={(record) => nameBeside(record, client.name)}
+            nameOf={(record) => nameBeside(kind, record)}
             onOpen={setOpen}
           />
         </div>

@@ -77,6 +77,8 @@ export interface BookField {
    * not read for it, and the entry workbook has no column for it.
    */
   byName?: true;
+  /** A text that is kept whole or not at all: an approved answer without its end is another answer. */
+  whole?: true;
   /** The types of its record it says something of (BookKindSpec.typeField); left out, it does of all of them. */
   forTypes?: readonly string[];
   /** One line under the field in a form, when the label is not enough. */
@@ -189,11 +191,12 @@ const part = (label: string, fields: string): BookFormPart => ({
 function fieldsOfSheet(name: ClientSheetName): BookField[] {
   const columns: readonly ClientColumn[] =
     CLIENT_SHEETS.find((sheet) => sheet.name === name)?.columns ?? [];
-  return columns.map(({ key, label, type, list, needed, says, example }) => ({
+  return columns.map(({ key, label, type, list, needed, whole, says, example }) => ({
     key,
     label,
     type,
     ...(needed === true ? { required: true } : {}),
+    ...(whole === true ? { whole } : {}),
     ...(isTermList(list) ? { domain: list } : {}),
     // Our vehicles are named in words (`about`): a talk about one that is still to come opens none.
     ...(key === 'client' ? { party: 'client' } : {}),

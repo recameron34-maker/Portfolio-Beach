@@ -1249,7 +1249,11 @@ function readName({ text, kind }: BookCell, style: ColumnStyle): CellReading {
   return { value: name, notes: [{ code: 'mark_dropped', message }] };
 }
 
-function readText({ text, kind }: BookCell, { noteMarks }: ColumnStyle): CellReading {
+function readText(
+  field: BookField,
+  { text, kind }: BookCell,
+  { noteMarks }: ColumnStyle,
+): CellReading {
   if (kind === 'error') return errorCell(text);
   if (isGap(text) && !BY_SOMEONE.test(tidy(text).toLowerCase())) return GAP;
   const whole = text.trim();
@@ -1260,12 +1264,14 @@ function readText({ text, kind }: BookCell, { noteMarks }: ColumnStyle): CellRea
     return { value: name, notes: [{ code: 'mark_dropped', message }] };
   }
   if (whole.length <= LONGEST_TEXT) return { value: whole };
+  const more = `The text has ${whole.length} characters, more than the ${LONGEST_TEXT} the record holds`;
+  if (field.whole === true) return problem('too_long', `${more}. Make two rows of it.`);
   return {
     value: whole.slice(0, LONGEST_TEXT),
     notes: [
       {
         code: 'shortened',
-        message: `The text has ${whole.length} characters, more than the ${LONGEST_TEXT} the record holds: the end is left off.`,
+        message: `${more}: the end is left off.`,
       },
     ],
   };
@@ -1394,6 +1400,6 @@ export function readCell(
     case 'name':
       return readName(cell, style);
     case 'text':
-      return readText(cell, style);
+      return readText(field, cell, style);
   }
 }

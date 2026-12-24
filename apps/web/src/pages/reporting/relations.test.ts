@@ -144,13 +144,27 @@ describe('the records of a client', () => {
     ).toEqual(['Blair', 'Casey', 'Alex']);
   });
 
-  it('are called by their own words where the page says whose they are', () => {
-    expect(nameBeside(record('Annual review', {}), CLIENT)).toBe('Annual review');
-    expect(nameBeside({ ...record('x', {}), title: 'How do you value?' }, CLIENT)).toBe(
-      'How do you value?',
-    );
-    expect(nameBeside({ ...record('x', {}), title: `, ${CLIENT}` }, CLIENT)).toBe(`, ${CLIENT}`);
-  });
+  it.each([
+    ['client_person', { fullName: 'Jordan Vale' }, 'Jordan Vale'],
+    ['client_meeting', { subject: 'Went through the quarter.' }, 'Went through the quarter.'],
+    ['client_request', { subject: 'The fee table' }, 'The fee table'],
+    [
+      'client_report',
+      { reportKind: 'client_report_kind.quarterly_report', about: 'Sample Beach III' },
+      'Quarterly report',
+    ],
+    ['client_term', { subject: 'A lower fee' }, 'A lower fee'],
+    ['client_interest', { about: 'Sample Beach III' }, 'Sample Beach III'],
+    ['client_date', { subject: 'Their board meets' }, 'Their board meets'],
+    // One without its words keeps the name it has everywhere.
+    ['client_meeting', { subject: null }, 'x, Call, Dec 1, 2026'],
+  ] as const)(
+    'are called by their own words where the page says whose they are and when: %s',
+    (kind, values, name) => {
+      const one = { ...record('x', values), title: 'x, Call, Dec 1, 2026' };
+      expect(nameBeside(kind, one)).toBe(name);
+    },
+  );
 
   it('say when somebody last spoke with each client, and not when they will', () => {
     const talk = (client: string, date: string): BookRecord => record('Call', { client, date });

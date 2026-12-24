@@ -26,6 +26,8 @@ export interface ClientColumn {
   /** The words it takes, by the list they stand in. */
   list?: ClientList;
   needed?: true;
+  /** Kept whole or not at all (BookField.whole). */
+  whole?: true;
   says: string;
   example?: string;
 }
@@ -980,6 +982,7 @@ export const CLIENT_SHEETS = [
         label: 'Answer',
         type: 'text',
         needed: true,
+        whole: true,
         says: 'The approved wording, from a questionnaire or document that went out. Not from a mail.',
         example: 'Positions are valued each quarter by the valuation committee.',
       },

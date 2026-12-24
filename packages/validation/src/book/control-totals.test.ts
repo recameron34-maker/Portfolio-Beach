@@ -7,6 +7,7 @@ import type {
   BookSheetChoice,
   BookTotalGiven,
 } from '@pb/contracts';
+import { CLIENT_SHEETS } from './client-sheets.js';
 import { ControlTotals, readTotal } from './control-totals.js';
 import type { SheetTotals, TotalLine } from './control-totals.js';
 import { drawnSheet, readSheets } from './fixtures.js';
@@ -137,6 +138,25 @@ describe('the control totals of a file', () => {
       '  paidIn USD: 27710000.00',
       '  paidIn EUR: 4000000.00',
       '  value USD: 31750000.00',
+    ]);
+  });
+
+  it('adds up what clients may commit in the currency their sheet has for it', () => {
+    const { columns = [] } = CLIENT_SHEETS.find(({ name }) => name === 'Interest') ?? {};
+    const headings = columns.map(({ label }) => label).join(' | ');
+    const interest = drawnSheet(
+      'Interest',
+      `
+      ${headings}
+      Example Pension Plan | Sample Beach III | First talk | 30,000,000 | USD
+      Sample Endowment     | Sample Beach III | First talk | 10,000,000 | EUR
+      `,
+    );
+    expect(lines(totalsOf(interest).of())).toEqual([
+      'Interest',
+      '  rows: 2',
+      '  likelyAmount USD: 30000000.00',
+      '  likelyAmount EUR: 10000000.00',
     ]);
   });
 

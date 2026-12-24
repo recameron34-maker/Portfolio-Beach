@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { clientList, RELATION_KINDS, problemDetails } from '@pb/contracts';
 import type { BookEntryBody, BookKind, BookRecord, BookValues } from '@pb/contracts';
-import { clientTerms } from '@pb/validation';
+import { bookField, clientTerms } from '@pb/validation';
 import {
   CLIENT,
   bookAs,
@@ -104,6 +104,33 @@ describe('a filled workbook of investor relations', () => {
       status: 'client_request_status.answered',
       answeredOn: '2024-09-25',
     });
+  });
+
+  it('has room for the longest name and the longest text a cell is read as, in every field', async () => {
+    const LONGEST: Partial<Record<string, number>> = { name: 300, text: 4000 };
+    const client = 'Sample Trust with much to say';
+    const rows = clientRows.map(({ kind, values }) =>
+      given(
+        kind,
+        Object.fromEntries(
+          Object.entries(values).map(([key, value]) => {
+            const long = LONGEST[bookField(kind, key)?.type ?? ''];
+            if (key === 'client') return [key, client];
+            if (key === 'alsoKnownAs') return [key, null];
+            if (long === undefined || value === null) return [key, value];
+            return [key, value.padEnd(long, ' and more').slice(0, long - 1) + '.'];
+          }),
+        ),
+      ),
+    );
+    const staged = await ops.take(rows);
+    expect(problemsOf(staged.rows)).toEqual([]);
+    await ops.command(staged.id, { command: 'approve' });
+    for (const { kind, values } of rows)
+      expect(
+        (await of(kind, kind === 'client_answer' ? undefined : client)).map((r) => r.values),
+        kind,
+      ).toContainEqual(values);
   });
 
   it('reads the names a client goes by, in the sheets after it too', async () => {

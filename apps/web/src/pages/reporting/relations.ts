@@ -1,5 +1,6 @@
 import { addDays, addMonths } from '@pb/calc';
 import type { BookRecord, ClientSummary, RelationKind } from '@pb/contracts';
+import { labelOf } from '../../lib/format.js';
 
 /*
  * What investor relations keeps of its clients, put in order (decision 0041 D40): the records of a
@@ -39,10 +40,17 @@ const ORDER: Readonly<Partial<Record<RelationKind, (a: BookRecord, b: BookRecord
 export const inOrder = (kind: RelationKind, records: readonly BookRecord[]): BookRecord[] =>
   records.toSorted(ORDER[kind] ?? (() => 0));
 
-/** What a record is called where the page says which client it is of. */
-export function nameBeside({ title }: BookRecord, client: string): string {
-  const end = `, ${client}`;
-  return title.length > end.length && title.endsWith(end) ? title.slice(0, -end.length) : title;
+/** The field that says in its own words what a record is. */
+const SAYS: Readonly<Partial<Record<RelationKind, string>>> = {
+  client_person: 'fullName',
+  client_report: 'reportKind',
+  client_interest: 'about',
+};
+/** What a record is called where the page says beside it which client it is of, and of which day. */
+export function nameBeside(kind: RelationKind, record: BookRecord): string {
+  const said = at(record, SAYS[kind] ?? 'subject');
+  if (said === null) return record.title;
+  return kind === 'client_report' ? labelOf(said) : said;
 }
 
 /* ---- What is due ---- */
@@ -98,7 +106,7 @@ export function dueOf(
     out.push({
       on,
       what,
-      text: text ?? nameBeside(record, at(record, 'client') ?? ''),
+      text: text ?? nameBeside(kind, record),
       who,
       client: at(record, 'client'),
       kind,

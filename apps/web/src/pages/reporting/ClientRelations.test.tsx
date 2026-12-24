@@ -92,6 +92,17 @@ describe('what is kept of a client', () => {
     );
   });
 
+  it('has one place for what a client asked, and tells the tasks from it', async () => {
+    open();
+    const requests = await section('client_request');
+    await waitFor(() => expect(requests).toHaveTextContent('What a client asked us for'));
+    const tasks = await screen.findByTestId('record-tasks');
+    expect(within(tasks).getByRole('heading')).toHaveTextContent(/^Tasks$/);
+    expect(tasks).toHaveTextContent(
+      'What we have to do for this client. What they asked for stands under Requests.',
+    );
+  });
+
   it('is added to on the page, without being asked which client it is', async () => {
     const user = userEvent.setup();
     const api = open();

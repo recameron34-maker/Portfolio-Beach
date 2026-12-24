@@ -8,6 +8,7 @@ import { UnavailableState } from '../../components/UnavailableState.js';
 import { Breadcrumbs, ErrorState, PageHeader, PageSkeleton } from '../../components/ui.js';
 import { formatDate, labelOf } from '../../lib/format.js';
 import { WHO_READS_EVERY_CLIENT } from '../../lib/roles.js';
+import { useMay } from '../book/may.js';
 import { RecordComments } from '../work/Comments.js';
 import { RecordTasks } from '../work/Tasks.js';
 import { ClientRelations } from './ClientRelations.js';
@@ -27,6 +28,8 @@ const TRAIL = [
 export function ClientPage(): ReactNode {
   const { id } = useParams({ from: '/app/reporting/clients/$id' });
   const q = useQuery(clientsQuery);
+  /** What a client asked is a record of its own (D40) for whoever reads those, and a task otherwise. */
+  const keepsRequests = useMay('records');
   if (q.isPending) return <PageSkeleton tiles={5} rows={4} />;
   if (q.isError)
     return (
@@ -80,11 +83,19 @@ export function ClientPage(): ReactNode {
         )}
         <ClientRelations client={client} />
       </TablesOf>
-      <RecordTasks
-        about={about}
-        title="Questions and tasks"
-        empty="What this client asked, with who asked and by when an answer is due, stands here until it is answered."
-      />
+      {keepsRequests ? (
+        <RecordTasks
+          about={about}
+          title="Tasks"
+          empty="What we have to do for this client. What they asked for stands under Requests."
+        />
+      ) : (
+        <RecordTasks
+          about={about}
+          title="Questions and tasks"
+          empty="What this client asked, with who asked and by when an answer is due, stands here until it is answered."
+        />
+      )}
       <RecordComments about={about} />
     </>
   );

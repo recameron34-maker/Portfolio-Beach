@@ -114,20 +114,20 @@ insert into core.taxonomy_term (domain, code, label, sort_order) values
 alter table core.client
   add column status_code text references core.taxonomy_term (code) check (status_code like 'client_status.%'),
   add column investor_type text references core.taxonomy_term (code) check (investor_type like 'investor_type.%'),
-  add column city text check (char_length(btrim(city)) between 1 and 200),
-  add column country text check (char_length(btrim(country)) between 1 and 200),
-  add column looked_after_by text check (char_length(btrim(looked_after_by)) between 1 and 200),
-  add column stand_in text check (char_length(btrim(stand_in)) between 1 and 200),
-  add column consultant text check (char_length(btrim(consultant)) between 1 and 200),
-  add column fiscal_year_end text check (char_length(btrim(fiscal_year_end)) between 1 and 100),
+  add column city text check (char_length(btrim(city)) between 1 and 4000),
+  add column country text check (char_length(btrim(country)) between 1 and 4000),
+  add column looked_after_by text check (char_length(btrim(looked_after_by)) between 1 and 4000),
+  add column stand_in text check (char_length(btrim(stand_in)) between 1 and 4000),
+  add column consultant text check (char_length(btrim(consultant)) between 1 and 4000),
+  add column fiscal_year_end text check (char_length(btrim(fiscal_year_end)) between 1 and 4000),
   add column reporting_currency char(3) check (reporting_currency ~ '^[A-Z]{3}$'),
   add column smallest_commitment numeric(20,2) check (smallest_commitment >= 0),
   add column largest_commitment numeric(20,2) check (largest_commitment >= 0),
-  add column invests_in text check (char_length(btrim(invests_in)) between 1 and 500),
-  add column how_they_decide text check (char_length(btrim(how_they_decide)) between 1 and 2000),
+  add column invests_in text check (char_length(btrim(invests_in)) between 1 and 4000),
+  add column how_they_decide text check (char_length(btrim(how_they_decide)) between 1 and 4000),
   add column no_marketing boolean,
-  add column note text check (char_length(btrim(note)) between 1 and 2000),
-  add column source text check (char_length(btrim(source)) between 1 and 500);
+  add column note text check (char_length(btrim(note)) between 1 and 4000),
+  add column source text check (char_length(btrim(source)) between 1 and 4000);
 comment on column core.client.status_code is 'Client, prospect or former client. Empty for one nobody gave a status, which is a client.';
 comment on column core.client.looked_after_by is 'The person on our team who looks after them, by name.';
 comment on column core.client.no_marketing is 'True when they asked us not to send them marketing.';
@@ -140,19 +140,19 @@ comment on column core.client.no_marketing is 'True when they asked us not to se
 create table rel.client_person (
   id uuid primary key default gen_random_uuid(),
   client_id uuid not null references core.client (id),
-  full_name text not null check (char_length(btrim(full_name)) between 1 and 200),
-  firm text check (char_length(btrim(firm)) between 1 and 200),
-  title text check (char_length(btrim(title)) between 1 and 200),
+  full_name text not null check (char_length(btrim(full_name)) between 1 and 4000),
+  firm text check (char_length(btrim(firm)) between 1 and 4000),
+  title text check (char_length(btrim(title)) between 1 and 4000),
   role_code text references core.taxonomy_term (code) check (role_code like 'client_person_role.%'),
   email text check (email = lower(btrim(email)) and position('@' in email) > 1),
-  phone text check (char_length(btrim(phone)) between 1 and 100),
-  city text check (char_length(btrim(city)) between 1 and 200),
-  advisory_committees text check (char_length(btrim(advisory_committees)) between 1 and 500),
+  phone text check (char_length(btrim(phone)) between 1 and 4000),
+  city text check (char_length(btrim(city)) between 1 and 4000),
+  advisory_committees text check (char_length(btrim(advisory_committees)) between 1 and 4000),
   prefers text references core.taxonomy_term (code) check (prefers like 'client_prefers.%'),
   still_there boolean,
   left_on date,
-  note text check (char_length(btrim(note)) between 1 and 2000),
-  source text check (char_length(btrim(source)) between 1 and 500),
+  note text check (char_length(btrim(note)) between 1 and 4000),
+  source text check (char_length(btrim(source)) between 1 and 4000),
   created_at timestamptz not null default now(), created_by uuid,
   updated_at timestamptz not null default now(), updated_by uuid,
   row_version integer not null default 1
@@ -178,11 +178,11 @@ create table rel.client_record (
   client_id uuid not null references core.client (id),
   kind text not null check (kind in ('meeting', 'request', 'report', 'term', 'interest', 'date')),
   -- Our vehicle in the team's words: a talk can be about one that is still to come.
-  about text check (char_length(btrim(about)) between 1 and 200),
+  about text check (char_length(btrim(about)) between 1 and 4000),
   -- The kind of a meeting or a request, the report they get, the topic of a term, the stage of an interest.
   type_code text references core.taxonomy_term (code),
   -- What was said, asked for or agreed, in our words. Never the text of a mail (SEC-13.1).
-  subject text check (char_length(btrim(subject)) between 1 and 2000),
+  subject text check (char_length(btrim(subject)) between 1 and 4000),
   -- When it was: the meeting, the question, the agreement, the decision, the date itself.
   on_date date,
   -- By when we have to do something about it.
@@ -190,10 +190,10 @@ create table rel.client_record (
   -- When it was answered, or stops.
   ended_on date,
   status_code text references core.taxonomy_term (code) check (status_code like 'client_request_status.%'),
-  people_there text check (char_length(btrim(people_there)) between 1 and 1000),
-  people_here text check (char_length(btrim(people_here)) between 1 and 1000),
-  next_step text check (char_length(btrim(next_step)) between 1 and 2000),
-  next_step_by text check (char_length(btrim(next_step_by)) between 1 and 200),
+  people_there text check (char_length(btrim(people_there)) between 1 and 4000),
+  people_here text check (char_length(btrim(people_here)) between 1 and 4000),
+  next_step text check (char_length(btrim(next_step)) between 1 and 4000),
+  next_step_by text check (char_length(btrim(next_step_by)) between 1 and 4000),
   how_often text references core.taxonomy_term (code)
     check (how_often like 'client_how_often.%' or how_often like 'client_date_repeats.%'),
   days_after integer check (days_after between 0 and 1000),
@@ -202,9 +202,9 @@ create table rel.client_record (
   amount numeric(20,2) check (amount >= 0),
   currency char(3) check (currency ~ '^[A-Z]{3}$'),
   how_sure text references core.taxonomy_term (code) check (how_sure like 'client_how_sure.%'),
-  declined_because text check (char_length(btrim(declined_because)) between 1 and 2000),
-  note text check (char_length(btrim(note)) between 1 and 2000),
-  source text check (char_length(btrim(source)) between 1 and 500),
+  declined_because text check (char_length(btrim(declined_because)) between 1 and 4000),
+  note text check (char_length(btrim(note)) between 1 and 4000),
+  source text check (char_length(btrim(source)) between 1 and 4000),
   created_at timestamptz not null default now(), created_by uuid,
   updated_at timestamptz not null default now(), updated_by uuid,
   row_version integer not null default 1,
@@ -234,13 +234,13 @@ call pb.may_be_moved('rel.client_record', 'client_id');
 ----------------------------------------------------------------------------------------------
 create table rel.client_answer (
   id uuid primary key default gen_random_uuid(),
-  question text not null check (char_length(btrim(question)) between 1 and 2000),
-  answer text not null check (char_length(btrim(answer)) between 1 and 10000),
+  question text not null check (char_length(btrim(question)) between 1 and 4000),
+  answer text not null check (char_length(btrim(answer)) between 1 and 4000),
   topic text references core.taxonomy_term (code) check (topic like 'client_answer_topic.%'),
-  approved_by text check (char_length(btrim(approved_by)) between 1 and 200),
+  approved_by text check (char_length(btrim(approved_by)) between 1 and 4000),
   approved_on date,
   look_again_on date,
-  source text check (char_length(btrim(source)) between 1 and 500),
+  source text check (char_length(btrim(source)) between 1 and 4000),
   created_at timestamptz not null default now(), created_by uuid,
   updated_at timestamptz not null default now(), updated_by uuid,
   row_version integer not null default 1

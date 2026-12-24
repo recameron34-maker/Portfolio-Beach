@@ -869,6 +869,17 @@ describe('the other types', () => {
     const long = read('text', 'y'.repeat(4001));
     expect(long.value).toHaveLength(4000);
     expect(long.notes?.[0]?.code).toBe('shortened');
+    // An answer the firm has approved is another one without its end.
+    const answer = bookField('client_answer', 'answer')!;
+    expect(value(answer, 'y'.repeat(4000))).toHaveLength(4000);
+    expect(read(answer, 'y'.repeat(4001))).toMatchObject({
+      value: null,
+      problem: {
+        code: 'too_long',
+        message:
+          'The text has 4001 characters, more than the 4000 the record holds. Make two rows of it.',
+      },
+    });
     expect(value('email', 'Ana Probe <ana@example.com>')).toBe('ana@example.com');
     expect(value('email', 'mailto:ana@example.com')).toBe('ana@example.com');
     expect(read('email', 'ana at example').problem?.code).toBe('not_email');
