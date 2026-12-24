@@ -55,6 +55,7 @@ import { useRowKeys } from './row-keys.js';
 import { saidOnce, waitsFor } from './row-views.js';
 import type { RowView, SaidOnce } from './row-views.js';
 import { RowKeysHint } from './RowKeysHint.js';
+import { LARGE_FILE } from './settle.js';
 import { SidePanel } from './SidePanel.js';
 import './book.css';
 
@@ -362,9 +363,19 @@ interface Group {
   rows: NamedRow[];
 }
 
+/** The view of the rows that wait for an answer: before the file is added, and once it is. */
+const TO_SETTLE: Readonly<Record<By, string>> = { effect: 'problem', standing: 'to_settle' };
+
 /** What stands over payments that no line of the file holds. */
 const madeWords = (by: By): string =>
   by === 'effect' ? 'Payments from your answer' : 'Payments from an answer';
+
+interface GroupProps {
+  group: Group;
+  by: By;
+  open: string | null;
+  onOpen: (key: string) => void;
+}
 
 function GroupRows({
   group,
@@ -372,13 +383,9 @@ function GroupRows({
   by,
   open,
   onOpen,
-}: {
-  group: Group;
+}: GroupProps & {
   /** The sheet's name over its rows, when the file has rows on more than one. */
   heading: boolean;
-  by: By;
-  open: string | null;
-  onOpen: (key: string) => void;
 }): ReactNode {
   const narrow = useNarrowScreen();
   const { rows, columns, said, numbered, made, paged } = group;
@@ -482,6 +489,38 @@ function GroupRows({
   );
 }
 
+/** The rows of one sheet of a large file, drawn once somebody opens it. */
+function GroupBehindItsName({
+  group,
+  settle,
+  by,
+  open,
+  onOpen,
+}: GroupProps & {
+  /** How many of them wait for an answer. */
+  settle: number;
+}): ReactNode {
+  const [isOpen, setIsOpen] = useState(false);
+  return (
+    <details
+      className="pb-fold pb-fold-sheet"
+      data-testid="rows-of-sheet"
+      onToggle={(event) => setIsOpen(event.currentTarget.open)}
+    >
+      <summary>
+        <span className="pb-fold-title">{group.made ? madeWords(by) : group.sheet}</span>
+        <span className="pb-meta">
+          {rowsText(group.rows.length)}
+          {settle === 0 ? '' : `, ${count(settle)} to settle`}
+        </span>
+      </summary>
+      {isOpen ? (
+        <GroupRows group={group} heading={false} by={by} open={open} onOpen={onOpen} />
+      ) : null}
+    </details>
+  );
+}
+
 /** What a name in a row stands for: a record found, one that will be opened, or a question. */
 function linkWords(link: BookLink, taken: boolean): string {
   switch (link.state) {
@@ -512,6 +551,9 @@ function givenAs(field: string, holding: BookRow | undefined): string | null {
   if (field !== 'amount') return field;
   return typeof holding?.values.paidIn === 'string' ? 'paidIn' : 'cost';
 }
+
+/** The notes on a value that an answer gave, or said how to read. */
+const GIVEN_BY_ANSWER: ReadonlySet<string> = new Set(['from_answer', 'read_as_said']);
 
 /** Everything a row holds: what is wrong first, then each value with its place and what it names. */
 function RowDetails({
@@ -546,7 +588,8 @@ function RowDetails({
   const answered = taken ? 'An answer' : 'Your answer';
   const isMade = isFromAnswer(row);
   const placeOf = (field: string): string | null => {
-    if (findings.some((one) => one.code === 'from_answer' && one.field === field)) return answered;
+    if (findings.some((one) => GIVEN_BY_ANSWER.has(one.code) && one.field === field))
+      return answered;
     if (!isMade)
       return (
         (paper ? placeOnPaper(sheet, row, field).words : cellOf(sheet, row, field)) ??
@@ -742,6 +785,13 @@ export function RowsSection({
     () => views.map((one) => ({ ...one, count: rows.filter(one.of).length })),
     [rows, views],
   );
+  const settles = useMemo(
+    () => views.find((one) => one.key === TO_SETTLE[by])?.of ?? (() => false),
+    [views, by],
+  );
+  // A large file is a list of its sheets first. Whoever says which rows they want sees them.
+  const isFolded =
+    rows.length > LARGE_FILE && groups.length > 1 && view === 'all' && sought.trim() === '';
   const shown = useMemo(() => {
     const test = views.find((one) => one.key === view)?.of ?? (() => true);
     return groups
@@ -822,17 +872,28 @@ export function RowsSection({
             }
           />
         ) : (
-          shown.map((group) => (
-            <GroupRows
-              // A new view starts at its first rows.
-              key={`${group.key}|${view}|${sought}`}
-              group={group}
-              heading={groups.length > 1}
-              by={by}
-              open={open}
-              onOpen={setOpen}
-            />
-          ))
+          shown.map((group) =>
+            isFolded ? (
+              <GroupBehindItsName
+                key={group.key}
+                group={group}
+                settle={group.rows.filter(({ row }) => settles(row)).length}
+                by={by}
+                open={open}
+                onOpen={setOpen}
+              />
+            ) : (
+              <GroupRows
+                // A new view starts at its first rows.
+                key={`${group.key}|${view}|${sought}`}
+                group={group}
+                heading={groups.length > 1}
+                by={by}
+                open={open}
+                onOpen={setOpen}
+              />
+            ),
+          )
         )}
       </div>
       {current === undefined ? null : (

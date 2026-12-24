@@ -2,6 +2,7 @@ import type {
   BookChoices,
   BookKind,
   BookParty,
+  BookRow,
   BookScale,
   BookSheet,
   BookSheetChoice,
@@ -114,6 +115,32 @@ export const sayRowLeftOut = (
     return rows.length === 0 ? rest : { ...rest, leaveOut: rows };
   });
 
+/** One row of the file, wherever it stands. */
+export type Place = Pick<BookRow, 'sheet' | 'row'>;
+
+/** Leaves many rows out at once, or takes them in again. */
+export const sayRowsLeftOut = (
+  choices: BookChoices,
+  sheets: readonly SheetNow[],
+  rows: readonly Place[],
+  leftOut: boolean,
+): BookChoices =>
+  sheets.reduce((said, sheet) => {
+    const own = new Set(rows.flatMap((one) => (one.sheet === sheet.name ? [one.row] : [])));
+    if (own.size === 0) return said;
+    return withSheet(said, sheet, ({ leaveOut, ...rest }) => {
+      const now = (leaveOut ?? []).filter((row) => !own.has(row));
+      if (leftOut) now.push(...own);
+      return now.length === 0 ? rest : { ...rest, leaveOut: now };
+    });
+  }, choices);
+
+/** The rows the person left out, over all sheets. */
+export const rowsLeftOut = (choices: BookChoices): Place[] =>
+  (choices.sheets ?? []).flatMap(({ sheet, leaveOut }) =>
+    (leaveOut ?? []).map((row) => ({ sheet, row })),
+  );
+
 /** Takes the answer to a question back for one row of a sheet, or has it hold for that row again. */
 export const sayExcept = (
   choices: BookChoices,
@@ -142,6 +169,17 @@ export function sayName(
   return { ...choices, names: [...others, { party, name, recordId }] };
 }
 
+/** That a name is another name of the file, written in another way: what that one is, it is too. */
+export function saySameAs(
+  choices: BookChoices,
+  party: BookParty,
+  name: string,
+  sameAs: string,
+): BookChoices {
+  const others = (choices.names ?? []).filter((one) => one.party !== party || one.name !== name);
+  return { ...choices, names: [...others, { party, name, recordId: null, sameAs }] };
+}
+
 /** What was said about a fact of a sheet, or null when nothing was. */
 export const saidFact = (choices: BookChoices, sheet: string, field: string): string | null =>
   choices.sheets?.find((one) => one.sheet === sheet)?.fixed?.[field] ?? null;
@@ -159,6 +197,10 @@ export const isColumnSaid = (choices: BookChoices, sheet: string, letter: string
 /** The kind of record the person said the rows of a sheet are. */
 export const saidKind = (choices: BookChoices, sheet: string): BookKind | null =>
   choices.sheets?.find((one) => one.sheet === sheet)?.kind ?? null;
+
+/** The other name of the file that a name was said to be, or null. */
+export const saidSameAs = (choices: BookChoices, party: BookParty, name: string): string | null =>
+  choices.names?.find((one) => one.party === party && one.name === name)?.sameAs ?? null;
 
 /** What was said about a name: the record, null for a new one, or undefined when nothing was. */
 export const saidName = (

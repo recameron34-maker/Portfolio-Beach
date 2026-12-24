@@ -1598,9 +1598,10 @@ export function standInBook(options: StandInOptions = {}): StandInBook {
         row.findings.push({
           code: 'near_in_file',
           severity: 'warning',
-          message: `"${name}" is close to "${near.name}" in row ${near.row}. They are opened as two ${party} records. If they are one, write the same name in both rows.`,
+          message: `"${name}" is close to "${near.name}" in row ${near.row}: they are opened as two ${party} records.`,
           field: party,
           cell: null,
+          otherName: near.name,
         });
       }
   };

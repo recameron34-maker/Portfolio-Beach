@@ -10,10 +10,10 @@ import {
   count,
   isFromAnswer,
   isWaiting,
-  openAnyway,
   readyRows,
   rowsText,
 } from './book.js';
+import { openAnyway } from './settle.js';
 
 /*
  * Taking a file in (decision 0041, D6): it is kept with its rows as they were read, and the rows
