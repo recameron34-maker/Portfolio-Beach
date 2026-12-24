@@ -516,9 +516,12 @@ test('a deal moves from Sourced to Closed through the diligence gate and the clo
   );
   await expectFilesOf(page, [
     'Positions',
+    'Looks for a conflict',
     'Diligence tasks',
     'IC decisions',
     'Allocations',
+    'Earlier deals',
+    'Our positions with the sponsor',
     'Stage history',
   ]);
 
