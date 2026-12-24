@@ -42,12 +42,19 @@ describe('the name of a payment that no list has whole', () => {
     ['Deal costs', 'expense'],
     ['Due diligence fees', 'expense'],
     ['Realised capital gain', 'distribution'],
+    ['Distribution received', 'distribution'],
+    ['Dividend received', 'distribution'],
+    ['Capital returned', 'distribution'],
+    ['Second close, money back', 'distribution'],
+    ['Investment made', 'contribution'],
   ])('reads "%s" as a %s', (text, type) => {
     expect(typeOf(text)).toBe(type);
   });
 
   it.each([
     'Reversal of call 5',
+    'Capital call received',
+    'Contribution returned',
     'Distribution 3, correction',
     'Refund',
     'Equalisation',
@@ -137,6 +144,7 @@ describe('a list with such names', () => {
     ['Refund', 'Money that came back is a distribution'],
     ['Reversal of call 5', 'Where it only takes back another row, leave both rows out.'],
     ['Escrow', 'Money put aside at a purchase is a contribution'],
+    ['First closing', 'Money paid at a closing is a contribution.'],
   ])('says what helps to answer for "%s"', (text, hint) => {
     expect(hintOf(termKey(text))).toContain(hint);
   });

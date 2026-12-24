@@ -18,6 +18,7 @@ import { filledIn } from './table.js';
 
 const COVER =
   /^(?:(?:deal |fund )?(?:cover|front|title|summary|overview)(?:[ -]?(?:page|sheet))?|contents?|table of contents|index|toc|read ?me|about|intro(?:duction)?|deckblatt|inhalt|ubersicht|übersicht|sommaire)$/i;
+export const isCover = (tab: string): boolean => COVER.test(tab.trim());
 /** What a workbook says of itself stands at the top of the page; further down it lists what it holds. */
 const LINES = 15;
 /** The records whose labels name a party, in the order they are asked. */
@@ -45,10 +46,14 @@ function partyByLabel(label: string, name: string): BookParty | null {
 const isName = (value: string): boolean =>
   value !== '' && !isOfSheet(value) && knownHeading(readHeading(value)) === null;
 
-/** The names a cover gives, each with what it is of. */
-function namesOn(grid: BookGrid, sheets: ReadonlySet<string>): [party: BookParty, fact: Fact][] {
+/** The names at the top of a page, each with what it is of. */
+export function namesOn(
+  grid: BookGrid,
+  sheets: ReadonlySet<string>,
+  lines = LINES,
+): [party: BookParty, fact: Fact][] {
   const found: [BookParty, Fact][] = [];
-  for (let row = 0; row < Math.min(LINES, grid.rows.length); row += 1) {
+  for (let row = 0; row < Math.min(lines, grid.rows.length); row += 1) {
     const [first, second, more] = filledIn(grid, row);
     if (first === undefined || more !== undefined || first.cell.kind !== 'text') continue;
     const { text } = first.cell;
@@ -78,7 +83,7 @@ export function ofWorkbook(grids: readonly BookGrid[]): ReadonlyMap<BookParty, F
   if (grids.length < 2) return new Map();
   const sheets = new Set(grids.map(({ name }) => headingKey(name)));
   for (const grid of grids) {
-    if (!COVER.test(grid.name.trim())) continue;
+    if (!isCover(grid.name)) continue;
     for (const [party, fact] of namesOn(grid, sheets)) {
       const known = names.get(party);
       if (known === undefined) names.set(party, fact);

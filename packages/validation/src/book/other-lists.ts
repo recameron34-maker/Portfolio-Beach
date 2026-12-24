@@ -296,6 +296,8 @@ function weigh(subject: Subject, list: List): Found | null {
   if (unless !== undefined && columns.some(({ heading }) => unless.test(heading))) return null;
   if (namesNone === true && columns.some(({ use }) => NAMES_INVESTMENT.has(use?.field ?? '')))
     return null;
+  const isOfWhom = ({ use }: Looked): boolean => use?.field === 'company' || use?.field === 'fund';
+  if (subject.unlessNamed === true && columns.some(isOfWhom)) return null;
 
   const line = called === undefined ? undefined : lines.find(({ plain }) => called.test(plain));
   const cell = subject.cells === undefined ? null : cellsThatTell(list, subject.cells);

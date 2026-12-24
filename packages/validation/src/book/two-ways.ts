@@ -50,10 +50,15 @@ function* linesOf({ grid, header, end, repeats }: GridTable): Generator<readonly
   for (let row = header + 1; row < end; row += 1) if (!repeats.has(row)) yield grid.rows[row] ?? [];
 }
 
-/** Whether two columns never have an amount on one line, and each has some alone. */
-function areApart(table: GridTable, one: number, other: number): boolean {
+/** Whether two columns never have an amount on one line with a day, and each has some alone. */
+function areApart(
+  table: GridTable,
+  { one, other, day }: { one: number; other: number; day: number },
+): boolean {
   let [ones, others] = [0, 0];
   for (const cells of linesOf(table)) {
+    // What a line without a day has in both is the sum of each, under a block or under the list.
+    if (dateParts(cells[day]?.text ?? '') === null) continue;
     const [here, there] = [isGiven(cells[one]), isGiven(cells[other])];
     if (here && there) return false;
     ones += Number(here);
@@ -122,7 +127,7 @@ function pairAmong(
     NAMES_INVESTMENT.has(field ?? '') ? [column.index] : [],
   );
   const isApart = (one: ColumnUse, other: ColumnUse): boolean =>
-    areApart(table, one.column.index, other.column.index);
+    areApart(table, { one: one.column.index, other: other.column.index, day });
   const ways = money.map(({ column }) => wayOf(column.heading.text));
   for (const [i, paid] of money.entries())
     for (const [j, back] of money.entries())

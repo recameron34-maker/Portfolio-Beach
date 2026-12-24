@@ -1,5 +1,6 @@
 import type { BookKind } from '@pb/contracts';
 import type { Heading } from './heading-text.js';
+import { PART_OF_A_YEAR } from './heading-words.js';
 import { fieldsOfHeading, knownHeading } from './headings.js';
 import { BOOK_KIND_SPECS } from './kinds.js';
 import type { ColumnUse } from './recognize.js';
@@ -24,6 +25,9 @@ const BY_THAT_NAME = ' goes by that name';
 
 export function whyNoPlace(kind: BookKind, heading: Heading): string {
   const one = withArticle(kind);
+  // "Revenue MTD" beside companies would have a place, if it covered twelve months.
+  const isPart = fieldsOfHeading('quarter', heading)[0]?.reason === PART_OF_A_YEAR;
+  if (kind === 'company' && isPart) return PART_OF_A_YEAR;
   return knownHeading(heading) === 'certain' && !SAYS_LITTLE.has(heading.core)
     ? `${one} has no place for it`
     : `nothing this portal keeps of ${one}${BY_THAT_NAME}`;

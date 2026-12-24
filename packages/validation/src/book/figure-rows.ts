@@ -553,7 +553,7 @@ class Finder {
     const { given } = this.input;
     const others = this.input.table.columns.filter((column) => column !== label);
     const { kept, reasons } = datedColumns(others);
-    const covers = covering(others);
+    const covers = covering(others, this.ofCompany);
     // One of several times is no reason to leave a column out: its balances are the record's too.
     const isShort = (column: TableColumn): boolean =>
       covers.has(column) && [PART_OF_A_YEAR, SAME_DAY].includes(reasons.get(column) ?? '');

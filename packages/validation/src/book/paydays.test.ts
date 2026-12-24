@@ -68,6 +68,33 @@ Trial Buyout Fund IV | Sample Beach Fund II | 2026-11-01 | 2026-11-30 | 2026-11-
     expect(new Set(ranks).size).toBe(order.length);
   });
 
+  it.each([
+    ['txn_date', 'effective_date'],
+    ['Transaction date', 'Effective date'],
+    ['Trade date', 'Settlement date'],
+    ['Posting date', 'Value date'],
+    ['Booking date', 'Payment date'],
+    ['Entry date', 'Effective date'],
+  ])('is no "%s" where a "%s" stands beside it', (kept, moved) => {
+    const days = { [kept]: '2026-10-01', [moved]: '2026-10-15' };
+    for (const [one, other] of [
+      [kept, moved],
+      [moved, kept],
+    ] as const) {
+      const { rows } = readList(`
+Fund | Vehicle | ${one} | ${other} | Type | Amount
+Example Growth Partners III | Sample Beach Fund II | ${days[one]} | ${days[other]} | Capital call | 2000000`);
+      expect(rows).toEqual(['2026-10-15 flowType contribution amount 2000000.00']);
+    }
+  });
+
+  it('is the day of the transaction where no other stands beside it', () => {
+    const { rows } = readList(`
+Fund | Vehicle | Transaction date | Type | Amount
+Example Growth Partners III | Sample Beach Fund II | 2026-10-01 | Capital call | 2000000`);
+    expect(rows).toEqual(['2026-10-01 flowType contribution amount 2000000.00']);
+  });
+
   it('says how much where amounts stand under it', () => {
     const { as, rows } = readList(`
 Fund | Vehicle | Commitment | Paid | Received | NAV

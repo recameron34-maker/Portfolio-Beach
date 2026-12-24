@@ -7,10 +7,12 @@ import { placeOf } from './columns.js';
 import { isFundLike, isOurs, isVehicleLike, mostAre } from './contents.js';
 import { coversOf } from './covers.js';
 import type { Length } from './covers.js';
+import { areDaysOfPayments } from './days-of-payments.js';
+import type { DayOver } from './days-of-payments.js';
 import { GIVES_NAME, figureRows, isSomebody, sentence } from './figure-rows.js';
 import type { FigureRows, OverRows } from './figure-rows.js';
-import { OVER_A_YEAR, figureOf, saysLtm, wordsAround } from './figures.js';
-import type { Words } from './figures.js';
+import { OVER_A_YEAR, figureOf, isPaid, saysLtm, wordsAround } from './figures.js';
+import type { Named, Words } from './figures.js';
 import { ONE_QUARTER } from './heading-words.js';
 import { isOtherDay, readHeading, wordsBeside } from './headings.js';
 import { shortOfAYear } from './how-long.js';
@@ -29,6 +31,7 @@ import {
   whyLeftOut,
 } from './read-table.js';
 import type { BookCell } from './reading.js';
+import { namesAQuarter } from './part-of-a-year.js';
 import { recognize } from './recognize.js';
 import type { Asked, ColumnUse, Recognition, SheetContext } from './recognize.js';
 import { REASONS, rowText } from './rows.js';
@@ -36,6 +39,7 @@ import { say, spans, upper } from './say.js';
 import { DAY_OF, IDENTITY, askNames } from './sections.js';
 import { factsAround, isSaidIn } from './sheet-facts.js';
 import type { Fact, SheetFacts } from './sheet-facts.js';
+import { quartersAcross } from './single-quarters.js';
 import { areAddedUp, areSumsOfPeriods, byDay, isSoFar, saysOtherwise } from './sums-by-period.js';
 import { NOT_EVERY_GROUP, isMoney } from './columns.js';
 import type { GridTable, Place, TableColumn } from './table.js';
@@ -113,6 +117,10 @@ interface Kept extends Unit {
   row: number;
 }
 
+/** Whether a row gives what was called or paid out, or names no figure. */
+const isOfPayments = (one: Named | null): boolean =>
+  one === null || one.is === 'moved' || (one.is === 'figure' && isPaid(one.heading));
+
 class ByFigure {
   private readonly side: Unfolded;
   private readonly isDated: boolean;
@@ -138,10 +146,19 @@ class ByFigure {
     return this.table.grid.rows[row]?.[column];
   }
 
+  /** The day over each column that has one. */
+  private days(): DayOver[] {
+    return this.rows.values.flatMap(({ column: { index, heading } }) =>
+      heading.period === null ? [] : [{ day: heading.period, index }],
+    );
+  }
+
   run(): ReadByFigure | null {
     const { table, context, side } = this;
     const { names, kept, day, figures } = side;
     const named = figures.map(({ heading }) => figureOf(heading));
+    // Each amount under a day on which money moved is a payment, and no sum of a period.
+    if (named.every(isOfPayments) && areDaysOfPayments(table, this.days())) return null;
     const moved = named.find((one) => one?.is === 'moved');
     if (moved?.is === 'moved' && !named.some((one) => one?.is === 'figure')) {
       // With a date on each line it is the ledger itself.
@@ -420,6 +437,10 @@ class ByFigure {
 
     const answer = answered(this.context, 'months');
     if (answer === 'twelve') return { units };
+    const lines = units.flatMap(({ places }) =>
+      over.flatMap(({ column }) => places.get(column.index)?.row ?? []),
+    );
+    this.short ??= quartersAcross(this.table, [...new Set(lines)]);
     if (answer === 'quarter' || this.short !== null)
       return this.withoutQuarters(uses, units, open, isOpen);
     return {
@@ -427,10 +448,18 @@ class ByFigure {
       ask: (records) => {
         const [first] = records.filter((unit) => open.some((use) => isOpen(unit, use)));
         if (first === undefined) return undefined;
-        return askMonths(this.namesAQuarter(first, open), (field, { row }) => {
-          const unit = records[row - 1];
-          return unit !== undefined && open.some((use) => use.field === field && isOpen(unit, use));
-        });
+        const { value, day } = first;
+        const named = value.heading.period === null ? day?.says : value.heading.text;
+        return askMonths(
+          this.timeOf(first, open),
+          (field, { row }) => {
+            const unit = records[row - 1];
+            return (
+              unit !== undefined && open.some((use) => use.field === field && isOpen(unit, use))
+            );
+          },
+          named !== undefined && !namesAQuarter(named),
+        );
       },
     };
   }
@@ -439,10 +468,11 @@ class ByFigure {
     return place === undefined ? undefined : this.cellOf(place);
   }
 
-  /** Where a figure is said to be of a quarter: over its column, beside it, or nowhere. */
-  private namesAQuarter({ value, day, places }: Unit, open: readonly ColumnUse[]): string {
+  /** Where the time of a figure is said: over its column, beside it, or nowhere. */
+  private timeOf({ value, day, places }: Unit, open: readonly ColumnUse[]): string {
     const { heading, letter } = value;
-    if (heading.period !== null) return `Column ${letter}, "${heading.text}", names a quarter`;
+    if (heading.period !== null)
+      return `Column ${letter}, "${heading.text}", names a ${namesAQuarter(heading.text) ? 'quarter' : 'date'}`;
     if (day !== null) {
       const at = this.side.day === null ? undefined : places.get(this.side.day.index);
       const cell = at === undefined ? 'The date' : `Cell ${cellReference(at)}`;
@@ -495,7 +525,7 @@ class ByFigure {
         say(
           'one_quarter',
           'note',
-          `${only}: the other figures cover ${this.short === null ? 'one quarter, as you answered' : 'less'}, and the record keeps the last twelve months.`,
+          `${only}: the other figures cover ${this.short === null ? 'one quarter, as you answered' : (this.short.others ?? 'less')}, and the record keeps the last twelve months.`,
         ),
       );
     }

@@ -51,7 +51,7 @@ const OF_FIGURES =
   'nav|value|valuation|fmv|fv|fair value|market value|mark|data|pricing|price|statement|financials|balance|information';
 const AS_OF =
   `${each(OF_FIGURES, 'date|as of|as of date')}|` +
-  'as of|as of date|reporting date|report date|valuation date|period end|period end date|quarter end|quarter end date|statement date|nav date|mark date|measurement date|date of valuation|balance date|position date|effective date|fair value date|fmv date|value as of|data as of|reporting period|reporting quarter|valued as of|valued on|stichtag|date de valorisation';
+  'as of|as of date|reporting date|report date|reference date|valuation date|period end|period end date|quarter end|quarter end date|statement date|nav date|mark date|measurement date|date of valuation|balance date|position date|effective date|fair value date|fmv date|value as of|data as of|reporting period|reporting quarter|valued as of|valued on|stichtag|date de valorisation';
 /** A column of days under one of these is of the commitment, and one of "Y" is not. */
 const SIGNED_ON =
   'admitted|date admitted|admitted on|signed|date signed on|signed on|subscribed|date subscribed|subscribed on|countersigned|date countersigned|countersigned on|accepted|date accepted|accepted on|executed|date executed|executed on|when';
@@ -63,7 +63,7 @@ const SECTOR =
 const GEOGRAPHY =
   'geography|region|country|location|geographic region|geographic focus|headquarters country|headquarters region|headquarters location|headquarters|country region|country headquarters|country of operation|geografie|geographie|land|pays|region geographique|primary geography|primary region';
 const COMMITTED =
-  'commitment|commitment amount|committed|committed capital|capital commitment|capital committed|original commitment|commitment size|our commitment|amount committed|subscription|subscription amount|subscribed|subscribed capital|total capital commitment|zusage|kapitalzusage|engagement';
+  'commitment|commitment amount|committed|committed capital|capital commitment|capital committed|original commitment|commitment size|our commitment|amount committed|subscription|subscription amount|subscribed|subscribed capital|total capital commitment|commitment taken over|commitment acquired|acquired commitment|commitment purchased|purchased commitment|commitment bought|commitment assumed|assumed commitment|zusage|kapitalzusage|engagement';
 /** What a vehicle was given of a deal, or a client of a vehicle. Over percentages "Allocation" is a share. */
 const ALLOCATED =
   'allocated|allocated amount|amount allocated|our allocation|final allocation|allocation amount|allocated commitment|commitment allocation|allocation to vehicle|vehicle allocation';
@@ -246,6 +246,11 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     note: [`${NOTE}|${NEWS}`, `description|detail|status note|purpose|summary|outlook|${WHY}`],
     // "Fund commitment" is what is committed to it, or over names the commitment itself.
     committed: [`${COMMITTED}|${ALLOCATED}`, 'amount|size|fund commitment|allocation'],
+    // What was bought from another investor is stated on the day the price was fixed on.
+    asOf: [
+      `${AS_OF}|value date|date of value`,
+      `${AS_OF_LOOSE}|cut off|cut off date|cut off day|reference date`,
+    ],
     commitmentDate: [
       'commitment date|date of commitment|date committed|subscription date|date of subscription|signing date|date signed|admission date|closing date|initial closing|initial closing date|first closing|first closing date|date closed|closing|commitment closing date|commitment closing|our closing|our closing date',
       `date|inception|inception date|effective date|start date|investment date|${SIGNED_ON}`,
@@ -277,11 +282,11 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       'value|total|gross amount|net|principal|call distribution|contribution distribution|in out|transaction',
     ],
     contribution: [
-      'contribution|capital contribution|capital call|call|called|capital called|drawdown|drawn|paid in|paid in capital|cash out|outflow|cash outflow|funding|funded|amount called|amount invested|invested|contributed|contributed capital|capital contributed|amount contributed|capital drawn|drawn capital|capital in|einzahlung|appel de fonds',
+      'contribution|capital contribution|capital call|call|called|capital called|drawdown|drawn|paid in|paid in capital|cash out|outflow|cash outflow|funding|funded|amount called|amount invested|invested|contributed|contributed capital|capital contributed|amount contributed|capital drawn|drawn capital|capital in|paid to fund|paid to the fund|paid to manager|paid by us|paid in by us|we paid|we put in|put in|money put in|einzahlung|appel de fonds',
       'investment|investment amount|purchase|paid|cost',
     ],
     distribution: [
-      'distribution|capital distribution|distributed|proceeds|distribution received|cash in|inflow|cash inflow|cash distribution|realization|realized proceeds|amount distributed|distributed capital|capital distributed|cash received|capital returned|returned capital|capital out|exit proceeds|sale proceeds|auszahlung|ausschuettung|ausschuttung',
+      'distribution|capital distribution|distributed|proceeds|distribution received|cash in|inflow|cash inflow|cash distribution|realization|realized proceeds|amount distributed|distributed capital|capital distributed|cash received|capital returned|returned capital|capital out|exit proceeds|sale proceeds|back to us|paid back|paid back to us|money back|cash back|came back|returned to us|repaid to us|paid to us|sent back|money returned|we received|we got back|received back|received from fund|received from the fund|received from manager|auszahlung|ausschuettung|ausschuttung',
       'return|receipt|sale|received|return of capital|dividend|dividend income|interest|interest income|income|gain|realized gain|capital gain',
     ],
     fee: ['fee|management fee|fee paid|fee and expense|management fee and expense'],
@@ -291,7 +296,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
   },
   quarter: {
     periodEnd: [
-      `${AS_OF}|test date|testing date|covenant date|covenant test date|calculation date|reference date|quarter|quarter ended|period|period ended|period ending|fiscal quarter|fiscal period|financial period|financial date|financials as of|ltm as of|ltm period|ltm date|ltm end|ltm period end|quartal|trimestre`,
+      `${AS_OF}|test date|testing date|covenant date|covenant test date|calculation date|quarter|quarter ended|period|period ended|period ending|fiscal quarter|fiscal period|financial period|financial date|financials as of|ltm as of|ltm period|ltm date|ltm end|ltm period end|quartal|trimestre`,
       `date|month|month end|end|${YEARS}`,
     ],
     revenueLtm: [
@@ -337,7 +342,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     vehicle: [VEHICLE, OUR_VEHICLE],
     asOf: [
       `${AS_OF}|end date|period ended|period ending|quarter ended|statement period`,
-      'date|to|through|quarter|period|end|last statement|last valuation',
+      'date|to|through|quarter|period|end|last statement|last valuation|year end|fiscal year end|financial year end',
     ],
     periodStart: [
       'period start|period start date|start of period|period begin|start date|begin date',
