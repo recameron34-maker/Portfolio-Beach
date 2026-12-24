@@ -106,6 +106,8 @@ export function timeAhead(text: string, today: string | undefined): Required<Whe
 /** What a title has beside the time of its list. */
 const OF_A_LIST =
   /\b(?:new|our|fund(?= commit)|(?:fund |client )?commitments?|(?:co-?)?investments?|funds|clients|investors|closings|signings|re-?ups|tickets|allocations|list|schedule|for|of|in|the|year|calendar)\b|[,:()]/gi;
+/** The unit of the amounts: "Commitment 2027 ($m)". */
+const IN_BRACKETS = /\([^()\d]*\)/g;
 /** The year of a firm can begin before the year it is called by. */
 const OF_THE_FIRM = /\bfy|\bfiscal|\bfinancial/i;
 /** "31 December 2026" has two numbers beside each other, and the figures of a day are asked for. */
@@ -113,7 +115,7 @@ const isDay = (time: string): boolean =>
   (time.replace(/[qh] ?\d|\d ?[qh]/gi, ' ').match(/\d+/g) ?? []).length > 1;
 /** Whether a tab or a title gives the time of its list, and that has not begun: "2027", "Commitments Q1 2027". */
 export function isListAhead(text: string, today: string | undefined): boolean {
-  const time = text.replace(OF_A_LIST, ' ').trim();
+  const time = text.replace(IN_BRACKETS, ' ').replace(OF_A_LIST, ' ').trim();
   return !OF_THE_FIRM.test(text) && !isDay(time) && timeAhead(time, today) !== null;
 }
 

@@ -106,6 +106,20 @@ describe('a list of what is only meant', () => {
     ]);
   });
 
+  it.each([
+    ['Fund | Vehicle | Approved commitment', COMMITMENTS, 'Approved is not yet signed', 'signed'],
+    ['Client | Vehicle | Approved amount', CLIENTS, 'Approved is not yet signed', 'signed'],
+    ['Fund | Vehicle | Commitment 2027 ($m)', COMMITMENTS, 'That time has not come yet', 'signed'],
+    ['Company | Vehicle | Investment 2027', HOLDINGS, 'That time has not come yet', 'invested'],
+  ])('is known by what stands over its only amounts: %s', (headings, [, ...rows], why, made) => {
+    const reading = read('List', [headings, ...rows]);
+    expect(reading.rows).toEqual([]);
+    const [, , heading = ''] = headings.split(' | ');
+    expect(saidLines(sheetOf(reading))).toEqual([
+      `warning C1: Column C is called "${heading}". ${why}, so nothing on it is read. If these are ${made}, say what its rows are and they are read.`,
+    ]);
+  });
+
   it('is read once a person says what its rows are', () => {
     const choice = { use: true, kind: 'commitment' } as const;
     expect(read('List', ['Approved commitments', ...COMMITMENTS], choice).rows).toHaveLength(2);
@@ -132,6 +146,14 @@ describe('a list that only sounds like it', () => {
     ['Commitments by 31 December 2026', COMMITMENTS],
   ])('is read as before: %s', (title, lines) => {
     expect(read('List', [title, ...lines]).rows).toHaveLength(2);
+  });
+
+  it.each([
+    ['Fund | Vehicle | Commitment 2026 ($m)', COMMITMENTS],
+    ['Fund | Vehicle | Approved commitment | Commitment date', SIGNED],
+    ['Company | Vehicle | Approved amount | Cost', VALUES],
+  ])('is read under %s', (headings, [, ...rows]) => {
+    expect(read('List', [headings, ...rows]).rows).toHaveLength(2);
   });
 
   it('is read where a vehicle has the year in its name', () => {

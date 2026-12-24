@@ -374,19 +374,19 @@ const COMMITTEE = setOf('ic committee board');
 /**
  * Whether a title says that the rows of a kind were approved, and nothing of what came of it:
  * "Approved at IC on 15 December". A list can be approved as well, so the rows or the committee
- * have to be named.
+ * have to be named. A heading over the amounts says it of them: "Approved ($m)".
  */
-export function isOnlyApproved(text: string, kind: BookKind): boolean {
+export function isOnlyApproved(text: string, kind: BookKind, isHeading = false): boolean {
   const deed = DEEDS[kind];
   const plain = text.trim();
   if (deed === undefined || kind === 'cash_flow' || makingOf(plain, kind) !== null) return false;
   const words = wordsOf(plain);
   if (isRemark(plain, words.length)) return false;
-  const isByCommittee = words.some(({ word }) => COMMITTEE.has(word));
+  const isNamed = isHeading || words.some(({ word }) => COMMITTEE.has(word));
   return words.some(
     ({ word }, at) =>
-      (APPROVED.has(word) && (isByCommittee || isOfRows({ words, deed }, at, at + 1, true))) ||
-      (word === 'approvals' && (isByCommittee || words.length === 1)),
+      (APPROVED.has(word) && (isNamed || isOfRows({ words, deed }, at, at + 1, true))) ||
+      (word === 'approvals' && (isNamed || words.length === 1)),
   );
 }
 

@@ -1,11 +1,13 @@
 import type { BookFinding, BookKind } from '@pb/contracts';
+import { isMoney, placeOf } from './columns.js';
+import { bookField } from './kinds.js';
 import { makingOfClients, noClientBy } from './no-client.js';
 import { ONCE_MADE, isOnlyApproved, isProForma, makingOf } from './not-made.js';
 import type { Making } from './not-made.js';
 import { isPlanned } from './plan-words.js';
 import type { BookCell } from './reading.js';
 import type { ColumnUse } from './recognize.js';
-import { say } from './say.js';
+import { say, upper } from './say.js';
 import { isListAhead } from './still-to-come.js';
 import type { GridTable, TableColumn } from './table.js';
 import { isGap } from './values.js';
@@ -59,12 +61,17 @@ function saysWhich(table: GridTable, column: TableColumn, kind: BookKind): boole
 export const tellsWhich = (table: GridTable, kind: BookKind): boolean =>
   table.columns.some((column) => saysWhich(table, column, kind));
 
-/** Whether some row has a value, or money that has moved, by a column that is read. */
-const hasMoved = (table: GridTable, columns: readonly ColumnUse[]): boolean =>
+/** Whether some row has a value, or money that has moved, by a column that is read and not of a time to come. */
+const hasMoved = (
+  table: GridTable,
+  columns: readonly ColumnUse[],
+  today: string | undefined,
+): boolean =>
   columns.some(
-    ({ field, column: { index } }) =>
+    ({ field, column: { index, heading } }) =>
       field !== null &&
       ONCE_MADE.has(field) &&
+      !isListAhead(heading.text, today) &&
       rowsOf(table).some((row) => /[1-9]/.test(row[index]?.text ?? '')),
   );
 
@@ -92,6 +99,17 @@ type Before = 'approved' | 'ahead';
 /** A text over a table or its name, how to say where it stands, and its cell. */
 type SaidAt = readonly [text: string, says: string, cell: string | null];
 
+/** What stands over the only amount of a list says it of every row: "Approved commitment", "Commitment 2027". */
+function overAmounts(kind: BookKind, columns: readonly ColumnUse[]): readonly SaidAt[] {
+  const amounts = columns.filter(({ field: key }) => {
+    const field = key === null ? undefined : bookField(kind, key);
+    return field !== undefined && isMoney(field);
+  });
+  const [{ column } = {}, another] = amounts;
+  if (column === undefined || another !== undefined) return [];
+  return [[column.heading.text, `${upper(placeOf(column))} is called`, column.cell]];
+}
+
 /** What to say of a sheet whose nearest title or name says that its rows were not made, or that some were not. */
 export function notMadeSheet(
   table: GridTable,
@@ -102,19 +120,23 @@ export function notMadeSheet(
   const none = NO_RECORD[kind];
   if (none === undefined) return null;
   // "Proposals" over investments with a value names what is proposed for them.
-  const isMade = hasMoved(table, columns) || isOfYears(table, columns);
+  const isMade = hasMoved(table, columns, today) || isOfYears(table, columns);
   const isOpen = MADE_ONCE.has(kind) && !isMade && !hasOwnDay(columns, kind);
+  const beforeOf = (text: string, isHeading = false): Before | null => {
+    if (!isOpen) return null;
+    if (isOnlyApproved(text, kind, isHeading)) return 'approved';
+    return isListAhead(text, today) ? 'ahead' : null;
+  };
   const sayingOf = (text: string): Making | Before | null => {
     const making = kind === 'client' ? makingOfClients(text) : makingOf(text, kind);
     if (making !== null) return making === 'meant' && isMade ? null : making;
-    if (!isOpen) return null;
-    if (isOnlyApproved(text, kind)) return 'approved';
-    return isListAhead(text, today) ? 'ahead' : null;
+    return beforeOf(text);
   };
-  const said = places.find(([text]) => sayingOf(text) !== null);
+  const title = places.find(([text]) => sayingOf(text) !== null);
+  const said = title ?? overAmounts(kind, columns).find(([text]) => beforeOf(text, true) !== null);
   if (said === undefined) return null;
   const [text, says, cell] = said;
-  const making = sayingOf(text);
+  const making = title === undefined ? beforeOf(text, true) : sayingOf(text);
   if (making === null || making === 'made' || tellsWhich(table, kind)) return null;
   const before: Readonly<Record<string, string>> = {
     approved: `Approved is not yet ${none.made}`,
