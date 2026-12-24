@@ -367,6 +367,8 @@ export const bookColumn = z.object({
   samples: z.array(z.string()),
   /** The page of a paper the figure stands on. A column of a sheet has none. */
   page: z.number().int().min(1).optional(),
+  /** "C12": the cell the figure stands in, on a sheet that is read by its labels as a paper is. */
+  cell: z.string().optional(),
   /** Where it stands on that page, when it is known. */
   place: bookPlace.optional(),
   /** A person gave it from that page, by pointing at it there or by typing it. */

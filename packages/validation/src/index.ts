@@ -48,7 +48,9 @@ export { askedOfList } from './book/terms.js';
 export { Unlisted } from './book/unlisted.js';
 export { dateParts, placesOfQuantity, tooManyFor } from './book/values.js';
 export type { DateParts } from './book/values.js';
-export { readBookFile } from './book/read-file.js';
+export { ownSheetsOf, readBookFile } from './book/read-file.js';
+export { sheetNotes } from './book/read-table.js';
+export { mergedRanges } from './book/table.js';
 export {
   ControlTotals,
   ROW_COUNT,

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { columnLines, gridOf, LISTS, readSheets, saidLines, sheetOf } from './fixtures.js';
 import { BOOK_KIND_ORDER, BOOK_KIND_SPECS, bookFieldsOf } from './kinds.js';
 import type { BookField } from './kinds.js';
+import { ownSheetsOf } from './read-file.js';
 import type { BookCell, BookGrid } from './reading.js';
 import { valueKindOf } from './value-kinds.js';
 
@@ -124,6 +125,19 @@ describe('the workbook the portal gives out', () => {
     expect(reading.rows.map(({ kind }) => kind)).toEqual(
       BOOK_KIND_ORDER.filter((kind) => filled.has(kind)),
     );
+  });
+
+  it('is known as the portal\u2019s own, every sheet of it, and no file of a team is', () => {
+    const own = BOOK_KIND_ORDER.map((kind) => sheetFor(kind, []));
+    expect(ownSheetsOf(own, 'Workbook.xlsx')).toEqual(new Set(own));
+    const theirs = [
+      gridOf('PCAP Q2 2026', [['Capital account statement'], ['Closing balance', '4,550,000']]),
+      gridOf('Payments', [
+        ['Date', 'Amount'],
+        ['2026-05-20', '500,000'],
+      ]),
+    ];
+    expect(ownSheetsOf(theirs, 'From the manager.xlsx')).toEqual(new Set());
   });
 
   it('takes nothing from the sheet in front that says what the file is', () => {

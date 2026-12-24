@@ -237,6 +237,12 @@ function entriesOf(
   return only || isWorkbook(entries) ? entries : exact;
 }
 
+/** The sheets of a file that are the portal's own: of its entry workbook, or of a template it gives out. */
+export function ownSheetsOf(grids: readonly BookGrid[], fileName: string): ReadonlySet<BookGrid> {
+  const entries = entriesOf(grids, fileName);
+  return new Set(isTemplate(grids) || isWorkbook(entries) ? grids : entries.keys());
+}
+
 /** A sheet of the portal's own workbook, unless a person says it is something else. */
 function entryDraft(
   grid: BookGrid,

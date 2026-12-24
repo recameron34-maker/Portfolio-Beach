@@ -1,5 +1,5 @@
 import { D } from '@pb/calc';
-import { cellReference } from '@pb/xlsx';
+import { cellReference, columnLetters } from '@pb/xlsx';
 import type {
   BookColumn,
   BookFinding,
@@ -42,7 +42,7 @@ import type { ReadFigure } from './odd-figures.js';
 import { BOOK_ANSWERS, answerTo, scaleOf } from './questions.js';
 import type { BookQuestion } from './questions.js';
 import { cityAndCountry } from './cities.js';
-import type { BookCell, BookReadRow } from './reading.js';
+import type { BookCell, BookGrid, BookReadRow } from './reading.js';
 import type { ColumnUse, Recognition } from './recognize.js';
 import { settleCurrencies } from './row-currency.js';
 import type { RowSaid } from './row-currency.js';
@@ -129,8 +129,13 @@ export function columnOf(table: GridTable, column: TableColumn, read?: ReadColum
   };
 }
 
+/** Some rows of a sheet and the columns of it that are read. */
+interface CellsRead extends Pick<GridTable, 'grid' | 'top' | 'end' | 'origin'> {
+  columns: readonly { letter: string }[];
+}
+
 /** What a workbook hides of a table. It is read like the rest, so a person must know it is there. */
-function hiddenIn({ grid, top, end, columns }: GridTable): BookFinding[] {
+function hiddenIn({ grid, top, end, columns }: CellsRead): BookFinding[] {
   const { hidden } = grid;
   if (hidden === undefined) return [];
   const findings: BookFinding[] = [];
@@ -154,7 +159,7 @@ function hiddenIn({ grid, top, end, columns }: GridTable): BookFinding[] {
  * The formulas of a table whose results the file does not hold, as a program leaves them that
  * writes formulas and works none out. A total or a column of them would else go without a word.
  */
-function unsavedIn({ grid, top, end, origin }: GridTable): BookFinding[] {
+function unsavedIn({ grid, top, end, origin }: CellsRead): BookFinding[] {
   // A table put together from one laid out another way: the sheet's own says it.
   if (origin !== undefined) return [];
   const cells: string[] = [];
@@ -194,6 +199,14 @@ export const tableNotes = (table: GridTable): BookFinding[] => [
   ...hiddenIn(table),
   ...unsavedIn(table),
 ];
+
+/** The same of a sheet, or of some rows of it, that is read as a page and not as a table. */
+export function sheetNotes(grid: BookGrid, top = 0, end = grid.rows.length): BookFinding[] {
+  const width = Math.max(0, ...grid.rows.map((row) => row.length));
+  const columns = Array.from({ length: width }, (_, column) => ({ letter: columnLetters(column) }));
+  const read = { grid, top, end, columns };
+  return [...hiddenIn(read), ...unsavedIn(read)];
+}
 
 /* ---- Questions about how a sheet is written ---- */
 
