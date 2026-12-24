@@ -37,6 +37,8 @@ import { namesInPart, withoutOthers } from './names-in-title.js';
 import type { NameInTitle } from './names-in-title.js';
 import { isNoName } from './no-name.js';
 import type { BookCell } from './reading.js';
+import { signsAround } from './sign-words.js';
+import type { SignsSaid } from './sign-words.js';
 import { filledIn, titlesOver } from './table.js';
 import type { GridTable, PlacedCell } from './table.js';
 import { WHAT_IT_IS } from './title-words.js';
@@ -122,6 +124,8 @@ export interface SheetFacts {
   figures: readonly Fact[];
   /** The titles of a table that was put together, and has none of its own. */
   titles?: readonly string[];
+  /** What a minus and brackets mean, where a line says it. */
+  signs?: SignsSaid;
   /** What the other pages of the workbook say of all its sheets, for what this one does not say. */
   elsewhere?: SaidElsewhere | undefined;
 }
@@ -632,6 +636,13 @@ export function factsAround(
   }
   joinParts(found, unread);
   if (found.year !== null) unread.day ??= found.year;
+  const signs = signsAround([
+    ...pairs.flatMap(({ label, value: { text }, from }) => [
+      { text, from },
+      { text: `${label}: ${text}`, from },
+    ]),
+    ...lines,
+  ]);
   const { start, open, otherDays, years } = found;
   // One place that says it is enough, and two over one table cannot both be true.
   const [first] = units;
@@ -656,6 +667,7 @@ export function factsAround(
     names,
     phrases,
     figures,
+    ...(signs === undefined ? {} : { signs }),
   };
 }
 

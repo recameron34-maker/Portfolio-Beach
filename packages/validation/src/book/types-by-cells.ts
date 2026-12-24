@@ -7,7 +7,7 @@ import { amountIn } from './ledger-form.js';
 import { isBroughtForward } from './no-payment.js';
 import type { ColumnUse } from './recognize.js';
 import type { GridTable, TableColumn } from './table.js';
-import { termOf } from './terms.js';
+import { termOf, valueNamed } from './terms.js';
 import type { TermWords } from './terms.js';
 import { dateParts, isGap } from './values.js';
 
@@ -29,6 +29,7 @@ const HOW_FAR: ReadonlySet<string> = new Set(
 function saidOf(text: string, types: TermWords): 'type' | 'line' | null {
   if (termOf(text, types) !== null) return 'type';
   if (isValueNow(text) || isBroughtForward(text)) return 'line';
+  if (valueNamed(text, types) !== null) return 'line';
   const line = ledgerLineOf(text, types);
   return line === null || (line.is === 'total' && line.rest !== '') ? null : 'line';
 }

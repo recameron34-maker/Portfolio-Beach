@@ -1,5 +1,6 @@
 import type { BookKind } from '@pb/contracts';
 import { headingKey, readHeading } from './headings.js';
+import { OF_ITS_EXIT } from './in-pipeline.js';
 import { BOOK_KIND_SPECS } from './kinds.js';
 import type { LineOver } from './line-over.js';
 import { isHowItDoes } from './on-plan.js';
@@ -41,7 +42,9 @@ export const wordSet = (words: string): ReadonlySet<string> =>
   new Set(words.split(' ').map(headingKey));
 
 /** Words for what is planned, beside the ones that every heading is read by ("budget", "forecast"). */
-const PLANNED = wordSet('expected expectation anticipated upcoming future outlook tentative');
+const PLANNED = wordSet(
+  'expected expect expectation anticipated upcoming future outlook planning guidance tentative',
+);
 /** Words that say so only beside others that say "actual". */
 const LOOSELY = wordSet('estimated model modelled modeled assumed assumption target');
 /** Words for something that is named and has not happened, and what can still be missing for it. */
@@ -85,7 +88,7 @@ const NEUTRAL = wordSet(
     'closing realization sale fee valuation nav result data period financial performance metric ' +
     'kpi quarter year month annual quarterly monthly full next remaining only draft final ' +
     'approved unapproved revised latest updated original initial management sponsor gp board our ' +
-    'the of for and or in only case scenario version v1 v2 v3 v4',
+    'the of for and or in only case scenario version v1 v2 v3 v4 what we liquidity',
 );
 const A_CASE =
   /^(?:(?:base|upside|downside|management|sponsor|gp|underwriting|lender|bank|stress|best|worst|low|high|mid|bear|bull) case|(?:scenario|case) [a-z\d]{1,2})$/i;
@@ -94,7 +97,7 @@ const PLAN_ALONE = /^(?:the )?plans?$/i;
 const LONGEST_SAID = 60;
 /** Most texts of a file are none of these, and a heading takes longer to read than this. */
 const COULD_SAY =
-  /forecast|fcst|budget|proj|plan|expect|anticipat|upcoming|future|outlook|tentative|case|scenario|est|model|assum|target|underwrit|\d\d ?[befp]\b/i;
+  /forecast|fcst|budget|proj|plan|expect|anticipat|upcoming|future|outlook|guidance|tentative|case|scenario|est|model|assum|target|underwrit|\d\d ?[befp]\b/i;
 const COULD_AWAIT =
   /pending|propos|schedul|prospect|pipeline|unpaid|unsettled|unsigned|indicativ|verbal|soft|^(?:not|to be|yet|awaiting|waiting|subject) /i;
 
@@ -150,5 +153,7 @@ export function planOf(
   if (isOfPlans(kind))
     return THE_BASE.test(whole.trim()) ? 'actual' : isOtherCase(whole) ? 'planned' : null;
   if (isActual(whole)) return 'actual';
+  // "Planned exits" stands over what is still held.
+  if (kind === 'holding' && OF_ITS_EXIT.test(whole)) return null;
   return isPlanned(whole, isLoose || label !== null, kind) ? 'planned' : null;
 }

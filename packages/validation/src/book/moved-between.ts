@@ -24,6 +24,9 @@ const AT_FIRST =
 const AT_LAST = /^(?:closing|close|ending|end|current|latest|new|after|now|today|cf|eop|eoq|eoy)$/;
 const OF_TIME =
   /^(?:at|as|of|on|the|in|for|per|to|this|period|quarter|month|year|half|date|day|brought|carried|forward|q[1-4]|h[12]|balance|balances|usd|eur|gbp|chf|m|mm|mn|k|bn|\d+)$/;
+/** A month by itself, as in "30 Jun" where the year stands in the title. */
+const A_MONTH =
+  /^(?:jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)(?:uary|ruary|ch|il|e|y|ust|tember|ober|ember)?$/;
 
 /** A heading as a balance: what it is of, and the time it says. */
 interface Balance {
@@ -45,7 +48,7 @@ function balanceOf(column: TableColumn): Balance {
   return {
     column,
     name: words
-      .filter((word) => ![AT_FIRST, AT_LAST, OF_TIME].some((of) => of.test(word)))
+      .filter((word) => ![AT_FIRST, AT_LAST, OF_TIME, A_MONTH].some((of) => of.test(word)))
       .join(' '),
     side: isFirst === isLast ? null : isFirst ? 'first' : 'last',
     day: dayOf(heading),
@@ -84,11 +87,9 @@ export function movedBetween(
 ): Moved[] {
   const balances = table.columns.filter(isOfNumbers).map(balanceOf);
   const found: Moved[] = [];
-  balances.forEach((one, i) => {
-    // The next one of the same balance: a list can go on from there to a third.
-    const j = balances.findIndex((other, at) => at > i && areOneBalance(one, other));
-    const other = balances[j];
-    if (other === undefined || j < i + 2) return;
+  const take = (i: number, j: number): boolean => {
+    const [one, other] = [balances[i], balances[j]];
+    if (one === undefined || other === undefined || j < i + 2) return false;
     const between = balances.slice(i + 1, j).map(({ column }) => column);
     const isTurned = one.side === 'last' || other.side === 'first' || isAfter(one.day, other.day);
     const inTurn = isTurned
@@ -101,7 +102,7 @@ export function movedBetween(
       ),
     );
     const isSaid = one.side !== null && other.side !== null;
-    if (made === null && !isSaid) return;
+    if (made === null && !isSaid) return false;
     const moved = made === null ? between : made.flatMap((at) => between[at] ?? []);
     found.push({
       ends: [one.column, other.column],
@@ -112,9 +113,27 @@ export function movedBetween(
       between: new Set(moved.map(({ index }) => index)),
       isProven: made !== null,
     });
+    return true;
+  };
+  balances.forEach((one, i) => {
+    // The next one of the same balance: a list can go on from there to a third.
+    take(
+      i,
+      balances.findIndex((other, at) => at > i && areOneBalance(one, other)),
+    );
   });
+  // "Opening" can come to a plain "NAV", which the amounts must prove.
+  const first = balances.findIndex(({ side, name }) => side === 'first' && name === '');
+  if (found.length === 0 && first >= 0)
+    for (let last = balances.length - 1; last > first + 1; last -= 1)
+      if (isPlainValue(balances[last]) && take(first, last)) break;
   return found;
 }
+/** Whether a balance is what an account is worth, and says no time. */
+const isPlainValue = (balance: Balance | undefined): boolean =>
+  balance?.side === null &&
+  balance.day === null &&
+  fieldsOfHeading('statement', balance.column.heading).some(({ field }) => field === 'value');
 const isAfter = (day: string | null, other: string | null): boolean =>
   day !== null && other !== null && day > other;
 

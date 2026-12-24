@@ -98,3 +98,56 @@ Trial Parcel Lockers | Demo Summit Partners | 2026-01-03 |`;
     expect(stagesOf(lines)).toEqual(['none', 'none']);
   });
 });
+
+describe('the day on a list of deals that were turned down', () => {
+  const dealsOf = (heading: string, tab: string, stage = ''): ReturnType<typeof readSheets> =>
+    readSheets([
+      drawnSheet(
+        tab,
+        `
+${heading} | Deal | Sponsor | Sector${stage === '' ? '' : ' | Stage'}
+2026-01-22 | Sample Dental Group | Mock Ridge Capital | Healthcare${stage === '' ? '' : ` | ${stage}`}
+2026-02-17 | Trial Parcel Lockers | Demo Summit Partners | Industrials${stage === '' ? '' : ` | ${stage}`}
+`,
+      ),
+    ]);
+  const receivedOf = (reading: ReturnType<typeof readSheets>): (string | null | undefined)[] =>
+    reading.rows.map(({ values }) => values.receivedDate);
+
+  it.each([
+    ['Date', 'Passed 2026', ''],
+    ['When', 'What we turned down', ''],
+    ['Date', 'Dead deals', ''],
+    ['Day', 'Closed deals', ''],
+    ['Date', 'Deals', 'Passed'],
+    ['Date', 'Deals', 'Closed'],
+  ])('is asked under "%s" on "%s" %s', (heading, tab, stage) => {
+    const reading = dealsOf(heading, tab, stage);
+    expect(receivedOf(reading)).toEqual([undefined, undefined]);
+    expect(sheetOf(reading).needs.map(({ field }) => field)).toEqual(['receivedDate']);
+  });
+
+  it('says what the column can be, and what to do', () => {
+    expect(sheetOf(dealsOf('Date', 'Passed 2026')).needs).toMatchObject([
+      {
+        reason:
+          'Column A, "Date", can be the day each deal came in, or the day it was turned down. If it is the day they came in, choose "Date received" for the column. If not, give the day here.',
+      },
+    ]);
+  });
+
+  it.each([
+    ['Date received', 'Passed 2026', ''],
+    ['Received', 'Dead deals', ''],
+    ['Date', 'Pipeline', ''],
+    ['Date', 'Deal log 2026', ''],
+    ['Date', 'Deals seen', ''],
+    ['Date', 'Live deals, excluding passed', ''],
+    ['Date', 'New deals', ''],
+    ['Date', 'Screening', ''],
+    ['Date', 'Deals passed by the committee', ''],
+    ['Date', 'Pipeline', 'Screening'],
+  ])('is the day they came in under "%s" on "%s" %s', (heading, tab, stage) => {
+    expect(receivedOf(dealsOf(heading, tab, stage))).toEqual(['2026-01-22', '2026-02-17']);
+  });
+});

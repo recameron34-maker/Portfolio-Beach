@@ -609,17 +609,22 @@ function leavePlanned(draft: Draft, { fileName, only }: SheetContext): void {
   const { recognition, table, entry, choice, titleRows } = draft;
   if (recognition === null || table === null || entry !== undefined) return;
   if (choice?.kind !== undefined) return;
-  // What its name says tells more than that its figures run past today.
-  const isOpen = recognition.finding?.code === RUNS_AHEAD;
-  const of = isOpen ? { ...recognition, use: true } : recognition;
-  const finding = plannedSheet(table, of, { titleRows, fileName, only });
-  if (finding === null || (isOpen && finding.code !== 'planned')) return;
+  // What its name says tells more than that its figures run past today, or that its rows could be two things.
+  const { kind, or } = recognition;
+  const isOpen = or !== undefined || recognition.finding?.code === RUNS_AHEAD;
+  const [found] = [kind, ...(or === undefined ? [] : [or])].flatMap((one) => {
+    const of = isOpen ? { ...recognition, kind: one, use: true } : recognition;
+    const finding = plannedSheet(table, of, { titleRows, fileName, only });
+    return finding === null || (isOpen && finding.code !== 'planned') ? [] : [{ of, finding }];
+  });
+  if (found === undefined) return;
+  const { of, finding } = found;
   if (finding.code !== 'planned') {
     draft.among = finding;
     return;
   }
   draft.turned = null;
-  draft.recognition = { ...recognition, use: false, confidence: 'unsure', finding };
+  draft.recognition = { ...of, use: false, confidence: 'unsure', finding };
 }
 
 /** Whether a sheet is left out because its figures are planned. */
