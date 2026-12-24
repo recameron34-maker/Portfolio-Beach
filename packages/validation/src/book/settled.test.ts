@@ -317,6 +317,50 @@ describe('"Fund" beside the companies', () => {
     }
   });
 
+  it('is the vehicle beside a column of deals too, when it names our own', () => {
+    for (const heading of ['Deal', 'Deal name', 'Investment']) {
+      const reading = readSheets(
+        gridOf('Data', [
+          [heading, 'Fund', 'Call date', 'Amount'],
+          ['Trial Cedar Holdings', 'Sample Beach Co-Invest I', '2026-01-15', '2500000'],
+          ['Trial Oak Group', 'Sample Beach Co-Invest II', '2026-02-15', '1500000'],
+        ]),
+      );
+      expect(columnLines(sheetOf(reading)).slice(0, 2)).toEqual([
+        `A ${heading}: company`,
+        'B Fund: vehicle',
+      ]);
+    }
+    // One that is no vehicle of ours by its name stays the fund it says.
+    const theirs = readSheets(
+      gridOf('Data', [
+        ['Deal', 'Fund', 'Call date', 'Amount'],
+        ['Trial Cedar Holdings', 'Example Growth III', '2026-01-15', '2500000'],
+        ['Trial Oak Group', 'Mock Alder Fund IV', '2026-02-15', '1500000'],
+      ]),
+    );
+    expect(columnLines(sheetOf(theirs))[1]).toBe('B Fund: fund');
+  });
+
+  it('makes what our own vehicles committed a holding, and no deal still to come', () => {
+    const list = (last: string, ...cells: string[]) =>
+      readSheets(
+        gridOf('Data', [
+          ['Deal', 'Fund', 'Commitment', last],
+          ['Trial Cedar Holdings', 'Sample Beach Co-Invest I', '2500000', cells[0] ?? ''],
+          ['Trial Oak Group', 'Sample Beach Co-Invest II', '1500000', cells[1] ?? ''],
+        ]),
+      ).rows.map(
+        ({ kind, values }) => `${kind}: ${values.company ?? values.name} ${values.vehicle}`,
+      );
+    expect(list('Date', '2025-01-15', '2024-06-30')).toEqual([
+      'holding: Trial Cedar Holdings Sample Beach Co-Invest I',
+      'holding: Trial Oak Group Sample Beach Co-Invest II',
+    ]);
+    // With a stage they are in the pipeline, whoever they are meant for.
+    expect(list('Stage', 'Diligence', 'IC').every((line) => line.startsWith('deal: '))).toBe(true);
+  });
+
   it('is the vehicle beside the underlying fund of a commitment too', () => {
     const reading = readSheets(
       gridOf('Commitments', [
@@ -329,6 +373,24 @@ describe('"Fund" beside the companies', () => {
       'B Underlying Fund: fund',
       'C Commitment: committed',
     ]);
+  });
+
+  it('is the vehicle of two of that name where it holds our own, whichever comes first', () => {
+    const OURS = ['Sample Beach Fund of Funds II', 'Sample Beach Fund of Funds III'];
+    const THEIRS = ['Example Ridgeline Fund VI', 'Mock Alder Growth III'];
+    const list = (heads: [string, string], names: [string, string][]) =>
+      readSheets(
+        gridOf('Data', [
+          [...heads, 'Commitment', 'Called', 'NAV'],
+          ...names.map((pair, i) => [...pair, `${i + 9}000000`, '4000000', '5000000']),
+        ]),
+      ).rows.map(({ kind, values }) => `${kind}: ${values.vehicle} in ${values.fund}`);
+    const pairs = OURS.flatMap((our) => THEIRS.map((their): [string, string] => [our, their]));
+    const expected = pairs.map(([our, their]) => `commitment: ${our} in ${their}`);
+    expect(list(['Fund', 'Fund'], pairs)).toEqual(expected);
+    const turned = pairs.map(([our, their]): [string, string] => [their, our]);
+    expect(list(['Fund', 'Fund'], turned)).toEqual(expected);
+    expect(list(['Fund', 'Fund name'], turned)).toEqual(expected);
   });
 
   it('is the sponsor’s own when it goes by the sponsor’s name', () => {
@@ -421,18 +483,34 @@ describe('a column with nothing in it', () => {
 });
 
 describe('a pivot table', () => {
+  const PIVOT = gridOf('Sheet4', [
+    ['Row Labels', 'Sum of Cost', 'Sum of Fair Value'],
+    ['Sample Beach I', '30000000', '33000000'],
+    ['Sample Beach II', '5000000', '5500000'],
+    ['Grand Total', '35000000', '38500000'],
+  ]);
   it('is left out for sure, because it adds up what another sheet has', () => {
-    const reading = readSheets(
-      gridOf('Sheet4', [
-        ['Row Labels', 'Sum of Cost', 'Sum of Fair Value'],
-        ['Sample Beach I', '30000000', '33000000'],
-        ['Sample Beach II', '5000000', '5500000'],
-        ['Grand Total', '35000000', '38500000'],
-      ]),
-    );
+    const tracker = gridOf('Tracker', [
+      ['Vehicle', 'Company', 'Cost', 'Fair Value'],
+      ['Sample Beach I', 'Trial Cedar Holdings', '30000000', '33000000'],
+      ['Sample Beach II', 'Trial Oak Foods', '5000000', '5500000'],
+    ]);
+    const reading = readSheets([tracker, PIVOT]);
+    expect(sheetOf(reading, 'Sheet4')).toMatchObject({
+      use: false,
+      confidence: 'sure',
+      rowCount: 3,
+    });
+    expect(saidLines(sheetOf(reading, 'Sheet4'))).toEqual([
+      'note: It is a pivot table: it adds up rows that stand on another sheet.',
+    ]);
+    expect(reading.rows.filter(({ sheet }) => sheet === 'Sheet4')).toEqual([]);
+  });
+  it('speaks of no other sheet where its file has none', () => {
+    const reading = readSheets(PIVOT);
     expect(sheetOf(reading)).toMatchObject({ use: false, confidence: 'sure', rowCount: 3 });
     expect(saidLines(sheetOf(reading))).toEqual([
-      'note: It is a pivot table: it adds up rows that stand on another sheet.',
+      'note: It is a pivot table: it adds up rows that are not in this file, so nothing on it is read. If it has a line for each investment, say what they are to have them read.',
     ]);
     expect(rowLines(reading)).toEqual([]);
   });

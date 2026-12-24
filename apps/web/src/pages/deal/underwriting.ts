@@ -77,6 +77,7 @@ export const METRIC_REASON_TEXT: Readonly<
   missing_plan_figure: 'The plan has no figure here.',
   missing_actual: 'No approved figure this quarter.',
   non_positive_plan: 'The plan figure is zero or less.',
+  other_currency: 'The quarter is reported in another currency than the plan.',
 };
 
 /** Why the value creation against plan is not calculable; the first two in the Since entry card's words. */
@@ -90,6 +91,7 @@ export const PROGRESS_REASON_TEXT: Readonly<
   non_positive_ebitda: 'EBITDA is zero or less.',
   // The planned bridge runs to the planned exit, which a plan may stop before.
   missing_plan_figure: 'The plan has no EBITDA or net debt at the planned exit.',
+  other_currency: 'The plan, the entry snapshot and this quarter are not all in one currency.',
 };
 
 /** Said of our own payments, by the path and by the IRR alike (docs/08 section 18). */

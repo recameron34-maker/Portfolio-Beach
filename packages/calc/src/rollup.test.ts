@@ -180,6 +180,40 @@ describe('valueCreationRollup: the portfolio (docs/08 section 8)', () => {
     );
   });
 
+  it('sums what the exchange rate did over the rows that have it, a fifth part of the gain', () => {
+    fc.assert(
+      fc.property(positions, fc.array(part, { minLength: 9, maxLength: 9 }), (rows, moved) => {
+        // Every other split row is of another currency: a part of its other is the exchange rate's.
+        const mixed = rows.map((p, i): RollupPosition => {
+          if (p.gainByDriver === null || i % 2 === 1) return p;
+          const other = D(p.gainByDriver.other).minus(moved[i]!);
+          return {
+            ...p,
+            gainByDriver: { ...p.gainByDriver, other: s(other), exchangeRate: s(moved[i]!) },
+          };
+        });
+        const { gainByDriver, gain } = valueCreationRollup(mixed, BANDS).portfolio;
+        const of = mixed.filter((p) => p.gainByDriver?.exchangeRate !== undefined);
+        // Left out, not zero, where every position is in the currency of the rows.
+        if (of.length === 0) {
+          expect(gainByDriver ?? {}).not.toHaveProperty('exchangeRate');
+          return;
+        }
+        const g = gainByDriver!;
+        expect(g.exchangeRate).toBe(s(sum(of, (p) => p.gainByDriver!.exchangeRate!)));
+        expect(
+          D(g.ebitdaGrowth)
+            .plus(g.multipleExpansion)
+            .plus(g.debtPaydown)
+            .plus(g.other)
+            .plus(g.exchangeRate!)
+            .eq(gain!),
+        ).toBe(true);
+      }),
+      { numRuns: 100 },
+    );
+  });
+
   it('adds up over any split of the rows, which is what makes a filtered view exact', () => {
     fc.assert(
       fc.property(

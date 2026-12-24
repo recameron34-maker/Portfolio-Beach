@@ -36,9 +36,11 @@ import { ProblemError } from '../common/problem.js';
 import { DbService } from '../db/db.service.js';
 import { loadInvestmentRows } from '../portfolio/loaders.js';
 import { str } from '../portfolio/metrics.js';
+import { bookCurrencyOf } from '../portfolio/money.js';
+import type { CurrencyDefinitions } from '../portfolio/money.js';
 
 /** Calculation settings from config/definitions.json (docs/03 section 4); only the keys this service reads. */
-interface Definitions {
+interface Definitions extends CurrencyDefinitions {
   priorYearPeriodEndToleranceDays?: number;
   /** Base rate code to annual rate (decimal). Absent from the prototype config, so no all-in coupon is calculable. */
   baseRates?: Record<string, unknown>;
@@ -55,6 +57,8 @@ type CreditQuarterRow = CreditDetail['quarters'][number];
  */
 interface QuarterSource {
   periodEnd: string;
+  /** The currency the company reports it in. */
+  currency: string;
   isEntrySnapshot: boolean;
   status: string;
   revenueLtm: string | null;
@@ -172,10 +176,18 @@ function sourceOf(row: QuarterSource): QuarterLineage | null {
   };
 }
 
-/** A quarter with its ratios; the year-on-year columns compare against the matched prior-year row. */
-function quarterRow(row: QuarterSource, prior: QuarterSource | null): QuarterRow {
+/**
+ * A quarter with its ratios; the year-on-year columns compare against the matched prior-year row,
+ * which is in the same currency (docs/08 rule 19.7).
+ */
+function quarterRow(
+  row: QuarterSource,
+  prior: QuarterSource | null,
+  bookCurrency: string,
+): QuarterRow {
   return {
     periodEnd: row.periodEnd,
+    ...(row.currency === bookCurrency ? {} : { currency: row.currency }),
     isEntrySnapshot: row.isEntrySnapshot,
     status: row.status,
     revenueLtm: row.revenueLtm,
@@ -198,7 +210,8 @@ function quarterRow(row: QuarterSource, prior: QuarterSource | null): QuarterRow
  * Growth and multiple change since entry, from the latest approved quarter on or before the as-of
  * date. Not calculable without a snapshot or a quarter, and not calculable while the snapshot is
  * dated after the as-of date: a forward-dated snapshot is still returned as `entry` so the tab can
- * show it, but it is no basis for a comparison as of an earlier date (forward_entry_snapshot).
+ * show it, but it is no basis for a comparison as of an earlier date (forward_entry_snapshot). Nor
+ * is one in another currency for a growth, while a multiple of each has none to differ in.
  */
 function sinceEntryOf(
   rows: readonly QuarterSource[],
@@ -208,10 +221,11 @@ function sinceEntryOf(
   if (entry === null || entry.periodEnd > asOf) return null;
   const latest = latestPeriod(withCalcStatus(rows), asOf);
   if (latest === null) return null;
+  const base = entry.currency === latest.currency ? entry : null;
   return {
     periodEnd: latest.periodEnd,
-    revenueGrowth: str(growthSinceEntry(latest.revenueLtm, entry.revenueLtm)),
-    ebitdaGrowth: str(growthSinceEntry(latest.ebitdaLtm, entry.ebitdaLtm)),
+    revenueGrowth: str(growthSinceEntry(latest.revenueLtm, base?.revenueLtm ?? null)),
+    ebitdaGrowth: str(growthSinceEntry(latest.ebitdaLtm, base?.ebitdaLtm ?? null)),
     multipleDelta: str(multipleDelta(evMultiple(latest), evMultiple(entry))),
     evToEbitdaAtEntry: str(evMultiple(entry)),
     netDebtToEbitdaAtEntry: str(leverage(entry)),
@@ -421,11 +435,13 @@ export class PerformanceService {
         this.definitions.priorYearPeriodEndToleranceDays,
         'priorYearPeriodEndToleranceDays',
       );
+      const bookCurrency = bookCurrencyOf(this.definitions);
 
       const q = schema.quarterlyPerformance;
       const operatingRows: QuarterSource[] = await tx
         .select({
           periodEnd: q.periodEnd,
+          currency: q.currency,
           isEntrySnapshot: q.isEntrySnapshot,
           status: q.status,
           revenueLtm: q.revenueLtm,
@@ -449,9 +465,11 @@ export class PerformanceService {
       const entry = entrySnapshot(operatingRows);
       const quarters = operatingRows
         .filter((r) => !r.isEntrySnapshot)
-        .map((r) =>
-          quarterRow(r, sameQuarterPriorYear(approved, r.periodEnd, { toleranceDays: tolerance })),
-        );
+        .map((r) => {
+          const comparable = approved.filter((one) => one.currency === r.currency);
+          const prior = sameQuarterPriorYear(comparable, r.periodEnd, { toleranceDays: tolerance });
+          return quarterRow(r, prior, bookCurrency);
+        });
 
       const t = schema.creditTerms;
       const terms = (
@@ -532,7 +550,7 @@ export class PerformanceService {
       return {
         investmentId: investment.id,
         asOf,
-        entry: entry === null ? null : quarterRow(entry, null),
+        entry: entry === null ? null : quarterRow(entry, null, bookCurrency),
         quarters,
         sinceEntry: sinceEntryOf(operatingRows, entry, asOf),
         credit,

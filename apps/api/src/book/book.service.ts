@@ -45,6 +45,8 @@ import {
   writeStaged,
 } from '../intake/stage.js';
 import { standsNowFor } from '../join/closed.js';
+import { inBookCurrency } from '../portfolio/money.js';
+import type { BookCurrency } from '../portfolio/money.js';
 import { SuggestionDerivationService } from '../suggestions/derivation.service.js';
 import { clearTheWay, takeTheirPlace } from '../take-back/set-aside.js';
 import { ComparedAgain, approveRows, choicesOf, inputOf, stillSpeaks } from './approve.js';
@@ -52,10 +54,11 @@ import { WAITING, refreshStatus, rejectRows, rowsFor } from './commands.js';
 import { compareRows } from './compare.js';
 import type { Against } from './compare.js';
 import type { Planned } from './finish.js';
-import { requireAsShown, rowOfForm, toCorrect } from './form.js';
+import { askFirst, requireAsShown, rowOfForm, toCorrect } from './form.js';
 import { keepWithFile } from './keep.js';
 import { lockBook } from './lock.js';
 import type { PlannedRow } from './model.js';
+import { withCurrenciesTaken } from './currency-words.js';
 import { filingOf, filingOnRecord, notKept, withKnownNames } from './paper.js';
 import type { RowInput } from './plan.js';
 import { BookFileRefusal, NOT_READ, fileProblem } from './reader.js';
@@ -134,22 +137,16 @@ export class BookService {
     return bookSettingsOf(this.definitions);
   }
 
+  /** The book's currency, in which its totals beside a load are. */
+  private currency(): BookCurrency {
+    return inBookCurrency(this.definitions);
+  }
+
   /** What every comparison is made with, beside the rows. */
   private against(sees: ReaderSees): Against {
     // Only what rows are compared with: the settings hold what a file may be and who answers a notice too.
-    const settings = this.settings();
-    return {
-      sees,
-      currency: settings.currency,
-      quarterTolerance: settings.quarterTolerance,
-      sameFlowDays: settings.sameFlowDays,
-      tie: settings.tie,
-      sanity: settings.sanity,
-      unusualTerms: settings.unusualTerms,
-      revenueBounds: settings.revenueBounds,
-      irrTolerance: settings.irrTolerance,
-      today: this.adapters.clock.today(),
-    };
+    const { maxRows: _maxRows, settlement: _settlement, ...against } = this.settings();
+    return { sees, ...against, today: this.adapters.clock.today() };
   }
 
   private known(principal: Principal, requestId: string): Promise<Known> {
@@ -170,6 +167,7 @@ export class BookService {
         choices: body.choices,
         lists: known.lists,
         bookCurrency: currency,
+        today: this.adapters.clock.today(),
         limits: { maxRows, maxPdfBytes, maxPages },
       });
       const rows = reading.rows.map((row, i): RowInput => {
@@ -183,6 +181,7 @@ export class BookService {
           values: checked.values,
           cells: row.cells,
           words: row.words,
+          unsaid: row.unsaid,
           findings: [...said, ...missingFrom(row.kind, checked.values, said)],
         };
       });
@@ -228,7 +227,10 @@ export class BookService {
         fileName,
         contentHash,
         fileId: await takenInBefore(tx, contentHash),
-        sheets: withQuestions(withKnownNames(read.sheets, shown), planned.asks),
+        sheets: withQuestions(
+          withCurrenciesTaken(withKnownNames(read.sheets, shown), shown),
+          planned.asks,
+        ),
         rows: shown.map((row) => ({
           id: null,
           sheet: row.sheet,
@@ -362,7 +364,7 @@ export class BookService {
     if (expected.length > 0 && book.rows.length === received.rowCount)
       book = await this.totals(principal, requestId, book.id, { totals: expected });
     if (duplicate && counts.flagged > 0)
-      book = await this.compareAgain(principal, requestId, book.id);
+      book = await this.compareAgain(principal, requestId, book.id, read.rows);
     return { ...book, duplicate };
   }
 
@@ -459,7 +461,7 @@ export class BookService {
     // A form shows its one record as it is now; what a file did to the book is kept with the file.
     const before =
       loaded.source === 'book' && movesFigures(taking.map((row) => row.payload.kind))
-        ? await standingsOn(tx, asOf)
+        ? await standingsOn(tx, asOf, this.currency())
         : null;
     const every = await loadEveryRow(tx, loaded);
     const taken = await approveRows(tx, audit, {
@@ -491,7 +493,8 @@ export class BookService {
     if (held.totals !== null) await keep('expected', held.totals);
     if (before !== null) {
       const now = { at: at.toISOString(), asOf };
-      await keep('figures', keepFigures(loaded.figures, before, await standingsOn(tx, asOf), now));
+      const since = await standingsOn(tx, asOf, this.currency());
+      await keep('figures', keepFigures(loaded.figures, before, since, now));
     }
     return { rows: taking.length, details: held.details };
   }
@@ -500,11 +503,15 @@ export class BookService {
    * The rows of a file that still wait, compared with the record as it has become. One that had a
    * problem and has none any more waits for approval like the others. A row the person may not read
    * stays as it is: what was asked about it is for whoever reads what it names.
+   *
+   * `read` are the rows of the same file added again. One kept before migration 0101 does not say
+   * that its currency was only taken for it, and they do.
    */
   private async compareAgain(
     principal: Principal,
     requestId: string,
     fileId: string,
+    read: readonly RowInput[] = [],
   ): Promise<BookFile> {
     return this.db.run(principal, requestId, async (tx, audit) => {
       await lockBook(tx);
@@ -512,8 +519,12 @@ export class BookService {
       const theirs = new Set(loaded.rows.map((row) => row.id));
       const every = (await loadEveryRow(tx, loaded)).filter(stillSpeaks);
       const names = choicesOf(every);
+      const unsaid = new Map(read.map((row) => [row.no, row.unsaid]));
       const planned = await compareRows(tx, {
-        rows: every.map(inputOf),
+        rows: every.map((row) => {
+          const input = inputOf(row);
+          return { ...input, unsaid: input.unsaid ?? unsaid.get(row.no) };
+        }),
         names,
         ...this.against(await whatReaderSees(tx)),
       });
@@ -596,6 +607,7 @@ export class BookService {
       const shown = readsAll(row.about, against.sees);
       // What a person outside a wall cannot settle is not said to them: the form waits for someone who may.
       if (shown && row.effect === 'problem') throw toCorrect(row.findings);
+      if (shown && body.confirmed !== true) askFirst(row, body.values);
       const staged = await this.stageEntry(tx, principal, row, planned, names, form);
       const { id, fileName } = staged.file;
       if (shown && row.effect !== 'problem') {

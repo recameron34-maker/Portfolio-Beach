@@ -199,22 +199,27 @@ describe('amounts with their currency in the heading beside others without', () 
 });
 
 describe('amounts beside an exchange rate', () => {
-  const RATED =
-    'warning E1: Column E, "FX Rate", gives exchange rates. The amounts are read in the currency each row names, as not converted yet. If they are converted already, say which currency they are in.';
-
-  it('are read as not converted, and that is said', () => {
-    const reading = readSheets(
-      sheet(
-        `${WHO} | Currency | FX Rate | Cost | Fair Value`,
-        `${CEDAR} | EUR | 1.10 | 10000000 | 14000000`,
-        `${BIRCH} | USD | 1.00 | 8000000  | 9000000`,
-      ),
+  it('are asked about once: the rate can be one to use, or one that was used', () => {
+    const drawn = sheet(
+      `${WHO} | Currency | FX Rate | Cost | Fair Value`,
+      `${CEDAR} | EUR | 1.10 | 10000000 | 14000000`,
+      `${BIRCH} | USD | 1.00 | 8000000  | 9000000`,
     );
-    expect(amounts(reading)).toEqual(['EUR 10000000.00 14000000.00', 'USD 8000000.00 9000000.00']);
-    expect(saidLines(sheetOf(reading))).toEqual([
-      'note E1: Column E, "FX Rate", is not read: it is an exchange rate, and amounts are kept in the currency they are given in.',
-      RATED,
+    const reading = readSheets(drawn);
+    expect(amounts(reading)).toEqual([
+      'no currency 10000000.00 14000000.00',
+      'USD 8000000.00 9000000.00',
     ]);
+    expect(errors(reading)).toEqual([
+      'error D2: Cell D2 says EUR and column E, "FX Rate", gives exchange rates. Say which it is.',
+    ]);
+    expect(asked(reading)).toEqual([
+      'amountsIn: Column E, "FX Rate", gives exchange rates, and column D, "Currency", says EUR in 1 row. Are the amounts all in one currency already, or each in its own? One would be USD, because the file names none.',
+    ]);
+    const answered = (amountsIn: string): string[] =>
+      amounts(readSheets(drawn, [{ sheet: 'Data', use: true, fixed: { amountsIn } }]));
+    expect(answered('one')).toEqual(['USD 10000000.00 14000000.00', 'USD 8000000.00 9000000.00']);
+    expect(answered('each')).toEqual(['EUR 10000000.00 14000000.00', 'USD 8000000.00 9000000.00']);
   });
 
   it('need no word where every row is in the currency of the book, or the amounts name theirs', () => {
@@ -230,7 +235,7 @@ describe('amounts beside an exchange rate', () => {
         ),
       );
       expect(amounts(reading), heads).toEqual([`${code} 10000000.00 14000000.00`]);
-      expect(saidLines(sheetOf(reading)), heads).not.toContain(RATED);
+      expect(asked(reading), heads).toEqual([]);
     }
   });
 });

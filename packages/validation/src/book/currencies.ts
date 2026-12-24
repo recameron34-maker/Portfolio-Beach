@@ -1,3 +1,5 @@
+import { D } from '@pb/calc';
+
 /*
  * The currencies a file can name: by their code, by a sign and in words. The list is the one a
  * private equity team meets and not every code there is: "IRR" is a currency code too, and in a
@@ -127,3 +129,35 @@ export function bookCurrencyOf(named: string, bookCurrency: string): string {
   if (named !== DOLLAR) return named;
   return isDollar(bookCurrency) ? bookCurrency : 'USD';
 }
+
+/* ---- Rates ---- */
+
+/** The currencies whose unit has been worth more than a dollar in every year of this century but the first two of the euro. */
+const OVER_A_DOLLAR = new Set(['EUR', 'GBP', 'KWD', 'BHD', 'OMR']);
+/** Those that have been on both sides of a dollar, so a rate says nothing of which way round it is. */
+const EITHER_SIDE = new Set(['CHF']);
+/** How near a dollar the others came: the euro in 2022, the Canadian and the Australian dollar in 2011. */
+const LEAST_OVER = '0.95';
+const MOST_UNDER: Readonly<Record<string, string>> = { CAD: '1.12', AUD: '1.12' };
+/** Until then a euro was worth less than a dollar. */
+const EURO_OVER_SINCE = '2003-01-01';
+
+/**
+ * Whether a rate looks like the other way round: how much of the currency one US dollar bought, in
+ * the place of what one unit was worth in dollars. It is a question to ask of a rate and nothing a
+ * figure stands on. False for a currency this knows nothing of.
+ */
+export function isWrongWayRound(currency: string, dollars: string, day: string): boolean {
+  if (!CODES.has(currency) || EITHER_SIDE.has(currency)) return false;
+  const rate = D(dollars);
+  if (OVER_A_DOLLAR.has(currency))
+    return (currency !== 'EUR' || day >= EURO_OVER_SINCE) && rate.lt(LEAST_OVER);
+  return rate.gt(MOST_UNDER[currency] ?? '1');
+}
+
+/** More dollars than a unit of any of them has been worth in this century: the dinar of Kuwait came to 3.8. */
+const MORE_THAN_ANY = '5';
+
+/** Whether a rate is more than a unit of any currency has been worth, so that its point has slipped or it is in cents. */
+export const isMoreThanAny = (currency: string, dollars: string): boolean =>
+  CODES.has(currency) && D(dollars).gt(MORE_THAN_ANY);

@@ -36,6 +36,7 @@ import type { Tone } from '../../components/ui.js';
 import { formatDate, formatMoneyM, labelOf, MISSING, plural } from '../../lib/format.js';
 import { WHO_READS_EVERY_CLIENT } from '../../lib/roles.js';
 import { humanizeState } from '../../lib/states.js';
+import { eachInItsOwn } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';
 import { isFairValue } from '../valuations/board.js';
 import { withoutReferences } from '../../lib/references.js';
@@ -179,15 +180,18 @@ const BROUGHT_IN: DealColumn = [
 ];
 
 /** The board and the closed deals as one table, stage by stage as they are drawn. */
-export const BOARD_FILE: readonly FileColumn<OpportunityBoardRow>[] = [
-  ...WHICH_DEAL,
-  ['Stage', 'text', (r) => humanizeState(r.stage)],
-  ['Target', 'money', (r) => r.targetCommitment],
-  DEAL_LEAD,
-  ['Days in stage', 'count', (r) => r.daysInStage],
-  BROUGHT_IN,
-  ['Draft fit flag', 'text', (r) => fitFlagText(r.fitFlags)],
-];
+export const BOARD_FILE = eachInItsOwn<OpportunityBoardRow>(
+  [
+    ...WHICH_DEAL,
+    ['Stage', 'text', (r) => humanizeState(r.stage)],
+    ['Target', 'money', (r) => r.targetCommitment],
+    DEAL_LEAD,
+    ['Days in stage', 'count', (r) => r.daysInStage],
+    BROUGHT_IN,
+    ['Draft fit flag', 'text', (r) => fitFlagText(r.fitFlags)],
+  ],
+  (r) => r.currency,
+);
 
 export const PASS_LOG_FILE: readonly FileColumn<OpportunityRow>[] = [
   ...WHICH_DEAL,

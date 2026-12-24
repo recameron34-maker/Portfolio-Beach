@@ -144,8 +144,8 @@ export interface ProblemReason {
   help: Help;
 }
 
-/** The book holds one currency for now, and does not take in every kind of record yet. */
-const NOT_TAKEN_YET: ReadonlySet<string> = new Set(['currency', 'kind']);
+/** The book does not take in every kind of record yet. */
+const NOT_TAKEN_YET: ReadonlySet<string> = new Set(['kind']);
 
 /** What helps, by the code of what is wrong. */
 const helpOf = (code: string): Help =>

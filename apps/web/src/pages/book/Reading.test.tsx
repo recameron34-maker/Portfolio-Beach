@@ -437,11 +437,11 @@ describe('What was read', () => {
     );
     cleanup();
     forgetHeldFiles();
-    const euro = await say(wrong('currency', 'This is in EUR. The book holds USD only for now.'));
-    expect(euro).toHaveTextContent(
+    const later = await say(wrong('kind', 'This kind of record is not taken in yet.'));
+    expect(later).toHaveTextContent(
       'Nothing in the file is wrong: leave the rows out for now, or let them wait.',
     );
-    expect(euro).not.toHaveTextContent('Correct');
+    expect(later).not.toHaveTextContent('Correct');
   });
 
   it('folds how a sheet was read when it is sure, and opens it when it is not', async () => {
@@ -511,6 +511,42 @@ describe('What was read', () => {
       /Check the year of this date\. Until then Sep 30, 2026 is used\./,
     );
     expect(sentPosts().filter(([path]) => path.endsWith('/book/readings'))).toHaveLength(1);
+  });
+
+  it('leaves the currency empty where each row has its own, and takes one for every row', async () => {
+    const readings = (): number =>
+      sentPosts().filter(([path]) => path.endsWith('/book/readings')).length;
+    readAs(STAND_IN_FILES.holdings, (reading) => ({
+      ...reading,
+      sheets: reading.sheets.map((sheet) => ({
+        ...sheet,
+        fixed: [
+          {
+            field: 'currency',
+            value: '',
+            from: 'what each row is about, because the file names none',
+          },
+        ],
+      })),
+    }));
+    await open(STAND_IN_FILES.holdings);
+    const how = within(card('how-read'));
+    await userEvent.click(how.getByText('Holdings', { selector: '.pb-book-sheet-name' }));
+    const currency = how.getByLabelText('Currency');
+    expect(currency).toHaveValue('');
+    expect(currency).toHaveAccessibleDescription(
+      'From what each row is about, because the file names none',
+    );
+    // Passing through the field answers nothing, so the file is not read again.
+    await userEvent.click(currency);
+    await userEvent.tab();
+    expect(readings()).toBe(1);
+    await userEvent.type(currency, 'EUR');
+    await userEvent.tab();
+    await waitFor(() => expect(readings()).toBe(2), { timeout: 3000 });
+    expect(lastReading().choices?.sheets).toEqual([
+      { sheet: 'Holdings', use: true, fixed: { currency: 'EUR' } },
+    ]);
   });
 
   it('offers a column where its cells do not fit what it is read as', async () => {
@@ -885,6 +921,7 @@ describe('What was read', () => {
     );
     await userEvent.click(within(notice).getByRole('button', { name: /Start over/ }));
     await waitFor(() => expect(screen.queryByTestId('not-read')).toBeNull(), { timeout: 3000 });
+    // The bar takes the focus once the notice is gone, a moment after it.
     await waitFor(() => expect(bar()).toHaveFocus());
     expect(within(bar()).getByRole('button', { name: 'Add 41 rows' })).not.toHaveAttribute(
       'aria-disabled',

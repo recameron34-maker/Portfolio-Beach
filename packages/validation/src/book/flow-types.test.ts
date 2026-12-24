@@ -12,6 +12,11 @@ Date | Company | Vehicle | Amount | Comment
 2018-10-03 | Trial Elm Services, Inc. | Sample Beach Co-Invest I | -15000000 | First cheque
 2025-02-20 | Trial Elm Services, Inc. | Sample Beach Co-Invest I | 14600000 | After the refinancing`;
 const UNTYPED = ['date 2018-10-03, amount -15000000.00', 'date 2025-02-20, amount 14600000.00'];
+/** The same where the sheet says what a minus is: each amount has its type by its own words. */
+const BY_SIGN = [
+  'date 2018-10-03, amount -15000000.00, flowType flow_type.contribution',
+  'date 2025-02-20, amount 14600000.00, flowType flow_type.distribution',
+];
 
 /** The date, the amount and the type of each row of a sheet, and whether the type is asked. */
 function typesOf(
@@ -64,6 +69,21 @@ Date | Amount | Comment
       rows: UNTYPED,
       asked: [],
     });
+  });
+
+  it('asks nothing where the title says what a minus is', () => {
+    for (const title of [
+      'Calls and distributions by fund, USD (calls negative)',
+      'Capital calls 2018 to 2025; money paid in is negative',
+      'Contributions (-) and distributions (+)',
+      'Contributions, negative = paid in',
+      'Capital calls in brackets',
+    ])
+      expect(typesOf(`${title} | | | |\n${FLOWS}`), title).toEqual({
+        kind: 'cash_flow',
+        rows: BY_SIGN,
+        asked: [],
+      });
   });
 
   it('asks where "Capital calls" stands over amounts above and below zero', () => {

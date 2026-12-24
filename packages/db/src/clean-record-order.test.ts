@@ -14,8 +14,11 @@ import { madeOf } from './test-utils.js';
  */
 
 const OURS = ['0092', '0095', '0099'];
+/** The last step that was released before the three. A later one comes after them in every book, and builds on them. */
+const RELEASED = '0100';
 const all = loadMigrations();
 const isOurs = ({ id }: Migration): boolean => OURS.includes(id);
+const later = all.flatMap(({ id }) => (id > RELEASED ? id : []));
 
 /**
  * A step of another part, as it may be numbered between them: a key with one column more, and a new
@@ -65,9 +68,9 @@ describe('a clean record joins a book in whatever order it takes its steps (0092
     ]);
 
     const filled = await fresh();
-    await migrate(filled, [...all.filter((m) => !isOurs(m)), BETWEEN]);
+    await migrate(filled, [...all.filter((m) => !isOurs(m) && m.id <= RELEASED), BETWEEN]);
     await filled.exec(fill);
-    expect((await migrate(filled, all)).applied).toEqual(OURS);
+    expect((await migrate(filled, all)).applied).toEqual([...OURS, ...later]);
 
     const made = await madeOf(filled);
     expect(made).toEqual(await madeOf(inOrder));

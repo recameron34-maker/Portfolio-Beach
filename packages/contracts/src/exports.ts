@@ -59,12 +59,21 @@ export const exportCommand = z
   });
 export type ExportCommand = z.input<typeof exportCommand>;
 
+/*
+ * The two headings the first sheet of a file goes by when it says which currency its amounts are in
+ * (docs/08 rule 19.2).
+ */
+/** Over the currency of each row's amounts, where they are not all in one. */
+export const CURRENCY_COLUMN = 'Currency';
+/** Over the one a record is kept in, where its amounts were put into the currency of the file. */
+export const KEPT_IN_COLUMN = 'Kept in';
+
 /** What the first sheet of the file says beside what it holds. */
 export const exportRecord = z.object({
   /** When the trail has it, in UTC. */
   at: z.string(),
   by: z.string(),
-  /** The one currency every amount is in, as its code. */
+  /** The currency of the book, as its code: that of every amount of a list over more than one vehicle. */
   currency: z.string(),
   /** How the file is to be treated (SEC-2.2). */
   classification: z.string(),

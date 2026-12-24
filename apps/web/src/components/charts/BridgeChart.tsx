@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
+import { useAmounts } from '../../lib/amounts.js';
 import { bridgeSpans } from './bridge.js';
 import type { BridgeStep } from './bridge.js';
 import { ChartFigure } from './ChartFigure.js';
@@ -51,12 +52,13 @@ export function BridgeChart({
   summary: string;
   testId?: string | undefined;
 }): ReactNode {
+  const { axis } = useAmounts();
   const [ref, width, measured] = useWidth();
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
   const spans = bridgeSpans(steps);
   const levels = spans.flatMap((s) => [s.from, s.to]);
   const ticks = niceTicks(Math.min(0, ...levels), Math.max(0, ...levels), 4);
-  const tickText = axisLabels(ticks, kind);
+  const tickText = axis(axisLabels(ticks, kind));
   const lo = ticks[0] ?? 0;
   const hi = ticks[ticks.length - 1] ?? 1;
   const names = steps.map((s) => s.label);

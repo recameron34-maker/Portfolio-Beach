@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
+import { useAmounts } from '../../lib/amounts.js';
 import { ChartFigure } from './ChartFigure.js';
 import type { TooltipState } from './ChartFigure.js';
 import {
@@ -61,6 +62,7 @@ export function HorizontalBars({
   summary: string;
   testId?: string | undefined;
 }): ReactNode {
+  const { axis } = useAmounts();
   const [ref, width, measured] = useWidth();
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
   const hasEmphasis = data.some((d) => d.emphasis === true);
@@ -72,7 +74,7 @@ export function HorizontalBars({
     widestLabel(names),
   );
   const ticks = niceTicks(min, max, 4);
-  const tickText = axisLabels(ticks, kind);
+  const tickText = axis(axisLabels(ticks, kind));
   const lo = ticks[0] ?? 0;
   const hi = ticks[ticks.length - 1] ?? 1;
   const rows = barRows(width, names, widest);

@@ -2,8 +2,17 @@ import type { BookFinding, BookKind, BookParty, BookSheet } from '@pb/contracts'
 import { cellReference } from '@pb/xlsx';
 import { normalizeName } from '../linking.js';
 import type { ReadByFigure } from './by-figure.js';
-import { isCompanyLike, isDay, isFundLike, isNumber, isNumbered, isOurs } from './contents.js';
+import {
+  isCompanyLike,
+  isDay,
+  isFundLike,
+  isNumber,
+  isNumbered,
+  isOurs,
+  isProjectName,
+} from './contents.js';
 import { coversOf } from './covers.js';
+import { currencyOfCell } from './currencies.js';
 import { COUNTS_THEM } from './heading-words.js';
 import { fieldsOfHeading, headingKey, knownHeading, namesFigure, readHeading } from './headings.js';
 import type { Heading } from './headings.js';
@@ -13,16 +22,20 @@ import { unmarked } from './measures.js';
 import { wordsOfName } from './names.js';
 import type { FileNames } from './names.js';
 import { noAccount } from './no-account.js';
+import { orChoose } from './no-place.js';
+import { isPageOfOne, partyOfPage } from './page-of-party.js';
+import { withPlanned } from './planned.js';
 import { sampleOf } from './read-table.js';
 import type { BookCell, BookGrid } from './reading.js';
 import { recognize } from './recognize.js';
 import type { ColumnUse, Recognition, SheetContext } from './recognize.js';
-import { REASONS, isNote, rowText } from './rows.js';
+import { REASONS, columnsRead, isNote, rowText } from './rows.js';
 import { say, spans } from './say.js';
 import { IDENTITY } from './sections.js';
 import { factsAround, titlesOf, trustOf } from './sheet-facts.js';
 import type { NamedFact, SheetFacts } from './sheet-facts.js';
 import type { GridTable, Place, TableColumn } from './table.js';
+import { standsOverFigures } from './under-headings.js';
 
 /*
  * One page about one thing (decision 0041, D51): a label on each row and its value beside it, in
@@ -52,6 +65,8 @@ export interface FactsPage {
   under: BookSheet['skipped'];
   /** A heading over its values says which time they are for, so it is an account: "Since inception". */
   isTimed: boolean;
+  /** It is the column of the base case among others, with what is said of those. */
+  otherCases?: BookFinding;
 }
 
 /** So many labels with a value make a page. Fewer stand over many a table. */
@@ -84,8 +99,8 @@ interface Block {
   value: number;
 }
 
-/** Where labels stand beside their values on more than one row. */
-function blocksOf({ rows }: BookGrid): Block[] {
+/** Where labels stand beside their values on so many rows. */
+function blocksOf({ rows }: BookGrid, fewest: number): Block[] {
   const seen = new Map<string, Block & { count: number }>();
   for (const row of rows) {
     const filled = columnsWith(row);
@@ -103,7 +118,7 @@ function blocksOf({ rows }: BookGrid): Block[] {
   }
   const kept: Block[] = [];
   for (const { label, value, count } of [...seen.values()].sort((a, b) => b.count - a.count))
-    if (count > 1 && kept.every((one) => value < one.label || one.value < label))
+    if (count >= fewest && kept.every((one) => value < one.label || one.value < label))
       kept.push({ label, value });
   return kept.sort((a, b) => a.label - b.label);
 }
@@ -179,12 +194,12 @@ function readRow(
 
 /* ---- Where a page ends ---- */
 
-/** Whether a row stands over the labels and their values: "Field | Value". */
+/** Whether two words are the headings of labels and of their values: "Field | Value". */
+export const headsLabels = (label: string, value: string): boolean =>
+  OVER_LABELS.has(headingKey(label)) && OVER_VALUES.has(headingKey(value));
+/** Whether a row stands over the labels and their values. */
 const isOverBoth = ([fact, another]: readonly PageFact[]): boolean =>
-  fact !== undefined &&
-  another === undefined &&
-  OVER_LABELS.has(headingKey(fact.label)) &&
-  OVER_VALUES.has(headingKey(fact.value.text));
+  fact !== undefined && another === undefined && headsLabels(fact.label, fact.value.text);
 
 const isHeading = (cell: BookCell | undefined): boolean =>
   isWords(cell) && knownHeading(readHeading(cell.text)) === 'certain';
@@ -199,6 +214,23 @@ const isOverDays = (kind: BookKind, heading: Heading): boolean =>
     ({ field, strength }) => strength === 'strong' && bookField(kind, field ?? '')?.type === 'date',
   );
 
+const isCurrency = (cell: BookCell | undefined): boolean =>
+  cell?.kind === 'text' && currencyOfCell(cell.text) !== null;
+
+/**
+ * "Currency | Rate" with a currency and its rate on the row under it (D26). On a page about one
+ * thing a currency stands beside that word: "Currency | EUR".
+ */
+function isOverRates({ rows }: BookGrid, { label, value, at, valueAt }: PageFact): boolean {
+  const under = rows[at.row + 1] ?? [];
+  return (
+    isCurrency(under[at.column]) &&
+    isNumber(under[valueAt.column]) &&
+    !isCurrency(value) &&
+    fieldsOfHeading('exchange_rate', readHeading(label)).some(({ field }) => field === 'currency')
+  );
+}
+
 /**
  * Whether a row on a page is the headings of a table under it: what stands beside its first word
  * is what other columns are called, or its two words stand over names and their figures.
@@ -207,6 +239,8 @@ function isOfHeadings(grid: BookGrid, { at, facts }: PageRow, blocks: readonly B
   const row = grid.rows[at] ?? [];
   const filled = columnsWith(row);
   if (!filled.every((column) => isWords(row[column]))) return false;
+  if (facts[0] !== undefined && isOverRates(grid, facts[0])) return true;
+  if (standsOverFigures(grid, at)) return true;
   const beside = filled.filter((column) => !blocks.some(({ label }) => label === column));
   const headings = beside.filter((column) => isHeading(row[column]));
   if (beside.length > 1) return headings.length * 2 > beside.length;
@@ -280,9 +314,9 @@ function isTimed({ rows }: BookGrid, end: number, blocks: readonly Block[]): boo
 const keyOf = ({ label }: PageFact): string => readHeading(label).key;
 
 /** Whether some facts are those of a page, and not the rows of something else. */
-function areOfPage(facts: readonly PageFact[]): boolean {
+function areOfPage(facts: readonly PageFact[], fewest: number): boolean {
   const known = facts.filter((fact) => fact.isLabel);
-  if (known.length < FEWEST || known.length * 3 < facts.length) return false;
+  if (known.length < fewest || known.length * 3 < facts.length) return false;
   const words = facts.filter(({ value }) => value.kind === 'text');
   // A list that says which heading of theirs is which of ours has headings on both sides.
   return (
@@ -292,9 +326,10 @@ function areOfPage(facts: readonly PageFact[]): boolean {
 }
 
 /** Looks for a page of labels and values at the top of a sheet. */
-export function factsPage(grid: BookGrid): FactsPage | null {
+export function factsPage(grid: BookGrid, fewest = FEWEST): FactsPage | null {
   const { rows } = grid;
-  const blocks = blocksOf(grid);
+  const isOfOne = fewest === FEWEST && isPageOfOne(grid);
+  const blocks = blocksOf(grid, isOfOne ? 1 : Math.min(fewest, 2));
   const page = rowsOfPage(grid, blocks);
   const start = page?.kept[0];
   if (page === null || start === undefined) return null;
@@ -306,7 +341,7 @@ export function factsPage(grid: BookGrid): FactsPage | null {
     else all.push(...facts);
     if (aside !== null) others.push({ row: at + 1, ...aside });
   }
-  if (!areOfPage(all)) return null;
+  if (!isOfOne && !areOfPage(all, fewest)) return null;
 
   const times = new Map<string, number>();
   for (const fact of all) times.set(keyOf(fact), (times.get(keyOf(fact)) ?? 0) + 1);
@@ -321,7 +356,7 @@ export function factsPage(grid: BookGrid): FactsPage | null {
       text: `${label} | ${value.text.trim()}`,
     });
   const facts = all.filter((fact) => !isTwice(fact));
-  if (facts.length < FEWEST) return null;
+  if (facts.length < fewest) return null;
   // What stands between the last fact and a table under the page is said of that table.
   const last = Math.max(...all.map(({ at }) => at.row));
   const end = page.isAlone ? rows.length : last + 1;
@@ -405,18 +440,19 @@ function partiesOf({ columns }: GridTable, { orCould }: { orCould: boolean }): S
   return parties;
 }
 
+/** Which of the three a list of the file has a name as. */
+const listedAs = ({ value, whole }: NamedFact, names: FileNames): BookParty | undefined =>
+  (['company', 'fund', 'vehicle'] as const).find(
+    (party) => names.has(party, value) || (whole !== undefined && names.has(party, whole)),
+  );
+
 /**
  * What a name is of: by the lists of the file, by its form, else a company. "Terms" and "Details"
  * are what a page is called, and name nobody.
  */
-function partyOf(
-  { value, whole }: NamedFact,
-  names: FileNames,
-  isGuessed: boolean,
-): BookParty | null {
-  const isListed = (party: BookParty): boolean =>
-    names.has(party, value) || (whole !== undefined && names.has(party, whole));
-  const listed = (['company', 'fund', 'vehicle'] as const).find(isListed);
+function partyOf(fact: NamedFact, names: FileNames, isGuessed: boolean): BookParty | null {
+  const { value } = fact;
+  const listed = listedAs(fact, names);
   if (listed !== undefined) return listed;
   if (isOurs(value)) return 'vehicle';
   if (isFundLike(value)) return 'fund';
@@ -447,8 +483,12 @@ function namesOver(page: FactsPage, fileName: string, names: FileNames, isNamed:
     given.add(party);
     found.push({ party, fact });
   }
-  const facts = [...around.names];
-  for (const fact of facts.sort((a, b) => trustOf(a) - trustOf(b))) {
+  // "Project Crane: Example Granite Foods" is the name of a deal, and then the company's own.
+  const isLater = ({ value }: NamedFact): number => Number(isProjectName(value));
+  const facts = [...around.names].sort(
+    (a, b) => trustOf(a) - trustOf(b) || isLater(a) - isLater(b),
+  );
+  for (const fact of facts) {
     const party = partyOf(fact, names, isGuessed);
     if (party === null || given.has(party)) continue;
     // The sheet is called "Ivy" and a label says "Demo Ivy Packaging": that is its name.
@@ -471,7 +511,7 @@ const isOfMany = ({ columns, grid }: GridTable): boolean =>
     return COUNTS_THEM.test(heading.text) && /^\d{1,4}$/.test(said) && Number(said) !== 1;
   });
 
-/** What is read of a page, with how many of its labels are, names and days apart. */
+/** What is read of a page, with how many labels on it and over it are, names and days apart. */
 export interface PageRead extends ReadByFigure {
   labels: number;
   /** It is known for something that holds no record, however its figures are put together. */
@@ -559,16 +599,20 @@ export function recognizePage(
   const { row, table } = page;
   const over = namesOver(page, context.fileName, names, isNamed);
   const named = withNames(row, over);
-  const found = recognize(named.table, {
-    ...context,
-    titles: titlesOf(table),
-    given: { ...context.given, ...named.given },
-    page: true,
-  });
+  const found = withPlanned(
+    named.table,
+    recognize(named.table, {
+      ...context,
+      titles: titlesOf(table),
+      given: { ...context.given, ...named.given },
+      page: true,
+    }),
+  );
   const { kind } = found;
   const isTold = context.kind !== undefined;
   const isOfPage = ({ column }: ColumnUse): boolean => column.index < row.columns.length;
-  const columns = found.columns.filter((use) => isOfPage(use) && use.field !== null);
+  // A status of the page is that of its one record, which it can leave out.
+  const columns = columnsRead(found.columns).filter(isOfPage);
   const refused = (finding: BookFinding): PageRead => ({
     recognition: { ...found, use: false, columns: [], finding },
     turned: null,
@@ -576,7 +620,12 @@ export function recognizePage(
     isSettled: true,
   });
   if (!isTold && isOfMany(row)) return refused(ofMany());
-  if (kind === null) return null;
+  const party = isTold || isOver ? null : partyOfPage(row);
+  const ofParty = (): PageRead | null =>
+    party === null
+      ? null
+      : recognizePage(page, { ...context, kind: party }, names, { isOver, isNamed });
+  if (kind === null) return ofParty();
   const read = columns.map(({ field }) => field);
   const another = noAccount(table, context, kind, read);
   if (another !== null) return refused(another);
@@ -585,7 +634,7 @@ export function recognizePage(
     columns.flatMap(({ field }) => field ?? []),
   );
   if (!isTold) {
-    if (labels < 2 || !bearsOut(kind, found.columns)) return null;
+    if (labels < 2 || !bearsOut(kind, found.columns)) return ofParty();
     const isNamed = found.columns.some(({ field }) => IDENTITY[kind].includes(field ?? ''));
     const vehicle = vehicleOf(found.columns, named.table);
     if (!isNamed && vehicle !== null) return refused(ofVehicle(vehicle));
@@ -593,7 +642,16 @@ export function recognizePage(
     if (!found.use) return { recognition: { ...found, columns: [] }, turned: null, labels: 0 };
   }
   const isLeftOut = (context.choice?.leaveOut ?? []).includes(rowOf(page) + 1);
-  const taken = over.filter(({ party }) => bookField(kind, party) !== undefined);
+  // A file is named in a hurry: what stands there alone tells what the page is, and is asked about
+  // before it goes on record (names-around.ts), unless a list of the file has it.
+  const taken = over.filter(
+    ({ party, fact }) =>
+      bookField(kind, party) !== undefined &&
+      (trustOf(fact) < 2 || listedAs(fact, names) !== undefined),
+  );
+  const said = [...factsAround(table, kind, context.fileName).labelled.keys()].filter(
+    (key) => bookField(kind, key) !== undefined,
+  );
   return {
     recognition: {
       ...found,
@@ -603,14 +661,23 @@ export function recognizePage(
     turned: {
       table: isLeftOut ? { ...row, end: 1 } : row,
       facts: (around) => ({ ...withNamesOf(around, taken), titles: titlesOf(table) }),
-      entry: (sheet) => entryOf(page, sheet, { isLeftOut, isOver }),
+      entry: (sheet) => entryOf(page, withoutStatus(sheet, columns), { isLeftOut, isOver }),
     },
-    labels,
+    labels: labelsAmong(kind, [...columns.flatMap(({ field }) => field ?? []), ...said]),
   };
 }
 
 /** The row of the sheet the record of a page stands on, zero-based: the one of its first label. */
 const rowOf = ({ row }: FactsPage): number => row.origin?.row(1) ?? 0;
+
+/** Why the record of a page is left out is said with its row, and not once more of the label that says so. */
+function withoutStatus(sheet: BookSheet, columns: readonly ColumnUse[]): BookSheet {
+  if (sheet.rowCount > 0) return sheet;
+  const labels = new Set(
+    columns.flatMap(({ field, column }) => (field === null ? column.cell : [])),
+  );
+  return { ...sheet, findings: sheet.findings.filter(({ cell }) => !labels.has(cell ?? '')) };
+}
 
 /** The entry of a page as the file has it: a label in the place of each column, and no headings. */
 function entryOf(
@@ -660,7 +727,7 @@ const unread = (
     return say(
       unknown === true ? 'column_unknown' : 'column_left_out',
       unknown === true ? 'warning' : 'note',
-      `"${column.heading.text}" in ${column.cell} is not read: ${why}. It says "${sampleOf(cell)}".`,
+      `"${column.heading.text}" in ${column.cell} is not read: ${why}.${orChoose(reason)} It says "${sampleOf(cell)}".`,
       null,
       column.cell,
     );

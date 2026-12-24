@@ -202,6 +202,27 @@ describe('co-investment map', () => {
     expect(line('Trial Dune Foods')).toHaveTextContent('What was received is not on record');
   });
 
+  it('says what its values are in, and what a position is kept in, once one is in another currency', async () => {
+    const converted = { from: 'EUR' };
+    open([{ ...alder, converted }, cedar, { ...dune, converted }]);
+    await screen.findByTestId('world-map');
+    const context = () => document.querySelector('.pb-page-context');
+    expect(context()).toHaveTextContent('In US dollars');
+    const row = (table: string, company: string) =>
+      within(screen.getByRole('table', { name: table }))
+        .getByRole('link', { name: company })
+        .closest('tr');
+    expect(row('Positions on the map', 'Alder Analytics')).toHaveTextContent('Kept in EUR');
+    expect(row('Positions on the map', 'Cedar Care')).not.toHaveTextContent('Kept in');
+    expect(row('Positions not on the map', 'Dune Data')).toHaveTextContent('Kept in EUR');
+    // With nothing on the map in another currency it reads as before: a loan is not on it.
+    cleanup();
+    open([...BOOK, { ...credit, converted }]);
+    await screen.findByTestId('world-map');
+    expect(context()).not.toHaveTextContent('In US dollars');
+    expect(document.body.textContent).not.toContain('Kept in');
+  });
+
   it('colours a marker by its deal type, and a marker of both types in the third chart series', async () => {
     const ash = position({ companyName: 'Ash Assets', hq: AUSTIN, dealType: CV });
     const fern = position({ companyName: 'Fern Foods', hq: TOKYO });

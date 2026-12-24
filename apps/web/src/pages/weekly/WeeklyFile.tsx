@@ -30,8 +30,8 @@ import { ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js'
 import { MISSING, plural } from '../../lib/format.js';
 import { useListAddress } from '../../lib/list-address.js';
 import { humanizeState, stagingTone } from '../../lib/states.js';
-import { tableFile, underFilters } from '../../lib/table-file.js';
-import type { FileColumn, TableFile } from '../../lib/table-file.js';
+import { eachInItsOwn, tableFile, underFilters } from '../../lib/table-file.js';
+import type { TableFile } from '../../lib/table-file.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { resultSuffix, useActionLog } from '../../lib/workflow.js';
 import {
@@ -99,7 +99,7 @@ function Tiles({ file }: { file: WeeklyFileDetail }): ReactNode {
 function PriorCell({ row }: { row: WeeklyRow }): ReactNode {
   return (
     <td className="pb-weekly-figure">
-      {exactMoney(row.priorValue)}
+      {exactMoney(row.priorValue, row.currency)}
       <span className="pb-cell-sub">{priorNote(row)}</span>
     </td>
   );
@@ -139,19 +139,22 @@ function DecisionCell({ row }: { row: WeeklyRow }): ReactNode {
   );
 }
 
-const WEEKLY_ROWS: readonly FileColumn<WeeklyRow>[] = [
-  ...SUBJECT,
-  ['Report date', 'day', (r) => r.reportDate],
-  ['Reported value', 'money', (r) => r.reportedValue],
-  ['Prior', 'money', (r) => r.priorValue],
-  ['Prior from', 'text', priorNote],
-  ['Variance', 'percent', (r) => r.variancePct],
-  ['Flag', 'text', (r) => (isAboveThreshold(r) ? ABOVE_THRESHOLD_LABEL : null)],
-  ...OUTCOME,
-  ['Decision', 'text', decisionText],
-  ['Decided by', 'text', (r) => r.decidedBy],
-  ['Decided at', 'moment', (r) => r.decidedAt],
-];
+const WEEKLY_ROWS = eachInItsOwn<WeeklyRow>(
+  [
+    ...SUBJECT,
+    ['Report date', 'day', (r) => r.reportDate],
+    ['Reported value', 'money', (r) => r.reportedValue],
+    ['Prior', 'money', (r) => r.priorValue],
+    ['Prior from', 'text', priorNote],
+    ['Variance', 'percent', (r) => r.variancePct],
+    ['Flag', 'text', (r) => (isAboveThreshold(r) ? ABOVE_THRESHOLD_LABEL : null)],
+    ...OUTCOME,
+    ['Decision', 'text', decisionText],
+    ['Decided by', 'text', (r) => r.decidedBy],
+    ['Decided at', 'moment', (r) => r.decidedAt],
+  ],
+  (r) => r.currency,
+);
 
 function RowsTable({ rows, file }: { rows: readonly WeeklyRow[]; file: TableFile }): ReactNode {
   return (
@@ -180,7 +183,7 @@ function RowsTable({ rows, file }: { rows: readonly WeeklyRow[]; file: TableFile
               <NumCell>{String(row.rowNo)}</NumCell>
               <SubjectCell row={row} />
               <td className="pb-nowrap">{reportDateText(row.reportDate)}</td>
-              <td className="pb-weekly-figure">{exactMoney(row.reportedValue)}</td>
+              <td className="pb-weekly-figure">{exactMoney(row.reportedValue, row.currency)}</td>
               <PriorCell row={row} />
               <VarianceCell row={row} />
               <FindingsCell findings={row.findings} />

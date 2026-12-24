@@ -67,6 +67,7 @@ export function limitsInWords(definitions: Readonly<Record<string, unknown>>): L
   const watch = of('watchlist');
   const plan = of('underwriting');
   const notices = of('capitalActivity');
+  const rates = of('fx');
   const papers = of('documents');
   const stages = of('pipeline').stageAgingDays;
   return [
@@ -124,6 +125,12 @@ export function limitsInWords(definitions: Readonly<Record<string, unknown>>): L
       [of('book').sameFlowDays],
       (days) =>
         `Pointed out when a payment of the same type and amount of the same investment lies within ${plural(days, 'day')}`,
+    ),
+    ...limit(
+      'An exchange rate',
+      [rates.daysBack, rates.openDaysBack],
+      (back, openBack) =>
+        `The one of the day of the payment or the value, or the last one up to ${plural(back, 'day')} before it. What is still to be paid counts at the last one up to ${plural(openBack, 'day')} before the day shown`,
     ),
     ...limit(
       'Expected documents',

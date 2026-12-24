@@ -13,7 +13,8 @@ import type {
 } from '@pb/contracts';
 import definitions from '../../../../../config/definitions.json';
 import { investmentQuery } from '../../app/queries.js';
-import { formatDate, formatMoneyM, labelOf, MISSING } from '../../lib/format.js';
+import { BOOK_CURRENCY } from '../../lib/currency-words.js';
+import { formatDate, formatMoneyMIn, labelOf, MISSING } from '../../lib/format.js';
 import { humanizeState } from '../../lib/states.js';
 
 /* Data helpers shared by the deal workspace tabs. Pure functions and hooks only: components live in .tsx files. */
@@ -220,7 +221,7 @@ export function timelineEntries(
       date: f.date,
       kind: 'Cash flow',
       // The label, then the signed amount: "Contribution, -$6.9M" reads; "Contribution of -$6.9M" does not.
-      text: `${labelOf(f.flowType)}, ${formatMoneyM(f.amount)}`,
+      text: `${labelOf(f.flowType)}, ${formatMoneyMIn(f.amount, detail.currency ?? BOOK_CURRENCY)}`,
       rank: i,
     })),
     // The row's kind already says Valuation and its date is the quarter: the text says neither.

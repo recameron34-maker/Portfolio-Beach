@@ -26,6 +26,18 @@ export function isSameVehicle(one: string, other: string): boolean {
   return short.length > 1 && short.join(' ') === long.slice(-short.length).join(' ');
 }
 
+/** Whether a short name is made of the first letters of another: "SBCI II" of "Sample Beach Co-Invest II". */
+export function isInitialsOf(short: string, name: string): boolean {
+  const [letters = '', ...rest] = wordsOfName(short);
+  const words = wordsOfName(name.replaceAll('-', ' '));
+  const initials = words.slice(0, letters.length).map((word) => word.charAt(0));
+  return (
+    letters.length > 1 &&
+    initials.join('') === letters &&
+    rest.every((word) => words.includes(word))
+  );
+}
+
 /** What stands behind the house in the name of a vehicle, a fund or a sponsor. */
 const BEHIND_THE_HOUSE = new Set(
   (

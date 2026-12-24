@@ -466,6 +466,25 @@ describe('valuation board (preview)', () => {
     expect(posts()).toEqual([]);
   });
 
+  it('takes a value in the currency its position is kept in, and says so', TIMEOUT, async () => {
+    const inEuros = activePositions().map((position) =>
+      position.id === POSITION_ID.summitCare
+        ? { ...position, converted: { from: 'EUR' } }
+        : position,
+    );
+    mockApi(routes(['operations'], { [ACTIVE]: ok(investmentPageFixture(inEuros)) }));
+    renderWithQuery(<ValuationsPage />);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Start valuation, Summit Care Holdings' }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('textbox', { name: /^Fair value \(EUR\)/ }));
+    await userEvent.paste('12100000.00');
+    expect(within(dialog).getByText('Reads as EUR 12.1M.')).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await dialogClosed();
+  });
+
   it('resets the preview after a confirm step', TIMEOUT, async () => {
     mockApi(routes(['deal_team'], { '/api/v1/preview/reset': ok({ reset: true }) }));
     renderWithQuery(<ValuationsPage />);

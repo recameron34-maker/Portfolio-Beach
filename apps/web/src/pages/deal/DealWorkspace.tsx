@@ -14,10 +14,11 @@ import {
   StatTile,
   TabNav,
 } from '../../components/ui.js';
+import { AmountsCurrency, useAmounts } from '../../lib/amounts.js';
+import { BOOK_CURRENCY } from '../../lib/currency-words.js';
 import {
   formatDate,
   formatMoic,
-  formatMoneyM,
   formatMonthYear,
   formatPct,
   irrDisplay,
@@ -42,6 +43,8 @@ import {
 } from '../../lib/value-words.js';
 import { isOverCalled } from '../capital/notices.js';
 import { canReadClasses, holdsClasses } from '../securities/api.js';
+import { amountBeside, ratioBeside } from './beside.js';
+import { RatesLine } from './InBookCurrency.js';
 import './deal.css';
 import { balanceTiles } from '../../lib/tiles.js';
 
@@ -87,6 +90,7 @@ function DealBanner({
             {bought === null ? NO_INVESTMENT_DATE : `Investment date ${formatMonthYear(bought)}`}
           </span>
           {day === null ? null : <span>{day}</span>}
+          {d.currency === undefined ? null : <span>{`Kept in ${d.currency}`}</span>}
         </span>
       }
       actions={actions}
@@ -94,8 +98,12 @@ function DealBanner({
   );
 }
 
-/** The commitment of a fund position as the workspace holds it: its row, or why there is none. */
-type FundCommitment = { row: FundCommitmentRow } | { missing: string };
+/**
+ * The commitment of a fund position as the workspace holds it: its row in the position's currency,
+ * with the one of the list where that is another, or why there is none.
+ */
+type FundCommitment =
+  { row: FundCommitmentRow; inBook?: FundCommitmentRow | undefined } | { missing: string };
 
 /** Why Called and Unfunded are empty on a commitment that has its row: nothing is approved yet. */
 const NO_FLOWS_YET = 'No approved cash flows on this commitment yet';
@@ -106,7 +114,8 @@ const NO_FLOWS_YET = 'No approved cash flows on this commitment yet';
  * commitment's position: committed, called and unfunded, each the figure of its commitment's own
  * row, and the NAV its Locked mark and the cash since give. A figure the row cannot give shows the
  * placeholder with the reason, never a zero, and an unfunded figure below zero carries the
- * over-called word, as on the Commitments board.
+ * over-called word, as on the Commitments board. A position that is kept in another currency than
+ * the book's shows its own figures first, and the book's beside each (docs/08 rule 19.2).
  */
 function DealTiles({
   detail: d,
@@ -115,12 +124,14 @@ function DealTiles({
   detail: InvestmentDetail;
   commitment: FundCommitment | null;
 }): ReactNode {
+  const { money, words: inIts } = useAmounts();
+  const book = d.inBookCurrency;
   const latest = d.credit?.latest ?? null;
   // A sold position is worth what is still owed (docs/08 section 2): its hint says what that is,
   // or what to add where the sale's money is missing.
-  const navHint = d.isActive ? valueBasis(d.reported) : saleBasis(d);
+  const navHint = inIts(d.isActive ? valueBasis(d.reported) : saleBasis(d));
   if (commitment !== null) {
-    const row = 'row' in commitment ? commitment.row : null;
+    const { row = null, inBook } = 'row' in commitment ? commitment : {};
     const hint = (words: string): string => ('missing' in commitment ? commitment.missing : words);
     // The totals of a statement, or payments that are missing, say so in place of the words that
     // describe a figure worked out from every payment. A figure of the flows is empty until a cash
@@ -142,7 +153,8 @@ function DealTiles({
       <div ref={balanceTiles} className="pb-tiles pb-deal-tiles" data-testid="deal-tiles">
         <StatTile
           label="Committed"
-          value={formatMoneyM(row?.amount ?? null)}
+          value={money(row?.amount)}
+          figure={amountBeside(inBook?.amount)}
           hint={hint(
             row?.commitmentDateKnown === false
               ? NO_COMMITMENT_DATE
@@ -151,12 +163,14 @@ function DealTiles({
         />
         <StatTile
           label="Called"
-          value={formatMoneyM(row?.called ?? null)}
+          value={money(row?.called)}
+          figure={amountBeside(inBook?.called)}
           hint={ofFlows(row?.called ?? null, basis ?? 'Contributions to date')}
         />
         <StatTile
           label="Unfunded"
-          value={formatMoneyM(open)}
+          value={money(open)}
+          figure={amountBeside(inBook?.unfunded)}
           hint={
             overCalled
               ? 'Over-called: called beyond the commitment amount'
@@ -164,7 +178,12 @@ function DealTiles({
           }
           tone={overCalled ? 'watch' : undefined}
         />
-        <StatTile label="NAV" value={formatMoneyM(d.nav)} hint={navHint} />
+        <StatTile
+          label="NAV"
+          value={money(d.nav)}
+          figure={amountBeside(book?.nav)}
+          hint={navHint}
+        />
       </div>
     );
   }
@@ -174,6 +193,7 @@ function DealTiles({
     <StatTile
       label="Gross IRR"
       value={irrDisplay(d)}
+      figure={ratioBeside(book === undefined ? undefined : irrDisplay(book))}
       hint={irrFlagHint(d.irrFlag) ?? irrBasis(d.reported)}
     />
   );
@@ -183,11 +203,17 @@ function DealTiles({
       <div ref={balanceTiles} className="pb-tiles pb-deal-tiles" data-testid="deal-tiles">
         <StatTile
           label="Funded"
-          value={formatMoneyM(d.invested)}
+          value={money(d.invested)}
+          figure={amountBeside(book?.invested)}
           hint={paid ?? 'Contributions to date'}
         />
-        <StatTile label="Par" value={formatMoneyM(latest?.parValue ?? null)} hint={quarter} />
-        <StatTile label="Fair value" value={formatMoneyM(d.nav)} hint={navHint} />
+        <StatTile label="Par" value={money(latest?.parValue)} hint={quarter} />
+        <StatTile
+          label="Fair value"
+          value={money(d.nav)}
+          figure={amountBeside(book?.nav)}
+          hint={navHint}
+        />
         <StatTile
           label="Current yield"
           value={formatPct(latest?.currentYield ?? null, 2)}
@@ -199,11 +225,22 @@ function DealTiles({
   }
   return (
     <div ref={balanceTiles} className="pb-tiles pb-deal-tiles" data-testid="deal-tiles">
-      <StatTile label="Invested capital" value={formatMoneyM(d.invested)} hint={paid} />
-      <StatTile label="Current NAV" value={formatMoneyM(d.nav)} hint={navHint} />
+      <StatTile
+        label="Invested capital"
+        value={money(d.invested)}
+        figure={amountBeside(book?.invested)}
+        hint={paid}
+      />
+      <StatTile
+        label="Current NAV"
+        value={money(d.nav)}
+        figure={amountBeside(book?.nav)}
+        hint={navHint}
+      />
       <StatTile
         label="Gross MOIC"
         value={formatMoic(d.grossMoic)}
+        figure={ratioBeside(formatMoic(book?.grossMoic))}
         hint={noMoicReason(d) ?? unpaid}
       />
       {irr}
@@ -246,7 +283,10 @@ export function DealWorkspace(): ReactNode {
   if (q.isLoadingError)
     return <ErrorState title="Could not load this position" detail={q.error.message} />;
   const d = q.data;
-  const row = commitments.data?.items.find((c) => c.id === d.commitmentId);
+  const listed = commitments.data?.items.find((c) => c.id === d.commitmentId);
+  // A fund position in another currency brings its commitment along in that one; the list has it
+  // in the book's, as it has every other.
+  const row = d.commitment ?? listed;
   // Whoever reads a position may read the commitment linked to it, so a row that is not there is
   // never a matter of access: no commitment is linked, the list failed, or the row is not on it.
   const commitment: FundCommitment | null = !isFund
@@ -254,17 +294,18 @@ export function DealWorkspace(): ReactNode {
     : d.commitmentId === null
       ? { missing: 'No commitment is linked to this position' }
       : row !== undefined
-        ? { row }
+        ? { row, inBook: d.commitment === undefined ? undefined : listed }
         : commitments.isError
           ? { missing: 'Commitments could not load' }
           : { missing: 'Its commitment is not on the commitments list' };
   // A fund commitment and a loan hold no shares of a company, and not every role sees them.
   const hasClasses = holdsClasses(d) && canReadClasses(me.data?.roles ?? []);
   return (
-    <>
+    <AmountsCurrency value={d.currency ?? BOOK_CURRENCY}>
       <DealBanner detail={d} actions={<InvestmentActions detail={d} onSaid={log.record} />} />
       <RecordResult log={log} />
       <DealTiles detail={d} commitment={commitment} />
+      <RatesLine detail={d} commitment={listed} />
       <TabNav
         label="Deal workspace"
         className="pb-deal-tabs"
@@ -277,6 +318,6 @@ export function DealWorkspace(): ReactNode {
       <TablesOf id={d.id} name={`${d.investmentNumber} ${d.companyName}`}>
         <Outlet />
       </TablesOf>
-    </>
+    </AmountsCurrency>
   );
 }

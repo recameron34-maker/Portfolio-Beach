@@ -1,6 +1,7 @@
 import { USEFUL_NEEDS } from '@pb/contracts';
 import type { BookLine, BookNeed, HeldBack, MissingGap, MissingItem } from '@pb/contracts';
 import { bookField } from '@pb/validation';
+import definitions from '../../../../../config/definitions.json';
 import { joinList, plural } from '../../lib/format.js';
 import { count, lowerFirst } from './book.js';
 
@@ -13,6 +14,7 @@ export const NEED_WORDS: Readonly<Record<BookNeed, string>> = {
   value: 'Value',
   payments: 'Every payment with its date',
   received: 'What was received',
+  exchange_rate: 'Exchange rate of each day',
   entry_date: 'Date of the investment',
   quarter: 'Company figures, latest quarter',
   entry_quarter: 'Company figures at entry',
@@ -36,6 +38,7 @@ export const HOW_TO: Readonly<Partial<Record<BookNeed, string>>> = {
   payments:
     'Each payment has a date and an amount of its own, so a file with every cash flow fills them all at once. Where nothing has been called yet, a statement with 0 paid in says so; where a sale brought nothing, a value of 0 on the day of the sale or later does.',
   received: 'Everything that came back up to that date. If nothing did, give 0.',
+  exchange_rate: `What one unit of the currency was worth in US dollars that day, from the source your accounting takes its rates from. A day without a rate of its own, such as a Sunday, counts at the last one of the ${plural(definitions.fx.daysBack, 'day')} before it.`,
   entry_date: 'Once every payment is on record, the date of the first one is used.',
   quarter:
     'Revenue and EBITDA are of the last twelve months, enterprise value and net debt of the quarter end.',
@@ -55,10 +58,12 @@ export const HOW_TO: Readonly<Partial<Record<BookNeed, string>>> = {
 /** Figures that a page leaves out, as "No ... or ..." names them. */
 const FIGURES: Readonly<Partial<Record<HeldBack, string>>> = {
   value: 'value',
+  committed: 'commitment',
   paid_in: 'total paid in',
   received: 'total received',
   multiple: 'multiple',
   irr: 'IRR',
+  nav_by_quarter: 'NAV by quarter',
   holding_period: 'holding period',
   unfunded: 'unfunded amount',
   company_figures: 'complete company figures',
@@ -81,14 +86,22 @@ const CLAUSES: readonly (readonly [readonly HeldBack[], string])[] = [
 
 const capital = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);
 
+/** Where a figure is not shown, of what is known and only not everywhere. */
+const WHERE: Readonly<Partial<Record<BookNeed, string>>> = {
+  exchange_rate: ' in another currency than its own',
+};
+
 /** What is not worked out, or not shown as it should be, in one line without a period. */
-export function heldBackWords(codes: readonly HeldBack[]): string {
+export function heldBackWords(codes: readonly HeldBack[], need?: BookNeed): string {
   const figures = codes.flatMap((code) => FIGURES[code] ?? []);
   const last = figures.at(-1);
+  const where = (need === undefined ? undefined : WHERE[need]) ?? '';
   const said =
     last === undefined
       ? []
-      : [`no ${figures.length === 1 ? last : `${figures.slice(0, -1).join(', ')} or ${last}`}`];
+      : [
+          `no ${figures.length === 1 ? last : `${figures.slice(0, -1).join(', ')} or ${last}`}${where}`,
+        ];
   let rest = codes.filter((code) => !(code in FIGURES));
   for (const [these, words] of CLAUSES)
     if (these.every((code) => rest.includes(code))) {
@@ -100,7 +113,9 @@ export function heldBackWords(codes: readonly HeldBack[]): string {
 
 /** What a need holds back, and of one that is only useful that no figure of ours waits for it. */
 export const withoutWords = (need: BookNeed, codes: readonly HeldBack[]): string =>
-  isNeeded(need) ? heldBackWords(codes) : `${USEFUL_WORDS}: ${lowerFirst(heldBackWords(codes))}`;
+  isNeeded(need)
+    ? heldBackWords(codes, need)
+    : `${USEFUL_WORDS}: ${lowerFirst(heldBackWords(codes, need))}`;
 
 /** "All 12", "11 of 14", "None of 3". */
 export function onRecordWords({ has, of }: Pick<BookLine, 'has' | 'of'>): string {
@@ -115,6 +130,7 @@ const WHO: Readonly<Partial<Record<BookNeed, string>>> = {
   commitment_date: 'commitment',
   client_share: 'client share',
   fund_terms: 'fund',
+  exchange_rate: 'rate',
 };
 
 /** "2 positions and 1 commitment": a client's own commitment has no position. */
@@ -137,8 +153,13 @@ export const fieldWords = (labels: readonly string[]): string =>
 export function aboutWords({ name, vehicleName, clientName, why, record }: MissingItem): string {
   const fields =
     record === null ? [] : record.missing.map((key) => bookField(record.kind, key)?.label ?? key);
+  // A rate is of a currency and a day, whichever vehicles wait for it.
+  const whose =
+    record?.kind === 'exchange_rate'
+      ? name
+      : `${name} in ${vehicleName}${clientName === null ? '' : `, for ${clientName}`}`;
   return [
-    `${name} in ${vehicleName}${clientName === null ? '' : `, for ${clientName}`}.`,
+    `${whose}.`,
     ...(why === null ? [] : [why]),
     ...(fields.length === 0 ? [] : [`Fill in ${fieldWords(fields)}.`]),
   ].join(' ');

@@ -1,5 +1,6 @@
 import type { BookKind, BookSheet, BookTotalGiven } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
+import { isSecondOf } from './both-kinds.js';
 import { isMoney } from './columns.js';
 import { readTotal, ROW_COUNT, totalKey } from './control-totals.js';
 import type { ControlTotals, SheetTotals, TotalPlace } from './control-totals.js';
@@ -543,6 +544,11 @@ const isHeading = (text: string): boolean => {
   return roleNamed(text) !== null || (sides.length > 0 && rest === '') || isCount(rest);
 };
 
+/** The only sheet of a file. What it holds besides is an entry of its own, and a list goes by the sheet. */
+function onlyOne([one, ...others]: readonly string[]): string | null {
+  return one !== undefined && others.every((name) => isSecondOf(name, one)) ? one : null;
+}
+
 class ListReader {
   private readonly given = new Map<string, { total: BookTotalGiven; rank: number }>();
   private readonly unplaced: TotalsList['unplaced'] = [];
@@ -584,8 +590,8 @@ class ListReader {
     private readonly alias = '',
   ) {
     this.totals = new Map(of.of().map((one) => [one.sheet, one]));
-    const [one, another] = of.file.sheets.filter(({ name }) => this.totals.has(name));
-    this.only = another === undefined ? (one ?? null) : null;
+    const only = onlyOne([...this.totals.keys()]);
+    this.only = of.file.sheets.find(({ name }) => name === only) ?? null;
     this.at = this.start();
     this.vehicles = of
       .of('vehicle')
@@ -2182,7 +2188,7 @@ export function readTotalsList(
     list.given.length === 0 &&
     name !== undefined &&
     another === undefined &&
-    totals.of().length === 1 &&
+    onlyOne(totals.of().map(({ sheet }) => sheet)) !== null &&
     kindOfWholeName(name) === null &&
     !ENTRY_NAMES.has(normalizeName(name));
   return isOfIt ? new ListReader(totals, typeName, normalizeName(name)).read(text) : list;

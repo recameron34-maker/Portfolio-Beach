@@ -100,7 +100,7 @@ export async function lockStatedValues(input: StatedValues): Promise<string[]> {
   const byDate = await versionsOf(tx, values);
 
   const locked = values.map((value) => {
-    const { investmentId, asOf, replaces } = value;
+    const { investmentId, asOf, replaces, currency } = value;
     const versions = byDate.get(dateKey(investmentId, asOf)) ?? [];
     const before = versions.find((version) => version.state === 'Locked') ?? null;
     if ((before?.id ?? null) !== (replaces?.id ?? null)) throw conflict();
@@ -120,6 +120,7 @@ export async function lockStatedValues(input: StatedValues): Promise<string[]> {
       version,
       method,
       fairValue,
+      currency,
       inputs,
     });
     const decided = attempt(statedValueMachine, 'Stated', before === null ? 'record' : 'replace', {

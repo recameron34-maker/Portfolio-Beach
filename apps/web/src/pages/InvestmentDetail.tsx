@@ -11,11 +11,14 @@ import {
   PageSkeleton,
   SectionHeader,
 } from '../components/ui.js';
+import { AmountsCurrency, useAmounts } from '../lib/amounts.js';
+import { BOOK_CURRENCY, headedIn } from '../lib/currency-words.js';
 import {
   formatDate,
   formatMoneyM,
   formatMultiple,
   formatPct,
+  inItsCurrency,
   labelOf,
   MISSING,
 } from '../lib/format.js';
@@ -46,6 +49,9 @@ function OperatingTable({ detail }: { detail: InvestmentDetail }): ReactNode {
   if (o === null) return <p>No approved quarterly financials for this position.</p>;
   // The prior year is the same fiscal quarter a year earlier, exactly, or nothing (docs/08 section 5).
   const p = o.priorYear;
+  // The company's own figures, each quarter in the currency the company reported it in.
+  const now = o.currency ?? BOOK_CURRENCY;
+  const before = p?.currency ?? BOOK_CURRENCY;
   const rows: OperatingLine[] = [
     ['Revenue (LTM)', 'money', o.revenueLtm, p?.revenueLtm, o.revenueYoy],
     ['EBITDA (LTM)', 'money', o.ebitdaLtm, p?.ebitdaLtm, o.ebitdaYoy],
@@ -55,9 +61,12 @@ function OperatingTable({ detail }: { detail: InvestmentDetail }): ReactNode {
     ['Net debt / EBITDA', 'multiple', o.netDebtToEbitda, p?.netDebtToEbitda, null],
   ];
   const nowHead = `LTM / Current (${formatDate(o.periodEnd)})`;
-  const priorHead = `Prior year (${p === null ? 'not on record' : formatDate(p.periodEnd)})`;
+  const priorHead =
+    p === null
+      ? 'Prior year (not on record)'
+      : headedIn(`Prior year (${formatDate(p.periodEnd)})`, before, now);
   return (
-    <>
+    <AmountsCurrency value={now}>
       <TableWrap
         label="Financial performance"
         file={tableFile<OperatingLine>(
@@ -85,8 +94,8 @@ function OperatingTable({ detail }: { detail: InvestmentDetail }): ReactNode {
             {rows.map(([metric, kind, current, prior, yoy]) => (
               <tr key={metric}>
                 <td className="pb-nowrap">{metric}</td>
-                <NumCell>{SHOWN[kind](current)}</NumCell>
-                <NumCell>{SHOWN[kind](prior)}</NumCell>
+                <NumCell>{inItsCurrency(SHOWN[kind](current), now)}</NumCell>
+                <NumCell>{inItsCurrency(SHOWN[kind](prior), before)}</NumCell>
                 <NumCell>{formatPct(yoy)}</NumCell>
               </tr>
             ))}
@@ -97,8 +106,12 @@ function OperatingTable({ detail }: { detail: InvestmentDetail }): ReactNode {
         <p className="pb-meta">
           Year on year growth is not calculable: the same quarter a year earlier is not on record.
         </p>
-      ) : null}
-    </>
+      ) : p.currency === o.currency ? null : (
+        <p className="pb-meta">
+          Growth is not calculable: the two quarters were reported in different currencies.
+        </p>
+      )}
+    </AmountsCurrency>
   );
 }
 
@@ -158,6 +171,7 @@ function CreditTerms({ detail }: { detail: InvestmentDetail }): ReactNode {
  */
 export function InvestmentDetailPage(): ReactNode {
   const q = useDealDetail();
+  const { money } = useAmounts();
   if (q.data === undefined) return q.isPending ? <PageSkeleton rows={6} /> : null;
   const d = q.data;
   const isCredit = d.credit !== null;
@@ -246,7 +260,7 @@ export function InvestmentDetailPage(): ReactNode {
                       <Badge tone={valuationTone(v.state)}>{humanizeState(v.state)}</Badge>
                     </td>
                     <td>{labelOf(v.method)}</td>
-                    <NumCell>{formatMoneyM(v.fairValue)}</NumCell>
+                    <NumCell>{money(v.fairValue)}</NumCell>
                   </tr>
                 ))}
               </tbody>

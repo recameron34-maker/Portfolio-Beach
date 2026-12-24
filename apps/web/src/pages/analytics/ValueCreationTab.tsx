@@ -29,6 +29,7 @@ import {
   MISSING,
   plural,
 } from '../../lib/format.js';
+import { anyConverted, inBookCurrency, keptIn } from '../../lib/currency-words.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { tableFile } from '../../lib/table-file.js';
 import { balanceTiles } from '../../lib/tiles.js';
@@ -45,6 +46,7 @@ import { VALUE_CREATION } from './analytics-files.js';
 import {
   canOpenEbitda,
   DEFAULT_SORT,
+  EXCHANGE_RATE,
   formatSignedMoneyM,
   gainReason,
   GROWTH_MEASURES,
@@ -97,6 +99,13 @@ function HeadlineTiles({ portfolio }: { portfolio: Portfolio }): ReactNode {
         value={formatSignedMoneyM(g?.other ?? null)}
         hint="The rest of our gain"
       />
+      {g?.exchangeRate === undefined ? null : (
+        <StatTile
+          label={EXCHANGE_RATE}
+          value={formatSignedMoneyM(g.exchangeRate)}
+          hint="What its change did to positions kept in another currency"
+        />
+      )}
     </div>
   );
 }
@@ -129,6 +138,10 @@ function NotCalculableNote({
     </details>
   );
 }
+
+/** Under a bridge that has the part of the exchange rate (docs/08 rule 19.7). */
+const WHAT_THE_RATE_DID =
+  'The other parts of a position kept in another currency count at the exchange rate of the day of its value; the exchange rate is the rest of its gain in US dollars.';
 
 function BridgeCard({ view }: { view: ShownView }): ReactNode {
   const [open, setOpen] = useState(false);
@@ -166,7 +179,7 @@ function BridgeCard({ view }: { view: ShownView }): ReactNode {
             subtitle="Invested capital to value now (NAV plus distributions)"
             steps={steps}
             kind="money"
-            summary={`Our gain of ${formatMoneyM(portfolio.gain)} over ${positionsText(portfolio.positions)}: EBITDA growth ${formatSignedMoneyM(g.ebitdaGrowth)}, multiple expansion ${formatSignedMoneyM(g.multipleExpansion)}, debt paydown ${formatSignedMoneyM(g.debtPaydown)} and mark and timing ${formatSignedMoneyM(g.other)}, from ${formatMoneyM(portfolio.invested)} invested to ${formatMoneyM(portfolio.totalValue)} of value now.`}
+            summary={`Our gain of ${formatMoneyM(portfolio.gain)} over ${positionsText(portfolio.positions)}: EBITDA growth ${formatSignedMoneyM(g.ebitdaGrowth)}, multiple expansion ${formatSignedMoneyM(g.multipleExpansion)}, debt paydown ${formatSignedMoneyM(g.debtPaydown)}${g.exchangeRate === undefined ? '' : `, exchange rate ${formatSignedMoneyM(g.exchangeRate)}`} and mark and timing ${formatSignedMoneyM(g.other)}, from ${formatMoneyM(portfolio.invested)} invested to ${formatMoneyM(portfolio.totalValue)} of value now.`}
             testId="value-creation-bridge"
           />
           {/* One line under the chart; how the split is made, on demand. */}
@@ -174,6 +187,7 @@ function BridgeCard({ view }: { view: ShownView }): ReactNode {
             <p className="pb-meta">
               Each driver is the company&apos;s own, taken at our entry stake; mark and timing is
               what is left.
+              {g.exchangeRate === undefined ? null : ` ${WHAT_THE_RATE_DID}`}
             </p>
             <details className="pb-details pb-analytics-details">
               <summary>How the split works</summary>
@@ -276,6 +290,14 @@ interface Column {
   group?: string;
 }
 
+const RATE_COLUMN: Column = {
+  key: 'gainExchangeRate',
+  label: EXCHANGE_RATE,
+  before: 'Gain:',
+  numeric: true,
+  group: 'Gain by driver',
+};
+
 const COLUMNS: readonly Column[] = [
   { key: 'investmentNumber', label: 'Inv #', numeric: false },
   { key: 'companyName', label: 'Company', numeric: false },
@@ -355,6 +377,11 @@ const COLUMNS: readonly Column[] = [
   { key: 'grossMoic', label: 'Gross MOIC', numeric: true },
   { key: 'grossIrr', label: 'Gross IRR', numeric: true },
 ];
+
+/** The columns with the part of the exchange rate after the other parts, where one gain has it. */
+const COLUMNS_WITH_RATE: readonly Column[] = COLUMNS.flatMap((c) =>
+  c.key === 'gainOther' ? [c, RATE_COLUMN] : [c],
+);
 
 /** The first column of each group, which a hairline sets off from the column before it. */
 const GROUP_STARTS: ReadonlySet<SortKey> = new Set(
@@ -477,9 +504,21 @@ function IdentityHeader({
   );
 }
 
-function PositionRow({ p, narrow }: { p: ValueCreationPosition; narrow: boolean }): ReactNode {
+function PositionRow({
+  p,
+  narrow,
+  withRate,
+}: {
+  p: ValueCreationPosition;
+  narrow: boolean;
+  /** Whether the table has the column of the exchange rate. */
+  withRate: boolean;
+}): ReactNode {
   const g = p.gainByDriver;
   const why = openReasons(p);
+  const under = [narrow ? p.investmentNumber : null, keptIn(p.converted)].filter(
+    (part) => part !== null,
+  );
   return (
     <tr>
       {narrow ? null : (
@@ -494,7 +533,7 @@ function PositionRow({ p, narrow }: { p: ValueCreationPosition; narrow: boolean 
         {/* The gain of a sold position is what was distributed and is still owed, less what was invested. */}
         {p.isActive ? null : <span className="pb-analytics-realized">Realized</span>}
         {/* On a phone the number is the company's sub-line: the one held cell names the row. */}
-        {narrow ? <span className="pb-cell-sub">{p.investmentNumber}</span> : null}
+        {under.length === 0 ? null : <span className="pb-cell-sub">{under.join('. ')}</span>}
       </td>
       <NumCell className="is-group-start">{formatMultiple(p.entry?.evToEbitda ?? null)}</NumCell>
       <NumCell>{formatMultiple(p.current?.evToEbitda ?? null)}</NumCell>
@@ -508,7 +547,7 @@ function PositionRow({ p, narrow }: { p: ValueCreationPosition; narrow: boolean 
       <ReasonCell text={formatMoneyM(p.gain)} why={why.grossMoic} />
       {g === null ? (
         // The four parts share one cell: the placeholder, and beside it the reason in words.
-        <td colSpan={4} className="is-missing pb-analytics-reason is-group-start">
+        <td colSpan={withRate ? 5 : 4} className="is-missing pb-analytics-reason is-group-start">
           {MISSING}
           {p.gainNotCalculable === null ? null : ` ${gainReason(p) ?? ''}`}
         </td>
@@ -518,6 +557,8 @@ function PositionRow({ p, narrow }: { p: ValueCreationPosition; narrow: boolean 
           <NumCell>{formatSignedMoneyM(g.multipleExpansion)}</NumCell>
           <NumCell>{formatSignedMoneyM(g.debtPaydown)}</NumCell>
           <NumCell>{formatSignedMoneyM(g.other)}</NumCell>
+          {/* A position kept in the currency of the page has no such part. */}
+          {withRate ? <NumCell>{formatSignedMoneyM(g.exchangeRate ?? '0')}</NumCell> : null}
         </>
       )}
       <ReasonCell text={formatMoic(p.grossMoic)} why={why.grossMoic} />
@@ -539,7 +580,9 @@ function PositionsCard({
   // A phone holds one identity cell (the company, its number under it): a held number alone
   // would not say which company a row of figures belongs to once it is scrolled.
   const narrow = useNarrowScreen();
-  const columns = narrow ? COLUMNS.filter((c) => c.key !== 'investmentNumber') : COLUMNS;
+  const withRate = view.positions.some((p) => p.gainByDriver?.exchangeRate !== undefined);
+  const all = withRate ? COLUMNS_WITH_RATE : COLUMNS;
+  const columns = narrow ? all.filter((c) => c.key !== 'investmentNumber') : all;
   const rows = sortPositions(view.positions, sort);
   const onSort = (key: SortKey): void => setSort((current) => nextSort(current, key));
   return (
@@ -589,7 +632,7 @@ function PositionsCard({
           </thead>
           <tbody>
             {rows.map((p) => (
-              <PositionRow key={p.id} p={p} narrow={narrow} />
+              <PositionRow key={p.id} p={p} narrow={narrow} withRate={withRate} />
             ))}
           </tbody>
         </table>
@@ -636,6 +679,7 @@ export function ValueCreationTab(): ReactNode {
     hasFilters(filters)
       ? 'Active and realized, narrowed by the filters below'
       : 'Active and realized',
+    ...inBookCurrency(anyConverted(view.positions)),
   ];
   const bar = (
     <ValueCreationFilterBar

@@ -138,7 +138,7 @@ Sample Clinic Software | Mock Ridge Capital | Call with the CFO | Yes | No | 7.5
     expect(rows).toEqual(['2: none  null', '3: none  null']);
     expect(said).toEqual([
       'warning C1: Column C, "Ask", is not read: a deal has no place for it. It holds 2 cells.',
-      'warning D1: Column D, "Hold", is not read: a deal has no place for it. It holds 2 cells.',
+      'note D1: Column D, "Hold", is not read: its cells say yes or no, and not how much.',
       'warning E1: Column E, "Available", is not read: a deal has no place for it. It holds 2 cells.',
       'note F1: Column F, "Our interest", is not read: it gives percentages, and the record keeps amounts.',
     ]);

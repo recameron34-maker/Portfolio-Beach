@@ -179,7 +179,6 @@ function asHeld(plan: Plan, row: DraftRow, isIt: (kase: BaseCase) => boolean): v
   row.subject = kase;
   row.holders.push(position);
   showLink(row, 'investment', position.number ?? '', position);
-  plan.currency(row, position.vehicle);
   const isYear = row.kind === 'base_case_year';
   const own: Readonly<Record<string, Text>> = {
     investmentNumber: position.number,
@@ -449,6 +448,7 @@ function bodyOf(
   const parsed = underwritingCaseBody.safeParse({
     caseDate: facts.caseDate,
     plannedExitDate: facts.plannedExit,
+    currency: facts.currency ?? undefined,
     exitMultiple: facts.exitMultiple ?? undefined,
     grossMoic: facts.moic,
     grossIrr: facts.irr,
@@ -475,6 +475,7 @@ const PLAN_KEY = /^(\d{4}-\d{2}-\d{2}) /;
 const FIELD_OF: Readonly<Record<string, string>> = {
   caseDate: 'caseDate',
   plannedExitDate: 'plannedExit',
+  currency: 'currency',
   exitMultiple: 'exitMultiple',
   grossMoic: 'moic',
   grossIrr: 'irr',

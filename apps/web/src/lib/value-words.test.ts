@@ -3,6 +3,7 @@ import type { PoolCoverage, ReportedValue, StatedPayments } from '@pb/contracts'
 import {
   coverageNotes,
   irrBasis,
+  leftOutNote,
   NAV_BASIS,
   navBasis,
   noMoicReason,
@@ -331,9 +332,9 @@ describe('why each figure of a row is open', () => {
 
   it('says nothing over a figure that is there', () => {
     expect(openReasons(whole)).toEqual(nothing);
-    expect(openTotals({ count: 40, coverage: null, invested: '1', irrFlag: null })).toEqual(
-      nothing,
-    );
+    expect(
+      openTotals({ count: 40, coverage: null, invested: '1', nav: '1', irrFlag: null }),
+    ).toEqual(nothing);
   });
 
   it('names what a position lacks, and for its multiple the first thing that keeps it from one', () => {
@@ -375,7 +376,7 @@ describe('why each figure of a row is open', () => {
       multiplesOver: null,
       irrOver: null,
     };
-    const pool = { coverage, invested: null, irrFlag: 'no_valuation' } as const;
+    const pool = { coverage, invested: null, nav: null, irrFlag: 'no_valuation' } as const;
     expect(openTotals({ count: 40, ...pool })).toEqual({
       invested: 'Not calculable: 1 of 40 positions has payments missing from the record',
       distributions:
@@ -398,6 +399,153 @@ describe('why each figure of a row is open', () => {
       grossMoic:
         'Not calculable: 2 of 2 positions have no Locked valuation and 2 have no contribution on record',
     });
+  });
+});
+
+describe('figures that wait for an exchange rate (docs/08 section 19)', () => {
+  const ratesMissing = [{ currency: 'EUR', days: ['2022-06-30'] }];
+  const noRate = 'No exchange rate for EUR on Jun 30, 2022';
+  const whole = {
+    payments: 'dated',
+    invested: '12000000',
+    distributions: '2100000',
+    nav: '13200000',
+    grossMoic: '1.275',
+    irrFlag: null,
+  } as const;
+
+  it('says so of the figures that wait, and of the multiple and the return with them', () => {
+    const received = {
+      ...whole,
+      distributions: null,
+      grossMoic: null,
+      irrFlag: 'rate_missing',
+      converted: { from: 'EUR', open: ['received', 'irr'], ratesMissing },
+    } as const;
+    expect(
+      openReasons({ ...received, converted: { ...received.converted, open: ['received', 'irr'] } }),
+    ).toEqual({
+      invested: undefined,
+      distributions: noRate,
+      nav: undefined,
+      grossMoic: noRate,
+      grossIrr: noRate,
+    });
+    expect(
+      noMoicReason({
+        ...received,
+        converted: { from: 'EUR', open: ['received', 'irr'], ratesMissing },
+      }),
+    ).toBe(noRate);
+  });
+
+  it('says of a value that waits which rate, and not that no valuation is Locked', () => {
+    const converted = { from: 'EUR', open: ['value' as const, 'irr' as const], ratesMissing };
+    const p = { ...whole, nav: null, grossMoic: null, irrFlag: 'rate_missing' as const, converted };
+    expect(openReasons(p)).toMatchObject({ nav: noRate, grossMoic: noRate, grossIrr: noRate });
+    expect(navBasis({ ...held, nav: null, converted })).toBe(noRate);
+    expect(saleBasis({ ...sold, nav: null, converted })).toBe(`Sold on Sep 28, 2023. ${noRate}.`);
+  });
+
+  it('says of totals without days that they are known in their own currency only', () => {
+    const converted = {
+      from: 'EUR',
+      open: ['paid_in' as const, 'received' as const],
+      withoutDay: true as const,
+    };
+    const p = {
+      ...whole,
+      payments: 'stated' as const,
+      invested: null,
+      distributions: null,
+      grossMoic: null,
+      irrFlag: 'undated_flows' as const,
+      converted,
+    };
+    const words = 'Known in EUR only, as a total without its dates';
+    expect(openReasons(p)).toEqual({
+      invested: words,
+      distributions: words,
+      nav: undefined,
+      grossMoic: words,
+      grossIrr: 'Not calculable: payments are known only as totals, without their dates',
+    });
+  });
+
+  const coverage = {
+    withoutValue: 0,
+    withoutPayments: 0,
+    withoutDistributions: 0,
+    withoutDates: 0,
+    withoutRate: 1,
+    ratesMissing,
+    multiplesOver: null,
+    irrOver: null,
+  };
+  const waits = 'Not calculable: 1 of 3 positions has no exchange rate for EUR on Jun 30, 2022';
+
+  it('names the rate over each total it leaves open, and over no other', () => {
+    const pool = { count: 3, coverage, irrFlag: 'rate_missing' as const };
+    expect(openTotals({ ...pool, invested: null, nav: '9' })).toEqual({
+      invested: waits,
+      distributions: waits,
+      nav: undefined,
+      grossMoic: waits,
+      grossIrr: waits,
+    });
+    expect(openTotals({ ...pool, invested: '9', nav: null })).toMatchObject({
+      invested: undefined,
+      distributions: undefined,
+      nav: waits,
+      grossMoic: waits,
+    });
+  });
+
+  it('names first what else leaves a total open: the line under it names both', () => {
+    const both = { ...coverage, withoutValue: 1, withoutDay: 1 };
+    const set = {
+      count: 3,
+      coverage: both,
+      invested: null,
+      nav: null,
+      irrFlag: 'no_valuation' as const,
+    };
+    expect(openTotals(set)).toMatchObject({
+      invested:
+        'Not calculable: 1 of 3 positions has totals in another currency without their dates',
+      nav: 'Not calculable: 1 of 3 positions has no Locked valuation',
+    });
+    expect(coverageNotes(set, false)).toEqual([
+      '1 of 3 positions has no Locked valuation, 1 has totals in another currency without their dates and 1 has no exchange rate for EUR on Jun 30, 2022.',
+    ]);
+  });
+
+  it('says of the sales which of them waits, in words of its own', () => {
+    const converted = { from: 'EUR', open: ['value' as const, 'irr' as const], ratesMissing };
+    const listed = [
+      { isActive: true, nav: '8746412.16' },
+      { isActive: false, nav: null, converted },
+    ];
+    expect(salesAmong(listed)).toBe('a sale whose value waits for an exchange rate');
+    expect(salesAmong([...listed, { isActive: false, nav: null }])).toBe(
+      'a sale with no value on record yet',
+    );
+  });
+
+  it('says of a group which of its positions is not in which sum', () => {
+    const groups = [
+      { withoutValue: 0, withoutPayments: 0, withoutRate: 1 },
+      { withoutValue: 0, withoutPayments: 0, investedWithoutRate: 2 },
+      { withoutValue: 0, withoutPayments: 0 },
+    ];
+    const value =
+      '1 active position has a value in another currency with no exchange rate, so it is in no NAV here.';
+    expect(leftOutNote(groups)).toBe(
+      `${value} 2 active positions have payments in another currency with no exchange rate, so they are in no invested figure here.`,
+    );
+    // Where the page shows the values alone, what was paid in is nobody's question.
+    expect(leftOutNote(groups, false)).toBe(value);
+    expect(leftOutNote(groups.slice(1), false)).toBeNull();
   });
 });
 

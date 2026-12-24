@@ -540,7 +540,7 @@ describe('database guards', () => {
         { exit_multiple: '' },
         { gross_moic: '0' },
         { gross_irr: '-1' },
-        { currency: `'EUR'` },
+        { currency: `'eur'` },
         { form: `'primary'` },
         { version: '0' },
         { source_page: '0' },

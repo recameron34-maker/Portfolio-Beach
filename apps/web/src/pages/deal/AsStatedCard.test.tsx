@@ -50,6 +50,30 @@ describe('the card "As stated"', () => {
     );
   });
 
+  it('is in the currency of the position, what sets the two apart included, on the page and in its file', async () => {
+    mockApi({ '/api/v1/exports': exportRoute });
+    const { stated } = statedFixture();
+    renderWithQuery(
+      <TablesOf id={ID.inv1} name="INV-0001 Meridian Data Partners">
+        <AsStatedCard
+          statements={[statedFixture({ currency: 'EUR', stated: { ...stated, cost: '7900000' } })]}
+        />
+      </TablesOf>,
+    );
+    const [, theirs, ours] = linesOf('Stated for Mar 31, 2025, holdings schedule');
+    expect(theirs?.slice(1, 4)).toEqual(['EUR 8.0M', 'EUR 1.0M', 'EUR 9.1M']);
+    expect(ours?.slice(1, 4)).toEqual(['EUR 6.0M', 'EUR 1.0M', 'EUR 9.1M']);
+    expect(screen.getByTestId('beside-2025-03-31-schedule')).toHaveTextContent(
+      'EUR 2.0M of what it states as paid in is not on record.',
+    );
+    const { file } = await downloadOf('As stated');
+    const under = (heading: string): (string | undefined)[] =>
+      file.rows.map((row) => row[file.headings.indexOf(heading)]?.text);
+    expect(under('Currency')).toEqual(['EUR', 'EUR']);
+    expect(under('What sets them apart')[1]).toMatch(/^EUR 2\.0M of what it states as paid in/);
+    expect(under('Also stated')[0]).toContain('a cost of EUR 7.9M');
+  });
+
   it('says nothing under two lines that agree', () => {
     renderWithQuery(
       <AsStatedCard statements={[statedFixture({ ...HELD, ours: { paidIn: '8000000' } })]} />,

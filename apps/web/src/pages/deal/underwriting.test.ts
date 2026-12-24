@@ -92,6 +92,7 @@ describe('base case card: figures in words', () => {
       missing_plan_figure: 'The plan has no figure here.',
       missing_actual: 'No approved figure this quarter.',
       non_positive_plan: 'The plan figure is zero or less.',
+      other_currency: 'The quarter is reported in another currency than the plan.',
     });
     expect(PROGRESS_REASON_TEXT.no_entry_snapshot).toBe('No entry snapshot recorded.');
     expect(PROGRESS_REASON_TEXT.missing_plan_figure).toBe(
@@ -162,6 +163,7 @@ describe('base case card: the tiles', () => {
       inputs: {
         current: {
           periodEnd: '2023-06-30',
+          currency: 'USD',
           revenueLtm: '320000000.00',
           ebitdaLtm: null,
           netDebt: '120000000.00',
@@ -169,6 +171,14 @@ describe('base case card: the tiles', () => {
       },
     });
     expect(metricTile(metric('ebitda', gap.metrics)).hint).toBe('No approved figure this quarter.');
+    // The plan is in euros and the quarter in dollars: the quarter stands, and nothing beside it.
+    const apart = comparison({ versions: [caseFixture({ currency: 'EUR' })] });
+    expect(metricTile(metric('ebitda', apart.metrics))).toEqual({
+      label: 'EBITDA against plan',
+      value: MISSING,
+      hint: 'The quarter is reported in another currency than the plan.',
+      status: null,
+    });
     // A plan in net cash: the variance in money stands, the percent does not.
     const netCash = comparison({
       versions: [

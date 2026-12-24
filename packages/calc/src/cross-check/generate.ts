@@ -108,6 +108,8 @@ import {
 import type { WaterfallClass, WaterfallStackInput, WaterfallTerms } from '../waterfall.js';
 import type { PerformanceScope, RecallablesBasis } from '../terms.js';
 import type { CashFlow, FlowKind, IndexPoint, TypedCashFlow } from '../index.js';
+import { currencyAnswers } from '../test-kit/currency-answers.js';
+import type { PositionInCurrency } from '../test-kit/currency-answers.js';
 import { afterASaleAnswers, statedAnswers } from '../test-kit/stated-answers.js';
 
 /** mulberry32: small, fast, deterministic. Not for anything security related. */
@@ -653,6 +655,7 @@ function run(seed: number, perKind: number): Case[] {
     D(String(int(minBp, maxBp)))
       .div(10_000)
       .toString();
+  const comparisons: { base: UnderwritingCase; inputs: UnderwritingInputs }[] = [];
   for (let i = 0; i < perKind; i++) {
     const entryDate = addDays('2017-01-01', int(0, 1800));
     const points: PlanFigures[] = [];
@@ -790,6 +793,7 @@ function run(seed: number, perKind: number): Case[] {
           : null,
       yieldToMaturity: isLoan && rnd() < 0.85 ? rate(300, 2_500) : null,
     };
+    comparisons.push({ base, inputs });
     cases.push({
       id: id++,
       kind: 'underwriting',
@@ -2742,6 +2746,145 @@ function run(seed: number, perKind: number): Case[] {
       result: afterASaleAnswers(input),
     });
   }
+
+  // Books in three currencies (docs/08 section 19), last again: positions as above, each in dollars,
+  // euros or pounds, some with a statement of totals that the record does not hold. A currency has a
+  // rate for each day something of the book is dated on, for most of them, or for few: of that day,
+  // of one up to four days before it, or of one just too far back. Each position is asked for in
+  // dollars and in one of the other two, and the pools in both.
+  const foreign = ['EUR', 'GBP'] as const;
+  const aRate = (): string =>
+    D(String(int(1_000_000, 2_000_000_000)))
+      .div(100_000_000)
+      .toFixed(8);
+  for (let i = 0; i < perKind; i++) {
+    const quarterEnd = aQuarterEnd();
+    const positions: Record<string, PositionInCurrency> = {};
+    const names = Array.from({ length: int(1, 4) }, (_, n) => `p${n + 1}`);
+    for (const name of names) {
+      const told: StatedTotals = {
+        asOf: addDays(quarterEnd, pick([0, 0, -92, 20])),
+        source: pick(STATEMENT_SOURCES),
+        paidIn: amount(1_000_000, 60_000_000),
+        cost: null,
+        distributions: rnd() < 0.8 ? amount(0, 20_000_000) : null,
+        recallable: null,
+        unfunded: null,
+      };
+      positions[name] = {
+        currency: pick(['USD', ...foreign, ...foreign]),
+        ...positionAround(quarterEnd),
+        statements: rnd() < 0.25 ? [told] : [],
+      };
+    }
+    const dates = [quarterEnd, addDays(quarterEnd, int(1, 90)), addDays(quarterEnd, -int(1, 200))];
+    const dated = Object.values(positions).flatMap(({ flows, marks }) => [
+      ...flows.map((f) => f.date),
+      ...marks.map((m) => m.periodEnd),
+    ]);
+    const rates = foreign.flatMap((currency) => {
+      const share = pick([1, 1, 0.95, 0.6]);
+      const days = dated
+        .filter(() => rnd() < share)
+        .map((day) => addDays(day, -pick([0, 0, 0, 1, 2, 3, 4, share === 1 ? 4 : 5])));
+      return [...new Set(days)].map((date) => ({ date, currency, dollars: aRate() }));
+    });
+    const asked = names.flatMap((position) =>
+      dates.flatMap((asOf) =>
+        ['USD', pick(foreign)].map((to) => ({ position, asOf, to, daysBack: 4 })),
+      ),
+    );
+    const days = [...dated, ...dates];
+    const point = (): Record<'ebitda' | 'ev' | 'netDebt' | 'revenue', string> => ({
+      ebitda: amount(rnd() < 0.1 ? -5_000_000 : 1_000_000, 40_000_000),
+      ev: amount(60_000_000, 400_000_000),
+      netDebt: amount(-5_000_000, 90_000_000),
+      revenue: amount(rnd() < 0.1 ? -1_000_000 : 1_000_000, 300_000_000),
+    });
+    const input = {
+      rates: shuffled(rates),
+      positions,
+      lookups: days.flatMap((day) =>
+        foreign.map((currency) => ({
+          currency,
+          day: addDays(day, int(-1, 5)),
+          daysBack: pick([0, 4, 100]),
+        })),
+      ),
+      amounts: days.map((day) => ({
+        amount: amount(-9_000_000, 90_000_000),
+        from: pick(['USD', ...foreign]),
+        to: pick(['USD', ...foreign]),
+        day,
+        daysBack: 4,
+      })),
+      cases: asked,
+      pools: dates.flatMap((asOf) =>
+        ['USD', 'EUR'].map((to) => ({ positions: names, asOf, to, daysBack: 4 })),
+      ),
+      gains: asked.map((question) => ({ ...question, entry: point(), current: point() })),
+      // Each of them as what was drawn of a commitment, with what may still be called of it.
+      accounts: asked.map(({ position, ...question }) => {
+        const { flows, marks, statements = [], ...held } = positions[position]!;
+        return {
+          ...question,
+          ...held,
+          openDaysBack: 100,
+          commitment: amount(10_000_000, 90_000_000),
+          flows: flows.map((flow) => ({
+            ...flow,
+            character:
+              flow.kind === 'distribution' && rnd() < 0.6 ? pick(DISTRIBUTION_CHARACTERS) : null,
+          })),
+          statements: statements.map((told) => ({
+            ...told,
+            unfunded: rnd() < 0.7 ? amount(0, 30_000_000) : null,
+          })),
+          marks: rnd() < 0.85 ? marks : null,
+        };
+      }),
+      // What a line of a client package has between its two values, and all of it up to the first.
+      moves: asked.flatMap((question) => [
+        { ...question, from: addDays(question.asOf, -int(1, 200)) },
+        { ...question, from: null },
+      ]),
+    };
+    cases.push({
+      id: id++,
+      kind: 'currencies',
+      tolerance: '0',
+      input,
+      result: currencyAnswers(input),
+    });
+  }
+  // The same comparisons with a currency on each set of figures (docs/08 rule 19.7), last again: a
+  // company that reports in another one than its plan is in, or that changed the one it reports in.
+  const reportedIn = <T extends { currency?: string | undefined }>(
+    figures: T,
+    usual: string,
+  ): T => ({
+    ...figures,
+    currency: rnd() < 0.8 ? usual : pick(['USD', 'EUR']),
+  });
+  for (const { base, inputs } of comparisons) {
+    const usual = pick(['USD', 'EUR']);
+    const inIts = reportedIn(base, usual);
+    const { entry, current, quarters } = inputs;
+    const inTheirs: UnderwritingInputs = {
+      ...inputs,
+      entry: entry === null ? null : reportedIn(entry, usual),
+      current: current === null ? null : reportedIn(current, usual),
+      quarters: quarters.map((quarter) => reportedIn(quarter, usual)),
+    };
+    cases.push({
+      id: id++,
+      kind: 'underwriting',
+      tolerance: '1e-18',
+      input: { case: inIts, inputs: inTheirs, tolerances },
+      result: underwritingComparison(inIts, inTheirs, tolerances),
+    });
+  }
+
   return cases;
 }
 

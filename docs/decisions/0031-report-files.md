@@ -42,7 +42,7 @@
 - **D30.** Reporting views are five views that apply the caller's row-level security, proved by a test per role.
 - **D31.** The exit is proved on data that exists: the two missing scenario tags are tags on existing positions, and critical journey 5 runs on the stale valuation case.
 - **D32.** Set aside by the owner's direction of 2026-12-09: no direct-loan section, row type or column in any report, no branch of a report by credit vehicle, no credit statistic, and no view built for a credit or portfolio management team.
-- **D33.** Asked for by the documents and not built here, each with its reason in the specification: net figures, request routing, the consent workflow, the subline section, the accounting tie-out, editing last period's file, the other Reporting agents, a sensitivity label and a per-reader watermark, the Power BI project, more than one currency, an uploaded Office file as a template.
+- **D33.** Asked for by the documents and not built here, each with its reason in the specification: net figures, request routing, the consent workflow, the subline section, the accounting tie-out, editing last period's file, the other Reporting agents, a sensitivity label and a per-reader watermark, the Power BI project, more than one currency (built since: "As built: packages in another currency"), an uploaded Office file as a template.
 - **D34.** Two reviews a slice, about 800 changed lines a slice, and the demo first.
 
 ## What this changes in earlier records
@@ -322,6 +322,15 @@ The review of merged work (issue 67) found places where the wall around a packag
 - The two tests that named the known residual were rewritten first and failed on the code before (each at the answer's `version`); they now prove that no number shows in an answer, a list, a page, a file's name, a file or the audit event. The API test's second half, the trail listing the issue's event to its roles, is kept under a name that says it is by design (the owner's word of 2026-12-16, above).
 - Two issues of one date made in the same second share a file name; the row's order and the id still tell them apart. Set aside: milliseconds in the name and on the page, which nobody reads aloud; a mark for the second issue of a second, which would be a number again; and the compact form of ISO 8601 (`20250711T140509Z`), whose capitals the database's rule of a file name refuses.
 - Not changed: the read policy of `audit.event` (above), and the files kept before version 4, which keep the number in their names and on their covers.
+
+## As built: packages in another currency (2026-12-23, decision 0041 D26)
+
+- A package has one currency: the one all of the client's vehicles are kept in, else the book's. A line is worked out in its position's own currency first and then put into the package's by `docs/08` rule 19.8: each value at the rate of the day of its mark, each payment at that of its own day, and the gain from the four, so a line rolls forward as it did. Each of the four is written to the cent (D16) and the gain is worked out from them as they are written. The engine does it (`packages/report-engine/src/exchange.ts`); the API only hands it the rates on record. A weekly issue writes its converted amounts to the cent in the same way: a workbook refuses a number of more than fifteen digits, and the ten places of a converted amount would have stopped the issue.
+- Content version 6 is version 5 and three things more: the package's currency, on each line what was converted (from which currency, every rate with its day, what waits for one and the sentence that says so), and the currency of the release before. It is used only where the package is not in the book's currency, or a position or the last release is in another. Every other package stays at version 5, to the byte: nothing a renderer has to know was added to it.
+- The sentence with the rates is written when the content is built (D5), printed among the notes of the workbook and of the document, and shown on the page beside the footnotes. Labels of a template that say "(USD)" name the package's currency.
+- A figure that waits for a rate is open, names the currency and the day, and stops the package at its checks. It is not "no mark": the mark is there. A last release in another currency is not set against this one; its difference is explained in words, with both figures in their own currency.
+- Set aside: one rate of the period's end for the whole line (the roll forward would tie to nothing anyone was told before), a second column in the other currency (twice the figures on every page, for one position), and version 6 for every package (the same package made again would be another file for no reason a reader can see).
+- Not built: the deck does not list the rates, and what the exchange rate did to a line is not a figure of its own.
 
 ## SEC IDs affected
 

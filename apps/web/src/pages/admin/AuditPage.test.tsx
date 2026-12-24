@@ -405,7 +405,7 @@ describe('the trail as evidence', () => {
       .join('');
     expect(createHash('sha256').update(text).digest('hex')).toBe(sha256);
     expect(file.about.get('SHA-256 of the rows')).toBe(sha256);
-    expect(file.about.get('The sizes of a fund')).toMatch(/^In the currency of the fund/);
+    expect(file.about.get('Currency')).toBe('USD unless a column says otherwise, amounts in full');
     expect(file.about.get('To check it')).toMatch(
       /^Take columns A to M of the sheet "Audit trail"/,
     );
@@ -416,5 +416,53 @@ describe('the trail as evidence', () => {
       ['Filter: From', 'Jun 1, 2025'],
       ['Filter: What was only opened', 'Left out'],
     ]);
+  });
+
+  it('names the currency of each amount once one is in another, after the rows its hash is of', async () => {
+    const mixed: AuditEventRow[] = [
+      CHANGED,
+      {
+        ...CHANGED,
+        id: '43',
+        record: {
+          name: 'Trial Alder Works in Example Vehicle',
+          date: '2024-03-15',
+          currency: 'EUR',
+        },
+      },
+      {
+        ...CHANGED,
+        id: '42',
+        action: 'fund.update',
+        entity: 'core.sponsor_fund',
+        record: { name: 'Trial Fund', date: null, currency: 'GBP' },
+        changes: [
+          { field: 'sizeFinal', before: '500000000.00', after: '600000000.00' },
+          { field: 'currency', before: 'EUR', after: 'GBP' },
+        ],
+      },
+      SWITCHED,
+    ];
+    const hash = createHash('sha256')
+      .update(evidenceText(mixed.flatMap(evidenceLines)))
+      .digest('hex');
+    await open(ok(auditPageFixture({ items: [CHANGED] })), {
+      [EVIDENCE]: { status: 201, body: { ...evidence, events: mixed, sha256: hash } },
+    });
+    await table();
+    const { file } = await downloadOf('Audit trail');
+    expect(file.headings.slice(12)).toEqual(['Request', 'What was done', 'Currency']);
+    expect(file.rows.map((row) => [row[8]?.text, row[14]?.text])).toEqual([
+      ['amount', 'USD'],
+      ['note', ''],
+      ['amount', 'EUR'],
+      ['note', ''],
+      ['sizeFinal', 'EUR, then GBP'],
+      ['currency', ''],
+      ['', ''],
+    ]);
+    expect(file.about.get('Currency')).toBe('The one beside each amount, amounts in full');
+    expect(file.about.get('To check it')).toMatch(/^Take columns A to M of the sheet/);
+    expect(file.about.get('SHA-256 of the rows')).toBe(hash);
   });
 });

@@ -8,6 +8,7 @@ import {
   SECURITY_TYPE,
 } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
+import { inItsCurrency } from '../common/format.js';
 import { owedInCashSince } from '../securities/terms.js';
 import { isEquity } from './finish.js';
 import { linkFigure } from './holders.js';
@@ -262,8 +263,10 @@ function settleClass(plan: Plan, classes: PositionClasses, here: ClassHere): Cla
   for (;;) {
     const read = readClass(classes, here, rows, labelIn(plan));
     const tell = (row: DraftRow): void => {
+      const said = (message: string): string =>
+        inItsCurrency(message, row.currency ?? plan.input.currency);
       for (const { severity, code, message, field } of read.found.get(row)?.told ?? [])
-        finding(row, severity, code, message, field);
+        finding(row, severity, code, said(message), field);
     };
     const failing = byDay(rows).find((row) =>
       read.found.get(row)?.told.some(({ severity }) => severity === 'error'),

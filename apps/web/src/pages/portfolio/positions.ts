@@ -1,10 +1,11 @@
 import { POSITION_GROUPS } from '@pb/contracts';
 import type { InvestmentSummary, ListAddress, POSITION_ORDERS } from '@pb/contracts';
+import { BOOK_CURRENCY } from '../../lib/currency-words.js';
 import { byLabel, distinct } from '../../lib/filter-options.js';
 import type { FilterOption } from '../../lib/filter-options.js';
 import { irrDisplay, labelOf } from '../../lib/format.js';
 import { statusWord } from '../../lib/position-file.js';
-import { irrValue, underFilters } from '../../lib/table-file.js';
+import { irrValue, keptInOf, underFilters } from '../../lib/table-file.js';
 import type { FileColumn, TableFile } from '../../lib/table-file.js';
 import { entryDay, NO_INVESTMENT_DATE, rowNotes } from '../../lib/value-words.js';
 
@@ -193,7 +194,10 @@ export function grouped(
 }
 
 /** The columns of the file: those of the list, and in words what its figures rest on. */
-export const POSITION_LIST: readonly FileColumn<InvestmentSummary>[] = [
+export const positionList = (
+  positions: readonly InvestmentSummary[],
+  currency: string = BOOK_CURRENCY,
+): readonly FileColumn<InvestmentSummary>[] => [
   [HEADINGS.number, 'text', (p) => p.investmentNumber],
   [HEADINGS.company, 'text', (p) => p.companyName],
   [HEADINGS.invested, 'money', (p) => p.invested],
@@ -201,6 +205,7 @@ export const POSITION_LIST: readonly FileColumn<InvestmentSummary>[] = [
   [HEADINGS.nav, 'money', (p) => p.nav],
   [HEADINGS.moic, 'multiple', (p) => p.grossMoic],
   [HEADINGS.irr, 'percent', irrValue],
+  ...keptInOf(positions, currency, (p) => p),
   [HEADINGS.status, 'text', (p) => statusWord(p.isActive)],
   [HEADINGS.vehicle, 'text', (p) => p.vehicleName],
   [HEADINGS.sponsor, 'text', (p) => p.sponsorName],

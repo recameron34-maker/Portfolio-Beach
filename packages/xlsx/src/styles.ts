@@ -147,8 +147,10 @@ export function styleIndex(name: StyleName | TableStyleName): number {
   return EVERY_STYLE.indexOf(name);
 }
 
-export function numberFormatOf(name: StyleName): string {
-  return BUILTIN_NUMBER_FORMATS[STYLE_FORMATS[name].numberFormatId] ?? 'General';
+/** A plain number has the format of plain text. */
+export function numberFormatOf(name: StyleName | FormNumberStyleName): string {
+  const { numberFormatId } = STYLE_FORMATS[name === FORM_NUMBER_STYLE ? 'text' : name];
+  return BUILTIN_NUMBER_FORMATS[numberFormatId] ?? 'General';
 }
 
 function formatKey(format: CellFormat): string {
@@ -251,9 +253,12 @@ export const HEADING_STYLES = ['needed', 'wanted', 'later'] as const;
  * workbooks stay as they were, to the byte.
  */
 export const FORM_STYLES = [...HEADING_STYLES, 'prose'] as const;
+/** A number of such a workbook that shows every digit it has: an exchange rate has four or more. */
+export const FORM_NUMBER_STYLE = 'plain';
 
 export type HeadingStyleName = (typeof HEADING_STYLES)[number];
 export type FormStyleName = (typeof FORM_STYLES)[number];
+export type FormNumberStyleName = typeof FORM_NUMBER_STYLE;
 export type HeadingShades = Readonly<Record<HeadingStyleName, Shade>>;
 
 const HEADING_FORMATS: Readonly<Record<HeadingStyleName, CellFormat>> = {

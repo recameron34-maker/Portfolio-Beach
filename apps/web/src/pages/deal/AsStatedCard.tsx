@@ -3,10 +3,17 @@ import type { StatementBeside, ValueKind } from '@pb/contracts';
 import { DownloadTable } from '../../components/DownloadTable.js';
 import { TableWrap } from '../../components/TableWrap.js';
 import { Card, ReasonCell, SectionHeader, Subhead } from '../../components/ui.js';
-import { formatDate, formatMoic, formatMoneyM, formatPct, irrDisplay } from '../../lib/format.js';
+import {
+  formatDate,
+  formatMoic,
+  formatMoneyM,
+  formatPct,
+  inItsCurrency,
+  irrDisplay,
+} from '../../lib/format.js';
 import { irrFlagHint } from '../../lib/labels.js';
 import { alsoStated, besideWords, SOURCE_NAMES } from '../../lib/stated-words.js';
-import { tableFile } from '../../lib/table-file.js';
+import { eachInItsOwn, tableFile } from '../../lib/table-file.js';
 import type { FileColumn, TableFile } from '../../lib/table-file.js';
 import { PAYMENTS_MISSING } from '../../lib/value-words.js';
 
@@ -114,6 +121,8 @@ function Statement({
   const source = SOURCE_NAMES[said.source];
   const name = `Stated for ${date}, ${source}`;
   const id = `${said.asOf}-${said.source}`;
+  // A statement is in the currency of its position, and so is our record beside it.
+  const inIts = (text: string): string => inItsCurrency(text, said.currency);
   const beside = besideWords(said);
   const also = [alsoStated(said), said.note === null ? null : `Note: ${said.note}`].filter(
     (words) => words !== null,
@@ -142,14 +151,14 @@ function Statement({
               <tr>
                 <th scope="row">Stated</th>
                 {figures.map(({ head, stated, show }) => (
-                  <ReasonCell key={head} text={show(stated(said))} why="Not stated" />
+                  <ReasonCell key={head} text={inIts(show(stated(said)))} why="Not stated" />
                 ))}
               </tr>
               <tr>
                 <th scope="row">Our record</th>
                 {figures.map(({ head, ours }) => {
                   const { text, why } = ours(said);
-                  return <ReasonCell key={head} text={text} why={why} />;
+                  return <ReasonCell key={head} text={inIts(text)} why={why} />;
                 })}
               </tr>
             </tbody>
@@ -177,37 +186,40 @@ function statementsFile(
 ): TableFile {
   return tableFile<{ said: StatementBeside; ours: boolean }>(
     'deal.statements',
-    [
-      ['Stated for', 'day', ({ said }) => said.asOf],
-      ['Source', 'text', ({ said }) => SOURCE_NAMES[said.source]],
-      ['Whose figures', 'text', ({ ours }) => (ours ? 'Our record' : 'Stated')],
-      ...figures.map(
-        ({
-          head,
-          kind,
-          stated,
-          ours,
-        }): FileColumn<{
-          said: StatementBeside;
-          ours: boolean;
-        }> => [
-          head,
-          kind,
-          (row) => {
-            if (!row.ours) return stated(row.said);
-            const { value, text } = ours(row.said);
-            return text === 'NM' ? text : value;
-          },
-        ],
-      ),
+    eachInItsOwn(
       [
-        'What sets them apart',
-        'text',
-        ({ said, ours }) => (ours ? besideWords(said).join(' ') : null),
+        ['Stated for', 'day', ({ said }) => said.asOf],
+        ['Source', 'text', ({ said }) => SOURCE_NAMES[said.source]],
+        ['Whose figures', 'text', ({ ours }) => (ours ? 'Our record' : 'Stated')],
+        ...figures.map(
+          ({
+            head,
+            kind,
+            stated,
+            ours,
+          }): FileColumn<{
+            said: StatementBeside;
+            ours: boolean;
+          }> => [
+            head,
+            kind,
+            (row) => {
+              if (!row.ours) return stated(row.said);
+              const { value, text } = ours(row.said);
+              return text === 'NM' ? text : value;
+            },
+          ],
+        ),
+        [
+          'What sets them apart',
+          'text',
+          ({ said, ours }) => (ours ? besideWords(said).join(' ') : null),
+        ],
+        ['Also stated', 'text', ({ said, ours }) => (ours ? null : alsoStated(said))],
+        ['Note', 'text', ({ said, ours }) => (ours ? null : said.note)],
       ],
-      ['Also stated', 'text', ({ said, ours }) => (ours ? null : alsoStated(said))],
-      ['Note', 'text', ({ said, ours }) => (ours ? null : said.note)],
-    ],
+      ({ said }) => said.currency,
+    ),
     statements.flatMap((said) => [
       { said, ours: false },
       { said, ours: true },

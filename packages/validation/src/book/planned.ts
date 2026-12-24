@@ -2,8 +2,11 @@ import type { BookFinding, BookKind } from '@pb/contracts';
 import { columnWords } from './columns.js';
 import type { Heading } from './headings.js';
 import { bookField } from './kinds.js';
+import { notMadeSheet, tellsWhich } from './not-made-sheet.js';
+import { OWED, isUnpaid, makingOf } from './not-made.js';
 import {
   NOT_ON_RECORD,
+  areCases,
   canBePlanned,
   isActual,
   isBaseCase,
@@ -71,7 +74,7 @@ const IS_DONE: Partial<Record<BookKind, RegExp>> = {
 };
 /** Beside "Paid", a payment that is open or due has not been made. By itself "Open" can be an investment. */
 const PAID = /^(?:paid|settled|received|cleared|funded|wired|completed?|done)$/i;
-const OWED = /^(?:open|due|outstanding|overdue|not due|owed|owing)$/i;
+const IS_STATUS = /\b(?:status|state|stage)\b/;
 /** Beside these what is pending is the checking of a row. */
 const CHECKED = /^(?:reviewed|checked|verified|reconciled|tied(?: out)?|signed off)$/i;
 
@@ -96,20 +99,28 @@ function sayingOf(
     heading.key === 'case' ||
     heading.key.split(' ').every((word) => word === '' || CAN_SAY.has(word));
   if (!canSay) return null;
-  const isPaidScale = kind === 'cash_flow' && all.some((text) => PAID.test(text));
+  // Under "Description" or "Type" the same words can be of the payment: "Called for fees".
+  const isStatus = IS_STATUS.test(heading.key);
+  const isPaidScale =
+    kind === 'cash_flow' &&
+    all.some((text) => PAID.test(text) || (isStatus && makingOf(text, 'cash_flow') === 'made'));
   const awaits = all.some((text) => CHECKED.test(text)) ? undefined : kind;
   return (text) =>
-    isPlanned(text, isScale || isPaidScale, awaits) || (isPaidScale && OWED.test(text));
+    isPlanned(text, isScale || isPaidScale, awaits) ||
+    (isPaidScale && (OWED.test(text) || (isStatus && awaits !== undefined && isUnpaid(text))));
 }
 
 /** "Case", "Scenario name": what a column is called that says which case each of its rows is. */
 const WHICH_CASE = /^(?:\w+ )?(?:case|scenario)(?: (?:name|type))?$/;
-/** What a column of a plan says of the rows of another case: any but the base case where one is called that. */
+/**
+ * What a column of a plan says of the rows of another case: any but the base case where one is
+ * called that. Where it holds the cases and nothing else, it can stand under any heading or none.
+ */
 function otherCaseOf(
   { heading }: TableColumn,
   texts: ReadonlySet<string>,
 ): ((text: string) => boolean) | null {
-  if (!WHICH_CASE.test(heading.key)) return null;
+  if (!WHICH_CASE.test(heading.key) && !areCases(texts)) return null;
   return [...texts].some(isBaseCase) ? (text) => !isBaseCase(text) : isOtherCase;
 }
 
@@ -252,25 +263,62 @@ export function plannedPeriods(table: GridTable, column: TableColumn): PlannedRo
   return rows;
 }
 
-/** A recognition whose columns say which rows are planned, where one of them does. */
-export function withPlanned(table: GridTable, recognition: Recognition): Recognition {
+/**
+ * What a column of a table says of its rows. In one that was put together from a sheet the words are
+ * looked for where they stand on it: the rows are in another order there, and each stands once.
+ */
+function plannedIn(
+  table: GridTable,
+  sheet: GridTable,
+  column: TableColumn,
+  rowsOf: (grid: GridTable, column: TableColumn) => PlannedRows | undefined,
+): PlannedRows {
+  const { origin, header, end } = table;
+  if (sheet === table || origin === undefined) return rowsOf(table, column) ?? new Map();
+  const places = Array.from({ length: end - header - 1 }, (_, i) => {
+    const row = header + 1 + i;
+    return { row, at: origin.cell(row, column.index) };
+  });
+  const said = new Map(
+    [...new Set(places.map(({ at }) => at.column))].flatMap((index) => {
+      const own = sheet.columns.find((one) => one.index === index);
+      // The words two rows of headings have over it are of one name, and the lower ones are its own.
+      const rows = own && rowsOf(sheet, { ...own, heading: column.heading });
+      return rows === undefined ? [] : [[index, rows] as const];
+    }),
+  );
+  return new Map(
+    places.flatMap(({ row, at }) => {
+      const why = said.get(at.column)?.get(at.row);
+      return why === undefined ? [] : [[row, why] as const];
+    }),
+  );
+}
+
+/**
+ * A recognition whose columns say which rows are planned, where one of them does. The sheet is given
+ * beside a table that was put together from it.
+ */
+export function withPlanned(
+  table: GridTable,
+  recognition: Recognition,
+  sheet: GridTable = table,
+): Recognition {
   const { kind, use, plain, columns } = recognition;
   if (kind === null || !use) return recognition;
   // The entry workbook asks for no other case, and a person can add a column that says which one it is.
   const isPlan = isOfPlans(kind);
   if (!isPlan && (plain === true || !canBePlanned(kind))) return recognition;
-  // One that a person left out says nothing: its rows are read.
-  const could = columns.filter(({ field, strength }) =>
-    field === null ? strength !== 'given' : bookField(kind, field)?.type === 'text',
-  );
-  const found = plannedBy(
-    table,
-    could.map(({ column }) => column),
-    kind,
-  );
-  for (const { field, column } of columns) {
-    const rows = field === DAY_OF[kind] ? plannedPeriods(table, column) : null;
-    if (rows !== null && rows.size > 0) found.set(column, rows);
+  const found = new Map<TableColumn, PlannedRows>();
+  for (const { field, column, strength } of columns) {
+    // One that a person left out says nothing: its rows are read.
+    const couldSay =
+      field === null ? strength !== 'given' : bookField(kind, field)?.type === 'text';
+    if (!couldSay && field !== DAY_OF[kind]) continue;
+    const rows = plannedIn(table, sheet, column, (grid, one) =>
+      couldSay ? plannedBy(grid, [one], kind).get(one) : plannedPeriods(grid, one),
+    );
+    if (rows.size > 0) found.set(column, rows);
   }
   if (found.size === 0) return recognition;
   return {
@@ -290,11 +338,30 @@ export function withPlanned(table: GridTable, recognition: Recognition): Recogni
 const SAID = new Set(
   (
     'forecast forecasts forecasted reforecast fcst budget budgets budgeted projection projections ' +
-    'projected planned pacing underwriting underwritten scenarios sensitivity sensitivities'
+    'projected planned pacing underwriting underwritten scenarios sensitivity sensitivities ' +
+    'expect expects illustrative hypothetical simulation simulations simulated'
   ).split(' '),
 );
 const BEFORE_CASE = new Set(
-  'base upside downside management sponsor underwriting lender bank stress best worst'.split(' '),
+  (
+    'base upside downside management sponsor underwriting lender bank stress best worst ic ' +
+    'investment deal business approval approved committee acquisition original target'
+  ).split(' '),
+);
+/** What an "IC model" or a "deal model" gives is expected. A "valuation model" is how a value was made. */
+const BEFORE_MODEL = new Set(
+  'ic investment deal lbo operating financial entry acquisition transaction buyout returns'.split(
+    ' ',
+  ),
+);
+/** Words that names have too, "Outlook Partners": they count behind what can be ahead, "Cash planning". */
+const NAMED_TOO = new Set('planning outlook guidance expectation expectations targets'.split(' '));
+const CAN_BE_AHEAD = new Set(
+  (
+    'cash cashflow cashflows flow flows liquidity capital call calls contribution contributions ' +
+    'distribution distributions commitment commitments funding deployment investment closing ' +
+    'revenue sales ebitda earnings return returns value nav budget financial annual'
+  ).split(' '),
 );
 /** "Investment plan" and "Retirement plan" are clients. */
 const BEFORE_PLAN = new Set(
@@ -324,10 +391,17 @@ const THAT_MOVES = new Set(
 const NOT = new Set('no not without excluding excludes exclude excl ex before'.split(' '));
 /** "KPIs vs budget": the figures of both stand on the sheet. */
 const AGAINST = new Set('vs versus against v compared relative'.split(' '));
+/** "In line with the investment case", "Below the IC case": what came true is measured on it. */
+const MEASURED_ON = new Set('line ahead behind above below'.split(' '));
+/** "Investment case studies" are of something else. */
+const OF_A_STUDY = new Set('study studies law'.split(' '));
 /** How many words before one can take it back, and how many after it can say of what it is. */
 const NEAR = 3;
 
 const plainWords = (text: string): string[] => text.toLowerCase().match(/[a-z]+|\d+/g) ?? [];
+/** The parts of a title between its marks, without the ones that are labels: "Outlook: stable". */
+const partsOf = (text: string): string[] =>
+  (text.match(/[^,:;()[\]]+:?/g) ?? []).filter((part) => !part.endsWith(':'));
 
 /**
  * What a title or a name says of the figures under it: "Trial Cedar Holdings, 2027 budget" that all
@@ -337,20 +411,27 @@ function saysOf(text: string): 'planned' | 'actual' | 'both' | null {
   if (isPlanned(text)) return 'planned';
   const words = plainWords(text);
   const planned = words.flatMap((word, at) => {
-    const near = words.slice(Math.max(0, at - NEAR), at);
     const [before = '', next = ''] = [words[at - 1], words[at + 1]];
-    const isAgainst = before === 'to' || near.some((one) => AGAINST.has(one));
+    // "In line with the investment case": what is said of a case stands before both its words.
+    const from = word === 'case' ? at - 1 : at;
+    const near = words.slice(Math.max(0, from - NEAR), from);
+    const isAgainst =
+      before === 'to' ||
+      near.some((one) => AGAINST.has(one) || (word === 'case' && MEASURED_ON.has(one)));
     const isPlan = BEFORE_PLAN.has(before) || /^20\d\d$/.test(before);
     const isSaid =
       SAID.has(word) ||
-      (word === 'case' && BEFORE_CASE.has(before)) ||
+      (NAMED_TOO.has(word) && CAN_BE_AHEAD.has(before)) ||
+      (word === 'case' && BEFORE_CASE.has(before) && !OF_A_STUDY.has(next)) ||
+      (word === 'model' && (BEFORE_MODEL.has(before) || next === 'output')) ||
       (word === 'plan' && (isPlan || isAgainst || AGAINST.has(next))) ||
       (AHEAD.has(word) && words.slice(at + 1, at + 1 + NEAR).some((one) => OF_AHEAD.has(one))) ||
       (LOOSELY_AHEAD.has(word) && THAT_MOVES.has(next));
     return isSaid && !near.some((one) => NOT.has(one)) ? [isAgainst ? 'both' : 'planned'] : [];
   });
   const isTrue = words.some((word) => /^(?:actuals?|historicals?)$/.test(word));
-  if (planned.length === 0) return isTrue ? 'actual' : null;
+  if (planned.length === 0 && !partsOf(text).some((part) => isPlanned(part)))
+    return isTrue ? 'actual' : null;
   return isTrue || planned.includes('both') ? 'both' : 'planned';
 }
 
@@ -359,7 +440,7 @@ const ROWS_LOOKED_AT = 2000;
  * Whether a table says itself which of its figures came true, so that each row or column is told
  * apart. Where a title says that both are there, one that says which are planned is enough.
  */
-function tellsApart({ grid, header, end, columns }: GridTable, areBoth: boolean): boolean {
+export function tellsApart({ grid, header, end, columns }: GridTable, areBoth: boolean): boolean {
   const tells = (text: string): boolean => {
     const isOfActual = letteredPeriod(text)?.isActual ?? isActual(text);
     return isOfActual || (areBoth && isPlannedPeriod(text));
@@ -368,7 +449,10 @@ function tellsApart({ grid, header, end, columns }: GridTable, areBoth: boolean)
     columns.some(
       ({ heading }) =>
         /\bactuals?\b|\d\d ?A\b/i.test(heading.text) ||
-        (areBoth && (heading.flags.has('forecast') || namesBoth(heading))),
+        (areBoth &&
+          (heading.flags.has('forecast') ||
+            namesBoth(heading) ||
+            saysOf(heading.text) === 'planned')),
     ) ||
     grid.rows
       .slice(header + 1, Math.min(end, header + 1 + ROWS_LOOKED_AT))
@@ -393,10 +477,18 @@ function otherCaseSheet(places: readonly SaidAt[]): BookFinding | null {
  */
 export function plannedSheet(
   table: GridTable,
-  { kind, use }: Recognition,
-  { titleRows, fileName, only }: { titleRows: number; fileName: string; only: boolean },
+  recognition: Recognition,
+  {
+    titleRows,
+    fileName,
+    only,
+    today,
+  }: { titleRows: number; fileName: string; only: boolean; today?: string | undefined },
 ): BookFinding | null {
-  if (kind === null || !use || !(canBePlanned(kind) || isOfPlans(kind))) return null;
+  const { kind, use } = recognition;
+  // Who is only expected to come in is no client yet, and a list of them has no figures.
+  const isOfClients = kind === 'client';
+  if (kind === null || !use || !(canBePlanned(kind) || isOfPlans(kind) || isOfClients)) return null;
   const above = Array.from({ length: Math.min(titleRows, table.top) }, (_, row) =>
     filledIn(table.grid, row),
   );
@@ -414,11 +506,18 @@ export function plannedSheet(
   ];
   // A file of several sheets is called by one of them, and has the base case on another.
   if (isOfPlans(kind)) return otherCaseSheet(only ? places : places.slice(0, -1));
-  const said = places.find(([text]) => saysOf(text) !== null);
-  if (said === undefined) return null;
+  const said = isOfClients ? undefined : places.find(([text]) => saysOf(text) !== null);
+  if (said === undefined)
+    return notMadeSheet(
+      table,
+      { kind, columns: recognition.columns },
+      only ? places : places.slice(0, -1),
+      today,
+    );
   const [text, says, cell] = said;
   const what = saysOf(text);
-  if (what === 'actual' || tellsApart(table, what === 'both')) return null;
+  if (what === 'actual' || tellsApart(table, what === 'both') || tellsWhich(table, kind))
+    return null;
   if (what === 'both')
     return say(
       'planned_among',

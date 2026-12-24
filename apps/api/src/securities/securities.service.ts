@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import type { AdapterSet, Principal } from '@pb/adapters';
 import {
   addDays,
@@ -67,6 +67,7 @@ import { ADAPTERS, DEFINITIONS, LOGGER, SECURITIES_CONFIG } from '../common/toke
 import { DbService } from '../db/db.service.js';
 import { loadPositionRecords } from '../portfolio/loaders.js';
 import type { DatedPosition, ValuationRow } from '../portfolio/metrics.js';
+import { asGiven } from '../portfolio/money.js';
 import { costBeside, costHeld, costOf, stackOn, unpaidSince, wordOnClasses } from './records.js';
 import type { StackOnDate } from './records.js';
 import { onOrBefore, termsOf } from './terms.js';
@@ -108,19 +109,25 @@ const SOME_COMMON: StackOnDate['input']['classes'][number] = {
   versions: [],
 };
 
+/** The position the classes are held in; every amount of theirs is in its currency. */
+interface HeldIn extends Pick<DatedPosition, 'entryDate' | 'entryDateBasis' | 'exitDate'> {
+  id: string;
+  dealType: string;
+  currency: string;
+}
+
 /** A position that holds securities of its company, or the refusal (D1). */
-async function positionOf(
-  tx: Tx,
-  id: string,
-): Promise<
-  Pick<DatedPosition, 'entryDate' | 'entryDateBasis' | 'exitDate'> & {
-    id: string;
-    dealType: string;
-  }
-> {
-  const { dealType, entryDate, entryDateBasis, exitDate } = schema.investment;
+async function positionOf(tx: Tx, id: string): Promise<HeldIn> {
+  const { dealType, currency, entryDate, entryDateBasis, exitDate } = schema.investment;
   const [row] = await tx
-    .select({ id: schema.investment.id, dealType, entryDate, entryDateBasis, exitDate })
+    .select({
+      id: schema.investment.id,
+      dealType,
+      currency,
+      entryDate,
+      entryDateBasis,
+      exitDate,
+    })
     .from(schema.investment)
     .where(eq(schema.investment.id, id));
   if (row === undefined) throw new ProblemError(404, 'not-found', INVESTMENT_NOT_FOUND);
@@ -169,9 +176,11 @@ interface Quarter extends PeriodRow {
 
 /**
  * The position's quarterly rows, as the period rules of docs/08 sections 4 and 5 read them
- * (latestPeriod): only an approved row counts, and an entry snapshot never does.
+ * (latestPeriod): only an approved row counts, and an entry snapshot never does. The classes, their
+ * terms and the marks are in the position's currency, so a quarter the company reports in another
+ * one is not set against them (docs/08 rule 19.2).
  */
-async function quartersOf(tx: Tx, investmentId: string): Promise<Quarter[]> {
+async function quartersOf(tx: Tx, { id, currency }: HeldIn): Promise<Quarter[]> {
   const q = schema.quarterlyPerformance;
   const rows = await tx
     .select({
@@ -182,7 +191,7 @@ async function quartersOf(tx: Tx, investmentId: string): Promise<Quarter[]> {
       netDebt: q.netDebt,
     })
     .from(q)
-    .where(eq(q.investmentId, investmentId));
+    .where(and(eq(q.investmentId, id), eq(q.currency, currency)));
   return rows.map((row) => ({ ...row, status: row.status.replace('record_status.', '') }));
 }
 
@@ -396,7 +405,8 @@ export class SecuritiesService {
       const { flows, statements, valuations } = (await loadPositionRecords(tx, [position.id]))(
         position.id,
       );
-      const own = { ...position, flows, statements, valuations };
+      const exchange = asGiven(position.currency);
+      const own = { ...position, flows, statements, valuations, exchange };
       return this.holdingsOf(position.id, asOf, records, locked, names, own);
     });
     this.told('holdings', started, { result: answer.mark.reason ?? 'calculated' });
@@ -813,7 +823,7 @@ export class SecuritiesService {
       );
       const read = locked?.periodEnd ?? periodEnd ?? null;
       const quarter =
-        read === null ? null : quarterFor(await quartersOf(tx, position.id), read, toleranceDays);
+        read === null ? null : quarterFor(await quartersOf(tx, position), read, toleranceDays);
       await audit({
         action: 'investment.securities.at_mark.read',
         entity: 'core.investment',
@@ -865,7 +875,7 @@ export class SecuritiesService {
       const position = await positionOf(tx, id);
       const records = await loadPositionSecurities(tx, position.id);
       const locked = await lockedMark(tx, position.id, { onOrBefore: asOf });
-      const quarter = latestPeriod(await quartersOf(tx, position.id), asOf);
+      const quarter = latestPeriod(await quartersOf(tx, position), asOf);
       const names = await saidBy(tx, records);
       await audit({
         action: 'investment.capital_structure.read',

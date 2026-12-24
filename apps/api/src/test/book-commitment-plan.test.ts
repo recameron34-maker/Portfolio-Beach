@@ -115,13 +115,13 @@ describe('a commitment plan from a file', () => {
       planOf('2028', '80000000.00'),
       planOf('2029', '70000000.00', { currency: 'EUR' }),
     ]);
-    expect(effectsOf(read.rows)).toEqual(['new', 'new', 'problem', 'problem']);
+    // A plan in euros is one of its own year like any other.
+    expect(effectsOf(read.rows)).toEqual(['new', 'new', 'problem', 'new']);
     expect(said(read.rows[1], 'note')).toEqual([
       'Row 2 is about the same plan: the two are kept as one.',
     ]);
     expect(problemsOf(read.rows)).toEqual([
       `Commitment plan 4: Row 2 gives another planned commitments for ${PROGRAM} in 2028. Correct one of the two.`,
-      'Commitment plan 5: This is in EUR. The book holds USD only for now, so the row cannot be taken in yet.',
     ]);
   });
 

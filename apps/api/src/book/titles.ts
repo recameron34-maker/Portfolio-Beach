@@ -19,6 +19,7 @@ const joined = (...parts: (string | null | undefined)[]): string =>
 function asWritten(kind: BookKind, values: Readonly<Record<string, Text>>): string {
   if (kind === 'fund_holding')
     return `${values.company ?? 'A company'} held by ${values.fund ?? 'a fund'}`;
+  if (kind === 'exchange_rate') return values.currency ?? 'A currency';
   const ofFund = FIGURE_KINDS.has(kind) && (values.company ?? null) === null;
   if (kind === 'commitment' || (ofFund && (values.fund ?? null) !== null))
     return joined(
@@ -49,6 +50,7 @@ const DATE_OF: Partial<Record<BookKind, string>> = {
   notice: 'dueDate',
   base_case: 'caseDate',
   base_case_year: 'periodEnd',
+  exchange_rate: 'date',
   security: 'termsFrom',
 };
 

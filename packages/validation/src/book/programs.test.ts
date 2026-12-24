@@ -116,8 +116,8 @@ describe('a column that is not read', () => {
       `,
     );
     expect(saidLines(sheetOf(readSheets(sheet)))).toEqual([
-      'warning E1: Column E, "Old key", is not read: a holding has no place for it. It holds 400 cells.',
-      'warning F1: Column F, "Zeta", is not read: a holding has no place for it. It holds 1 cell.',
+      'warning E1: Column E, "Old key", is not read: nothing this portal keeps of a holding goes by that name. Choose what it is if it belongs on record. It holds 400 cells.',
+      'warning F1: Column F, "Zeta", is not read: nothing this portal keeps of a holding goes by that name. Choose what it is if it belongs on record. It holds 1 cell.',
       'note G1: Column G, "Theta", is not read: it is empty.',
       'note: The file names no currency, so its amounts are read as USD, the currency of the book.',
     ]);

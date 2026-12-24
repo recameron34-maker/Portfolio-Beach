@@ -40,10 +40,12 @@ import {
   formatDate,
   formatMoic,
   formatMoneyM,
+  formatMoneyMIn,
   irrDisplay,
   labelOf,
   plural,
 } from '../lib/format.js';
+import { inBookCurrency } from '../lib/currency-words.js';
 import { irrFlagHint, watchFlagLabel } from '../lib/labels.js';
 import { isSettled, noticeState, paymentNote } from '../lib/notices.js';
 import { leftOutNote, NAV_BASIS, POOLED_IRR_BASIS, salesInNav } from '../lib/value-words.js';
@@ -278,7 +280,7 @@ function NoticeRow({
         </span>
         {known === null ? null : <span className="pb-cell-sub">{known}</span>}
       </td>
-      <NumCell>{formatMoneyM(n.amount)}</NumCell>
+      <NumCell>{formatMoneyMIn(n.amount, n.currency)}</NumCell>
       <td>
         <Badge tone={tone}>{word}</Badge>
       </td>
@@ -545,6 +547,7 @@ export function HomePage(): ReactNode {
             {summary !== undefined ? `As of ${formatDate(summary.asOf)}. ` : ''}
             {name === undefined ? '' : `${name}${roles === '' ? '' : `, ${roles}`}. `}
             {start.isNone ? null : 'Figures cover the positions visible to you.'}
+            {inBookCurrency(summary?.exposures.currency !== undefined).map((words) => ` ${words}.`)}
           </>
         }
         actions={

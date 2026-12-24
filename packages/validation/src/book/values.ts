@@ -11,13 +11,15 @@ import {
 } from '@pb/calc';
 import { foldAccents } from '../linking.js';
 import { WORKBOOK_SIGNIFICANT_DIGITS, dateOfDayNumber, plainDecimalOf } from '../holdings/cells.js';
+import type { Account } from './bank-accounts.js';
+import { regionOf } from './city-regions.js';
 import { countryNameOf, countryOf } from './countries.js';
-import { bookCurrencyOf, currencyNamed, currencyOfCell } from './currencies.js';
+import { bookCurrencyOf, currencyNamed, currencyOfCell, isSameCurrency } from './currencies.js';
 import { UNSAVED_FORMULA } from './grids.js';
 import type { BookField } from './kinds.js';
 import type { BookCell } from './reading.js';
 import { moneyWords } from './say.js';
-import { listQuestion, questionOfOthers, termKey, termOf, wordsOfList } from './terms.js';
+import { listQuestion, questionOfOthers, termKey, valueNamed, wordsOfList } from './terms.js';
 import type { Term, TermLists } from './terms.js';
 
 /*
@@ -45,6 +47,8 @@ export interface ColumnStyle {
   flip?: true;
   /** Two names of the column differ only by a mark such as "(1)", so the mark is part of the name. */
   keepMarks?: true;
+  /** Accounts of vehicles, by their names, each of which is read for the vehicle that has it. */
+  accounts?: ReadonlyMap<string, Account>;
   /** Marks behind a name in free text that the sheet has a note to, so they are none of the name. */
   noteMarks?: ReadonlySet<string>;
   /** The day that "Q3" in a cell is counted back from, where the sheet gives one. */
@@ -82,6 +86,8 @@ export interface CellReading {
 
 export interface ValueContext extends TermLists {
   bookCurrency: string;
+  /** A city stands for its region. Not in the portal's own workbook, which gives the regions to choose from. */
+  places?: boolean;
 }
 
 const GAP: CellReading = Object.freeze({ value: null });
@@ -599,18 +605,21 @@ const COUNTED: Readonly<Record<Counted, readonly [what: string, how: string]>> =
   shares: ['a number of shares', 'Write it in digits, such as 1250000'],
   price: ['what one share costs', 'Write it in digits, such as 10.00'],
   ratio: ['a ratio', 'Write 2 for 2:1'],
+  rate: ['what one unit was worth in US dollars', 'Write it in digits, such as 1.0832'],
 };
 /** The places the record keeps after the point, and the digits before it. */
 const SHARE_PLACES = 8;
 const PRICE_PLACES = 10;
+const RATE_OF_A_DAY_PLACES = 8;
 const QUANTITY_DIGITS = 24;
+const RATE_DIGITS = 20;
 type Quantity = Pick<BookField, 'counts'>;
 /** The places a quantity is kept to. */
 export const placesOfQuantity = ({ counts }: Quantity): number =>
-  counts === undefined ? SHARE_PLACES : PRICE_PLACES;
+  counts === undefined ? SHARE_PLACES : counts === 'rate' ? RATE_OF_A_DAY_PLACES : PRICE_PLACES;
 /** The least number of its sort that is too large for the record. */
-export const tooManyFor = ({ counts }: Quantity): string =>
-  `1e${QUANTITY_DIGITS - (counts === undefined ? SHARE_PLACES : PRICE_PLACES)}`;
+export const tooManyFor = (field: Quantity): string =>
+  `1e${(field.counts === 'rate' ? RATE_DIGITS : QUANTITY_DIGITS) - placesOfQuantity(field)}`;
 
 /** Words that only say again what is counted: "1,250,000 shares", "$10.00 per share". */
 const OF_SHARES = / ?(?:(?:per|\/|a) ?)?(?:shares?|units?)$/i;
@@ -678,14 +687,17 @@ function readQuantity(field: BookField, cell: BookCell, style: ColumnStyle): Cel
       notes: [{ code: 'time_of_day', message }],
     };
   }
-  if (/^(?:nil|zero)$/i.test(text)) return { value: '0' };
+  if (/^(?:nil|zero)$/i.test(text)) return counts === 'rate' ? refused : { value: '0' };
   const currency = shown?.currency === undefined ? null : currencyNamed(shown.currency);
   if (counts === 'ratio')
     return (currency === null ? readRatio(field, text, style) : null) ?? refused;
   const parts = numberParts(text.replace(OF_SHARES, ''));
   const money = parts?.currency ?? currency;
-  if (parts?.suffix !== null || (counts === 'price' && parts.unit !== null)) return refused;
-  const settled = settledNumber(parts, style);
+  if (parts?.suffix !== null || (counts !== 'shares' && parts.unit !== null)) return refused;
+  // "EUR 0.92" beside the euro is how many of them a dollar bought, and no rate of this record.
+  if (counts === 'rate' && money !== null && !isSameCurrency(money, 'USD')) return refused;
+  // One unit of no currency is worth a thousand dollars, so 1,084 is a little more than one.
+  const settled = counts === 'rate' ? ratio(parts, style) : settledNumber(parts, style);
   if (settled === null) return { value: null, question: 'decimalMark' };
   // The unit of the amounts is none of the shares: only their own heading and the cell state one.
   const number = D(withoutNoise(settled)).times(parts.unit ?? style.unit);
@@ -697,8 +709,14 @@ function readQuantity(field: BookField, cell: BookCell, style: ColumnStyle): Cel
   if (number.gte(tooManyFor(field)))
     return problem('too_large', `${quoted(cell.text)} is larger than ${what} this can hold.`);
   const reading: CellReading = { value: decimalText(number, placesOfQuantity(field)) };
+  if (counts === 'rate' && D(reading.value ?? '0').isZero())
+    return problem(
+      'zero_rate',
+      `${quoted(cell.text)} comes to zero, and ${what} cannot be zero. Leave it empty until there is a rate.`,
+    );
   const notes = saidBeside(parts, cell.text);
-  if (money !== null) {
+  // The dollars of a rate are what it is of: they are the currency of no amount.
+  if (money !== null && counts !== 'rate') {
     reading.currency = money;
     if (counts === 'shares') notes.push(faceAmount(cell.text));
   }
@@ -1207,6 +1225,11 @@ function readName({ text, kind }: BookCell, style: ColumnStyle): CellReading {
   const line = text.trim().replace(/\s+/g, ' ');
   if (line.length > LONGEST_NAME)
     return problem('too_long', `${quoted(line)} is too long to be a name. Is it a note?`);
+  const account = style.accounts?.get(text.trim());
+  if (account !== undefined) {
+    const message = `"${line}" is a bank account of "${account.holder}", and is read for it.`;
+    return { value: account.holder, notes: [{ code: 'account_of', message }] };
+  }
   let name = line;
   let marks = 0;
   for (;;) {
@@ -1284,6 +1307,9 @@ function asSaid(what: string, term: Term | null): CellReading {
 }
 
 const NONE = 'none';
+/** The list of regions, whose values a city has as well. */
+const REGIONS = 'geography';
+const OF_ITS_CITY = 'The cell names a city, and what is read is the region it lies in.';
 
 function readTerm(field: BookField, { text, kind }: BookCell, context: ValueContext): CellReading {
   if (kind === 'error') return errorCell(text);
@@ -1294,8 +1320,11 @@ function readTerm(field: BookField, { text, kind }: BookCell, context: ValueCont
   const answer = context.answers?.get(listQuestion(domain, text) ?? '');
   if (answer !== undefined) return asSaid(quoted(text), answer);
   const list = context.lists.get(domain) ?? [];
-  const term = termOf(text, words);
+  const term = valueNamed(text, words);
   if (term === null) {
+    const place = context.places === true && domain === REGIONS ? regionOf(text, words) : null;
+    if (place !== null)
+      return { value: place.code, notes: [{ code: 'read_as', once: true, message: OF_ITS_CITY }] };
     const others = context.answers?.get(questionOfOthers(domain));
     if (others !== undefined) return asSaid('What is not on the list', others);
     const has =
@@ -1327,11 +1356,13 @@ const FIGURES: ReadonlySet<BookField['type']> = new Set([
 export function readCell(
   field: BookField,
   cell: BookCell,
-  style: ColumnStyle,
+  column: ColumnStyle,
   context: ValueContext,
 ): CellReading {
   if (cell.kind === 'empty') return GAP;
   if (!FIGURES.has(field.type) && cell.text.trim().toLowerCase() === 'nil') return GAP;
+  // A workbook's own number has a point, whatever mark the texts of its column are written with.
+  const style: ColumnStyle = cell.kind === 'number' ? { ...column, mark: 'point' } : column;
   switch (field.type) {
     case 'amount':
       return readAmount(cell, style, false);

@@ -230,6 +230,10 @@ describe('WK-TYPE-04: the value is in dollars, judged against the prior', () => 
     ).toContain('cents');
     noEmDash(millions);
   });
+  it('names the currency of a position that is not kept in dollars', () => {
+    const euros = context({ reportedValue: '27.40' }, { prior: { ...PRIOR, currency: 'EUR' } });
+    expect(runRules(WEEKLY_RULES, euros)[0]?.expected).toBe('about 27400000.00 EUR');
+  });
 });
 
 describe('WK-TYPE-05: the value fits the record as written', () => {

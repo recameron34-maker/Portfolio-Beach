@@ -18,10 +18,12 @@ REASONS = (
     "no_entry_snapshot",
     "entry_snapshot_forward_dated",
     "no_current_quarter",
+    "other_currency",
     "missing_figures",
     "non_positive_ebitda",
     "non_positive_entry_equity",
     "no_gain",
+    "no_rate",
 )
 PARTS = ("ebitdaGrowth", "multipleExpansion", "debtPaydown", "other")
 

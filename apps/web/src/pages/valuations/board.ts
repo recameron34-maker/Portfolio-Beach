@@ -21,11 +21,13 @@ import { atOrAboveVarianceFlag } from '@pb/calc';
 import { VALUATION_IN_FLIGHT_STATES, valuationMachine } from '@pb/workflows';
 import definitions from '../../../../../config/definitions.json';
 import type { InvestmentFilters } from '../../app/queries.js';
+import { BOOK_CURRENCY } from '../../lib/currency-words.js';
 import { dayOf } from '../../lib/day.js';
 import { formatDate, formatPct, labelOf, MISSING } from '../../lib/format.js';
 import { foundBy } from '../../lib/list-address.js';
 import { offered } from '../../lib/offered.js';
 import { humanizeState } from '../../lib/states.js';
+import { eachInItsOwn } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';
 import { NO_INVESTMENT_DATE } from '../../lib/value-words.js';
 import { SOURCE_LABEL } from './source-labels.js';
@@ -50,6 +52,10 @@ export const VALUATION_STATES: readonly ValuationState[] = valuationMachine.stat
 
 /** Versions on their way to Locked: someone still has to prepare, approve or lock them. */
 export const IN_FLIGHT_STATES: readonly ValuationState[] = VALUATION_IN_FLIGHT_STATES;
+
+/** The currency the amounts of a version are in: the answer names it where it is not the book's. */
+export const currencyOf = ({ currency }: Pick<ValuationRow, 'currency'>): string =>
+  currency ?? BOOK_CURRENCY;
 
 /** Period ends latest first (ISO dates sort as text), whatever order they arrive in. */
 export function latestFirst(periods: readonly string[]): string[] {
@@ -226,21 +232,24 @@ export function lastMethodOf(rows: readonly ValuationRow[], investmentId: string
 }
 
 /** The rows as the board shows them, with what a cell stacks in a column of its own. */
-export const VERSIONS_FILE: readonly FileColumn<ValuationRow>[] = [
-  ['Inv #', 'text', (r) => r.investmentNumber],
-  ['Company', 'text', (r) => r.companyName],
-  ['Vehicle', 'text', (r) => r.vehicleName],
-  ['Period', 'day', (r) => r.periodEnd],
-  ['Quarter', 'day', (r) => r.quarterEnd],
-  ['Version', 'count', (r) => r.version],
-  ['Method', 'text', (r) => labelOf(r.method)],
-  ['State', 'text', (r) => humanizeState(r.state)],
-  ['Approved at', 'moment', (r) => r.approvedAt],
-  ['Prior fair value', 'money', (r) => r.priorFairValue],
-  ['Fair value', 'money', (r) => r.fairValue],
-  ['Change', 'percent', (r) => r.changePct],
-  ['Above the variance flag', 'text', (r) => (aboveVarianceFlag(r.changePct) ? 'Yes' : 'No')],
-];
+export const VERSIONS_FILE = eachInItsOwn<ValuationRow>(
+  [
+    ['Inv #', 'text', (r) => r.investmentNumber],
+    ['Company', 'text', (r) => r.companyName],
+    ['Vehicle', 'text', (r) => r.vehicleName],
+    ['Period', 'day', (r) => r.periodEnd],
+    ['Quarter', 'day', (r) => r.quarterEnd],
+    ['Version', 'count', (r) => r.version],
+    ['Method', 'text', (r) => labelOf(r.method)],
+    ['State', 'text', (r) => humanizeState(r.state)],
+    ['Approved at', 'moment', (r) => r.approvedAt],
+    ['Prior fair value', 'money', (r) => r.priorFairValue],
+    ['Fair value', 'money', (r) => r.fairValue],
+    ['Change', 'percent', (r) => r.changePct],
+    ['Above the variance flag', 'text', (r) => (aboveVarianceFlag(r.changePct) ? 'Yes' : 'No')],
+  ],
+  (r) => r.currency,
+);
 
 type MissingMark = Pick<
   InvestmentSummary,

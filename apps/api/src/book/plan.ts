@@ -13,6 +13,7 @@ import { fmtDate } from '../common/dates.js';
 import { fmtPct, fmtShare } from '../common/format.js';
 import { Asked } from './asked.js';
 import type { Asking } from './asked.js';
+import { settleAdded, settleCurrencies } from './currency.js';
 import { NO_FIGURES } from './figures.js';
 import type { FiguresOnRecord } from './figures.js';
 import { finishRows } from './finish.js';
@@ -29,11 +30,22 @@ import {
   pointedAt,
   rowWords,
 } from './model.js';
-import type { DraftRow, Entity, FactWrite, Holder, Party, PartyKind, Said, Text } from './model.js';
+import type {
+  DraftRow,
+  Entity,
+  FactWrite,
+  Holder,
+  Party,
+  PartyKind,
+  Said,
+  Text,
+  Unsaid,
+} from './model.js';
 import { nameIsKnown } from './paper.js';
 import { PositionLinks } from './positions.js';
 import { BASE_CASE_PLANNERS } from './plan-base-cases.js';
 import { COMMITMENT_PLAN_PLANNERS } from './plan-commitment-plan.js';
+import { EXCHANGE_RATE_PLANNERS } from './plan-exchange-rates.js';
 import { FLOW_PLANNERS } from './plan-flows.js';
 import { NOTICE_PLANNERS } from './plan-notices.js';
 import { PARTY_PLANNERS } from './plan-parties.js';
@@ -64,6 +76,8 @@ export interface RowInput {
   recordId?: string | null;
   /** The fields a form gives; every field with a value when left out. */
   given?: ReadonlySet<string>;
+  /** Set where nothing in its file says what its amounts are in: the currency on it is the reader's. */
+  unsaid?: Unsaid | undefined;
   values: BookValues;
   cells: Readonly<Record<string, string>>;
   /** The words each value was read from on a paper. */
@@ -82,8 +96,10 @@ export interface PlanInput {
   sees: ReaderSees;
   /** What the person said about names that are close to one on record. */
   names: readonly BookNameChoice[];
-  /** The one currency the book holds for now. */
+  /** The currency of the book: what an amount is in when neither the file nor the record says. */
   currency: string;
+  /** Which of some records have amounts on record already, by id: those stay in their currency. */
+  withAmounts: (records: readonly Entity[]) => Promise<ReadonlySet<string>>;
   /** Today, for a date that has not come yet. */
   today: string;
   /** How far a date may sit from a quarter end and still report for that quarter, in days. */
@@ -98,6 +114,8 @@ export interface PlanInput {
   sanity: SanityLimits;
   /** From where on a fund's fee, its share of the profit or its preferred return is asked about. */
   unusualTerms: UnusualTerms;
+  /** From how many times the nearest rate of its currency an exchange rate is asked about. */
+  askAboveTimes: string;
   /** The revenue the plan of a base case may hold. */
   revenueBounds: UnderwritingRevenueBounds;
   /** How many points of a gross IRR make no difference. */
@@ -135,6 +153,7 @@ const PLANNERS: Partial<Record<BookKind, KindPlanner>> = {
   ...NOTICE_PLANNERS,
   ...BASE_CASE_PLANNERS,
   ...COMMITMENT_PLAN_PLANNERS,
+  ...EXCHANGE_RATE_PLANNERS,
   ...SECURITY_PLANNERS,
   ...SECURITY_RIGHT_PLANNERS,
 };
@@ -221,6 +240,7 @@ export class Plan {
     const added = inputs.map(draftOf);
     this.rows = inFillOrder([...this.rows, ...added]);
     for (const row of added) this.link(row);
+    settleAdded(this, added);
   }
 
   /** The planners of the kinds there are rows of. */
@@ -373,24 +393,6 @@ export class Plan {
     return (id === null ? undefined : this.parties.find(id)) ?? fund.sponsor;
   }
 
-  /**
-   * The currency of a row is the one it gives, else its vehicle's. Another than the book's is held
-   * until the book can carry it.
-   */
-  currency(row: DraftRow, vehicle: Party | null = null): void {
-    const given = row.values.currency ?? null;
-    const kept = vehicle?.onRecord === true ? (vehicle.facts.currency ?? null) : null;
-    const currency = given ?? kept;
-    if (currency === null || currency === this.input.currency) return;
-    finding(
-      row,
-      'error',
-      'currency',
-      `${given === null ? `${vehicle?.name ?? 'The vehicle'} is kept in ${currency}` : `This is in ${currency}`}. The book holds ${this.input.currency} only for now, so the row cannot be taken in yet.`,
-      'currency',
-    );
-  }
-
   /** A share is some part of the whole: 12.5 for 12.5% would be kept as twelve times all of it. */
   share(row: DraftRow, field: string): void {
     const share = row.values[field] ?? null;
@@ -475,6 +477,8 @@ function takeBack(row: DraftRow, entity: Entity, field: string): void {
 
 function draftOf(input: RowInput): DraftRow {
   const recordId = input.recordId ?? null;
+  const { unsaid = null, done = false } = input;
+  const isOpen = unsaid !== null && unsaid.by !== 'total';
   return {
     no: input.no,
     sheet: input.sheet,
@@ -484,10 +488,12 @@ function draftOf(input: RowInput): DraftRow {
     given:
       input.given ??
       new Set(Object.keys(input.values).filter((key) => (input.values[key] ?? null) !== null)),
-    values: { ...input.values },
+    unsaid,
+    // What nothing in the file says is no word on what the row is about (currency.ts).
+    values: { ...input.values, ...(isOpen && !done ? { currency: null } : {}) },
     cells: input.cells,
     words: input.words ?? {},
-    done: input.done === true,
+    done,
     findings: input.findings.map((f) => ({ ...f })),
     // A copy: what an answer says is added to it, and the same rows are read again.
     read: [...input.findings],
@@ -495,6 +501,7 @@ function draftOf(input: RowInput): DraftRow {
     named: new Map(),
     title: '',
     subject: null,
+    currency: null,
     holders: [],
     figureIsNew: null,
     figure: null,
@@ -530,6 +537,7 @@ export async function planBook(input: PlanInput): Promise<Planned> {
       ...(asked?.alsoRead() ?? []),
     ]),
   );
+  await settleCurrencies(plan, plan.rows);
   await asked?.take();
   // Rows already taken in go first: what is on record because of them is theirs.
   for (const done of [true, false])

@@ -62,6 +62,7 @@ const COMMON = {
   termsFrom: '2024-01-31',
 };
 const PLAN = { ...CEDAR, caseDate: '2023-03-31' };
+const EURO = { currency: 'EUR' };
 
 interface Said {
   /** On record before either of the two came. */
@@ -300,6 +301,31 @@ const CASES: Readonly<Record<string, Said>> = {
       {
         kind: 'commitment_plan',
         values: { vehicle: PROGRAM, year: '2027', planned: '7000000.00' },
+      },
+    ],
+  },
+  'what a euro was worth on a day': {
+    first: [{ kind: 'exchange_rate', values: { date: '2025-06-30', ...EURO, dollars: '1.1720' } }],
+  },
+  'a rate on record that was put right': {
+    before: [{ kind: 'exchange_rate', values: { date: '2025-03-31', ...EURO, dollars: '1.8010' } }],
+    first: [{ kind: 'exchange_rate', values: { date: '2025-03-31', ...EURO, dollars: '1.0810' } }],
+  },
+  'an investment in euros with its value': {
+    first: [
+      {
+        kind: 'holding',
+        values: {
+          investmentNumber: 'SB-032',
+          company: 'Trial Kestrel Works',
+          vehicle: CO_INVEST_TWO,
+          sponsor: 'Placeholder Capital',
+          dealType: 'deal_type.co_invest_equity',
+          ...EURO,
+          asOf: '2025-06-30',
+          cost: '3000000.00',
+          value: '3500000.00',
+        },
       },
     ],
   },

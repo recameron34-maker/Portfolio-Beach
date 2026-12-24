@@ -144,6 +144,7 @@ export const EXPOSURE_GROUPS = [
   'vehicle',
   'sponsor',
   'vintage',
+  'currency',
 ] as const;
 /** What the positions can be put in order by; with a minus, from the largest or the last. */
 export const POSITION_ORDERS = [

@@ -1,5 +1,7 @@
 import { D, ZERO, navRollForward, toCents, toDecimalString, valueChange } from '@pb/calc';
 import type { Decimal, DecimalInput } from '@pb/calc';
+import { hasEndNav, missingRatesWords, whyOpen } from './exchange.js';
+import type { LineExchange, LineFigure } from './exchange.js';
 import type { Realization } from './words.js';
 
 /*
@@ -46,7 +48,7 @@ export interface QaLine {
    * quarter to tie to.
    */
   enteredInPeriod: boolean;
-  /** As the package shows them. Amounts are decimal strings in dollars. */
+  /** As the package shows them. Amounts are decimal strings in the currency of the package. */
   beginNav: string | null;
   /**
    * What was paid in and received over the quarter; null where neither the payments on record nor
@@ -81,6 +83,11 @@ export interface QaLine {
    * record and no override was in force. A line of an earlier version has none.
    */
   realization?: LineRealization | null | undefined;
+  /**
+   * From content version 6, for a position kept in another currency than the package's: the rates
+   * its amounts were put into it at, and what waits for one.
+   */
+  exchange?: LineExchange | undefined;
 }
 
 export interface QaSnapshot {
@@ -89,6 +96,11 @@ export interface QaSnapshot {
   asOf: string;
   status: 'preliminary' | 'final' | null;
   basis: 'gross' | 'net' | null;
+  /**
+   * The currency of every amount, from content version 6. Absent where all of them and every
+   * position are in the book's, as in every package before it.
+   */
+  currency?: string | undefined;
   lines: readonly QaLine[];
   /** The movers as the package shows them, in its order. */
   movers: readonly string[];
@@ -100,6 +112,8 @@ export interface QaSnapshot {
   priorRelease: {
     endNav: Readonly<Record<string, string>>;
     explanations: Readonly<Record<string, string>>;
+    /** Its currency, where that is another than this one's: its figures are then not set against these. */
+    currency?: string | undefined;
   } | null;
 }
 
@@ -150,6 +164,36 @@ function read(value: string | null): Decimal | null | 'bad' {
 }
 
 const text = (value: Decimal | null): string | null => toDecimalString(value);
+
+/** What a finding says is missing, and what to add for it. */
+interface Missing {
+  what: string;
+  add: string | null;
+}
+
+/**
+ * What is missing where the position's own currency has a figure and the package's has none: the
+ * exchange rates the line lacks, or the days of payments that are known as a total alone. The
+ * subject is the start of a sentence, "The end NAV is".
+ */
+function missingInCurrency(line: QaLine, figure: LineFigure, subject: string): Missing | null {
+  const why = whyOpen(line, figure);
+  if (why === null || line.exchange === undefined) return null;
+  const { from, ratesMissing } = line.exchange;
+  if (why === 'no_day')
+    return {
+      what: `${subject} known in ${from} as a total, and a total has no day to take an exchange rate of.`,
+      add: 'Add the payments with their days and generate the package again.',
+    };
+  const rates = ratesMissing.reduce((count, { days }) => count + days.length, 0);
+  return {
+    what: `${subject} known in ${from}, and no exchange rate for ${missingRatesWords(ratesMissing)} is on record.`,
+    add: `Add ${rates === 1 ? 'it' : 'them'} and generate the package again.`,
+  };
+}
+
+/** What is missing, and what to add for it, as one text. */
+const told = ({ what, add }: Missing): string => (add === null ? what : `${what} ${add}`);
 
 /** What the ranking reads of a line: a package's line, or a position of the weekly report. */
 export type MoverLine = Pick<QaLine, 'ref' | 'beginNav' | 'endNav' | 'enteredInPeriod'>;
@@ -204,8 +248,7 @@ export function runReportQa(
     out.push({ rule, entityRef, expected, actual, passed, detail });
   };
   const stale = (line: QaLine): boolean =>
-    line.endNav !== null &&
-    (line.endNavPeriodEnd === null || line.endNavPeriodEnd < snapshot.periodEnd);
+    hasEndNav(line) && (line.endNavPeriodEnd === null || line.endNavPeriodEnd < snapshot.periodEnd);
   const footnoted = (ref: string): boolean =>
     snapshot.footnotes.some((f) => f.ref === ref && f.code === STALE_FOOTNOTE);
 
@@ -214,9 +257,15 @@ export function runReportQa(
     const end = read(line.endNav);
     if (end === 'bad')
       add('QA-RDY-01', line.ref, false, 'The end NAV is not a number.', null, line.endNav);
-    else if (end === null)
-      add('QA-RDY-01', line.ref, false, 'The position has no end NAV to report.');
-    else add('QA-RDY-01', line.ref, true, 'The position has an end NAV.', null, text(end));
+    else if (end === null) {
+      const waits = missingInCurrency(line, 'endNav', 'The end NAV is');
+      add(
+        'QA-RDY-01',
+        line.ref,
+        false,
+        waits === null ? 'The position has no end NAV to report.' : told(waits),
+      );
+    } else add('QA-RDY-01', line.ref, true, 'The position has an end NAV.', null, text(end));
   }
 
   // QA-STALE-01: a mark for an earlier period carries the stale-valuation footnote.
@@ -226,9 +275,9 @@ export function runReportQa(
         'QA-STALE-01',
         line.ref,
         true,
-        line.endNav === null
-          ? 'There is no mark to be stale.'
-          : 'The mark is for the period of the package.',
+        hasEndNav(line)
+          ? 'The mark is for the period of the package.'
+          : 'There is no mark to be stale.',
         snapshot.periodEnd,
         line.endNavPeriodEnd,
       );
@@ -309,12 +358,19 @@ export function runReportQa(
         text(begin),
       );
     } else if (recorded === null) {
+      const waits = missingInCurrency(
+        line,
+        'beginNav',
+        'The value at the end of the prior quarter is',
+      );
       add(
         'QA-QTD-01',
         line.ref,
         false,
-        'There is no Locked mark at the end of the prior quarter to start the quarter from. ' +
-          'Add it, or the entry date if the position was entered in the quarter, and generate the package again.',
+        waits === null
+          ? 'There is no Locked mark at the end of the prior quarter to start the quarter from. ' +
+              'Add it, or the entry date if the position was entered in the quarter, and generate the package again.'
+          : told(waits),
         null,
         text(begin),
       );
@@ -335,18 +391,45 @@ export function runReportQa(
     }
   }
 
-  // What of a line's cash is not known; null when both amounts are.
-  const cashNotKnown = (line: QaLine): string | null => {
-    const open = [
-      ...(line.contributions === null ? ['paid in'] : []),
-      ...(line.distributions === null ? ['received'] : []),
-    ];
-    return open.length === 0
-      ? null
-      : `What was ${open.join(' and ')} over the quarter is not on record.`;
+  // What to add for it, once the payments of the quarter are not on record.
+  const paymentsToAdd = (isPaidInOpen: boolean): string => {
+    const add =
+      'Add the payments, or a statement with the totals at the start and at the end of the quarter';
+    return isPaidInOpen
+      ? `${add}, and generate the package again.`
+      : `${add}. For a sale that is not paid yet, add a value for what is still owed, or zero when nothing is. Then generate the package again.`;
   };
 
-  // The terms of a line's roll-forward, or the name of the one that is missing or unreadable.
+  // What of a line's cash is not known, and what to add for it; null when both amounts are.
+  const cashNotKnown = (line: QaLine): Missing | null => {
+    const sides = (['contributions', 'distributions'] as const).filter((f) => line[f] === null);
+    const isOnRecord = (f: LineFigure): boolean => whyOpen(line, f) !== null;
+    const words = (figures: readonly LineFigure[]): string =>
+      `What was ${figures.map((f) => (f === 'contributions' ? 'paid in' : 'received')).join(' and ')} over the quarter is`;
+    const notOnRecord = sides.filter((f) => !isOnRecord(f));
+    const waiting = sides.filter(isOnRecord);
+    // Both sides are open for one reason, or each for its own.
+    const isOneReason = new Set(waiting.map((f) => whyOpen(line, f))).size === 1;
+    const groups = isOneReason ? [waiting] : waiting.map((f) => [f]);
+    const missing: Missing[] = [
+      ...(notOnRecord.length === 0
+        ? []
+        : [
+            {
+              what: `${words(notOnRecord)} not on record.`,
+              add: paymentsToAdd(notOnRecord.includes('contributions')),
+            },
+          ]),
+      ...groups.flatMap((group) => missingInCurrency(line, group[0]!, words(group)) ?? []),
+    ];
+    if (missing.length === 0) return null;
+    return {
+      what: missing.map((m) => m.what).join(' '),
+      add: missing.map((m) => m.add).join(' '),
+    };
+  };
+
+  // The terms of a line's roll-forward, or what is missing or unreadable of them.
   const terms = (
     line: QaLine,
   ):
@@ -357,8 +440,11 @@ export function runReportQa(
         gain: Decimal;
         end: Decimal;
       }
-    | string => {
-    const open = cashNotKnown(line);
+    | Missing => {
+    const open =
+      cashNotKnown(line) ??
+      missingInCurrency(line, 'beginNav', 'The begin NAV is') ??
+      missingInCurrency(line, 'endNav', 'The end NAV is');
     if (open !== null) return open;
     const named: [string, string | null][] = [
       ['begin NAV', line.enteredInPeriod ? (line.beginNav ?? '0') : line.beginNav],
@@ -370,8 +456,8 @@ export function runReportQa(
     const values: Decimal[] = [];
     for (const [name, raw] of named) {
       const value = read(raw);
-      if (value === 'bad') return `The ${name} is not a number.`;
-      if (value === null) return `The line has no ${name}.`;
+      if (value === 'bad') return { what: `The ${name} is not a number.`, add: null };
+      if (value === null) return { what: `The line has no ${name}.`, add: null };
       values.push(value);
     }
     const [begin, contributions, distributions, gain, end] = values as [
@@ -384,26 +470,11 @@ export function runReportQa(
     return { begin, contributions, distributions, gain, end };
   };
 
-  // What to add for it, once the payments of the quarter are not known.
-  const toAdd = (line: QaLine): string => {
-    const add =
-      'Add the payments, or a statement with the totals at the start and at the end of the quarter';
-    return line.contributions === null
-      ? `${add}, and generate the package again.`
-      : `${add}. For a sale that is not paid yet, add a value for what is still owed, or zero when nothing is. Then generate the package again.`;
-  };
-
   // QA-RF-01: begin + contributions - distributions + gain or loss = end, within the tolerance.
   for (const line of snapshot.lines) {
     const t = terms(line);
-    if (typeof t === 'string') {
-      const what = `The roll-forward cannot be checked. ${t}`;
-      add(
-        'QA-RF-01',
-        line.ref,
-        false,
-        cashNotKnown(line) === null ? what : `${what} ${toAdd(line)}`,
-      );
+    if ('what' in t) {
+      add('QA-RF-01', line.ref, false, `The roll-forward cannot be checked. ${told(t)}`);
       continue;
     }
     const check = navRollForward(
@@ -431,8 +502,8 @@ export function runReportQa(
   // QA-SIGN-01: the gain or loss has the sign the figures imply; flow totals are not negative.
   for (const line of snapshot.lines) {
     const t = terms(line);
-    if (typeof t === 'string') {
-      add('QA-SIGN-01', line.ref, false, `The sign cannot be checked. ${t}`);
+    if ('what' in t) {
+      add('QA-SIGN-01', line.ref, false, `The sign cannot be checked. ${t.what}`);
       continue;
     }
     if (t.contributions.lt(ZERO) || t.distributions.lt(ZERO)) {
@@ -491,6 +562,16 @@ export function runReportQa(
           null,
           text(begin),
         );
+      } else if (prior.currency !== undefined && last !== null) {
+        // Two currencies have no difference to measure, and the amount of one is not the other's.
+        add(
+          'QA-TIE-01',
+          line.ref,
+          explained,
+          `The last released package is in ${prior.currency}, so its end NAV cannot be set against the begin NAV of this one, and ${explained ? 'an' : 'no'} explanation is recorded.`,
+          null,
+          text(begin),
+        );
       } else if (begin === null || last === null) {
         add(
           'QA-TIE-01',
@@ -500,7 +581,9 @@ export function runReportQa(
             ? 'One side of the tie-out is missing and an explanation is recorded.'
             : last === null
               ? 'The last released package did not carry this position, and no explanation is recorded.'
-              : 'The line shows no begin NAV to tie to the last released package.',
+              : whyOpen(line, 'beginNav') === null
+                ? 'The line shows no begin NAV to tie to the last released package.'
+                : 'The begin NAV waits for an exchange rate, so it cannot be tied to the last released package yet.',
           text(last),
           text(begin),
         );

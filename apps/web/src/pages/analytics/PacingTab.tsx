@@ -20,12 +20,15 @@ import type { Tone } from '../../components/ui.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
 import { useMay, useMayEnter } from '../book/may.js';
 import { RecordButton, RecordResult } from '../book/RecordButton.js';
+import { noRateWords, rateUsedWords } from '../../lib/currency-words.js';
 import {
   MISSING,
   formatDate,
   formatMoneyM,
   formatMoneyMIn,
   formatPct,
+  joinList,
+  lowerFirst,
   plural,
   withSign,
 } from '../../lib/format.js';
@@ -130,18 +133,28 @@ function vehicleNotes(vehicle: PacingVehicle): string[] {
       `The total covers the ${plural(vehicle.total.plannedYears, 'plan year')} up to this date: a commitment in a year with no plan, and a plan year still ahead, are outside it.`,
     );
   const { noVintage, otherCurrency } = vehicle.apart;
+  const { converted } = vehicle;
+  if (converted !== undefined && converted.openAt.length > 0)
+    notes.push(
+      `Commitments in another currency are counted at ${joinList(converted.openAt.map(rateUsedWords))}.`,
+    );
   if (noVintage.count > 0)
     notes.push(
       noVintage.count === 1
         ? `1 commitment of ${money(noVintage.amount)} is to a fund with no vintage on record and sits in no year.`
         : `${noVintage.count} commitments of ${money(noVintage.amount)} are to funds with no vintage on record and sit in no year.`,
     );
-  if (otherCurrency.count > 0)
+  if (otherCurrency.count > 0) {
+    const why =
+      converted?.ratesMissing === undefined
+        ? ''
+        : `: ${lowerFirst(noRateWords(converted.ratesMissing))}`;
     notes.push(
       otherCurrency.count === 1
-        ? '1 commitment in another currency than the vehicle is not added.'
-        : `${otherCurrency.count} commitments in another currency than the vehicle are not added.`,
+        ? `1 commitment in another currency than the vehicle is not added${why}.`
+        : `${otherCurrency.count} commitments in another currency than the vehicle are not added${why}.`,
     );
+  }
   return notes;
 }
 
@@ -418,7 +431,16 @@ export function PacingTab(): ReactNode {
         ]}
         note={[
           'Actuals against plan, not a forecast: what is committed and held on this date, beside the plan and the target ranges. Nothing here projects a call, a distribution or a NAV. Every figure counts only the commitments and positions you may read.',
-          leftOutNote([{ withoutValue: exposure.withoutValue, withoutPayments: 0 }], false),
+          leftOutNote(
+            [
+              {
+                withoutValue: exposure.withoutValue,
+                withoutPayments: 0,
+                withoutRate: exposure.withoutRate,
+              },
+            ],
+            false,
+          ),
         ]
           .filter((words) => words !== null)
           .join(' ')}

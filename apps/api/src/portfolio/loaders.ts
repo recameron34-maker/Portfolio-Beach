@@ -1,13 +1,16 @@
 import { and, asc, eq, gt, inArray, isNull, lte, or } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { D, ZERO, yearOf } from '@pb/calc';
+import type { OpenExchange } from '@pb/calc';
 import type { CompanyHq, InvestmentSummary } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { placeOf } from '@pb/validation';
 import { FUND_COMMITMENT_DEAL_TYPE } from './commitment-position.js';
-import { positionFigures, positionMetrics } from './metrics.js';
+import { positionFigures, positionMetrics, waitsForARate } from './metrics.js';
 import type { DatedPosition, FlowRow, PositionFigures, ValuationRow } from './metrics.js';
+import { loadExchange } from './money.js';
+import type { CurrencyAsked } from './money.js';
 import { loadStatements } from './statements.js';
 import type { StatementRow } from './statements.js';
 
@@ -20,6 +23,8 @@ export interface InvestmentBaseRow {
   sponsorFundName: string | null;
   vehicleName: string;
   dealType: string;
+  /** The currency the position is kept in, and each of its payments and values. */
+  currency: string;
   entryDate: string;
   /** How the entry date is known: `stated`, or `first_on_record` (docs/03, core.investment). */
   entryDateBasis: string;
@@ -49,6 +54,7 @@ export const INVESTMENT_SELECT = {
   sponsorFundName: schema.sponsorFund.name,
   vehicleName: schema.vehicle.name,
   dealType: schema.investment.dealType,
+  currency: schema.investment.currency,
   entryDate: schema.investment.entryDate,
   entryDateBasis: schema.investment.entryDateBasis,
   exitDate: schema.investment.exitDate,
@@ -307,6 +313,8 @@ export interface LoadedPosition<Summary = InvestmentSummary> {
   flows: FlowRow[];
   statements: StatementRow[];
   valuations: ValuationRow[];
+  /** What puts these, which are in the position's own currency, into the one it was loaded for. */
+  exchange: OpenExchange;
 }
 
 /** The same as it stands on record, before any figure is worked out. */
@@ -320,23 +328,33 @@ export const figuresInput = (p: PositionOnRecord): DatedPosition => ({
   entryDate: p.row.entryDate,
   entryDateBasis: p.row.entryDateBasis,
   exitDate: p.row.exitDate,
+  exchange: p.exchange,
 });
 
 /**
  * The positions the value of a portfolio is in: those still held, and those sold for which
- * something is still owed (docs/08 section 2, "After a sale"). Every cut of the NAV runs over
- * these, so its parts add up to the NAV of all positions.
+ * something is still owed (docs/08 section 2, "After a sale"), whether or not there is an exchange
+ * rate to say it in this currency. Every cut of the NAV runs over these, so its parts add up to the
+ * NAV of all positions.
  */
 export const withValue = <
-  P extends { row: { isActive: boolean }; summary: Pick<InvestmentSummary, 'nav'> },
+  P extends {
+    row: { isActive: boolean };
+    summary: Pick<InvestmentSummary, 'nav' | 'converted'>;
+  },
 >(
   positions: readonly P[],
-): P[] => positions.filter((p) => p.row.isActive || D(p.summary.nav ?? ZERO).gt(ZERO));
+): P[] =>
+  positions.filter(
+    ({ row, summary }) =>
+      row.isActive || D(summary.nav ?? ZERO).gt(ZERO) || waitsForARate(summary, 'value'),
+  );
 
 /** Base columns (with the ids pages link to) and the figures worked out. */
 function gridRow<Figures extends PositionFigures>(row: InvestmentBaseRow, figures: Figures) {
   const {
     entryDateBasis: _b,
+    currency: _cur,
     sponsorFundStrategy,
     hqCity,
     hqCountry,
@@ -354,39 +372,63 @@ function gridRow<Figures extends PositionFigures>(row: InvestmentBaseRow, figure
   };
 }
 
-/** The grid row: base columns plus the calculated position metrics as of a date. */
-export const summarizeInvestment = (
-  row: InvestmentBaseRow,
-  record: OnRecord,
-  asOf: string,
-): InvestmentSummary => gridRow(row, positionMetrics(figuresInput({ row, ...record }), asOf));
-
 /**
- * The visible investments that exist as of a date with what is on record of each, loaded in a few
- * batched queries, each row's isActive saying whether it is held on that date.
+ * The grid row: base columns plus the calculated position metrics as of a date, in the currency
+ * the position was loaded for. The fund and company ids stay with the detail.
  */
-export async function loadInvestmentsOnRecord(
+export const summarizeInvestment = (p: PositionOnRecord, asOf: string): InvestmentSummary =>
+  gridRow(p.row, positionMetrics(figuresInput(p), asOf));
+
+/** What is on record of a set of positions, each with what puts it into the currency asked for. */
+export async function loadPositions(
   tx: Tx,
-  asOf: string,
-  where?: SQL,
+  rows: readonly InvestmentBaseRow[],
+  asked: CurrencyAsked,
 ): Promise<PositionOnRecord[]> {
-  const rows = (await loadInvestmentRows(tx, { where: and(enteredBy(asOf), where) })).map((r) =>
-    asOfStatus(r, asOf),
-  );
   const recordOf = await loadPositionRecords(
     tx,
     rows.map((r) => r.id),
   );
-  return rows.map((row) => ({ row, ...recordOf(row.id) }));
+  const exchangeFrom = await loadExchange(
+    tx,
+    asked,
+    rows.map((r) => r.currency),
+  );
+  return rows.map((row) => ({
+    row,
+    ...recordOf(row.id),
+    exchange: exchangeFrom(row.currency),
+  }));
+}
+
+/**
+ * The visible investments that exist as of a date with what is on record of each, loaded in a few
+ * batched queries, each row's isActive saying whether it is held on that date. `asked` is the
+ * currency of every figure worked out from them: the book's for what covers more than one vehicle,
+ * a vehicle's for its own page (docs/08 rule 19.2).
+ */
+export async function loadInvestmentsOnRecord(
+  tx: Tx,
+  asOf: string,
+  asked: CurrencyAsked,
+  where?: SQL,
+): Promise<PositionOnRecord[]> {
+  const rows = await loadInvestmentRows(tx, { where: and(enteredBy(asOf), where) });
+  return loadPositions(
+    tx,
+    rows.map((r) => asOfStatus(r, asOf)),
+    asked,
+  );
 }
 
 /** The same with the figures of each but its return: for an aggregate view that shows none. */
 export async function loadInvestmentsWithFigures(
   tx: Tx,
   asOf: string,
+  asked: CurrencyAsked,
   where?: SQL,
 ): Promise<LoadedPosition<InvestmentFigures>[]> {
-  const positions = await loadInvestmentsOnRecord(tx, asOf, where);
+  const positions = await loadInvestmentsOnRecord(tx, asOf, asked, where);
   return positions.map((p) => ({
     ...p,
     summary: gridRow(p.row, positionFigures(figuresInput(p), asOf)),
@@ -397,8 +439,9 @@ export async function loadInvestmentsWithFigures(
 export async function loadInvestmentsWithMetrics(
   tx: Tx,
   asOf: string,
+  asked: CurrencyAsked,
   where?: SQL,
 ): Promise<LoadedPosition[]> {
-  const positions = await loadInvestmentsOnRecord(tx, asOf, where);
-  return positions.map((p) => ({ ...p, summary: summarizeInvestment(p.row, p, asOf) }));
+  const positions = await loadInvestmentsOnRecord(tx, asOf, asked, where);
+  return positions.map((p) => ({ ...p, summary: summarizeInvestment(p, asOf) }));
 }

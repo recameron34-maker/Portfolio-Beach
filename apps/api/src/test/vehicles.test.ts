@@ -89,7 +89,7 @@ describe('vehicles, commitments and clients (M17, decision 0004)', () => {
     expect(r.recallable).not.toBeNull();
     expect(
       D(r.unfunded ?? '0').eq(
-        D(r.amount)
+        D(r.amount!)
           .minus(r.called ?? '0')
           .plus(r.recallable ?? '0'),
       ),
@@ -344,7 +344,7 @@ describe('vehicles, commitments and clients (M17, decision 0004)', () => {
       // which therefore reads as over-called; the numbers are shown as they are (G6).
       const first = h.dataset.commitments.find((c) => c.vehicleId === primary)!;
       const overCalled = detail.fundCommitments.find((r) => r.id === first.id)!;
-      expect(D(overCalled.called!).gt(overCalled.amount)).toBe(true);
+      expect(D(overCalled.called!).gt(overCalled.amount!)).toBe(true);
       expect(D(overCalled.recallable!).eq('1000000')).toBe(true);
       expect(D(overCalled.unfunded!).lt(0)).toBe(true);
     });
@@ -517,7 +517,7 @@ describe('vehicles, commitments and clients (M17, decision 0004)', () => {
       for (const c of ops.items) {
         const p = c.vehicles.find((v) => v.vehicleId === primary);
         if (p === undefined) continue;
-        expect(D(p.commitment).gt(0)).toBe(true);
+        expect(D(p.commitment!).gt(0)).toBe(true);
         expect(p.invested).toBeNull();
         expect(p.nav).toBeNull();
         expect(p.grossMoic).toBeNull();

@@ -1,3 +1,4 @@
+import { areClosings } from './closings.js';
 import { isCompanyLike, isFundLike, isVehicleLike } from './contents.js';
 import { wordsOf } from './heading-key.js';
 import {
@@ -49,9 +50,14 @@ const namesParty = (label: string, value: string): boolean =>
 /**
  * Whether the words where a heading of names would stand are said of the rows under them: surely,
  * as a day or a name by its form is, or perhaps, where nothing tells them from a heading but the
- * other words that stand there over the next rows. Null for a heading and for a unit.
+ * other words that stand there over the next rows. Null for a heading and for a unit. "Closing" is
+ * a stage over some deals, and the heading over "First close" and "Final close".
  */
-export function saidOfRows(text: string): 'surely' | 'perhaps' | null {
+export function saidOfRows(
+  text: string,
+  under: readonly string[] = [],
+): 'surely' | 'perhaps' | null {
+  if (areClosings(under)) return null;
   const heading = readHeading(text);
   const { core, period, yearless, flags } = heading;
   if (core === '') return (period ?? yearless) !== null || flags.size > 0 ? 'surely' : null;

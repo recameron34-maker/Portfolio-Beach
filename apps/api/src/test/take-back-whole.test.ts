@@ -46,10 +46,20 @@ const statementsOf = (rows: readonly GivenRow[]): GivenRow[] =>
       },
     }));
 
+/** What two currencies were worth in US dollars on that day: the first book is in dollars alone. */
+const RATES: readonly GivenRow[] = [
+  ['EUR', '1.1720'],
+  ['GBP', '1.3705'],
+].map(([currency = null, dollars = null]) => ({
+  kind: 'exchange_rate',
+  sheet: 'exchange_rate',
+  values: { date: DAY, currency, dollars },
+}));
+
 beforeAll(async () => {
   const full = await startHarness({ bookReader: rowsReader });
   given = await everythingOf(bookAs(full, 'ops.one'));
-  given.push(...statementsOf(given));
+  given.push(...statementsOf(given), ...RATES);
   await full.close();
   h = await startEmpty();
   book = bookAs(h, 'owner.one');
@@ -76,6 +86,7 @@ const OTHERWISE: Readonly<Partial<Record<BookKind, BookValues>>> = {
   base_case: { exitMultiple: '7.7', note: NOTE },
   base_case_year: { revenueLtm: '76543210.00' },
   commitment_plan: { planned: '7654321.00' },
+  exchange_rate: { dollars: '1.2345' },
   security: { votesPerShare: '2', sharesOutstanding: '7625000' },
   security_right: { summary: NOTE },
 };

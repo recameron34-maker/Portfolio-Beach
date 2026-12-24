@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Test } from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MAX_FILE_BYTES, base64Chars, bookReading } from '@pb/contracts';
+import type { BookChoices, BookReading } from '@pb/contracts';
 import { writePdf } from '@pb/pdf';
 import { JSON_BODY_LIMIT_BYTES } from '../common/request-rules.js';
 import { startHarness } from './harness.js';
@@ -93,5 +94,50 @@ describe('a file sent to the book', () => {
         },
       ],
     });
+  });
+});
+
+describe('a list with our position in a company and its own figures on one line', () => {
+  const list = [
+    'Company,Vehicle,Sponsor,As of,Cost ($),Fair value ($),LTM revenue ($),LTM EBITDA ($)',
+    'Trial Cedar Labs,Sample Beach Co-Invest I,Example Growth Partners,2025-03-31,18000000,33300000,148900000,30100000',
+    'Trial Oak Foods,Sample Beach Co-Invest I,Example Growth Partners,2025-03-31,24000000,40800000,88100000,14600000',
+  ].join('\n');
+  const read = async (choices?: BookChoices): Promise<BookReading> => {
+    const answer = await h
+      .http()
+      .post('/api/v1/book/readings')
+      .set('authorization', h.as('operations'))
+      .send({
+        fileName: 'monitoring.csv',
+        contentBase64: Buffer.from(list).toString('base64'),
+        ...(choices === undefined ? {} : { choices }),
+      })
+      .expect(200);
+    return bookReading.parse(answer.body);
+  };
+  const recordsOf = ({ rows }: BookReading): string[] =>
+    rows.map(
+      ({ sheet, row, kind, effect, title }) => `${sheet}, ${row}: ${effect} ${kind} ${title}`,
+    );
+
+  it('is offered as both records of each company (decision 0041, D51)', async () => {
+    const reading = await read();
+    expect(recordsOf(reading)).toEqual([
+      'monitoring, 2: new holding Trial Cedar Labs in Sample Beach Co-Invest I',
+      'monitoring, 3: new holding Trial Oak Foods in Sample Beach Co-Invest I',
+      'monitoring, company figures, 2: new quarter Trial Cedar Labs in Sample Beach Co-Invest I, Mar 31, 2025',
+      'monitoring, company figures, 3: new quarter Trial Oak Foods in Sample Beach Co-Invest I, Mar 31, 2025',
+    ]);
+    const wrong = reading.rows.flatMap(({ findings }) =>
+      findings.filter(({ severity }) => severity === 'error').map(({ message }) => message),
+    );
+    expect(wrong).toEqual([]);
+  });
+
+  it('gives the one alone when the other is left out', async () => {
+    const reading = await read({ sheets: [{ sheet: 'monitoring, company figures', use: false }] });
+    expect(recordsOf(reading)).toHaveLength(2);
+    expect(reading.sheets.map(({ use }) => use)).toEqual([true, false]);
   });
 });

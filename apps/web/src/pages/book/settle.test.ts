@@ -12,6 +12,7 @@ import {
   saySheetUsed,
 } from './choices.js';
 import { givenBy, problemReasons, questionsNow, rowsAbout, rowsWithProblems } from './settle.js';
+import type { ProblemReason } from './settle.js';
 import { standInBook, STAND_IN_FILES } from './test-api.js';
 
 const book = standInBook();
@@ -425,18 +426,19 @@ describe('why rows cannot be added', () => {
     expect(problemReasons(statement)).toEqual([
       { rows: 1, words: expect.stringMatching(/^No commitment to /), help: 'record' },
     ]);
-    // Another currency is no mistake of the file: there is nothing to correct and nothing to add.
     const [row] = statement.rows;
     if (row === undefined) throw new Error('the paper is a record');
-    const inEuro: BookFinding = {
-      code: 'currency',
-      severity: 'error',
-      message: 'This is in EUR. The book holds USD only for now.',
-      field: 'currency',
-      cell: null,
+    const held = (code: string, message: string, field: string | null): ProblemReason[] => {
+      const why: BookFinding = { code, severity: 'error', message, field, cell: null };
+      return problemReasons({ ...statement, rows: [{ ...row, findings: [why] }] });
     };
-    expect(problemReasons({ ...statement, rows: [{ ...row, findings: [inEuro] }] })).toEqual([
-      { rows: 1, words: inEuro.message, help: 'nothing' },
+    // A kind that is not taken in is no mistake of the file: there is nothing to correct in it.
+    const notYet = 'This kind of record is not taken in yet.';
+    expect(held('kind', notYet, null)).toEqual([{ rows: 1, words: notYet, help: 'nothing' }]);
+    // An amount in another currency than its investment is given again in the investment's own.
+    const inPounds = 'Trial Alder Works is kept in EUR and this row says GBP.';
+    expect(held('currency', inPounds, 'currency')).toEqual([
+      { rows: 1, words: inPounds, help: 'file' },
     ]);
   });
 });

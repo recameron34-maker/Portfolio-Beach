@@ -7,6 +7,8 @@ import {
   dealFit,
   linearScore,
   median,
+  openIn,
+  ratesMissing,
   sizeScore,
   toDecimalString,
 } from '@pb/calc';
@@ -19,17 +21,18 @@ import { FUND_COMMITMENT_DEAL_TYPE } from '../portfolio/commitment-position.js';
 import { loadCommitmentsOnRecord } from '../portfolio/commitments.js';
 import { figuresInput, loadInvestmentsWithFigures, withValue } from '../portfolio/loaders.js';
 import type { InvestmentFigures, LoadedPosition } from '../portfolio/loaders.js';
-import { pooledPositionMetrics } from '../portfolio/metrics.js';
+import { pooledPositionMetrics, waitsForARate } from '../portfolio/metrics.js';
+import { loadExchange, ratesSaid } from '../portfolio/money.js';
+import type { BookCurrency, ExchangeFrom } from '../portfolio/money.js';
 
 /*
  * Deal fit (docs/08 section 8, decision 0018): the figures of one opportunity against the book
  * the caller may see, and the seven scores @pb/calc makes of them. Every figure here is one
  * another page already reports the same way: shares of held NAV as the Exposure tab has them,
- * the sponsor's pooled MOIC and commitments as the sponsor page has them.
+ * the sponsor's pooled MOIC and commitments as the sponsor page has them. All of them are in the
+ * book's currency, and so is a target once it is compared: what a deal and a commitment are for is
+ * open, so it counts at the last exchange rate by the date (docs/08 rule 19.4).
  */
-
-/** The currency the positions are held in; a target in another is never converted, so it is not compared. */
-const BOOK_CURRENCY = 'USD';
 
 type Raw = Record<string, unknown>;
 
@@ -151,15 +154,28 @@ export interface FitBook {
   commitments: Awaited<ReturnType<typeof loadCommitmentsOnRecord>>;
   /** The tier of each sponsor the caller may read. */
   tiers: Map<string, string | null>;
+  /** What puts the amounts of a deal or of a commitment into the currency of all of this. */
+  exchangeFrom: ExchangeFrom;
 }
 
-export async function loadFitBook(tx: Tx, asOf: string): Promise<FitBook> {
-  const positions = await loadInvestmentsWithFigures(tx, asOf);
+export async function loadFitBook(
+  tx: Tx,
+  asOf: string,
+  asked: BookCurrency,
+  deals: readonly Pick<FitDeal, 'currency'>[],
+): Promise<FitBook> {
+  const positions = await loadInvestmentsWithFigures(tx, asOf, asked);
   const commitments = await loadCommitmentsOnRecord(tx, asOf);
   const sponsors = await tx
     .select({ id: schema.sponsor.id, tier: schema.sponsor.tier })
     .from(schema.sponsor);
-  return { asOf, positions, commitments, tiers: new Map(sponsors.map((x) => [x.id, x.tier])) };
+  const exchangeFrom = await loadExchange(
+    tx,
+    asked,
+    [...deals, ...commitments].map(({ currency }) => currency),
+  );
+  const tiers = new Map(sponsors.map((x) => [x.id, x.tier]));
+  return { asOf, positions, commitments, tiers, exchangeFrom };
 }
 
 /** The fit of one opportunity the caller can already see, as of a date. */
@@ -168,8 +184,26 @@ export async function loadOpportunityFit(
   deal: FitDeal,
   asOf: string,
   thresholds: FitThresholds,
+  asked: BookCurrency,
 ): Promise<OpportunityFit> {
-  return fitOf(await loadFitBook(tx, asOf), deal, thresholds);
+  return fitOf(await loadFitBook(tx, asOf, asked, [deal]), deal, thresholds);
+}
+
+/** What a deal in another currency than the book's is for, in the book's; nothing for any other. */
+function targetInBook(
+  { asOf, exchangeFrom }: FitBook,
+  { targetCommitment, currency }: FitDeal,
+): Pick<OpportunityFit['inputs'], 'converted'> {
+  const exchange = exchangeFrom(currency);
+  if (targetCommitment === null || exchange.from === exchange.to) return {};
+  const { amount, used, needed } = openIn(targetCommitment, asOf, exchange);
+  return {
+    converted: {
+      targetCommitment: toDecimalString(amount),
+      openAt: ratesSaid(used),
+      ...(needed.length === 0 ? {} : { ratesMissing: ratesMissing(needed) }),
+    },
+  };
 }
 
 /** The fit of one opportunity against a book already read. */
@@ -207,12 +241,23 @@ export function fitOf(book: FitBook, deal: FitDeal, thresholds: FitThresholds): 
   // commitment drawn so far, which is another quantity (decision 0027).
   const toFund = deal.dealType === FUND_COMMITMENT_DEAL_TYPE;
   const ofType = toFund ? [] : held.filter((p) => p.row.dealType === deal.dealType);
+  const compared = toFund ? book.commitments.filter((c) => c.positionId !== null) : [];
   const sizes = toFund
-    ? book.commitments.filter((c) => c.positionId !== null).map((c) => c.amount)
+    ? compared.flatMap(
+        (c) => openIn(c.amount, asOf, book.exchangeFrom(c.currency)).amount?.toFixed() ?? [],
+      )
     : ofType.flatMap((p) => p.summary.invested ?? []);
   const typical = median(sizes);
   const medianPosition = toDecimalString(typical);
-  const comparable = deal.currency === BOOK_CURRENCY ? deal.targetCommitment : null;
+  const target = targetInBook(book, deal);
+  const comparable =
+    target.converted === undefined ? deal.targetCommitment : target.converted.targetCommitment;
+  const isWaiting = (figure: 'value' | 'paid_in', rows: typeof held): number =>
+    rows.filter((p) => waitsForARate(p.summary, figure)).length;
+  const comparableWithoutRate = toFund
+    ? compared.length - sizes.length
+    : isWaiting('paid_in', ofType);
+  const withoutRate = isWaiting('value', held);
   const sizeRatio =
     comparable === null || typical === null || typical.lte(ZERO)
       ? null
@@ -232,13 +277,16 @@ export function fitOf(book: FitBook, deal: FitDeal, thresholds: FitThresholds): 
     geographyShare:
       deal.geography === null ? null : shareOf((p) => p.row.geography === deal.geography),
     geographyUnplaced: unplaced('geography'),
-    withoutValue: held.filter((p) => p.summary.nav === null).length,
+    withoutValue: held.filter((p) => p.summary.nav === null).length - withoutRate,
     targetCommitment: deal.targetCommitment,
     currency: deal.currency,
     comparablePositions: sizes.length,
     comparableMissing: ofType.filter((p) => p.summary.payments === 'missing').length,
     medianPosition,
     sizeRatio,
+    ...target,
+    ...(withoutRate === 0 ? {} : { withoutRate }),
+    ...(comparableWithoutRate === 0 ? {} : { comparableWithoutRate }),
   };
 
   const measures = dealFit(

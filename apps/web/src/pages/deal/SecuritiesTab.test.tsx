@@ -5,11 +5,13 @@ import userEvent from '@testing-library/user-event';
 import type { CapitalStructure, PositionSecurities, Principal, Taxonomy } from '@pb/contracts';
 import { SECURITY_TYPE } from '@pb/validation';
 import { TablesOf } from '../../components/DownloadTable.js';
+import { AmountsCurrency } from '../../lib/amounts.js';
+import { BOOK_CURRENCY } from '../../lib/currency-words.js';
 import { clearTaxonomyLabels, MISSING, registerTaxonomyLabels } from '../../lib/format.js';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import type { MockRoutes } from '../../test/api-mock.js';
 import { bookTaxonomy, mockBookApi } from '../../test/book-api.js';
-import { downloadOf, exportRoute, shownTable } from '../../test/downloads.js';
+import { downloadOf, exportRoute, shownTable, tablesTaken } from '../../test/downloads.js';
 import {
   DEAL_ID,
   DEAL_PATHS,
@@ -76,11 +78,14 @@ function show({
   securities = {},
   sale = {},
   routes = {},
+  currency = BOOK_CURRENCY,
 }: {
   roles?: Principal['roles'];
   securities?: Partial<PositionSecurities>;
   sale?: Partial<CapitalStructure>;
   routes?: MockRoutes;
+  /** What the page of the position says its investment is kept in. */
+  currency?: string;
 } = {}): void {
   mockApi({
     [DEAL_PATHS.me]: ok(rolePrincipal(roles)),
@@ -91,11 +96,13 @@ function show({
     [HISTORY_PATH]: ok(historyFixture()),
     ...routes,
   });
-  // The deal's page says whose tables they are.
+  // The deal's page says whose tables they are, and in which currency.
   renderWithQuery(
-    <TablesOf id={DEAL_ID} name="IV-0042 Trial Cedar Holdings">
-      <SecuritiesTab />
-    </TablesOf>,
+    <AmountsCurrency value={currency}>
+      <TablesOf id={DEAL_ID} name="IV-0042 Trial Cedar Holdings">
+        <SecuritiesTab />
+      </TablesOf>
+    </AmountsCurrency>,
   );
 }
 
@@ -161,6 +168,35 @@ describe('Securities tab', () => {
     ]);
     expect(common).toHaveTextContent('Common');
     expect(total).toHaveTextContent('All we hold25.0%');
+  });
+
+  it('is in the currency the investment is kept in: the classes, a sale and what each class is paid', async () => {
+    show({ currency: 'EUR', routes: { '/api/v1/exports': exportRoute } });
+    const held = await screen.findByTestId('securities-held');
+    expect(within(held).getAllByTestId('securities-lead')[0]).toHaveTextContent(
+      'We hold 1,250,000 Series B Preferred, bought at EUR 10.00 a share.',
+    );
+    const [, preferred] = within(
+      within(held).getByRole('table', { name: 'Classes of the company' }),
+    ).getAllByRole('row');
+    expect(preferred).toHaveTextContent('1,250,000EUR 12,500,000EUR 10.00');
+    const sale = await screen.findByTestId('securities-sale');
+    const tiles = await within(sale).findByTestId('sale-tiles');
+    expect(within(tiles).getByRole('group', { name: 'We receive' })).toHaveTextContent('EUR 15.0M');
+    expect(sale).toHaveTextContent('In EUR, against the equity value of the company');
+    expect(screen.getByTestId('securities-held').textContent).not.toContain('$');
+    expect(sale.textContent).not.toContain('$');
+    // Taken away, each table says the same, in its words too.
+    const taken = await tablesTaken();
+    expect(taken.map(({ title }) => title)).toEqual(
+      expect.arrayContaining(['Classes of the company', 'A sale, class by class']),
+    );
+    for (const { title, file, wrong } of taken) {
+      expect(wrong).toEqual([]);
+      expect(file.about.get('Currency'), title).toMatch(/^EUR unless a column says otherwise/);
+      const cells = [...file.aboutLines.flat(), ...file.rows.flat().map(({ text }) => text)];
+      expect(cells.join(' '), title).not.toContain('$');
+    }
   });
 
   it('says why a figure is not there, and leaves it a gap', async () => {
@@ -420,7 +456,7 @@ describe('Securities tab', () => {
   });
 
   describe('its forms', () => {
-    const open = (over: Partial<PositionSecurities> = {}) => {
+    const open = (over: Partial<PositionSecurities> = {}, currency = BOOK_CURRENCY) => {
       const book = mockBookApi({
         others: {
           [DEAL_PATHS.detail]: dealDetailFixture(),
@@ -428,7 +464,11 @@ describe('Securities tab', () => {
           [SALE_PATH]: saleFixture(),
         },
       });
-      renderWithQuery(<SecuritiesTab />);
+      renderWithQuery(
+        <AmountsCurrency value={currency}>
+          <SecuritiesTab />
+        </AmountsCurrency>,
+      );
       return book;
     };
 
@@ -438,6 +478,22 @@ describe('Securities tab', () => {
       const form = await screen.findByRole('form', { name: 'Add security' }, TIMEOUT);
       expect(within(form).getByRole('textbox', { name: /^Class/ })).toBeInTheDocument();
       expect(within(form).queryByRole('combobox', { name: /Company/ })).not.toBeInTheDocument();
+    });
+
+    it('begins with the currency of the position where that is not the dollar', async () => {
+      const currencyOf = async (): Promise<HTMLElement> => {
+        await userEvent.click(await screen.findByRole('button', { name: 'Add class' }));
+        const form = await screen.findByRole('form', { name: 'Add security' }, TIMEOUT);
+        return within(form).getByRole('combobox', { name: 'Currency', hidden: true });
+      };
+      open({}, 'EUR');
+      expect(await currencyOf()).toHaveValue('EUR');
+      cleanup();
+      open({ classes: [] }, 'EUR');
+      expect(await currencyOf()).toHaveValue('EUR');
+      cleanup();
+      open();
+      expect(await currencyOf()).toHaveValue('');
     });
 
     it('still says what came of the first class once the tab is full of it', async () => {
@@ -565,6 +621,15 @@ describe('Securities tab', () => {
       const costApart = { classes: '12500000', onRecord: '15000000', statedOn: '2025-03-31' };
       show({ securities: { costApart } });
       const words = /this position has \$15,000,000 at cost as of Mar 31, 2025/;
+      expect(await screen.findByTestId('sale-tiles')).toBeVisible();
+      expect(within(screen.getByTestId('securities-sale')).getByText(words)).toBeVisible();
+      expect(within(screen.getByTestId('securities-held')).getByText(words)).toBeVisible();
+    });
+
+    it('says what they cost in the currency the investment is kept in', async () => {
+      const costApart = { classes: '12500000', onRecord: '15000000', statedOn: '2025-03-31' };
+      show({ securities: { costApart }, currency: 'EUR' });
+      const words = /this position has EUR 15,000,000 at cost as of Mar 31, 2025/;
       expect(await screen.findByTestId('sale-tiles')).toBeVisible();
       expect(within(screen.getByTestId('securities-sale')).getByText(words)).toBeVisible();
       expect(within(screen.getByTestId('securities-held')).getByText(words)).toBeVisible();
@@ -705,7 +770,7 @@ describe('Securities tab', () => {
           sale: { ...sale, value: null, from: null, waterfall: null, multiple: null },
         },
       });
-      expect(await screen.findByText(/type an equity value/)).toBeInTheDocument();
+      expect(await screen.findByText(/an equity value to start from/)).toBeInTheDocument();
       await userEvent.click(screen.getByRole('button', { name: 'Work it out' }));
       expect(screen.queryByTestId('sale-tiles')).not.toBeInTheDocument();
     });

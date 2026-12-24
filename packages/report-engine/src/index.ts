@@ -62,6 +62,7 @@ export type {
 } from './weekly-file.js';
 export {
   CONTENT_VERSION,
+  CURRENCY_CONTENT_VERSION,
   MARK_DATE_PLACEHOLDER,
   NoteRefusedError,
   PACKAGE_NOTE_CODES,
@@ -81,6 +82,8 @@ export type {
   PackageNoteCode,
   PackageStatisticCiter,
 } from './content.js';
+export { hasEndNav, whyOpen } from './exchange.js';
+export type { LineExchange, LineFigure, RateOnRecord } from './exchange.js';
 export { packageStatisticCiter, packageStatisticNames } from './statistics.js';
 export type { RegisterCiter } from './statistics.js';
 export {

@@ -3,6 +3,7 @@ import { STATISTIC_NAMES } from '@pb/contracts';
 import type { StyledCell, StyledSheetInput, StyledWorkbookInput, TextStyleName } from '@pb/xlsx';
 import { MARK_DATE_PLACEHOLDER, STALE_NOTE } from './content.js';
 import type { ContentStatistic, PackageContent } from './content.js';
+import { hasEndNav } from './exchange.js';
 import type { QaLine, QaSnapshot } from './qa.js';
 import { NUMBER_STYLE, TEMPLATE_TOKENS, isTemplateToken } from './template.js';
 import type {
@@ -81,11 +82,15 @@ export interface FileNote {
   sentence: string;
 }
 
+/** The code of the note that says what currency a position is kept in: the content's own words, and none of the library's. */
+const EXCHANGE_NOTE = 'exchange';
+
 /**
  * The notes of a file, line by line in the content's order: for each line its footnotes as the
  * content lists them, then that it was entered in the quarter, then that it has no end NAV, the
- * last two only where the content cites the note. Numbered from 1 in that order, so the marks
- * rise down the positions table.
+ * last two only where the content cites the note, and at last the currency the position is kept in
+ * with the rates its line was put into the package's at. Numbered from 1 in that order, so the
+ * marks rise down the positions table.
  */
 export function fileNotes(content: FileContent, missing: string): FileNote[] {
   const sentenceOf = (code: string): string | undefined =>
@@ -105,8 +110,9 @@ export function fileNotes(content: FileContent, missing: string): FileNote[] {
       if (footnote.ref === line.ref) add(line, footnote.code, sentenceOf(footnote.code) ?? missing);
     const entered = line.enteredInPeriod ? sentenceOf('entered_in_period') : undefined;
     if (entered !== undefined) add(line, 'entered_in_period', entered);
-    const unmarked = line.endNav === null ? sentenceOf('no_mark') : undefined;
+    const unmarked = hasEndNav(line) ? undefined : sentenceOf('no_mark');
     if (unmarked !== undefined) add(line, 'no_mark', unmarked);
+    if (line.exchange !== undefined) add(line, EXCHANGE_NOTE, line.exchange.note);
   }
   return out;
 }
@@ -158,10 +164,11 @@ const PACKAGE: Readonly<Record<TokensOf<'package'>, (bound: Bound) => Value>> = 
 
 /**
  * How a line's end NAV stands, as the content tells it: no end NAV is no mark; a line the
- * content footnotes as carried at an earlier mark is carried forward; any other is current.
+ * content footnotes as carried at an earlier mark is carried forward; any other is current, one
+ * whose end NAV waits for an exchange rate too.
  */
 export function markStateOf(content: Pick<QaSnapshot, 'footnotes'>, line: QaLine): MarkState {
-  if (line.endNav === null) return 'none';
+  if (!hasEndNav(line)) return 'none';
   const carried = content.footnotes.some((f) => f.ref === line.ref && f.code === STALE_NOTE);
   return carried ? 'carried' : 'current';
 }

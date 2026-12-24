@@ -34,6 +34,7 @@ export const BOOK_KINDS = [
   'commitment_plan',
   'security',
   'security_right',
+  'exchange_rate',
 ] as const;
 export const bookKind = z.enum(BOOK_KINDS);
 export type BookKind = z.infer<typeof bookKind>;
@@ -330,11 +331,15 @@ export const bookSheet = z.object({
   totals: z.array(
     z.object({
       row: z.number().int(),
+      /** Where it stands: a row can state one for each vehicle. Books saved before that lack it. */
+      cell: z.string().optional(),
       field: z.string(),
       label: z.string(),
       stated: z.string(),
       added: z.string(),
       agrees: z.boolean(),
+      /** Its own, where its rows are in others too, or in another: only rows in it are held against it. */
+      currency: z.string().optional(),
     }),
   ),
   findings: z.array(bookFinding),
@@ -417,8 +422,15 @@ export const bookFigures = z.object({
   after: bookMoment,
   /** The book moved between the first and the last of its rows: that is in the difference too. */
   between: z.boolean(),
-  /** The vehicles in which a figure moved, by name. */
-  vehicles: z.array(bookPools.extend({ id: uuid, name: z.string() })),
+  /** The vehicles in which a figure moved, by name, each in its own currency. */
+  vehicles: z.array(
+    bookPools.extend({
+      id: uuid,
+      name: z.string(),
+      /** Left out where it is the book's. */
+      currency: z.string().optional(),
+    }),
+  ),
   /** How many other vehicles hold a position. */
   unchanged: z.number().int(),
   /** Every position of every vehicle, as Analytics counts them. */
@@ -496,6 +508,11 @@ export const bookEntryBody = z
     shown: bookValues.optional(),
     names: z.array(bookNameChoice).max(20).optional(),
     reason: words(500).optional(),
+    /**
+     * The person was shown what looks like a slip, and says that it is right as typed. Without it
+     * such a form is refused (422, with `confirmed` among its errors) and nothing of it is kept.
+     */
+    confirmed: z.literal(true).optional(),
   })
   .strict();
 export type BookEntryBody = z.infer<typeof bookEntryBody>;

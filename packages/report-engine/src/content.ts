@@ -1,3 +1,4 @@
+import { hasEndNav } from './exchange.js';
 import { STALE_FOOTNOTE } from './qa.js';
 import type { LineRealization, QaLine, QaSnapshot } from './qa.js';
 import { buildPackageSnapshot, snapshotRequestOf } from './snapshot.js';
@@ -27,6 +28,14 @@ import { isRealization } from './words.js';
  * and no notes.
  */
 export const CONTENT_VERSION = 5;
+
+/**
+ * The version it writes for a package that names its currency (decision 0041, D26): version 5 with
+ * the currency of its amounts, and beside each line of a position kept in another one the rates it
+ * was put into it at. Only where the package is not in the book's currency, or a position or the
+ * last release is in another than the package: every other package stays of version 5, to the byte.
+ */
+export const CURRENCY_CONTENT_VERSION = 6;
 
 /**
  * The notes a package may cite, in the order a content lists them: codes of the disclosure
@@ -146,7 +155,8 @@ export interface PackageLine extends QaLine {
 }
 
 export interface PackageContent extends QaSnapshot {
-  contentVersion: typeof CONTENT_VERSION;
+  /** The second where the content names its currency, and the first where it does not. */
+  contentVersion: typeof CONTENT_VERSION | typeof CURRENCY_CONTENT_VERSION;
   lines: readonly PackageLine[];
   names: {
     client: string;
@@ -170,14 +180,15 @@ export interface PackageContent extends QaSnapshot {
 /**
  * Whether a package cites a note. The classification line is on every package; the basis
  * sentence on a gross one; the others where a line has what the note is about: a footnote for a
- * mark rolled forward, a position entered in the quarter, a line with no end NAV.
+ * mark rolled forward, a position entered in the quarter, a line with no end NAV. One that waits
+ * for an exchange rate has a mark, and its line says what it waits for.
  */
 const CITED: Readonly<Record<PackageNoteCode, (snapshot: QaSnapshot) => boolean>> = {
   classification: () => true,
   basis_gross: (s) => s.basis === 'gross',
   stale_valuation: (s) => s.footnotes.some((f) => f.code === STALE_NOTE),
   entered_in_period: (s) => s.lines.some((l) => l.enteredInPeriod),
-  no_mark: (s) => s.lines.some((l) => l.endNav === null),
+  no_mark: (s) => s.lines.some((l) => !hasEndNav(l)),
 };
 
 /**
@@ -240,7 +251,7 @@ export function buildPackageContent(
     ...snapshot,
     priorRelease,
     lines: snapshot.lines.map((line) => ({ ...line, realization: realizationOf(line.ref) })),
-    contentVersion: CONTENT_VERSION,
+    contentVersion: snapshot.currency === undefined ? CONTENT_VERSION : CURRENCY_CONTENT_VERSION,
     names: { client: source.clientName, lines },
     notes,
     files,

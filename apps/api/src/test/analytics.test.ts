@@ -7,9 +7,21 @@ import { evaluateFlags, vehicleByDealType } from '../analytics/analytics.service
 import type { CreditInputs, Thresholds, WatchInputs } from '../analytics/analytics.service.js';
 import { FUND_COMMITMENT_DEAL_TYPE } from '../portfolio/commitment-position.js';
 import type { FlowRow, OperatingRow, ValuationRow } from '../portfolio/metrics.js';
+import { asGiven } from '../portfolio/money.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
 import { expectedNavSeries } from './nav-oracle.js';
+
+/** One year of cash, every figure of it known: only an exchange rate that is missing leaves one open. */
+const readYear = (
+  year: AnalyticsSummary['flowsByYear'][number],
+): Record<'period' | 'contributions' | 'distributions' | 'net' | 'cumulativeNet', string> => {
+  const { period, contributions, distributions, net, cumulativeNet, ratesMissing } = year;
+  expect(ratesMissing, period).toBeUndefined();
+  if (contributions === null || distributions === null || net === null || cumulativeNet === null)
+    throw new Error(`${period} has an open figure`);
+  return { period, contributions, distributions, net, cumulativeNet };
+};
 
 describe('analytics summary (M12, M13) and monitoring watchlist (M9)', () => {
   let h: Harness;
@@ -239,7 +251,7 @@ describe('analytics summary (M12, M13) and monitoring watchlist (M9)', () => {
       expect(s.flowsByYear.length).toBeGreaterThan(1);
       let running = D('0');
       for (let i = 0; i < s.flowsByYear.length; i += 1) {
-        const y = s.flowsByYear[i]!;
+        const y = readYear(s.flowsByYear[i]!);
         expect(y.period).toMatch(/^\d{4}$/);
         if (i > 0) expect(y.period > s.flowsByYear[i - 1]!.period).toBe(true);
         expect(D(y.contributions).gte(0)).toBe(true);
@@ -248,10 +260,11 @@ describe('analytics summary (M12, M13) and monitoring watchlist (M9)', () => {
         running = running.plus(y.net);
         expect(D(y.cumulativeNet).eq(running)).toBe(true);
       }
-      const netSum = s.flowsByYear.reduce((acc, y) => acc.plus(y.net), D('0'));
-      expect(D(s.flowsByYear[s.flowsByYear.length - 1]!.cumulativeNet).eq(netSum)).toBe(true);
+      const years = s.flowsByYear.map(readYear);
+      const netSum = years.reduce((acc, y) => acc.plus(y.net), D('0'));
+      expect(D(years.at(-1)!.cumulativeNet).eq(netSum)).toBe(true);
       // Flows pooled by year reconcile to the pooled totals.
-      const contributed = s.flowsByYear.reduce((acc, y) => acc.plus(y.contributions), D('0'));
+      const contributed = years.reduce((acc, y) => acc.plus(y.contributions), D('0'));
       expect(contributed.eq(s.totals.invested ?? '0')).toBe(true);
 
       expect(s.topPositions.length).toBe(Math.min(10, s.activeInvestments));
@@ -475,6 +488,7 @@ describe('vehicleByDealType (the stacked NAV by vehicle and deal type)', () => {
     } as Position['summary'],
     flows: [],
     valuations: [],
+    exchange: asGiven('USD'),
   });
   const dealTypeOf = (p: Position): { key: string; label: string } => ({
     key: p.row.dealType,
@@ -594,13 +608,18 @@ const lockedMark = (periodEnd: string, fairValue: string): ValuationRow => ({
   method: 'valuation_method.sponsor_mark',
 });
 /** A co-investment held for years, before the figures a test gives it. */
-const HELD = { dealType: 'deal_type.co_invest_equity', entryDate: '2021-05-17' };
+const HELD = {
+  dealType: 'deal_type.co_invest_equity',
+  currency: 'USD',
+  entryDate: '2021-05-17',
+};
 
 describe('late is judged by the quarter that is due (docs/04 M9, decision 0041 D15)', () => {
   const quarter = (periodEnd: string, over: Partial<OperatingRow> = {}): OperatingRow => ({
     periodEnd,
     status: 'record_status.approved',
     isEntrySnapshot: false,
+    currency: 'USD',
     revenueLtm: '80000000.00',
     ebitdaLtm: '16000000.00',
     ev: '176000000.00',

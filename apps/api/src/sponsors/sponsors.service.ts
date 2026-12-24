@@ -1,14 +1,14 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { asc, eq, inArray } from 'drizzle-orm';
 import type { Principal } from '@pb/adapters';
-import { CALC_VERSION, ZERO } from '@pb/calc';
-import type { Decimal } from '@pb/calc';
+import { CALC_VERSION } from '@pb/calc';
 import { NO_FUND_HOLDINGS } from '@pb/contracts';
-import type { SponsorDetail, Taxonomy, WallList } from '@pb/contracts';
+import type { FundCommitmentRow, SponsorDetail, Taxonomy, WallList } from '@pb/contracts';
 import { schema } from '@pb/db';
 import { ProblemError } from '../common/problem.js';
+import { DEFINITIONS } from '../common/tokens.js';
 import { DbService } from '../db/db.service.js';
-import { loadCommitmentRows } from '../portfolio/commitments.js';
+import { commitmentTotals, loadCommitmentRows } from '../portfolio/commitments.js';
 import { loadFundCompanies } from '../portfolio/fund-companies.js';
 import { FUND_TERMS, fundTermsOf } from '../portfolio/fund-terms.js';
 import {
@@ -16,7 +16,9 @@ import {
   loadInvestmentRows,
   loadInvestmentsWithMetrics,
 } from '../portfolio/loaders.js';
-import { pooledPositionMetrics, str } from '../portfolio/metrics.js';
+import { pooledPositionMetrics } from '../portfolio/metrics.js';
+import { inBookCurrency } from '../portfolio/money.js';
+import type { CurrencyDefinitions } from '../portfolio/money.js';
 import {
   fundPositionCount,
   sponsorActiveInvestments,
@@ -25,7 +27,10 @@ import {
 
 @Injectable()
 export class SponsorsService {
-  constructor(private readonly db: DbService) {}
+  constructor(
+    private readonly db: DbService,
+    @Inject(DEFINITIONS) private readonly definitions: CurrencyDefinitions,
+  ) {}
 
   /**
    * Sponsor 360 (docs/04 M6): the directory row's counts, every fund with its aliases, holdings,
@@ -33,7 +38,8 @@ export class SponsorsService {
    * commitment rows to the sponsor's funds. RLS applies walls to sponsors and investments and
    * client entitlements to separate-account commitments (SEC-5.1 to SEC-5.3), so a sponsor the
    * caller cannot see is a 404 and every count and sum covers the caller's view only. The open is
-   * an audited sensitive read: tier and description are Restricted (SEC-11.1).
+   * an audited sensitive read: tier and description are Restricted (SEC-11.1). What is ours is in
+   * the book's currency; what the fund is and holds is in the one its reports are in.
    */
   async detail(
     principal: Principal,
@@ -41,6 +47,7 @@ export class SponsorsService {
     id: string,
     asOf: string,
   ): Promise<SponsorDetail> {
+    const asked = inBookCurrency(this.definitions);
     return this.db.run(principal, requestId, async (tx, audit) => {
       const s = schema.sponsor;
       const sponsor = (
@@ -101,25 +108,20 @@ export class SponsorsService {
       const commitments = await loadCommitmentRows(
         tx,
         asOf,
+        asked,
         eq(schema.sponsorFund.sponsorId, sponsor.id),
       );
       const positions = await loadInvestmentsWithMetrics(
         tx,
         asOf,
+        asked,
         eq(schema.investment.sponsorId, sponsor.id),
       );
       await audit({ action: 'sponsor.read', entity: 'core.sponsor', entityId: sponsor.id });
 
       // Our commitment per fund and in total: sums of the visible commitment rows, null when none.
-      const committedByFund = new Map<string, Decimal>();
-      let totalCommitted: Decimal | null = null;
-      for (const c of commitments) {
-        committedByFund.set(
-          c.sponsorFundId,
-          (committedByFund.get(c.sponsorFundId) ?? ZERO).plus(c.amount),
-        );
-        totalCommitted = (totalCommitted ?? ZERO).plus(c.amount);
-      }
+      const committed = (rows: readonly FundCommitmentRow[]): string | null =>
+        commitmentTotals(rows).amount;
       return {
         id: sponsor.id,
         name: sponsor.name,
@@ -143,13 +145,13 @@ export class SponsorsService {
           // As many as are listed below it: a count that is higher would say that one is kept back.
           holdings: held.get(r.id)?.companies.length ?? 0,
           ourPositions: r.ourPositions,
-          ourCommitment: str(committedByFund.get(r.id) ?? null),
+          ourCommitment: committed(commitments.filter((c) => c.sponsorFundId === r.id)),
           held: held.get(r.id) ?? NO_FUND_HOLDINGS,
         })),
         positions: positions.map((p) => p.summary),
         commitments,
         metrics: pooledPositionMetrics(positions.map(figuresInput), asOf),
-        totalCommitted: str(totalCommitted),
+        totalCommitted: committed(commitments),
         calcVersion: CALC_VERSION,
       };
     });

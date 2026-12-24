@@ -85,7 +85,7 @@ export async function writeQuarters(work: Work): Promise<void> {
 function toPromote(work: Work, turn: Turn, onRecord: string | null): QuarterToPromote {
   const { currency, principal, at, reason, file } = work.approval;
   const { row, left, atEntry } = turn;
-  const { position, periodEnd, figures, putsRight } = turn.write;
+  const { position, periodEnd, figures, currency: putRight, putsRight } = turn.write;
   const said = left.includes('commentary');
   return {
     label: cameFrom(file, placeOf(row)),
@@ -93,7 +93,8 @@ function toPromote(work: Work, turn: Turn, onRecord: string | null): QuarterToPr
     periodEnd,
     targetId: onRecord,
     figures: amountsOf(figures, left),
-    currency,
+    currency: row.currency ?? currency,
+    putsCurrencyRight: putRight !== null,
     approval: { approvedBy: principal.userId, approvedAt: at, approvalReason: reason },
     // The whole lineage is named, so a figure put right never keeps the citation of another document.
     lineage: {

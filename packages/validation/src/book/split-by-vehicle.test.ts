@@ -136,12 +136,22 @@ describe('payments with a line for each of our vehicles', () => {
     }
   });
 
-  it('are those of what the file is called after', () => {
+  it('are asked for the company where only the file is called after it', () => {
     for (const days of DAYS) {
-      const reading = read(under('', days), 'Calls', 'Trial Cedar Holdings.xlsx');
+      const [grid, file] = [drawnSheet('Calls', under('', days)), 'Trial Cedar Holdings.xlsx'];
+      const reading = readSheets([grid], [], file);
       expect(sheetOf(reading), days.join()).toMatchObject({ use: true, kind: 'cash_flow' });
-      expect(rowsOf(reading)[0], days.join()).toContain(
-        'company Trial Cedar Holdings, flowType flow_type.contribution',
+      expect(
+        sheetOf(reading).needs.map(({ field, reason }) => `${field}: ${reason}`),
+        days.join(),
+      ).toEqual([expect.stringMatching(/^company: .*"Trial Cedar Holdings": is that it\?$/)]);
+      const answered = readSheets(
+        [grid],
+        [{ sheet: 'Calls', use: true, fixed: { company: 'Trial Cedar Holdings' } }],
+        file,
+      );
+      expect(rowsOf(answered)[0], days.join()).toContain(
+        'flowType flow_type.contribution, company Trial Cedar Holdings',
       );
     }
   });

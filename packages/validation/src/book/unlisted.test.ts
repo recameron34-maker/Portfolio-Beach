@@ -116,7 +116,7 @@ describe('a value that is not on its list', () => {
         field: 'flow_type:equalisation',
         label: 'Type "Equalisation"',
         reason:
-          '2 rows say "Equalisation" for the type, and the list has no such value. Which is it: Contribution, Distribution, Fee, Expense, Interest, Principal or Recallable distribution?',
+          '2 rows say "Equalisation" for the type, and the list has no such value. It is a contribution where you paid it, and a distribution where you received it. Which is it: Contribution, Distribution, Fee, Expense, Interest, Principal or Recallable distribution?',
       },
     ]);
     expect(codesOf(asked).filter((code) => code.endsWith('unknown_term'))).toEqual([

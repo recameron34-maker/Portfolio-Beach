@@ -85,6 +85,7 @@ const NAMES = {
     from mon.fund_holding_value x
     join company c on c.id = x.portfolio_company_id
     join fund f on f.id = x.sponsor_fund_id`,
+  'core.exchange_rate': sql`select id, currency || ' in US dollars', rate_date from core.exchange_rate`,
   'mon.cash_flow': sql`select x.id, p.name || ' in ' || p.vehicle, x.flow_date
     from mon.cash_flow x join place p on p.id = coalesce(x.commitment_id, x.investment_id)`,
   'mon.position_statement': sql`select x.id, p.name || ' in ' || p.vehicle, x.as_of
@@ -227,6 +228,39 @@ function kindsOf(asked: Asked): NamedKind[] {
   return known.length === said.length ? known : [...new Set([...known, ...KINDS])];
 }
 
+/** The kinds that keep amounts: each says beside them which currency they are in (docs/08 rule 19.1). */
+export const KEEPS_AMOUNTS = [
+  'core.investment',
+  'core.commitment',
+  'core.lp_commitment',
+  'core.sponsor_fund',
+  'mon.fund_holding_value',
+  'mon.cash_flow',
+  'mon.position_statement',
+  'mon.capital_notice',
+  'mon.capital_event',
+  'mon.trade_ticket',
+  'mon.valuation',
+  'mon.quarterly_performance',
+  'mon.underwriting_case',
+  'mon.pacing_plan',
+  'mon.security_class_version',
+  'mon.holding_movement',
+  'deal.opportunity',
+  'deal.ic_decision',
+  'deal.allocation',
+  'deal.closing',
+] as const satisfies readonly NamedKind[];
+const KEPT_IN = sql.join(
+  [
+    ...KEEPS_AMOUNTS.map((table) => sql`select id, currency from ${sql.raw(table)}`),
+    // The years of a base case are in the currency of the case.
+    sql`select x.id, c.currency from mon.underwriting_case_point x
+      join mon.underwriting_case c on c.id = x.case_id`,
+  ],
+  sql` union all `,
+);
+
 /** Of no kind: it gives the names and the types of what the queries of NAMES answer. */
 const NO_RECORD = sql`select null::uuid as id, null as name, null::date as day where false`;
 
@@ -253,6 +287,15 @@ async function namesNow(tx: Tx, asked: Asked, hidden: ReadonlySet<string>): Prom
         where ${inArray(sql`record.id`, [...asked.keys()])}`,
     );
     for (const { id, name, day } of rows) named.set(id, { name, date: day });
+  }
+  if (named.size === 0) return named;
+  const { rows: others } = await tx.execute<{ id: string; currency: string }>(
+    sql`select id::text, currency from (${KEPT_IN}) as kept
+      where ${inArray(sql`kept.id`, [...named.keys()])} and currency <> 'USD'`,
+  );
+  for (const { id, currency } of others) {
+    const record = named.get(id);
+    if (record !== undefined) named.set(id, { ...record, currency });
   }
   return named;
 }

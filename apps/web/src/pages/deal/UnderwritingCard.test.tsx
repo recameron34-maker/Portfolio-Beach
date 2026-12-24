@@ -17,6 +17,7 @@ import {
   loanCaseFixture,
   noFormFixture,
   readFixture,
+  reportedIn,
   reunderwriteFixture,
   UW_ID,
   UW_INVESTMENT,
@@ -143,6 +144,52 @@ describe('deal workspace: the position against the base case', () => {
     expect(screen.getByTestId('deal-underwriting-drivers')).toHaveTextContent(
       '40% of the planned time has passed.',
     );
+  });
+
+  it('writes a case and quarters in euros in euros: the tiles, the chart, the drivers and the plan', async () => {
+    const versions = [caseFixture({ currency: 'EUR' })];
+    mockApi({ [UW_PATH]: ok(readFixture({ versions, inputs: reportedIn('EUR') })) });
+    show();
+    await screen.findByTestId('deal-underwriting-tiles');
+    expect(tile('EBITDA against plan')).toHaveTextContent(
+      '-7.1%Behind planEUR 65.0M against a plan of EUR 70.0M',
+    );
+    const figure = screen.getByTestId('deal-underwriting-chart');
+    expect(figure).toHaveTextContent('Approved quarters and plan dates, in EUR');
+    await userEvent.click(within(figure).getByRole('button', { name: 'Show table' }));
+    expect(
+      rowsOf(within(figure).getByRole('table', { name: 'EBITDA, actual and plan, as a table' })),
+    ).toContain('Jun 2023EUR 65.0MEUR 70.0M');
+    expect(rowsOf(screen.getByRole('table', { name: 'Value creation against plan' }))[1]).toBe(
+      'EBITDA growth+EUR 400.0M+EUR 250.0M62.5%',
+    );
+    expect(rowsOf(screen.getByRole('table', { name: 'Entry case, plan' }))[1]).toBe(
+      'Jun 30, 2021EUR 200.0MEUR 40.0MEUR 150.0M',
+    );
+    expect(card()).not.toHaveTextContent('$');
+  });
+
+  it('sets no quarter in another currency against the plan, and says so', async () => {
+    const versions = [caseFixture({ currency: 'EUR' })];
+    mockApi({
+      [UW_PATH]: ok(
+        readFixture({
+          versions,
+          inputs: { bridge: null, bridgeNotCalculable: 'other_currency' },
+        }),
+      ),
+    });
+    show();
+    await screen.findByTestId('deal-underwriting-tiles');
+    for (const name of ['EBITDA against plan', 'Revenue against plan', 'Net debt against plan'])
+      expect(tile(name)).toHaveTextContent(
+        `${MISSING}The quarter is reported in another currency than the plan.`,
+      );
+    expect(screen.getByTestId('deal-underwriting-drivers')).toHaveTextContent(
+      'The plan, the entry snapshot and this quarter are not all in one currency.',
+    );
+    // Our own return is a ratio of our payments and our value, so it is judged as before.
+    expect(tile('Gross IRR against plan')).toHaveTextContent('14.0% against 20.0% underwritten');
   });
 
   it('says in the file of the drivers up to which quarter they were earned', async () => {

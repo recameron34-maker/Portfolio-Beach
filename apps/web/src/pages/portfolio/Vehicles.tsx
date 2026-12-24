@@ -35,10 +35,12 @@ import {
   StatTile,
   TabNav,
 } from '../../components/ui.js';
+import { AmountsCurrency, useAmounts } from '../../lib/amounts.js';
+import { BOOK_CURRENCY, keptIn } from '../../lib/currency-words.js';
 import {
   formatDate,
   formatMoic,
-  formatMoneyM,
+  formatMoneyMIn,
   formatPct,
   irrDisplay,
   labelOf,
@@ -49,7 +51,7 @@ import { irrFlagHint } from '../../lib/labels.js';
 import { useListAddress } from '../../lib/list-address.js';
 import { isBehind } from '../../lib/pages.js';
 import { positionColumns, positionLines } from '../../lib/position-file.js';
-import { tableFile, underFilters } from '../../lib/table-file.js';
+import { eachInItsOwn, tableFile, underFilters } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';
 import { fundEnds } from '../../lib/terms.js';
 import { useActionLog } from '../../lib/workflow.js';
@@ -83,13 +85,16 @@ import { balanceTiles } from '../../lib/tiles.js';
 
 /* ---- Vehicles list (/portfolio/vehicles) ---- */
 
-const VEHICLES: readonly FileColumn<VehicleSummary>[] = [
-  ['Name', 'text', (v) => v.name],
-  ['Type', 'text', (v) => labelOf(v.vehicleType)],
-  ['Vintage', 'year', (v) => v.vintage],
-  ['Active positions', 'count', (v) => v.activeInvestments],
-  ['LP commitments', 'money', (v) => v.lpCommitmentsTotal],
-];
+const VEHICLES = eachInItsOwn<VehicleSummary>(
+  [
+    ['Name', 'text', (v) => v.name],
+    ['Type', 'text', (v) => labelOf(v.vehicleType)],
+    ['Vintage', 'year', (v) => v.vintage],
+    ['Active positions', 'count', (v) => v.activeInvestments],
+    ['LP commitments', 'money', (v) => v.lpCommitmentsTotal],
+  ],
+  (v) => v.currency,
+);
 
 function VehiclesTable({ items }: { items: VehicleSummary[] }): ReactNode {
   return (
@@ -118,7 +123,7 @@ function VehiclesTable({ items }: { items: VehicleSummary[] }): ReactNode {
               <td className="pb-nowrap">{labelOf(v.vehicleType)}</td>
               <NumCell>{v.vintage === null ? MISSING : String(v.vintage)}</NumCell>
               <NumCell>{String(v.activeInvestments)}</NumCell>
-              <NumCell>{formatMoneyM(v.lpCommitmentsTotal)}</NumCell>
+              <NumCell>{formatMoneyMIn(v.lpCommitmentsTotal, v.currency ?? BOOK_CURRENCY)}</NumCell>
             </tr>
           ))}
         </tbody>
@@ -251,8 +256,10 @@ function StatusBadge({ active }: { active: boolean }): ReactNode {
  * has returned (returns). Side by side on a wide screen, one over the other below that.
  */
 function VehicleTiles({ vehicle }: { vehicle: VehicleDetail }): ReactNode {
+  const { money, words } = useAmounts();
   const m = vehicle.metrics;
   const ids = { capital: useId(), returns: useId() };
+  const nav = pooledNavWords(salesAmong(vehicle.positions));
   return (
     <div className="pb-tiles-groups" data-testid="vehicle-tiles">
       <div role="group" aria-labelledby={ids.capital} className="pb-tiles-group">
@@ -265,17 +272,9 @@ function VehicleTiles({ vehicle }: { vehicle: VehicleDetail }): ReactNode {
             value={String(m.count)}
             hint={`${vehicle.activeInvestments} active`}
           />
-          <StatTile
-            label="Invested"
-            value={formatMoneyM(m.invested)}
-            hint="Contributions to date"
-          />
-          <StatTile label="Distributions" value={formatMoneyM(m.distributions)} />
-          <StatTile
-            label="NAV"
-            value={formatMoneyM(m.nav)}
-            {...pooledNavWords(salesAmong(vehicle.positions))}
-          />
+          <StatTile label="Invested" value={money(m.invested)} hint="Contributions to date" />
+          <StatTile label="Distributions" value={money(m.distributions)} />
+          <StatTile label="NAV" value={money(m.nav)} {...nav} hint={words(nav.hint)} />
         </div>
       </div>
       <div role="group" aria-labelledby={ids.returns} className="pb-tiles-group">
@@ -350,6 +349,9 @@ function ScheduleTable({
                   {p.companyName}
                 </Link>
                 <span className="pb-vehicles-sub">{p.sponsorName}</span>
+                {p.converted === undefined ? null : (
+                  <span className="pb-vehicles-sub">{keptIn(p.converted)}</span>
+                )}
               </td>
               <td>{labelOf(p.dealType)}</td>
               <EntryCell of={p} />
@@ -490,6 +492,7 @@ const CLIENT_COMMITMENTS: readonly FileColumn<ClientLine>[] = [
 ];
 
 function ClientCommitmentsCard({ vehicle }: { vehicle: VehicleDetail }): ReactNode {
+  const { money } = useAmounts();
   const rows = vehicle.lpCommitments;
   return (
     <Card testId="vehicle-client-commitments">
@@ -533,7 +536,7 @@ function ClientCommitmentsCard({ vehicle }: { vehicle: VehicleDetail }): ReactNo
                 <tr key={`${c.clientId}-${c.closingNumber}`}>
                   <td className="pb-nowrap">{c.clientName}</td>
                   <NumCell>{String(c.closingNumber)}</NumCell>
-                  <NumCell>{formatMoneyM(c.amount)}</NumCell>
+                  <NumCell>{money(c.amount)}</NumCell>
                   <NumCell>{formatPct(c.ownershipPct)}</NumCell>
                   <td className="pb-nowrap">{formatDate(c.commitmentDate)}</td>
                 </tr>
@@ -544,7 +547,7 @@ function ClientCommitmentsCard({ vehicle }: { vehicle: VehicleDetail }): ReactNo
                 <th scope="row" colSpan={2}>
                   Total
                 </th>
-                <NumCell>{formatMoneyM(vehicle.lpCommitmentsTotal)}</NumCell>
+                <NumCell>{money(vehicle.lpCommitmentsTotal)}</NumCell>
                 <td />
                 <td />
               </tr>
@@ -581,7 +584,8 @@ function VehicleUnavailable({ error }: { error: Error }): ReactNode {
 /**
  * One vehicle (M17): pooled figures and the NAV trend when it holds positions, the schedule of
  * investments, its commitments to sponsor funds and, for entitled roles, the client commitments.
- * Its stamp (decision 0029) sits beside the title, as before its name in the list.
+ * Its stamp (decision 0029) sits beside the title, as before its name in the list. All of it is in
+ * the vehicle's own currency (docs/08 rule 19.2), and a row that is kept in another says which.
  */
 export function VehicleDetailPage(): ReactNode {
   const { id } = useParams({ from: '/app/portfolio/vehicles/$id' });
@@ -593,7 +597,7 @@ export function VehicleDetailPage(): ReactNode {
   // Nothing pools without a visible position: the empty schedule says why instead of eight blank tiles.
   const pooled = v.metrics.count > 0;
   return (
-    <>
+    <AmountsCurrency value={v.currency}>
       <PageHeader
         testId="vehicle-banner"
         crumbs={VEHICLE_TRAIL}
@@ -641,6 +645,6 @@ export function VehicleDetailPage(): ReactNode {
       <p className="pb-meta pb-vehicles-foot" data-testid="vehicle-calc-version">
         Figures use calculation rules version {v.calcVersion}.
       </p>
-    </>
+    </AmountsCurrency>
   );
 }

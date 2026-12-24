@@ -3322,3 +3322,18 @@ The owner wants to come in the first time without the key of 43 characters, and 
 - *Somebody who works alone* decides from the second look, as with every other approval. The walk through the private portal does exactly that in each browser: it adds the workbook, takes it back, finds the book empty, adds it again and goes on from there.
 - *Verified:* a book saved by the live version opens with it, and every list answers. A second AI agent read the part and tried it; what it found is in the commits after `dce1741`. The numbers stand in the pull request.
 - *Open:* one row of a larger file cannot be taken back alone. A file of 7,800 rows takes about half a minute.
+
+### Session 81 (2026-12-24): issue 86, positions in other currencies (decision 0041 D26, pull request 132)
+
+- *Built:* every amount keeps the currency it was given in, and a total stands in US dollars by the rate of its day. Rates come from the sheet "Exchange rates" of the entry workbook, from a list or from a form, and never from anywhere else (migration 0101, docs/08 section 19). Without a rate the figures that need it stay open, and "What is missing" names the rate. No total adds up two currencies.
+- *Joined with taking back:* a rate leaves the book with the file that brought it, like every other record, and the audit trail says the currency of a record that left as it does of one that stayed.
+- *For the owner:* rows in other currencies of a workbook that was loaded before this release were held back. The workbook is added once more, and the portal takes only what is new in it.
+- *Verified:* the numbers stand in the pull request. A second AI agent read the part.
+- *Open:* `docs/handoff/plan-86/currencies.md`: the currency of an investment that has amounts cannot be changed (take its file back and load it again), and quarters from the accounting file are in US dollars.
+
+### Session 82 (2026-12-24): issue 86, the file reader's second half (decision 0041 D51, pull request 147)
+
+- *Built, by six AI agents, one theme each:* names across the top of a table; rows that are planned, approved or of a day to come; lines that hold our position and the company's own figures; what a cover says once for the whole workbook, and what stands on two sheets; which words are nobody's name; which way money went, on which day, and what stands under it. The rules stand in decision 0041, D51, "The second half".
+- *Joined with the currencies, and four faults found by that:* amounts in yen in a column of millions, a cover in one currency over a column of others, co-investments added up by fund, and payments under a tab called "Cash". Each has a test that failed first.
+- *Verified:* all tests of the reader (251 files, 6,080 tests); 1,369 made-up files read before and after each step, with every difference looked at.
+- *Open, and nothing wrong goes in for any of it:* a vehicle that stands only in the name of the file takes one click. A pivot table in tabular form, insurers' own names across the top and a list of more than 50 funds with a sum among them are left out or need a word. Approved deals carry no stage. "To be called in 2026" is read as all that is unfunded. Two sheets of 3,000 payments each take about ten seconds.

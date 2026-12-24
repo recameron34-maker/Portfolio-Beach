@@ -9,11 +9,14 @@ import {
   laterOf,
   lockedNear,
   movedBetween,
+  movedInCurrency,
   positionValue,
   toCents,
   toDecimalString,
 } from '@pb/calc';
-import type { Decimal, PositionOnDateInput, StatedTotals, TypedCashFlow } from '@pb/calc';
+import type { Decimal, Exchange, PositionOnDateInput, StatedTotals, TypedCashFlow } from '@pb/calc';
+import { figuresIn, hasEndNav } from './exchange.js';
+import type { FiguresInCurrency } from './exchange.js';
 import { STALE_FOOTNOTE, rankMovers } from './qa.js';
 import type { QaLine, QaSnapshot } from './qa.js';
 import type { Realization } from './words.js';
@@ -44,6 +47,8 @@ export interface PositionRecord {
   flows: readonly TypedCashFlow[];
   /** What others state was paid in and received (docs/08 section 18). */
   statements: readonly StatedTotals[];
+  /** What puts its amounts into the currency of the package; absent where they are in it. */
+  exchange?: Exchange | undefined;
 }
 
 export interface SnapshotRequest {
@@ -53,6 +58,8 @@ export interface SnapshotRequest {
   label: 'preliminary' | 'final';
   basis: 'gross' | 'net';
   positions: readonly PositionRecord[];
+  /** The currency of the package, where it has to be named (QaSnapshot.currency). */
+  currency?: string | undefined;
   /** Each client's ownership share of a vehicle, as a rate between 0 and 1. */
   shares: readonly { clientRef: string; vehicleRef: string; ownershipPct: string }[];
   priorRelease: QaSnapshot['priorRelease'];
@@ -79,6 +86,8 @@ export interface PositionSource {
   companyName: string;
   vehicleName: string;
   sponsorName: string;
+  /** The currency it is kept in; absent for the book's. */
+  currency?: string | undefined;
   /** As PositionRecord has them. */
   entryDate: string;
   entryDateKnown: boolean;
@@ -120,13 +129,21 @@ export interface SnapshotSource {
   /** The positions the preparer reads; those of a vehicle the client is not committed to are left out. */
   positions: readonly PositionSource[];
   /**
+   * The currency of the package and that of the book, and what puts an amount into the first
+   * (docs/08 rules 19.2 and 19.8). Absent where every amount is in the book's.
+   */
+  currency?:
+    { package: string; book: string; exchangeFrom: (currency: string) => Exchange } | undefined;
+  /**
    * Every package released to this client on this basis, in any order: the quarter and version
-   * of each, and the lines it showed; null for lines when the stored content cannot be read.
+   * of each, and the lines it showed; null for lines when the stored content cannot be read. Its
+   * currency as its content names it: absent for the book's.
    */
   released: readonly {
     periodEnd: string;
     version: number;
     lines: readonly { ref: string; endNav: string | null }[] | null;
+    currency?: string | undefined;
   }[];
   /** Why a begin NAV differs from the last released package, by position number. */
   explanations: Readonly<Record<string, string>>;
@@ -181,26 +198,34 @@ export function packagePriorRelease<R extends { periodEnd: string; version: numb
  *    version (packagePriorRelease); the package ties to the end NAV of each line that release
  *    showed. A release whose stored lines cannot be read is no prior release: an older one is
  *    never read in its place. A release its preparer cannot read at all never reaches here: the
- *    generate step refuses first (packagePriorRelease).
+ *    generate step refuses first (packagePriorRelease). One in another currency than this package
+ *    says so, since its figures cannot be set against this one's.
+ *  - A position kept in another currency than the package's brings what puts it into that one. The
+ *    package names its currency where it is not the book's, or where a position or the last release
+ *    is in another; one that is all in the book's says nothing of any, as every one before did.
  */
 export function snapshotRequestOf(source: SnapshotSource): SnapshotRequest {
   const vehicles = new Set(source.commitments.map((c) => c.vehicleRef));
-  const positions: PositionRecord[] = source.positions
-    .filter((p) => vehicles.has(p.vehicleRef))
-    .map((p) => ({
-      ref: p.ref,
-      vehicleRef: p.vehicleRef,
-      entryDate: p.entryDate,
-      entryDateKnown: p.entryDateKnown,
-      exitDate: p.exitDate,
-      marks: p.valuations
-        .filter((v) => v.state === 'Locked' && v.periodEnd <= source.asOf)
-        .map((v) => ({ periodEnd: v.periodEnd, nav: v.fairValue })),
-      flows: p.flows
-        .filter((f) => f.date <= source.asOf)
-        .map((f) => ({ date: f.date, kind: flowKindOf(f.flowType), amount: f.amount })),
-      statements: p.statements.filter((t) => t.asOf <= source.asOf),
-    }));
+  const held = source.positions.filter((p) => vehicles.has(p.vehicleRef));
+  const money = source.currency;
+  const currencyOf = (named: string | undefined): string | undefined => named ?? money?.book;
+  const isConverted = (p: PositionSource): boolean =>
+    money !== undefined && currencyOf(p.currency) !== money.package;
+  const positions: PositionRecord[] = held.map((p) => ({
+    ref: p.ref,
+    vehicleRef: p.vehicleRef,
+    entryDate: p.entryDate,
+    entryDateKnown: p.entryDateKnown,
+    exitDate: p.exitDate,
+    marks: p.valuations
+      .filter((v) => v.state === 'Locked' && v.periodEnd <= source.asOf)
+      .map((v) => ({ periodEnd: v.periodEnd, nav: v.fairValue })),
+    flows: p.flows
+      .filter((f) => f.date <= source.asOf)
+      .map((f) => ({ date: f.date, kind: flowKindOf(f.flowType), amount: f.amount })),
+    statements: p.statements.filter((t) => t.asOf <= source.asOf),
+    ...(isConverted(p) ? { exchange: money!.exchangeFrom(currencyOf(p.currency)!) } : {}),
+  }));
 
   const shares = source.commitments
     .map((c, index) => ({ ...c, index }))
@@ -220,6 +245,9 @@ export function snapshotRequestOf(source: SnapshotSource): SnapshotRequest {
   const prior = packagePriorRelease(source.released, source.periodEnd);
   // Null with no earlier release, and for one whose stored lines cannot be read.
   const priorLines = prior?.lines ?? null;
+  const priorCurrency = currencyOf(prior?.currency);
+  const isPriorInAnother =
+    money !== undefined && priorLines !== null && priorCurrency !== money.package;
   const priorRelease =
     priorLines === null
       ? null
@@ -230,13 +258,18 @@ export function snapshotRequestOf(source: SnapshotSource): SnapshotRequest {
             ),
           ),
           explanations: source.explanations,
+          ...(isPriorInAnother ? { currency: priorCurrency } : {}),
         };
+  const isNamed =
+    money !== undefined &&
+    (money.package !== money.book || isPriorInAnother || held.some(isConverted));
 
   return {
     periodEnd: source.periodEnd,
     asOf: source.asOf,
     label: source.label,
     basis: source.basis,
+    ...(isNamed ? { currency: money.package } : {}),
     positions,
     shares,
     priorRelease,
@@ -338,7 +371,8 @@ function lineOf(
   const enteredInPeriod = position.entryDateKnown && position.entryDate > quarterStart;
   const start = standingAt(valued, quarterStart, toleranceDays);
   const end = standingAt(valued, periodEnd, toleranceDays);
-  const moved = movedBetween(valued, enteredInPeriod ? null : start.day, end.day);
+  const from = enteredInPeriod ? null : start.day;
+  const moved = movedBetween(valued, from, end.day);
 
   if (exitDate !== null && exitDate <= quarterStart && !wasCarried) {
     // A value that is not known counts as owed: the line is where that is said.
@@ -347,11 +381,27 @@ function lineOf(
   }
 
   const begin = enteredInPeriod ? null : start.nextBegin;
-  const base = enteredInPeriod ? ZERO : begin;
+  // The amounts in the currency of the package. Which there are, what a value is and what moved is
+  // told in the position's own; each value takes the rate of the day of the mark behind it.
+  const { exchange } = position;
+  const dayOf = (standing: Standing): string => standing.markDate ?? standing.day;
+  const shown: Omit<FiguresInCurrency, 'exchange'> & Partial<FiguresInCurrency> =
+    exchange === undefined
+      ? { begin, paidIn: moved.paidIn, received: moved.received, end: end.nav }
+      : figuresIn(
+          {
+            begin: begin === null ? null : { nav: begin, day: dayOf(start) },
+            end: end.nav === null ? null : { nav: end.nav, day: dayOf(end) },
+            startsFromNothing: enteredInPeriod,
+          },
+          movedInCurrency(valued, from, end.day, exchange),
+          exchange,
+        );
+  const base = enteredInPeriod ? ZERO : shown.begin;
   const gainLoss =
-    end.nav === null || base === null || moved.paidIn === null || moved.received === null
+    shown.end === null || base === null || shown.paidIn === null || shown.received === null
       ? null
-      : end.nav.minus(base).minus(moved.paidIn).plus(moved.received);
+      : shown.end.minus(base).minus(shown.paidIn).plus(shown.received);
 
   const isInLine = (date: string): boolean =>
     (enteredInPeriod || date > start.day) && date <= end.upTo;
@@ -363,18 +413,23 @@ function lineOf(
     ...[...flows.map((f) => f.date), ...statements.map((t) => t.asOf)].filter(isInLine),
   ];
 
+  const written = (amount: Decimal | null): string | null =>
+    amount === null ? null : text(amount);
   return {
     ref,
     enteredInPeriod,
-    beginNav: begin === null ? null : text(begin),
-    contributions: moved.paidIn === null ? null : text(moved.paidIn),
-    distributions: moved.received === null ? null : text(moved.received),
-    gainLoss: gainLoss === null ? null : text(gainLoss),
-    endNav: end.nav === null ? null : text(end.nav),
+    beginNav: written(shown.begin),
+    contributions: written(shown.paidIn),
+    distributions: written(shown.received),
+    gainLoss: written(gainLoss),
+    endNav: written(shown.end),
     endNavPeriodEnd: end.reportsFor,
     endNavMarkDate: end.markDate,
-    recordedQuarterStartNav: start.nextBegin === null ? null : text(start.nextBegin),
+    // What a position entered in the quarter was worth before it is no part of its line, and is not
+    // asked a rate for.
+    recordedQuarterStartNav: written(exchange === undefined ? start.nextBegin : shown.begin),
     latestFigureDate: latest(figureDates),
+    ...(shown.exchange === undefined ? {} : { exchange: shown.exchange }),
   };
 }
 
@@ -430,7 +485,7 @@ export function buildPackageSnapshot(request: SnapshotRequest): QaSnapshot {
     .flatMap((p) => lineOf(p, periodEnd, quarterStart, toleranceDays, wasCarried(p.ref)) ?? []);
 
   const footnotes = lines
-    .filter((l) => l.endNav !== null && l.endNavPeriodEnd !== null && l.endNavPeriodEnd < periodEnd)
+    .filter((l) => hasEndNav(l) && l.endNavPeriodEnd !== null && l.endNavPeriodEnd < periodEnd)
     .map((l) => ({ ref: l.ref, code: STALE_FOOTNOTE }));
 
   const vehicleOf = new Map(request.positions.map((p) => [p.ref, p.vehicleRef]));
@@ -456,6 +511,7 @@ export function buildPackageSnapshot(request: SnapshotRequest): QaSnapshot {
     asOf,
     status: request.label,
     basis: request.basis,
+    ...(request.currency === undefined ? {} : { currency: request.currency }),
     lines,
     movers: rankMovers(lines, request.moversCount),
     commentary: request.commentary,

@@ -1,28 +1,34 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
-import type { BookKind, DealPosition, OpportunityDetail } from '@pb/contracts';
+import type { BookKind, ClosingSummary, DealPosition, OpportunityDetail } from '@pb/contracts';
 import { bookField } from '@pb/validation';
 import { FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
 import { TableWrap } from '../../components/TableWrap.js';
 import { Card, NumCell, SectionHeader } from '../../components/ui.js';
-import { formatMoneyM, plural } from '../../lib/format.js';
+import { useAmounts } from '../../lib/amounts.js';
+import { plural } from '../../lib/format.js';
 import { tableFile } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';
 import { asTyped } from '../book/form-values.js';
 import { useMay } from '../book/may.js';
-import { ofInvestment } from '../book/of-investment.js';
+import { inCurrency, ofInvestment } from '../book/of-investment.js';
 import { RecordButton } from '../book/RecordButton.js';
 import type { Typed } from '../book/record-entry.js';
 
 /** What the closing says of a position's first payment or first value, as its form begins. */
-function firstOf(kind: 'cash_flow' | 'mark', amount: string, closeDate: string): Typed {
+function firstOf(
+  kind: 'cash_flow' | 'mark',
+  amount: string,
+  { closeDate, currency }: Pick<ClosingSummary, 'closeDate' | 'currency'>,
+): Typed {
   const typed = (key: string): string => {
     const field = bookField(kind, key);
     return field === undefined ? '' : asTyped(field, amount);
   };
+  const kept = inCurrency(currency);
   return kind === 'cash_flow'
-    ? { date: closeDate, flowType: 'flow_type.contribution', amount: typed('amount') }
-    : { asOf: closeDate, value: typed('value'), method: 'valuation_method.cost' };
+    ? { date: closeDate, flowType: 'flow_type.contribution', amount: typed('amount'), ...kept }
+    : { asOf: closeDate, value: typed('value'), method: 'valuation_method.cost', ...kept };
 }
 
 const whether = (has: boolean): string => (has ? 'On record' : 'None yet');
@@ -60,6 +66,7 @@ export function DealPositionsCard({
   onSaid: (tone: 'good' | 'bad', words: string) => void;
 }): ReactNode {
   const mayEnter = useMay('enter');
+  const { money } = useAmounts();
   const { positions, closing } = detail;
   if (positions.length === 0) return null;
   const isFund = detail.dealType === FUND_COMMITMENT_DEAL_TYPE;
@@ -75,7 +82,7 @@ export function DealPositionsCard({
             : `Set the value of ${p.investmentNumber} at cost`
         }
         fixed={ofInvestment(kind, p.investmentNumber)}
-        begin={firstOf(kind, p.amount, closing.closeDate)}
+        begin={firstOf(kind, p.amount, closing)}
         about={`${detail.companyName} in ${p.vehicle.name}`}
         onSaid={onSaid}
       />
@@ -108,7 +115,7 @@ export function DealPositionsCard({
                     {p.investmentNumber}
                   </Link>
                 </td>
-                <NumCell>{formatMoneyM(p.amount)}</NumCell>
+                <NumCell>{money(p.amount)}</NumCell>
                 <OnRecord has={p.hasPayments}>{offer('cash_flow', p)}</OnRecord>
                 <OnRecord has={p.hasValue}>{offer('mark', p)}</OnRecord>
               </tr>

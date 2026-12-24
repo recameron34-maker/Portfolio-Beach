@@ -43,6 +43,9 @@ const textIn = (row: Titled, column: string): string | null => {
   return typeof value === 'string' && value !== '' ? value : null;
 };
 
+/** What a row says its amounts are in; null for one that keeps none, or keeps them with another record. */
+export const currencyOf = (row: Titled): string | null => textIn(row, 'currency');
+
 /** Every record that rows or values name, by the ids in them. */
 export const idsNamed = (rows: readonly Titled[], values: readonly string[]): Set<string> =>
   new Set([
@@ -104,6 +107,9 @@ const DAYS = [
 
 /** One line that names a row: "Example Co in Vehicle A, 30 Sep 2026". Null when nothing does. */
 export function titleOfRow(row: Titled, names: NamesById): string | null {
+  // As every page names a rate that is missing: "EUR on Sep 30, 2026".
+  if (row.table === 'core.exchange_rate')
+    return `${currencyOf(row) ?? ''} on ${fmtDate(textIn(row, 'rate_date') ?? '')}`;
   const own = names.get(row.id) ?? textIn(row, 'alias') ?? textIn(row, 'short_name');
   const title = row.table.startsWith('ops.') ? textIn(row, 'title') : own;
   if (title !== undefined && title !== null) return title;
@@ -164,6 +170,8 @@ const CALLED: Readonly<Record<string, string>> = {
   portfolio_company_id: 'Company',
   sponsor_fund_id: 'Sponsor fund',
   flow_date: 'Date',
+  rate_date: 'Date',
+  dollars: 'US dollars for one unit',
   flow_type: 'Type',
   notice_type: 'Type',
   doc_type: 'Type',
@@ -232,19 +240,22 @@ const SHARES =
   /^(ownership|ownership_pct|management_fee|carried_interest|preferred_return|stated_irr|gross_irr|dividend_rate|discount_rate|minimum_return_rate|underwritten_yield|annual_loss_rate)$/;
 const MULTIPLES = /(multiple|moic)$/;
 const PLAIN = /^(vintage|year|closing_number|seniority_rank)$/;
-/** A figure that is not money: it is shown with every decimal it has. */
-const COUNTED = /(shares|price|amount_stated|ratio|numerator|places|votes)/;
+/** What one share or one unit costs or is worth: it is shown with every decimal it has. */
+const PRICES = /(price|amount_stated|par_value)/;
+/** A figure that is not money, shown in the same way. A rate is dollars whatever currency it is of. */
+const COUNTED = /(shares|ratio|numerator|places|votes)|^dollars$/;
 
 /** Every code of the lists with its words. */
 export const labelsIn = (lists: BookLists): ReadonlyMap<string, string> =>
   new Map([...lists.values()].flatMap((terms) => terms.map(({ code, label }) => [code, label])));
 
-/** A value as its page shows it, from the text of its JSON. */
+/** A value as its page shows it, from the text of its JSON. One in another currency than dollars names it. */
 export function shownAs(
   column: string,
   json: string,
   names: NamesById,
   labels: ReadonlyMap<string, string>,
+  currency = 'USD',
 ): string | null {
   // A figure is read as the text it is: a number of the language would lose its last decimals.
   if (json === 'null') return null;
@@ -255,15 +266,18 @@ export function shownAs(
     if (A_UUID.test(text)) return names.get(text) ?? null;
     if (A_DAY.test(text)) return fmtDate(text);
     // A deal's event keeps its amount as text.
-    if (column === 'target_commitment' && A_FIGURE.test(text)) return figure(column, text);
+    if (column === 'target_commitment' && A_FIGURE.test(text))
+      return figure(column, text, currency);
     return labels.get(text) ?? (column === 'answer' ? STAND[text] : undefined) ?? text;
   }
-  return A_FIGURE.test(json) ? figure(column, json) : null;
+  return A_FIGURE.test(json) ? figure(column, json, currency) : null;
 }
 
-function figure(column: string, text: string): string {
+function figure(column: string, text: string, currency: string): string {
   if (SHARES.test(column)) return fmtShare(text);
   if (MULTIPLES.test(column)) return `${fmtQuantity(text)}x`;
   if (PLAIN.test(column)) return text;
-  return COUNTED.test(column) ? fmtQuantity(text) : fmtAmount(text);
+  if (COUNTED.test(column)) return fmtQuantity(text);
+  const amount = PRICES.test(column) ? fmtQuantity(text) : fmtAmount(text);
+  return currency === 'USD' ? amount : amount.replace(/^-?/, `$&${currency} `);
 }

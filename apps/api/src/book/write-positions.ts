@@ -22,12 +22,14 @@ const INVESTMENT: To<typeof schema.investment> = {
   sponsor: (_v, points) => (points === null ? {} : { sponsorId: points.id }),
   fund: (_v, points) => ({ sponsorFundId: points?.id ?? null }),
   dealType: (v) => ({ dealType: sure(v) }),
+  currency: (v) => ({ currency: sure(v) }),
   entryDate: (v) => ({ entryDate: sure(v) }),
   entryDateBasis: (v) => ({ entryDateBasis: sure(v) }),
   exitDate: (v) => ({ exitDate: v }),
 };
 const COMMITMENT: To<typeof schema.commitment> = {
   committed: (v) => ({ amount: sure(v) }),
+  currency: (v) => ({ currency: sure(v) }),
   commitmentDate: (v) => ({ commitmentDate: sure(v) }),
   dateBasis: (v) => ({ dateBasis: sure(v) }),
 };
@@ -88,7 +90,7 @@ async function writeCommitments(work: Work): Promise<void> {
       vehicleId: entity.vehicle.id,
       sponsorFundId: entity.fund.id,
       clientId: entity.client?.id ?? null,
-      currency,
+      currency: entity.facts.currency ?? currency,
     });
   for (const { entity, facts } of work.changesOf('commitment')) {
     const written = await tx
@@ -179,7 +181,7 @@ async function openInvestments(work: Work, opened: readonly NewRecord<Position>[
     work.event('investment.create', 'core.investment', entity.id, row, {
       ...asNew(entity.facts),
       ...pointers(entity),
-      currency,
+      currency: entity.facts.currency ?? currency,
     });
 }
 

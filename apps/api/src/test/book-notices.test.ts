@@ -211,7 +211,7 @@ describe('what stops a notice', () => {
     expect(below?.effect).toBe('problem');
   });
 
-  it('is a due date before the notice, and a currency the book is not kept in', async () => {
+  it('is a due date before the notice, and another currency than the investment is kept in', async () => {
     const [order, currency] = (
       await ops.read([
         notice({ ...CALL, issueDate: '2025-06-26' }),
@@ -222,7 +222,7 @@ describe('what stops a notice', () => {
       'The due date, Jun 24, 2025, is before the date of the notice, Jun 26, 2025. Correct one of the two.',
     );
     expect(saysOf(currency, 'currency')).toBe(
-      'This is in EUR. The book holds USD only for now, so the row cannot be taken in yet.',
+      'This is in EUR, and Trial Cedar Holdings in Sample Beach Co-Invest I is kept in USD. Nothing is converted on the way in: give it in USD, or leave this row out. The currency of an investment is changed in its own form, while it has no amounts.',
     );
   });
 

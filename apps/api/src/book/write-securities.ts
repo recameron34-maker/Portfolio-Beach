@@ -143,6 +143,11 @@ class Writer {
     };
   }
 
+  /** Prices and costs of a class are in the currency of the investment, which its rows agree with. */
+  private currencyOf(row: ApprovedRow): string {
+    return row.currency ?? this.work.approval.currency;
+  }
+
   private at(cls: SecurityClass) {
     return { investmentId: cls.position.id, portfolioCompanyId: cls.position.company.id };
   }
@@ -315,6 +320,7 @@ class Writer {
         ...this.at(cls),
         effectiveFrom: from,
         nameInDocuments: write.nameInDocuments ?? before?.nameInDocuments ?? cls.name,
+        currency: this.currencyOf(row),
         ...this.from(row),
       });
     }
@@ -407,6 +413,7 @@ class Writer {
         movementKind: moved.kind,
         shares: moved.shares,
         cost: moved.cost,
+        currency: this.currencyOf(row),
       });
       this.heldEvent(version.id, row, write);
     }

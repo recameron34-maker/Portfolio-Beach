@@ -126,6 +126,34 @@ const MAPLE_ON_RECORD: BookValues = {
 };
 const QUARTER_FIGURES = ['revenueLtm', 'ebitdaLtm', 'ev', 'netDebt'];
 
+/** An exchange rate that figures wait for, as the API asks for it: whatever its day, it is one line. */
+const rate = (
+  day: string | null,
+  name: string,
+  vehicleName: string,
+  why: string,
+  holdsBack: HeldBack[],
+): MissingItem =>
+  item(
+    {
+      investmentId: null,
+      commitmentId: null,
+      number: null,
+      name,
+      vehicleName,
+      clientName: null,
+      since: null,
+    },
+    holdsBack,
+    {
+      why,
+      record: record('exchange_rate', null, { currency: 'EUR', date: day }, [
+        ...(day === null ? ['date'] : []),
+        'dollars',
+      ]),
+    },
+  );
+
 const ITEMS: Record<BookNeed, readonly MissingItem[]> = {
   value: [
     item(OWN, ['value', 'multiple', 'irr'], {
@@ -173,6 +201,28 @@ const ITEMS: Record<BookNeed, readonly MissingItem[]> = {
       why: 'The schedule of Jun 30, 2026 does not say what was received.',
       record: record('holding', null, MAPLE_ON_RECORD, ['distributions']),
     }),
+  ],
+  // Of a book that also holds positions in euros: only an answer that names the need has them.
+  exchange_rate: [
+    rate(
+      '2026-06-30',
+      'EUR on Jun 30, 2026',
+      SHORE,
+      'For the value of MI-001 and the NAV by quarter of MI-001.',
+      ['value', 'multiple', 'irr', 'nav_by_quarter'],
+    ),
+    rate('2023-04-28', 'EUR on Apr 28, 2023', SHORE, 'For a payment of MI-001.', [
+      'paid_in',
+      'multiple',
+      'irr',
+    ]),
+    rate(
+      null,
+      'EUR, the latest rate',
+      `${PROGRAM} and ${SHORE}`,
+      `For what was committed to or by Example Growth Partners III and ${CLIENT}: the last rate on record counts, at most 100 days old.`,
+      ['committed', 'unfunded'],
+    ),
   ],
   entry_date: [
     item(MAPLE, ['holding_period', 'vintage', 'earlier_dates'], {
@@ -322,6 +372,7 @@ const OF: Record<BookNeed, number> = {
   value: 14,
   payments: 14,
   received: 12,
+  exchange_rate: 5,
   entry_date: 12,
   quarter: 11,
   entry_quarter: 11,
@@ -334,19 +385,24 @@ const OF: Record<BookNeed, number> = {
   securities: 11,
 };
 
+/** What a book of one currency needs: no exchange rate, and none of its lines says a word of one. */
+const IN_DOLLARS: readonly BookNeed[] = BOOK_NEEDS.filter((need) => need !== 'exchange_rate');
+
 /** The answer for that book, with the gaps of some needs alone where they are named. */
-export function missingFixture(needs: readonly BookNeed[] = BOOK_NEEDS): MissingData {
+export function missingFixture(needs: readonly BookNeed[] = IN_DOLLARS): MissingData {
   const heldBackBy = (items: readonly MissingItem[]): number =>
     items.reduce((sum, { holdsBack }) => sum + holdsBack.length, 0);
   const isUseful = (need: BookNeed): number => Number(USEFUL_NEEDS.has(need));
   const lacking = BOOK_NEEDS.filter((need) => needs.includes(need) && ITEMS[need].length > 0);
   return {
     asOf: MISSING_AS_OF,
-    lines: BOOK_NEEDS.map((need) => ({
-      need,
-      has: OF[need] - (lacking.includes(need) ? ITEMS[need].length : 0),
-      of: OF[need],
-    })),
+    lines: BOOK_NEEDS.filter((need) => IN_DOLLARS.includes(need) || needs.includes(need)).map(
+      (need) => ({
+        need,
+        has: OF[need] - (lacking.includes(need) ? ITEMS[need].length : 0),
+        of: OF[need],
+      }),
+    ),
     gaps: lacking
       .map((need) => ({ need, items: [...ITEMS[need]] }))
       .sort(

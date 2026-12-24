@@ -253,6 +253,7 @@ export class ValuationWorkflowService {
           entryDate: schema.investment.entryDate,
           exitDate: schema.investment.exitDate,
           entryDateBasis: schema.investment.entryDateBasis,
+          currency: schema.investment.currency,
         })
         .from(schema.investment)
         .where(eq(schema.investment.id, body.investmentId))
@@ -288,7 +289,8 @@ export class ValuationWorkflowService {
           method: body.method,
           inputs: body.inputs ?? {},
           fairValue: body.fairValue,
-          currency: 'USD',
+          // Whatever is on record of a position is in its currency (docs/08 rule 19.1).
+          currency: position.currency,
           state: 'Draft',
           preparedBy: null,
         })

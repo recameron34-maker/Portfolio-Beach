@@ -47,6 +47,13 @@ export function datesIn(text: string): Dated {
   return { dates: [], words: [] };
 }
 
+/** Some words without the days among them, for what else they say: "Wires" of "Wires 15 October 2026". */
+export function withoutDays(text: string): string {
+  const { dates, words } = datesIn(text);
+  const own = new Set(dates.flatMap((date) => date.text.split(' ')));
+  return own.size === 0 ? text : words.filter((word) => !own.has(word)).join(' ');
+}
+
 const IN_A_WORD = /[\p{L}\p{N}]/u;
 /**
  * Where some words stand in a text, one right after the other: the start and the end, or -1 twice.

@@ -18,6 +18,7 @@ import {
   performanceFixture,
   reasonsIn,
 } from '../../test/fixtures.js';
+import { NO_RATE } from '../../test/fixtures-currency.js';
 import { renderWithQuery } from '../../test/render.js';
 import {
   ClientAnalyticsTab,
@@ -119,6 +120,76 @@ describe('analytics tabs', () => {
     );
   });
 
+  it('exposure: is in US dollars throughout, with a cut by currency where a position is kept in another', async () => {
+    const summary = analyticsFixture();
+    const cut = (key: string, nav: string, more = {}) => ({
+      ...CV_BUCKET,
+      key,
+      label: key,
+      nav,
+      ...more,
+    });
+    const currency = [
+      cut('USD', '105893922.44'),
+      cut('EUR', '13310000', { count: 2, withoutRate: 1 }),
+    ];
+    mockApi({
+      [ANALYTICS]: ok({ ...summary, exposures: { ...summary.exposures, currency } }),
+    });
+    renderWithQuery(<ExposureTab />);
+    const groupBy = await screen.findByRole('group', { name: 'Group by' });
+    expect(document.querySelector('.pb-page-context')).toHaveTextContent('In US dollars');
+    await userEvent.click(within(groupBy).getByRole('button', { name: 'Currency' }));
+    const table = await screen.findByRole('table', { name: 'Exposure by currency' });
+    const euros = within(table).getByText('EUR').closest('tr')!;
+    // The value of one of the two waits for a rate, so that sum says how many it is over; what
+    // was paid in is known for both, and the sum beside it says nothing.
+    expect(euros).toHaveTextContent('EUR2$75.4M$13.3M1 of 2 positions');
+    expect(within(table).getByText('USD').closest('tr')).toHaveTextContent('$105.9M');
+    // Without a position in another currency there is no such cut, and no word of dollars.
+    cleanup();
+    vi.restoreAllMocks();
+    mockApi({ [ANALYTICS]: ok(summary) });
+    renderWithQuery(<ExposureTab />);
+    await screen.findByRole('group', { name: 'Group by' });
+    expect(screen.queryByRole('button', { name: 'Currency' })).not.toBeInTheDocument();
+    expect(document.querySelector('.pb-page-context')).not.toHaveTextContent('In US dollars');
+  });
+
+  it('exposure: says why a sum is open that every position waits for a rate in, and what the bars leave out', async () => {
+    const summary = analyticsFixture();
+    const open = {
+      ...CV_BUCKET,
+      invested: null,
+      nav: null,
+      navShare: null,
+      withoutRate: 1,
+      investedWithoutRate: 1,
+    };
+    mockApi({
+      [ANALYTICS]: ok({
+        ...summary,
+        exposures: {
+          ...summary.exposures,
+          currency: [open],
+          sector: [{ ...open, label: 'Software' }],
+          vehicle: [{ ...open, key: ID.vehicle1, label: 'Beach CV Opportunities I' }],
+          vehicleByDealType: [
+            { key: ID.vehicle1, label: 'Beach CV Opportunities I', segments: [open] },
+          ],
+        },
+      }),
+    });
+    renderWithQuery(<ExposureTab />);
+    const table = await screen.findByRole('table', { name: 'Exposure by sector' });
+    const why = 'No exchange rate on record for these amounts';
+    expect(reasonsIn(table, 'Software')).toEqual({
+      Invested: why,
+      NAV: why,
+      'Share of NAV': why,
+    });
+  });
+
   it('exposure: says what the figures are over once, under the tabs, and titles the one-chart section with its chart', async () => {
     mockApi({ [ANALYTICS]: ok(analyticsFixture()) });
     const { container } = renderWithQuery(<ExposureTab />);
@@ -216,6 +287,37 @@ describe('analytics tabs', () => {
     expect(
       screen.getByText('1 active position has no Locked valuation and is not included.'),
     ).toBeInTheDocument();
+  });
+
+  it('exposure: says of a position left out of the bars that its value has no exchange rate', async () => {
+    const base = analyticsFixture();
+    const [first, ...others] = base.exposures.vehicle;
+    const waiting = (withoutRate: number, withoutValue = 0) =>
+      ok(
+        analyticsFixture({
+          activeInvestments: base.activeInvestments + withoutRate + withoutValue,
+          exposures: {
+            ...base.exposures,
+            vehicle: [{ ...first!, withoutRate, withoutValue }, ...others],
+          },
+        }),
+      );
+    const said = async (answer: ReturnType<typeof waiting>): Promise<string | null> => {
+      cleanup();
+      vi.restoreAllMocks();
+      mockApi({ [ANALYTICS]: answer });
+      renderWithQuery(<ExposureTab />);
+      return (await screen.findByText(/not included\.$/)).textContent;
+    };
+    expect(await said(waiting(1))).toBe(
+      '1 active position has no exchange rate for its value and is not included.',
+    );
+    expect(await said(waiting(2))).toBe(
+      '2 active positions have no exchange rate for their value and are not included.',
+    );
+    expect(await said(waiting(1, 1))).toBe(
+      '2 active positions have no Locked valuation or exchange rate and are not included.',
+    );
   });
 
   it('exposure: says beside a sum how many of its positions it is over, and what the page leaves out', async () => {
@@ -365,6 +467,78 @@ describe('analytics tabs', () => {
     expect(screen.queryByTestId('flows-left-out')).not.toBeInTheDocument();
   });
 
+  it('performance: leaves a year open for want of a rate, and the running total from then on, and names it', async () => {
+    const summary = analyticsFixture();
+    const years = [
+      {
+        period: '2021',
+        contributions: '12000000',
+        distributions: '0',
+        net: '-12000000',
+        cumulativeNet: '-12000000',
+      },
+      {
+        period: '2022',
+        contributions: '0',
+        distributions: null,
+        net: null,
+        cumulativeNet: null,
+        ratesMissing: NO_RATE,
+      },
+      {
+        period: '2023',
+        contributions: '0',
+        distributions: '5000000',
+        net: '5000000',
+        cumulativeNet: null,
+      },
+    ];
+    mockApi({ [ANALYTICS]: ok({ ...summary, flowsByYear: years }) });
+    renderWithQuery(<PerformanceAnalyticsTab />);
+    const table = await screen.findByRole('table', { name: 'Cash flows by year' });
+    const rate = 'No exchange rate for EUR on Jun 30, 2022';
+    expect(reasonsIn(table, '2021')).toEqual({});
+    expect(reasonsIn(table, '2022')).toEqual({
+      Distributions: rate,
+      Net: rate,
+      'Cumulative net': rate,
+    });
+    expect(reasonsIn(table, '2023')).toEqual({ 'Cumulative net': rate });
+    expect(screen.getByTestId('flows-wait-for-rates')).toHaveTextContent(
+      `${rate}. See what is missing.`,
+    );
+    expect(document.body.textContent).toContain(
+      'Cumulative net cash flow is not calculable from 2022 on: no exchange rate for EUR on Jun 30, 2022.',
+    );
+  });
+
+  it('performance: says which currency a large position is kept in, and what its figures wait for', async () => {
+    const summary = analyticsFixture();
+    const [first, second] = summary.topPositions;
+    mockApi({
+      [ANALYTICS]: ok({
+        ...summary,
+        topPositions: [
+          { ...first!, converted: { from: 'EUR' } },
+          {
+            ...second!,
+            grossMoic: null,
+            distributions: null,
+            converted: { from: 'GBP', open: ['received', 'irr'], ratesMissing: NO_RATE },
+          },
+        ],
+      }),
+    });
+    renderWithQuery(<PerformanceAnalyticsTab />);
+    const top = await screen.findByRole('table', { name: 'Largest positions' });
+    expect(within(top).getByText('Ashby Renewables Group').closest('tr')).toHaveTextContent(
+      'Kept in EUR',
+    );
+    expect(reasonsIn(top, 'Meridian Data Partners')).toEqual({
+      'Gross MOIC': 'No exchange rate for EUR on Jun 30, 2022',
+    });
+  });
+
   it('performance: totals, the NAV series, flows by year and the largest positions', async () => {
     mockApi({ [ANALYTICS]: ok(analyticsFixture()) });
     renderWithQuery(<PerformanceAnalyticsTab />);
@@ -459,6 +633,26 @@ describe('analytics tabs', () => {
       'Share of NAV': 'Not calculable: the NAV is zero',
     });
     expect(screen.queryByTestId('largest-left-out')).toBeNull();
+  });
+
+  it('performance: counts out of the shares only the positions whose value waits for a rate', async () => {
+    const base = analyticsFixture();
+    // Five positions wait for some rate or other, two of them for that of their value.
+    const coverage = { ...coverageFixture({ withoutPayments: 0 }), withoutRate: 5 };
+    const [first, ...others] = base.exposures.sector;
+    const sector = [{ ...first!, withoutRate: 2 }, ...others];
+    mockApi({
+      [ANALYTICS]: ok(
+        analyticsFixture({
+          active: openPooledFixture({ count: 9, coverage: { ...coverage, ratesMissing: NO_RATE } }),
+          exposures: { ...base.exposures, sector },
+        }),
+      ),
+    });
+    renderWithQuery(<PerformanceAnalyticsTab />);
+    expect(await screen.findByTestId('largest-left-out')).toHaveTextContent(
+      '2 active positions have a value in another currency with no exchange rate, so they are in no NAV here.',
+    );
   });
 
   it('performance: says nothing of a top none of an empty portfolio', async () => {
@@ -580,6 +774,22 @@ describe('analytics tabs', () => {
     const schedule = within(card).getByRole('table', { name: 'Amortization schedule' });
     expect(within(schedule).getByText('May 22, 2020')).toBeInTheDocument();
     expect(within(schedule).getByText('$0.5M')).toBeInTheDocument();
+  });
+
+  it('credit book: describes a loan in its own currency, under a book in one', async () => {
+    mockApi({
+      [CREDIT]: ok(investmentPageFixture([{ ...creditInvestment(), converted: { from: 'EUR' } }])),
+      [`/api/v1/investments/${ID.inv2}/performance`]: ok(performanceFixture()),
+    });
+    renderWithQuery(<CreditTab />);
+    const card = await screen.findByTestId('credit-INV-0013');
+    // The ticks of its chart have no sign, so the line under the title says what they are in.
+    expect(await within(card).findByText('Approved quarters, in EUR')).toBeInTheDocument();
+    expect(within(card).getByRole('group', { name: 'Par' })).toHaveTextContent(/^ParEUR /);
+    expect(card.textContent).not.toContain('$');
+    const book = screen.getByRole('table', { name: 'Credit positions' });
+    expect(book).toHaveTextContent('Kept in EUR');
+    expect(book.textContent).not.toMatch(/EUR \d/);
   });
 
   it('credit book: says so when there are no direct loans', async () => {

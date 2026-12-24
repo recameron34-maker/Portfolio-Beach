@@ -5,7 +5,7 @@ import { DeckError, writeDeck } from '@pb/pptx';
 import { WorkbookError, writeStyledWorkbook } from '@pb/xlsx';
 import { bindTemplate, markStateOf, packageRowRefs } from './bind.js';
 import type { FileContent, FileLock, FileWords, KeptLock, ReviewLock } from './bind.js';
-import { CONTENT_VERSION } from './content.js';
+import { CONTENT_VERSION, CURRENCY_CONTENT_VERSION } from './content.js';
 import type {
   ClientReportSpecs,
   ContentFile,
@@ -19,7 +19,7 @@ import { PPTX_MEDIA_TYPE, parseBrandColors } from './deck-page.js';
 import type { BrandColors } from './deck-page.js';
 import { DOCX_MEDIA_TYPE, DocumentFitError, bindDocument, documentPlaces } from './document.js';
 import type { QaOverrides, QaSnapshot } from './qa.js';
-import { templateContentOf, templateContentVersion } from './template.js';
+import { labelledIn, templateContentOf, templateContentVersion } from './template.js';
 import type { ReportTemplate, ReportTemplateFile } from './template.js';
 import { contentVehicles, vehicleContent } from './vehicles.js';
 import type { ContentVehicle } from './vehicles.js';
@@ -71,8 +71,8 @@ export class FileNotWritableError extends Error {
 }
 
 /**
- * A package's content as it is stored: of version 5, of version 4 (which records no
- * statistics), of version 3 (whose lines carry no realization and which records no files), of
+ * A package's content as it is stored: of version 6 (which names its currency), of version 5, of
+ * version 4 (which records no statistics), of version 3 (whose lines carry no realization and which records no files), of
  * version 2 (whose notes carry no version of the library either), or of version 1 with none of
  * the six below.
  */
@@ -158,9 +158,10 @@ export function renderSettingsOf(definitions: unknown, brand: unknown): PackageR
  * prints the realization or cites a statistic is made only of a content that holds it
  * (`templateContentVersion`), and only a content of version 4 or later records its files, so a
  * content of version 2 or 3 gives the files and bytes it gave before version 4 (S24 and S25,
- * decision 6), and one of version 4 those it gave before version 5 (S29).
+ * decision 6), and one of version 4 those it gave before version 5 (S29). Version 6 is version 5
+ * with its currency named (D26 of decision 0041).
  */
-const RENDERED_VERSIONS: readonly number[] = [2, 3, 4, CONTENT_VERSION];
+const RENDERED_VERSIONS: readonly number[] = [2, 3, 4, CONTENT_VERSION, CURRENCY_CONTENT_VERSION];
 
 /** Content a file can be made from, or null for content stored before names and notes. */
 function fileContentOf(content: StoredContent): FileContent | null {
@@ -378,14 +379,18 @@ function deckBytes(
   }
 }
 
-/** One file of a template: of the whole content, or of the one vehicle the content was cut to. */
+/**
+ * One file of a template, its labels in the currency of the package: of the whole content, or of
+ * the one vehicle the content was cut to.
+ */
 function makeFile(
-  template: ReportTemplate,
+  own: ReportTemplate,
   content: FileContent,
   lock: FileLock,
   settings: PackageRenderSettings,
   vehicle: ContentVehicle | null = null,
 ): RenderedFile {
+  const template = labelledIn(own, content.currency);
   const fileName = fileNameOf(content, lock, template.format, vehicle);
   const mediaType = mediaTypeOf(template.format);
   if (template.format === 'docx')

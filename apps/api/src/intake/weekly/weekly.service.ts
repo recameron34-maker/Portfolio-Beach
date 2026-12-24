@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { AdapterSet, Principal } from '@pb/adapters';
 import { intakeFinding, intakeLink, weeklyPriorSource } from '@pb/contracts';
@@ -52,6 +52,8 @@ import { ADAPTERS, DEFINITIONS } from '../../common/tokens.js';
 import { requireUuid } from '../../common/validate.js';
 import { DbService } from '../../db/db.service.js';
 import type { AuditEntry } from '../../db/db.service.js';
+import { bookCurrencyOf } from '../../portfolio/money.js';
+import type { CurrencyDefinitions } from '../../portfolio/money.js';
 import { investmentDirectory, matchGuards } from '../directory.js';
 import {
   EXCEPTION_SEVERITY,
@@ -102,6 +104,8 @@ interface StagedValue {
   investmentId: string | null;
   reportDate: string | null;
   reportedValue: string | null;
+  /** The currency its position is kept in: the file names none, so its value is read in it. */
+  currency: string | null;
   priorValue: string | null;
   priorSource: string | null;
   priorDate: string | null;
@@ -213,7 +217,7 @@ export class WeeklyService {
   constructor(
     private readonly db: DbService,
     @Inject(ADAPTERS) private readonly adapters: AdapterSet,
-    @Inject(DEFINITIONS) private readonly definitions: unknown,
+    @Inject(DEFINITIONS) private readonly definitions: CurrencyDefinitions,
   ) {}
 
   /**
@@ -305,13 +309,16 @@ export class WeeklyService {
     ];
     const marks = await this.lockedMarks(tx, investmentIds);
     const weeklies = await this.promotedWeeklies(tx, investmentIds);
+    const currencies = await this.notInDollars(tx, investmentIds);
     return linked.map(({ row, link }) => {
       const reportDate = reportDateOf(row, config);
       const investmentId = link.investment?.id ?? null;
-      const prior =
+      const found =
         reportDate === null || investmentId === null
           ? null
           : priorFor(reportDate, marks.get(investmentId) ?? [], weeklies.get(investmentId) ?? []);
+      const currency = investmentId === null ? undefined : currencies.get(investmentId);
+      const prior = found === null || currency === undefined ? found : { ...found, currency };
       const findings = runRules(WEEKLY_RULES, { row, file: linked, link, prior, asOf, config });
       const fits = !findings.some((f) => f.ruleId === 'WK-TYPE-05');
       const decimal = reportedValueOf(row);
@@ -361,6 +368,20 @@ export class WeeklyService {
       else list.push(mark);
     }
     return out;
+  }
+
+  /** What each investment is kept in, for those that are not in US dollars (docs/08 rule 19.1). */
+  private async notInDollars(
+    tx: Tx,
+    investmentIds: readonly string[],
+  ): Promise<Map<string, string>> {
+    if (investmentIds.length === 0) return new Map();
+    const { id, currency } = schema.investment;
+    const rows = await tx
+      .select({ id, currency })
+      .from(schema.investment)
+      .where(and(inArray(id, [...investmentIds]), ne(currency, 'USD')));
+    return new Map(rows.map((row) => [row.id, row.currency]));
   }
 
   /** Promoted weekly values per investment (a Draft valuation was created from them), in promotion order. */
@@ -549,7 +570,10 @@ export class WeeklyService {
     // row-level security: a position they cannot open is not theirs to value.
     const investment = (
       await tx
-        .select({ isActive: schema.investment.isActive })
+        .select({
+          isActive: schema.investment.isActive,
+          currency: schema.investment.currency,
+        })
         .from(schema.investment)
         .where(eq(schema.investment.id, investmentId))
         .limit(1)
@@ -583,7 +607,8 @@ export class WeeklyService {
               priorSource: target.priorSource,
             },
             fairValue,
-            currency: 'USD',
+            // The file names no currency: a position's values are all in the one it is kept in.
+            currency: investment.currency,
             state: 'Draft',
             preparedBy: principal.userId,
           })
@@ -706,6 +731,7 @@ export class WeeklyService {
         investmentId: staged.investmentId,
         reportDate: staged.reportDate,
         reportedValue: staged.reportedValue,
+        currency: schema.investment.currency,
         priorValue: staged.priorValue,
         priorSource: staged.priorSource,
         priorDate: staged.priorDate,
@@ -722,6 +748,7 @@ export class WeeklyService {
       })
       .from(staged)
       .leftJoin(reviewer, eq(reviewer.id, staged.reviewerId))
+      .leftJoin(schema.investment, eq(schema.investment.id, staged.investmentId))
       .where(eq(staged.intakeFileId, fileId))
       .orderBy(asc(staged.rowNo));
     const rows: StagedValue[] = stored.map(({ link, findings, raw, ...rest }) => ({
@@ -735,10 +762,11 @@ export class WeeklyService {
       investmentId: r.investmentId,
       candidates: r.link.candidates,
     }));
+    const book = bookCurrencyOf(this.definitions);
     return {
       detail: {
         ...header.file,
-        rows: visible.map((r) => this.toRow(r, visibleNumbers)),
+        rows: visible.map((r) => this.toRow(r, visibleNumbers, book)),
         hiddenRows: header.total - visible.length,
       },
       visible,
@@ -750,7 +778,7 @@ export class WeeklyService {
    * The report date and the value are the cells as the file wrote them (the typed columns stand
    * behind the prior, the variance and the Draft), so the reviewer sees what will be refused.
    */
-  private toRow(r: StagedValue, visibleNumbers: ReadonlySet<string>): WeeklyRowOut {
+  private toRow(r: StagedValue, visibleNumbers: ReadonlySet<string>, book: string): WeeklyRowOut {
     const cell = (column: string): string | null => {
       const text = (r.raw[column] ?? '').trim();
       return text === '' ? null : text;
@@ -762,6 +790,7 @@ export class WeeklyService {
       companyName: r.companyName,
       reportDate: cell('ReportDate'),
       reportedValue: cell('ReportedValue'),
+      ...(r.currency === null || r.currency === book ? {} : { currency: r.currency }),
       priorValue: r.priorValue,
       priorSource: r.priorSource === null ? null : weeklyPriorSource.parse(r.priorSource),
       priorDate: r.priorDate,

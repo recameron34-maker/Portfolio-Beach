@@ -26,6 +26,8 @@ import { DbService } from '../db/db.service.js';
 import type { AuditWriter } from '../db/db.service.js';
 import { loadCommitments } from '../portfolio/commitments.js';
 import { loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
+import { inBookCurrency } from '../portfolio/money.js';
+import type { CurrencyDefinitions } from '../portfolio/money.js';
 import { EVERYTHING_VERSION, RECORDS_ROUTE, SHEETS, loadTerms } from './everything.js';
 import type { Read } from './everything.js';
 
@@ -58,7 +60,8 @@ function filtersKept(
 export class ExportsService {
   constructor(
     private readonly db: DbService,
-    @Inject(DEFINITIONS) private readonly definitions: BookDefinitions & { exports?: unknown },
+    @Inject(DEFINITIONS)
+    private readonly definitions: BookDefinitions & CurrencyDefinitions & { exports?: unknown },
     @Inject(LOGGER) private readonly logger: Logger,
     @Inject(ADAPTERS) private readonly adapters: AdapterSet,
   ) {}
@@ -94,6 +97,7 @@ export class ExportsService {
   ): Promise<Everything> {
     const today = this.adapters.clock.today();
     const asOf = asked ?? today;
+    const inBook = inBookCurrency(this.definitions);
     const reads = (route: string): boolean => mayCall(principal.roles, 'GET', route);
     return this.db.run(
       principal,
@@ -110,8 +114,9 @@ export class ExportsService {
           toleranceDays: bookSettingsOf(this.definitions).quarterTolerance,
           lists: await loadLists(tx),
           terms: await loadTerms(tx),
-          positions: await loadInvestmentsWithMetrics(tx, asOf),
-          commitments: await loadCommitments(tx, asOf),
+          inBook,
+          positions: await loadInvestmentsWithMetrics(tx, asOf, inBook),
+          commitments: await loadCommitments(tx, asOf, inBook),
         };
         const sheets: Everything['sheets'] = [];
         for (const { route, lines, ...sheet } of SHEETS) {

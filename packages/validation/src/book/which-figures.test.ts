@@ -182,41 +182,50 @@ describe('what stands side by side and is no investment', () => {
     ]);
   });
 
-  it('is said of the classes of a company, with a way that works', () => {
+  it.each([
+    {
+      of: 'what each would get',
+      rows: `
+        Exit proceeds | 1,000,000 | 2,000,000          | 3,000,000
+        Multiple      | 1.2x      | 1.4x               | 1.5x`,
+    },
+    {
+      of: 'their value and their share of the whole',
+      rows: `
+        Fully diluted % | 40.0%     | 35.0%              | 25.0%
+        Value           | 1,000,000 | 2,000,000          | 3,000,000`,
+    },
+  ])('is said of the classes of a company with $of, and what is kept of a class', ({ rows }) => {
     const reading = readSheets([
       drawnSheet(
         'Classes',
         `
         Trial Cedar Labs - share classes
 
-                           | Common     | Series A Preferred | Series B Preferred
-        Type               | Common     | Preferred          | Preferred
-        Shares outstanding | 12,400,000 | 3,100,000          | 4,250,000
-        Issue price        | n/a        | $2.50              | $6.40
-        Our cost           | -          | -                  | $7.5m
+                      | Common    | Series A Preferred | Series B Preferred${rows}
         `,
       ),
     ]);
     expect(rowLines(reading)).toEqual([]);
     expect(saidLines(sheetOf(reading))).toEqual([
-      'warning: It has a column for each class (B "Common", C "Series A Preferred" and D "Series B Preferred"), and is not read yet: this portal takes one row for each class. In Excel, copy the table, paste it with Paste Special and Transpose on a new sheet, write "Class" over the names, and load the file again.',
+      'warning: It has a column for each class (B "Common", C "Series A Preferred" and D "Series B Preferred"), and nothing on it is read. The portal keeps the type, the shares, the price and the cost of each class: add those on a list with a row for each, under "Company", "Class" and the figures.',
     ]);
-    // What the words tell a person to do is read.
-    const turned = readSheets([
+  });
+
+  it('takes the list that is asked for of the classes of a company', () => {
+    const reading = readSheets([
       drawnSheet(
         'Classes',
         `
-        Trial Cedar Labs - share classes
-
-        Class              | Type      | Shares outstanding | Issue price | Our cost
-        Common             | Common    | 12,400,000         | n/a         | -
-        Series A Preferred | Preferred | 3,100,000          | $2.50       | -
-        Series B Preferred | Preferred | 4,250,000          | $6.40       | $7.5m
+        Company          | Class              | Type      | Shares outstanding | Issue price | Our cost
+        Trial Cedar Labs | Common             | Common    | 12,400,000         | n/a         | -
+        Trial Cedar Labs | Series A Preferred | Preferred | 3,100,000          | $2.50       | -
+        Trial Cedar Labs | Series B Preferred | Preferred | 4,250,000          | $6.40       | $7.5m
         `,
       ),
     ]);
-    expect(sheetOf(turned)).toMatchObject({ kind: 'security', use: true });
-    expect(rowLines(turned)).toHaveLength(3);
+    expect(sheetOf(reading)).toMatchObject({ kind: 'security', use: true });
+    expect(rowLines(reading)).toHaveLength(3);
   });
 
   it('is said of the fees of a fund by period', () => {
@@ -255,6 +264,30 @@ describe('what stands side by side and is no investment', () => {
       ),
     ]);
     expect(rowLines(reading)).toEqual([]);
+  });
+});
+
+describe('one figure from two sources', () => {
+  it.each([
+    ['Our book', 'Administrator'],
+    ['Per our books', 'Per GP statement'],
+  ])('is left out with a word on what to keep: %s, %s', (ours, theirs) => {
+    const reading = readSheets([
+      drawnSheet(
+        'Rec',
+        `
+        NAV reconciliation, 30 September 2026 (USD)
+        Fund | ${ours} | ${theirs} | Difference
+        Example Ridgeline Fund VII | 17,800,000 | 17,800,000 | 0
+        Mock Alder Growth III | 9,900,000 | 9,100,000 | 800,000
+        Total | 27,700,000 | 26,900,000 | 800,000
+        `,
+      ),
+    ]);
+    expect(rowLines(reading)).toEqual([]);
+    expect(saidLines(sheetOf(reading))).toEqual([
+      `warning: It gives one figure from two sources (B "${ours}" and C "${theirs}"), and nothing says which of them to keep, so nothing on it is read. Leave only the column to keep, under a heading that says what it is, such as "NAV", and load the file again.`,
+    ]);
   });
 });
 

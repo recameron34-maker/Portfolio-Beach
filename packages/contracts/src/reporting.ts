@@ -34,6 +34,29 @@ const reason = written;
 /** A position's number, as it keys an explanation. */
 const positionRef = z.string().min(1).max(64);
 
+/**
+ * How a line of a position kept in another currency was put into the package's (LineExchange of
+ * @pb/report-engine): every rate it took, which of its figures wait for one or have no day to
+ * take one of, the rates that are missing, and all of it in the sentence a page and a file print.
+ */
+export const reportLineExchange = z
+  .object({
+    from: z.string(),
+    rates: z.array(s.rateUsed),
+    open: z.array(
+      z
+        .object({
+          figure: z.enum(['beginNav', 'contributions', 'distributions', 'endNav']),
+          why: z.enum(['no_rate', 'no_day']),
+        })
+        .strict(),
+    ),
+    ratesMissing: z.array(s.ratesMissing),
+    note: z.string(),
+  })
+  .strict();
+export type ReportLineExchange = z.infer<typeof reportLineExchange>;
+
 /** One position of a package for the quarter (QaLine of @pb/report-engine). */
 export const reportPackageLine = z.object({
   ref: z.string(),
@@ -66,6 +89,11 @@ export const reportPackageLine = z.object({
     .strict()
     .nullable()
     .optional(),
+  /**
+   * From content version 6, for a position kept in another currency than the package's: the
+   * figures above are in the package's, at these rates. Absent for one kept in the package's.
+   */
+  exchange: reportLineExchange.optional(),
 });
 export type ReportPackageLine = z.infer<typeof reportPackageLine>;
 
@@ -78,6 +106,8 @@ const reportPackageContentFields = z.object({
   asOf: s.isoDate,
   status: reportPackageLabel.nullable(),
   basis: reportPackageBasis.nullable(),
+  /** From version 6: the currency of every amount of the content. The book's before then. */
+  currency: z.string().optional(),
   lines: z.array(reportPackageLine),
   movers: z.array(z.string()),
   commentary: z.array(z.object({ ref: z.string(), moversKey: z.string() })),
@@ -94,6 +124,8 @@ const reportPackageContentFields = z.object({
     .object({
       endNav: z.record(z.string(), s.decimalString),
       explanations: z.record(z.string(), z.string()),
+      /** From version 6: the currency of that release, where it is another than this package's. */
+      currency: z.string().optional(),
     })
     .nullable(),
   /**
@@ -102,10 +134,14 @@ const reportPackageContentFields = z.object({
    * the notes the package cites. Version 3 (Group E) adds to each note the version of the
    * disclosure library it was cited at, version 4 (S24, S25) to each line its realization and
    * to the content the files the package becomes, and version 5 (Group E, S29) the approved
-   * statistics the package cites. Content stored before version 2 has none of these and is
+   * statistics the package cites. Version 6 (decision 0041, D26) is version 5 with the currency
+   * of its amounts: only a package that is not in the book's currency, or holds a position kept in
+   * another than its own, is of it. Content stored before version 2 has none of these and is
    * version 1 (contentVersionOf); each is read as it is, never rewritten.
    */
-  contentVersion: z.union([z.literal(2), z.literal(3), z.literal(4), z.literal(5)]).optional(),
+  contentVersion: z
+    .union([z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6)])
+    .optional(),
   names: z
     .object({
       client: z.string(),
@@ -163,8 +199,9 @@ const reportPackageContentFields = z.object({
 /**
  * The snapshot a package shows (QaSnapshot of @pb/report-engine), stored on the package. A note
  * names the version of the library it was cited at from content version 3 on, a line its
- * realization and the content its files from version 4 on, and the content the statistics it
- * cites from version 5 on; content of an earlier version carries none of them.
+ * realization and the content its files from version 4 on, the content the statistics it cites
+ * from version 5 on, and its currency from version 6 on, with which alone a line or the last
+ * release is in another; content of an earlier version carries none of them.
  */
 export const reportPackageContent = reportPackageContentFields.superRefine((content, ctx) => {
   const version = content.contentVersion ?? 1;
@@ -205,13 +242,36 @@ export const reportPackageContent = reportPackageContentFields.superRefine((cont
           ? 'Content of version 5 records the statistics it cites, if only as an empty list'
           : 'Only content of version 5 or later records statistics',
     });
+  const named = version >= 6;
+  if ((content.currency !== undefined) !== named)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['currency'],
+      message: named
+        ? 'Content of version 6 names the currency of its amounts'
+        : 'Only content of version 6 or later names its currency',
+    });
+  if (named) return;
+  for (const [i, line] of content.lines.entries())
+    if (line.exchange !== undefined)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['lines', i, 'exchange'],
+        message: 'Only a line of content version 6 or later is of a position in another currency',
+      });
+  if (content.priorRelease?.currency !== undefined)
+    ctx.addIssue({
+      code: 'custom',
+      path: ['priorRelease', 'currency'],
+      message: 'Only content of version 6 or later names the currency of the last release',
+    });
 });
 export type ReportPackageContent = z.infer<typeof reportPackageContent>;
 
 /** The version of a stored content: 1 when it names none (content from before names and notes). */
 export function contentVersionOf(
   content: Pick<ReportPackageContent, 'contentVersion'>,
-): 1 | 2 | 3 | 4 | 5 {
+): 1 | 2 | 3 | 4 | 5 | 6 {
   return content.contentVersion ?? 1;
 }
 

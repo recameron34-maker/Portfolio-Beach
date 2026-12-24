@@ -116,6 +116,7 @@ describe('the guide of the private portal', () => {
     ['Anything by its name', 'the beginning of its text'],
     ['The same rows again', 'A viewer opens the views the team shares and keeps none'],
     ['No guesses', 'the page of the investment says of which day'],
+    ['Another currency', 'each amount at the exchange rate of its own day'],
     ['Its source', 'has no source there'],
     ['Who does what', 'is not shown Records, the clients, their packages or the audit trail'],
     ['A second look', 'a reviewer or the owner does'],

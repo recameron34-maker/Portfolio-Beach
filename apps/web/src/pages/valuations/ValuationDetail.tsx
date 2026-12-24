@@ -47,7 +47,7 @@ import {
 import {
   formatDate,
   formatDateTime,
-  formatMoneyM,
+  formatMoneyMIn,
   formatPct,
   labelOf,
   MISSING,
@@ -77,6 +77,7 @@ import {
   approvedOn,
   canEditDraft,
   changedParts,
+  currencyOf,
   EDIT_ROLES,
   isInFlight,
   lockedBy,
@@ -154,12 +155,12 @@ function Tiles({ detail }: { detail: ValuationDetail }): ReactNode {
     <div ref={balanceTiles} className="pb-tiles" data-testid="valuation-detail-tiles">
       <StatTile
         label="Fair value"
-        value={formatMoneyM(detail.fairValue)}
+        value={formatMoneyMIn(detail.fairValue, currencyOf(detail))}
         hint={labelOf(detail.method)}
       />
       <StatTile
         label="Prior fair value"
-        value={formatMoneyM(detail.priorFairValue)}
+        value={formatMoneyMIn(detail.priorFairValue, currencyOf(detail))}
         hint={
           detail.priorFairValue === null
             ? 'No Locked mark for the prior quarter'

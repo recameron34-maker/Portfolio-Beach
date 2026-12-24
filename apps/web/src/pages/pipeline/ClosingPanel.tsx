@@ -34,15 +34,9 @@ import {
   SimulatedBadge,
 } from '../../components/ui.js';
 import { ActionLogCard, ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
+import { AmountsCurrency, useAmounts } from '../../lib/amounts.js';
 import { dayOf } from '../../lib/day.js';
-import {
-  formatDate,
-  formatDateTime,
-  formatMoneyM,
-  labelOf,
-  MISSING,
-  plural,
-} from '../../lib/format.js';
+import { formatDate, formatDateTime, labelOf, MISSING, plural } from '../../lib/format.js';
 import { humanizeState } from '../../lib/states.js';
 import {
   blockedTitle,
@@ -446,6 +440,7 @@ function RecordCard({
   log: ActionLog;
 }): ReactNode {
   const command = useClosingCommand();
+  const { money } = useAmounts();
   const [changing, setChanging] = useState(false);
   const [reopening, setReopening] = useState(false);
   const roleBlocked = blockedTitle({
@@ -522,7 +517,7 @@ function RecordCard({
               </span>
             ),
           },
-          { label: 'Commitment', value: formatMoneyM(closing.commitmentAmount) },
+          { label: 'Commitment', value: money(closing.commitmentAmount) },
           {
             label: 'State',
             value: <Badge tone={closingTone(closing.state)}>{humanizeState(closing.state)}</Badge>,
@@ -620,33 +615,32 @@ function RecordCard({
  * secondary detail and the count of lines the reader is not shown (AllocationLines.tsx).
  */
 function TieOutCard({ closing }: { closing: ClosingDetail }): ReactNode {
+  const { money, words } = useAmounts();
   const t = closing.allocationTieOut;
   const { items: lock, move } = closingLock(closing);
   return (
     <Card testId="closing-tie-out">
-      <SectionHeader aside={<Badge tone={tieOutTone(t)}>{tieOutLabel(t)}</Badge>}>
+      <SectionHeader aside={<Badge tone={tieOutTone(t)}>{words(tieOutLabel(t))}</Badge>}>
         Allocation tie-out
       </SectionHeader>
       <table className="pb-pipe-ledger" aria-label="Allocation tie-out">
         <tbody>
           <tr>
             <th scope="row">Commitment</th>
-            <NumCell>{formatMoneyM(t.commitment)}</NumCell>
+            <NumCell>{money(t.commitment)}</NumCell>
           </tr>
           <tr>
             <th scope="row">
               Allocated
               <span className="pb-cell-sub">Sum of the received amounts</span>
             </th>
-            <NumCell>{formatMoneyM(t.allocated)}</NumCell>
+            <NumCell>{money(t.allocated)}</NumCell>
           </tr>
         </tbody>
         <tfoot>
           <tr>
             <th scope="row">Difference</th>
-            <NumCell className={t.tiedOut ? 'is-good' : 'is-bad'}>
-              {formatMoneyM(t.difference)}
-            </NumCell>
+            <NumCell className={t.tiedOut ? 'is-good' : 'is-bad'}>{money(t.difference)}</NumCell>
           </tr>
         </tfoot>
       </table>
@@ -998,5 +992,9 @@ export function ClosingPanel({
       />
     );
   }
-  return <Panel closing={q.data} name={name} roles={roles} />;
+  return (
+    <AmountsCurrency value={q.data.currency}>
+      <Panel closing={q.data} name={name} roles={roles} />
+    </AmountsCurrency>
+  );
 }

@@ -4,6 +4,7 @@ import { normalizeName } from '@pb/validation';
 import { FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
 import { fmtDate } from '../common/dates.js';
 import { fmtAmount, joinList } from '../common/format.js';
+import { currencyOf } from './currency.js';
 import { datesOnRecord, isEquity } from './finish.js';
 import { listNames, showLink } from './links.js';
 import {
@@ -45,7 +46,6 @@ function linkHolding(plan: Plan, row: DraftRow): void {
   for (const field of ['asOf', 'entryDate', 'exitDate']) plan.notYet(row, field);
   if (row.recordId !== null) return linkHeld(plan, row);
   const vehicle = plan.party(row, 'vehicle');
-  plan.currency(row, vehicle);
   const held = heldUnder(plan, row.values.company ?? null, vehicle);
   if (namesFund(plan, row, vehicle, held)) return linkListedFund(plan, row, vehicle, held);
   const company = plan.party(row, 'company');
@@ -80,7 +80,7 @@ function linkHeld(plan: Plan, row: DraftRow): void {
   showLink(row, 'investment', position.number ?? '', position);
   isAbout(row, position);
   plan.party(row, 'company', 'company', position.company);
-  plan.currency(row, plan.party(row, 'vehicle', 'vehicle', position.vehicle));
+  plan.party(row, 'vehicle', 'vehicle', position.vehicle);
   linkManager(plan, row, position);
 }
 
@@ -165,7 +165,6 @@ function linkCommitment(plan: Plan, row: DraftRow): void {
   for (const field of ['asOf', 'commitmentDate']) plan.notYet(row, field);
   const held = plan.input.record.commitments.find((c) => c.id === row.recordId);
   const vehicle = plan.party(row, 'vehicle', 'vehicle', held?.vehicle);
-  plan.currency(row, vehicle);
   const fund = plan.party(row, 'fund', 'fund', held?.fund);
   const sponsor = plan.party(row, 'sponsor', 'sponsor', held?.fund.sponsor);
   const client = plan.party(row, 'client', 'client', held?.client);
@@ -228,10 +227,11 @@ function otherAccount(plan: Plan, row: DraftRow, commitment: Commitment): void {
     .filter((other) => !plan.rows.some((r) => r.subject === other));
   if (others.length === 0) return;
   mention(row, ...others);
-  const list = others.map(
-    (other) =>
-      `${other.client?.name ?? 'the vehicle itself'}, ${fmtAmount(other.facts.committed ?? '0')}`,
-  );
+  const list = others.map((other) => {
+    const currency = currencyOf(plan, other);
+    const sign = currency === plan.input.currency ? '' : `${currency} `;
+    return `${other.client?.name ?? 'the vehicle itself'}, ${sign}${fmtAmount(other.facts.committed ?? '0')}`;
+  });
   finding(
     row,
     'warning',
