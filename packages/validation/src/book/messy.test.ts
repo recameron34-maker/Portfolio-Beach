@@ -607,13 +607,13 @@ const FILES: readonly Kept[] = [
         H MOIC: statedMultiple
         I IRR: statedIrr
         asOf is 2026-09-30, from the heading in G1
-        currency is USD, from the currency of the book, because the file names none
+        currency is USD, from the currency of the book, because the sheet names none
         not row 4: It adds up the rows above it, without saying so.
         total in row 4: paidIn 22500000.00 agrees
         total in row 4: distributions 1250000.00 agrees
         total in row 4: value 31250000.00 agrees
         note D1: Column D, "Closed", is read as the investment date. Check that this is right.
-        note: The file names no currency, so its amounts are read as USD, the currency of the book.
+        note: Nothing on this sheet names a currency, so its amounts are read as USD, the currency of the book. The sheet "Vehicles" says USD.
         row 2 holding: company Trial Cedar Holdings A2, vehicle Sample Beach Co-Invest I, L.P. B2, sponsor Example Growth Partners C2, entryDate 2021-03-15 D2, paidIn 12500000.00 E2, distributions 1250000.00 F2, value 18750000.00 G2, statedMultiple 1.6 H2, statedIrr 0.18 I2, asOf 2026-09-30, currency USD
         row 3 holding: company Trial Oak Group A3, vehicle Sample Beach Co-Invest I, L.P. B3, sponsor Example Capital C3, entryDate 2022-07-01 D3, paidIn 10000000.00 E3, distributions none, value 12500000.00 G3, statedMultiple 1.25 H3, statedIrr 0.06 I3, asOf 2026-09-30, currency USD
       Funds: commitment, likely, headings in row 1, times 1, rows: 2
@@ -628,10 +628,10 @@ const FILES: readonly Kept[] = [
         I TVPI: statedMultiple
         J DPI: none
         K As of: asOf
-        currency is USD, from the currency of the book, because the file names none
+        currency is USD, from the currency of the book, because the sheet names none
         asks for vehicle: No column and no title gives the vehicle.
         note J1: Column J, "DPI", is not read: it is worked out from other figures.
-        note: The file names no currency, so its amounts are read as USD, the currency of the book.
+        note: Nothing on this sheet names a currency, so its amounts are read as USD, the currency of the book. The sheet "Vehicles" says USD.
         row 2 commitment: fund Example Growth Partners III A2, sponsor Example Growth Partners B2, vintage 2019 C2, strategy strategy.growth D2, committed 25000000.00 E2, paidIn 21500000.00 F2, distributions 8200000.00 G2, value 27300000.00 H2, statedMultiple 1.65 I2, asOf 2026-06-30 K2, currency USD
           error: Vehicle is missing. Give it once for the sheet.
         row 3 commitment: fund Example Buyout Fund VII A3, sponsor Example Capital B3, vintage 2021 C3, strategy strategy.buyout D3, committed 40000000.00 E3, paidIn 24000000.00 F3, distributions none, value 26400000.00 H3, statedMultiple 1.1 I3, asOf 2026-06-30 K3, currency USD
@@ -641,8 +641,8 @@ const FILES: readonly Kept[] = [
         B Investment: company
         C Type: flowType
         D Amount: amount
-        currency is USD, from the currency of the book, because the file names none
-        note: The file names no currency, so its amounts are read as USD, the currency of the book.
+        currency is USD, from the currency of the book, because the sheet names none
+        note: Nothing on this sheet names a currency, so its amounts are read as USD, the currency of the book. The sheet "Vehicles" says USD.
         note: Column C: "Call" is read as Contribution. 1 more cell is like it.
         row 2 cash_flow: date 2021-03-15 A2, company Trial Cedar Holdings B2, flowType flow_type.contribution C2, amount -12500000.00 D2, currency USD
         row 3 cash_flow: date 2023-12-29 A3, company Trial Cedar Holdings B3, flowType flow_type.distribution C3, amount 1250000.00 D3, currency USD
