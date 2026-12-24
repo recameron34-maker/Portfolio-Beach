@@ -24,7 +24,7 @@ import {
 } from './columns.js';
 import type { ColumnsRead, ReadColumn } from './columns.js';
 import { nameApart } from './beside-name.js';
-import { isFundLike, isOneVehicle } from './contents.js';
+import { isFundLike, isNumbered, isOneVehicle } from './contents.js';
 import { countryNameOf } from './countries.js';
 import { isInTotals } from './counted-by.js';
 import { bookCurrencyOf } from './currencies.js';
@@ -43,6 +43,7 @@ import type { Measure } from './measures.js';
 import { nameOfNobody } from './no-names.js';
 import { orChoose } from './no-place.js';
 import { noteOfOtherCase, oddAmounts, oddShares } from './odd-figures.js';
+import { TYPED_IN_FULL, typedInFull } from './typed-in-full.js';
 import type { ReadFigure } from './odd-figures.js';
 import { takeOwnSigns } from './own-signs.js';
 import { BOOK_ANSWERS, answerTo, scaleOf } from './questions.js';
@@ -447,6 +448,7 @@ class TableReader {
         this.withClosing(sorted.records.flatMap((one, i) => this.draftsOf(one, i))),
       ),
     );
+    this.readInFull(drafts);
     this.turnWhatIsTakenOff(drafts);
     this.takeSigns(drafts);
     const currencies = this.settleCurrency(drafts, sorted.titles);
@@ -919,9 +921,9 @@ class TableReader {
     const inSections = new Set(
       records.flatMap(({ sections }) => sections.map(({ field }) => field)),
     );
-    // Rows over the first line with a day are still of none.
-    if (day !== undefined && !records.every((record) => isOver(record, day)))
-      inSections.delete(day);
+    // Rows over the first line with a day, or with the type of some payments, are still of none.
+    for (const field of ['flowType', ...(day === undefined ? [] : [day])])
+      if (!records.every((record) => isOver(record, field))) inSections.delete(field);
     // A title that is the heading of the first rows is said of those.
     const around = { ...facts, names: facts.names.filter((name) => !isSaidIn(name, titles)) };
     const hasOwn = (field: string): boolean =>
@@ -1422,23 +1424,61 @@ class TableReader {
     return [...waits, ...ofSheet];
   }
 
+  /** The figures that were read from a column, each with the record it is of. */
+  private figuresUnder(
+    { field, index }: ReadColumn,
+    drafts: readonly Draft[],
+  ): { figures: ReadFigure[]; rows: Map<string, Draft> } {
+    const { table } = this.input;
+    const rows = new Map<string, Draft>();
+    const figures: ReadFigure[] = [];
+    for (const draft of drafts) {
+      const at = cellAt(table, draft.index, index);
+      const filled = draft.values.get(field.key);
+      const cell = table.grid.rows[draft.index]?.[index];
+      if (cell === undefined || filled?.cell !== at || rows.has(at)) continue;
+      if (filled.value === null) continue;
+      rows.set(at, draft);
+      figures.push({ at, cell, value: filled.value });
+    }
+    return { figures, rows };
+  }
+
+  /** Takes an amount for what it says that was typed in full in a column of thousands or millions. */
+  private readInFull(drafts: readonly Draft[]): void {
+    const { kind } = this.input;
+    if (this.read.doubt !== null) return;
+    for (const column of this.read.columns) {
+      const { field, style } = column;
+      if (!isMoney(field) || style.unit === '1') continue;
+      const { figures, rows } = this.figuresUnder(column, drafts);
+      for (const [at, { value, finding }] of typedInFull(figures, {
+        kind,
+        field: field.key,
+        unit: style.unit,
+      })) {
+        const draft = rows.get(at);
+        const filled = draft?.values.get(field.key);
+        if (draft === undefined || filled === undefined) continue;
+        draft.values.set(field.key, { ...filled, value });
+        draft.findings.push(finding);
+      }
+    }
+  }
+
   /** Says on its row what a figure is read as that is written in another way than the rest of its column. */
   private sayOdd(drafts: readonly Draft[]): void {
-    const { table, kind } = this.input;
-    for (const { field, style, index } of this.read.columns) {
+    const { kind } = this.input;
+    for (const column of this.read.columns) {
+      const { field, style } = column;
       const isShare = field.key === 'ownership' && style.share === 'points';
       if (!isShare && (!isMoney(field) || this.read.doubt !== null)) continue;
-      const rows = new Map<string, Draft>();
-      const figures: ReadFigure[] = [];
-      for (const draft of drafts) {
-        const at = cellAt(table, draft.index, index);
-        const filled = draft.values.get(field.key);
-        const cell = table.grid.rows[draft.index]?.[index];
-        if (cell === undefined || filled?.cell !== at || rows.has(at)) continue;
-        if (filled.value === null) continue;
-        rows.set(at, draft);
-        figures.push({ at, cell, value: filled.value });
-      }
+      const { figures: all, rows } = this.figuresUnder(column, drafts);
+      const figures = all.filter(
+        ({ at }) =>
+          rows.get(at)?.findings.some((one) => one.code === TYPED_IN_FULL && one.cell === at) !==
+          true,
+      );
       const odd = isShare
         ? oddShares(figures, field.key)
         : oddAmounts(figures, { kind, field: field.key, unit: style.unit });
@@ -1697,14 +1737,16 @@ class TableReader {
     ] as const) {
       const [column] = this.fields.get(from) ?? [];
       if (column === undefined || this.fields.has(to) || this.given.has(from)) continue;
-      const { strength, either, column: at } = column.use;
+      const { strength, either, column: at, others } = column.use;
       if (strength === 'given' || (either !== true && !EITHER_INVESTMENT.has(at.heading.key)))
         continue;
       const filled = values.get(from);
       const name = filled?.value ?? null;
       if (filled === undefined || name === null) continue;
       const known = file.names.has(to, name);
-      if (!known && (file.names.has(from, name) || !isOther(name))) continue;
+      // Whoever is paid goes by a number only as a fund: "Demo Orchard Europe IV".
+      const isOne = isOther(name) || (others !== undefined && isNumbered(name));
+      if (!known && (file.names.has(from, name) || !isOne)) continue;
       const field = bookField(kind, to);
       if (field === undefined) continue;
       values.delete(from);

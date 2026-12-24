@@ -404,7 +404,8 @@ function hasFigureOnEachRow({ grid, end }: GridTable, { row, label }: NamesAcros
  */
 export function readOnItsSide(table: GridTable, context: SheetContext): ReadByFigure | null {
   // One that checks the others is known by its name.
-  if (context.kind === undefined && noRecordsReason(table.grid.name) !== null) return null;
+  if (context.kind === undefined && noRecordsReason(table.grid.name, context.alone) !== null)
+    return null;
   const across = namesAcross(table.grid, table, true);
   const own = ofNames(across);
   const words = own ?? wordsAcross(table.grid, table);

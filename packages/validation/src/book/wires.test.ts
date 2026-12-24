@@ -12,8 +12,8 @@ describe('a log of wires', () => {
     ['October 2026', 'Beneficiary', 'Wire ref'],
     ['Payments September 2026', 'Payee', 'Bank ref'],
     ['Wire transfer report', 'Payee', 'Reference'],
-  ])('is left out for what it is: %s, %s', (title, whom, ref) => {
-    const { as, said } = readList(
+  ])('gives what went to an investment, and no bill and no client: %s, %s', (title, whom, ref) => {
+    const { rows, names, left, asked } = readList(
       `
 ${title}
 Value date | From account | ${whom} | Amount | Ccy | Purpose | Approved 1 | ${ref}
@@ -22,9 +22,29 @@ Value date | From account | ${whom} | Amount | Ccy | Purpose | Approved 1 | ${re
 2026-10-08 | CI I distributions | Sample Teachers Plan | 4120000 | USD | Distribution 10 | DA | W-3`,
       'October',
     );
+    expect(rows).toEqual(['2026-10-02 amount 1850000.00 flowType contribution']);
+    expect(names.join()).toContain('Example Growth Partners IV');
+    expect(left).toHaveLength(2);
+    expect(asked).toEqual([]);
+  });
+
+  it.each([
+    ['Wire transfer report', 'Description', 'Ref'],
+    ['Outgoing payments', 'Details', 'Reference'],
+    ['October 2026', 'Purpose', 'Bank ref'],
+    ['Incoming wires', 'Narrative', 'Wire no.'],
+  ])('is left out for what it is where nobody is named: %s, %s', (title, words, ref) => {
+    const { as, said } = readList(
+      `
+${title}
+Value date | From account | ${words} | Amount | Ccy | ${ref}
+2026-10-05 | CI II operating | Audit Q3 | 36000 | USD | W-2
+2026-10-08 | CI I distributions | Distribution 10 to clients | 4120000 | USD | W-3
+2026-10-09 | CI I operating | Interest | 1200 | USD | W-4`,
+      'October',
+    );
     expect(as).toBeNull();
-    // Without a word of wires over it, it is said that no fund and no company stands beside them.
-    expect(said).toMatch(/what moved on a bank account|needs the fund or the company it was with/);
+    expect(said).toContain('this is a list of what moved on a bank account');
   });
 
   it('is a list of cash flows where each line names its fund or its company', () => {

@@ -55,6 +55,8 @@ export interface Subject {
   unless?: RegExp;
   /** An investment that a column names makes a record of it after all: what was lent to a company. */
   namesNone?: true;
+  /** A column with the names of funds or companies makes a list of payments with them of it. */
+  unlessNamed?: true;
   /** Where only its title settles it, names of the form of our own clients say that it is of those. */
   canBeOurClients?: true;
   /** Where an investment or a capital account is named over it, it can be our account with that one. */
@@ -287,10 +289,8 @@ export const SUBJECTS: readonly Subject[] = [
   },
   {
     ...BANK_LINES,
-    // Whoever sends the money lists all of it: the calls, the bills and what goes to our clients.
-    tells: /^(?:bank|wire|cheque|check) (?:ref|reference|no|number)$|^beneficiary(?: name)?$/,
     called:
-      /\b(?:outgoing|incoming|outbound|inbound) (?:wires?|payments?)\b|\bwires? (?:log|register|report|list|transfers?)\b|\bcash ?books?\b|^bank statements?\b|\b(?:our|account|operating) bank statements?\b|\b(?:bank|cash) rec(?:s|on(?:ciliations?)?)?\b|\bkontoausz(?:ug|uge)\b|\bkassenbuch\b|\breleves? (?:de compte|bancaires?)\b/,
+      /\bcash ?books?\b|^bank statements?\b|\b(?:our|account|operating) bank statements?\b|\b(?:bank|cash) rec(?:s|on(?:ciliations?)?)?\b|\bkontoausz(?:ug|uge)\b|\bkassenbuch\b|\breleves? (?:de compte|bancaires?)\b/,
     beside: [
       /^(?:payees?|beneficiary|counterparty|paid to|received from|from|to|name)$|^paid to\b.*\breceived from$|^empfanger$|^beneficiaire$/,
       /^(?:description|details|narrative|for|purpose|memo|particulars|buchungstext|verwendungszweck|libelle)$/,
@@ -299,9 +299,27 @@ export const SUBJECTS: readonly Subject[] = [
       COMES_IN,
       BALANCE,
       /^(?:cleared|cleared on|value date|booking date)$/,
-      /^(?:from|to|our|debit|credit) account$/,
+    ],
+  },
+  {
+    // Whoever sends the money lists all of it: the calls, the bills and what goes to our clients.
+    ...BANK_LINES,
+    tells: /^(?:bank|wire|cheque|check) (?:ref|reference|no|number)$/,
+    called:
+      /\b(?:outgoing|incoming|outbound|inbound) (?:wires?|payments?)\b|\bwires? (?:log|register|report|list|transfers?)\b/,
+    beside: [
+      /^(?:payees?|beneficiary|counterparty|paid to|received from|from|to|name)$/,
+      /^(?:description|details|narrative|for|purpose|memo|particulars)$/,
+      /^(?:reference|ref)$/,
+      GOES_OUT,
+      COMES_IN,
+      BALANCE,
+      /^(?:cleared|cleared on|value date|booking date)$/,
+      /^(?:(?:from|to|our|debit|credit|bank) )?account$/,
       /^approv(?:ed|al|er)s?(?: (?:by|\d))?$|^(?:first|second) approv(?:al|er)$|^released(?: by)?$/,
     ],
+    rulesOut: [...BANK_LINES.rulesOut, 'client_commitment'],
+    unlessNamed: true,
   },
   {
     // A bank says what goes in and out where a fund says what was called and distributed.

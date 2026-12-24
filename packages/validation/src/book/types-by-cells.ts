@@ -45,6 +45,7 @@ function saysWhat(
   at: number,
   amounts: readonly number[],
   types: TermWords,
+  others?: ReadonlyMap<number, string>,
 ): boolean {
   const { grid, header, end, repeats } = table;
   let named = 0;
@@ -53,6 +54,8 @@ function saysWhat(
   for (let row = header + 1; row < end; row += 1) {
     const cells = grid.rows[row] ?? [];
     const text = cells[at]?.text ?? '';
+    // What is paid to an auditor is no payment of the list, and says so in words of its own.
+    if (others?.has(row) === true) continue;
     const given = amounts.flatMap((amount) => amountIn(cells[amount]) ?? []);
     if (repeats.has(row) || given.length === 0) continue;
     for (const amount of given) if (!D(amount).isZero()) signs.add(D(amount).isNegative());
@@ -98,10 +101,11 @@ export function typeByCells(
   if (amount === undefined) return null;
   const named = uses.find(({ field }) => field === 'flowType');
   if (named?.strength === 'given') return null;
+  const others = uses.find((use) => use.others !== undefined)?.others;
   const isOne = (use: ColumnUse): boolean => {
     const { numbers, dates, filled } = contentsOf(use);
     if (filled === 0 || numbers > 0 || dates > 0) return false;
-    return saysWhat(table, use.column.index, [amount.column.index], types);
+    return saysWhat(table, use.column.index, [amount.column.index], types, others);
   };
   // "Type" over instruments, beside a remark that says what moved.
   if (named !== undefined && isOne(named)) return null;

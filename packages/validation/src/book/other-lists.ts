@@ -49,7 +49,7 @@ const KNOWN_FOR_CERTAIN: ReadonlySet<BookKind> = new Set<BookKind>([
  * under its dates. That it is known for what it is says more. What a table adds up by is said as
  * it is: a trial balance is no list of bank accounts.
  */
-const UNKNOWN: ReadonlySet<string> = new Set([
+export const UNKNOWN: ReadonlySet<string> = new Set([
   'not_recognized',
   'which_kind',
   'which_way',
@@ -296,6 +296,8 @@ function weigh(subject: Subject, list: List): Found | null {
   if (unless !== undefined && columns.some(({ heading }) => unless.test(heading))) return null;
   if (namesNone === true && columns.some(({ use }) => NAMES_INVESTMENT.has(use?.field ?? '')))
     return null;
+  const isOfWhom = ({ use }: Looked): boolean => use?.field === 'company' || use?.field === 'fund';
+  if (subject.unlessNamed === true && columns.some(isOfWhom)) return null;
 
   const line = called === undefined ? undefined : lines.find(({ plain }) => called.test(plain));
   const cell = subject.cells === undefined ? null : cellsThatTell(list, subject.cells);

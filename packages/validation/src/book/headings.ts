@@ -16,6 +16,8 @@ import {
   LEFT_OUT,
   LEFT_OUT_EVERYWHERE,
   OF_ONE_PERIOD,
+  PIVOT_FIGURES,
+  PIVOT_ROWS,
   RUNNING,
   SHARED,
   SHEET_NAMES,
@@ -354,8 +356,10 @@ function howKnown(heading: Heading): Certainty {
   // "At entry" over figures says when they are of, and "Budget" that they are planned. That a
   // field has the name too makes no row of headings of it: where it is one, others that are known
   // stand beside it.
-  const { core, flags } = heading;
+  const { core, flags, text } = heading;
   if (core === '' && (flags.has('entry') || flags.has('forecast'))) return null;
+  // No kind has a place for "Row Labels", and nothing else than a pivot table is headed so.
+  if (PIVOT_ROWS.test(text) || PIVOT_FIGURES.test(text)) return 'certain';
   const { look, fields } = wordsOfEveryKind();
   let best: 'loose' | null = null;
   for (const core of [heading.key, ...coresOf(heading)]) {
