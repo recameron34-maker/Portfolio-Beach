@@ -1,7 +1,7 @@
 import { D } from '@pb/calc';
 import type { BookFinding, BookSheet } from '@pb/contracts';
 import { normalizeName } from '../linking.js';
-import { datesIn } from './beside-name.js';
+import { withoutDays } from './beside-name.js';
 import { isCompanyLike, isFundLike, isNumbered, isVehicleLike } from './contents.js';
 import { isSameVehicle, wordsOfName } from './names.js';
 import { NO_PAYMENT } from './no-payment.js';
@@ -182,13 +182,6 @@ function listOf(sheet: BookSheet, rows: readonly BookReadRow[], input: PaidTwice
 }
 
 /* ---- Names ---- */
-
-/** A name without the days in it, "Wires 15 October 2026", for what else it says. */
-function withoutDays(name: string): string {
-  const { dates, words } = datesIn(name);
-  const own = new Set(dates.flatMap(({ text }) => text.split(' ')));
-  return own.size === 0 ? name : words.filter((word) => !own.has(word)).join(' ');
-}
 
 /**
  * Whether one name is the other, written shorter: "Cedar" for "Trial Cedar Holdings". A letter or

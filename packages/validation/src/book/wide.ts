@@ -42,6 +42,7 @@ import type { GridTable, TableColumn } from './table.js';
 import { noneNamed, nowhereByDate, rowsByDate, wordsUnderDates } from './under-dates.js';
 import type { UnderDates } from './under-dates.js';
 import { isUnplaced } from './values.js';
+import { sayNotFinal, wordsBehindDays } from './word-behind-day.js';
 
 /*
  * A sheet with a column for each date (decision 0041, D7): one figure, or a few, of many
@@ -199,11 +200,15 @@ class Wide {
       return numbers * 2 > filled;
     });
     const { kept, reasons } = datedColumns(table.columns);
+    const unknown = wordsBehindDays(kept.filter((column) => !this.isGiven(column)));
     // "Called in Q3" between the balances of two quarter ends is no balance of the later one.
     this.kept = kept.filter(
-      (column) => !late.has(column) && (this.isGiven(column) || !this.moved.has(column.index)),
+      (column) =>
+        !late.has(column) &&
+        !unknown.has(column) &&
+        (this.isGiven(column) || !this.moved.has(column.index)),
     );
-    this.reasons = new Map([...reasons, ...late]);
+    this.reasons = new Map([...reasons, ...unknown, ...late]);
     this.plain = table.columns.filter(({ heading }) => heading.period === null);
     this.once = this.plain.filter(({ heading }) => isAmount(heading));
   }
@@ -461,6 +466,7 @@ class Wide {
         ...said.values(),
         ...ofEach,
         ...given.flatMap((use) => sayLatest(use, latest)),
+        ...sayNotFinal(columns),
       ],
       asked,
     };

@@ -742,6 +742,7 @@ export const HOW_MANY = 'it says how many there are, which the portal counts its
 export const EXCHANGE_RATE =
   'it is an exchange rate, and amounts are kept in the currency they are given in';
 export const FORECAST = 'it is a forecast, not a figure on record';
+const ESTIMATE = 'it is an estimate, not a figure on record';
 /** A total that grows down a ledger, whose lines are each recorded. */
 export const RUNNING = 'it adds up the lines so far, and each line is recorded';
 export const OF_ONE_PERIOD =
@@ -1064,7 +1065,7 @@ export const FLAG_REASONS: Readonly<Record<Exclude<HeadingFlag, 'local' | 'base'
   change: 'it is a change, worked out from other figures',
   entry: 'it is what it was at entry',
   forecast: FORECAST,
-  estimate: FORECAST,
+  estimate: ESTIMATE,
   'part year': PART_OF_A_YEAR,
 };
 

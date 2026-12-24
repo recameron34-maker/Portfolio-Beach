@@ -136,6 +136,11 @@ const FLAG_WORDS: readonly (readonly [HeadingFlag, RegExp])[] = [
     /\b(?:(?:re)?forecast(?:s|ed)?|fcst|budget(?:s|ed)?|projected|projections?|(?<!\b(?:pension|retirement|superannuation|provident|benefits?|welfare|savings) )plan|planned)\b/g,
   ],
   ['estimate', /\b(?:est|estimate|estimated)\b/g],
+  // A number given before the statement is in. "Trial Flash Foods" is a name.
+  [
+    'estimate',
+    /^\s*flash\s*$|\bflash(?=\s+(?:numbers?|figures?|values?|valuation|results?|report|navs?|fmv|marks?)\b)|(?<=\b(?:numbers?|figures?|values?|valuation|results?|navs?|fmv|marks?|revenue|ebitda)\s+)flash\b/g,
+  ],
   ['part year', /\b(?:year to date|ytd|quarterly|monthly|annualized|annualised|run rate)\b/g],
   [
     'local',
