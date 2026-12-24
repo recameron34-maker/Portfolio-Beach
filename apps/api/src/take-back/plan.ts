@@ -3,6 +3,7 @@ import { canonicalJson } from '@pb/contracts';
 import type { Tx } from '@pb/db';
 import { contentHashOf } from '../intake/stage.js';
 import { asArray, micros } from './catalog.js';
+import { withFirstDates } from './first-dates.js';
 import { gather, rowsOf } from './gather.js';
 import type { AddedRow, ChangedRow, Image, LostRow, Row, Written } from './gather.js';
 import { PAPER_PAIR, whatRests } from './rests.js';
@@ -28,7 +29,8 @@ export interface Plan {
   written: Written;
   /** The rows that leave the book: the file's own, and what the app made along with them. */
   leaves: ReadonlyMap<RowKey, Row>;
-  returns: ReadonlyMap<RowKey, { row: ChangedRow; columns: ReadonlyMap<string, Return> }>;
+  /** What goes back. A position that stays may be among them, with the day it began (first-dates.ts). */
+  returns: ReadonlyMap<RowKey, { row: Row; columns: ReadonlyMap<string, Return> }>;
   /** Rows an approval took out of a draft that come back as they were. */
   restored: readonly LostRow[];
   /** What stays of the file, each with the row of it that something rests on. */
@@ -118,7 +120,7 @@ function returnsOf(
   changed: Iterable<ChangedRow>,
   stays: ReadonlyMap<RowKey, RowKey>,
 ): Plan['returns'] {
-  const out = new Map<RowKey, { row: ChangedRow; columns: Map<string, Return> }>();
+  const out = new Map<RowKey, { row: Row; columns: Map<string, Return> }>();
   for (const row of changed) {
     if (stays.has(row.key)) continue;
     const columns = new Map<string, Return>();
@@ -197,7 +199,12 @@ export async function planOf(tx: Tx, fileId: string): Promise<Plan> {
   for (const row of along.values())
     if (!stays.has(row.key) && idsIn(row).some((id) => gone.has(id))) leaves.set(row.key, row);
 
-  const returns = returnsOf(changed.values(), stays);
+  const returns = await withFirstDates(tx, fileId, {
+    written,
+    leaves,
+    stays,
+    returns: returnsOf(changed.values(), stays),
+  });
   const restored = await restoredOf(tx, written, staying);
   const again = [...expectedAgain].flatMap(([id, paper]) => (leaves.has(paper) ? [id] : []));
   again.push(...(await answeredBy(tx, returns, written.times)));
