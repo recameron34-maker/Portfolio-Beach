@@ -2,7 +2,7 @@
 
 Decision 0041 says what this is and why. This folder is the plan of the parts that were not built on 2026-12-22, one file for each, so that anyone can go on from here. A part's file is removed by the change that builds it.
 
-**How a part is built.** One branch, one builder, tests first, then one other reader who tries to break it and fixes what is found, then it joins the next release. The rules are in `common.md`, `wave2.md`, `wave3.md` and `later.md`, what the part about sales offers in `sales.md`; the reader's rules are in `review3.md`. Paths that begin with `<scratch>` were on the machine that wrote them and are gone; what they held is made up again when it is needed.
+**How a part is built.** One branch, one builder, tests first, then one other AI agent that tries to break it and fixes what is found, then it joins the next release. The rules are in `common.md`, `wave2.md`, `wave3.md` and `later.md`, what the part about sales offers in `sales.md`; the reader's rules are in `review3.md`. Paths that begin with `<scratch>` were on the machine that wrote them and are gone; what they held is made up again when it is needed.
 
 | Round | Part | File | Branch | Migration | Decision | Rests on |
 |---|---|---|---|---|---|---|
@@ -32,8 +32,8 @@ The decisions are texts of decision 0041. Next free after these: migration 0105,
 
 | Part | Branch, pull request | Where it is |
 |---|---|---|
-| Deals in full | `pb/86-deals`, 111 | Built, all checks green; a second person reads it |
-| More than one currency | `pb/86-currencies`, 132 | Built; a second person reads it |
+| Deals in full | `pb/86-deals`, 111 | Built, all checks green; a second AI agent reads it |
+| More than one currency | `pb/86-currencies`, 132 | Built; a second AI agent reads it |
 | A clean record | `pb/86-clean-record`, 131 | Being built |
 | One ledger, sales, companies across vehicles, capital left, limits | `pb/86-ledger`, 135 | Being built |
 | Papers read further | `pb/86-read-more`, 138 | Being built |

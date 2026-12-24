@@ -3218,7 +3218,7 @@ The second reviews of the parts that were live ended while the sales part was be
 
 ### Session 74 (2026-12-23): issue 86, what holds no record puts none on record (decision 0041 D51, first part)
 
-**What was asked.** The owner loads the firm's own files from this morning on. The reader had been tried with the files we thought of. So four people who did not know its rules wrote about 480 made-up sheets the way a team keeps them and said what came out wrong. Three have reported so far: 113 faults. This release has the gravest of them; five builders have the rest.
+**What was asked.** The owner loads the firm's own files from this morning on. The reader had been tried with the files we thought of. So four AI agents that were not told its rules wrote about 480 made-up sheets the way a team keeps them and said what came out wrong. Three have reported so far: 113 faults. This release has the gravest of them; five builders have the rest.
 
 **What a person sees now that is different.**
 
@@ -3276,7 +3276,7 @@ The second reviews of the parts that were live ended while the sales part was be
 
 ### Session 77 (2026-12-23): issue 86, the file reader takes no rubbish (decision 0041 D51, the first part)
 
-**What was asked.** The owner's team loads its own spreadsheets. Most of what a team keeps holds no record of the portal, and most people press the button without reading every line. Four people who did not know the reader's rules wrote 491 made-up files (711 sheets) as such a team keeps them. The reader read 486 of the sheets, and offered 2,545 records.
+**What was asked.** The owner's team loads its own spreadsheets. Most of what a team keeps holds no record of the portal, and most people press the button without reading every line. Four AI agents that were not told the reader's rules wrote 491 made-up files (711 sheets) as such a team keeps them. The reader read 486 of the sheets, and offered 2,545 records.
 
 **What was wrong.** Task lists, bank accounts and bills became deals, investments or payments. Tables that add the book up by sector, year or sponsor became values of a company called after the file. A proposal the committee had declined became a commitment. The size of a deal on offer was taken for our own amount. What a sponsor's fund holds became ours. A call with its fee and its total on one row was counted twice, and today's value at the end of the working of a return was money received.
 
@@ -3290,9 +3290,24 @@ The second reviews of the parts that were live ended while the sales part was be
 
 **Joined.** The five touched the same places in the reader. Where two of them had a rule for the same thing it is one rule now, and four rules were added while joining: rows of nothing but our own vehicles hold nothing to record; the one investment a list is about is told from its title; the allocation of a deal to our vehicles is read as holdings; a page with labels never takes its name from the file.
 
-**Verified.** The numbers of the last run are in the pull request. Of the same 711 sheets the reader now reads 376 and offers 1,759 records. Four people with fresh eyes go through every one of the files before the second part is released, and their counts stand in that pull request.
+**Verified.** The numbers of the last run are in the pull request. Of the same 711 sheets the reader now reads 376 and offers 1,759 records. Four more AI agents go through every one of the files before the second part is released, and their counts stand in that pull request.
 
 **Left open.** Tables with the vehicles, clients, companies, funds, years or days across the top are still left out with words: the second part. The reader has no clock, so a day still to come raises no doubt. Revenue by quarter that does not say how long it covers is still read as twelve months, with a request to check it. A vehicle of ours that is called like any sponsor's fund, with nothing else on the sheet that says it is ours, gets a question it did not get before. Names already on record cannot help the reader yet.
+
+### Session 78 (2026-12-24): issue 86, an easy first sign-in (decision 0043)
+
+The owner wants to come in the first time without the key of 43 characters, and wants it easy for colleagues and still safe.
+
+**Built.**
+- *The owner, the first time:* on a portal nobody has come into yet, their own password is enough to begin. The page draws one code to scan with an authenticator app, asks for the six digits, and the portal is open. The same step takes the name of the firm.
+- *The owner, from then on:* the password and the six digits. The password alone opens nothing, sets up no second phone and shows no key.
+- *Colleagues:* an invitation is a message with a link and three steps, ready to copy. The code in it stands behind the `#`, which reaches no server.
+- *Guesses:* wrong passwords are counted for each address and for everybody together, and never hold up the full key or a colleague's link.
+- *Where it is explained:* `ChatGPT/hosting/README.md`, "Signing in", also with what to do when the site does not know the password.
+
+**Verified.** The numbers stand in the pull request. The code to scan was read back off the screen in a browser, and in the tests by a reader written apart from the maker. Two AI agents reviewed the sign-in, as a stranger and as the owner with colleagues; what they found and what became of it stands in decision 0043. No person has reviewed it. Earlier entries, decision 0041 and the handoff page called such agents people; that is put right.
+
+**Left open.** Passkeys, and a place the portal knows, so that the limit for everybody cannot keep the owner's password out: the next part.
 
 ### Session 79 (2026-12-24): issue 86, how investor relations collects its client details
 
