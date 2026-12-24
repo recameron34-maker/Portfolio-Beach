@@ -238,6 +238,7 @@ export const KEEPS_AMOUNTS = [
   'mon.cash_flow',
   'mon.position_statement',
   'mon.capital_notice',
+  'mon.capital_event',
   'mon.trade_ticket',
   'mon.valuation',
   'mon.quarterly_performance',
@@ -247,6 +248,7 @@ export const KEEPS_AMOUNTS = [
   'mon.holding_movement',
   'deal.opportunity',
   'deal.ic_decision',
+  'deal.allocation',
   'deal.closing',
 ] as const satisfies readonly NamedKind[];
 const KEPT_IN = sql.join(
