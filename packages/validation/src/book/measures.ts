@@ -1,4 +1,4 @@
-import { currencyNamed } from './currencies.js';
+import { currencyNamed, currencyOfCell } from './currencies.js';
 import { headingKey, namesTwo, readHeading } from './headings.js';
 import type { Unit } from './values.js';
 
@@ -98,6 +98,14 @@ export function measureOf(phrase: string): Measure | null {
     oddUnit: isOdd ? text : null,
     noCurrency: isOpen ? text : null,
   };
+}
+
+/** What a cell says that gives a currency, alone or with the unit of the amounts: "EUR", "EUR m"; null for any other. */
+export function measureOfCell(text: string): Measure | null {
+  const named = currencyOfCell(text);
+  if (named !== null) return { ...NO_MEASURE, currency: named };
+  const said = measureOf(text);
+  return (said?.currency ?? null) === null ? null : said;
 }
 
 const BRACKETED = /[([]([^()[\]]*)[)\]]/g;

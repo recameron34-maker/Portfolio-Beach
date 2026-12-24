@@ -9,12 +9,13 @@ import type { TotalSaid } from './totals.js';
 /*
  * Amounts under several currencies that are all in one (decision 0041, D26). A list often says in
  * a column, or in the headings over its groups, what each investment is in, beside amounts that
- * somebody converted already. Read by those, dollars would go on record as euros. Three things in
+ * somebody converted already. Read by those, dollars would go on record as euros. Four things in
  * a file speak against it. A total that adds up such rows does, because euros and dollars have no
  * sum; but a spreadsheet adds up anything, so it settles it only where the one currency is named
- * as well. A title that names one does, though it can be about something else. And a column of
- * exchange rates does: each is a rate to use, or one that was used. What the file does not settle
- * is asked once, and only the rows wait that would be read otherwise.
+ * as well. A title that names one does, though it can be about something else. A column of
+ * exchange rates does: each is a rate to use, or one that was used. And so does a heading over the
+ * currencies that calls them something else, "Region". What the file does not settle is asked
+ * once, and only the rows wait that would be read otherwise.
  */
 
 /** A list as the file has it, with the rows that a person leaves out: its totals add those up too. */
@@ -33,8 +34,8 @@ export interface OneCurrencyInput extends ListSaid {
   bookCurrency: string;
   /** What a person said of it: all in "one", or "each" in its own. */
   answer: string | null;
-  /** What gives the rows their currencies, and its cell: 'column C, "Currency",'. */
-  column?: { words: string; cell: string } | undefined;
+  /** What gives the rows their currencies, and its cell: 'column C, "Currency",'; `isUncalled` when no heading says so. */
+  column?: { words: string; cell: string; isUncalled?: boolean } | undefined;
   /** That column is known to be of the amounts. */
   isOfAmounts: boolean;
 }
@@ -207,7 +208,9 @@ function inOne(
         ? `${open.from} says "${open.value}"`
         : rates !== undefined
           ? `${rates} gives exchange rates`
-          : null;
+          : input.column?.isUncalled === true
+            ? 'no heading says what currency the amounts are in'
+            : null;
   // One total of them all speaks of the same amounts as a title, so only one of the two is right.
   const isOfTotal = others.every(
     ({ row }) => (row.column?.code ?? row.over?.named ?? null) === null,

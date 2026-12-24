@@ -78,8 +78,12 @@ export interface CurrencyInput {
   rates?: string | undefined;
   /** What a person said of the amounts: all in "one", or "each" in its own. */
   answer?: string | null;
-  /** The column of the currencies: 'column C, "Currency",'. */
-  column?: { words: string; cell: string } | undefined;
+  /**
+   * The column of the currencies: 'column C, "Currency",'. One that is not headed as such can name
+   * only those that are not in the usual one: "Capital call" over "Capital call (EUR)". Where it is
+   * headed as something else, they need not be those of the amounts at all.
+   */
+  column?: { words: string; cell: string; isOfSome?: boolean; isUncalled?: boolean } | undefined;
   /** That column is known to be of the amounts, as in the entry workbook. */
   isOfAmounts?: boolean;
 }
@@ -503,7 +507,7 @@ export function settleCurrencies(input: CurrencyInput): CurrenciesSettled {
         unsaid: { by: 'book' },
       };
     }
-    if (others.length > 1) {
+    if (others.length > 1 || input.column?.isOfSome === true) {
       const what =
         column === undefined
           ? 'nothing in the row names a currency'

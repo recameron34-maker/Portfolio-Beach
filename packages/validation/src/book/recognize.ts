@@ -149,6 +149,8 @@ export interface ColumnUse {
   unsettled?: true;
   /** The cells are values of the field, as far as they can be looked at. */
   bears?: boolean;
+  /** Only the cells say what it is, whatever stands over them. */
+  byCells?: true;
   /** The names are taken for companies or funds one by one: no heading says which. */
   either?: true;
   /** The day its heading gives, on a sheet with a column for each date. */
