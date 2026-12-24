@@ -383,6 +383,11 @@ async function everyPage(person, addresses, at) {
  */
 async function signIn(person, office, { password, link, organization }) {
   const { page, complaints } = person;
+  if (link !== undefined) {
+    await page.goto(link.slice(0, -9));
+    await page.getByText('This link is not whole.').waitFor();
+  }
+  // The whole link in the same tab changes only what stands behind the #.
   await page.goto(link ?? `${AREA}/app/`);
   if (password !== undefined) await page.getByLabel('Password or access code').fill(password);
   await page.getByRole('button', { name: 'Continue' }).click();
@@ -397,8 +402,14 @@ async function signIn(person, office, { password, link, organization }) {
     .fill(await office.timeCode(key, Math.floor(Date.now() / 30_000)));
   // The sign-in page itself comes with a refusal, which is right.
   complaints.splice(0);
-  await page.getByRole('button', { name: 'Finish' }).click();
+  // Pressed twice, as people do, while the first answer is on its way.
+  await page.route('**/secret/team/verify', async (route) => {
+    await new Promise((done) => setTimeout(done, 400));
+    await route.continue();
+  });
+  await page.getByRole('button', { name: 'Finish' }).dblclick();
   await look(person, 'The portal as it opens');
+  await page.unroute('**/secret/team/verify');
 }
 
 /** Gives a file to Add files and opens what was read of it. */

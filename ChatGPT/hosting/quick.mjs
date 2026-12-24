@@ -62,9 +62,14 @@ export async function quickLogin(env, verifier, code) {
   return remaining > 0 ? { session: result.until - lifetime + '.quick.' + token, remaining } : null;
 }
 
-/** Whether this is the Lab's code. Asking opens nothing and counts nothing: the portal counts. */
+/**
+ * Whether this is the Lab's code, or null when the Lab does not answer. Asking opens nothing and
+ * counts nothing: the portal counts.
+ */
 export async function quickCompare(env, verifier, code) {
-  return valid(code) && (await call(env, verifier, 'compare', { code }))?.ok === true;
+  if (!valid(code)) return false;
+  const answer = await call(env, verifier, 'compare', { code });
+  return answer && answer.ok === true;
 }
 
 export async function quickSession(env, verifier, session, logout = false) {

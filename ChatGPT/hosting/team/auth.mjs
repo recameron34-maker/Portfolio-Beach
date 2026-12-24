@@ -45,6 +45,11 @@ export async function timeCode(seed, step) {
   return String((mac.getUint32(mac.getUint8(19) & 15) & 0x7fffffff) % 1000000).padStart(6, '0');
 }
 const expired = { status: 401, error: 'Sign in again with your individual PE code.' };
+/** What the firm or team may be called. */
+export const firmNamed = (name) =>
+  typeof name === 'string' && /^[\p{L}\p{M}\p{N} .,&'’()/-]{1,48}$/u.test(name.trim());
+export const firmRule =
+  'Enter the name of your firm or team with up to 48 letters, numbers, spaces, commas, points, brackets, & and hyphens.';
 /**
  * How long a person's sign-in is paused after this many wrong codes in a row: after every fifth,
  * for five minutes at first and then for twice as long as the time before, up to a day. With five
@@ -69,8 +74,11 @@ export async function authenticate(db, command, digest, token, nextDigest) {
     // A sign-in begins with a key or a code of 43 characters, which nobody guesses, or with the
     // owner's own password. Never exchange a Lab session or challenge for a PE session.
     const short = !digest;
+    let who = null;
     if (short) {
-      const { right, pause } = await checkPassword(db, command, now);
+      const { right, pause, askLab, address } = await checkPassword(db, command, now);
+      who = address;
+      if (askLab) return { askLab };
       if (pause) return paused(now + pause, now, true);
       if (!right) return expired;
     }
@@ -111,7 +119,7 @@ export async function authenticate(db, command, digest, token, nextDigest) {
     // The door the person came through, by its place in the routes' list of doors.
     const door = Number(input.door) || 0;
     if (short) {
-      sql.exec('INSERT INTO begun VALUES(?,?,?,?)', nextDigest, candidate, until, door);
+      sql.exec('INSERT INTO begun VALUES(?,?,?,?,?)', nextDigest, candidate, until, door, who);
       sql.exec(
         'DELETE FROM begun WHERE digest NOT IN (SELECT digest FROM begun ORDER BY rowid DESC LIMIT 100)',
       );
@@ -164,13 +172,8 @@ export async function authenticate(db, command, digest, token, nextDigest) {
   };
   if (operation === 'challenge') return setup;
   const name = input.organization?.trim();
-  if (setup.organization && !/^[\p{L}\p{M}\p{N} .,&'’()/-]{1,48}$/u.test(name || ''))
-    return {
-      ...setup,
-      status: 422,
-      error:
-        'Enter the name of your firm or team with up to 48 letters, numbers, spaces, commas, points, brackets, & and hyphens.',
-    };
+  if (setup.organization && !firmNamed(name))
+    return { ...setup, firm: name, refused: 'organization', status: 422, error: firmRule };
   const tick = Math.floor(now / 30000);
   const match = (
     await Promise.all([tick, tick - 1, tick + 1].map(async (n) => [n, await timeCode(seed, n)]))
@@ -179,7 +182,8 @@ export async function authenticate(db, command, digest, token, nextDigest) {
     ...setup,
     firm: name,
     status: 422,
-    error: 'Check your authenticator. Enter a fresh six-digit code.',
+    error:
+      'Check your authenticator. Enter a fresh six-digit code. If fresh digits are refused again, set the date and time of your phone to automatic.',
   };
   // While an authenticator is being set up its key is on the page: there is nothing to guess.
   if (!match && !step.seed) return mistyped;

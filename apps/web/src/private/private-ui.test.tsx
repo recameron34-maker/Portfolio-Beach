@@ -529,6 +529,7 @@ describe('versions and team', () => {
       revoke: vi.fn(() => Promise.resolve()),
       extend: vi.fn(() => Promise.resolve()),
       rename: vi.fn(() => Promise.resolve()),
+      nameFirm: vi.fn(() => Promise.resolve()),
       activity: vi.fn(() =>
         Promise.resolve([{ at: 5, actor: 'Robin Sample', action: 'Signed in', detail: '' }]),
       ),
@@ -609,6 +610,25 @@ describe('versions and team', () => {
       await screen.findByText(/^Your name is Alex Example-Smith now, on what you did before/),
     ).toBeVisible();
     expect(teamChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("puts the firm's name right, at the top of every page", async () => {
+    const store = people(new SmallStore());
+    store.seat = { ...store.seat, role: 'owner' };
+    const desk = await deskOver(store);
+    show(desk, <TeamPage />);
+    const field = screen.getByRole('textbox', { name: 'Name of the firm or team' });
+    expect(field).toHaveValue('Example Capital');
+    const save = screen.getByRole('button', { name: "Save the firm's name" });
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.clear(field);
+    await userEvent.type(field, ' Example Capital (Sample) ');
+    await userEvent.click(save);
+    expect(
+      await screen.findByText(/^The name is Example Capital \(Sample\) now\. Colleagues see it/),
+    ).toBeVisible();
+    expect(store.nameFirm).toHaveBeenCalledWith('Example Capital (Sample)');
+    expect(desk.view.organization).toBe('Example Capital (Sample)');
   });
 
   /** The page of the owner, over two versions somebody else saved. */
@@ -919,6 +939,7 @@ describe('versions and team', () => {
       'Saved versions',
       'People with access',
       'Your name',
+      "Your firm's name",
       "Your firm's logo",
       'Access and sign-in activity',
     ]);

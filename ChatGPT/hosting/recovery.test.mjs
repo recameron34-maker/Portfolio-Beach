@@ -44,7 +44,7 @@ test('the lines make a new key each time, and the digest the site knows it by', 
 });
 
 test('an owner without the authenticator sets a new key and pairs again, and what is saved stays', async (t) => {
-  const at = office();
+  const at = office({ lab: 'beach7' });
   t.after(at.close);
   const before = await at.signIn(at.owner);
   await at.post('rename', { alias: 'Sample Owner' }, before.cookie);
@@ -110,6 +110,16 @@ test('an owner without the authenticator sets a new key and pairs again, and wha
   // The new seat is called "Owner" until the owner says the name again.
   assert.equal(state.alias, 'Owner');
   await at.post('rename', { alias: 'Sample Owner' }, after.cookie);
+  assert.equal((await opened(at, 'pulse', after.cookie)).alias, 'Sample Owner');
+  // The name of the firm can be put right, by the owner alone.
+  const firm = (organization, cookie) => at.post('rename', { organization }, cookie);
+  assert.equal((await firm('Another Name', colleague.cookie)).status, 403);
+  assert.equal((await firm('<b>', after.cookie)).status, 422);
+  assert.equal((await firm(' Example Capital Partners (Sample) ', after.cookie)).status, 200);
+  assert.equal(
+    (await opened(at, 'state', after.cookie)).organization,
+    'Example Capital Partners (Sample)',
+  );
   assert.equal((await opened(at, 'pulse', after.cookie)).alias, 'Sample Owner');
 
   // The password is set again with the new key.

@@ -526,39 +526,38 @@ function People(): ReactNode {
   );
 }
 
-function YourName(): ReactNode {
-  const desk = useDesk();
-  const { seat } = useDeskView();
-  const [name, setName] = useState(seat.name === 'Owner' ? '' : seat.name);
+interface Naming {
+  title: string;
+  about: string;
+  label: string;
+  /** As many letters as the store takes. */
+  most: number;
+  now: string;
+  button: string;
+  save: (name: string) => Promise<void>;
+  done: (name: string) => string;
+}
+
+/** A name that the owner puts right. */
+function Named({ title, about, label, most, now, button, save, done }: Naming): ReactNode {
+  const [name, setName] = useState(now);
   const [said, say] = useState<Outcome | null>(null);
-  const teamAgain = useTeamAgain();
-  const rename = useAction(
-    say,
-    async (alias: string) => {
-      await desk.server.rename(alias);
-      teamAgain();
-    },
-    (_result, alias) =>
-      `Your name is ${alias} now, on what you did before as well. Until your next visit this page still shows the old one, and the versions saved so far keep it.`,
-  );
+  const change = useAction(say, save, (_result, given) => done(given));
   return (
     <Card>
-      <SectionHeader>Your name</SectionHeader>
-      <p className="pb-meta">
-        The audit trail and the approvals show this name. Use your own, so a reader knows who it
-        was.
-      </p>
+      <SectionHeader>{title}</SectionHeader>
+      <p className="pb-meta">{about}</p>
       <form
         className="pb-team-form"
         onSubmit={(event) => {
           event.preventDefault();
-          if (name.trim() !== '') rename.run(name.trim());
+          if (name.trim() !== '') change.run(name.trim());
         }}
       >
-        <Field label="Name">
+        <Field label={label}>
           <Input
             value={name}
-            maxLength={40}
+            maxLength={most}
             onChange={(_event, data) => {
               setName(data.value);
             }}
@@ -566,13 +565,55 @@ function YourName(): ReactNode {
         </Field>
         <Button
           type="submit"
-          disabledFocusable={rename.busy || name.trim() === '' || name.trim() === seat.name}
+          disabledFocusable={change.busy || name.trim() === '' || name.trim() === now}
         >
-          Save the name
+          {button}
         </Button>
       </form>
       <Said said={said} />
     </Card>
+  );
+}
+
+function YourName(): ReactNode {
+  const desk = useDesk();
+  const { seat } = useDeskView();
+  const teamAgain = useTeamAgain();
+  return (
+    <Named
+      title="Your name"
+      about="The audit trail and the approvals show this name. Use your own, so a reader knows who it was."
+      label="Name"
+      most={40}
+      now={seat.name === 'Owner' ? '' : seat.name}
+      button="Save the name"
+      save={async (alias) => {
+        await desk.server.rename(alias);
+        teamAgain();
+      }}
+      done={(alias) =>
+        `Your name is ${alias} now, on what you did before as well. Until your next visit this page still shows the old one, and the versions saved so far keep it.`
+      }
+    />
+  );
+}
+
+function FirmName(): ReactNode {
+  const desk = useDesk();
+  const { organization } = useDeskView();
+  return (
+    <Named
+      title="Your firm's name"
+      about="It stands at the top of every page, as long as there is no logo."
+      label="Name of the firm or team"
+      most={48}
+      now={organization}
+      button="Save the firm's name"
+      save={(name) => desk.nameFirm(name)}
+      done={(name) =>
+        `The name is ${name} now. Colleagues see it the next time they open the portal.`
+      }
+    />
   );
 }
 
@@ -744,6 +785,7 @@ export default function TeamPage(): ReactNode {
         <>
           <People />
           <YourName />
+          <FirmName />
           <FirmLogo />
         </>
       ) : null}

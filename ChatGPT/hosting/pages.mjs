@@ -213,7 +213,7 @@ export function portalGate(alert = '', door = '/app', enroll = false) {
     enroll ? 'Pair your authenticator' : 'Private equity',
     `<p class="intro">${enroll ? 'This portal has been in use, and no authenticator is paired with it now. To pair one, enter the full key from your private PE owner file. From then on your password and the six digits are enough again.' : 'Sign in to your team&#39;s portal. The six digits from your authenticator app come next.'}</p>
  ${alert ? '<p role="alert">' + alert + '</p>' : ''}
- <form method="post" action="/secret/team${door}/unlock">
+ <form method="post" action="/secret/team${door}/unlock">${enroll ? '<input type="hidden" name="pairing" value="1">' : ''}
  <label for="code">${enroll ? 'Full PE owner key' : 'Password or access code'}</label><div class="actions"><input id="code" name="code" type="password" required maxlength="2000" autocomplete="current-password">
  <button>Continue</button></div></form><p class="hint">${enroll ? 'Keep your full key private: it is the way back when a phone or a password is lost.' : 'Were you invited? Open the link you were given, or paste it here. For the owner: your own password, and the full key always works too.'}</p>`,
   );
@@ -226,17 +226,39 @@ function pairing(setupKey, name) {
   const issuer = encodeURIComponent('Portfolio Beach PE');
   return `otpauth://totp/${issuer}:${encodeURIComponent(letters.join('').trim())}?secret=${setupKey}&issuer=${issuer}`;
 }
-export function verifyGate({ setupKey, name, organization, firm = '', error }) {
-  const alert = error ? '<p role="alert">' + error + '</p>' : '';
+const signs = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
+/**
+ * Asks for the six digits, and the first time shows what to pair with. `refused` is the field that
+ * `error` is about: the keyboard starts there, so nobody has to look for why it did not work.
+ */
+export function verifyGate(
+  { setupKey, name = 'Owner', organization, firm = '', refused = 'otp', error },
+  nonce,
+) {
+  const alert = error ? '<p role="alert" id="refused">' + error + '</p>' : '';
+  const led = (field) =>
+    error && refused === field ? ' autofocus aria-invalid="true" aria-describedby="refused"' : '';
+  // Sent once: a second press would end the sign-in that the first one completes.
   const form = `<form method="post" action="/secret/team/verify">
-  ${organization ? '<label for="organization">Name of your firm or team</label><input id="organization" name="organization" value="' + firm.replaceAll('&', '&amp;') + '" maxlength="48" required autocomplete="organization">' : ''}
-  <label for="otp">Six-digit code</label><div class="actions"><input id="otp" name="otp" inputmode="numeric" pattern="[0-9]{3} ?[0-9]{3}" maxlength="7" required autocomplete="one-time-code"><button>${setupKey ? 'Finish' : 'Verify'}</button></div>
-  </form>`;
+  ${organization ? '<label for="organization">Name of your firm or team</label><input id="organization" name="organization" value="' + firm.replace(/[&<>"]/g, (sign) => signs[sign]) + '" maxlength="48" required autocomplete="organization"' + led('organization') + '>' : ''}
+  <label for="otp">Six-digit code</label><div class="actions"><input id="otp" name="otp" inputmode="numeric" pattern="[0-9]{3} ?[0-9]{3}" maxlength="7" required autocomplete="one-time-code"${led('otp')}><button>${setupKey ? 'Finish' : 'Verify'}</button></div>
+  </form>
+  <script nonce="${nonce}">
+   let sent = false;
+   const again = () => (sent = false);
+   document.querySelector('form').addEventListener('submit', (event) => {
+     if (sent) return event.preventDefault();
+     sent = true;
+     setTimeout(again, 15000);
+   });
+   addEventListener('pageshow', again);
+  </script>`;
   const again = '<a href="/secret/team/app/">Start again</a>';
   if (!setupKey)
     return peSignIn(
       'Verify your sign-in',
-      `<p>Open the Portfolio Beach PE entry in your authenticator app.</p>${alert}${form}<p class="hint">You have five minutes. ${again}</p>`,
+      `<p>Open the Portfolio Beach PE entry in your authenticator app.</p>${alert}${form}<p class="hint">You have five minutes. ${again}</p>
+ <p class="hint">Did you never finish setting up here? Then somebody used your password or your link before you, also when your app shows digits. If you were invited, tell the owner, who can remove that access and invite you again. If you are the owner, take the portal back with the steps in the README.</p>`,
     );
   const address = pairing(setupKey, name);
   return peSignIn(
@@ -268,12 +290,17 @@ export function invitedPage(nonce) {
  <p class="hint" id="invited">Paste the link you were given, if the field is empty.</p>
  <p class="hint">Keep the link: you sign in with it each time, together with the six digits from your phone.</p>
  <script nonce="${nonce}">
-   const code = location.hash.slice(1);
-   if (/^[\\w-]{43}$/.test(code)) {
+   function take() {
+     if (location.hash.length < 2) return;
+     const code = /^#([\\w-]{43})(?![\\w-])/.exec(location.hash)?.[1] ?? '';
      document.getElementById('code').value = code;
-     document.getElementById('invited').textContent = 'Your code is filled in. Choose Continue.';
+     document.getElementById('invited').textContent = code
+       ? 'Your code is filled in. Choose Continue.'
+       : 'This link is not whole. Copy all of it from the message, and paste it here.';
      history.replaceState(null, '', location.pathname);
    }
+   take();
+   addEventListener('hashchange', take);
  </script>`,
   );
 }

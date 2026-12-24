@@ -5,7 +5,7 @@ import { quickStore } from '../quick.mjs';
 // The full portal's saved books and files (decision 0041), kept in this same store.
 import { BookShelf, SHELF_ORIGIN, serveShelf } from '../../../apps/site/src/private/book-shelf.ts';
 
-import { authenticate } from './auth.mjs';
+import { authenticate, firmNamed, firmRule } from './auth.mjs';
 import { acceptable, keepPassword } from './password.mjs';
 const hour = 3600000;
 const encoder = new TextEncoder();
@@ -69,7 +69,7 @@ export class TeamBook {
     CREATE TABLE IF NOT EXISTS factors(seat TEXT PRIMARY KEY, seed TEXT, lastStep INTEGER, attempts INTEGER, blocked INTEGER);
     -- Sign-ins the owner's password has begun (decision 0043): they wait beside each other, so
     -- that whoever found out the password ends none of the owner's.
-    CREATE TABLE IF NOT EXISTS begun(digest TEXT PRIMARY KEY, candidate TEXT, expires INTEGER, portal INTEGER);
+    CREATE TABLE IF NOT EXISTS begun(digest TEXT PRIMARY KEY, candidate TEXT, expires INTEGER, portal INTEGER, who TEXT);
     -- Wrong passwords by address (as a digest) and in all, and wrong six digits after a password.
     CREATE TABLE IF NOT EXISTS tries(who TEXT PRIMARY KEY, wrong INTEGER, until INTEGER, at INTEGER);
     CREATE TABLE IF NOT EXISTS organization(id INTEGER PRIMARY KEY, name TEXT);
@@ -176,6 +176,12 @@ export class TeamBook {
       );
       if (operation === 'shortcut') {
         ensure(digest && digest === command.adminDigest, 401, 'Use the full PE owner key.');
+        // Said rather than done: the one in the settings would go on counting, unseen.
+        ensure(
+          !command.site,
+          409,
+          'The settings of the site hold your password (PE_OWNER_PASSWORD). Change it there, or take it away there first.',
+        );
         const chosen = command.input.shortcut || undefined;
         ensure(
           chosen === undefined || acceptable(chosen),
@@ -186,7 +192,7 @@ export class TeamBook {
           keepPassword(this.storage.kv, command.adminDigest, chosen),
         );
         // Whoever has the full key is the owner, whatever was tried before.
-        this.sql.exec('DELETE FROM tries');
+        this.sql.exec('DELETE FROM tries; DELETE FROM begun');
         return Response.json({ ok: true });
       }
       const generated = login || operation === 'verify' || operation === 'invite' ? token() : null;
@@ -321,8 +327,15 @@ export class TeamBook {
       return { code: generated, expires };
     }
     if (operation === 'rename') {
-      // The owner's seat is made with the name "Owner"; the record should name the person.
       ensure(admin);
+      if (input.organization !== undefined) {
+        ensure(firmNamed(input.organization), 422, firmRule);
+        const organization = input.organization.trim();
+        sql.exec('INSERT OR REPLACE INTO organization VALUES(1,?)', organization);
+        log('Firm named', organization);
+        return { organization };
+      }
+      // The owner's seat is made with the name "Owner"; the record should name the person.
       ensure(named(input.alias), 422, nameRule);
       const alias = input.alias.trim();
       ensure(

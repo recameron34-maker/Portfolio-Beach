@@ -82,7 +82,7 @@ test('who takes too long over the second step is told that, not that their code 
     ]) {
       assert.equal(late.status, 401);
       const page = await late.text();
-      assert.match(page, /can no longer be finished: it took too long, or you began another one/);
+      assert.match(page, /can no longer be finished: it took too long, you began another one/);
       assert.doesNotMatch(page, /expired or been removed/);
       assert.match(page, /action="\/secret\/team\/app\/unlock"/);
     }

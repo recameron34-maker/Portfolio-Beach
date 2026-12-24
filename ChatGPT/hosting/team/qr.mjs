@@ -93,19 +93,31 @@ const MASKS = [
 function hardness(cells) {
   const size = cells.length;
   let score = 0;
-  const lines = [...cells, ...cells.map((_, x) => cells.map((row) => row[x]))];
-  for (const line of lines) {
-    const text = line.map(Number).join('');
-    for (const run of text.match(/0{5,}|1{5,}/g) ?? []) score += run.length - 2;
-    for (let i = 0; i + 11 <= size; i += 1)
-      if (['10111010000', '00001011101'].includes(text.slice(i, i + 11))) score += 40;
-  }
-  for (let y = 0; y + 1 < size; y += 1)
-    for (let x = 0; x + 1 < size; x += 1)
-      if (new Set([cells[y][x], cells[y][x + 1], cells[y + 1][x], cells[y + 1][x + 1]]).size === 1)
-        score += 3;
-  const dark = cells.flat().filter(Boolean).length / (size * size);
-  return score + Math.floor(Math.abs(dark * 20 - 10)) * 10;
+  let dark = 0;
+  for (let i = 0; i < size; i += 1)
+    for (const down of [false, true]) {
+      let run = 0;
+      let last = 0;
+      let before;
+      for (let j = 0; j < size; j += 1) {
+        const cell = down ? cells[j][i] : cells[i][j];
+        run = cell === before ? run + 1 : 1;
+        before = cell;
+        if (run >= 5) score += run === 5 ? 3 : 1;
+        // The last eleven squares of the line as a number: 10111010000 and 00001011101.
+        last = ((last << 1) | cell) & 0x7ff;
+        if (j >= 10 && (last === 0x5d0 || last === 0x05d)) score += 40;
+      }
+    }
+  for (let y = 0; y < size; y += 1)
+    for (let x = 0; x < size; x += 1) {
+      const cell = cells[y][x];
+      if (cell) dark += 1;
+      if (y + 1 < size && x + 1 < size)
+        if (cell === cells[y][x + 1] && cell === cells[y + 1][x] && cell === cells[y + 1][x + 1])
+          score += 3;
+    }
+  return score + Math.floor(Math.abs((dark / (size * size)) * 20 - 10)) * 10;
 }
 
 /** The squares of the code, dark ones true. */

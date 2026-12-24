@@ -42,10 +42,12 @@ const reads = new Set(['state', 'published', 'members', 'names', 'pulse', 'activ
 const doors = ['', '/portal', '/app', '/again'];
 // What the sign-in page says when it did not work.
 const wrong =
-  'This was not recognized. Check your password, or the link you were given: it may have expired or been removed.';
+  'This was not recognized. Check your password, or the link you were given: it may have expired or been removed. If the portal is yours, your full key always works, and a new password can be set in the settings of the site, as the README says.';
 // The code was right: the time ran out, or the person began to sign in somewhere else meanwhile.
 const late =
-  'This sign-in can no longer be finished: it took too long, or you began another one. Start again.';
+  'This sign-in can no longer be finished: it took too long, you began another one, or the button was pressed twice. Start again. If you then see no code to scan, your phone is set up already: use the entry it has.';
+// The owner's password, where only the key pairs an authenticator.
+const password = 'That is your password. This page needs the full key.';
 function paused({ retry, short }) {
   const [size, unit] = retry > 90 * 60 ? [3600, 'hour'] : [60, 'minute'];
   const count = Math.ceil(retry / size);
@@ -57,9 +59,11 @@ function paused({ retry, short }) {
 const limit = 8 * 1024 * 1024;
 /**
  * What was typed or pasted: a password or a code as it is, and of the link of an invitation the
- * code at its end, however a mail program wrote that link.
+ * code at its end, however a mail program wrote that link: also broken over two lines, or quoted.
  */
-const typed = (text = '') => /(?:#|%23)([\w-]{43})(?![\w-])/i.exec(text)?.[1] ?? text.trim();
+const typed = (text = '') =>
+  (/(?:#|%23)([\w-]{43})(?![\w-])/i.exec(text) ??
+    /(?:#|%23)([\w-]{43})/i.exec(text.replace(/[\s>]+/g, '')))?.[1] ?? text.trim();
 /**
  * Where a request comes from, as wrong passwords are counted: the address, and of a long one (IPv6)
  * the network, since a single person has as many addresses in it as they like.
@@ -69,7 +73,7 @@ function origin(req) {
   if (!address.includes(':')) return address;
   const [first, rest] = address.split('::').map((part) => (part === '' ? [] : part.split(':')));
   const zeros = rest === undefined ? 0 : Math.max(0, 8 - first.length - rest.length);
-  return [...first, ...Array(zeros).fill('0'), ...(rest ?? [])].slice(0, 4).join(':');
+  return [...first, ...Array(zeros).fill('0'), ...(rest ?? [])].slice(0, 3).join(':');
 }
 
 export async function serveTeam(
@@ -200,38 +204,53 @@ export async function serveTeam(
         const { status, result } = await call(
           'shortcut',
           { shortcut: values.get('shortcut')?.trim() },
-          { code: values.get('code')?.trim() },
+          { code: values.get('code')?.trim(), site: Boolean(env.PE_OWNER_PASSWORD?.trim()) },
         );
         return json(result, status);
       }
       const verifying = route === '/verify';
       const code = typed(values.get('code') ?? undefined);
-      const { result, status } = verifying
+      const enter = (lab = 'ask') =>
+        call(
+          'login',
+          { door },
+          {
+            code,
+            // For the owner's own password only: a key and a code are never asked about elsewhere.
+            ...(!/^[\w-]{43}$/.test(code) && {
+              site: env.PE_OWNER_PASSWORD?.trim(),
+              lab,
+              address: origin(req),
+            }),
+          },
+        );
+      let { result, status } = verifying
         ? await call('verify', {
             // Some apps show the six digits in two halves, and people type them as they see them.
             otp: values.get('otp')?.replace(/\s/g, ''),
             organization: values.get('organization'),
           })
-        : await call(
-            'login',
-            { door },
-            {
-              code,
-              // For the owner's own password only: a key and a code are never asked about elsewhere.
-              ...(!/^[\w-]{43}$/.test(code) && {
-                site: env.PE_OWNER_PASSWORD?.trim(),
-                lab: await quickCompare(env, verifier, code),
-                address: origin(req),
-              }),
-            },
+        : await enter();
+      if (result.askLab) {
+        const lab = await quickCompare(env, verifier, code);
+        if (lab === null)
+          return reply(
+            portalGate(
+              'Your password cannot be checked at the moment. Try again in a minute, or use your full key.',
+              doors[door],
+            ),
+            503,
           );
+        ({ result, status } = await enter(lab));
+      }
       const at = doors[verifying ? 2 : door];
-      if (result.enrollmentRequired) return reply(portalGate('', at, true));
+      if (result.enrollmentRequired)
+        return reply(portalGate(values.has('pairing') ? password : '', at, true));
       if (result.retry)
         return reply(portalGate(paused(result), at), 429, 'text/html; charset=utf-8', {
           'Retry-After': String(result.retry),
         });
-      if (status === 422 && verifying) return reply(verifyGate(result), 422);
+      if (status === 422 && verifying) return reply(verifyGate(result, nonce), 422);
       if (status !== 200)
         return status === 401
           ? reply(portalGate(verifying ? late : wrong, at), status)
@@ -242,7 +261,7 @@ export async function serveTeam(
     if (!post && route === '/verify') {
       const { status, result } = await call('challenge');
       return status === 200
-        ? reply(verifyGate(result))
+        ? reply(verifyGate(result, nonce))
         : reply(portalGate(result.retry ? paused(result) : late), status);
     }
     // The page of an invitation's link. The code stands behind the # of the link, which a browser

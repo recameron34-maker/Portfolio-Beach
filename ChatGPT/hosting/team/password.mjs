@@ -49,9 +49,10 @@ async function isRight(kv, { adminDigest, code, site, lab }, now) {
     return (await proof(code, salt)) === (await proof(site, salt));
   }
   const own = kv.get(place);
-  if (own?.verifier === adminDigest && own.expires > now)
-    return (await proof(code, own.salt)) === own.proof;
-  return lab === true;
+  // One the portal kept is over with the key it was kept under, and the Lab's does not follow it.
+  if (own && (own.expires === withoutEnd || (own.verifier === adminDigest && own.expires > now)))
+    return own.verifier === adminDigest && (await proof(code, own.salt)) === own.proof;
+  return lab === 'ask' ? undefined : lab === true;
 }
 
 /** How long nobody at this address is asked, in milliseconds. */
@@ -92,11 +93,21 @@ export async function checkPassword(db, command, now) {
   // Said before it is looked at, or the pause would tell that a guess was right.
   if (pause) return { pause };
   if (!acceptable(code)) return {};
-  if (!(await isRight(db.storage.kv, command, now))) {
+  // Nobody begins twenty times and enters no digits: whoever does knows the password and is not the owner.
+  const waiting = db.one(
+    'SELECT count(*) AS n,min(expires) AS until FROM begun WHERE who=?',
+    address,
+  );
+  if (waiting.n >= 20) return { pause: waiting.until - now };
+  const right = await isRight(db.storage.kv, command, now);
+  if (right === undefined) return { askLab: true };
+  if (!right) {
     countWrong(db, address, now);
     return { pause: pauseOf(db, address, now) };
   }
   db.sql.exec('DELETE FROM tries WHERE who=?', address);
-  await keepPassword(db.storage.kv, adminDigest, code);
-  return { right: true };
+  const own = db.storage.kv.get(place);
+  if (command.site || own?.verifier !== adminDigest || own.expires !== withoutEnd)
+    await keepPassword(db.storage.kv, adminDigest, code);
+  return { right: true, address };
 }
