@@ -26,6 +26,7 @@ import { DAY_OF, IDENTITY } from './sections.js';
 import { tabAndFile, titlesOf, trustOf } from './sheet-facts.js';
 import type { Fact, NamedFact, OpenDay, SheetFacts } from './sheet-facts.js';
 import { stageOfList } from './stands-at.js';
+import { askDay, isAhead, ownDaysOf } from './still-to-come.js';
 import { filledIn, rowsUnder } from './table.js';
 import type { GridTable } from './table.js';
 import { termIn, wordsOfList } from './terms.js';
@@ -60,6 +61,8 @@ export interface FileContext extends ValueContext {
   workbook?: ReadonlyMap<BookParty, Fact>;
   /** What its cover, its read-me and its notes say of the currency, the unit and the day. */
   saidOfAll?: WorkbookFacts | undefined;
+  /** The day it is at the firm; not given for the portal's own workbook, which is read as filled in. */
+  today?: string | undefined;
 }
 
 export interface FactsInput {
@@ -209,16 +212,28 @@ class Taker {
       ...facts.days,
       ...facts.open.flatMap((open) => this.settled(open)),
     ];
+    const isLate = ({ value }: Fact): boolean =>
+      ownDaysOf(kind).includes(field.key) && isAhead(value, file.today);
     // What the workbook says of all its sheets comes before what the file is called.
-    const { day, question } = dayElsewhere(this.input.table, facts, own);
+    const { day, question } = dayElsewhere(
+      this.input.table,
+      facts,
+      dated === null ? own.filter((one) => !isLate(one)) : own,
+    );
     if (question !== null) {
       this.need(field, question);
       return;
     }
     const days = day === null ? own : [day, ...own];
-    const [first] = days;
+    // The day over the figures is theirs. Of those around them, one that has not come is not.
+    const [nearest] = days;
+    const first = (dated === null ? days.find((one) => !isLate(one)) : undefined) ?? nearest;
     if (first === undefined) {
       this.need(field, this.whyNoDay(field));
+      return;
+    }
+    if (isLate(first)) {
+      this.need(field, askDay(upper(first.from), first.value, dayOrQuarter(field)));
       return;
     }
     const cell = { text: first.value, kind: 'date' as const, percent: false };
@@ -231,13 +246,15 @@ class Taker {
       return;
     }
     this.out.taken.set(field.key, { value, from: first.from });
-    const other = days.find((day) => day.value !== first.value);
+    const other = days.find(({ value: another }) => another !== first.value);
     if (other === undefined) return;
     this.out.findings.push(
       say(
         'two_days',
         'warning',
-        `${upper(first.from)} says ${dateWords(first.value)} and ${other.from} says ${dateWords(other.value)}. The first is taken.`,
+        isLate(other)
+          ? `${upper(other.from)} says ${dateWords(other.value)}, which has not come yet, and ${first.from} says ${dateWords(first.value)}. The second is taken.`
+          : `${upper(first.from)} says ${dateWords(first.value)} and ${other.from} says ${dateWords(other.value)}. The first is taken.`,
         field.key,
       ),
     );

@@ -396,7 +396,7 @@ const ROWS_LOOKED_AT = 2000;
  * Whether a table says itself which of its figures came true, so that each row or column is told
  * apart. Where a title says that both are there, one that says which are planned is enough.
  */
-function tellsApart({ grid, header, end, columns }: GridTable, areBoth: boolean): boolean {
+export function tellsApart({ grid, header, end, columns }: GridTable, areBoth: boolean): boolean {
   const tells = (text: string): boolean => {
     const isOfActual = letteredPeriod(text)?.isActual ?? isActual(text);
     return isOfActual || (areBoth && isPlannedPeriod(text));

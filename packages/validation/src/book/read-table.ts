@@ -51,6 +51,7 @@ import type { RowSaid } from './row-currency.js';
 import { isTotalName, rowText, sortRows } from './rows.js';
 import type { RecordRow, SortedRows } from './rows.js';
 import { inOrderSaid } from './people.js';
+import { tellsApart } from './planned.js';
 import { cellsOf, positionsOf, takeFromParts } from './positions.js';
 import type { Filled, PositionLine } from './positions.js';
 import { counted, inSentence, listed, say, spans, upper } from './say.js';
@@ -59,6 +60,8 @@ import { OF_POSITIONS, isSecurity, withoutSecurity } from './securities.js';
 import { columnOfFinal, estimatesIn } from './final-line.js';
 import type { Fact, SheetFacts } from './sheet-facts.js';
 import { against, isSaidIn, trustOf } from './sheet-facts.js';
+import { RUNS_AHEAD, ownDaysOf, stillToCome, whyAhead } from './still-to-come.js';
+import type { DayOfRow } from './still-to-come.js';
 import { IN_THE_HEADINGS, cellAt, cornerOf, rowAt } from './table.js';
 import type { GridTable, TableColumn } from './table.js';
 import { asOwed } from './taken-off.js';
@@ -94,11 +97,20 @@ export interface TableInput {
   years: YearsTaken;
   choice: BookSheetChoice | undefined;
   file: FileContext;
+  /** The table as the file has it, where this one was put together from it. */
+  sheet?: GridTable;
+  /** The rows of a day that has not come, with the reason of each, once they are looked for. */
+  ahead?: ReadonlyMap<number, string>;
 }
 
 export interface TableReading {
   sheet: BookSheet;
   rows: BookReadRow[];
+}
+/** Why nothing of a table is read, which only its rows could tell. */
+export interface TableLeftOut {
+  leftOut: BookFinding;
+  confidence: BookSheet['confidence'];
 }
 
 /* ---- The entry of a sheet ---- */
@@ -404,12 +416,14 @@ class TableReader {
     this.takeAnswers({ ...PLAIN_STYLE, ...answers });
   }
 
-  run(): TableReading {
+  run(): TableReading | TableLeftOut {
     const { table, kind, recognition } = this.input;
     const sorted = this.sorted();
     const again = this.withUnitOver(sorted.records);
     if (again !== null) return new TableReader({ ...this.input, facts: again }).run();
     if (sorted.turned !== null) return this.withVehicles(sorted.turned).run();
+    const come = this.withoutAhead(sorted.records);
+    if (come !== null) return come instanceof TableReader ? come.run() : come;
     this.findings.push(...(recognition.notes ?? []), ...sayYears(this.input.years.taken));
     for (const { question, label, reason } of recognition.asked ?? [])
       this.need(question, label, reason);
@@ -497,6 +511,98 @@ class TableReader {
       context: file,
       exactOf: this.exactOf,
       plain: recognition.plain === true,
+      ahead: this.input.ahead,
+    });
+  }
+
+  /**
+   * A reader of the table without what is of a day after today, or why none of it is read; null when
+   * nothing on it is ahead. It is taken out before anything is read, so no total has it in it.
+   */
+  private withoutAhead(records: readonly RecordRow[]): TableReader | TableLeftOut | null {
+    const { table, sheet = table, kind, recognition, choice, file, ahead } = this.input;
+    if (ahead !== undefined || recognition.plain === true) return null;
+    const found = stillToCome(kind, this.daysOf(records), {
+      today: file.today,
+      count: records.length,
+      isTold: () => choice?.kind !== undefined || tellsApart(sheet, true),
+    });
+    if (found.is === 'nothing') return null;
+    if (found.is === 'rows') return new TableReader({ ...this.input, ahead: found.rows });
+    if (found.is === 'one day') return this.askingDay(found.day, records);
+    const isOpen = found.finding.code === RUNS_AHEAD;
+    return { leftOut: found.finding, confidence: isOpen ? 'unsure' : 'sure' };
+  }
+
+  /** The days of some rows that have to have come before they are on record. */
+  private daysOf(records: readonly RecordRow[]): DayOfRow[] {
+    const { table, kind, file } = this.input;
+    const own = ownDaysOf(kind).filter((field) => !this.given.has(field));
+    const dayOf = (record: RecordRow, key: string): Pick<DayOfRow, 'day' | 'isAcross'> | null => {
+      for (const column of this.fields.get(key) ?? []) {
+        const day = this.valueOn(record, column);
+        const isAcross = !record.carried.has(column.index) && this.isOverRow(record, column);
+        if (day !== null) return { day, isAcross };
+      }
+      const over = record.sections.find((section) => section.field === key);
+      const field = bookField(kind, key);
+      if (over === undefined || field === undefined) return null;
+      const typed: BookCell = { text: over.text, kind: 'text', percent: false };
+      const day = readCell(field, typed, PLAIN_STYLE, file).value;
+      return day === null ? null : { day, isAcross: false };
+    };
+    return records.flatMap((record) => {
+      const days = own.flatMap((field) => {
+        const found = dayOf(record, field);
+        const { index: row } = record;
+        const line = table.origin?.row(row) ?? row;
+        return found === null ? [] : [{ row, line, field, ...found }];
+      });
+      if (days.length === 0) return [];
+      const names = IDENTITY[kind].flatMap((key) => this.fields.get(key) ?? []);
+      const of = JSON.stringify(names.map((column) => this.valueOn(record, column)));
+      return days.map((day) => ({ ...day, of }));
+    });
+  }
+  /** Whether what a column gives a row stands in the headings over it: so in a table put together. */
+  private isOverRow({ index }: RecordRow, column: ReadColumn): boolean {
+    const { origin } = this.input.table;
+    const isApart =
+      origin !== undefined && origin.cell(index, column.index).row !== origin.row(index);
+    return isApart || isInHeadings(column);
+  }
+  /** What a column gives a row, on it or on the row above that it is left blank under. */
+  private valueOn({ index, carried }: RecordRow, column: ReadColumn): string | null {
+    const above = carried.get(column.index);
+    const reading =
+      above === undefined ? this.readingAt(index, column) : this.readOne(column, above.cell);
+    return reading?.value ?? null;
+  }
+
+  /** Asks for the day of the figures where the one that all of them have has not come. */
+  private askingDay(day: string, records: readonly RecordRow[]): TableReader {
+    const { table, kind, recognition, facts } = this.input;
+    const key = DAY_OF[kind] ?? '';
+    const [from = ''] = records.flatMap((record) =>
+      (this.fields.get(key) ?? []).map((column) =>
+        this.isOverRow(record, column)
+          ? `the heading in ${cellAt(table, record.index, column.index)}`
+          : columnWords(column.use.column),
+      ),
+    );
+    return new TableReader({
+      ...this.input,
+      ahead: new Map(),
+      recognition: {
+        ...recognition,
+        dated: null,
+        columns: recognition.columns.map((use) =>
+          use.field === key
+            ? { column: use.column, field: null, strength: null, reason: whyAhead(kind, day) }
+            : use,
+        ),
+      },
+      facts: { ...facts, days: [{ value: day, from }], open: [] },
     });
   }
 
@@ -1856,4 +1962,5 @@ class TableReader {
 }
 
 /** Reads one table as rows of a kind. */
-export const readTable = (input: TableInput): TableReading => new TableReader(input).run();
+export const readTable = (input: TableInput): TableReading | TableLeftOut =>
+  new TableReader(input).run();
