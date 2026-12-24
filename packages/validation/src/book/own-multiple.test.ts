@@ -10,8 +10,11 @@ import type { BookFileReading } from './reading.js';
 
 const read = (lines: string, name = 'Holdings'): BookFileReading =>
   readSheets(drawnSheet(name, lines));
-const multiples = (reading: BookFileReading): string[] =>
-  reading.rows.map(({ values }) => values.statedMultiple ?? '-');
+/** The stated multiple of each holding; the company's own figures are an entry of their own. */
+const multiples = ({ rows }: BookFileReading): string[] =>
+  rows
+    .filter(({ kind }) => kind !== 'quarter')
+    .map(({ values }) => values.statedMultiple ?? '-');
 const said = (reading: BookFileReading): string => saidLines(sheetOf(reading)).join('\n');
 
 describe('a column headed only "Multiple" that is another figure', () => {
