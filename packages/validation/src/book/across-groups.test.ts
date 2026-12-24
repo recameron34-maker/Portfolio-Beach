@@ -618,34 +618,40 @@ describe('a table with several columns under each name', () => {
     if (isRead) expect([what, list.length]).toEqual([what, laid.names.length * laid.rows.length]);
   };
 
-  it('says what the list says that has the names in a column', () => {
-    for (const label of ['Vehicle', 'Fund', 'Investor', 'Held by'])
-      for (const down of ['Company', 'Deal', 'Investment'])
-        for (const names of [
-          [I, II],
-          ['SB One', 'SB Two'],
-          THEIRS,
-          ['Example Ridgeline Fund VI', 'Example Ridgeline Fund VII'],
-        ])
-          for (const heads of [
-            ['Cost', 'FMV'],
-            ['Invested', 'Value'],
-          ])
-            expectSame({ label, down, names, heads, rows: rowsOf(COMPANIES) });
+  // Each table is read twice, so the tables are dealt out: one test over all of them takes too long.
+  it.each(
+    ['Vehicle', 'Fund', 'Investor', 'Held by'].flatMap((label) =>
+      ['Company', 'Deal', 'Investment'].map((down) => ({ label, down })),
+    ),
+  )('says what the list says that has the names in a column: $label over $down', (words) => {
+    for (const names of [
+      [I, II],
+      ['SB One', 'SB Two'],
+      THEIRS,
+      ['Example Ridgeline Fund VI', 'Example Ridgeline Fund VII'],
+    ])
+      for (const heads of [
+        ['Cost', 'FMV'],
+        ['Invested', 'Value'],
+      ])
+        expectSame({ ...words, names, heads, rows: rowsOf(COMPANIES) });
   });
 
-  it('says so of the funds each vehicle is in, whichever of the two stands across', () => {
-    for (const heads of [
-      ['Commitment', 'Called'],
-      ['Commitment', 'NAV'],
-    ]) {
-      for (const label of ['Vehicle', 'Fund', 'Investor'])
-        for (const down of ['Fund', 'Fund name', 'Investment'])
-          expectSame({ label, down, names: [I, II], heads, rows: rowsOf(FUNDS) }, true);
-      for (const label of ['Fund', 'Fund name', 'Underlying fund'])
+  describe.each(['Called', 'NAV'])('of the funds each vehicle is in, with what is %s', (figure) => {
+    const heads = ['Commitment', figure];
+
+    it.each(['Vehicle', 'Fund', 'Investor'])('says so where %s stands across', (label) => {
+      for (const down of ['Fund', 'Fund name', 'Investment'])
+        expectSame({ label, down, names: [I, II], heads, rows: rowsOf(FUNDS) }, true);
+    });
+
+    it.each(['Fund', 'Fund name', 'Underlying fund'])(
+      'says so where %s stands across and the vehicles down',
+      (label) => {
         for (const down of ['Vehicle', 'Fund'])
           expectSame({ label, down, names: THEIRS, heads, rows: rowsOf(OURS) }, true);
-    }
+      },
+    );
   });
 });
 
