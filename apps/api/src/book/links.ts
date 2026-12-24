@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { BookLink, BookNameChoice, BookParty } from '@pb/contracts';
-import { normalizeName } from '@pb/validation';
+import { inLaw, normalizeName } from '@pb/validation';
+import { compareText } from '../common/order.js';
 import { NameBook } from './names.js';
 import type { NearName } from './names.js';
 import {
@@ -129,8 +130,33 @@ export class PartyLinks {
   /** The records a name stands for without asking: those that go by it, or the one it is by rule. */
   known(kind: PartyKind, name: string): readonly Party[] {
     const exact = this.exact(kind, name);
-    const same = exact.length > 0 ? null : this.byRule(kind, name);
+    if (exact.length > 0) return exact;
+    const other = this.otherWay(kind, name);
+    if (other !== null) return this.known(kind, other);
+    const same = this.byRule(kind, name);
     return same === null ? exact : [same];
+  }
+
+  /**
+   * The other name of the file a person said this one means, as far as it goes: of three ways to
+   * write it the last one said counts. Where the answers run in a circle the first of its names in
+   * the alphabet does, so every row reads them alike. Null when nothing was said.
+   */
+  private otherWay(kind: PartyKind, name: string): string | null {
+    const chain = [name];
+    for (;;) {
+      const next = this.choice(kind, chain.at(-1) ?? '')?.sameAs;
+      if (next === undefined) break;
+      const at = chain.findIndex((one) => normalizeName(one) === normalizeName(next));
+      if (at >= 0) {
+        const [first = name] = chain
+          .slice(at)
+          .sort((a, b) => compareText(normalizeName(a), normalizeName(b)));
+        return normalizeName(first) === normalizeName(name) ? null : first;
+      }
+      chain.push(next);
+    }
+    return chain.length === 1 ? null : (chain.at(-1) ?? null);
   }
 
   /** The one record that differs from a name by its legal form alone, unless a person said another. */
@@ -174,10 +200,16 @@ export class PartyLinks {
       return null;
     }
     const answer = this.choice(kind, name);
+    const other = exact.length === 0 ? this.otherWay(kind, name) : null;
+    if (other !== null) return this.oneWith(row, kind, field, name, other);
     if (exact.length === 0 && answer?.recordId === null) return this.open(row, kind, name);
     const same = exact.length === 0 ? this.byRule(kind, name) : null;
     if (same !== null) {
-      const message = `"${name}" is read as ${same.name}: only the legal form at the end is different.`;
+      const what =
+        inLaw(name).form === inLaw(same.name).form
+          ? 'only "The" or "and"'
+          : 'only the legal form at the end';
+      const message = `"${name}" is read as ${same.name}: ${what} is different.`;
       finding(row, 'note', 'legal_form', message, field);
       return this.use(row, same, name);
     }
@@ -210,6 +242,26 @@ export class PartyLinks {
     const inFile = near.find(({ record }) => !record.onRecord && this.mayName(record))?.record;
     if (inFile !== undefined) this.closeInFile(row, kind, field, name, inFile);
     return this.open(row, kind, name);
+  }
+
+  /**
+   * A name the person said is another name of the file written differently: the row is about what
+   * that one means, which it opens where no row before it did.
+   */
+  private oneWith(
+    row: DraftRow,
+    kind: PartyKind,
+    field: string,
+    name: string,
+    other: string,
+  ): Party | null {
+    const before = row.links.length;
+    const party = this.link(row, kind, field, other);
+    if (party === null) return null;
+    // The row names it once, the way the file writes it here.
+    const added = row.links.splice(before).filter((link) => link.name !== other);
+    row.links.push(...added);
+    return this.keepName(row, party, name);
   }
 
   /** Another name a row gives a company: every later row that uses it means that company. */
@@ -306,8 +358,9 @@ export class PartyLinks {
       row,
       'warning',
       'near_in_file',
-      `"${name}" is close to "${other.name}"${first === undefined ? '' : ` in ${rowWords(first, row).toLowerCase()}`}. They are opened as two ${kind} records. If they are one, write the same name in both rows.`,
+      `"${name}" is close to "${other.name}"${first === undefined ? '' : ` in ${rowWords(first, row).toLowerCase()}`}: they are opened as two ${kind} records.`,
       field,
+      { otherName: other.name },
     );
   }
 

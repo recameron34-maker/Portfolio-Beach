@@ -38,6 +38,8 @@ interface GivenFile {
   findings?: BookFinding[];
   totals?: BookSheet['totals'];
   fixed?: BookSheet['fixed'];
+  /** What the reader asks once for a sheet, by its name. */
+  needs?: Record<string, BookSheet['needs']>;
 }
 
 const FIRST_ROW = 2;
@@ -75,7 +77,7 @@ export const rowsReader: BookFileReader = {
             { letter: 'A', heading: 'Name', field: 'company', scale: '1', samples: ['a sample'] },
           ],
           fixed: given.fixed ?? [],
-          needs: [],
+          needs: given.needs?.[name] ?? [],
           skipped: [{ row: 1, reason: 'A heading', text: 'the text of it' }],
           totals: given.totals ?? [],
           findings: [],

@@ -91,7 +91,11 @@ export function fmtSignedPct(value: string): string {
   return `${pct.isNegative() ? '-' : '+'}${pct.abs().toFixed(1)}%`;
 }
 
-export const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`;
+/** How many there are, for a sentence: 1172 is "1,172". */
+export const fmtCount = (n: number): string => group(String(n));
+
+export const plural = (n: number, noun: string): string =>
+  `${fmtCount(n)} ${noun}${n === 1 ? '' : 's'}`;
 
 export const joinList = (items: string[]): string =>
   items.length <= 1

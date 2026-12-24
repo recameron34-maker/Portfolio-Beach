@@ -2,13 +2,18 @@ import { D } from '@pb/calc';
 import type { BookFinding, BookValues } from '@pb/contracts';
 import { fmtDate } from '../common/dates.js';
 import { plural } from '../common/format.js';
+import { FROM_ANSWER, noteOfAnswer } from './answered.js';
+import type { SignQuestion } from './answered.js';
 import { datesIn, datesOnRecord, isReadable } from './finish.js';
+import { listNames } from './links.js';
 import { factNow, hasError, isHolder, statedBeginning } from './model.js';
 import type { DraftRow, Facts, Holder, Position, Text } from './model.js';
 import { PAID_TO_US } from './paper.js';
-import { heldBeside } from './plan-flows.js';
+import { heldBeside, signWords } from './plan-flows.js';
 import type { Plan } from './plan.js';
 import { readsAll } from './record.js';
+import { namedOnes } from './unlisted.js';
+import type { Unlisted } from './unlisted.js';
 
 /*
  * What a file is asked about its totals (decision 0041, D23; docs/08 section 18). A list of
@@ -23,11 +28,15 @@ import { readsAll } from './record.js';
  */
 
 export type AskedQuestion = 'noneReceived' | 'paidOnce' | 'sameNotice';
+/** All that is asked while a file is compared: what its odd signs mean and what no list has among it. */
+type Question = AskedQuestion | SignQuestion | 'openHeld';
 
 /** What was said about each sheet, and with the files before this one. */
 export interface Asking {
   /** The answer for a sheet; for one of its rows, a no where the yes does not hold for it. */
-  answer(sheet: string, question: AskedQuestion, row?: number): Text;
+  answer(sheet: string, question: Question, row?: number): Text;
+  /** Whether a row was taken out of what is answered for its sheet, or will be. */
+  isApart(sheet: string, question: Question, row: number): boolean;
   /** What somebody said no to before, by the id of the investment or commitment. */
   declined(holders: readonly Holder[]): Promise<Declined>;
 }
@@ -36,10 +45,12 @@ export type Declined = ReadonlyMap<string, ReadonlySet<AskedQuestion>>;
 /** A question a sheet leaves open, and the rows of the sheet it is about. */
 export interface OpenQuestion {
   sheet: string;
-  field: AskedQuestion;
+  field: Question;
   label: string;
   reason: string;
   rows: number[];
+  /** What it is asked about, one by one, where that is not a row each. */
+  about?: ReturnType<typeof namedOnes>;
 }
 
 /** The note that keeps a no on the row it was said of: the next file finds it there (compare.ts). */
@@ -48,8 +59,6 @@ export const DECLINED_AS: Readonly<Record<AskedQuestion, string>> = {
   paidOnce: 'not_paid_once',
   sameNotice: 'another_notice',
 };
-/** The note on what a yes gave: a figure of a row, or a payment. */
-export const FROM_ANSWER = 'from_answer';
 /** The note on a notice that corrects the one on record by a yes: every value of it is its own. */
 const CORRECTS_NOTICE = 'corrects_notice';
 
@@ -69,13 +78,6 @@ const isGiven = (value: Text | undefined): value is string => value !== null && 
  */
 const paidInOf = ({ paidIn, cost, distributions }: Facts | BookValues): Text =>
   paidIn ?? (isGiven(distributions) && D(distributions).isZero() ? (cost ?? null) : null);
-
-/** Said of a row by an answer. Kept as what was read of it: where the row is planned again nobody is asked. */
-function note(row: DraftRow, code: string, message: string, field: string | null): void {
-  const said: BookFinding = { code, severity: 'note', message, field, cell: null };
-  row.findings.push(said);
-  row.read.push(said);
-}
 
 /**
  * What a row is about. One that waits for a name or a number to be put right is about every
@@ -101,16 +103,21 @@ export class Asked {
   private readonly about = new Map<Holder, DraftRow[]>();
   /** The sheets that give no distribution at all, not even one that could not be read. */
   private readonly silent: ReadonlySet<string>;
-  private readonly open: Readonly<Record<AskedQuestion, DraftRow[]>> = {
+  private readonly open: Readonly<Record<AskedQuestion | SignQuestion, DraftRow[]>> = {
     noneReceived: [],
     paidOnce: [],
     sameNotice: [],
+    paidOtherWay: [],
+    receivedOtherWay: [],
+    costOtherWay: [],
   };
   private declined: Declined = new Map();
 
   constructor(
     private readonly plan: Plan,
     private readonly asking: Asking,
+    /** The investments that figures of the file name and no list has, while nobody has said whether to open them. */
+    private readonly unlisted: readonly Unlisted[],
   ) {
     const says = new Map<string, boolean>();
     for (const row of plan.rows) {
@@ -160,28 +167,72 @@ export class Asked {
     );
   }
 
+  /** What was answered of the odd signs of a sheet; null for a row that is asked about still. */
+  said(question: SignQuestion, row: DraftRow): Text {
+    const said = this.asking.answer(row.sheet, question, row.row);
+    if (said === null) this.open[question].push(row);
+    return said;
+  }
+
   settle(question: AskedQuestion, row: DraftRow, yes: (row: DraftRow) => void): void {
     const said = this.asking.answer(row.sheet, question, row.row);
     if (said === null) this.open[question].push(row);
     else if (said === 'yes') yes(row);
-    else note(row, DECLINED_AS[question], SAID_NO[question], ABOUT[question]);
+    else noteOfAnswer(row, DECLINED_AS[question], SAID_NO[question], ABOUT[question]);
   }
 
   /** The questions left open, once every row is compared and it is known who may read it. */
   questions(): OpenQuestion[] {
     const { sees } = this.plan.input;
-    return (['noneReceived', 'paidOnce', 'sameNotice'] as const).flatMap((field) => {
+    const about = (
+      field: AskedQuestion | SignQuestion,
+      words: (rows: readonly DraftRow[]) => Words,
+    ): OpenQuestion[] => {
       const sheets = new Map<string, DraftRow[]>();
       for (const row of this.open[field])
         if (readsAll(row.about, sees))
           sheets.set(row.sheet, [...(sheets.get(row.sheet) ?? []), row]);
-      return [...sheets].map(([sheet, rows]) => ({
-        sheet,
-        field,
-        ...WORDS[field](rows),
-        rows: rows.map((row) => row.row),
-      }));
-    });
+      return [...sheets].map(([sheet, rows]) => {
+        for (const row of rows) settledBy(row, 'sign_differs', field);
+        return { sheet, field, ...words(rows), rows: rows.map((row) => row.row) };
+      });
+    };
+    return [
+      ...this.whetherToOpen(),
+      ...(['paidOtherWay', 'receivedOtherWay', 'costOtherWay'] as const).flatMap((field) =>
+        about(field, (rows) => ({
+          label: rows.length === 1 ? 'What is it?' : 'What are they?',
+          reason: signWords(this.plan, field, rows),
+        })),
+      ),
+      ...(['noneReceived', 'paidOnce', 'sameNotice'] as const).flatMap((field) =>
+        about(field, WORDS[field]),
+      ),
+    ];
+  }
+
+  /** Asked once for the file, under the first sheet that names one of them. */
+  private whetherToOpen(): OpenQuestion[] {
+    const { sees } = this.plan.input;
+    const shown = this.unlisted.filter(({ rows }) =>
+      rows.every((row) => readsAll(row.about, sees)),
+    );
+    const rows = shown.flatMap((one) => one.rows).sort((a, b) => a.no - b.no);
+    const [first] = rows;
+    if (first === undefined) return [];
+    for (const row of rows) settledBy(row, 'no_investment', 'openHeld');
+    const about = namedOnes(shown);
+    const names = shown.map(({ company, vehicle }) => `${company.name} in ${vehicle.name}`);
+    return [
+      {
+        sheet: first.sheet,
+        field: 'openHeld',
+        label: shown.length === 1 ? 'Open it as an investment?' : 'Open them as investments?',
+        reason: `${plural(rows.length, 'row')} ${rows.length === 1 ? 'is' : 'are'} about ${plural(shown.length, 'investment')} that no list of holdings has: ${listNames(names)}.`,
+        rows: rows.filter(({ sheet }) => sheet === first.sheet).map(({ row }) => row),
+        about,
+      },
+    ];
   }
 
   /** Whether the row, and everything else in the file about the same position, is the reader's to answer for. */
@@ -376,7 +427,7 @@ export function saidOfNotice({ read }: DraftRow): 'yes' | 'no' | null {
 
 /** That a notice takes the place of one on record, by the answer given for its sheet. */
 export const saidToReplace = (row: DraftRow): void =>
-  note(
+  noteOfAnswer(
     row,
     CORRECTS_NOTICE,
     'By the answer given for this sheet it takes the place of the notice on record, which is corrected.',
@@ -385,7 +436,7 @@ export const saidToReplace = (row: DraftRow): void =>
 
 function noneReceived(row: DraftRow): void {
   row.values.distributions = '0.00';
-  note(
+  noteOfAnswer(
     row,
     FROM_ANSWER,
     `From the answer given for this sheet: nothing was received by ${fmtDate(row.values.asOf ?? '')}.`,
@@ -408,6 +459,11 @@ const SAID_NO: Readonly<Record<AskedQuestion, string>> = {
     'By the answer given for this sheet it was not paid in once, on the investment date: there is no IRR until its payments are on record.',
   sameNotice: 'By the answer given for this sheet both count: this notice and the one on record.',
 };
+
+/** Says of what holds a row back that the answer to a question of the file settles it. */
+function settledBy(row: DraftRow, code: string, question: Question): void {
+  for (const finding of row.findings) if (finding.code === code) finding.askedAs = question;
+}
 
 type Words = Pick<OpenQuestion, 'label' | 'reason'>;
 

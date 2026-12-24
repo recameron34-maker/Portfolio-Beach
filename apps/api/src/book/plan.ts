@@ -41,6 +41,7 @@ import type {
   Text,
   Unsaid,
 } from './model.js';
+import { vehiclesFromTheFile } from './own-rows.js';
 import { nameIsKnown } from './paper.js';
 import { PositionLinks } from './positions.js';
 import { BASE_CASE_PLANNERS } from './plan-base-cases.js';
@@ -57,6 +58,7 @@ import { SECURITY_RIGHT_PLANNERS } from './plan-security-rights.js';
 import { STATED_PLANNERS } from './plan-stated.js';
 import type { OnRecord, ReaderSees } from './record.js';
 import type { SanityLimits, UnusualTerms } from './settings.js';
+import { mayOpen, openedBy, unlistedIn } from './unlisted.js';
 
 /*
  * What taking a file in would do (decision 0041, D6 to D9). Two passes over the rows: the first
@@ -315,7 +317,14 @@ export class Plan {
       else if (this.input.taking !== undefined && !this.input.taking.has(said.row.no))
         takeBack(said.row, entity, field);
       else if (options.firm === true)
-        return finding(row, 'error', 'rows_disagree', `${about}. Correct one of the two.`, from);
+        return finding(
+          row,
+          'error',
+          'rows_disagree',
+          `${about}. Correct one of the two.`,
+          from,
+          placeOf(said.row),
+        );
       else {
         const message = `${about}: that one is kept, this one is not.`;
         return finding(row, 'warning', 'rows_differ', message, from);
@@ -362,7 +371,7 @@ export class Plan {
       finding(row, 'note', 'rows_differ', `${about}: that one is kept.`, say.field);
     else {
       const message = `${about}. Correct one of the two.${say.hint ?? ''}`;
-      finding(row, 'error', 'rows_disagree', message, say.field);
+      finding(row, 'error', 'rows_disagree', message, say.field, placeOf(said.row));
     }
     return false;
   }
@@ -463,6 +472,11 @@ export class Plan {
   }
 }
 
+/** The row that says something else, for whoever keeps one of the two. */
+const placeOf = ({ sheet, row }: DraftRow): Pick<BookFinding, 'otherRow'> => ({
+  otherRow: { sheet, row },
+});
+
 const factKey = (entity: Entity, field: string): string => `${entity.id} ${field}`;
 
 /** A later row speaks of a later date: what this one said of the fact is neither written nor shown. */
@@ -529,11 +543,27 @@ export const inFillOrder = <T extends { kind: BookKind; no: number }>(rows: read
     (a, b) => (FILL_ORDER.get(a.kind) ?? 0) - (FILL_ORDER.get(b.kind) ?? 0) || a.no - b.no,
   );
 
-export async function planBook(input: PlanInput): Promise<Planned> {
+/** Every row linked to the record and to what the rows before it open. */
+function linked(input: PlanInput): Plan {
   const plan = new Plan(input);
+  vehiclesFromTheFile(plan);
   for (const row of plan.rows) plan.link(row);
   plan.positions.settleNumbers();
-  const asked = input.asking === undefined ? null : new Asked(plan, input.asking);
+  return plan;
+}
+
+export async function planBook(input: PlanInput): Promise<Planned> {
+  const { rows, asking } = input;
+  let plan = linked(input);
+  let unlisted = asking === undefined ? [] : unlistedIn(plan);
+  const said = asking === undefined || unlisted.length === 0 ? null : mayOpen(asking, plan.rows);
+  if (asking !== undefined && said === true) {
+    const last = rows.reduce((most, { no }) => Math.max(most, no), 0);
+    const opened = openedBy(unlisted, asking, last);
+    if (opened.length > 0) plan = linked({ ...input, rows: [...rows, ...opened] });
+  }
+  if (said !== null) unlisted = [];
+  const asked = asking === undefined ? null : new Asked(plan, asking, unlisted);
   plan.asked = asked;
   plan.figures = await input.figuresOf(
     new Set([

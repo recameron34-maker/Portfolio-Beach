@@ -391,6 +391,131 @@ describe('a name that differs only by its legal form', () => {
   });
 });
 
+describe('a name the file writes in two ways', () => {
+  const list = holding({
+    company: 'Trial Tamarack Foods',
+    vehicle: CO_INVEST,
+    asOf: '2025-03-31',
+    cost: '6000000.00',
+  });
+  const paid = (company: string): GivenRow => ({
+    ...row('cash_flow', {
+      company,
+      vehicle: CO_INVEST,
+      date: '2022-05-31',
+      flowType: 'flow_type.contribution',
+      amount: '6000000.00',
+    }),
+    sheet: 'Cash flows',
+  });
+  const slip = 'Trial Tamarac Foods';
+
+  it('is asked about once, with the other name beside it', async () => {
+    const { rows } = await ops.read([list, paid(slip)]);
+    expect(problemsOf(rows)).toEqual([
+      `Cash flows 2: ${slip} is not on record as an investment of ${CO_INVEST}. Add it as a holding first, or put the holding in the same file.`,
+    ]);
+    expect(rows[1]?.findings.find((f) => f.code === 'near_in_file')).toMatchObject({
+      field: 'company',
+      otherName: 'Trial Tamarack Foods',
+    });
+  });
+
+  it('is one record when the person says so, which keeps the other way as another name', async () => {
+    const same = [
+      { party: 'company' as const, name: slip, recordId: null, sameAs: 'Trial Tamarack Foods' },
+    ];
+    const done = await takeAndApprove(ops, [list, paid(slip)], { names: same });
+    expect(effectsOf(done.rows)).toEqual(['new', 'new']);
+    expect(said(done.rows[1], 'name_kept')).toBe(
+      `"${slip}" is read as Trial Tamarack Foods, and is kept as another name of it.`,
+    );
+    const { id, title } = await recordOf('company', 'tamarack');
+    expect(title).toBe('Trial Tamarack Foods');
+    expect((await eventsOf(h, id)).map(({ action }) => action)).toContain('company.keep_name');
+    expect((await ops.records('company', '?q=tamarac')).items).toHaveLength(1);
+    // The next file needs no answer.
+    expect(effectsOf((await ops.read([paid(slip)])).rows)).toEqual(['unchanged']);
+  });
+
+  it('goes by the name it was said to have, also where its row comes first', async () => {
+    const names = [
+      {
+        party: 'company' as const,
+        name: 'Trial Hemlok Labs',
+        recordId: null,
+        sameAs: 'Trial Hemlock Labs',
+      },
+    ];
+    const reading = await ops.read(
+      [
+        { ...list, values: { ...list.values, company: 'Trial Hemlok Labs' } },
+        paid('Trial Hemlock Labs'),
+      ],
+      { names },
+    );
+    expect(problemsOf(reading.rows)).toEqual([]);
+    expect(reading.opens.filter((o) => o.party === 'company')).toEqual([
+      { party: 'company', name: 'Trial Hemlock Labs' },
+    ]);
+  });
+
+  it('follows what was said of the other name, and never runs in a circle', async () => {
+    const say = (name: string, sameAs: string) => ({
+      party: 'company' as const,
+      name,
+      recordId: null,
+      sameAs,
+    });
+    const three = ['Trial Hazel Works', 'Trial Hazell Works', 'Trial Hazelle Works'];
+    const [a = '', b = '', c = ''] = three;
+    const opened = async (names: ReturnType<typeof say>[]): Promise<string[]> =>
+      (
+        await ops.read(
+          three.map((company) => row('company', { company })),
+          { names },
+        )
+      ).opens.map(({ name }) => name);
+    expect(await opened([say(b, a), say(c, b)])).toEqual([a]);
+    expect(await opened([say(a, b), say(b, c)])).toEqual([c]);
+    // In a circle the first in the alphabet counts.
+    expect(await opened([say(a, b), say(b, c), say(c, a)])).toEqual([c]);
+  });
+
+  it('is asked about still when the other name is close to one on record', async () => {
+    const names = [
+      {
+        party: 'company' as const,
+        name: 'Sample Harbour Food',
+        recordId: null,
+        sameAs: 'Sample Harbour Foods',
+      },
+    ];
+    const { rows } = await ops.read([paid('Sample Harbour Food')], { names });
+    expect(said(rows[0], 'near_name')).toBe(
+      '"Sample Harbour Foods" is close to Sample Harbor Foods. Say whether it is the same company or a new one.',
+    );
+  });
+});
+
+describe('a name that differs only by small words', () => {
+  it('is the record that goes by the rest of it', async () => {
+    const reading = await ops.read([
+      holding({
+        company: 'The Trial Cedar Holdings',
+        vehicle: CO_INVEST,
+        asOf: '2025-03-31',
+        cost: '10000000.00',
+      }),
+    ]);
+    expect(problemsOf(reading.rows)).toEqual([]);
+    expect(effectsOf(reading.rows)).toEqual(['unchanged']);
+    expect(said(reading.rows[0], 'legal_form')).toBe(
+      '"The Trial Cedar Holdings" is read as Trial Cedar Holdings: only "The" or "and" is different.',
+    );
+  });
+});
+
 describe('another name the file itself gives a company', () => {
   const heron = 'Trial Heron Software';
   const known = row('company', { company: heron, alsoKnownAs: 'Heron Topco LLC; Project Teal' });

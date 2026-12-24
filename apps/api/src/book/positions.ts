@@ -107,6 +107,11 @@ export class PositionLinks {
     );
   }
 
+  /** The vehicles with a commitment to a fund, as far as the reader may know of them. */
+  vehiclesOf(fund: Party): readonly Party[] {
+    return (this.byFund.get(fund.id) ?? []).filter(this.namedAccount).map((c) => c.vehicle);
+  }
+
   /** Whether anything is committed to the fund, by this vehicle when one is named. */
   hasAccount(fund: Party, vehicle: Party | null): boolean {
     return vehicle === null ? this.byFund.has(fund.id) : this.accounts(fund, vehicle).length > 0;

@@ -684,6 +684,7 @@ export function finding(
   code: string,
   message: string,
   field: string | null = null,
+  other: Pick<BookFinding, 'otherName' | 'otherRow'> = {},
 ): void {
   if (row.findings.some((f) => f.code === code && f.message === message)) return;
   row.findings.push({
@@ -692,6 +693,7 @@ export function finding(
     message,
     field,
     cell: field === null ? null : (row.cells[field] ?? null),
+    ...other,
   });
 }
 

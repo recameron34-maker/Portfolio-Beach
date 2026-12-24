@@ -59,6 +59,7 @@ import { keepWithFile } from './keep.js';
 import { lockBook } from './lock.js';
 import type { PlannedRow } from './model.js';
 import { withCurrenciesTaken } from './currency-words.js';
+import { withVehiclesFound } from './own-rows.js';
 import { filingOf, filingOnRecord, notKept, withKnownNames } from './paper.js';
 import type { RowInput } from './plan.js';
 import { BookFileRefusal, NOT_READ, fileProblem } from './reader.js';
@@ -228,7 +229,7 @@ export class BookService {
         contentHash,
         fileId: await takenInBefore(tx, contentHash),
         sheets: withQuestions(
-          withCurrenciesTaken(withKnownNames(read.sheets, shown), shown),
+          withVehiclesFound(withCurrenciesTaken(withKnownNames(read.sheets, shown), shown), shown),
           planned.asks,
         ),
         rows: shown.map((row) => ({
