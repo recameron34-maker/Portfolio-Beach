@@ -311,6 +311,9 @@ export class Plan {
       }
       if (dates.theirs !== null && dates.mine !== null && dates.theirs < dates.mine)
         takeBack(said.row, entity, field);
+      // A row that is not approved with this one says nothing against it: it may never be.
+      else if (this.input.taking !== undefined && !this.input.taking.has(said.row.no))
+        takeBack(said.row, entity, field);
       else if (options.firm === true)
         return finding(row, 'error', 'rows_disagree', `${about}. Correct one of the two.`, from);
       else {

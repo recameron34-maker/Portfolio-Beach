@@ -231,7 +231,30 @@ export const FIELDS: Readonly<Record<DoubleKind, readonly FieldGroup[]>> = {
       },
     },
   ],
-  client: [],
+  client: [
+    ...each({
+      status: 'status_code',
+      investorType: 'investor_type',
+      lookedAfterBy: 'looked_after_by',
+      standIn: 'stand_in',
+      consultant: 'consultant',
+      fiscalYearEnd: 'fiscal_year_end',
+      investsIn: 'invests_in',
+      howTheyDecide: 'how_they_decide',
+      noMarketing: 'no_marketing',
+      note: 'note',
+      source: 'source',
+    }),
+    { choice: 'city', fields: { city: ['city'], country: ['country'] } },
+    {
+      choice: 'smallestCommitment',
+      fields: {
+        reportingCurrency: ['reporting_currency'],
+        smallestCommitment: ['smallest_commitment'],
+        largestCommitment: ['largest_commitment'],
+      },
+    },
+  ],
   contact: each({ title: 'title' }),
 };
 /** Never empty, so they say nothing of whether the record has the rest of its group. */

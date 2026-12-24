@@ -5,7 +5,7 @@ import { fmtDate } from '../common/dates.js';
 import { joinList } from '../common/format.js';
 import { partsOf } from './flows.js';
 import { FIGURE_KINDS, entityName, holderName } from './model.js';
-import type { DraftRow, Text } from './model.js';
+import type { DraftRow, Entity, Text } from './model.js';
 import { legible } from './values.js';
 
 /* One line that names a row or a record: the same words in a file, a form's list and the audit trail. */
@@ -91,6 +91,19 @@ function whatOf(kind: BookKind, values: BookValues, lists: BookLists): string | 
   return joined(values.securityClass, label(lists, 'right_type', values.rightType ?? null));
 }
 
+/**
+ * A new person, deal or record of a client goes by what the row itself says: another row of the
+ * file may call it otherwise, and may never be approved.
+ */
+function namedAsWritten(kind: BookKind, subject: Entity, values: BookValues): string | null {
+  if (subject.onRecord) return null;
+  if (subject.kind === 'contact') return values.fullName ?? null;
+  if (subject.kind === 'deal') return values.name ?? null;
+  return subject.kind === 'client_record'
+    ? asWritten(kind, { ...values, client: subject.client?.name ?? null })
+    : null;
+}
+
 export function titleOf(
   row: Pick<DraftRow, 'kind' | 'subject' | 'holders' | 'values'>,
   lists: BookLists,
@@ -104,7 +117,7 @@ export function titleOf(
         : asWritten(row.kind, values)
       : subject.kind === 'base_case'
         ? holderName(subject.position)
-        : entityName(subject);
+        : (namedAsWritten(row.kind, subject, values) ?? entityName(subject));
   const date = values[DATE_OF[row.kind] ?? ''] ?? null;
   const type = whatOf(row.kind, values, lists);
   const when =

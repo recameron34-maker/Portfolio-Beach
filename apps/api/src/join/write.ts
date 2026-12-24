@@ -10,7 +10,7 @@ import type { AuditEntry, AuditWriter } from '../db/db.service.js';
 import { companiesFor } from '../portfolio/commitment-position.js';
 import { named, namingOf } from '../take-back/catalog.js';
 import { keyOf, partsOfKey } from '../take-back/tables.js';
-import { changedMeanwhile, factsOf } from '../take-back/write.js';
+import { changedMeanwhile, factsOf, fieldOf } from '../take-back/write.js';
 import { put } from './moved.js';
 import type { Moved } from './moved.js';
 import type { PartPlan } from './part.js';
@@ -142,7 +142,7 @@ const moveEvents = (
     entity: namedKind(table),
     entityId: id,
     reason: said.reason,
-    details: { ...said.details, ...factsOf([[column, from, to]]) },
+    details: { ...said.details, [fieldOf(column)]: { before: from, after: to } },
   }));
 
 export async function carryOutJoin(
@@ -199,7 +199,7 @@ export async function carryOutJoin(
   );
 
   const from = { correctionId: id };
-  const told = kind === 'contact' ? { fields: columns } : factsOf(valuesOf(taken, moved.took));
+  const told = factsOf(table, valuesOf(taken, moved.took));
   await audit([
     {
       action: 'record.join',
@@ -334,10 +334,7 @@ export async function carryOutPart(
   );
   const from = { correctionId: id };
   const now = new Map([...returns.keys()].map((c) => [c, stays.values.get(c) ?? null]));
-  const told =
-    kind === 'contact'
-      ? { fields: [...returns.keys()] }
-      : factsOf(valuesOf(returns, Object.fromEntries(now)));
+  const told = factsOf(table, valuesOf(returns, Object.fromEntries(now)));
   await audit([
     {
       action: 'record.part',

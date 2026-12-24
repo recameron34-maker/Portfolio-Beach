@@ -49,6 +49,7 @@ import { ONCE_MADE } from './not-made.js';
 import { noteOfOtherCase, oddAmounts, oddShares } from './odd-figures.js';
 import { TYPED_IN_FULL, typedInFull } from './typed-in-full.js';
 import type { ReadFigure } from './odd-figures.js';
+import { ownCurrency } from './own-currency.js';
 import { takeOwnSigns } from './own-signs.js';
 import { BOOK_ANSWERS, answerTo, scaleOf } from './questions.js';
 import type { BookQuestion } from './questions.js';
@@ -96,7 +97,15 @@ import { reportCurrencyOf, twinOf } from './two-currencies.js';
 import type { ReportCurrency } from './two-currencies.js';
 import { Unlisted } from './unlisted.js';
 import { withUnsaidTotals } from './unsaid-totals.js';
-import { LONGEST_TEXT, PLAIN_STYLE, faceAmount, isGap, isUnplaced, readCell } from './values.js';
+import {
+  LONGEST_TEXT,
+  PLAIN_STYLE,
+  faceAmount,
+  isGap,
+  isUnplaced,
+  nameWithAddress,
+  readCell,
+} from './values.js';
 import type { CellReading, ColumnStyle, Question, Said, Unit, UpTo } from './values.js';
 import { dayOfFinancialYear, yearEndAround } from './year-ends.js';
 import { partOf, partsOfAWeight, sayMethods, valuesByMethod } from './weighted.js';
@@ -1490,6 +1499,7 @@ class TableReader {
     for (const [key, { value }] of this.given)
       if (!this.isOfHeading(key, record, dated) && !(this.partly.has(key) && isOver(record, key)))
         this.overrule(values, key, value);
+    this.partAddress(values);
     this.leaveNobody(values, findings);
     this.route(values);
     this.nameDeal(values);
@@ -2010,7 +2020,36 @@ class TableReader {
     }
   }
 
+  /** A name as a mail has it, "Kim Example <kim@firm.example>": the address goes where the row has none. */
+  private partAddress(values: Map<string, Filled>): void {
+    const filled = values.get('fullName');
+    const field = bookField(this.input.kind, 'email');
+    const parts = nameWithAddress(filled?.value ?? '');
+    if (filled === undefined || field === undefined || parts === null) return;
+    values.set('fullName', { ...filled, value: parts.name });
+    if ((values.get('email')?.value ?? null) === null)
+      values.set('email', { ...filled, field, value: parts.address });
+  }
+
   /* ---- Currency ---- */
+
+  /** What the amounts of a client say of their own currency goes into the column beside them (D40). */
+  private takeOwnCurrency({ said, values, findings }: Draft): void {
+    const field =
+      bookField(this.input.kind, 'inCurrency') ?? bookField(this.input.kind, 'reportingCurrency');
+    if (field === undefined) return;
+    const own = ownCurrency(said, field.key, this.input.file.bookCurrency);
+    if (own === null) return;
+    if ('severity' in own) {
+      findings.push(own);
+      return;
+    }
+    if (own.cell === null) return;
+    values.set(field.key, { field, value: own.code, cell: own.cell });
+    if (field.key !== 'reportingCurrency') return;
+    const message = `Cell ${own.cell} says ${own.code}, and the reporting currency is blank, so it is taken for that too.`;
+    findings.push(say('currency_taken', 'note', message, field.key, own.cell));
+  }
 
   /** Gives every row with an amount its currency, and says what it was taken from. */
   private settleCurrency(
@@ -2021,7 +2060,10 @@ class TableReader {
     const field = bookField(this.input.kind, 'currency');
     const given = this.given.get('currency');
     const inMoney = drafts.filter(({ said }) => said.amounts.length > 0);
-    if (field === undefined) return codes;
+    if (field === undefined) {
+      for (const draft of inMoney) this.takeOwnCurrency(draft);
+      return codes;
+    }
     const column = this.fields.get('currency')?.[0]?.use.column;
     const beside = this.localBeside();
     const { bookCurrency } = this.input.file;

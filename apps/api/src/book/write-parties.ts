@@ -4,6 +4,7 @@ import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { DEAL_ENTRY_STAGES, dealStageCode } from '@pb/workflows';
 import type { DealEntryStage } from '@pb/workflows';
+import { forTheTrail } from '../audit/records.js';
 import { inChunks } from '../common/batch.js';
 import { canonicalName } from '../pipeline/convert.js';
 import { openOpportunities } from '../pipeline/open.js';
@@ -153,7 +154,7 @@ export async function writeParties(work: Work): Promise<void> {
     }
     for (const { entity, row } of opened)
       work.event(`${kind}.create`, name, entity.id, row, {
-        ...asNew(entity.facts),
+        ...forTheTrail(name, asNew(entity.facts)),
         ...(entity.sponsor === null ? {} : { sponsorId: entity.sponsor.id }),
       });
     for (const { entity, facts } of work.changesOf(kind)) {

@@ -18,6 +18,45 @@ import { asArray } from '../take-back/catalog.js';
  * all of the kinds.
  */
 
+/** What a value was and is, as an event of the trail tells it. */
+export interface Change {
+  before: unknown;
+  after: unknown;
+}
+
+/**
+ * What these say is about people, or the team's own words about a client. An event names such a
+ * field, and the words stay in the record and its history (SEC-9.3, decision 0041 D40).
+ */
+const NAMED_ONLY: Readonly<Record<string, 'all' | ReadonlySet<string>>> = {
+  'core.client': new Set([
+    'lookedAfterBy',
+    'standIn',
+    'consultant',
+    'howTheyDecide',
+    'note',
+    'source',
+  ]),
+  'rel.contact': 'all',
+  'rel.client_person': 'all',
+  'rel.client_record': 'all',
+  'rel.client_answer': 'all',
+};
+/** The changes of a record as its event keeps them: what each was and is, or its name alone. */
+export function forTheTrail(
+  table: string,
+  changes: Readonly<Record<string, Change>>,
+): Record<string, Change | string[]> {
+  const named = NAMED_ONLY[table];
+  const isNamed = (field: string): boolean => named === 'all' || named?.has(field) === true;
+  const all = Object.entries(changes);
+  const fields = all.flatMap(([field]) => (isNamed(field) ? [field] : []));
+  return {
+    ...Object.fromEntries(all.filter(([field]) => !isNamed(field))),
+    ...(fields.length === 0 ? {} : { fields }),
+  };
+}
+
 /** A position or a fund account by its id, with the name and the vehicle its page shows. */
 const PLACES = sql`place as (
   select i.id, i.investment_number as number, c.name, v.name as vehicle

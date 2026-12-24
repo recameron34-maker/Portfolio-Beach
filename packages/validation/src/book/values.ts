@@ -1277,14 +1277,30 @@ function readText(
   };
 }
 
+/** The one address of a text: alone, as a link, or behind a name as a mail has it. */
+function addressIn(text: string): string | null {
+  const line = text.trim();
+  const address = (/<([^<>]*)>$/.exec(line)?.[1] ?? line).replace(/^mailto:/i, '').trim();
+  return /^[^\s@,;<>]+@[^\s@,;<>.]+(?:\.[^\s@,;<>.]+)+$/.test(address) && address.length <= 254
+    ? address
+    : null;
+}
+
+/** "Kim Example <kim@firm.example>" in its two parts; null for a name alone. */
+export function nameWithAddress(text: string): { name: string; address: string } | null {
+  const at = text.lastIndexOf('<');
+  const address = at < 0 ? null : addressIn(text.slice(at));
+  const name = text.slice(0, Math.max(at, 0)).replaceAll('"', '').trim();
+  return address === null || name === '' ? null : { name, address };
+}
+
 function readEmail({ text, kind }: BookCell): CellReading {
   if (kind === 'error') return errorCell(text);
   if (isGap(text)) return GAP;
-  const line = text.trim();
-  const address = (/<([^<>]*)>$/.exec(line)?.[1] ?? line).replace(/^mailto:/i, '').trim();
-  if (!/^[^\s@,;<>]+@[^\s@,;<>.]+(?:\.[^\s@,;<>.]+)+$/.test(address) || address.length > 254)
-    return problem('not_email', `${quoted(text)} is not one email address.`);
-  return { value: address };
+  const address = addressIn(text);
+  return address === null
+    ? problem('not_email', `${quoted(text)} is not one email address.`)
+    : { value: address };
 }
 
 function readCountry({ text, kind }: BookCell): CellReading {

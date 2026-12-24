@@ -146,7 +146,8 @@ export function writeNotes(work: Work): void {
   for (const row of work.approval.rows) {
     const { recordId, subject } = row;
     if (recordId === null || !row.changes.some(({ field }) => field === 'note')) continue;
-    if (row.writes.some(({ what }) => what !== 'fact')) continue;
+    // One that keeps its note has an event for it already.
+    if (row.writes.some((write) => write.what !== 'fact' || write.field === 'note')) continue;
     const table = TARGET_ENTITY[row.kind];
     work.event(`${table.replace(/^\w+\./, '')}.update`, table, recordId, row, {
       ...(subject !== null && isHolder(subject) ? { about: holderName(subject) } : {}),
