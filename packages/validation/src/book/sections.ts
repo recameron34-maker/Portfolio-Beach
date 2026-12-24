@@ -202,6 +202,13 @@ function onLists(name: string, context: TermLists): (domain: string) => boolean 
   };
 }
 
+/** What a list of payments is about, and no type of those under it: "Investments", "Fund income". */
+const OF_THE_LIST =
+  /^(?:co-?)?(?:invest(?:ment)?s?|acquisitions?|purchases?|incomes?|gains?|costs?|exits?)$/i;
+/** Whether a heading over some payments says which they are: "Contributions" and, further down, "Distributions". */
+const isTypeOfPayments = (name: string, context: TermLists): boolean =>
+  !OF_THE_LIST.test(name.trim()) && onLists(name, context)('flow_type');
+
 /** What each heading over a group gives, by its label, by the rest of the file or by its form. */
 export function whatSectionsGive(
   rows: readonly AloneRow[],
@@ -270,7 +277,10 @@ export function whatSectionsGive(
     });
     const known = names.find(({ party }) => open.has(party));
     if (known !== undefined) return give(known.party, known.own);
-    if (isNobody) return { is: 'nobody' };
+    if (isNobody)
+      return open.has('flowType') && isTypeOfPayments(name, context)
+        ? give('flowType', name)
+        : { is: 'nobody' };
     if (isOfSums(name)) return { is: 'sums' };
     const field = byForm(name, i);
     const isOfParty = field !== null && bookField(kind, field)?.party !== undefined;

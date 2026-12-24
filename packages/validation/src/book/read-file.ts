@@ -2,6 +2,7 @@ import type { BookFinding, BookKind, BookSheet, BookSheetChoice } from '@pb/cont
 import { accountsOfClients } from './accounts-of-clients.js';
 import { CLIENT_PARTS, partsOfClients } from './client-parts.js';
 import { namesAcross } from './across.js';
+import { apartByFigure } from './another-figure.js';
 import { AT_THE_BANK } from './bank-lines.js';
 import { recognizeByFigure } from './by-figure.js';
 import { recognizeByGroup, recognizeByParty, withDifferences } from './by-group.js';
@@ -138,7 +139,7 @@ function tablesOrGuess(
   kind: BookKind | undefined,
   fileName: string,
 ): readonly GridTable[] {
-  const found = onTheirNames(withWholeSides(tablesOn(grid)));
+  const found = onTheirNames(withWholeSides(tablesOn(grid))).flatMap(apartByFigure);
   const isSure = found.length > 0 && found.every(({ isLonely }) => isLonely !== true);
   if (isSure) return found;
   const own = oneAmount(grid);

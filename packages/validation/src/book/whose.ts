@@ -23,6 +23,7 @@ import type { FileNames } from './names.js';
 import { isNoName } from './no-name.js';
 import { isBaseCase, isOtherCase, isPlanned } from './plan-words.js';
 import { say } from './say.js';
+import { isOfSheet } from './sheet-words.js';
 import type { TermLists } from './terms.js';
 import { areWhich } from './which-figures.js';
 
@@ -153,7 +154,11 @@ const ENDS_AS_SPONSOR =
   /\b(?:partners|capital|equity|investors|ventures|advis[eo]rs|management|associates)\.?$/i;
 /** Whether a name that a title gives can only be that of one company, by what it is not. */
 export const isOneCompany = (name: string): boolean =>
-  !isOurs(name) && !isFundLike(name) && !isVehicleLike(name) && !ENDS_AS_SPONSOR.test(name);
+  !isOurs(name) &&
+  !isFundLike(name) &&
+  !isVehicleLike(name) &&
+  !ENDS_AS_SPONSOR.test(name) &&
+  !isOfSheet(name);
 /** The names each party can be known by where nothing but their form tells. */
 const FORMS: readonly (readonly [Party, (heading: Heading) => boolean])[] = [
   ['client', ({ text }) => isClientLike(text)],
@@ -274,6 +279,9 @@ export function partyAcross({
   if (areInvestments && free.includes('company') && !mostAre(names, isOurs))
     return { party: mostAre(names, isOfSponsor) ? 'fund' : 'company', isSaid: true };
   if (isOfOne || said.some((text) => partsByOther(text, rows))) return null;
+  // Among vehicles that are called what they are, one goes by the name of its client.
+  if (free.includes('vehicle') && mostAre(names, isOurs))
+    return { party: 'vehicle', isSaid: false };
   // Beside companies, clients or funds stand the vehicles that hold them, and beside those companies.
   const areTheirs = !areOurs && mostAre(names, isFundLike);
   const areHolders = areOurs || (!areTheirs && rows.size > 0 && !rows.has('vehicle'));
