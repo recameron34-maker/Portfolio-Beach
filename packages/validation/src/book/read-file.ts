@@ -2,6 +2,7 @@ import type { BookFinding, BookKind, BookSheet, BookSheetChoice } from '@pb/cont
 import { accountsOfClients } from './accounts-of-clients.js';
 import { ofOneClient } from './client-of-sheet.js';
 import { CLIENT_PARTS, partsOfClients } from './client-parts.js';
+import { isOverSeveral } from './clients-across.js';
 import { namesAcross } from './across.js';
 import { apartByFigure } from './another-figure.js';
 import { AT_THE_BANK } from './bank-lines.js';
@@ -337,7 +338,8 @@ function entriesOf(
     const byName = names
       .flatMap(namesWithin)
       .flatMap((name) => [...entrySheetsOf([{ ...grid, name }]).values()]);
-    const byHeadings = entryByHeadings(grid);
+    const told = entryByHeadings(grid);
+    const byHeadings = told !== null && isOverSeveral(grid, told) ? null : told;
     const entry = [...byName, ...(byHeadings === null ? [] : [byHeadings])].find(
       ({ name }) => !taken.has(name),
     );

@@ -1,5 +1,6 @@
 import type { BookFinding, BookKind } from '@pb/contracts';
 import { isClientLike } from './client-names.js';
+import { haveAccounts } from './clients-across.js';
 import { columnWords } from './columns.js';
 import { contentsOf, isNumbered, isOurs, mostAre } from './contents.js';
 import type { FileNames } from './names.js';
@@ -119,16 +120,25 @@ export function accountsOfClients(
   const textsOf = ({ column }: ColumnUse): ReadonlySet<string> =>
     contents.get(column.index)?.texts ?? new Set();
   const isClient = (name: string): boolean => isClientLike(name) || names.has('client', name);
-  const areClients = (one: ColumnUse): boolean => mostAre(textsOf(one), isClient);
+  const around = { rows: new Set<string>(), said, file: names };
+  const areClients = (one: ColumnUse): boolean => {
+    const texts = textsOf(one);
+    const { heading, isMadeUp = false } = one.column;
+    // With no word over them the title says that they are accounts.
+    return (
+      mostAre(texts, isClient) ||
+      ((isMadeUp || heading.text === '') && haveAccounts([...texts], around))
+    );
+  };
   const isCalled = (one: ColumnUse, words: RegExp): boolean =>
     textsOf(one).size > 0 && words.test(plainWords(one.column.heading.text));
 
   const itsNames = columns.filter(({ field }) => field !== null && NAMES_INVESTMENT.has(field));
   if (itsNames.some((one) => !areClients(one))) return null;
-  const around = (): SheetFacts => factsAround(table, kind, context.fileName, titleRows);
+  const facts = (): SheetFacts => factsAround(table, kind, context.fileName, titleRows);
   // Whose the rows can be when nothing else names an investment: the nearest title comes first.
   const others = (): NamedFact[] =>
-    around().names.filter(
+    facts().names.filter(
       ({ value }) => !isOurs(value) && !isNumbered(value) && !WITH_CLIENTS.test(plainWords(value)),
     );
   if (isPeople) {
@@ -157,7 +167,7 @@ export function accountsOfClients(
   }
   // "Net IRR to clients" says it of a sheet where no title of the same kind names an investment.
   const lines = new Map(tabAndFile(table, context.fileName).map(({ from, text }) => [from, text]));
-  const first = [...others(), ...saidOfClients(around(), lines)].sort(
+  const first = [...others(), ...saidOfClients(facts(), lines)].sort(
     (a, b) => trustOf(a) - trustOf(b),
   )[0];
   if (first !== undefined && (isClient(first.value) || speaksOfClients(first.value))) {

@@ -928,7 +928,10 @@ function withCorner(sheet: Sheet, header: Header, until: number): Header {
     header.aside === undefined &&
     isUnitAlone(first.heading) &&
     !namesFigures(sheet, column, header.bottom + 1, until);
-  const said = isUnit ? 'surely' : saidOfRows(text);
+  const under = sheet.grid.rows
+    .slice(header.bottom + 1, until)
+    .flatMap((cells) => cells[column]?.text.trim() || []);
+  const said = isUnit ? 'surely' : saidOfRows(text, under);
   const canBeDays = dayOf(first.heading) === null;
   if (said === null || !isOverWords(sheet, column, header.bottom + 1, until, canBeDays))
     return header;

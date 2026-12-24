@@ -27,6 +27,15 @@ import type { Apart, Figure, Labelled, Left, Named, Row } from './across-parts.j
 import { SAID_OF_ITS_ROWS } from './by-figure.js';
 import type { ReadByFigure, Turned } from './by-figure.js';
 import { clientParts, partsNotRead, readTheWhole } from './client-parts.js';
+import {
+  ALL_AHEAD,
+  NO_DAYS_DOWN,
+  STILL_AHEAD,
+  areWithoutDays,
+  closingsDown,
+  sayToDate,
+} from './closings-down.js';
+import type { ClosingsDown } from './closings-down.js';
 import { cellsUnder, columnWords, isMoney, namedAt, whyNoRecord } from './columns.js';
 import { contentsOf } from './contents.js';
 import type { Contents } from './contents.js';
@@ -149,6 +158,8 @@ interface MadeUp {
   words: readonly { row: number; column: TableColumn }[];
   /** The columns of the sheet that say what a row is of, as they are read. */
   ofRows: ReadonlyMap<TableColumn, TableColumn>;
+  /** One for the days in the names of closings, or null. */
+  dayOfEach: TableColumn | null;
   all: readonly TableColumn[];
 }
 
@@ -167,11 +178,20 @@ interface Settled {
   isGuess: boolean;
 }
 
+/** A cell that is put together out of what others say. */
+const asCell = (text: string, kind: BookCell['kind']): BookCell => ({
+  text,
+  kind: text === '' ? 'empty' : kind,
+  percent: false,
+});
 const OF_ANOTHER = 'It belongs to a second table.';
+const IN_PERCENT = 'It gives percentages, where the other rows give amounts.';
+const OVER_PERCENT = 'It stands over rows with percentages.';
 const IS_OPEN = 'nothing of it is settled yet, and what is only expected is not on record';
-/** Whether the figures under some names are what was committed. */
-const isCommitted = ({ heading, field }: Figure): boolean =>
-  field === 'committed' || fieldsOfHeading('commitment', heading)[0]?.field === 'committed';
+/** Whether the figures under some names are what was committed, and no payments: "Amount" can be both. */
+const isCommitted = ({ heading, field, areFlows }: Figure): boolean =>
+  field === 'committed' ||
+  (!areFlows && fieldsOfHeading('commitment', heading)[0]?.field === 'committed');
 
 class Across {
   private readonly contents: ReadonlyMap<number, Contents>;
@@ -205,6 +225,8 @@ class Across {
   private end: number;
   /** The row with the total of them all, or null. */
   private total: number | null = null;
+  /** The closings down the side, where the names are the clients who signed at them. */
+  private closings: ClosingsDown | null = null;
   /** What to ask of the names where nothing on the sheet is read, and only a person can tell. */
   question: Recognition | null = null;
 
@@ -393,6 +415,11 @@ class Across {
     for (const one of left)
       if (one.is === 'given once' && this.isSumOf(one.column, named))
         Object.assign(one, { is: 'a sum', reason: addsUp, isLost: false });
+    // "Closing total" is headed like the number of a closing, and adds up what was signed at each.
+    for (const column of this.own.filter((one) => !this.areDays && this.isSumOf(one, named))) {
+      this.own.splice(this.own.indexOf(column), 1);
+      left.push({ column, heading: column.heading, reason: addsUp, isLost: false, is: 'a sum' });
+    }
     // A vehicle that takes half of every deal is as much as the others together, and has a name.
     const sums = named.filter(
       ({ name, heading, column }) =>
@@ -714,7 +741,42 @@ class Across {
       valueNamed(this.at(row, types)?.text ?? '', flows) !== null;
     for (const [row, one] of sortLabelled(this.labelled(), settled, isNothing))
       this.rows.set(row, isIdle(row, one) ? { is: 'left', reason: NO_FIGURE } : one);
+    if (!this.areDays) this.leaveShares();
     if (this.whole !== null) this.leaveParts(this.whole);
+  }
+
+  /** Leaves out the rows with a percentage under each name, where the others have amounts. */
+  private leaveShares(): void {
+    const isShare = (row: number): boolean =>
+      this.named
+        .map(({ column }) => this.at(row, column))
+        .filter(isValue)
+        .every((cell) => cell?.percent === true || cell?.text.trim().endsWith('%') === true);
+    const records = [...this.rows].flatMap(([row, { is }]) => (is === 'record' ? [row] : []));
+    const shares = records.filter(isShare);
+    if (shares.length === records.length) return;
+    for (const row of shares) {
+      this.rows.set(row, { is: 'left', reason: IN_PERCENT });
+      // "In % of the vehicle" stands over them alone, and is no name to ask about.
+      if (this.rows.get(row - 1)?.is === 'every')
+        this.rows.set(row - 1, { is: 'left', reason: OVER_PERCENT });
+    }
+  }
+
+  /**
+   * Finds the closings down the side of what clients signed, and leaves out those still to come.
+   * What to say where nothing of them can be read, or null.
+   */
+  private settleClosings(): BookFinding | null {
+    const { table, own, named, days, total, context } = this;
+    const recorded = [...this.rows].flatMap(([row, { is }]) => (is === 'record' ? [row] : []));
+    const rows = recorded.sort((a, b) => a - b);
+    const down = { table, own, named, rows, days, total, today: context.today };
+    this.closings = closingsDown(down);
+    if (this.closings === null) return null;
+    const ahead = [...this.closings.byRow.values()].filter(({ isAhead }) => isAhead);
+    for (const { row } of ahead) this.rows.set(row, { is: 'left', reason: STILL_AHEAD });
+    return ahead.length === rows.length ? ALL_AHEAD : sayToDate(this.closings, down);
   }
 
   /** Reads the line of the whole plan alone. */
@@ -1107,6 +1169,8 @@ class Across {
     if (isCommitted(figure)) this.leaveUnsettled();
     this.sortRows(figure, over);
     if (over === 'day' && !this.settleLabels()) return null;
+    const toDate = isCommitted(figure) && isParty(over) ? this.settleClosings() : null;
+    if (toDate !== null) return { recognition: notRead(table, null, toDate), turned: null };
     const worth = over === 'day' ? this.settleLastDay() : [];
     const { named } = this;
 
@@ -1172,6 +1236,7 @@ class Across {
         ...around,
         titles: [...this.over, ...titlesOf(table)],
         names: [...this.overTypes(), ...around.names],
+        ...(areWithoutDays(this.closings) ? { asks: { commitmentDate: NO_DAYS_DOWN } } : {}),
       }),
       entry: (sheet) => entryOfSheet(sheet, { table, together, left: this.rowsLeft(), readAs }),
     };
@@ -1320,18 +1385,42 @@ class Across {
           ],
     );
     // A day of figures is the one they are at, whatever stands over it, and a payment has its own.
-    const asDays = readHeading(figure.areFlows ? 'Date' : 'As of');
+    const { areFlows } = figure;
+    const asDays = readHeading(
+      areFlows ? 'Date' : isCommitted(figure) ? 'Commitment date' : 'As of',
+    );
+    const asNumbers = readHeading('Closing number');
     // The words before the line of a whole plan are those of its parts.
     const ofRows = new Map(
       (this.whole === null ? own : []).map((column) => [
         column,
         column === days
           ? { ...column, heading: { ...asDays, text: column.heading.text } }
-          : this.beside(column, over),
+          : column === this.closings?.column
+            ? { ...column, heading: { ...asNumbers, text: column.heading.text || asNumbers.text } }
+            : this.beside(column, over),
       ]),
     );
-    const all = [...ofRows.values(), names, ...words.map(({ column }) => column), figures];
-    return { names, figures, words, ofRows, all };
+    const closings = [...(this.closings?.byRow.values() ?? [])];
+    // "First close (28 March 2024)" gives a number and a day.
+    const dayOfEach: TableColumn | null = closings.some((one) => one.named !== null)
+      ? {
+          ...names,
+          index: width + 2 + words.length,
+          letter: 'the days of the closings',
+          heading: readHeading('Commitment date'),
+          cell: this.closings?.column?.cell ?? cell,
+          place: 'the names of the closings',
+        }
+      : null;
+    const all = [
+      ...ofRows.values(),
+      ...(dayOfEach === null ? [] : [dayOfEach]),
+      names,
+      ...words.map(({ column }) => column),
+      figures,
+    ];
+    return { names, figures, words, ofRows, all, dayOfEach };
   }
 
   /** The names across, with the column of each. */
@@ -1454,8 +1543,9 @@ class Across {
     return found;
   }
 
-  private laid({ names, figures, words }: MadeUp, figure: Figure): Laid[] {
-    const { own, context } = this;
+  private laid({ names, figures, words, dayOfEach }: MadeUp, figure: Figure): Laid[] {
+    const { own, context, closings } = this;
+    const ofClosings = own.find((column) => column === closings?.column);
     const over = this.namesOver();
     const rows: Laid[] = [];
     for (const { name, at, column } of this.named) {
@@ -1473,6 +1563,14 @@ class Across {
             { at: { row: over.get(index)?.get(row) ?? row, column: index } },
           ]),
         );
+        const closing = is === 'record' ? closings?.byRow.get(row) : undefined;
+        if (closing !== undefined && ofClosings !== undefined) {
+          const { number, named: day } = closing;
+          const at = { row, column: ofClosings.index };
+          cells.set(at.column, { at, cell: asCell(String(number ?? ''), 'number') });
+          if (dayOfEach !== null)
+            cells.set(dayOfEach.index, { at, cell: asCell(day ?? '', 'date') });
+        }
         // A name on a line without a figure would make a record of it.
         if (is === 'record') {
           const said = this.at(at.row, column);

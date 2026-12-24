@@ -12,6 +12,7 @@ import {
 import type { Labelled, Row } from './across-parts.js';
 import type { ReadByFigure } from './by-figure.js';
 import { isClientLike } from './client-names.js';
+import { closingOver } from './closings.js';
 import { columnWords } from './columns.js';
 import { contentsOf, isOurs, mostAre } from './contents.js';
 import type { Contents } from './contents.js';
@@ -21,7 +22,6 @@ import type { Heading } from './headings.js';
 import { amountIn } from './ledger-form.js';
 import type { FileNames } from './names.js';
 import { oneDay } from './heading-text.js';
-import { wordSet } from './plan-words.js';
 import { withPlanned } from './planned.js';
 import { cellsHeld, whyLeftOut } from './read-table.js';
 import type { BookCell } from './reading.js';
@@ -47,24 +47,6 @@ import { unread } from './wide.js';
  * still to come has been signed by nobody, and what stands under it is not read.
  */
 
-/** Which closing one is, by its number; the last of them goes by how many there are. */
-const WHICH: ReadonlyMap<string, number | null> = new Map<string, number | null>([
-  ...['first|1st|1|i|initial', 'second|2nd|2|ii', 'third|3rd|3|iii', 'fourth|4th|4|iv'].flatMap(
-    (words, i) => words.split('|').map((word): [string, number] => [word, i + 1]),
-  ),
-  ...['fifth|5th|5|v', 'sixth|6th|6|vi', 'seventh|7th|7|vii', 'eighth|8th|8|viii'].flatMap(
-    (words, i) => words.split('|').map((word): [string, number] => [word, i + 5]),
-  ),
-  ...['final', 'last', 'interim', 'subsequent'].map((word): [string, null] => [word, null]),
-]);
-const [CLOSING = ''] = wordSet('closing');
-/** What stands beside it over an amount: "Commitments at first closing", "Closing no. 2". */
-const BESIDE = wordSet('number commitment committed amount signed new at in of the and');
-const TO_COME = wordSet(
-  'expected exp anticipated planned target projected estimated est proposed future next upcoming ' +
-    'forecast tbc tbd open',
-);
-
 /** A column of what was committed at one closing. */
 interface Closing {
   column: TableColumn;
@@ -74,21 +56,6 @@ interface Closing {
   day: Placed | null;
   /** It has not been held yet. */
   isAhead: boolean;
-}
-
-/** Which closing a heading is over; null where it is over something else. */
-function closingOver({ core }: Heading): { number: number | null; isAhead: boolean } | null {
-  const words = core.split(' ').filter((word) => word !== '');
-  if (!words.includes(CLOSING)) return null;
-  const which = words.filter((word) => WHICH.has(word));
-  const rest = words.filter((word) => word !== CLOSING && !WHICH.has(word));
-  const ahead = rest.filter((word) => TO_COME.has(word));
-  if (which.length === 0 || rest.some((word) => !BESIDE.has(word) && !TO_COME.has(word)))
-    return null;
-  const numbers = which.flatMap((word) => WHICH.get(word) ?? []);
-  // "Second and final closing" is the second.
-  if (numbers.length > 1) return null;
-  return { number: numbers[0] ?? null, isAhead: ahead.length > 0 };
 }
 
 const EMPTY: BookCell = { text: '', kind: 'empty', percent: false };
@@ -189,7 +156,7 @@ class Closings {
       this.closings = closings.map((one, i) => {
         const cell = cells[i] ?? EMPTY;
         const isDay = dateParts(cell.text) !== null;
-        const said = closingOver(readHeading(`${CLOSING} 1 ${cell.text}`));
+        const said = closingOver(readHeading(`closing 1 ${cell.text}`));
         const at = { row, column: one.column.index };
         return {
           ...one,
