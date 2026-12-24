@@ -11,6 +11,7 @@ import {
 } from '@pb/calc';
 import { foldAccents } from '../linking.js';
 import { WORKBOOK_SIGNIFICANT_DIGITS, dateOfDayNumber, plainDecimalOf } from '../holdings/cells.js';
+import type { Account } from './bank-accounts.js';
 import { regionOf } from './city-regions.js';
 import { countryNameOf, countryOf } from './countries.js';
 import { bookCurrencyOf, currencyNamed, currencyOfCell } from './currencies.js';
@@ -46,6 +47,8 @@ export interface ColumnStyle {
   flip?: true;
   /** Two names of the column differ only by a mark such as "(1)", so the mark is part of the name. */
   keepMarks?: true;
+  /** Accounts of vehicles, by their names, each of which is read for the vehicle that has it. */
+  accounts?: ReadonlyMap<string, Account>;
   /** Marks behind a name in free text that the sheet has a note to, so they are none of the name. */
   noteMarks?: ReadonlySet<string>;
   /** The day that "Q3" in a cell is counted back from, where the sheet gives one. */
@@ -1210,6 +1213,11 @@ function readName({ text, kind }: BookCell, style: ColumnStyle): CellReading {
   const line = text.trim().replace(/\s+/g, ' ');
   if (line.length > LONGEST_NAME)
     return problem('too_long', `${quoted(line)} is too long to be a name. Is it a note?`);
+  const account = style.accounts?.get(text.trim());
+  if (account !== undefined) {
+    const message = `"${line}" is a bank account of "${account.holder}", and is read for it.`;
+    return { value: account.holder, notes: [{ code: 'account_of', message }] };
+  }
   let name = line;
   let marks = 0;
   for (;;) {

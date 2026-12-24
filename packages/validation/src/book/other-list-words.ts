@@ -24,7 +24,9 @@ export type CellSign =
   /** A day for each week. */
   | 'weeks'
   /** The companies between a sponsor and what it bought: "Topco", "Midco", "Borrower". */
-  | 'layers';
+  | 'layers'
+  /** The accounts of our vehicles: "Sample Beach Primaries III, operating". */
+  | 'accounts';
 
 /** What a list is about, and how it shows. */
 export interface Subject {
@@ -266,6 +268,33 @@ export const SUBJECTS: readonly Subject[] = [
       /^(?:last used|opened|closed|since)$/,
     ],
     rulesOut: ['holding', 'vehicle', 'fund', 'client', 'company', 'sponsor', 'mark', 'statement'],
+    takes: ['value', 'opening', 'currency'],
+  },
+  {
+    is: 'a list of bank accounts',
+    so: 'The book keeps no bank accounts and not what is in them',
+    // The names alone say it, whatever the sheet is called.
+    cells: 'accounts',
+    need: 1,
+    beside: [
+      /^accounts?$|^account name$/,
+      /^(?:currency|ccy)$/,
+      /\bbalance\b|^(?:amount|value|cash|total)$/,
+    ],
+    rulesOut: [
+      'vehicle',
+      'holding',
+      'commitment',
+      'client_commitment',
+      'fund',
+      'company',
+      'sponsor',
+      'client',
+      'deal',
+      'mark',
+      'statement',
+      'quarter',
+    ],
     takes: ['value', 'opening', 'currency'],
   },
   {
