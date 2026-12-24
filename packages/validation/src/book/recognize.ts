@@ -56,7 +56,7 @@ import type { FileNames } from './names.js';
 import { countCarry } from './net-of-carry.js';
 import { leaveNextFund } from './next-fund.js';
 import { whyNoAmount } from './no-amounts.js';
-import { whyNoPlace, withArticle } from './no-place.js';
+import { sayWhereCostGoes, whyNoPlace, withArticle } from './no-place.js';
 import { NUMBERS_THEM, TICKS, areTicks, numbersThem, readEachOnce } from './one-payment.js';
 import { areNoVintages } from './one-vintage.js';
 import { takeOurShare } from './our-share.js';
@@ -836,6 +836,7 @@ class Trial {
         notes.push(...settleLines(this.table, kind, field, lines));
       }
       notes.push(...countCarry(this.table, uses));
+      sayWhereCostGoes(uses);
     }
     if (kind === 'cash_flow') {
       takeWays(this.table, uses, ({ column }) => this.contentsOf(column));
