@@ -15,6 +15,7 @@ import type { BookQuestion } from './questions.js';
 import { listed, spans } from './say.js';
 import { termKey, termOf, wordsOfList } from './terms.js';
 import type { TermLists } from './terms.js';
+import { wayOfTitle } from './way-of-title.js';
 import { isHowFar } from './title-words.js';
 
 /*
@@ -282,6 +283,7 @@ export function whatSectionsGive(
     const plan = canPlan ? planOf(line, kind, isLoose) : null;
     const isListed = PARTIES.some((party) => party !== inColumn && listed(party, line) !== null);
     if (plan !== null && !isListed) return { is: plan };
+    if (open.has('flowType') && wayOfTitle(termKey(name)) !== null) return give('flowType', name);
     const verdict = isListed || !isSaid(line) ? undefined : howFar.get(line.whole);
     if (verdict !== undefined)
       return verdict === 'made'

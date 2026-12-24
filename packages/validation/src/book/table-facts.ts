@@ -42,11 +42,12 @@ import { stageOfList } from './stands-at.js';
 import { askDay, isAhead, ownDaysOf } from './still-to-come.js';
 import { filledIn, rowsUnder } from './table.js';
 import type { GridTable } from './table.js';
-import { termIn, wordsOfList } from './terms.js';
+import { termIn, termKey, wordsOfList } from './terms.js';
 import { isAssetOf } from './one-asset.js';
 import type { Unlisted } from './unlisted.js';
 import { PLAIN_STYLE, isUnplaced, readCell } from './values.js';
 import type { ValueContext } from './values.js';
+import { wayOfTitle } from './way-of-title.js';
 import { dayElsewhere } from './workbook-day.js';
 import type { WorkbookFacts } from './workbook-facts.js';
 import { whyNoYear } from './years.js';
@@ -144,6 +145,8 @@ const OF_SIGNS = new RegExp(
   'i',
 );
 
+/** "Paid to funds (in $m)": what stands in brackets says nothing of the way. */
+const IN_BRACKETS = /\([^()]*\)/g;
 /** Longer than this a text says something about an investment, and does not name it. */
 const LONGEST_NAME = 60;
 
@@ -515,11 +518,13 @@ class Taker {
     const saysSigns = facts.signs !== undefined || this.amountSaysSigns();
     if (areSigned && (saysSigns || named.some(({ value }) => OF_SIGNS.test(value)))) return;
     for (const { value, from } of named) {
-      const term = termIn(value, own);
-      if (term === null) continue;
-      if (!areSigned) this.out.taken.set(key, { value: term.code, from });
+      const code =
+        termIn(value, own)?.code ??
+        (key === 'flowType' ? wayOfTitle(termKey(value.replace(IN_BRACKETS, ' '))) : null);
+      if (code === null) continue;
+      if (!areSigned) this.out.taken.set(key, { value: code, from });
       // Under "Distributions" what went out is below zero. Under "Capital calls" either can be.
-      else if (PAID_IN.includes(term.code)) this.need(field, whyBothSigns(from, value));
+      else if (PAID_IN.includes(code)) this.need(field, whyBothSigns(from, value));
       return;
     }
   }

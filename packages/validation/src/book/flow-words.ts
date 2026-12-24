@@ -1,4 +1,5 @@
 import { D } from '@pb/calc';
+import { wayOfTitle } from './way-of-title.js';
 
 /*
  * What a payment is called when no list has its name whole (decision 0041, D51): "Initial
@@ -53,6 +54,8 @@ export function typeByWords(key: string): string | null {
   if (TOGETHER.test(key) || key.split(' ').length > LONGEST_NAME) return null;
   if (OUT.test(key)) return 'flow_type.contribution';
   if (IN.test(key)) return 'flow_type.distribution';
+  const way = wayOfTitle(key);
+  if (way !== null) return way;
   const ways = new Set<Way>();
   let rest = key;
   for (const [way, words] of SAYS) {
