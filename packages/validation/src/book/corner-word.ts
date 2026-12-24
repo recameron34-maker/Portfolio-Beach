@@ -80,6 +80,8 @@ function isOfNamesAcross(
   // "Name" can be over anybody's, and says nothing.
   if (could.length === 0 || could.length > 2) return false;
   if (told !== null) return !could.includes(told);
+  // No day is a company or a fund, so over days it is of the names beside it.
+  if (cells !== undefined && cells.dates > 1 && cells.dates * 2 > cells.filled) return true;
   const sure = surelyOf(rows, file);
   const ofRows = sure ?? formOf(rows);
   if (ofRows !== null && could.includes(ofRows)) return false;

@@ -210,7 +210,7 @@ describe('totals to date', () => {
     expect(readList(lines).rows.join('\n')).toContain(figure);
   });
 
-  it('are what a person says the figures are', () => {
+  it('are what moved in each period of a statement, where a person says that it is one', () => {
     const lines = `Paid-in capital ($m)
       Fund | Q3-25 | Q4-25 | Q1-26
       Example Growth Partners III | 10.0 | 2.0 | 10.0
@@ -218,7 +218,7 @@ describe('totals to date', () => {
     expect(readList(lines).as).toBeNull();
     const chosen = { use: true, kind: 'statement' } as const;
     expect(readList(lines, 'Sheet1', 'Book.xlsx', chosen).rows).toContain(
-      'paidIn 2000000.00 asOf 2025-12-31',
+      'contributionsInPeriod 2000000.00 asOf 2025-12-31',
     );
   });
 });

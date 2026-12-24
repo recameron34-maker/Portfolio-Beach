@@ -38,6 +38,7 @@ import { noRecordsReason, recognize } from './recognize.js';
 import type { Recognition, SheetContext } from './recognize.js';
 import { REASONS } from './rows.js';
 import { counted, say } from './say.js';
+import { onTheirNames } from './second-line.js';
 import { IDENTITY } from './sections.js';
 import { factsAround, measuresAround, titlesOf } from './sheet-facts.js';
 import { ofWorkbook } from './of-workbook.js';
@@ -125,7 +126,7 @@ function tablesOrGuess(
   kind: BookKind | undefined,
   fileName: string,
 ): readonly GridTable[] {
-  const found = withWholeSides(tablesOn(grid));
+  const found = onTheirNames(withWholeSides(tablesOn(grid)));
   const isSure = found.length > 0 && found.every(({ isLonely }) => isLonely !== true);
   if (isSure) return found;
   const own = oneAmount(grid);

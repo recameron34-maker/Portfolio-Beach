@@ -39,11 +39,13 @@ const FIRST_DAY_NUMBER = 32_874;
 const LAST_DAY_NUMBER = 54_789;
 
 /** The rows a table's columns are judged by: no repeated headings, and no line of one cell. */
-function sampleOf({ grid, header, end, repeats }: GridTable): (readonly BookCell[])[] {
+function sampleOf(table: GridTable): (readonly BookCell[])[] {
+  const { grid, header, end, repeats, saidOfNames } = table;
   const rows: (readonly BookCell[])[] = [];
   for (let at = header + 1; at < end && rows.length < ROWS; at += 1) {
     const row = grid.rows[at] ?? [];
     if (repeats.has(at) || row.every(({ kind }) => kind === 'empty')) continue;
+    if (saidOfNames?.has(at) === true) continue;
     rows.push(row);
   }
   const lines = rows.filter((row) => row.filter(({ kind }) => kind !== 'empty').length > 1);
