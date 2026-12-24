@@ -1,6 +1,8 @@
 import type { BookFinding, BookParty } from '@pb/contracts';
 import {
+  isCompanyLike,
   isFundLike,
+  isNumbered,
   isOneVehicle,
   isOurs,
   isVehicleLike,
@@ -248,6 +250,12 @@ export interface Whose {
   isOpen?: true;
 }
 
+/** "Fund II", "SRCI IV (indicated)": a name of a row of vehicles, and of no company. */
+const isOneOfOurs = (name: string): boolean => {
+  const own = name.replace(/\s*\([^()]*\)\s*$/, '');
+  return !isCompanyLike(own) && (isNumbered(own) || isOurs(own) || isFundLike(own));
+};
+
 /** Whose the names across a table are, and whether more than their form tells; null when nothing does. */
 export function partyAcross({
   names: all,
@@ -274,12 +282,9 @@ export function partyAcross({
   if (inTitle.delete('company')) inTitle.add(mostAre(names, isOfSponsor) ? 'fund' : 'company');
   const [party, another] = [...inTitle].filter((one) => free.includes(one));
   if (party !== undefined && another === undefined) return { party, isSaid: true };
-  // What clients commit to is ours, whether it is called "Fund II" or by a short name nobody else knows.
-  const isAName = ({ heading }: { heading: Heading }): boolean => canBeName(heading);
-  if (areCommitments && rows.has('client') && free.includes('vehicle') && all.every(isAName)) {
-    const isSure = mostAre(names, (name) => isOurs(name) || isFundLike(name));
-    return { party: 'vehicle', isSaid: false, ...(isSure ? {} : { isGuess: true }) };
-  }
+  // What clients commit to is ours, and a fund of a manager only where the file lists it as one.
+  if (areCommitments && rows.has('client') && free.includes('vehicle') && names.every(isOneOfOurs))
+    return { party: 'vehicle', isSaid: false };
   const formed = FORMS.find(
     ([one, is]) => free.includes(one) && all.every(({ heading }) => is(heading)),
   );
