@@ -8,7 +8,7 @@ import { NumCell, ReasonCell } from './ui.js';
  * Realizations show it: the same figures under the same words.
  */
 
-const NO_MONEY = 'No money of this part is on record';
+const NO_MONEY = 'No payment for this part is on record';
 const NO_COST = 'The part had cost nothing';
 
 export function PartHeads(): ReactNode {

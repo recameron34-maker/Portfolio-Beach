@@ -122,10 +122,10 @@ describe('the card "Parts sold"', () => {
     );
     const [, first, second] = lines();
     expect(first?.slice(3, 7)).toEqual([
-      '- No money of this part is on record',
+      '- No payment for this part is on record',
       '$0.0M',
-      '- No money of this part is on record',
-      '- No money of this part is on record',
+      '- No payment for this part is on record',
+      '- No payment for this part is on record',
     ]);
     expect(second?.slice(5, 7)).toEqual(['$8.0M', '- The part had cost nothing']);
   });

@@ -122,6 +122,12 @@ function requireHeldThen({ body, soldOn, position, today }: Sale): void {
         ? `It is before the investment date, ${fmtDate(entryDate)}. Correct one of the two.`
         : `It is before ${fmtDate(entryDate)}, the first day known for this investment. Check the year, or give the investment date in the form of the holding first.`,
     );
+  const part = partsIn(position.held.statements).find(({ asOf }) => asOf > soldOn);
+  if (body.sort === 'whole' && part !== undefined)
+    refuse(
+      'soldOn',
+      `A part sold on ${fmtDate(part.asOf)} is on record, so not all of it was gone by then. Give a later day, or correct that part in the form of the holding first.`,
+    );
   if (exitDate === null) return;
   if (body.sort === 'whole' && exitDate !== soldOn)
     refuse(

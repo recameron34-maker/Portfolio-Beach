@@ -344,7 +344,7 @@ function compareInvestment(plan: Plan, stating: Stating, position: Position): vo
       (row.values.exitDate ?? null) === null ? 'entryDate' : 'exitDate',
     );
   if (exit !== null && exit === row.values.exitDate && exit !== position.facts.exitDate)
-    stillWorthMore(plan, row, position, exit);
+    notGoneYet(plan, row, position, exit);
   for (const field of ['sector', 'geography']) {
     if (!plan.speaks(row, field)) continue;
     // A form that moves the investment to another company still shows what it knew of the first.
@@ -591,8 +591,22 @@ export function beforeItBegan(row: DraftRow, holder: Holder, date: string, field
     );
 }
 
-/** An exit before a value on record: that value says what is still owed for the sale from then on. */
-function stillWorthMore(plan: Plan, row: DraftRow, position: Position, exit: string): void {
+/**
+ * An exit before a value on record: that value says what is still owed for the sale from then on. One
+ * before a part that was sold later cannot be right: something was still held then.
+ */
+function notGoneYet(plan: Plan, row: DraftRow, position: Position, exit: string): void {
+  const part = plan.figures.statements
+    .get(position.id)
+    ?.find(({ asOf, figures }) => asOf > exit && (figures.shareSold ?? null) !== null);
+  if (part !== undefined)
+    finding(
+      row,
+      'warning',
+      'after_it_ended',
+      `A part sold on ${fmtDate(part.asOf)} is on record, after this exit date. Check the two dates: an investment ends on the day the rest of it is sold.`,
+      'exitDate',
+    );
   const later = plan.figures.values
     .get(position.id)
     ?.filter(({ state, asOf, value }) => state === 'Locked' && asOf > exit && D(value).gt(0))

@@ -16,7 +16,8 @@ import type { StatementRow } from './statements.js';
  * The parts of positions that were sold (docs/08 rule 27.2, decision 0041 D27). A part is a schedule
  * of its day: the share that went, what it had cost and what is left at cost. What it brought is the
  * payment and the notice it names; one that came from a file names none, and then the money of its
- * day is its own. Both are read under the caller's own read rules, as every figure of a position is.
+ * day is its own, as it is when the payment was taken out since. Both are read under the caller's own
+ * read rules, as every figure of a position is.
  */
 
 /** A position as the rules of its cost read it. */
@@ -160,15 +161,23 @@ function moneyOf(
   const own = receipts.find(({ id }) => id === part.saleFlowId);
   const announced = notices.find(({ id }) => id === part.saleNoticeId);
   const isNamed = own !== undefined || announced !== undefined;
-  // A part that names nothing on record is paid by the money of its day that is nobody else's.
-  const payments = isNamed
-    ? receipts.filter((r) => r === own || r.noticeId === announced?.id)
-    : receipts.filter((r) => r.date === part.asOf && !taken.has(r.id));
+  // It named a payment that was taken out since, say for the one a file brought.
+  const isGone = own === undefined && part.saleFlowId !== null;
+  // Then, and where it names nothing at all, the money of its day that is nobody else's is its own.
+  const ofItsDay =
+    isGone || !isNamed
+      ? receipts.filter(
+          (r) => r.date === part.asOf && !taken.has(r.id) && r.noticeId !== announced?.id,
+        )
+      : [];
+  const payments = [
+    ...receipts.filter((r) => r === own || r.noticeId === announced?.id),
+    ...ofItsDay,
+  ];
   const awaited = isNamed
     ? notices.filter((n) => n === announced)
     : notices.filter((n) => n.issueDate === part.asOf && !taken.has(n.id));
-  if (!isNamed && payments.length === 0 && awaited.length === 0)
-    return { received: null, toCome: ZERO };
+  const isKnown = isGone ? ofItsDay.length > 0 : payments.length > 0 || awaited.length > 0;
   const sum = (amounts: readonly string[]) => amounts.reduce((all, one) => all.plus(D(one)), ZERO);
   const came = payments.filter((r) => r.date <= asOf);
   const all = [
@@ -178,7 +187,7 @@ function moneyOf(
   ];
   const received = sum(came.map((r) => r.amount));
   const toCome = sum(all).minus(received);
-  return { received, toCome: toCome.isNegative() ? ZERO : toCome };
+  return { received: isKnown ? received : null, toCome: toCome.isNegative() ? ZERO : toCome };
 }
 
 const isSold = (part: PartStatement, asOf: string): boolean => part.asOf <= asOf;

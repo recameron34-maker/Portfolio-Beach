@@ -54,6 +54,9 @@ const NAMES = {
   beforeValue: ['TS-021', 'Trial Bramble Print'],
   beforeTotals: ['TS-022', 'Trial Heather Farms'],
   costOnly: ['TS-023', 'Trial Sedge Water'],
+  replaced: ['TS-024', 'Trial Tansy Glass'],
+  notYet: ['TS-025', 'Trial Mallow Paper'],
+  outOfTurn: ['TS-026', 'Trial Larch Motors'],
 } as const;
 type Name = keyof typeof NAMES;
 
@@ -551,6 +554,93 @@ describe('a sale recorded in the app', () => {
         distributions: '0',
         stillAtCost: { amount: '6000000', statedOn: TODAY },
       });
+    });
+
+    it('has what was received on its day once the payment it names is taken out, and is not worth nothing before that', async () => {
+      const soldOn = '2025-06-16';
+      const awaits = { toCome: '1000000', expectedOn: '2025-12-15' };
+      await sell('replaced', 'part', {
+        ...{ soldOn, shareSold: '0.5', costSold: '5000000', received: '7000000' },
+        ...awaits,
+      });
+      const [first] = await flowsOf('replaced');
+      await ops.enter({
+        kind: 'cash_flow',
+        recordId: first!.id,
+        values: { amount: '0' },
+        reason: 'The file of the administrator has what came',
+      });
+      // It said that money came, and nothing says how much: that is not known, and it is not zero.
+      expect((await pageOf('replaced')).partsSold[0]).toMatchObject({
+        ...{ received: null, toCome: '1000000', proceeds: null, gain: null, multiple: null },
+        noMultiple: 'no_proceeds',
+      });
+      const came = (name: Name, amount: string): GivenRow => ({
+        kind: 'cash_flow',
+        values: {
+          investmentNumber: NAMES[name][0],
+          date: soldOn,
+          flowType: 'flow_type.distribution',
+          amount,
+        },
+      });
+      await takeAndApprove(ops, [came('replaced', '6900000.00')]);
+      expect((await pageOf('replaced')).partsSold[0]).toMatchObject({
+        ...{ received: '6900000', toCome: '1000000', proceeds: '7900000', gain: '2900000' },
+        multiple: '1.58',
+      });
+
+      // One that said nothing came yet has only what its notice brings, whatever else came that day.
+      await sell('notYet', 'part', {
+        ...{ soldOn, shareSold: '0.5', costSold: '5000000', received: '0' },
+        ...awaits,
+      });
+      await takeAndApprove(ops, [came('notYet', '250000.00')]);
+      expect((await pageOf('notYet')).partsSold[0]).toMatchObject({
+        ...{ received: '0', toCome: '1000000', proceeds: '1000000', multiple: '0.2' },
+      });
+    });
+
+    it('says when a later part was taken from another cost than this one leaves', async () => {
+      const first = { soldOn: '2025-06-16', shareSold: '0.5', costSold: '5000000' };
+      const second = { soldOn: '2025-06-25', shareSold: '0.5' };
+      const enter = async (values: Record<string, string | null>): Promise<string[]> =>
+        newsOf(await ops.enter({ kind: 'holding', recordId: idOf('outOfTurn'), values }));
+      const correct = ({ soldOn: asOf = null, ...values }: Record<string, string | null>) =>
+        enter({ asOf, ...values });
+      const taken = 'The part sold on Jun 25, 2025 was taken from a cost of';
+      const soCorrect =
+        'Its own cost of what is left counts from that day on: correct that one too, unless money was paid in or came back in between.';
+
+      const received = '4000000';
+      await sell('outOfTurn', 'part', { ...second, costSold: '5000000', received });
+      const file = await sell('outOfTurn', 'part', { ...first, received });
+      expect(newsOf(file)).toEqual([
+        `${taken} 10,000,000, and this leaves 5,000,000. ${soCorrect}`,
+      ]);
+      expect(await correct({ ...second, costSold: '2500000', cost: '2500000' })).toEqual([]);
+      expect((await pageOf('outOfTurn')).stillAtCost).toEqual({
+        amount: '2500000',
+        statedOn: '2025-06-25',
+      });
+      expect(await correct({ ...first, costSold: '5000000', cost: '5000000' })).toEqual([]);
+      expect(await correct({ ...first, costSold: '4000000', cost: '6000000' })).toEqual([
+        `${taken} 5,000,000, and this leaves 6,000,000. ${soCorrect}`,
+      ]);
+      const none = { shareSold: null, costSold: null, cost: null };
+      expect(await correct({ ...first, ...none, paidIn: '10000000' })).toEqual([
+        `${taken} 5,000,000, and this part is taken out. ${soCorrect}`,
+      ]);
+
+      // All of it is not gone before a part of it is, by either form.
+      const early = { soldOn: '2025-06-20', received: '1000000', toCome: '0' };
+      expect(await refused('outOfTurn', 'whole', early)).toEqual({
+        'values.soldOn':
+          'A part sold on Jun 25, 2025 is on record, so not all of it was gone by then. Give a later day, or correct that part in the form of the holding first.',
+      });
+      expect(await enter({ exitDate: '2025-06-20' })).toEqual([
+        'A part sold on Jun 25, 2025 is on record, after this exit date. Check the two dates: an investment ends on the day the rest of it is sold.',
+      ]);
     });
 
     it('leaves one event for the part, with what was there before', async () => {

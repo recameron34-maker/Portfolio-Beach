@@ -10,6 +10,7 @@ import type {
   Holder,
   Position,
   StatementKind,
+  StatementOnRecord,
   Text,
   ValueOnRecord,
 } from './model.js';
@@ -215,12 +216,22 @@ const OF_A_PART = [...PART_SOLD, 'cost'] as const;
  * A part sold is three figures of one day (docs/08 rule 27.2): the share that went, what it had cost
  * and what is left at cost. Two of them would leave a sale that nobody can work a multiple from, or
  * the cost of before it. A cost of a later date counts from its day on, so one that does not know of
- * the sale is brought up.
+ * the sale, or of the part that is taken out, is brought up.
  */
 function askOfPart(plan: Plan, row: DraftRow, { holder, asOf }: StatedAt, figures: Facts): void {
   if (!OF_A_PART.some((key) => plan.speaks(row, key))) return;
   const { shareSold: share = null, costSold = null, cost = null } = figures;
-  if (share === null && costSold === null) return;
+  const schedules = (plan.figures.statements.get(holder.id) ?? []).filter(
+    ({ kind }) => kind === 'schedule',
+  );
+  const later = schedules.filter((s) => s.asOf > asOf && (s.figures.cost ?? null) !== null);
+  if (share === null && costSold === null) {
+    const isTakenOut = schedules.some(
+      (s) => s.asOf === asOf && (s.figures.shareSold ?? null) !== null,
+    );
+    if (isTakenOut) askOfNextPart(row, later[0], cost);
+    return;
+  }
   const lacking = OF_A_PART.filter((key) => (figures[key] ?? null) === null);
   const [first] = lacking;
   if (first !== undefined) {
@@ -242,19 +253,37 @@ function askOfPart(plan: Plan, row: DraftRow, { holder, asOf }: StatedAt, figure
       'A part is more than nothing and less than all of it. When all of it was sold, give the exit date and leave this empty.',
       'shareSold',
     );
-  const later = plan.figures.statements
-    .get(holder.id)
-    ?.find(
-      (s) => s.asOf > asOf && s.kind === 'schedule' && D(s.figures.cost ?? '0').gt(cost ?? '0'),
-    );
-  if (later !== undefined)
+  const isSaid = askOfNextPart(row, later[0], cost);
+  const more = later.find(
+    (s) => !(isSaid && s === later[0]) && D(s.figures.cost ?? '0').gt(cost ?? '0'),
+  );
+  if (more !== undefined)
     finding(
       row,
       'warning',
       'later_cost',
-      `The record has a cost of ${fmtAmount(later.figures.cost ?? '0')} at ${fmtDate(later.asOf)}, more than what is left after this sale. From that day on it is the one that counts, so correct it too if it was stated without the sale.`,
+      `The record has a cost of ${fmtAmount(more.figures.cost ?? '0')} at ${fmtDate(more.asOf)}, more than what is left after this sale. From that day on it is the one that counts, so correct it too if it was stated without the sale.`,
       'cost',
     );
+}
+
+/**
+ * The next cost on record may be that of a part sold later, taken from what was held just before it:
+ * from what this row leaves, then, and from nothing else. Says whether it was another cost.
+ */
+function askOfNextPart(row: DraftRow, next: StatementOnRecord | undefined, cost: Text): boolean {
+  const { cost: left = null, costSold = null } = next?.figures ?? {};
+  if (next === undefined || left === null || costSold === null) return false;
+  const held = D(left).plus(costSold);
+  if (cost !== null && held.eq(cost)) return false;
+  finding(
+    row,
+    'warning',
+    'later_cost',
+    `The part sold on ${fmtDate(next.asOf)} was taken from a cost of ${fmtAmount(held.toFixed())}, and ${cost === null ? 'this part is taken out' : `this leaves ${fmtAmount(cost)}`}. Its own cost of what is left counts from that day on: correct that one too, unless money was paid in or came back in between.`,
+    'cost',
+  );
+  return true;
 }
 
 /** The statement of the date is written when the row gives more than a value, or restates one that is there. */

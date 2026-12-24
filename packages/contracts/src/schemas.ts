@@ -459,8 +459,8 @@ export type ClassHeld = z.infer<typeof classHeld>;
 
 /**
  * A part of a position sold on a day (docs/08 rule 27.2, decision 0041 D27): what went, what it had
- * cost and what it brought. `received` is null while nothing on record is its money, and then there
- * is no multiple and no gain, only the cost it took with it.
+ * cost and what it brought. `received` is null while it is not on record what was paid for it, and
+ * then there is no multiple and no gain, only the cost it took with it and what is still to come.
  */
 export const partSold = z
   .object({

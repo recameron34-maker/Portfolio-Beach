@@ -173,7 +173,7 @@ export const FIGURE_GROUPS: readonly FigureGroup[] = [
         name: 'Gross MOIC',
         also: ['MOIC', 'Multiple'],
         is: 'The same ratio as TVPI under its other name, for one investment or for all together. Gross is before the fees and the carry of our own vehicles. The multiple of a part that was sold is what it brought and still brings / what it had cost',
-        open: 'Distributions, NAV or what was invested is open, or nothing was paid in. For a part: it had cost nothing, or no money of it is on record',
+        open: 'Distributions, NAV or what was invested is open, or nothing was paid in. For a part: it had cost nothing, or no payment for it is on record',
       },
       {
         name: 'Gross IRR',
