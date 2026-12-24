@@ -52,7 +52,7 @@ export const NO_FIGURES: FiguresOnRecord = {
   securities: new Map(),
 };
 
-const APPROVED = 'record_status.approved';
+export const APPROVED = 'record_status.approved';
 const TAKEN_OUT = 'record_status.superseded';
 
 /** The kinds that are compared with each sort of figure. */

@@ -55,6 +55,8 @@ const CLASS: To<typeof schema.securityClass> = {
   securityClass: (v) => ({ shortName: sure(v) }),
   securityType: (v) => ({ securityType: sure(v) }),
 };
+/** How the facts of a class fill the columns of its table (write-parties.ts). */
+export const CLASS_FACTS = { 'mon.security_class': CLASS };
 
 /** A table of versions, as far as the versions of all four are alike. */
 type Versioned = PgTable & { id: PgColumn };

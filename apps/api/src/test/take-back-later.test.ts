@@ -221,9 +221,10 @@ describe('a later file', () => {
     });
     const first = await takeAndApprove(ops, [holding('Trial Maple Capital')]);
     const second = await takeAndApprove(ops, [holding('Placeholder Capital')]);
-    // The sponsor stays with the investment, though it names another one today.
+    // The sponsor stays with the investment, though it names another one today, and so do the
+    // figures of the day: the second file says them too.
     expect(staysOf(await back.show(first.id))).toEqual([
-      ['file', second.id, '1 investment, 1 company, 1 sponsor'],
+      ['file', second.id, '1 investment, 1 company, 1 statement, 1 sponsor'],
     ]);
     await takeItBack(h, second.id);
     const between = await ops.records('holding', '?q=SB-401');
