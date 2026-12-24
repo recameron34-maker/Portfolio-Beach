@@ -61,6 +61,7 @@ import { amountIn } from './ledger-form.js';
 import type { FileNames } from './names.js';
 import { withArticle } from './no-place.js';
 import { goBothWays } from './payments.js';
+import { isPivot } from './pivot.js';
 import {
   areOfYears,
   hasFigure,
@@ -751,6 +752,8 @@ class Across {
     const [first] = this.own;
     const labels = this.contents.get(first?.index ?? -1)?.texts ?? [];
     if (first !== undefined && isOverItsFigures(first.heading, labels)) return null;
+    // What a pivot table adds up is said of it as one.
+    if (isPivot(table)) return null;
     return { recognition: notRead(table, null, this.noFigure(party)), turned: null };
   }
 

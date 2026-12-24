@@ -10,6 +10,8 @@ import { recognizeByClosing } from './by-closing.js';
 import { recognizeByFigure } from './by-figure.js';
 import { recognizeByGroup, recognizeByParty, withDifferences } from './by-group.js';
 import type { ReadByFigure, Turned } from './by-figure.js';
+import { companiesAndFunds } from './companies-and-funds.js';
+import type { PartOfList } from './companies-and-funds.js';
 import { openCorner } from './corner-word.js';
 import { cellsUnder, isMoney, together, writingOf } from './columns.js';
 import { isNumber, isOurs } from './contents.js';
@@ -27,7 +29,7 @@ import { nameByContents, nameByLists, namesOf } from './identity.js';
 import { learnIds, linkIds } from './ids.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { knownByLittle } from './known-by-little.js';
-import { besideTable, choicesFor, labelsBeside, nameOnSheet } from './labels-beside.js';
+import { besideTable, choicesFor, labelsBeside, nameOnSheet, ofThisHalf } from './labels-beside.js';
 import type { SheetPart } from './labels-beside.js';
 import { withLegend } from './legend.js';
 import { OF_NO_NAMES, ofNoNames } from './list-of-nobody.js';
@@ -67,7 +69,6 @@ import { sourcesAndUses } from './sources-and-uses.js';
 import { ALL_AHEAD, RUNS_AHEAD } from './still-to-come.js';
 import { plainTable, tableUnder, titlesOver } from './table.js';
 import type { GridTable } from './table.js';
-import { vehicleTotals } from './vehicles-in-total.js';
 import { withHalves, withWholeNames } from './whole-names.js';
 import { whichAcross } from './which-across.js';
 import { notRead } from './wide.js';
@@ -115,8 +116,10 @@ interface Draft {
   isOver?: true;
   /** Its table has such a page over it, whose figures are taken. */
   isUnderRecord?: true;
-  /** Such a page beside a table, which has an entry of its own whatever it holds. */
+  /** Such a page beside a table, or that table: each has an entry of its own whatever it holds. */
   isBeside?: true;
+  /** It is the companies or the funds of a list that holds both. */
+  part?: PartOfList;
   /** What it is without the columns a person chose, where those alone would make it another kind. */
   asFound?: BookKind;
 }
@@ -246,7 +249,10 @@ function ofPart(draft: Draft, part: SheetPart): Draft {
     ...(page === undefined
       ? {}
       : { page: { ...page, table: named(page.table), row: named(page.row) } }),
-    ...(part.labels === undefined || page === undefined ? {} : { isBeside: true }),
+    // A page over the table of its half is no half, and neither is what stands under both.
+    ...(part.from !== undefined || (part.labels === undefined && page !== undefined)
+      ? {}
+      : { isBeside: true }),
   };
 }
 
@@ -579,10 +585,7 @@ function recognizeDraft(
     onlyRates(read, draft.recognition, context) ??
     knownByLittle(read, draft.recognition, context) ??
     ofNoNames(read, draft.recognition, context) ??
-    onlyOthers(read, draft.recognition, isSaid) ??
-    (choice?.fixed?.client === undefined
-      ? vehicleTotals(read, draft.recognition, context, names)
-      : null);
+    onlyOthers(read, draft.recognition, isSaid);
   if (other === null) return;
   draft.turned = null;
   draft.recognition = other;
@@ -602,6 +605,24 @@ function leaveOthers(draft: Draft, context: SheetContext, names: FileNames): voi
     accountsOfClients({ table, read, titleRows }, recognition, context, names);
   if (ofClients !== null) draft.turned = null;
   draft.recognition = ofClients ?? withoutOthers(table, recognition, context, names);
+}
+
+/** A list with companies and funds of sponsors as the two it is, or as the one it was. */
+function inKinds(
+  draft: Draft,
+  context: SheetContext,
+  choices: ReadonlyMap<string, BookSheetChoice>,
+  isTaken: (name: string) => boolean,
+): Draft[] {
+  const { table, page, entry } = draft;
+  if (table === null || page !== undefined || entry !== undefined) return [draft];
+  const parts = companiesAndFunds(table, context, isTaken);
+  return parts === null
+    ? [draft]
+    : parts.map((part) => {
+        const { name } = part.table;
+        return { ...draft, ...part, name, choice: choices.get(name), part };
+      });
 }
 
 /** The fields that say which investment some figures are of. */
@@ -769,6 +790,27 @@ function readDraft(draft: Draft, file: FileContext): { sheet: BookSheet; rows: B
   return { ...read, sheet: withYearColumn(read.sheet, beside, entry, table.columns) };
 }
 
+/** The same, and for the companies or the funds of one list no word about the rows of the others. */
+function readPart(draft: Draft, file: FileContext): { sheet: BookSheet; rows: BookReadRow[] } {
+  const read = readDraft(draft, file);
+  const { part, name } = draft;
+  if (part === undefined) return read;
+  const { sheet, rows } = read;
+  const skipped = sheet.skipped.filter(({ row }) => !part.elsewhere.has(row - 1));
+  // What the rows hold besides has an entry of its own, which is none of the two.
+  if (name !== part.table.name) return { sheet: { ...sheet, skipped }, rows };
+  const text = (row: number): string => rowText(part.whole.rows[row] ?? []);
+  const own = part.skipped.map(({ row, reason }) => ({ row: row + 1, reason, text: text(row) }));
+  return {
+    sheet: {
+      ...sheet,
+      findings: [part.note, ...sheet.findings],
+      skipped: [...skipped, ...own].sort((a, b) => a.row - b.row),
+    },
+    rows,
+  };
+}
+
 function readAsItIs(draft: Draft, file: FileContext): { sheet: BookSheet; rows: BookReadRow[] } {
   const { table, turned, recognition, choice, titleRows } = draft;
   const only = (sheet: BookSheet): { sheet: BookSheet; rows: BookReadRow[] } => ({
@@ -785,8 +827,10 @@ function readAsItIs(draft: Draft, file: FileContext): { sheet: BookSheet; rows: 
   if (table === null || recognition === null)
     return only(withoutTable(draft, file.isAlone(draft.grid)));
   const { kind, use, finding, confidence } = recognition;
-  if (kind === null || !use)
-    return only(leftOut(draft, finding ?? say('not_recognized', 'warning', ''), confidence));
+  if (kind === null || !use) {
+    const why = draft.isBeside === true && !isPage(draft) ? ofThisHalf(finding, table) : finding;
+    return only(leftOut(draft, why ?? say('not_recognized', 'warning', ''), confidence));
+  }
   if (!isPage(draft) && filledRows(table.grid, table.header + 1, table.end) === 0) {
     const none = `It has headings for ${BOOK_KIND_SPECS[kind].plural.toLowerCase()} and no rows under them.`;
     return only(leftOut(draft, say('no_rows', 'note', none)));
@@ -987,6 +1031,14 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     given: choice?.columns,
     choice,
   });
+  if (!template && !isEntryWorkbook) {
+    const taken = new Set([...withRows, ...drafts.map(({ name }) => name)]);
+    for (const one of ofGrids)
+      one.drafts = one.drafts.flatMap((draft) =>
+        inKinds(draft, contextOf(draft), choices, (name) => taken.has(name)),
+      );
+    drafts = ofGrids.flatMap((one) => one.drafts);
+  }
   const look = (draft: Draft): void => {
     recognizeDraft(draft, contextOf(draft), new FileNames());
     if (isEntryWorkbook) keepApart(draft);
@@ -1107,7 +1159,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     file.details.add(sheet, rows);
     saysMore.set(draft, sheet);
   }
-  let read = drafts.map((draft) => (saysMore.has(draft) ? null : readDraft(draft, file)));
+  let read = drafts.map((draft) => (saysMore.has(draft) ? null : readPart(draft, file)));
   const asPlanned = read.flatMap((one) => one?.sheet ?? []);
   for (const [i, draft] of drafts.entries()) {
     const sheet = read[i]?.sheet;
@@ -1116,7 +1168,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     if (finding === null) continue;
     draft.turned = null;
     draft.recognition = notRead(draft.table, 'commitment_plan', finding);
-    read[i] = readDraft(draft, file);
+    read[i] = readPart(draft, file);
   }
   // One table can have our position in a company and the company's own figures.
   if (!template && !isEntryWorkbook)
@@ -1128,7 +1180,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
         look(draft);
         lookAgain(draft, of);
         const apart = { unlisted: new Unlisted(words, []), details: file.details.apart() };
-        return readDraft(draft, isTrial ? { ...file, ...apart } : file);
+        return readPart(draft, isTrial ? { ...file, ...apart } : file);
       },
     }));
   const hasFigures = read.some((one) => one?.rows.some(({ kind }) => kind === 'holding') === true);

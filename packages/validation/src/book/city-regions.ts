@@ -27,8 +27,7 @@ const REGIONS: readonly { is: string; countries: string; cities: string }[] = [
   },
   {
     is: 'geography.asia_pacific',
-    countries:
-      'AU BD BN CN FJ HK ID IN JP KH KR LA LK MM MN MO MY NP NZ PG PH PK SG TH TL TW VN',
+    countries: 'AU BD BN CN FJ HK ID IN JP KH KR LA LK MM MN MO MY NP NZ PG PH PK SG TH TL TW VN',
     cities:
       'Tokyo|Osaka|Kyoto|Nagoya|Yokohama|Seoul|Busan|Beijing|Shanghai|Shenzhen|Guangzhou|Hangzhou|Chengdu|Nanjing|Taipei|Kuala Lumpur|Jakarta|Bangkok|Manila|Hanoi|Ho Chi Minh City|Mumbai|Delhi|New Delhi|Gurgaon|Gurugram|Noida|Bangalore|Bengaluru|Hyderabad|Chennai|Pune|Kolkata|Ahmedabad|Sydney|Melbourne|Brisbane|Perth|Adelaide|Canberra|Auckland|Wellington|Christchurch',
   },
