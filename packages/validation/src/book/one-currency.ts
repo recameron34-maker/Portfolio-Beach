@@ -12,8 +12,9 @@ import type { TotalSaid } from './totals.js';
  * somebody converted already. Read by those, dollars would go on record as euros. Four things in
  * a file speak against it. A total that adds up such rows does, because euros and dollars have no
  * sum; but a spreadsheet adds up anything, so it settles it only where the one currency is named
- * as well. A title that names one does, though it can be about something else. A column of
- * exchange rates does: each is a rate to use, or one that was used. And so does a heading over the
+ * as well. A title that names one does, though it can be about something else; so does a second
+ * column that says another currency, "Fund currency" beside "Local currency". A column of exchange
+ * rates does: each is a rate to use, or one that was used. And so does a heading over the
  * currencies that calls them something else, "Region". What the file does not settle is asked
  * once, and only the rows wait that would be read otherwise.
  */
@@ -34,10 +35,23 @@ export interface OneCurrencyInput extends ListSaid {
   bookCurrency: string;
   /** What a person said of it: all in "one", or "each" in its own. */
   answer: string | null;
-  /** What gives the rows their currencies, and its cell: 'column C, "Currency",'; `isUncalled` when no heading says so. */
-  column?: { words: string; cell: string; isUncalled?: boolean } | undefined;
+  /** What gives the rows their currencies. */
+  column?: CodesColumn | undefined;
   /** That column is known to be of the amounts. */
   isOfAmounts: boolean;
+}
+
+/** The column that gives the rows their currencies. */
+export interface CodesColumn {
+  /** 'column C, "Currency",'. */
+  words: string;
+  cell: string;
+  /** Another one that says the same currency for all of them, and not what this one does. */
+  beside?: Fact;
+  /** What else speaks against it being of the amounts: 'no heading says what currency the amounts are in'. */
+  against?: string;
+  /** What to do where neither one currency nor what this column says is right. */
+  instead?: string;
 }
 
 /** A total that names a currency, for an amount it is over. */
@@ -136,7 +150,11 @@ export function currencyOfAll(input: OneCurrencyInput): CurrencyOfAll {
     return isSum(total) && among.length > 1 ? [{ total, among }] : [];
   });
   const others = totals.filter((one) => !mixed.some(({ total }) => total === one));
-  const isEach = open !== undefined && EACH_IN_ITS_OWN.test(open.value);
+  // Of two columns "in local currency" is said of "Local currency", and not of the one beside it.
+  const isOfOther =
+    rows.some(({ column }) => column?.differs === true) &&
+    !EACH_IN_ITS_OWN.test(input.column?.words ?? '');
+  const isEach = open !== undefined && EACH_IN_ITS_OWN.test(open.value) && !isOfOther;
   const isKnown = input.isOfAmounts || isEach || input.answer === 'each';
   return { under: nearest(others, silent), all: isKnown ? null : inOne(input, own, mixed) };
 }
@@ -153,7 +171,9 @@ function inOne(
   own: readonly Own[],
   mixed: readonly Mixed[],
 ): InOne | null {
-  const { titles, open, rates, bookCurrency } = input;
+  const { open, rates, bookCurrency, column } = input;
+  const beside = column?.beside === undefined ? [] : [column.beside];
+  const titles = input.titles.length > 0 ? input.titles : beside;
   const [sum] = mixed;
   const names: Fact[] = [
     ...titles,
@@ -174,19 +194,25 @@ function inOne(
   const currency = name === undefined ? bookCurrency : bookCurrencyOf(name.value, bookCurrency);
   const from = name?.from ?? BOOK_CURRENCY;
   const others = own.filter(({ code }) => code !== null && code !== currency);
-  if (others.length === 0) return null;
-  const saying = saysOf(others, input.column);
+  // Where two columns both name several, a row that this one has in dollars is open as well.
+  const isOpen = ({ row, code }: Own): boolean =>
+    titles.length === 0 && code !== null && row.column?.differs === true;
+  const doubted = others.length > 0 ? others : own.filter(isOpen);
+  if (doubted.length === 0 || (others.length === 0 && input.answer === 'one')) return null;
+  const saying = saysOf(doubted, column);
   const known = (why?: string): InOne => ({
     ...{ is: 'known', currency, from },
-    finding: takenAs(currency, saying, { why, cell: input.column?.cell ?? null }),
+    finding: takenAs(currency, saying, { why, cell: column?.cell ?? null }),
   });
   if (input.answer === 'one') return known();
 
   // A row that names none is in what a title says, whatever the others are in.
-  const waiting = titles.length > 0 ? others : own.filter(({ code }) => code !== currency);
+  const waiting =
+    titles.length > 0 ? others : own.filter((one) => one.code !== currency || isOpen(one));
   const waits = new Set(waiting.flatMap(({ cells }) => cells));
   const which = name === undefined ? 'because the file names none' : `as ${from} says`;
-  const ask = `Are the amounts all in one currency already, or each in its own? One would be ${currency}, ${which}.`;
+  const instead = column?.instead === undefined ? '' : ` ${column.instead}`;
+  const ask = `Are the amounts all in one currency already, or each in its own? One would be ${currency}, ${which}.${instead}`;
   if (sum !== undefined) {
     const { cell, isBeside } = sum.total;
     // A heading over each column stands as near its amounts as the one over their total.
@@ -208,11 +234,9 @@ function inOne(
         ? `${open.from} says "${open.value}"`
         : rates !== undefined
           ? `${rates} gives exchange rates`
-          : input.column?.isUncalled === true
-            ? 'no heading says what currency the amounts are in'
-            : null;
+          : (column?.against ?? null);
   // One total of them all speaks of the same amounts as a title, so only one of the two is right.
-  const isOfTotal = others.every(
+  const isOfTotal = doubted.every(
     ({ row }) => (row.column?.code ?? row.over?.named ?? null) === null,
   );
   if (words === null || (isOfTotal && new Set(own.map(({ code }) => code)).size === 1)) return null;

@@ -24,6 +24,7 @@ import {
 } from './contents.js';
 import type { Contents } from './contents.js';
 import { areCurrencies } from './corner-units.js';
+import { withCurrencies } from './currency-columns.js';
 import { areCounted, cutOfBook, isHowMany, listsAddedUp, isBesideFunds } from './cuts.js';
 import { takeDayOfEach } from './day-of-each.js';
 import { oursAlone } from './deal-amounts.js';
@@ -1863,7 +1864,10 @@ export function recognize(table: GridTable, context: SheetContext): Recognition 
     kind: found.kind,
     confidence: confidenceOf(found),
     use: true,
-    columns: found.columns,
+    columns:
+      context.entry === undefined
+        ? withCurrencies(found.kind, table, found.columns)
+        : found.columns,
     missing: found.missing,
     loose: found.loose,
     dated: datedBy(found.columns),

@@ -2,7 +2,7 @@ import type { BookFinding } from '@pb/contracts';
 import { bookCurrencyOf, isDollar, isSameCurrency as agree } from './currencies.js';
 import { EACH_IN_ITS_OWN } from './measures.js';
 import { BOOK_CURRENCY, currencyOfAll, silentCells, totalOver } from './one-currency.js';
-import type { ListSaid, NamedTotal } from './one-currency.js';
+import type { ListSaid, NamedTotal, OneCurrencyInput } from './one-currency.js';
 import type { UnsaidCurrency } from './reading.js';
 import { counted, listed, say, upper } from './say.js';
 import type { Fact } from './sheet-facts.js';
@@ -39,9 +39,10 @@ export interface RowSaid {
   amounts: readonly AmountSaid[];
   /**
    * What the row's currency column holds: a code, or null when it is blank or names no currency,
-   * which the cell itself is told. Left out without a column.
+   * which the cell itself is told; with whether another column of currencies says a different one.
+   * Left out without a column.
    */
-  column?: { code: string | null; cell: string; unread?: boolean } | undefined;
+  column?: { code: string | null; cell: string; unread?: boolean; differs?: boolean } | undefined;
   /** What the heading over the row says its amounts are in; `named` is null when it names no one currency. */
   over?: { named: string | null; words: string; cell: string } | undefined;
   /** A currency written behind a name on the row, which its amounts need not be in. */
@@ -80,10 +81,9 @@ export interface CurrencyInput {
   answer?: string | null;
   /**
    * The column of the currencies: 'column C, "Currency",'. One that is not headed as such can name
-   * only those that are not in the usual one: "Capital call" over "Capital call (EUR)". Where it is
-   * headed as something else, they need not be those of the amounts at all.
+   * only those that are not in the usual one: "Capital call" over "Capital call (EUR)".
    */
-  column?: { words: string; cell: string; isOfSome?: boolean; isUncalled?: boolean } | undefined;
+  column?: (OneCurrencyInput['column'] & { isOfSome?: boolean }) | undefined;
   /** That column is known to be of the amounts, as in the entry workbook. */
   isOfAmounts?: boolean;
 }

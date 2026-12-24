@@ -142,7 +142,8 @@ export function withSecurities(found: Recognition, table: GridTable): Recognitio
     };
   }
   const security = found.columns.find((use) => {
-    if (use === company || (use.field !== null && use.field !== 'note')) return false;
+    const isOther = use.field !== null && use.field !== 'note' && use.byCells !== true;
+    if (use === company || isOther) return false;
     const { key } = use.column.heading;
     return OVER_SECURITIES.has(key) || OVER_ROUNDS.has(key) || mostAre(texts(use), isSecurity);
   });

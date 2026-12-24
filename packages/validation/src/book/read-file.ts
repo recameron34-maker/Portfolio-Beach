@@ -71,6 +71,7 @@ import { sourcesAndUses } from './sources-and-uses.js';
 import { ALL_AHEAD, RUNS_AHEAD } from './still-to-come.js';
 import { plainTable, tableUnder, titlesOver } from './table.js';
 import type { GridTable } from './table.js';
+import { withSignsBeside } from './signs-beside.js';
 import { withHalves, withWholeNames } from './whole-names.js';
 import { whichAcross } from './which-across.js';
 import { notRead } from './wide.js';
@@ -1013,7 +1014,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
   const ofGrids = grids.flatMap((grid) => {
     const entry = entryDraft(grid, entries.get(grid), choices.get(grid.name));
     if (entry !== null) return [{ grid, drafts: entry }];
-    const parts = partsOf(withWholeNames(grid), choices, fileName);
+    const parts = partsOf(withWholeNames(withSignsBeside(grid)), choices, fileName);
     return parts.map((part) => ({
       grid: parts.length === 1 ? grid : part.grid,
       drafts: part.drafts.map((draft) => datedDraft(draft, fileName)),
