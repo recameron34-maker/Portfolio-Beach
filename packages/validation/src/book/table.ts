@@ -67,6 +67,11 @@ export interface GridTable {
   end: number;
   /** Rows that repeat the headings, zero-based. */
   repeats: ReadonlySet<number>;
+  /**
+   * Rows of words over or under its headings that say something of each name there, its currency
+   * or its sponsor, with the column the word stands in by the one of the name.
+   */
+  saidOfNames?: ReadonlyMap<number, ReadonlyMap<number, number>>;
   /** One word by itself is all its headings, and can as well be a line over some rows: "Leverage". */
   isLonely?: true;
   /** Where its rows and cells stand on the sheet, for a table put together from one laid out another way. */
@@ -142,7 +147,8 @@ export const cornerOf = ({ grid, corner }: GridTable): PlacedCell | null => plac
 export function titlesOver(table: GridTable): PlacedCell[][] {
   if (table.titles !== undefined) return table.titles.map((cells) => [...cells]);
   const rows: PlacedCell[][] = [];
-  for (let row = table.top; row < table.headerTop; row += 1) rows.push(filledIn(table.grid, row));
+  for (let row = table.top; row < table.headerTop; row += 1)
+    if (table.saidOfNames?.has(row) !== true) rows.push(filledIn(table.grid, row));
   const among = [cornerOf(table), placedAt(table.grid, table.aside)];
   return [...rows, ...among.flatMap((placed) => (placed === null ? [] : [[placed]]))];
 }
