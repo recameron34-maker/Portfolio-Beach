@@ -41,6 +41,7 @@ import type { Measure } from './measures.js';
 import { orChoose } from './no-place.js';
 import { noteOfOtherCase, oddAmounts, oddShares } from './odd-figures.js';
 import type { ReadFigure } from './odd-figures.js';
+import { takeOwnSigns } from './own-signs.js';
 import { BOOK_ANSWERS, answerTo, scaleOf } from './questions.js';
 import type { BookQuestion } from './questions.js';
 import { cityAndCountry } from './cities.js';
@@ -422,6 +423,7 @@ class TableReader {
       ),
     );
     this.turnWhatIsTakenOff(drafts);
+    this.takeSigns(drafts);
     const currencies = this.settleCurrency(drafts, sorted.titles);
     this.askBlanks(this.isOfPositions ? takeFromParts(kind, drafts) : drafts);
     this.askTypes(drafts);
@@ -1022,6 +1024,16 @@ class TableReader {
     if (recognition.plain === true) return;
     const heading = this.fields.get('netDebt')?.[0]?.use.column.heading.text ?? null;
     const said = asOwed(kind, drafts, heading);
+    if (said !== null) this.findings.push(said);
+  }
+
+  /** Where the sheet says itself what its signs mean, they are the type of each amount. */
+  private takeSigns(drafts: readonly Draft[]): void {
+    const { kind, facts, recognition } = this.input;
+    const isTyped = this.fields.has('flowType') || this.given.has('flowType');
+    if (isTyped || this.taken.has('flowType') || recognition.plain === true) return;
+    const column = this.fields.get('amount')?.[0]?.use.column ?? null;
+    const said = takeOwnSigns(kind, drafts, column, facts.signs);
     if (said !== null) this.findings.push(said);
   }
 

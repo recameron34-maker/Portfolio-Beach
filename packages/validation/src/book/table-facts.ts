@@ -25,6 +25,7 @@ import { inSentence, listed, say, upper } from './say.js';
 import { DAY_OF, IDENTITY } from './sections.js';
 import { tabAndFile, titlesOf, trustOf } from './sheet-facts.js';
 import type { Fact, NamedFact, OpenDay, SheetFacts } from './sheet-facts.js';
+import { signsOfHeading } from './sign-words.js';
 import { stageOfList } from './stands-at.js';
 import { filledIn, rowsUnder } from './table.js';
 import type { GridTable } from './table.js';
@@ -446,7 +447,8 @@ class Taker {
     ];
     // Where the title says what a minus is, the sign of each amount is its type.
     const areSigned = key === 'flowType' && this.hasBothSigns();
-    if (areSigned && named.some(({ value }) => OF_SIGNS.test(value))) return;
+    const saysSigns = facts.signs !== undefined || this.amountSaysSigns();
+    if (areSigned && (saysSigns || named.some(({ value }) => OF_SIGNS.test(value)))) return;
     for (const { value, from } of named) {
       const term = termIn(value, own);
       if (term === null) continue;
@@ -455,6 +457,12 @@ class Taker {
       else if (PAID_IN.includes(term.code)) this.need(field, whyBothSigns(from, value));
       return;
     }
+  }
+
+  /** Whether the heading over the amounts says it: "Contributions / (distributions)". */
+  private amountSaysSigns(): boolean {
+    const amount = this.input.recognition.columns.find(({ field }) => field === 'amount');
+    return amount !== undefined && signsOfHeading(amount.column.heading.text) !== null;
   }
 
   /** Whether some of the amounts are above zero and some below, so that the sign says what they are. */
