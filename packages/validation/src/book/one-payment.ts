@@ -161,6 +161,7 @@ export const areTicks = ({ filled, numbers, texts }: Contents): boolean =>
 
 /* ---- A running total ---- */
 
+export const NET_OF_BOTH = 'it is the net of the columns beside it';
 export const WHAT_IS_LEFT = 'it is what is left after each line, and each line is recorded';
 type Running = 'adds' | 'takes';
 
@@ -303,6 +304,59 @@ function isRatherTotal(money: readonly ColumnUse[], { total, parts }: Split): nu
   return says(total, /\b(?:total|net|amount|all|sum)\b/) ? 2 : 1;
 }
 
+/** Which way the money of a column went by its heading; null where that does not say, or is a net. */
+function wayOf(use: ColumnUse | undefined): 'in' | 'out' | null {
+  if (use === undefined || use.field === 'amount' || /\bnet\b/.test(use.column.heading.key))
+    return null;
+  const sort = sortOf(use);
+  if (sort === null) return null;
+  return sort === 'distribution' || sort === 'recallable' ? 'out' : 'in';
+}
+
+/**
+ * Whether a column that says which way its money went would add up money that went the other way:
+ * of a call of 600,000 set off against 2,700,000 paid out, the 600,000 is what was called and the
+ * 2,700,000 came back.
+ */
+function isOtherWay(money: readonly ColumnUse[], { total, parts }: Split): boolean {
+  const way = wayOf(money[total]);
+  return way !== null && parts.some((at) => ![null, way].includes(wayOf(money[at])));
+}
+
+/** Leaves what a list gives as the money that went in less what came back: both are read. */
+function leaveNet(money: readonly ColumnUse[], lines: readonly (Amount | null)[][]): void {
+  money.forEach((use, at) => {
+    if (use.strength === 'given' || wayOf(use) !== null) return;
+    const others = money.map((one, i) => (i === at ? null : wayOf(one)));
+    const sum = (line: readonly (Amount | null)[], way: 'in' | 'out'): Amount =>
+      others.reduce(
+        (all, one, i) => (one === way ? all.plus((line[i] ?? NOUGHT).abs()) : all),
+        NOUGHT,
+      );
+    const isOneOfThem = money.some((one, i) => i !== at && sortOf(one) === 'contribution');
+    if (!isOneOfThem || !others.includes('out')) return;
+    const nets = lines.map((line) => ({
+      stated: line[at] ?? NOUGHT,
+      net: sum(line, 'in').minus(sum(line, 'out')),
+    }));
+    const isBoth = lines.some((line) => !sum(line, 'out').isZero());
+    const fits = [1, -1].some((sign) =>
+      nets.every(({ stated, net }) => isSame(stated, net.times(sign))),
+    );
+    if (!isBoth || !fits) return;
+    // Each column of the two ways is in the net, so each of them is money that moved.
+    for (const [i, one] of money.entries())
+      if (i !== at && one.field === null && wayOf(one) !== null) {
+        Object.assign(one, { field: sortOf(one), strength: one.strength ?? 'weak', reason: null });
+        delete one.unknown;
+      }
+    // It is known for what it is, and speaks against no kind that has money in and money back.
+    Object.assign(use, { field: null, reason: NET_OF_BOTH });
+    delete use.unknown;
+    delete use.also;
+  });
+}
+
 /** Leaves a column whose money another one has already. */
 function leave(use: ColumnUse, reason: string): void {
   Object.assign(use, { field: null, reason, settled: true });
@@ -430,12 +484,16 @@ export function readEachOnce(
   );
   if (money.length < 2) return;
   leaveRunning(table, money);
-  const left = money.filter(({ reason }) => reason !== RUNNING && reason !== WHAT_IS_LEFT);
+  leaveNet(money, linesOf(table, money));
+  const left = money.filter(
+    ({ reason }) => reason !== RUNNING && reason !== WHAT_IS_LEFT && reason !== NET_OF_BOTH,
+  );
   const lines = linesOf(table, left);
   const isTyped = uses.some(({ field }) => field === 'flowType');
   const isGiven = (at: number): boolean => left[at]?.strength === 'given';
   const splits = left
     .flatMap((_, at) => partsOf(left, lines, at) ?? [])
+    .filter((split) => !isOtherWay(left, split))
     .filter(({ total, parts }) => ![total, ...parts].some(isGiven))
     .sort(
       (a, b) => isRatherTotal(left, b) - isRatherTotal(left, a) || b.parts.length - a.parts.length,

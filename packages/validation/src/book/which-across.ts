@@ -1,6 +1,7 @@
 import type { BookFinding } from '@pb/contracts';
 import { contentsOf } from './contents.js';
 import { isOverParties, knownHeading, readHeading } from './headings.js';
+import { resultsOfPart } from './monthly-results.js';
 import { accountOfWhole } from './no-account.js';
 import type { Recognition } from './recognize.js';
 import { isTotalName } from './rows.js';
@@ -86,9 +87,9 @@ export function whichAcross(table: GridTable): Recognition | null {
   const isOfALine = ({ index, heading }: TableColumn): boolean =>
     (contents.get(index)?.dates ?? 0) > 0 || isOverParties(heading);
   if (others.some((column) => !amounts.includes(column) && isOfALine(column))) return null;
-  const whole = accountOfWhole(table);
-  if (whole !== null) return notRead(table, null, whole);
   const { texts } = contents.get(label.index) ?? { texts: new Set<string>() };
+  const left = resultsOfPart(amounts, texts) ?? accountOfWhole(table);
+  if (left !== null) return notRead(table, null, left);
   if (![...texts].some((text) => knownHeading(readHeading(text)) !== null)) return null;
   // The words of the first row of headings: "Common | Preferred" can have the types of each under it.
   const over = amounts.map(({ index, letter }) => {

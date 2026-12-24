@@ -11,6 +11,7 @@ import {
 } from '@pb/calc';
 import { foldAccents } from '../linking.js';
 import { WORKBOOK_SIGNIFICANT_DIGITS, dateOfDayNumber, plainDecimalOf } from '../holdings/cells.js';
+import { regionOf } from './city-regions.js';
 import { countryNameOf, countryOf } from './countries.js';
 import { bookCurrencyOf, currencyNamed, currencyOfCell } from './currencies.js';
 import { UNSAVED_FORMULA } from './grids.js';
@@ -82,6 +83,8 @@ export interface CellReading {
 
 export interface ValueContext extends TermLists {
   bookCurrency: string;
+  /** A city stands for its region. Not in the portal's own workbook, which gives the regions to choose from. */
+  places?: boolean;
 }
 
 const GAP: CellReading = Object.freeze({ value: null });
@@ -1284,6 +1287,9 @@ function asSaid(what: string, term: Term | null): CellReading {
 }
 
 const NONE = 'none';
+/** The list of regions, whose values a city has as well. */
+const REGIONS = 'geography';
+const OF_ITS_CITY = 'The cell names a city, and what is read is the region it lies in.';
 
 function readTerm(field: BookField, { text, kind }: BookCell, context: ValueContext): CellReading {
   if (kind === 'error') return errorCell(text);
@@ -1296,6 +1302,9 @@ function readTerm(field: BookField, { text, kind }: BookCell, context: ValueCont
   const list = context.lists.get(domain) ?? [];
   const term = valueNamed(text, words);
   if (term === null) {
+    const place = context.places === true && domain === REGIONS ? regionOf(text, words) : null;
+    if (place !== null)
+      return { value: place.code, notes: [{ code: 'read_as', once: true, message: OF_ITS_CITY }] };
     const others = context.answers?.get(questionOfOthers(domain));
     if (others !== undefined) return asSaid('What is not on the list', others);
     const has =

@@ -133,12 +133,12 @@ TVPI | 1.76x | 1.71x | 1.77x
   it('are read once for every name with an amount on the day, by their sign', () => {
     const reading = readSheets(drawnSheet('Flows', FLOWS));
     expect(rowLines(reading)).toEqual([
-      '4 cash_flow: date 2018-05-15 A4, fund Example Ridgeline Fund VI B3, amount -4000000.00 B4, vehicle Sample Harbor Fund of Funds IV, currency USD',
-      '5 cash_flow: date 2018-11-20 A5, fund Example Ridgeline Fund VI B3, amount -3600000.00 B5, vehicle Sample Harbor Fund of Funds IV, currency USD',
-      '6 cash_flow: date 2021-12-15 A6, fund Example Ridgeline Fund VI B3, amount 6200000.00 B6, vehicle Sample Harbor Fund of Funds IV, currency USD',
-      '4 cash_flow: date 2018-05-15 A4, fund Trial Northgate Buyout IV C3, amount -2250000.00 C4, vehicle Sample Harbor Fund of Funds IV, currency USD',
-      '6 cash_flow: date 2021-12-15 A6, fund Trial Northgate Buyout IV C3, amount 5900000.00 C6, vehicle Sample Harbor Fund of Funds IV, currency USD',
-      '5 cash_flow: date 2018-11-20 A5, fund Mock Alder Growth II D3, amount -2500000.00 D5, vehicle Sample Harbor Fund of Funds IV, currency USD',
+      '4 cash_flow: date 2018-05-15 A4, fund Example Ridgeline Fund VI B3, amount -4000000.00 B4, vehicle Sample Harbor Fund of Funds IV, flowType flow_type.contribution B4, currency USD',
+      '5 cash_flow: date 2018-11-20 A5, fund Example Ridgeline Fund VI B3, amount -3600000.00 B5, vehicle Sample Harbor Fund of Funds IV, flowType flow_type.contribution B5, currency USD',
+      '6 cash_flow: date 2021-12-15 A6, fund Example Ridgeline Fund VI B3, amount 6200000.00 B6, vehicle Sample Harbor Fund of Funds IV, flowType flow_type.distribution B6, currency USD',
+      '4 cash_flow: date 2018-05-15 A4, fund Trial Northgate Buyout IV C3, amount -2250000.00 C4, vehicle Sample Harbor Fund of Funds IV, flowType flow_type.contribution C4, currency USD',
+      '6 cash_flow: date 2021-12-15 A6, fund Trial Northgate Buyout IV C3, amount 5900000.00 C6, vehicle Sample Harbor Fund of Funds IV, flowType flow_type.distribution C6, currency USD',
+      '5 cash_flow: date 2018-11-20 A5, fund Mock Alder Growth II D3, amount -2500000.00 D5, vehicle Sample Harbor Fund of Funds IV, flowType flow_type.contribution D5, currency USD',
     ]);
     // The title says what a minus is, so nothing is asked.
     expect(sheetOf(reading).needs).toEqual([]);
@@ -171,6 +171,7 @@ Date | Trial Cedar Holdings | Demo Foundry Group
     expect(saidLines(sheet)).toEqual([
       'note B3: It has a column for each fund: each row is read once for every fund it has a figure under. Each figure is read as "Amount", as the title in A1 says.',
       'warning A7: Row 7, "NAV 2026-09-30", gives what each fund is worth and is no payment, so it is not read. Add those values on a sheet of their own, with the fund, the date and the value.',
+      'note B4: The title in A1 says "Sample Harbor Fund of Funds IV: flows by fund, USD (calls negative)", so amounts above zero are read as distributions, and amounts in brackets or with a minus as contributions.',
     ]);
   });
 
@@ -191,9 +192,9 @@ MOIC | 1.84x | 1.48x | 1.46x
   it('are read from the working of an IRR, without the value of today at its end', () => {
     const reading = readSheets(drawnSheet('XIRR', WORKING));
     expect(rowLines(reading)).toEqual([
-      '5 cash_flow: date 2022-04-14 A5, company Trial Cedar Holdings B4, amount -18500000.00 B5, vehicle Sample Beach Co-Invest II, L.P., currency USD',
-      '7 cash_flow: date 2023-06-30 A7, company Trial Cedar Holdings B4, amount 925000.00 B7, vehicle Sample Beach Co-Invest II, L.P., currency USD',
-      '6 cash_flow: date 2022-11-03 A6, company Trial Larkspur Software C4, amount -12000000.00 C6, vehicle Sample Beach Co-Invest II, L.P., currency USD',
+      '5 cash_flow: date 2022-04-14 A5, company Trial Cedar Holdings B4, amount -18500000.00 B5, vehicle Sample Beach Co-Invest II, L.P., flowType flow_type.contribution B5, currency USD',
+      '7 cash_flow: date 2023-06-30 A7, company Trial Cedar Holdings B4, amount 925000.00 B7, vehicle Sample Beach Co-Invest II, L.P., flowType flow_type.distribution B7, currency USD',
+      '6 cash_flow: date 2022-11-03 A6, company Trial Larkspur Software C4, amount -12000000.00 C6, vehicle Sample Beach Co-Invest II, L.P., flowType flow_type.contribution C6, currency USD',
     ]);
     const sheet = sheetOf(reading);
     expect(sheet.needs).toEqual([]);
@@ -216,6 +217,7 @@ MOIC | 1.84x | 1.48x | 1.46x
       'note B4: It has a column for each company: each row is read once for every company it has a figure under. Each figure is read as "Amount": the title in A1 names a return, and money paid in and money received are what one is worked out from.',
       'note D4: Column D, "All", is not read: it adds up the columns of the companies.',
       'warning A8: Row 8, 2026-09-30, gives what each company is worth and is no money received, as the title in A2 says, so it is not read. Add those values on a sheet of their own, with the company, the date and the value.',
+      'note B5: The title in A2 says "USD, money paid in is negative. Last line = fair value at 30 September 2026.", so amounts above zero are read as distributions, and amounts in brackets or with a minus as contributions.',
     ]);
   });
 
@@ -223,7 +225,7 @@ MOIC | 1.84x | 1.48x | 1.46x
     const silent = WORKING.replace(' Last line = fair value at 30 September 2026.', '');
     const sheet = sheetOf(readSheets(drawnSheet('XIRR', silent)));
     expect(sheet.rowCount).toBe(3);
-    expect(saidLines(sheet).at(-1)).toBe(
+    expect(saidLines(sheet)).toContain(
       'warning A8: Row 8, 2026-09-30, gives what each company is worth and is no money received: it is the last line, at the end of a quarter, above zero for them all, and a return is worked out from it. So it is not read. Add those values on a sheet of their own, with the company, the date and the value.',
     );
   });

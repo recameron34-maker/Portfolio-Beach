@@ -52,6 +52,8 @@ import {
   readHeading,
 } from './headings.js';
 import type { Heading } from './headings.js';
+import { areDaysOfPayments, paymentsSaid } from './days-of-payments.js';
+import type { DayOver } from './days-of-payments.js';
 import { closesMonth } from './history.js';
 import { nameByContents } from './identity.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
@@ -82,7 +84,7 @@ import { groupedBy } from './sections.js';
 import { areSumsOfPeriods, byDay } from './sums-by-period.js';
 import { cellAt } from './table.js';
 import type { GridTable, SaidOver, TableColumn } from './table.js';
-import { wordsOfList } from './terms.js';
+import { valueNamed, wordsOfList } from './terms.js';
 import { laidOut } from './turn.js';
 import type { Laid, Placed } from './turn.js';
 import { typeOfLines } from './types-by-cells.js';
@@ -222,6 +224,7 @@ class Across {
     const over = new Set<string>();
     const years: Named[] = [];
     const days: Named[] = [];
+    const periods: Pick<Named, 'column' | 'heading'>[] = [];
     for (const column of table.columns) {
       const groups = column.heading.groups ?? [];
       const heading =
@@ -249,8 +252,10 @@ class Across {
         days.push({ name: day, at, column, heading });
         continue;
       }
-      // Figures at several dates are of the row, and are read elsewhere.
-      if (!isName && (heading.period !== null || heading.yearless !== null)) return false;
+      if (!isName && (heading.period !== null || heading.yearless !== null)) {
+        periods.push({ column, heading });
+        continue;
+      }
       const left = this.leftOut(column, heading, filled);
       if (left !== null) {
         this.left.push(left);
@@ -259,16 +264,26 @@ class Across {
       over.add(groups.join('\n'));
       this.named.push({ name: nameIn(heading), at, column, heading });
     }
+    // "H1 2026", "2026" and "YTD" beside some days add them up.
+    const isTheirSum = ({ column }: Pick<Named, 'column'>): boolean =>
+      days.length > 1 && this.isSumOf(column, days);
+    for (const { column, heading } of [...periods, ...years, ...this.named].filter(isTheirSum))
+      this.left.push({ column, heading, reason: addsUp, isLost: false, is: 'a sum' });
+    // Figures at several dates are of the row, and are read elsewhere.
+    if (!periods.every(isTheirSum)) return false;
     // Several names over the headings are of several figures each.
     const [words = '', another] = over;
     if (another !== undefined) return false;
     this.over = words === '' ? [] : words.split('\n');
+    this.named = this.named.filter((one) => !isTheirSum(one));
     if (areYearsOfOne(this.named.map(({ heading }) => heading))) return false;
-    const [apart, others] = [years, days].filter((of) => of.length > 0);
+    const [apart, others] = [years.filter((one) => !isTheirSum(one)), days].filter(
+      (of) => of.length > 0,
+    );
     if (apart !== undefined) {
       if (this.named.length > 0 || others !== undefined) return false;
       this.named = apart;
-      this.areYears = apart === years;
+      this.areYears = apart !== days;
       this.areDays = apart === days;
     }
     return this.named.length > 1;
@@ -448,8 +463,10 @@ class Across {
     const told = given.find((field) => typeof field === 'string');
     if (typeof told === 'string') return asField(told);
     const words = this.words(context.only);
-    const found = figureAround(words);
     const asSaid = ({ from }: Words): string => `, as ${from} says`;
+    const paid = this.areDays ? paymentsSaid(words) : undefined;
+    if (paid !== undefined) return read('Amount', asSaid(paid), true);
+    const found = figureAround(words);
     if (found?.named.is === 'figure') return this.asNamed(found.named.heading, asSaid(found.from));
     if (found?.named.is === 'moved' && found.named.what === 'commitments')
       return read('Commitment', asSaid(found.from));
@@ -653,8 +670,15 @@ class Across {
       return;
     }
     const isNothing = (cell: BookCell | undefined): boolean => this.isNothing(cell, figure);
+    const types = this.areDays ? this.types() : null;
+    const flows = wordsOfList(context, 'flow_type');
+    // "Distributed" with nothing on any day is no heading of the lines under it, as a fund's name is.
+    const isIdle = (row: number, { is }: Row): boolean =>
+      is === 'every' &&
+      types !== null &&
+      valueNamed(this.at(row, types)?.text ?? '', flows) !== null;
     for (const [row, one] of sortLabelled(this.labelled(), settled, isNothing))
-      this.rows.set(row, one);
+      this.rows.set(row, isIdle(row, one) ? { is: 'left', reason: NO_FIGURE } : one);
     if (this.whole !== null) this.leaveParts(this.whole);
   }
 
@@ -887,12 +911,23 @@ class Across {
     });
   }
 
+  /** The day over each column, where they are days. */
+  private dayOf(): DayOver[] {
+    return this.named.flatMap(({ name, column: { index } }) => {
+      const parts = dateParts(name);
+      const day = parts === null ? null : oneDay(parts);
+      return day === null ? [] : [{ day, index }];
+    });
+  }
+
   /** What was paid on each of the days across, or null where what stands under them is no payment. */
   private settleDays(): Settled | null {
-    const { context } = this;
+    const { context, table } = this;
     // At the ends of months the figures are of what was paid until then, unless a person says otherwise.
     const isOpen = context.kind === undefined && answered(context, 'figure') === null;
-    if (isOpen ? !this.onOrdinaryDays() : context.kind !== 'cash_flow') return null;
+    const arePaydays = (): boolean =>
+      this.onOrdinaryDays() || areDaysOfPayments(table, this.dayOf());
+    if (isOpen ? !arePaydays() : context.kind !== 'cash_flow') return null;
     const figure = this.figure();
     return figure?.areFlows === true ? { over: 'day', figure, isGuess: false } : null;
   }
@@ -1334,8 +1369,31 @@ class Across {
   }
 
   /** The rows of the table that is put together: those of the sheet once for every name. */
+  /**
+   * The row with the name of each line that only says which payment it gives: "Distributed" under
+   * the "Called" of a fund, whose name stands once. By column, and then by row.
+   */
+  private namesOver(): ReadonlyMap<number, ReadonlyMap<number, number>> {
+    const types = this.areDays ? this.types() : null;
+    const found = new Map<number, ReadonlyMap<number, number>>();
+    if (types === null) return found;
+    for (const column of this.own) {
+      if (column === types || this.partyOf(column) === null) continue;
+      const over = new Map<number, number>();
+      let last: number | null = null;
+      for (const [row, { is }] of [...this.rows].sort(([a], [b]) => a - b)) {
+        if (isValue(this.at(row, column))) last = is === 'every' ? null : row;
+        else if (!isValue(this.at(row, types))) last = null;
+        else if (last !== null && is === 'record') over.set(row, last);
+      }
+      if (over.size > 0) found.set(column.index, over);
+    }
+    return found;
+  }
+
   private laid({ names, figures, words }: MadeUp, figure: Figure): Laid[] {
     const { own, context } = this;
+    const over = this.namesOver();
     const rows: Laid[] = [];
     for (const { name, at, column } of this.named) {
       if (context.given?.[column.letter] === null) continue;
@@ -1347,7 +1405,10 @@ class Across {
           (one) => is !== 'record' || (one !== this.labels && this.whole === null),
         );
         const cells = new Map<number, Placed>(
-          saying.map(({ index }) => [index, { at: { row, column: index } }]),
+          saying.map(({ index }) => [
+            index,
+            { at: { row: over.get(index)?.get(row) ?? row, column: index } },
+          ]),
         );
         // A name on a line without a figure would make a record of it.
         if (is === 'record') {

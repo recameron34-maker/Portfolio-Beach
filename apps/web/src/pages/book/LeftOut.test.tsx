@@ -108,3 +108,63 @@ describe('what a page of labels says and the portal keeps nowhere', () => {
     expect(screen.queryByText('Column A7')).toBeNull();
   });
 });
+
+describe('the columns of two entries over the same rows', () => {
+  const column = (letter: string, heading: string, field: string | null) => ({
+    letter,
+    heading,
+    field,
+    scale: '1' as const,
+    samples: ['30.1'],
+  });
+  const besides = (severity: BookFinding['severity'], message: string): BookFinding => ({
+    code: 'second_kind',
+    severity,
+    message,
+    field: null,
+    cell: null,
+  });
+  const first: BookSheet = {
+    ...sheet([], []),
+    name: 'Monitoring',
+    columns: [
+      column('C', 'Cost', 'cost'),
+      column('D', 'LTM EBITDA', null),
+      column('E', 'Rating', null),
+    ],
+    findings: [
+      { ...besides('warning', 'Nothing goes by that name.'), code: 'column_unknown', cell: 'E1' },
+      besides('note', '"Monitoring, company figures" reads it.'),
+    ],
+  };
+  const second: BookSheet = {
+    ...first,
+    name: 'Monitoring, company figures',
+    kind: 'quarter',
+    columns: [column('D', 'LTM EBITDA', 'ebitdaLtm'), column('E', 'Rating', null)],
+    findings: [besides('note', 'It has the same rows as "Monitoring".')],
+  };
+  const left = (...sheets: BookSheet[]): string[] => {
+    render(<LeftOutSection sheets={sheets} rows={[]} paper={false} choices={{}} />);
+    return within(screen.getByRole('list', { name: 'Left out' }))
+      .getAllByRole('listitem')
+      .map((line) => line.textContent ?? '');
+  };
+
+  it('are left out only where neither of the two reads them, and once', () => {
+    expect(left(first, second)).toEqual([
+      'Monitoring, column ENothing goes by that name.Rating, 30.1',
+    ]);
+  });
+
+  it('are left out with the reason where the second is not read', () => {
+    const why = 'No date here is the end of a quarter.';
+    const [unknown] = first.findings;
+    if (unknown === undefined) throw new Error('no finding');
+    const alone = { ...first, findings: [unknown, besides('warning', why)] };
+    expect(left(alone)).toEqual([
+      `Column D${why}LTM EBITDA, 30.1`,
+      'Column ENothing goes by that name.Rating, 30.1',
+    ]);
+  });
+});

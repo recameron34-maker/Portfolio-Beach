@@ -24,11 +24,13 @@ import { bookField } from './kinds.js';
 import type { BookField } from './kinds.js';
 import { answerTo } from './questions.js';
 import type { BookQuestion } from './questions.js';
+import { namesAQuarter } from './part-of-a-year.js';
 import { tellsApart } from './planned.js';
 import { noRecordsReason, recognize } from './recognize.js';
 import type { Asked, ColumnUse, Recognition, SheetContext } from './recognize.js';
 import { say } from './say.js';
-import { dateOver } from './sections.js';
+import { DAY_OF, dateOver } from './sections.js';
+import { quartersAcross } from './single-quarters.js';
 import { allAhead, isAhead, runsAhead, whyAhead } from './still-to-come.js';
 import { whyMoved } from './moved-between.js';
 import { takeOfEachPeriod } from './of-each-period.js';
@@ -39,6 +41,7 @@ import {
   isSoFar,
   saysOtherwise,
 } from './sums-by-period.js';
+import { rowsUnder } from './table.js';
 import type { GridTable, TableColumn } from './table.js';
 import { noneNamed, nowhereByDate, rowsByDate, wordsUnderDates } from './under-dates.js';
 import type { UnderDates } from './under-dates.js';
@@ -139,13 +142,22 @@ export function movedByPeriod(table: GridTable, what: 'cash flows' | 'commitment
   );
 }
 
-/** The question about figures over a period that do not say how long it is. */
-export const askMonths = (what: string, about: NonNullable<Asked['about']>): Asked => ({
+/**
+ * The question about figures over a period that do not say how long it is. A heading that names a
+ * quarter leaves two answers; a date alone can end a month or the year so far as well.
+ */
+export const askMonths = (
+  what: string,
+  about: NonNullable<Asked['about']>,
+  isDate = false,
+): Asked => ({
   question: 'months',
   label: 'Revenue and EBITDA cover',
-  reason: `${what}, and nothing says whether its revenue is of that quarter alone or of the twelve months to its end. The record keeps twelve months.`,
+  reason: isDate
+    ? `${what}, and nothing says whether its revenue covers the twelve months to it or less, such as the month, the quarter or the year to date. The record keeps twelve months.`
+    : `${what}, and nothing says whether its revenue is of that quarter alone or of the twelve months to its end. The record keeps twelve months.`,
   fields: [...OVER_A_YEAR],
-  message: 'It is not settled whether the figure covers twelve months or one quarter.',
+  message: `It is not settled whether the figure covers twelve months or ${isDate ? 'less' : 'one quarter'}.`,
   about,
 });
 
@@ -552,14 +564,17 @@ class Wide {
     if (first === undefined) return null;
     const answer = answered(this.context, 'months');
     if (answer === 'twelve') return null;
-    const short = shortOfAYear(this.around, () => [this.days()]);
+    const short =
+      shortOfAYear(this.around, () => [this.days()]) ??
+      quartersAcross(this.table, rowsUnder(this.table));
     if (short === null && answer === null) {
       const { letter, heading } = first.column;
       const days = new Set(open.flatMap(({ of }) => of ?? []));
       asked.push(
         askMonths(
-          `Column ${letter}, "${heading.text}", names a quarter`,
+          `Column ${letter}, "${heading.text}", names a ${namesAQuarter(heading.text) ? 'quarter' : 'date'}`,
           (_, { day }) => day !== null && days.has(day),
+          !namesAQuarter(heading.text),
         ),
       );
       return null;

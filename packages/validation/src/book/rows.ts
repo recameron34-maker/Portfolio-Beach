@@ -31,7 +31,7 @@ import { underProspects } from './no-client.js';
 import type { NoClient } from './no-client.js';
 import { isTotal } from './no-name.js';
 import { rowOfNobody } from './no-names.js';
-import { NO_PAYMENT, isBroughtForward, valueAtTheEnd } from './no-payment.js';
+import { NO_PAYMENT, isBroughtForward, isSigned, valueAtTheEnd } from './no-payment.js';
 import { NO_RECORD } from './not-made-sheet.js';
 import { ONCE_MADE, makingOf } from './not-made.js';
 import { groupsTold, placesInState, runOver, stateIn, totalsBeside } from './part-totals.js';
@@ -47,6 +47,7 @@ import { isSecurity, withoutSecurity } from './securities.js';
 import type { AloneRow, SectionGives } from './sections.js';
 import { sumsBySign } from './sign-totals.js';
 import type { LedgerLine } from './sign-totals.js';
+import { sumsWithoutWords } from './sums-without-words.js';
 import { cellAt, mergedRanges, rowAt, rowsUnder } from './table.js';
 import type { GridTable, SaidOver, TableColumn } from './table.js';
 import { listQuestion, termOf, valueNamed, wordsOfList } from './terms.js';
@@ -1031,6 +1032,8 @@ class Sorter {
       const text = this.textOf(row, column);
       if (isBroughtForward(text)) return { is: 'skip', reason: NO_PAYMENT.before, isRecord: true };
       if (isValueNow(text)) return { is: 'skip', reason: REASONS.valueAtDate, isRecord: true };
+      if (isTyped && isSigned(text))
+        return { is: 'skip', reason: NO_PAYMENT.signed, isRecord: true };
     }
     const says = ({ index }: { index: number }): boolean => this.says(row, { index });
     const days = input.columns.filter(({ field }) => field.type === 'date');
@@ -2396,9 +2399,11 @@ class Sorter {
     for (const [from, { under, gives }] of leads)
       for (const column of gives)
         for (const row of under) if (!this.says(row, column)) give(row, column.index, from);
+    // The name over a block holds for its lines and not for the sum under them.
+    const sums = this.input.plain ? new Set<number>() : sumsWithoutWords(this.input.table);
     const records = new Set(
       sorts.flatMap(({ row, sort }) =>
-        isRow(sort) || (sort.is === 'alone' && !sections.has(row)) ? [row] : [],
+        !sums.has(row) && (isRow(sort) || (sort.is === 'alone' && !sections.has(row))) ? [row] : [],
       ),
     );
     const asides = new Set(sorts.flatMap(({ row, sort }) => (sort.is === 'aside' ? [row] : [])));

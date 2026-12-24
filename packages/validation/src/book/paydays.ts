@@ -75,7 +75,9 @@ export function overDays(
 }
 
 /** Words of a day, by how long before or after the money moved it can be. */
-const NEAR_IT = /\b(?:received|receipt|transaction|effective|activity|distribution|distributed)\b/;
+const NEAR_IT = /\b(?:received|receipt|effective|activity|distribution|distributed)\b/;
+/** The day a system keeps the line under: the money moved on it, or on an effective day beside it. */
+const KEPT_UNDER = /\b(?:transaction|txn|trx|trans)\b/;
 const ENTERED = /\b(?:posting|booking|book|accounting|gl|trade|process|entry)\b/;
 const DUE = /\b(?:due|payable)\b/;
 const BEFORE_IT =
@@ -94,5 +96,6 @@ export function afterPayday(key: string): number {
   if (BEFORE_IT.test(key)) return 4;
   if (OF_A_PERIOD.test(key)) return 5;
   if (NEAR_IT.test(key)) return 0.5;
+  if (KEPT_UNDER.test(key)) return 0.75;
   return key === PLAIN ? 1 : 0;
 }

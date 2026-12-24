@@ -41,8 +41,10 @@ export const sayWhence = (
 /** What is not with the rest can be of somebody else as well: "Other positions". */
 const OF_OTHERS =
   /^(?:(?:the|all|our) )?(?:others?|remaining|rest|residual|legacy|misc(?:ellaneous)?)\b/i;
+/** "Funds held by our other vehicles" is of more than the one vehicle a cover names. */
+const OF_SEVERAL = /\bvehicles\b/i;
 export const isOfOthers = (names: readonly string[]): boolean =>
-  names.some((name) => OF_OTHERS.test(name.trim()));
+  names.some((name) => OF_OTHERS.test(name.trim()) || OF_SEVERAL.test(name));
 
 /* ---- What a question offers ---- */
 
