@@ -11,7 +11,7 @@ import {
 import type { Labelled, Row } from './across-parts.js';
 import type { ReadByFigure } from './by-figure.js';
 import { isClientLike } from './client-names.js';
-import { columnWords, isMeasure } from './columns.js';
+import { columnWords } from './columns.js';
 import { contentsOf, isOurs, mostAre } from './contents.js';
 import type { Contents } from './contents.js';
 import { figureAround, isOnlyDay, wordsAround } from './figures.js';

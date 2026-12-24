@@ -142,9 +142,7 @@ export function quartersDown(
   if (year === null) return null;
   const why = `four quarters add up to the twelve months in row ${String(year.row)}`;
   return {
-    rows: new Set(
-      [...byWho.values()].flat().flatMap(({ ofAYear, row }) => (ofAYear ? [] : [row])),
-    ),
+    rows: new Set([...byWho.values()].flat().flatMap(({ ofAYear, row }) => (ofAYear ? [] : [row]))),
     reason: `It covers one quarter, as ${why}, and the record keeps the last twelve months.`,
     finding: say(
       'one_quarter',
