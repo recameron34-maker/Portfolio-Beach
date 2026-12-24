@@ -43,6 +43,11 @@ describe('a title over a list of clients', () => {
     'Investor pipeline',
     'Likely investors for the next closing',
     'Soft circles',
+    'Teaser sent to',
+    'LP outreach, autumn 2026',
+    'Fundraising tracker',
+    'Investors approached',
+    'Investors in the data room',
   ])('leaves out who has not signed yet: %s', (title) => {
     const reading = read('Sheet1', [title, '', ...TWO]);
     expect(reading.rows).toEqual([]);
@@ -65,6 +70,10 @@ describe('a title over a list of clients', () => {
     'Clients likely to re-up',
     'Final closing planned for March 2027: clients who have signed',
     'Client list, with upcoming meetings',
+    'Client outreach 2026',
+    'Quarterly report sent to',
+    'Annual meeting, invitation list',
+    'Investors by country',
   ])('is of clients all the same: %s', (title) => {
     expect(clients(read('Sheet1', [title, '', ...TWO]))).toEqual(BOTH);
   });

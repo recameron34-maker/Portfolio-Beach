@@ -47,6 +47,11 @@ const TO_COME_IN = new RegExp(
   `\\b(?:${EXPECTED_ONES}|${ARE_EXPECTED}|${IN_A_PIPELINE})\\b|^(?:expected|anticipated|potential|likely)$`,
   'i',
 );
+/** What comes before anybody signs: "Teaser sent to", "LP outreach", "Fundraising tracker". */
+const BEFORE_SIGNING =
+  /\b(?:teasers?|decks?|ppms?|ndas?|data ?rooms?|roadshows?|outreach|approached|fund ?raising|leads|target list|interested parties|(?:investors?|lps?) (?:contacted|invited|targets?|in process)|invited investors)\b/i;
+/** Who is called a client by it is one: "Client outreach 2026". */
+const OF_OUR_CLIENTS = /\bclients?\b/i;
 /** "Clients and prospects": the ones we have stand among them. */
 const AMONG_CLIENTS =
   /\b(?:clients?|investors?|lps?)(?: ?[,&+/] ?| and )\w|\w(?: ?[,&+/] ?| and )(?:our )?(?:clients?|investors?|lps?)\b/i;
@@ -60,7 +65,9 @@ const AGAIN = /\bre-?ups?\b/i;
 /** What a title or a name says of a whole list of clients. */
 export function makingOfClients(text: string): Making | null {
   if (OF_CLIENTS.test(text) || AGAIN.test(text)) return null;
-  const making = makingOf(text, 'client_commitment') ?? (TO_COME_IN.test(text) ? 'meant' : null);
+  const isBefore = BEFORE_SIGNING.test(text) && !OF_OUR_CLIENTS.test(text);
+  const isMeant = isBefore || TO_COME_IN.test(text);
+  const making = makingOf(text, 'client_commitment') ?? (isMeant ? 'meant' : null);
   return making !== null && making !== 'made' && AMONG_CLIENTS.test(text) ? 'both' : making;
 }
 
