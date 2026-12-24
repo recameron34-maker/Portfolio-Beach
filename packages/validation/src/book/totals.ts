@@ -2,11 +2,14 @@ import { D } from '@pb/calc';
 import type { BookFinding, BookSheet } from '@pb/contracts';
 import { isMoney } from './columns.js';
 import type { ReadColumn } from './columns.js';
+import { currencyOfCell, isSameCurrency } from './currencies.js';
+import { readHeading } from './headings.js';
 import { HALF_A_CENT, roundingLeft } from './rounding.js';
-import type { SortedRows } from './rows.js';
+import type { SortedRows, TotalRow } from './rows.js';
 import { inSentence, listed, moneyWords, say } from './say.js';
 import { cellAt, rowAt } from './table.js';
 import type { GridTable } from './table.js';
+import { currencyAsName } from './total-names.js';
 
 /*
  * A stated total against the rows it covers (decision 0041, D7): every amount column of it, as
@@ -60,12 +63,24 @@ const namedBy = (figures: readonly Added[]): string[] =>
     ),
   ].sort();
 
-const rowsSay = (rows: number, sum: string): string =>
+/** `of` says which of the rows are meant: " in EUR". */
+const rowsSay = (rows: number, of: string, sum: string): string =>
   rows === 0
     ? 'no row that it covers has one'
     : rows === 1
-      ? `the one row it covers says ${sum}`
-      : `the ${rows} rows it covers add up to ${sum}`;
+      ? `the one row it covers${of} says ${sum}`
+      : `the ${rows} rows it covers${of} add up to ${sum}`;
+
+/** The currency a total names, in its words or in the column for it: "Total EUR". */
+function currencyOfTotal(
+  table: GridTable,
+  { index, label }: TotalRow,
+  columns: readonly ReadColumn[],
+): string | null {
+  const column = columns.find(({ field }) => field.type === 'currency');
+  const cell = column === undefined ? undefined : table.grid.rows[index]?.[column.index];
+  return readHeading(label).currency ?? currencyAsName(label) ?? currencyOfCell(cell?.text ?? '');
+}
 
 export function totalsOf(
   table: GridTable,
@@ -80,41 +95,58 @@ export function totalsOf(
   const compared: BookSheet['totals'] = [];
   const findings: BookFinding[] = [];
   const together: AddedTogether[] = [];
-  for (const { index, label, covers, turned = false } of totals) {
+  for (const total of totals) {
+    const { index, label, covers, turned = false } = total;
+    const named = currencyOfTotal(table, total, columns);
     for (const column of columns) {
       const stated = isMoney(column.field) ? exactOf(index, column) : null;
       if (stated === null) continue;
       const figureOf = (place: number): string | null =>
         exactOf(records[place]?.index ?? -1, column);
-      const counted = covers.filter((place) => {
+      const all = covers.filter((place) => {
         const lead = within.get(place);
         return lead === undefined || !covers.includes(lead) || figureOf(lead) === null;
       });
-      const figures = counted.flatMap((place) => {
-        const figure = figureOf(place);
-        return figure === null ? [] : { figure, currency: currencyOf(place), place };
-      });
+      const figuresOf = (places: readonly number[]): (Added & { place: number })[] =>
+        places.flatMap((place) => {
+          const figure = figureOf(place);
+          return figure === null ? [] : { figure, currency: currencyOf(place), place };
+        });
+      const currencies = namedBy(figuresOf(all));
+      // Euros and dollars have no sum: "Total EUR" under a list in both is over the rows in euros.
+      const isIn = (currency: string | null): boolean =>
+        named !== null && isSameCurrency(currency ?? '', named);
+      const [own, second] = currencies.length > 1 ? currencies.filter(isIn) : [];
+      const isOfOne = own !== undefined && second === undefined;
+      const counted = isOfOne ? all.filter((place) => isIn(currencyOf(place))) : all;
+      const figures = figuresOf(counted);
       const sum = figures.reduce((so, { figure }) => so.plus(figure), D('0'));
       const added = turned ? sum.neg() : sum;
       const apart = added.minus(stated).abs();
       // What the figures of two currencies add up to is an amount in neither.
-      const currencies = namedBy(figures);
-      const isMixed = currencies.length > 1;
+      const isMixed = namedBy(figures).length > 1;
       const agrees = !isMixed && apart.lt(HALF_A_CENT);
-      const total = { stated: D(stated).toFixed(2), added: added.toFixed(2) };
-      compared.push({ row: rowAt(table, index), field: column.field.key, label, ...total, agrees });
+      const said = { stated: D(stated).toFixed(2), added: added.toFixed(2) };
+      compared.push({
+        ...{ row: rowAt(table, index), field: column.field.key, label, ...said, agrees },
+        ...(isOfOne ? { currency: own } : {}),
+      });
       const cell = cellAt(table, index, column.index);
       const isRounded =
         !isMixed && !agrees && apart.lte(explainedOf(stated, figures, column.style.unit));
       const summed = figures.flatMap(({ figure, place }) => (D(figure).isZero() ? [] : place));
       if ((agrees || isRounded) && summed.length > 1) together.push({ cell, records: summed });
       if (agrees) continue;
-      const what = `Cell ${cell} states ${moneyWords(total.stated)} for the ${inSentence(column.field.label)}, and ${rowsSay(counted.length, moneyWords(total.added))}.`;
+      const of = isOfOne ? ` in ${own}` : '';
+      const what = `Cell ${cell} states ${moneyWords(said.stated)} for the ${inSentence(column.field.label)}, and ${rowsSay(counted.length, of, moneyWords(said.added))}.`;
       const key = column.field.key;
-      if (isMixed) {
-        const message = `${what} They are in ${listed(currencies)}, and amounts in different currencies have no sum.`;
-        findings.push(say('total_mixed', 'note', message, key, cell));
-      } else if (isRounded)
+      const others = isOfOne
+        ? `The others are in ${listed(currencies.filter((one) => one !== own))}`
+        : `They are in ${listed(currencies)}`;
+      const mixed = `${what} ${others}, and amounts in different currencies have no sum.`;
+      if (isMixed || (isOfOne && !isRounded))
+        findings.push(say('total_mixed', 'note', mixed, key, cell));
+      else if (isRounded)
         findings.push(
           say('total_rounded', 'note', `${what} Rounding can explain that much.`, key, cell),
         );

@@ -56,6 +56,16 @@ function isMadeOf(name: string, ...lists: readonly ReadonlySet<string>[]): boole
 /** Whether a name can mean nothing but all the rows: "All investments", "Overall", "Whole portfolio". */
 export const meansAll = (name: string): boolean => isMadeOf(name, ALL, OF_WHAT);
 
+/** A word for a currency that firms are called by as well. */
+const OF_FIRMS = 'sterling';
+const BESIDE_A_CURRENCY = setOf('denominated equivalent equiv exposure sleeve bucket book sum');
+/** The currency that a name is, beside what the rows are: "EUR", "US dollar investments". Null for any other. */
+export function currencyAsName(name: string): string | null {
+  const beside = [ALL, OF_WHAT, BESIDE_A_CURRENCY];
+  const said = wordsOfName(name).filter((word) => !beside.some((list) => list.has(word)));
+  return said[0] === OF_FIRMS ? null : (currencyNamed(name) ?? currencyNamed(said.join(' ')));
+}
+
 /** The number of a vehicle that has no name beside it: "Fund II". */
 const NUMBER_BEHIND = /\s(?:[ivx]{1,4}|\d{1,2})$/i;
 /** Whether a name can mean all of them, which its figures have to bear out: "Aggregate", "Fund II". */

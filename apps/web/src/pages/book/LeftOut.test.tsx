@@ -60,6 +60,25 @@ describe('a total that a file states', () => {
     expect(screen.queryByTestId('totals-apart')).toBeNull();
   });
 
+  it('is held against the rows in its own currency where the file has one for each', () => {
+    const inEuros = { currency: 'EUR', label: 'Total EUR' };
+    const of = sheet(
+      [
+        total(4, inEuros),
+        total(5, { ...inEuros, added: '18000000.00', agrees: false }),
+        total(6, { ...inEuros, added: '19995000.00', agrees: false }),
+      ],
+      [said(5, 'total_mixed', 'note'), said(6, 'total_rounded', 'note')],
+    );
+    const line = (row: number, added: string, badge: string): string =>
+      `Row ${row}Total EUR, value: the file says EUR 20,000,000, the rows in EUR read from it add up to EUR ${added}.${badge}`;
+    expect(lines(of)).toEqual([
+      line(4, '20,000,000', 'They agree'),
+      line(5, '18,000,000', 'EUR 2,000,000 apart, unless it has the other rows in it, converted'),
+      line(6, '19,995,000', 'EUR 5,000 apart, which rounding can explain'),
+    ]);
+  });
+
   it('is in the currency of the sheet, and in none that is said where each row has its own', () => {
     const agreed = (value: string): string[] => {
       cleanup();

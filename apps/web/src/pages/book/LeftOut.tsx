@@ -90,26 +90,33 @@ function TotalLine({
   sheet: BookSheet;
   total: BookSheet['totals'][number];
 }): ReactNode {
-  const currency = sheetCurrency(sheet);
+  // Under a list in several currencies a total can be of the rows in one: "Total EUR".
+  const ofOne = total.currency;
+  const currency = ofOne ?? sheetCurrency(sheet);
   const [stated, added] = [total.stated, total.added].map((value) => amountText(value, currency));
-  const apart = amountText(D(total.stated).minus(total.added).abs().toFixed(), currency);
-  const mixed = totalFinding(sheet, total)?.code === 'total_mixed';
+  const apart = `${amountText(D(total.stated).minus(total.added).abs().toFixed(), currency)} apart`;
+  const isMixed = totalFinding(sheet, total)?.code === 'total_mixed';
+  const hasNoSum = isMixed && ofOne === undefined;
   return (
     <li className="pb-book-left">
       <span className="pb-book-left-where">{where}</span>
       <span>
         {totalOf(sheet, total)}: the file says {stated}
-        {mixed
+        {hasNoSum
           ? '. Its rows are in more than one currency, so there is no one sum to hold it against.'
-          : `, the rows read from it add up to ${added}.`}
+          : `, the rows ${ofOne === undefined ? '' : `in ${ofOne} `}read from it add up to ${added}.`}
       </span>
       {total.agrees ? (
         <Badge tone="good">They agree</Badge>
       ) : isApart(sheet, total) ? (
-        <Badge tone="watch">{apart} apart</Badge>
+        <Badge tone="watch">{apart}</Badge>
       ) : (
         <Badge tone="neutral">
-          {mixed ? 'Not compared' : `${apart} apart, which rounding can explain`}
+          {hasNoSum
+            ? 'Not compared'
+            : isMixed
+              ? `${apart}, unless it has the other rows in it, converted`
+              : `${apart}, which rounding can explain`}
         </Badge>
       )}
     </li>

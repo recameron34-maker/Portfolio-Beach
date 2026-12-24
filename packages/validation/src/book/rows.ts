@@ -3,7 +3,7 @@ import type { BookFinding, BookKind, BookParty, BookSheet } from '@pb/contracts'
 import { foldAccents, normalizeName } from '../linking.js';
 import { columnWords, isMoney } from './columns.js';
 import type { ReadColumn } from './columns.js';
-import { currencyNamed } from './currencies.js';
+import { currencyNamed, currencyOfCell, isSameCurrency } from './currencies.js';
 import { datesAmong, headingKey, onlyDay, piecesOf, readHeading } from './headings.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
@@ -41,7 +41,7 @@ import type { GridTable, SaidOver, TableColumn } from './table.js';
 import { listQuestion, termOf, wordsOfList } from './terms.js';
 import type { TermLists, TermWords } from './terms.js';
 import { isHowFar } from './title-words.js';
-import { isSaidOfSum, meansAll } from './total-names.js';
+import { currencyAsName, isSaidOfSum, meansAll } from './total-names.js';
 import { roundingOf } from './totals.js';
 import { underTotal } from './under-total.js';
 import { dateParts, dayInYear, isGap, numberParts, unitNamed } from './values.js';
@@ -974,6 +974,7 @@ class Sorter {
     const said = this.findSaidTotals(sorts);
     this.leaveLastValue(sorts);
     const outline = this.outlined(sorts);
+    this.findTotalsByCurrency(sorts);
     this.findNamedTotals(sorts, said);
     if (!this.input.plain) {
       this.closeTotals(sorts);
@@ -1279,6 +1280,12 @@ class Sorter {
     return this.identity.find(({ field }) => field.type === 'name');
   }
 
+  /** The currency its column gives a row; null without one. */
+  private currencyAt(row: number): string | null {
+    const column = this.input.columns.find(({ field }) => field.type === 'currency');
+    return column === undefined ? null : currencyOfCell(this.textOf(row, column.index));
+  }
+
   /** Sorts the rows whose name can mean nothing but all of them as totals, and gives those rows. */
   private findSaidTotals(sorts: { row: number; sort: Sort }[]): ReadonlySet<number> {
     const { own } = this;
@@ -1291,6 +1298,27 @@ class Sorter {
       said.add(one.row);
     }
     return said;
+  }
+
+  /** Sorts the rows named by nothing but what others are in as their totals: "EUR" under them. */
+  private findTotalsByCurrency(sorts: { row: number; sort: Sort }[]): void {
+    const { own } = this;
+    if (this.input.plain || own === undefined) return;
+    const parties = this.wordsBeside(own).filter(({ field }) => field.type === 'name');
+    for (const one of sorts) {
+      if (one.sort.is !== 'record') continue;
+      const label = this.textOf(one.row, own.index);
+      const currency = currencyAsName(label);
+      if (currency === null) continue;
+      // "Euro Private Credit" can be the name of a fund, and then its vehicle stands beside it.
+      const isAlone = currencyNamed(label) !== null;
+      if (!isAlone && parties.some((column) => this.says(one.row, column))) continue;
+      const isOfOthers = sorts.some(
+        ({ row, sort }) =>
+          row !== one.row && isRow(sort) && isSameCurrency(this.currencyAt(row) ?? '', currency),
+      );
+      if (isOfOthers) one.sort = { is: 'total', label, at: own.index, rest: '', sure: true };
+    }
   }
 
   /** The columns that say something of a row in words or by a day, beside its name. */
@@ -1725,7 +1753,13 @@ class Sorter {
     for (const from of [since, 0])
       if (count - from > 1 && this.addsUp(row, this.between(from, count)))
         return range(from, count);
-    return [];
+    // Under a list in several currencies the sum of each stands beside its name alone.
+    const currency = this.currencyAt(row);
+    if (currency === null) return [];
+    const own = this.out.records.flatMap(({ index }, place) =>
+      this.currencyAt(index) === currency ? [place] : [],
+    );
+    return own.length > 1 && this.addsUp(row, this.over(own)) ? own : [];
   }
 
   /**

@@ -9,6 +9,7 @@ import { listed, say, spans } from './say.js';
 import { DAY_OF, GROUPED_BY, groupedBy, IDENTITY } from './sections.js';
 import { isHowFar } from './title-words.js';
 import type { TermLists } from './terms.js';
+import { currencyAsName } from './total-names.js';
 import { roundingOf } from './totals.js';
 
 /*
@@ -333,8 +334,9 @@ class Outliner {
   private inColumn(own: ReadColumn, taken: ReadonlySet<number>): Omit<Outline, 'leads'> {
     /**
      * The rows with figures, apart where a total, a heading or another such line stands. What is
-     * of one day is no part of a sum of another.
+     * of one day is no part of a sum of another. A line without one has that of the rows under it.
      */
+    const days = this.daysUnder();
     const stretches: number[][] = [];
     const beside = new Set<number>();
     let byDay = new Map<string, number[]>();
@@ -342,7 +344,7 @@ class Outliner {
       const isOne = (is === 'row' || is === 'beside') && !taken.has(row);
       if (!isOne) byDay = new Map<string, number[]>();
       else if (this.hasFigures(row)) {
-        const day = this.day === undefined ? '' : this.input.textOf(row, this.day.index);
+        const day = days.get(row) ?? '';
         const rows = byDay.get(day);
         if (rows === undefined) stretches.push(byDay.set(day, [row]).get(day) ?? []);
         else rows.push(row);
@@ -359,6 +361,19 @@ class Outliner {
     return { ...NOTHING, sums, findings, turned: this.isTurned(own) ? own : null };
   }
 
+  /** The day of each row, or of the next one under it that says one. */
+  private daysUnder(): ReadonlyMap<number, string> {
+    const { day } = this;
+    const days = new Map<number, string>();
+    if (day === undefined) return days;
+    let under = '';
+    for (const { row } of [...this.input.lines].reverse()) {
+      if (this.input.says(row, day.index)) under = this.input.textOf(row, day.index);
+      days.set(row, under);
+    }
+    return days;
+  }
+
   private nameOf(row: number, { index }: ReadColumn): string {
     return this.input.textOf(row, index);
   }
@@ -373,6 +388,7 @@ class Outliner {
   private lookUp(name: string, own: BookParty | undefined): string | null {
     const { kind, known, isListed, context } = this.input;
     if (name === '' || own === undefined || isListed(own, name)) return null;
+    if (currencyAsName(name) !== null) return 'currency';
     const isVehicle = this.isVehicle(name, own);
     if (own === 'vehicle')
       return !isVehicle && (known('company', name) || isCompanyLike(name)) ? 'company' : null;
