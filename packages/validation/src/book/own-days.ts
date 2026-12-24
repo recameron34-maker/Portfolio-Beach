@@ -4,7 +4,9 @@ import type { Contents } from './contents.js';
 import { afterPayday } from './paydays.js';
 import type { ColumnUse } from './recognize.js';
 import { say } from './say.js';
-import { FIELDS, wayOf, type Way } from './two-ways.js';
+import { FIELDS } from './two-ways.js';
+import { wayOf } from './way-words.js';
+import type { Way } from './way-words.js';
 
 /*
  * Two payments on one line, each with a day of its own (decision 0041, D7 and D51): "Call date,

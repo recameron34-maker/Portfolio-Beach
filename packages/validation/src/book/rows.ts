@@ -10,6 +10,7 @@ import type { Unplaced, Verdict } from './how-far.js';
 import { canBeProposed, saysHowFar } from './in-pipeline.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import type { BookField, BookFieldType } from './kinds.js';
+import { addsUpThoseOver } from './flow-words.js';
 import { FlowSums, isValueNow, ledgerLineOf } from './ledger-lines.js';
 import type { Flows } from './ledger-lines.js';
 import { AS_OF_KEY, fieldOfLabel, isLabel, pairInside } from './labels.js';
@@ -45,7 +46,7 @@ import { sumsBySign } from './sign-totals.js';
 import type { LedgerLine } from './sign-totals.js';
 import { cellAt, mergedRanges, rowAt, rowsUnder } from './table.js';
 import type { GridTable, SaidOver, TableColumn } from './table.js';
-import { listQuestion, termOf, wordsOfList } from './terms.js';
+import { listQuestion, termOf, valueNamed, wordsOfList } from './terms.js';
 import type { TermLists, TermWords } from './terms.js';
 import { isHowFar } from './title-words.js';
 import { isSaidOfSum, meansAll } from './total-names.js';
@@ -923,14 +924,19 @@ class Sorter {
     const { types, flowType } = this;
     if (types === null) return null;
     const isTyped = flowType !== null && this.holdsWords(row, flowType);
-    if (isTyped && this.typeCalled(this.textOf(row, flowType)) !== null) return null;
+    const type = isTyped ? this.typeCalled(this.textOf(row, flowType)) : null;
+    if (isTyped && type !== null && !this.isNetOfOthers(row, flowType, type)) return null;
     const at = isTyped ? flowType : filled.find((column) => this.holdsWords(row, column));
     if (at === undefined) return null;
     const text = this.textOf(row, at);
     const line = ledgerLineOf(text, types);
     if (line === null) return null;
-    if (line.is !== 'total')
+    if (line.is !== 'total') {
+      const isOwn = line.is === 'net' && isTyped && this.isOfItsOwn(row);
+      if (isOwn && /\b(?:gains?|loss(?:es)?|profits?)\b/i.test(text))
+        return { is: 'skip', reason: NO_PAYMENT.gain, isRecord: true };
       return { is: 'skip', reason: NO_FLOW[line.is], isRecord: line.is !== 'net' };
+    }
     const beside = this.describing.filter(
       (column) => column.index !== at && this.says(row, column),
     );
@@ -944,6 +950,38 @@ class Sorter {
     if (!TOTAL.test(text) && (isTyped || !isAlone)) return null;
     const rest = line.rest || beside.map(({ index }) => this.textOf(row, index)).join(' ');
     return { is: 'total', label: text, at, rest, sure: line.rest === '', types: line.types };
+  }
+
+  /** Whether a line of a ledger has a day, and an investment where the ledger names them. */
+  private isOfItsOwn(row: number): boolean {
+    const says = ({ index }: { index: number }): boolean => this.says(row, { index });
+    const days = this.input.columns.filter(({ field }) => field.type === 'date');
+    return (
+      (days.length === 0 || days.some(says)) &&
+      (this.identity.length === 0 || this.identity.some(says))
+    );
+  }
+
+  /**
+   * Whether "Net proceeds" or "Realised gains" for a type is the net of the lines over it. On a day
+   * and an investment of its own it says what was paid out, and is a payment like its neighbours.
+   */
+  private isNetOfOthers(row: number, flowType: number, type: string): boolean {
+    const { types, input, identity } = this;
+    if (types === null || ledgerLineOf(this.textOf(row, flowType), types)?.is !== 'net')
+      return false;
+    if (!this.isOfItsOwn(row)) return true;
+    if (identity.length > 0) return false;
+    const [column] = this.money;
+    const amount = column === undefined ? null : input.exactOf(row, column);
+    if (column === undefined || amount === null) return false;
+    const over = range(input.table.header + 1, row).flatMap((other) => {
+      const one = input.table.repeats.has(other) ? null : input.exactOf(other, column);
+      return one === null
+        ? []
+        : [{ type: this.typeCalled(this.textOf(other, flowType)), amount: one }];
+    });
+    return addsUpThoseOver(type, amount, over);
   }
 
   /** What a line of a ledger is that names an investment and is no payment, by its remark or by what it lacks. */
@@ -989,7 +1027,7 @@ class Sorter {
   /** The type of a flow that some words name, on the list or by a person's answer. */
   private typeCalled(text: string): string | null {
     const said = this.input.context.answers?.get(listQuestion('flow_type', text) ?? '');
-    const term = said === undefined && this.types !== null ? termOf(text, this.types) : said;
+    const term = said === undefined && this.types !== null ? valueNamed(text, this.types) : said;
     return term?.code ?? null;
   }
 

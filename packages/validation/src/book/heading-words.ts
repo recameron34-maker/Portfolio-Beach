@@ -339,7 +339,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       'from|start|begin',
     ],
     opening: [
-      `${each('opening|begin|start|starting', ACCOUNT)}|balance begin period|nav begin period|prior balance|prior nav|prior quarter nav|prior quarter balance|prior period balance`,
+      `${each('opening|begin|start|starting', ACCOUNT)}|balance begin period|nav begin period|prior balance|prior nav|prior quarter nav|prior quarter balance|prior period balance|brought forward|balance brought forward|b f|balance b f`,
       'opening|begin|start',
     ],
     contributionsInPeriod: [
@@ -364,7 +364,7 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     ],
     committed: [`${COMMITTED}|total commitment`],
     value: [
-      `${VALUE}|${each('end|closing', ACCOUNT)}|balance end period|nav end period|balance|end balance period`,
+      `${VALUE}|${each('end|closing', ACCOUNT)}|balance end period|nav end period|balance|end balance period|balance carried forward|c f|balance c f`,
       'end|unrealized|book value',
     ],
     paidIn: [

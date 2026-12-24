@@ -52,13 +52,14 @@ import { namesAre } from './names-alone.js';
 import { formOf } from './names-by-form.js';
 import { isValueNow } from './ledger-lines.js';
 import { leaveMoved, movedBetween } from './moved-between.js';
+import { takeMoves } from './moves-named.js';
 import type { Moved } from './moved-between.js';
 import type { FileNames } from './names.js';
 import { countCarry } from './net-of-carry.js';
 import { leaveNextFund } from './next-fund.js';
 import { TICKS, whyNoAmount } from './no-amounts.js';
 import { columnOfNobody } from './no-names.js';
-import { whyNoPlace, withArticle } from './no-place.js';
+import { sayWhereCostGoes, whyNoPlace, withArticle } from './no-place.js';
 import { NUMBERS_THEM, areTicks, numbersThem, readEachOnce } from './one-payment.js';
 import { areNoVintages } from './one-vintage.js';
 import { takeOurShare } from './our-share.js';
@@ -837,7 +838,7 @@ class Trial {
     uses: ColumnUse[],
     taken: ReadonlyMap<string, readonly Holder[]>,
   ): BookFinding[] {
-    const notes: BookFinding[] = [];
+    const notes = takeMoves(kind, this.table, uses, this.moved);
     leaveMoved(kind, uses, this.moved);
     if (kind === 'statement') {
       findOpening(this.table, uses);
@@ -854,6 +855,7 @@ class Trial {
         notes.push(...settleLines(this.table, kind, field, lines));
       }
       notes.push(...countCarry(this.table, uses));
+      sayWhereCostGoes(uses);
     }
     if (kind === 'cash_flow') {
       takeWays(this.table, uses, ({ column }) => this.contentsOf(column));
