@@ -3,6 +3,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { InvestmentSummary, PartsSoldView } from '@pb/contracts';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
+import { everyFile, exportRoute } from '../../test/downloads.js';
 import {
   analyticsFixture,
   COVERAGE_LINE,
@@ -833,6 +834,7 @@ describe('analytics tabs', () => {
       multiple: '1.6',
     };
     const page = (parts: PartsSoldView) => ({
+      '/api/v1/exports': exportRoute,
       [ANALYTICS]: ok(analyticsFixture({ realizedInvestments: 0 })),
       [REALIZED]: ok(investmentPageFixture([])),
       [PARTS]: ok(parts),
@@ -878,6 +880,7 @@ describe('analytics tabs', () => {
       '1.60x',
       '',
     ]);
+    expect(await everyFile()).toEqual({ titles: ['Parts sold'], wrong: [] });
 
     // With none of them there is nothing to show, and nothing is said of it.
     cleanup();

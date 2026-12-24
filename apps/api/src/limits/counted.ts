@@ -117,11 +117,10 @@ export function placesOfDeal(deal: LoadedOpportunity, { companies, funds }: Know
       'limit_measure.sponsor': sponsor,
     };
   }
-  const { portfolioCompanyId: id } = deal;
-  const known = companies.get(id ?? name);
-  const named = id === null ? onlyNamed(deal.companyName) : onRecord(id, deal.companyName);
+  const known = companies.get(deal.portfolioCompanyId ?? name);
   return {
-    'limit_measure.company': known === undefined ? named : onRecord(known.id, known.name),
+    'limit_measure.company':
+      known === undefined ? onlyNamed(deal.companyName) : onRecord(known.id, known.name),
     'limit_measure.sponsor': sponsor,
     'limit_measure.sector': coded(known?.sector ?? deal.sector),
     'limit_measure.region': coded(known?.geography ?? deal.geography),

@@ -8,9 +8,11 @@ import { MISSING } from '../../lib/format.js';
 import { failing, mockApi, ok } from '../../test/api-mock.js';
 import type { MockRoutes } from '../../test/api-mock.js';
 import { bookTaxonomy } from '../../test/book-api.js';
+import { downloadOf, exportRoute, shownTable } from '../../test/downloads.js';
 import { vehicleListFixture } from '../../test/fixtures-vehicles-sponsors.js';
 import { rolePrincipal, sentPosts, sentRequests } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
+import { differences } from '../../test/same-table.js';
 import { standInBook } from '../book/test-api.js';
 import { VehicleCapitalLeft } from './CapitalLeft.js';
 import { VehiclesPage } from './Vehicles.js';
@@ -31,6 +33,7 @@ function mock(routes: MockRoutes, roles: Principal['roles']): void {
       '/api/v1/auth/me': ok(rolePrincipal(roles)),
       '/api/v1/taxonomy': ok(bookTaxonomy()),
       '/api/v1/vehicles': ok(vehicleListFixture()),
+      '/api/v1/exports': exportRoute,
       ...routes,
     },
     (url, method, body) => book.answer(method, url.pathname + url.search, body),
@@ -239,6 +242,17 @@ describe('what every vehicle has left to invest, under their list', () => {
       'href',
       `/portfolio/vehicles/${LEFT.vehicle}`,
     );
+  });
+
+  it('is in its file as on the page, with what is missing of each', async () => {
+    open();
+    await screen.findByRole('table', { name: 'Left to invest, by vehicle' });
+    const { file } = await downloadOf('Left to invest');
+    expect(differences(shownTable('Left to invest, by vehicle'), file)).toEqual([]);
+    expect(file.rows.map((row) => row.at(-1)?.text)).toEqual([
+      '',
+      'What its clients committed is not on record. What was paid for 1 of its holdings is not on record.',
+    ]);
   });
 
   it('says that an investment period has ended, and which deals name no vehicle', async () => {

@@ -1051,6 +1051,62 @@ describe('the seed loader and the approved statistics register (migration 0037)'
   });
 });
 
+describe('the seed loader and what a vehicle keeps back, with the limits on record (migration 0103)', () => {
+  const approval = { approvedBy: HEAD, approvedAt: '2024-01-10T09:00:00Z' };
+  const reserve = {
+    ...{ id: 'f4000000-0000-4000-8000-000000000001', vehicleId: VEHICLE, asOf: '2024-01-01' },
+    ...{ amount: '2500000.00', reason: 'Follow-on investments', ...approval },
+  };
+  const limit = {
+    ...{ id: 'f4000000-0000-4000-8000-000000000002', vehicleId: VEHICLE, clientId: null },
+    ...{ measure: 'limit_measure.company', asOf: '2024-01-01', share: '0.15' },
+    ...{ document: 'Limited partnership agreement', page: '24', note: null, ...approval },
+  };
+  let handle: DbHandle;
+  beforeAll(async () => {
+    handle = await createTestDb();
+  });
+  afterAll(async () => {
+    await handle.close();
+  });
+
+  it('loads them as rows in force, and a second load adds nothing', async () => {
+    const data = {
+      ...controlsDataset(),
+      ...{ vehicleReserves: [reserve], exposureLimits: [limit] },
+    };
+    expect(await loadSyntheticDataset(handle, data)).toMatchObject({
+      vehicleReserves: 1,
+      exposureLimits: 1,
+    });
+    await loadSyntheticDataset(handle, data);
+    const status = 'record_status.approved';
+    expect(await handle.query('select amount, reason, status from mon.vehicle_reserve')).toEqual([
+      { amount: '2500000.00', reason: 'Follow-on investments', status },
+    ]);
+    expect(
+      await handle.query('select measure, share, document, page, status from mon.exposure_limit'),
+    ).toEqual([
+      {
+        ...{ measure: 'limit_measure.company', share: '0.15000000' },
+        ...{ document: 'Limited partnership agreement', page: '24', status },
+      },
+    ]);
+  });
+
+  it('refuses a limit of nobody, and one on what no limit is on', async () => {
+    const other = { ...limit, id: 'f4000000-0000-4000-8000-000000000003', asOf: '2024-06-30' };
+    for (const wrong of [{ vehicleId: null }, { measure: 'sector.software' }])
+      await expectDbRejection(
+        loadSyntheticDataset(handle, {
+          ...controlsDataset(),
+          exposureLimits: [{ ...other, ...wrong }],
+        }),
+        /violates/,
+      );
+  });
+});
+
 describe('the seed loader and the classes of shares (migrations 0060 to 0062)', () => {
   type SeedFile = ParsedSyntheticDataset['intakeFiles'][number];
   type SeedClass = ParsedSyntheticDataset['securityClasses'][number];

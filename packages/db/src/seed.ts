@@ -762,7 +762,7 @@ export const syntheticDatasetSchema = z.object({
       }),
     )
     .default([]),
-  /** What the team has to do (migration 0096); only in a dataset that was given it (docs/14 section 17). */
+  /** What the team has to do (migration 0096); only in a dataset that was given it (docs/14 section 16). */
   tasks: z
     .array(
       z.object({
@@ -800,6 +800,39 @@ export const syntheticDatasetSchema = z.object({
         leftOut: z.array(isoDate),
         createdBy: uuid,
         createdAt: instant,
+      }),
+    )
+    .optional(),
+  /** What a vehicle keeps back (migration 0103); as above (docs/14 section 17). */
+  vehicleReserves: z
+    .array(
+      z.object({
+        id: uuid,
+        vehicleId: uuid,
+        asOf: isoDate,
+        amount: money,
+        reason: z.string().min(1),
+        approvedBy: uuid,
+        approvedAt: instant,
+      }),
+    )
+    .optional(),
+  /** The limits of a vehicle or a client (migration 0103); as above. */
+  exposureLimits: z
+    .array(
+      z.object({
+        id: uuid,
+        /** Whose it is: exactly one of the two. */
+        vehicleId: uuid.nullable(),
+        clientId: uuid.nullable(),
+        measure: z.string(),
+        asOf: isoDate,
+        share: money,
+        document: z.string().min(1).nullable(),
+        page: z.string().min(1).nullable(),
+        note: z.string().min(1).nullable(),
+        approvedBy: uuid,
+        approvedAt: instant,
       }),
     )
     .optional(),
@@ -1120,6 +1153,15 @@ export async function loadSyntheticDataset(
       ),
     );
   }
+  const inForce = <T extends { approvedAt: string }>({ approvedAt, ...row }: T) => ({
+    ...row,
+    status: 'record_status.approved',
+    approvedAt: toDate(approvedAt),
+  });
+  if (data.vehicleReserves !== undefined)
+    await insert('vehicleReserves', schema.vehicleReserve, data.vehicleReserves.map(inForce));
+  if (data.exposureLimits !== undefined)
+    await insert('exposureLimits', schema.exposureLimit, data.exposureLimits.map(inForce));
   return counts;
 }
 

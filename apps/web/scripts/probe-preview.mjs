@@ -21,7 +21,12 @@ import {
 import { canonicalJson, readsPipeline } from '@pb/contracts';
 import { readDocumentLayout } from '@pb/docx';
 import { contentVehicles, pdfFigure, runReportQa } from '@pb/report-engine';
-import { accountingExports, failingPackageCase, generateDataset } from '@pb/synthetic';
+import {
+  accountingExports,
+  failingPackageCase,
+  generateDataset,
+  withReservesAndLimits,
+} from '@pb/synthetic';
 import { readsRegister } from '@pb/workflows';
 import { readPdf } from '@pb/pdf';
 import { nodeInflate } from '@pb/pdf/node';
@@ -79,7 +84,7 @@ function rawGet(path) {
   });
 }
 
-const d = generateDataset({ profile: 'small', seed: 42 });
+const d = withReservesAndLimits(generateDataset({ profile: 'small', seed: 42 }));
 const walledId = d.scenarios.walled_deal[0];
 const walledName = d.portfolioCompanies.find(
   (c) => c.id === d.investments.find((i) => i.id === walledId).portfolioCompanyId,
@@ -392,11 +397,17 @@ const seesClients = ({ roles }) =>
         (own.taken !== null && Math.abs(takes - Number(own.taken)) > 0.005)
       );
     });
+    const isKept = ({ vehicleId, amount }) =>
+      list.json.items.some(
+        ({ vehicle, reserve }) => vehicle.id === vehicleId && Number(reserve) === Number(amount),
+      );
     check(
-      `capital left: ${who} is shown what each of ${list.json.items.length} vehicles has left, and its lines add up`,
+      `capital left: ${who} is shown what each of ${list.json.items.length} vehicles has left, its lines add up, and what is kept back is one of them`,
       list.json.items.length === d.vehicles.length &&
         list.json.items.some(({ left }) => left !== null) &&
-        apart.length === 0,
+        apart.length === 0 &&
+        d.vehicleReserves.length > 0 &&
+        d.vehicleReserves.every(isKept),
       apart.map(({ vehicle }) => vehicle.name).join(', '),
     );
   }
@@ -404,12 +415,16 @@ const seesClients = ({ roles }) =>
 {
   // Where the limits stand (docs/08 rule 27.5): the watchlist and the page of each vehicle and
   // client say the same of a limit, one of a vehicle is told to those who read every client alone,
-  // and what a deal would do to them is answered to nobody else.
+  // and what a deal would do to them is answered to nobody else. The made-up ones (docs/14 section
+  // 17) are all there, and stand every way a limit can.
   const byId = (a, b) => (a.id < b.id ? -1 : 1);
   for (const user of d.users.filter(({ roles }) => roles.length > 0)) {
     const who = user.externalId;
     const every = seesClients(user);
     const all = recorded(who, '/api/v1/limits').json.items;
+    const due = d.exposureLimits.filter(
+      ({ clientId }) => every || user.clientIds.includes(clientId),
+    );
     const pages = [
       ...d.vehicles.map(({ id }) => `vehicleId=${id}`),
       ...d.clients.map(({ id }) => `clientId=${id}`),
@@ -420,11 +435,14 @@ const seesClients = ({ roles }) =>
     check(
       `limits: ${who} is told of ${all.length}, each as the page of its vehicle or client has it, and ${every ? 'what the deals would do to them' : 'of no deal and no vehicle'}`,
       isDeepStrictEqual([...all].sort(byId), pages.sort(byId)) &&
+        all.length === due.length &&
         (every
-          ? deals.includes(200) && deals.every((status) => status === 200 || status === 404)
+          ? deals.includes(200) &&
+            deals.every((status) => status === 200 || status === 404) &&
+            ['over', 'near', 'within'].every((one) => all.some(({ standing }) => standing === one))
           : deals.every((status) => status === 403) &&
             all.every(({ holder }) => holder.kind === 'client')),
-      `${pages.length} on the pages, deals ${[...new Set(deals)].join(', ')}`,
+      `${due.length} made up, ${pages.length} on the pages, deals ${[...new Set(deals)].join(', ')}`,
     );
   }
 }
