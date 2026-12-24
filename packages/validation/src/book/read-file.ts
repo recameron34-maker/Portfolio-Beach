@@ -38,7 +38,7 @@ import { FileNames } from './names.js';
 import { WITH_WHOM_CODE, namesPayees, onlyOthers } from './payees.js';
 import { readOnItsSide, withWholeSides } from './on-its-side.js';
 import { OTHER_LIST, isHeadOfList, otherList } from './other-lists.js';
-import { asList, hasRows, isPivot } from './pivot.js';
+import { asList, canBeAddedUp, hasRows, isPivot } from './pivot.js';
 import { withoutOthers } from './people-of-others.js';
 import { besideVehicles } from './plan-by-year.js';
 import { isOfPlans } from './plan-words.js';
@@ -1020,12 +1020,18 @@ export function readBookFile(input: BookReadInput): BookFileReading {
   let drafts = ofGrids.flatMap((one) => one.drafts);
   const withRows = grids.filter(hasRows).map(({ name }) => name);
   const isAlone = ({ name }: BookGrid): boolean => withRows.every((other) => other === name);
+  const isBeside = (pivot: GridTable, { name }: BookGrid): boolean =>
+    drafts.some(
+      ({ table, grid }) =>
+        table !== null && table !== pivot && grid.name === name && canBeAddedUp(table),
+    );
   const contextOf = ({ table, choice, grid, asFound }: Draft): SheetContext => ({
     ...context,
     titles: table === null ? [] : titlesOf(table),
     fileName,
     only: grids.length === 1,
     alone: isAlone(grid),
+    beside: table !== null && isPivot(table) && isBeside(table, grid),
     kind:
       choice?.kind ??
       asFound ??

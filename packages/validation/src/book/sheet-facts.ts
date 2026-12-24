@@ -14,7 +14,7 @@ import {
   timeAmong,
 } from './headings.js';
 import type { DayNamed, Heading } from './headings.js';
-import { MADE_LABEL } from './heading-words.js';
+import { MADE_LABEL, PIVOT_FILTER } from './heading-words.js';
 import { inBrackets } from './in-brackets.js';
 import {
   AS_OF_KEY,
@@ -591,6 +591,7 @@ export function factsAround(
     const line: Line = { text: value.text, from, cell, where: 'title' };
     const field = fieldOfLabel(kind, heading, value.text);
     const text = value.text.trim();
+    if (PIVOT_FILTER.test(text)) continue;
     const said = measureBeside(label, text);
     if (said !== null) {
       measure(said, text, from, isOver);
