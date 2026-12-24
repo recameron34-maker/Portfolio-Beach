@@ -3,13 +3,12 @@ import type { Tx } from '@pb/db';
 import { APPROVED } from '../book/figures.js';
 import { FIRST_ON_RECORD, STATED } from '../book/model.js';
 import { asArray, askEach, micros, named } from './catalog.js';
-import { rowsOf } from './gather.js';
+import { BEGAN, hasBegun, rowsOf } from './gather.js';
 import type { Image, Row } from './gather.js';
 import type { Plan, Return } from './plan.js';
 import { partnersOf, textOf } from './said.js';
 import { goesBackTo } from './stack.js';
 import type { Step } from './stack.js';
-import { BEGAN, hasBegun } from './tables.js';
 
 /*
  * When a position began, once a file is taken back (docs/03, core.investment; decision 0041 D39).

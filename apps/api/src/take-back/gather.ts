@@ -19,7 +19,7 @@ import {
 import { asOnRecord, changedOnTrail, changesByEvents } from './events.js';
 import { goesBackTo } from './stack.js';
 import type { GoesBack, Step, TakenBack } from './stack.js';
-import { BEGAN, BOOKKEEPING, OUT_TABLE_NAMES, hasBegun, keyOf, mayBeTakenOut } from './tables.js';
+import { BOOKKEEPING, OUT_TABLE_NAMES, keyOf, mayBeTakenOut } from './tables.js';
 import type { OutTableName, RowKey } from './tables.js';
 
 /*
@@ -135,6 +135,12 @@ async function addedAt(tx: Tx, times: readonly number[], joins: readonly Joined[
 }
 
 const CASE = 'mon.underwriting_case';
+/** When a position or a commitment began, and how that is known: one fact in two columns (docs/03). */
+export const BEGAN = {
+  'core.investment': { day: 'entry_date', basis: 'entry_date_basis' },
+  'core.commitment': { day: 'commitment_date', basis: 'date_basis' },
+} as const satisfies Partial<Record<OutTableName, { day: string; basis: string }>>;
+export const hasBegun = (table: string): table is keyof typeof BEGAN => table in BEGAN;
 
 const list = (columns: readonly string[]): SQL =>
   sql.raw(columns.map((column) => `'${column}'`).join(', '));
