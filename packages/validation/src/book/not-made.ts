@@ -363,3 +363,16 @@ export function makingOf(text: string, kind: BookKind): Making | null {
 
 /** What a row has once it was made: money that has moved, or a value. */
 export const ONCE_MADE: ReadonlySet<string> = new Set(['paidIn', 'distributions', 'value']);
+
+/* ---- Beside payments that were made ---- */
+
+/** Said of a payment that is still to be made. By itself "Open" can be an investment. */
+export const OWED = /^(?:open|due|outstanding|overdue|not due|owed|owing)$/i;
+/** It is on its way: "Approved", "Notice in", "Instructed". */
+const ON_ITS_WAY =
+  /^(?:approved|called|instructed|queued|processing|in (?:process|progress)|(?:call )?(?:notice|invoice) (?:in|sent|received|issued|out)|draft|tb[acd]|on hold|to (?:pay|follow)|with (?:the )?bank)\b/i;
+/** Whether some words say of a payment, beside others that were made, that it was not. */
+export const isUnpaid = (text: string): boolean => {
+  const making = makingOf(text, 'cash_flow');
+  return making === 'not made' || making === 'meant' || ON_ITS_WAY.test(text);
+};

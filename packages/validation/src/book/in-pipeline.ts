@@ -70,7 +70,8 @@ const NOT_SIGNED =
 const CLOSES_LATER = /^(?:closing|closes|to close|signing)\b/i;
 /** Of a company we hold these say what became of it, and of a deal that we let it go. */
 const IS_LOST = /^(?:dead|lost|killed|abandoned)\b/i;
-const stageOf = (text: string, lists: TermLists): string | undefined =>
+/** Which stage of a deal a text is a word for, as a whole. */
+export const stageOf = (text: string, lists: TermLists): string | undefined =>
   termOf(text, wordsOfList(lists, 'deal_stage'))?.code;
 /** Whether a status is a word for the last stage, "Done", or for the signature that makes a commitment. */
 export const isClosed = (text: string, lists: TermLists): boolean =>

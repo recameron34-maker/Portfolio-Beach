@@ -1,5 +1,6 @@
 import type { BookKind } from '@pb/contracts';
 import { headingKey, readHeading } from './headings.js';
+import { OF_ITS_EXIT } from './in-pipeline.js';
 import { BOOK_KIND_SPECS } from './kinds.js';
 import type { LineOver } from './line-over.js';
 import { isHowItDoes } from './on-plan.js';
@@ -152,5 +153,7 @@ export function planOf(
   if (isOfPlans(kind))
     return THE_BASE.test(whole.trim()) ? 'actual' : isOtherCase(whole) ? 'planned' : null;
   if (isActual(whole)) return 'actual';
+  // "Planned exits" stands over what is still held.
+  if (kind === 'holding' && OF_ITS_EXIT.test(whole)) return null;
   return isPlanned(whole, isLoose || label !== null, kind) ? 'planned' : null;
 }

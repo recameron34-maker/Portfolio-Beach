@@ -3,7 +3,7 @@ import { columnWords } from './columns.js';
 import type { Heading } from './headings.js';
 import { bookField } from './kinds.js';
 import { notMadeSheet, tellsWhich } from './not-made-sheet.js';
-import { makingOf } from './not-made.js';
+import { OWED, isUnpaid, makingOf } from './not-made.js';
 import {
   NOT_ON_RECORD,
   canBePlanned,
@@ -73,15 +73,6 @@ const IS_DONE: Partial<Record<BookKind, RegExp>> = {
 };
 /** Beside "Paid", a payment that is open or due has not been made. By itself "Open" can be an investment. */
 const PAID = /^(?:paid|settled|received|cleared|funded|wired|completed?|done)$/i;
-const OWED = /^(?:open|due|outstanding|overdue|not due|owed|owing)$/i;
-/** There it is on its way as well: "Approved", "Notice in", "Instructed". */
-const ON_ITS_WAY =
-  /^(?:approved|called|instructed|queued|processing|in (?:process|progress)|(?:call )?(?:notice|invoice) (?:in|sent|received|issued|out)|draft|tb[acd]|on hold|to (?:pay|follow)|with (?:the )?bank)\b/i;
-/** Whether a status says of a payment, beside others that were made, that it was not. */
-const isUnpaid = (text: string): boolean => {
-  const making = makingOf(text, 'cash_flow');
-  return making === 'not made' || making === 'meant' || ON_ITS_WAY.test(text);
-};
 const IS_STATUS = /\b(?:status|state|stage)\b/;
 /** Beside these what is pending is the checking of a row. */
 const CHECKED = /^(?:reviewed|checked|verified|reconciled|tied(?: out)?|signed off)$/i;

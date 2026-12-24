@@ -5,7 +5,7 @@ import { cellsUnder, columnWords, isMoney } from './columns.js';
 import type { ReadColumn } from './columns.js';
 import { currencyNamed } from './currencies.js';
 import { datesAmong, headingKey, onlyDay, piecesOf, readHeading } from './headings.js';
-import { howFarBy } from './how-far.js';
+import { howFarBy, isLineOfGap } from './how-far.js';
 import type { Unplaced, Verdict } from './how-far.js';
 import { canBeProposed, saysHowFar } from './in-pipeline.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
@@ -25,9 +25,11 @@ import type { NamedLine } from './named-totals.js';
 import { isNameAlone } from './names-in-title.js';
 import { outlineRows } from './outline.js';
 import type { Outline, OutlineLine } from './outline.js';
+import { isTotal } from './no-name.js';
 import { rowOfNobody } from './no-names.js';
 import { NO_PAYMENT, isBroughtForward, valueAtTheEnd } from './no-payment.js';
-import { ONCE_MADE } from './not-made.js';
+import { NO_RECORD } from './not-made-sheet.js';
+import { ONCE_MADE, makingOf } from './not-made.js';
 import { groupsTold, placesInState, runOver, stateIn, totalsBeside } from './part-totals.js';
 import { firmsFromAbove } from './people.js';
 import { NOT_ON_RECORD, isOfPlans, isPlanned, planOf } from './plan-words.js';
@@ -387,6 +389,8 @@ interface OpenHeading {
   joins?: boolean;
   /** It says whether what is under it came true. */
   plan?: 'planned' | 'actual';
+  /** What is under it was not signed, paid or invested; asked where nobody can tell. */
+  notMade?: 'left out' | 'asked';
   /** What is under it, up to the next heading, adds up rows that stand elsewhere. */
   isOfSums?: true;
 }
@@ -399,6 +403,8 @@ interface UnderHeadings {
   names: readonly string[];
   /** Why none of the rows is taken: they are planned, or add up others. */
   apart: string | null;
+  /** The one that says of its rows that they were not made. */
+  notMade: OpenHeading | null;
 }
 /** A heading over a group, and the first record it stands over. */
 interface HeadingRow extends AloneRow {
@@ -700,17 +706,21 @@ class Sorter {
     return rowOfNobody(this.input.kind, names);
   }
 
+  /** Whether money has moved on a row, or it is worth something. */
+  private wasMade(row: number): boolean {
+    const amounts = this.amountsOf(row);
+    return this.money.some(
+      ({ field: { key } }, i) => ONCE_MADE.has(key) && amounts[i]?.isZero() === false,
+    );
+  }
+
   /** Why a row is a proposal: its status says so, and nothing was paid on it or is worth anything yet. */
   private whyOpen(row: number): string | null {
     for (const [column, verdictOf] of this.proposals) {
       const status = this.cell(row, column.index)?.text.trim() ?? '';
       const verdict = verdictOf(status);
       if (verdict === 'made') continue;
-      const amounts = this.amountsOf(row);
-      const isMade = this.money.some(
-        ({ field: { key } }, i) => ONCE_MADE.has(key) && amounts[i]?.isZero() === false,
-      );
-      if (isMade) continue;
+      if (this.wasMade(row)) continue;
       if (verdict === 'open' || this.input.standing === 'no') {
         this.out.weighed.add(column);
         return statusIs(column, status);
@@ -856,9 +866,24 @@ class Sorter {
   private withoutWords(row: number, filled: readonly number[]): Sort {
     const [at = 0, more] = filled;
     if (!filled.some((index) => this.says(row, { index })))
-      return { is: 'skip', reason: REASONS.empty };
+      return more === undefined && this.isLineOfGap(row, at)
+        ? { is: 'alone', at, text: this.textOf(row, at), label: null }
+        : { is: 'skip', reason: REASONS.empty };
     if (more !== undefined || this.money.some(({ index }) => index === at)) return { is: 'record' };
     return this.whenOf(row, at) ?? { is: 'record' };
+  }
+
+  /** Whether "Pending" alone in the first column stands over the rows under it, and is no name still to come. */
+  private isLineOfGap(row: number, at: number): boolean {
+    const { table, kind } = this.input;
+    if (at !== table.columns[0]?.index) return false;
+    return isLineOfGap(this.textOf(row, at), kind, () =>
+      range(table.header + 1, table.end).some((other) => {
+        const [first, more] = this.filled(other);
+        const text = first === at && more === undefined ? this.textOf(other, at) : '';
+        return text !== '' && makingOf(text, kind) === 'made';
+      }),
+    );
   }
 
   /** What the one cell of a row says that holds a day, a quarter or a year and nothing else. */
@@ -1100,7 +1125,9 @@ class Sorter {
         continue;
       }
       const section = sections.get(row);
-      const aside = this.whyAside(sort, section === undefined ? this.under(open).apart : null);
+      const over = section === undefined ? this.under(open) : null;
+      const apart = over?.apart ?? (sort.is === 'record' ? this.whyNotMade(row, over) : null);
+      const aside = this.whyAside(sort, apart);
       if (aside !== null) {
         this.skip(row, aside.reason);
         this.out.leftOut.push(this.recordAt(row, open, carried.get(row)));
@@ -1209,6 +1236,17 @@ class Sorter {
     return apart === null ? null : { reason: apart, isApart: true };
   }
 
+  /** Why a row is none by the line over it: that says that nothing under it is signed, paid or invested yet. */
+  private whyNotMade(row: number, over: UnderHeadings | null): string | null {
+    const heading = over?.notMade ?? null;
+    if (heading === null || this.wasMade(row)) return null;
+    if (heading.notMade === 'left out' || this.input.standing === 'no')
+      return `It stands under "${heading.text}". ${NO_RECORD[this.input.kind]?.why ?? ''}.`;
+    if (this.input.standing !== 'yes')
+      this.out.unplaced.set(row, { column: null, status: heading.text });
+    return null;
+  }
+
   private isDay(heading: OpenHeading | undefined): boolean {
     const day = DAY_OF[this.input.kind];
     return day !== undefined && heading?.field === day;
@@ -1230,6 +1268,7 @@ class Sorter {
         : open.some((heading) => heading.isOfSums === true)
           ? REASONS.sums
           : null,
+      notMade: open.findLast(({ notMade }) => notMade !== undefined) ?? null,
     };
     return this.force;
   }
@@ -1674,7 +1713,7 @@ class Sorter {
     }
     if (exact === undefined && !sure && named === undefined && !this.isKnownName(rest)) {
       // Where no name can stand the words name none: it is a total of something not told here.
-      if (!this.holdsNames(at)) {
+      if (!this.holdsNames(at) || isTotal(label)) {
         this.skip(row, REASONS.totalApart);
         return 'filed';
       }
@@ -1860,7 +1899,8 @@ class Sorter {
     const covers = this.silentCover(row, since);
     if (covers.length > 0) return { total: { index: row, label, covers } };
     const doubt = maybeTotal(label, cellAt(table, row, at));
-    if (!out.findings.some(({ message }) => message === doubt.message)) out.findings.push(doubt);
+    const isSaid = isTotal(label) || out.findings.some(({ message }) => message === doubt.message);
+    if (!isSaid) out.findings.push(doubt);
     return null;
   }
 
@@ -2063,6 +2103,14 @@ class Sorter {
         const planned = this.ofPlans ? REASONS.otherCaseOver : REASONS.plannedOver;
         const reason = gives.is === 'planned' ? planned : REASONS.nobody;
         return { text: name, reason, open: { ...open(null, name), plan: gives.is } };
+      }
+      case 'not made': {
+        const made = NO_RECORD[kind]?.made ?? '';
+        const reason = gives.isAsked
+          ? REASONS.howFar
+          : `${over}, and says that they are not ${made} yet.`;
+        const notMade = gives.isAsked ? 'asked' : 'left out';
+        return { text: name, reason, open: { ...open(null, name), notMade } };
       }
       case 'sums':
         return {

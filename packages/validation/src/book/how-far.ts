@@ -8,8 +8,9 @@ import {
   isPassed,
   isProposal,
   saysHowFar,
+  stageOf,
 } from './in-pipeline.js';
-import { makingOf } from './not-made.js';
+import { OWED, isUnpaid, makingOf } from './not-made.js';
 import { isHowItDoes } from './on-plan.js';
 import { isPlanned } from './plan-words.js';
 import { inSentence, listed } from './say.js';
@@ -130,6 +131,36 @@ function sayingOf(
 /** Whether a row is on record by its status, or none yet, or nobody can tell. */
 export type Verdict = 'made' | 'open' | 'unknown';
 
+/** What some words say of their rows, each weighed beside the others; null where none tells how far a row is. */
+function weigh(said: ReadonlySet<Says>, kind: BookKind): ((says: Says) => Verdict) | null {
+  const [isOpen, isMade, isGone] = [said.has('open'), said.has('made'), said.has('gone')];
+  // What was declined does not say of the others that they are signed.
+  const isScale = isOpen || isMade || said.has('promised');
+  if (!isScale && !isGone) return null;
+  return (says) => {
+    switch (says) {
+      case 'open':
+      case 'gone':
+        return 'open';
+      case 'made':
+      case 'held':
+        return 'made';
+      // Short of the ones that are closed. Where none is, it may be as far as the list goes.
+      case 'approved':
+        if (isOpen && kind === 'cash_flow') return 'open';
+        return isMade ? 'open' : isOpen ? 'unknown' : 'made';
+      case 'waits':
+        return isOpen || isGone ? 'open' : 'unknown';
+      case 'promised':
+        return isMade && isOpen ? 'unknown' : 'made';
+      case 'either':
+        return isOpen ? 'unknown' : 'made';
+      case null:
+        return isScale ? 'unknown' : 'made';
+    }
+  };
+}
+
 /**
  * What a column says of each row of a list. Null for one that is none of a status, for rows that
  * are no proposals, and where no word of it tells how far a row is.
@@ -146,41 +177,93 @@ export function howFarBy(
       text === '' ? [] : [[text, sayingOf(text, heading, kind, lists)] as const],
     ),
   );
-  const said = new Set(each.values());
-  const [isOpen, isMade, isGone] = [said.has('open'), said.has('made'), said.has('gone')];
-  // What was declined does not say of the others that they are signed.
-  const isScale = isOpen || isMade || said.has('promised');
-  if (!isScale && !isGone) return null;
-  const verdictOf = (says: Says): Verdict => {
-    switch (says) {
-      case 'open':
-      case 'gone':
-        return 'open';
-      case 'made':
-      case 'held':
-        return 'made';
-      // Short of the ones that are closed. Where none is, it may be as far as the list goes.
-      case 'approved':
-        return isMade ? 'open' : isOpen ? 'unknown' : 'made';
-      case 'waits':
-        return isOpen || isGone ? 'open' : 'unknown';
-      case 'promised':
-        return isMade && isOpen ? 'unknown' : 'made';
-      case 'either':
-        return isOpen ? 'unknown' : 'made';
-      case null:
-        return isScale ? 'unknown' : 'made';
-    }
-  };
+  const verdictOf = weigh(new Set(each.values()), kind);
   // A blank says nothing of its row.
-  return (text) => (each.has(text) ? verdictOf(each.get(text) ?? null) : 'made');
+  return verdictOf && ((text) => (each.has(text) ? verdictOf(each.get(text) ?? null) : 'made'));
+}
+
+/* ---- A line over some rows ---- */
+
+const STATUS = { key: 'status' };
+/** Words beside the ones above that make no name of a line: "NDA signed", "Approved by the committee". */
+const BESIDE = words(
+  'a an the of in on at by for to with and or not yet is are was been our us their first second ' +
+    'third next last final initial preliminary call calls meeting meetings stage stages sent signed ' +
+    'received open opened done held out under review ic investment committee board client clients ' +
+    'trustees internally fully formally approved approval given obtained committed subscribed ' +
+    'accepted docs documents documentation early late mid q1 q2 q3 q4 h1 h2 this week month quarter ' +
+    'year january february march april may june july august september october november december ' +
+    'jan feb mar apr jun jul aug sep oct nov dec',
+);
+const isSaidWhole = (text: string, saying: RegExp): boolean =>
+  (
+    text
+      .toLowerCase()
+      .replace(saying, ' ')
+      .match(/[a-z]+|\d+/g) ?? []
+  ).every((word) => BESIDE.has(word) || /^\d/.test(word));
+/** Said of rows by the line over them alone: "To come", "Withdrawn", "Lost". */
+const TO_COME = /^(?:(?:still|yet) )?(?:to (?:come|follow)|coming(?: up)?)$/i;
+const TAKEN_BACK = /^(?:withdrawn|cancell?ed|void(?:ed)?)$/i;
+const LOST = /^(?:lost|dropped)$/i;
+
+/** "Pipeline Partners", "Candidate Capital Group": who some rows are of, and not how far they are. */
+const A_FIRM =
+  /^(?!(?:prospective|potential|possible|proposed|interested|new|verbal|soft)\b).*[a-z] (?:partners|capital|group|holdings|advis[eo]rs|management|equity|systems|labs|foods|inc|llc|llp|lp|ltd|plc|gmbh|corp|co)\.?$/i;
+
+/** A line that nobody would take for a name, and that a cell has as well where nothing is known yet. */
+const PENDING = /^pending$/i;
+const NOT_KNOWN = /^(?:tb[acd]|to be (?:confirmed|determined)|to follow|not (?:yet )?confirmed)$/i;
+/** Whether such words alone are a line over the rows under them, on a list whose other lines are the ones given. */
+export const isLineOfGap = (text: string, kind: BookKind, others: () => boolean): boolean =>
+  (canBeProposed(kind) || kind === 'cash_flow') &&
+  (PENDING.test(text) || (NOT_KNOWN.test(text) && others()));
+
+/** What a line over some rows says of them. It can be a name as well, so a word in it is not enough. */
+function lineSays(text: string, kind: BookKind, lists: TermLists): Says {
+  const making = makingOf(text, kind);
+  if (making === 'both' || A_FIRM.test(text)) return null;
+  // A company that is lost is one we had.
+  if (TO_COME.test(text) || (kind !== 'holding' && LOST.test(text)) || TAKEN_BACK.test(text))
+    return 'open';
+  if (making === 'not made' || (making === 'meant' && !WAITS.test(text))) return 'open';
+  if (kind === 'cash_flow') return isUnpaid(text) || OWED.test(text) ? 'approved' : making;
+  const says = sayingOf(text, STATUS, kind, lists);
+  const isWhole =
+    making !== null ||
+    WAITS.test(text) ||
+    LET_GO.test(text) ||
+    stageOf(text, lists) !== undefined ||
+    [ITS_PAPERS, AT_BOARD].some((early) => early.test(text)) ||
+    [EARLY, MEETS, APPROVED, PROMISED, A_CLOSE].some(
+      (saying) => saying.test(text) && isSaidWhole(text, saying),
+    );
+  return isWhole ? says : null;
+}
+
+/**
+ * How far the rows under some lines are, for each line that says so: "Signed", "Approved, not
+ * signed", "Prospects". Each is weighed beside the others, as the words of a status are.
+ */
+export function howFarUnder(
+  lines: readonly string[],
+  kind: BookKind,
+  lists: TermLists,
+): ReadonlyMap<string, Verdict> {
+  const each = new Map(lines.map((text) => [text, lineSays(text.trim(), kind, lists)] as const));
+  const verdictOf = weigh(new Set(each.values()), kind);
+  return new Map(
+    [...each].flatMap(([text, says]) =>
+      verdictOf === null || says === null || says === 'either' ? [] : [[text, verdictOf(says)]],
+    ),
+  );
 }
 
 /* ---- What is asked ---- */
 
-/** A row whose status has no place, with the column it stands in. */
+/** A row whose status has no place, with the column it stands in; none for the line over the row. */
 export interface Unplaced {
-  column: Pick<TableColumn, 'heading'>;
+  column: Pick<TableColumn, 'heading'> | null;
   status: string;
 }
 const WORDS_SHOWN = 4;
@@ -205,18 +288,26 @@ export function askHowFar(
   const shown = each.slice(0, WORDS_SHOWN).map((status) => `"${status}"`);
   const more = each.length - shown.length;
   const texts = listed([...shown, ...(more > 0 ? [`${String(more)} more`] : [])], 'or');
-  const heading = rows[0]?.column.heading.text ?? '';
+  const column = rows[0]?.column ?? null;
+  const [where, what] =
+    column === null
+      ? ['The lines over the rows say how far they are', 'stands under']
+      : [`The column "${column.heading.text}" says how far each row is`, 'says'];
   const others =
     each.length === 1 && rows.length === 1
       ? ''
       : ' If only some of them are, answer yes and leave the others out.';
   return {
     label,
-    reason: `The column "${heading}" says how far each row is, and nothing tells whether what says ${texts} is ${are}.${others}`,
+    reason: `${where}, and nothing tells whether what ${what} ${texts} is ${are}.${others}`,
   };
 }
 /** What such a row says until it is answered. */
 export const waitsForAnswer = (kind: BookKind, { column, status }: Unplaced): string => {
   const { one, are } = askedOf(kind);
-  return `Its ${inSentence(column.heading.text)} is "${status}". Say for the sheet whether ${one} ${are}.`;
+  const says =
+    column === null
+      ? `It stands under "${status}"`
+      : `Its ${inSentence(column.heading.text)} is "${status}"`;
+  return `${says}. Say for the sheet whether ${one} ${are}.`;
 };

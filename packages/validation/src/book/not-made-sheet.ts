@@ -16,7 +16,7 @@ import { isGap } from './values.js';
  */
 
 /** Why a row that was not made is none of its kind, and what would make it one. */
-const NO_RECORD: Partial<Record<BookKind, { why: string; made: string }>> = {
+export const NO_RECORD: Partial<Record<BookKind, { why: string; made: string }>> = {
   cash_flow: { why: 'What is not paid yet is no payment', made: 'paid' },
   commitment: { why: 'What is not signed yet is no commitment', made: 'signed' },
   client_commitment: { why: 'What is not signed yet is no commitment', made: 'signed' },

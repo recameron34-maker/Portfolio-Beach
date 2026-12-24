@@ -233,6 +233,28 @@ describe('funds and how far each one is', () => {
   });
 });
 
+describe('a total with the ones that are not signed in it', () => {
+  it.each([
+    'Total incl. approved',
+    'Total including approved, not funded',
+    'Total incl. not signed',
+    'Grand total (with approved)',
+    'Total (closed and soft circled)',
+  ])('is no commitment, and nothing is said of a name: %s', (label) => {
+    const reading = read('Sample Beach Fund of Funds IV, L.P.: fund commitments ($m)', [
+      'Fund | Manager | Commitment | Commitment date | Status',
+      'Example Northgate Fund V | Example Northgate Partners | 40.0 | 2024-03-28 | Closed',
+      'Demo Summit Growth III | Demo Summit Equity | 25.0 | 2025-02-19 | Closed',
+      'Sample Alder Growth Fund II | Sample Alder Capital | 25.0 | | IC approved',
+      'Total closed | | 65.0',
+      `${label} | | 90.0`,
+    ]);
+    expect(committed(reading)).toEqual(['commitment 40000000.00', 'commitment 25000000.00']);
+    expect(saidLines(sheetOf(reading)).join('\n')).not.toContain('read as a name');
+    expect(skippedLines(sheetOf(reading)).at(-1)).toContain('It is a total of other rows');
+  });
+});
+
 describe('what is held stays, whatever its status is', () => {
   it.each(['On hold', 'IC approved', 'With JM', 'First meeting'])('with a value: %s', (status) => {
     const reading = read(
@@ -314,4 +336,111 @@ describe('yes and no', () => {
       'Column D, "Funded", is not read: its cells say yes or no, and not how much.',
     );
   });
+});
+
+describe('a line over some rows that says how far they are', () => {
+  /** Two commitments under "Signed", and one more under another line. */
+  const under = (
+    line: string,
+    first = 'Signed',
+    choice?: Partial<BookSheetChoice>,
+  ): BookFileReading =>
+    read(
+      'Sample Beach Fund of Funds IV, L.P.: fund commitments ($m)',
+      [
+        'Fund | Manager | Commitment | Vintage',
+        first,
+        'Example Northgate Fund V | Example Northgate Partners | 40.0 | 2024',
+        'Demo Summit Growth III | Demo Summit Equity | 25.0 | 2025',
+        line,
+        'Sample Alder Growth Fund II | Sample Alder Capital | 25.0 | 2026',
+      ],
+      choice,
+    );
+  const TWO = ['commitment 40000000.00', 'commitment 25000000.00'];
+
+  it.each(
+    (
+      'Approved, not signed|Approved|IC approved|Prospects|Pipeline|Soft circles|Verbal|Pending|' +
+      'To be signed|Not signed yet|In documentation|In due diligence|Screening|First meetings|' +
+      'NDA signed|DDQ sent|Declined|Passed|Turned down|Withdrawn|To come|Awaiting closing|Expected'
+    ).split('|'),
+  )('leaves out what nobody signed: %s', (line) => {
+    const reading = under(line);
+    expect(committed(reading)).toEqual(TWO);
+    expect(asked(reading)).toEqual([]);
+  });
+
+  it('says so of the line and of the rows under it', () => {
+    expect(skippedLines(sheetOf(under('Approved, not signed'))).slice(-2)).toEqual([
+      '7: It is a heading over the rows under it, and says that they are not signed yet.',
+      '8: It stands under "Approved, not signed". What is not signed yet is no commitment.',
+    ]);
+  });
+
+  it.each(['On hold', 'Under review', 'TBC'])('asks beside signed ones alone: %s', (line) => {
+    const reading = under(line);
+    expect(waiting(reading)).toEqual([
+      `8: It stands under "${line}". Say for the sheet whether such a commitment is signed.`,
+    ]);
+    expect(sheetOf(reading).needs).toMatchObject([
+      {
+        field: 'standing',
+        reason: `The lines over the rows say how far they are, and nothing tells whether what stands under "${line}" is signed.`,
+      },
+    ]);
+    expect(committed(under(line, 'Signed', { fixed: { standing: 'no' } }))).toEqual(TWO);
+    expect(committed(under(line, 'Signed', { fixed: { standing: 'yes' } }))).toHaveLength(3);
+  });
+
+  it.each(
+    (
+      'Active|New|Current investments|Realized|Closed in 2026|Final close|Buyout|Growth|' +
+      'North America|Example Quarry Partners|Prospect Capital|Pipeline Partners|' +
+      'Meeting Point Capital|Approved Lending Group|Candidate Capital Group|Likely Partners|' +
+      'Sample Beach Fund of Funds V, L.P.|Unfunded|Not funded'
+    ).split('|'),
+  )('leaves the rows under it where it says nothing of the kind: %s', (line) => {
+    expect(committed(under(line))).toHaveLength(3);
+  });
+
+  it('is no line where a name is still to come', () => {
+    const reading = read('Sample Beach Co-Invest IV, L.P.: investors ($m)', [
+      'Client | Commitment | Date',
+      'Placeholder Teachers Pension | 50.0 | 2026-03-31',
+      'TBC | | ',
+      'Trial Family Office | 40.0 | 2026-03-31',
+    ]);
+    expect(reading.rows).toHaveLength(2);
+    expect(asked(reading)).toEqual([]);
+  });
+
+  it('keeps an investment that has a value, whatever it stands under', () => {
+    const held = (line: string): number =>
+      read('Sample Beach Co-Invest III, L.P. at 30 September 2026 ($m)', [
+        'Company | Sponsor | Cost | Value',
+        'Invested',
+        'Example Granite Foods | Placeholder Oakline Capital | 17.5 | 21.0',
+        line,
+        'Mock Tidewater Clinics | Example Northgate Partners | 25.5 | 25.5',
+      ]).rows.length;
+    expect(held('Proposed exits')).toBe(2);
+    expect(held('Approved, not yet funded')).toBe(2);
+    expect(held('Under review')).toBe(2);
+  });
+
+  it.each(['Announced, not paid', 'Coming up', 'Approved', 'Due', 'Not yet paid', 'Notice in'])(
+    'leaves out what was not paid: %s',
+    (line) => {
+      const reading = read('Sample Beach Co-Invest III, L.P.: capital calls ($m)', [
+        'Date | Company | Type | Amount',
+        'Paid',
+        '2026-09-04 | Example Granite Foods | Contribution | 5.0',
+        line,
+        '2026-12-18 | Mock Tidewater Clinics | Contribution | 25.5',
+      ]);
+      expect(reading.rows).toHaveLength(1);
+      expect(asked(reading)).toEqual([]);
+    },
+  );
 });
