@@ -68,19 +68,23 @@ test('PE requires a fresh second factor, rotates sessions, throttles retries and
   await shortcut(pin, pin, 401);
   await shortcut(owner, '!', 422);
   await startShort(401);
-  const issued = await shortcut(owner, pin);
-  assert.ok(issued.expires > Date.now());
-  assert.deepEqual(await startShort(), { enrollmentRequired: true });
+  assert.deepEqual(await shortcut(owner, pin), { ok: true });
+  // Nobody has come in yet: the password is enough to begin, and opens nothing by itself.
+  const begun = (await startShort()).session;
+  assert.match((await call('challenge', 200, begun)).setupKey, /^[A-Z2-7]{32}$/);
+  await call('state', 401, begun);
   await startShort(401, 'a7');
   const pending = await login();
   const { setupKey } = await call('challenge', 200, pending);
-  assert.deepEqual(await startShort(), { enrollmentRequired: true });
+  // Each one has a setup key of its own, and the first to finish is the owner.
+  assert.notEqual((await call('challenge', 200, begun)).setupKey, setupKey);
   assert.equal((await call('challenge', 200, pending)).setupKey, setupKey);
   await call('state', 401, pending);
   const otp = await timeCode(setupKey, Math.floor(Date.now() / 30000));
   const { session } = await call('verify', 200, pending, { otp, organization: 'Example' });
   assert.notEqual(pending, session);
   await call('verify', 401, pending, { otp });
+  await call('challenge', 401, begun);
   const state = await call('state', 200, session);
   assert.equal(state.organization, 'Example');
   assert.equal(state.role, 'owner');
@@ -107,7 +111,11 @@ test('PE requires a fresh second factor, rotates sessions, throttles retries and
   const old = owner;
   owner = randomBytes(32).toString('base64url');
   await call('state', 401, renewed.session);
+  // The password belonged to the old key. One set with the new key pairs nothing either: the
+  // portal has been in use, so that takes the key itself.
   await startShort(401);
+  await shortcut(owner, 'B9');
+  assert.deepEqual(await startShort(200, 'B9'), { enrollmentRequired: true });
   await call('login', 401, null, {}, old);
   const recovery = await call('challenge', 200, await login());
   assert.notEqual(recovery.setupKey, setupKey);

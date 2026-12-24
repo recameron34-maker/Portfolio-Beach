@@ -2,7 +2,7 @@
 // The site's real Worker with the private store, in Cloudflare's own runtime (workerd, through the
 // Miniflare that wrangler brings), for checks of the private portal (decision 0041). The owner's
 // key is made up for each run, nothing is kept after it, and nothing outside this machine is asked.
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { extname, join, resolve } from 'node:path';
@@ -47,6 +47,7 @@ export async function startPrivateWorker(
     logLevel: 'warning',
   });
   const ownerCode = randomBytes(32).toString('base64url');
+  const lab = generateKeyPairSync('ed25519');
   const root = resolve(dist);
   const worker = new Miniflare(
     convertV4MiniflareOptions({
@@ -54,7 +55,10 @@ export async function startPrivateWorker(
       script: bundled.outputFiles[0].text,
       compatibilityDate: '2026-10-01',
       ...(listen ? { host: '127.0.0.1', port: 0, https: true } : {}),
-      bindings: { PE_ADMIN_DIGEST: createHash('sha256').update(ownerCode).digest('hex') },
+      bindings: {
+        PE_ADMIN_DIGEST: createHash('sha256').update(ownerCode).digest('hex'),
+        PE_OWNER_PUBLIC_KEY: lab.publicKey.export({ format: 'jwk' }).x,
+      },
       durableObjects: { PE_TEAM: { className: 'TeamBook', useSQLite: true } },
       serviceBindings: {
         // The files as Cloudflare serves them for wrangler.toml: a folder answers its index.html.
@@ -104,5 +108,21 @@ export async function startPrivateWorker(
     if (done.status !== 303) throw new Error(`The sign-in answered ${String(done.status)}.`);
     return cookieOf(done);
   }
-  return { ownerCode, port, ask, signIn, timeCode, stop: () => worker.dispose() };
+  /** The owner gives themselves a password in the Lab, which is what they come to the portal with. */
+  async function passwordOfTheLab(password) {
+    const inLab = (address, code, cookie) => form(`${ORIGIN}/secret/${address}`, { code }, cookie);
+    const opened = await inLab('unlock', lab.privateKey.export({ format: 'jwk' }).d);
+    const kept = await inLab('quick/setup', password, cookieOf(opened));
+    if (!kept.ok) throw new Error(`The Lab did not take the password: ${String(kept.status)}.`);
+    return password;
+  }
+  return {
+    ownerCode,
+    port,
+    ask,
+    signIn,
+    passwordOfTheLab,
+    timeCode,
+    stop: () => worker.dispose(),
+  };
 }

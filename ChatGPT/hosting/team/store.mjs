@@ -5,7 +5,8 @@ import { quickStore } from '../quick.mjs';
 // The full portal's saved books and files (decision 0041), kept in this same store.
 import { BookShelf, SHELF_ORIGIN, serveShelf } from '../../../apps/site/src/private/book-shelf.ts';
 
-import { authenticate } from './auth.mjs';
+import { authenticate, firmNamed, firmRule } from './auth.mjs';
+import { acceptable, keepPassword } from './password.mjs';
 const hour = 3600000;
 const encoder = new TextEncoder();
 const token = () =>
@@ -66,6 +67,11 @@ export class TeamBook {
     CREATE TABLE IF NOT EXISTS sessions(digest TEXT PRIMARY KEY, seat TEXT, expires INTEGER);
     CREATE TABLE IF NOT EXISTS challenges(digest TEXT PRIMARY KEY, seat TEXT UNIQUE, candidate TEXT, expires INTEGER, portal INTEGER);
     CREATE TABLE IF NOT EXISTS factors(seat TEXT PRIMARY KEY, seed TEXT, lastStep INTEGER, attempts INTEGER, blocked INTEGER);
+    -- Sign-ins the owner's password has begun (decision 0043): they wait beside each other, so
+    -- that whoever found out the password ends none of the owner's.
+    CREATE TABLE IF NOT EXISTS begun(digest TEXT PRIMARY KEY, candidate TEXT, expires INTEGER, portal INTEGER, who TEXT);
+    -- Wrong passwords by address (as a digest) and in all, and wrong six digits after a password.
+    CREATE TABLE IF NOT EXISTS tries(who TEXT PRIMARY KEY, wrong INTEGER, until INTEGER, at INTEGER);
     CREATE TABLE IF NOT EXISTS organization(id INTEGER PRIMARY KEY, name TEXT);
     CREATE TABLE IF NOT EXISTS meta(id INTEGER PRIMARY KEY, version INTEGER, phase TEXT, feedback TEXT, submitted TEXT, approved INTEGER, approvedAt INTEGER);
     INSERT OR IGNORE INTO meta VALUES(1,0,'draft','','',0,0);
@@ -117,7 +123,18 @@ export class TeamBook {
       return { seat, now };
     });
   }
+  /** True until somebody has come in: every sign-in leaves a line, and nothing is kept without. */
+  untouched() {
+    return (
+      !this.one("SELECT 1 FROM seats WHERE id!='owner' LIMIT 1") &&
+      !this.one('SELECT 1 FROM factors WHERE seed IS NOT NULL LIMIT 1') &&
+      ['history', 'organization', 'records', 'books', 'files'].every(
+        (table) => !this.one(`SELECT 1 FROM ${table} LIMIT 1`),
+      )
+    );
+  }
   removeSeat(id) {
+    if (id === 'owner') this.sql.exec("DELETE FROM begun; DELETE FROM tries WHERE who='digits'");
     this.sql.exec('DELETE FROM sessions WHERE seat=?', id);
     this.sql.exec('DELETE FROM challenges WHERE seat=?', id);
     this.sql.exec('DELETE FROM factors WHERE seat=?', id);
@@ -159,15 +176,24 @@ export class TeamBook {
       );
       if (operation === 'shortcut') {
         ensure(digest && digest === command.adminDigest, 401, 'Use the full PE owner key.');
-        const result = await this.ctx.blockConcurrencyWhile(() =>
-          quickStore(this.storage.kv, {
-            operation: command.input.shortcut === '' ? 'forget' : 'prepare',
-            verifier: command.adminDigest,
-            code: command.input.shortcut,
-          }),
+        // Said rather than done: the one in the settings would go on counting, unseen.
+        ensure(
+          !command.site,
+          409,
+          'The settings of the site hold your password (PE_OWNER_PASSWORD). Change it there, or take it away there first.',
         );
-        ensure(result.ok || result.expires, 422, 'Use 2 to 16 letters or numbers.');
-        return Response.json(result);
+        const chosen = command.input.shortcut || undefined;
+        ensure(
+          chosen === undefined || acceptable(chosen),
+          422,
+          'Use 2 to 64 letters, numbers or signs, and not the full key itself.',
+        );
+        await this.ctx.blockConcurrencyWhile(() =>
+          keepPassword(this.storage.kv, command.adminDigest, chosen),
+        );
+        // Whoever has the full key is the owner, whatever was tried before.
+        this.sql.exec('DELETE FROM tries; DELETE FROM begun');
+        return Response.json({ ok: true });
       }
       const generated = login || operation === 'verify' || operation === 'invite' ? token() : null;
       const newDigest = generated ? await hash(generated) : null;
@@ -301,8 +327,15 @@ export class TeamBook {
       return { code: generated, expires };
     }
     if (operation === 'rename') {
-      // The owner's seat is made with the name "Owner"; the record should name the person.
       ensure(admin);
+      if (input.organization !== undefined) {
+        ensure(firmNamed(input.organization), 422, firmRule);
+        const organization = input.organization.trim();
+        sql.exec('INSERT OR REPLACE INTO organization VALUES(1,?)', organization);
+        log('Firm named', organization);
+        return { organization };
+      }
+      // The owner's seat is made with the name "Owner"; the record should name the person.
       ensure(named(input.alias), 422, nameRule);
       const alias = input.alias.trim();
       ensure(

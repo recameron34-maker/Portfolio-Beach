@@ -640,6 +640,12 @@ export class BookDesk {
     });
   }
 
+  /** Puts the firm's name right (the owner). */
+  async nameFirm(organization: string): Promise<void> {
+    await this.server.nameFirm(organization);
+    this.patch({ organization });
+  }
+
   /** Gives the firm's logo, or takes it away (the owner). It is no part of the book. */
   async changeLogo(picture: Blob | null): Promise<void> {
     const logo = await this.server.changeLogo(picture);
