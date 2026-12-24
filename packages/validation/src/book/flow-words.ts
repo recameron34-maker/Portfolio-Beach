@@ -1,4 +1,5 @@
 import { D } from '@pb/calc';
+import { wayOfTitle } from './way-of-title.js';
 
 /*
  * What a payment is called when no list has its name whole (decision 0041, D51): "Initial
@@ -44,15 +45,17 @@ const TOGETHER = /\b(?:incl|including|inside|plus|excl|excluding|before|after|le
 const LONGEST_NAME = 7;
 /** Names that say the way and nothing else. */
 const OUT =
-  /^(?:(?:money|cash|wire|funds) )?(?:out|outflows?|outgoing)$|^(?:payments?|wires?|paid|transfers?) to (?:the )?(?:fund|gp|manager|company|deal|sponsor)$/;
+  /^(?:(?:money|cash|wire|funds) )?(?:out|outflows?|outgoing)$|^(?:equity|capital|investment) in$|^(?:payments?|wires?|paid|transfers?) to (?:the )?(?:fund|gp|manager|company|deal|sponsor)$/;
 const IN =
-  /^(?:(?:money|cash|wire|funds) )?(?:in|inflows?|incoming)$|^(?:payments?|wires?|receipts?|received|transfers?) from (?:the )?(?:fund|gp|manager|company|deal|sponsor)$/;
+  /^(?:(?:money|cash|wire|funds) )?(?:in|inflows?|incoming)$|^(?:equity|capital|investment) out$|^(?:payments?|wires?|receipts?|received|transfers?) from (?:the )?(?:fund|gp|manager|company|deal|sponsor)$/;
 
 /** The value of the list of types for the words of a payment, in the form `termKey` gives them; null where they leave it open. */
 export function typeByWords(key: string): string | null {
   if (TOGETHER.test(key) || key.split(' ').length > LONGEST_NAME) return null;
   if (OUT.test(key)) return 'flow_type.contribution';
   if (IN.test(key)) return 'flow_type.distribution';
+  const way = wayOfTitle(key);
+  if (way !== null) return way;
   const ways = new Set<Way>();
   let rest = key;
   for (const [way, words] of SAYS) {

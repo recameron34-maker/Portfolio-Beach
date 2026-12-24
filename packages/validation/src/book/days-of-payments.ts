@@ -20,17 +20,21 @@ export interface DayOver {
   index: number;
 }
 
-/** Whether what stands under some days is what was paid on them, and no account at each of them. */
+/**
+ * Whether what stands under some days is what was paid on them, and no account at each of them.
+ * Where only some rows are said to be of payments, those alone are looked at.
+ */
 export function areDaysOfPayments(
   { grid, header, end, repeats }: GridTable,
   days: readonly DayOver[],
+  paid?: ReadonlySet<number>,
 ): boolean {
   const inOrder = [...days].sort((a, b) => (a.day < b.day ? -1 : 1));
   // Totals to date can run to a day of today, so the last one says nothing.
   if (!inOrder.slice(0, -1).some(({ day }) => !closesMonth(day))) return false;
   let [rows, withGaps] = [0, 0];
   for (let row = header + 1; row < end; row += 1) {
-    if (repeats.has(row)) continue;
+    if (repeats.has(row) || paid?.has(row) === false) continue;
     const moved = inOrder.map(({ index }) => {
       const amount = amountIn(grid.rows[row]?.[index]);
       return amount !== null && !D(amount).isZero();
@@ -40,7 +44,8 @@ export function areDaysOfPayments(
     rows += 1;
     if (moved.slice(first).includes(false)) withGaps += 1;
   }
-  return withGaps * 2 > rows;
+  // What came back in two parts has no gap after the first, and what was paid in before it has.
+  return withGaps * 2 > rows || (paid !== undefined && withGaps > 0);
 }
 
 /** Words for payments that are the name of no figure. */

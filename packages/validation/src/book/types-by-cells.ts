@@ -10,6 +10,7 @@ import type { ColumnUse } from './recognize.js';
 import type { GridTable, TableColumn } from './table.js';
 import { termOf, valueNamed } from './terms.js';
 import type { TermWords } from './terms.js';
+import { meansAll } from './total-names.js';
 import { dateParts, isGap } from './values.js';
 
 /*
@@ -32,6 +33,7 @@ const MOVES = /\b(?:contributions?|distributions?|capital calls?|drawdowns?|divi
 /** What one cell says of its line: a type of payment, something else a ledger has, or neither. */
 function saidOf(text: string, types: TermWords): 'type' | 'line' | null {
   if (termOf(text, types) !== null) return 'type';
+  if (meansAll(text)) return 'line';
   if (isValueNow(text) || isBroughtForward(text) || isSigned(text) || isClosing(text))
     return 'line';
   if (valueNamed(text, types) !== null) return MOVES.test(text) ? 'type' : 'line';
@@ -50,6 +52,7 @@ function saysWhat(
   const { grid, header, end, repeats } = table;
   let named = 0;
   let closings = 0;
+  const ways = new Set<string>();
   const signs = new Set<boolean>();
   for (let row = header + 1; row < end; row += 1) {
     const cells = grid.rows[row] ?? [];
@@ -67,10 +70,13 @@ function saysWhat(
     const said = saidOf(text, types);
     if (said === null) return false;
     if (said === 'type') named += 1;
+    ways.add(valueNamed(text, types)?.code ?? '');
     if (isClosing(text)) closings += 1;
   }
   // Where amounts go both ways, the sign says what was paid at a closing, and its word does not.
-  return named > 0 && (closings === 0 || signs.size < 2);
+  // "Equity in" and "Proceeds" are types where every line has one or the other.
+  const areWays = ways.has('flow_type.contribution') && ways.has('flow_type.distribution');
+  return (named > 0 || areWays) && (closings === 0 || signs.size < 2);
 }
 
 /**

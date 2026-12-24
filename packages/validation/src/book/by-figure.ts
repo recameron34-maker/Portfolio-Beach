@@ -45,6 +45,7 @@ import { quartersAcross } from './single-quarters.js';
 import { areAddedUp, areSumsOfPeriods, byDay, isSoFar, saysOtherwise } from './sums-by-period.js';
 import { NOT_EVERY_GROUP, isMoney } from './columns.js';
 import type { GridTable, Place, TableColumn } from './table.js';
+import { areLinesOfAReturn } from './lines-of-a-return.js';
 import { labelOf } from './table-facts.js';
 import { wordsOfList } from './terms.js';
 import type { Time } from './times.js';
@@ -161,6 +162,8 @@ class ByFigure {
     const named = figures.map(({ heading }) => figureOf(heading));
     // Each amount under a day on which money moved is a payment, and no sum of a period.
     if (named.every(isOfPayments) && areDaysOfPayments(table, this.days())) return null;
+    const lines = { label: this.rows.label.index, days: this.days() };
+    if (areLinesOfAReturn(table, lines, wordsOfList(context, 'flow_type'))) return null;
     const moved = named.find((one) => one?.is === 'moved');
     if (moved?.is === 'moved' && !named.some((one) => one?.is === 'figure')) {
       // With a date on each line it is the ledger itself.

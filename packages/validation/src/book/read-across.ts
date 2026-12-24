@@ -50,6 +50,7 @@ import {
   namesFigure,
   oneDay,
   readHeading,
+  wordsBeside,
 } from './headings.js';
 import type { Heading } from './headings.js';
 import { areDaysOfPayments, paymentsSaid } from './days-of-payments.js';
@@ -58,6 +59,7 @@ import { closesMonth } from './history.js';
 import { nameByContents } from './identity.js';
 import { BOOK_KIND_SPECS, bookField } from './kinds.js';
 import { amountIn } from './ledger-form.js';
+import { areLinesOfAReturn, namesInvestment, rowOfItsValue } from './lines-of-a-return.js';
 import type { FileNames } from './names.js';
 import { withArticle } from './no-place.js';
 import { goBothWays } from './payments.js';
@@ -77,9 +79,11 @@ import type { BookCell } from './reading.js';
 import { recognizeTable } from './recognize-table.js';
 import { noRecordsReason } from './recognize.js';
 import type { ColumnUse, Recognition, SheetContext } from './recognize.js';
+import { headingBesideDays, isWithOne, wordsOverDay } from './rows-by-day.js';
 import { columnsRead, REASONS, rowText } from './rows.js';
 import { entryOfSheet } from './sheet-entry.js';
 import { factsAround, titlesOf } from './sheet-facts.js';
+import type { SheetFacts } from './sheet-facts.js';
 import { inSentence, listed, say, upper } from './say.js';
 import { groupedBy } from './sections.js';
 import { areSumsOfPeriods, byDay } from './sums-by-period.js';
@@ -249,7 +253,7 @@ class Across {
       }
       const day = isName ? null : dayOver(heading);
       if (day !== null) {
-        over.add(groups.join('\n'));
+        over.add(wordsOverDay(groups, wordsOfList(this.context, 'flow_type')));
         days.push({ name: day, at, column, heading });
         continue;
       }
@@ -326,6 +330,24 @@ class Across {
     const cells = contents.get(column.index);
     const across = named.map(({ name }) => name);
     return wordOfNames({ column, cells, across, told: isParty(party) ? party : null }, file);
+  }
+
+  /** What the rows beside some days go by, where the cell over them says nothing of them. */
+  private besideDays(): Corner | null {
+    const { table, file, named } = this;
+    const [column] = this.own;
+    if (!this.areDays || column === undefined) return null;
+    const days = named.map((day) => day.column);
+    const said = this.words(true).map(({ text }) => text);
+    const rows = headingBesideDays(table, column, days, { said, file });
+    return rows === null ? null : { column, rows, names: '', isWhole: false, isGuess: false };
+  }
+
+  /** Whether the rows beside some days are our vehicles, all of them with the investment of the title. */
+  private areOursWithOne(): boolean {
+    const [whose, another] = this.areDays ? this.partiesOfRows() : [];
+    const { table, context, file } = this;
+    return whose === 'vehicle' && another === undefined && isWithOne(table, context.fileName, file);
   }
 
   /** A column of the rows with the heading they go by. */
@@ -467,6 +489,10 @@ class Across {
     const asSaid = ({ from }: Words): string => `, as ${from} says`;
     const paid = this.areDays ? paymentsSaid(words) : undefined;
     if (paid !== undefined) return read('Amount', asSaid(paid), true);
+    // The lines say it themselves, under whatever a title calls the returns worked out from them.
+    const typed = this.areDays && this.areOfAReturn(this.dayOf()) ? this.types() : null;
+    if (typed !== null)
+      return read('Amount', `: ${namedAt(typed)} says what each payment is`, true);
     const found = figureAround(words);
     if (found?.named.is === 'figure') return this.asNamed(found.named.heading, asSaid(found.from));
     if (found?.named.is === 'moved' && found.named.what === 'commitments')
@@ -565,6 +591,14 @@ class Across {
   private types(): TableColumn | null {
     const amounts = this.named.map(({ column }) => column.index);
     return typeOfLines(this.table, this.own, amounts, wordsOfList(this.context, 'flow_type'));
+  }
+
+  /** The investment whose name stands over the types of its payments. */
+  private overTypes(): SheetFacts['names'] {
+    const types = this.areDays ? this.types() : null;
+    const name = types === null ? '' : wordsBeside(types.heading);
+    if (types === null || !namesInvestment(name, this.file)) return [];
+    return [{ value: name, from: `the heading in ${types.cell}` }];
   }
 
   private flowsSaid(words: readonly Words[]): Words | undefined {
@@ -923,13 +957,22 @@ class Across {
     });
   }
 
+  /** Whether the lines under the days are those that a return is worked out from. */
+  private areOfAReturn(days: readonly DayOver[]): boolean {
+    const [first] = this.own;
+    if (first === undefined) return false;
+    const types = wordsOfList(this.context, 'flow_type');
+    return areLinesOfAReturn(this.table, { label: first.index, days }, types);
+  }
+
   /** What was paid on each of the days across, or null where what stands under them is no payment. */
   private settleDays(): Settled | null {
     const { context, table } = this;
     // At the ends of months the figures are of what was paid until then, unless a person says otherwise.
     const isOpen = context.kind === undefined && answered(context, 'figure') === null;
+    const days = this.dayOf();
     const arePaydays = (): boolean =>
-      this.onOrdinaryDays() || areDaysOfPayments(table, this.dayOf());
+      this.onOrdinaryDays() || areDaysOfPayments(table, days) || this.areOfAReturn(days);
     if (isOpen ? !arePaydays() : context.kind !== 'cash_flow') return null;
     const figure = this.figure();
     return figure?.areFlows === true ? { over: 'day', figure, isGuess: false } : null;
@@ -965,7 +1008,18 @@ class Across {
 
   /** Leaves the last of the days out where it gives what each investment is worth. */
   private settleLastDay(): BookFinding[] {
-    const { context, left } = this;
+    const { context, left, table } = this;
+    const [lines] = this.own;
+    if (lines !== undefined && this.areOfAReturn(this.dayOf())) {
+      // The sum has the value of today in it, and is compared with no payments.
+      for (const row of this.rows.keys())
+        if (isTotal(this.label(row))) this.rows.set(row, { is: 'left', reason: REASONS.workedOut });
+      const row = rowOfItsValue(table, lines.index);
+      if (row !== null) {
+        const what = `Row ${row + 1}, "${this.label(row)}"`;
+        return [sayWorth(what, 'investment', 'is no payment', cellAt(table, row, lines.index))];
+      }
+    }
     const rows = [...this.rows].flatMap(([row, { is }]) => (is === 'record' ? [row] : []));
     const amount = (row: number, { column }: Named): string | null =>
       amountIn(this.at(row, column));
@@ -1038,7 +1092,7 @@ class Across {
     this.under = rowsUnderNames(table, this.own, this.named, file);
     this.total = totalRow(this.labelled());
     this.settleSums();
-    this.corner = areNames ? this.inTheCorner() : null;
+    this.corner = areNames ? this.inTheCorner() : this.besideDays();
     const { left } = this;
     const names = this.named.map((one) => normalizeName(`${one.name} ${this.holderOf(one)}`));
     // Two payments can be of one day.
@@ -1056,6 +1110,8 @@ class Across {
     const worth = over === 'day' ? this.settleLastDay() : [];
     const { named } = this;
 
+    const areCalls = over === 'day' && context.kind === undefined && this.areOursWithOne();
+    const asked = areCalls ? { ...context, kind: 'cash_flow' as const } : context;
     const given = {
       ...context.given,
       // "Fund" can be over our own vehicles as well, and here it is settled whose they are.
@@ -1065,7 +1121,7 @@ class Across {
     const recognized = (under: readonly UnderNames[]): Recognized => {
       const columns = this.madeUp(over, figure, unit, under);
       const together = laidOut(table, columns.all, this.laid(columns, figure));
-      const known = nameByContents(together, recognizeTable(together, { ...context, given }), file);
+      const known = nameByContents(together, recognizeTable(together, { ...asked, given }), file);
       return { columns, together, found: withPlanned(together, known, table) };
     };
     const whole = recognized(this.under);
@@ -1112,7 +1168,11 @@ class Across {
     const turned: Turned = {
       table: together,
       // The type of some payments is in the title: "Distributions by vehicle".
-      facts: (around) => ({ ...around, titles: [...this.over, ...titlesOf(table)] }),
+      facts: (around) => ({
+        ...around,
+        titles: [...this.over, ...titlesOf(table)],
+        names: [...this.overTypes(), ...around.names],
+      }),
       entry: (sheet) => entryOfSheet(sheet, { table, together, left: this.rowsLeft(), readAs }),
     };
     if (!found.use && !isGuess && found.finding !== null && isOfRows)

@@ -34,6 +34,7 @@ import { IDENTITY } from './sections.js';
 import { factsAround, titlesOf, trustOf } from './sheet-facts.js';
 import type { NamedFact, SheetFacts } from './sheet-facts.js';
 import type { GridTable, Place, TableColumn } from './table.js';
+import { standsOverFigures } from './under-headings.js';
 
 /*
  * One page about one thing (decision 0041, D51): a label on each row and its value beside it, in
@@ -220,6 +221,7 @@ function isOfHeadings(grid: BookGrid, { at, facts }: PageRow, blocks: readonly B
   const row = grid.rows[at] ?? [];
   const filled = columnsWith(row);
   if (!filled.every((column) => isWords(row[column]))) return false;
+  if (standsOverFigures(grid, at)) return true;
   const beside = filled.filter((column) => !blocks.some(({ label }) => label === column));
   const headings = beside.filter((column) => isHeading(row[column]));
   if (beside.length > 1) return headings.length * 2 > beside.length;
