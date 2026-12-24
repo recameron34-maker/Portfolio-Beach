@@ -45,9 +45,9 @@ const TOGETHER = /\b(?:incl|including|inside|plus|excl|excluding|before|after|le
 const LONGEST_NAME = 7;
 /** Names that say the way and nothing else. */
 const OUT =
-  /^(?:(?:money|cash|wire|funds) )?(?:out|outflows?|outgoing)$|^(?:payments?|wires?|paid|transfers?) to (?:the )?(?:fund|gp|manager|company|deal|sponsor)$/;
+  /^(?:(?:money|cash|wire|funds) )?(?:out|outflows?|outgoing)$|^(?:equity|capital|investment) in$|^(?:payments?|wires?|paid|transfers?) to (?:the )?(?:fund|gp|manager|company|deal|sponsor)$/;
 const IN =
-  /^(?:(?:money|cash|wire|funds) )?(?:in|inflows?|incoming)$|^(?:payments?|wires?|receipts?|received|transfers?) from (?:the )?(?:fund|gp|manager|company|deal|sponsor)$/;
+  /^(?:(?:money|cash|wire|funds) )?(?:in|inflows?|incoming)$|^(?:equity|capital|investment) out$|^(?:payments?|wires?|receipts?|received|transfers?) from (?:the )?(?:fund|gp|manager|company|deal|sponsor)$/;
 
 /** The value of the list of types for the words of a payment, in the form `termKey` gives them; null where they leave it open. */
 export function typeByWords(key: string): string | null {

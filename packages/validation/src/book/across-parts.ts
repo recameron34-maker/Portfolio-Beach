@@ -198,5 +198,13 @@ export function sortLabelled(
   const found = new Map<number, Row>();
   for (let row = table.header + 1; row < end; row += 1)
     found.set(row, settled.get(row) ?? sort(row));
+  // A line under the last record heads nothing: "IRR 17.3%" at the foot is no name of the rows
+  // that are read for the next column.
+  for (let row = end - 1; row > table.header; row -= 1) {
+    const { is } = found.get(row) ?? { is: 'left' };
+    if (is === 'record') break;
+    if (is === 'every' && !isTotal(rows.label(row)) && rows.wordsOf(row) > 0)
+      found.set(row, { is: 'left', reason: REASONS.note });
+  }
   return found;
 }

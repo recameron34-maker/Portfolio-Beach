@@ -296,7 +296,9 @@ export const columnWords = (column: TableColumn): string =>
     : `${placeOf(column)}, "${column.heading.text}",`;
 /** And for a reason that ends in it: 'column F ("NAV")'. */
 export const namedAt = (column: TableColumn): string =>
-  column.isMadeUp === true ? placeOf(column) : `${placeOf(column)} ("${column.heading.text}")`;
+  column.heading.text === '' || column.isMadeUp === true
+    ? placeOf(column)
+    : `${placeOf(column)} ("${column.heading.text}")`;
 /** Why a column is not read whose field another one gives. */
 export const givenAlready = (kind: BookKind, by: TableColumn, field: string): string =>
   `${namedAt(by)} gives the ${inSentence(bookField(kind, field)?.label ?? field)} already`;
