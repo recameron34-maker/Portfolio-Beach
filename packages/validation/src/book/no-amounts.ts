@@ -14,11 +14,14 @@ const isShare = ({ percent, text }: BookCell): boolean => percent || text.trim()
 const isDay = ({ kind, text }: BookCell): boolean =>
   kind === 'date' || (kind === 'text' && numberParts(text) === null && dayIn(text) !== null);
 
+/** What is said of a column whose figures are shares of something, or its growth. */
+export const GIVES_SHARES = 'it gives percentages, and the record keeps amounts';
+
 /** Why nothing under a heading can be an amount, to follow a colon; null where something can. */
 export function whyNoAmount(field: BookField, cells: Iterable<BookCell>): string | null {
   if (!isMoney(field)) return null;
   const filled = [...cells].filter(({ kind, text }) => kind !== 'empty' && !isGap(text));
   if (filled.length === 0) return null;
-  if (filled.every(isShare)) return 'it gives percentages, and the record keeps amounts';
+  if (filled.every(isShare)) return GIVES_SHARES;
   return filled.every(isDay) ? 'it gives days, and the record keeps an amount here' : null;
 }

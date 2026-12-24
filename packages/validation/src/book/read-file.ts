@@ -12,6 +12,7 @@ import { isNumber, isOurs } from './contents.js';
 import { withCutLists } from './cut-list.js';
 import { Details, OF_THE_FIGURES, WITHOUT_FIGURES, withoutFigures } from './details.js';
 import type { Opened } from './details.js';
+import { ofEachVehicle } from './each-vehicle.js';
 import { entryByHeadings, entryKindOf, entrySheetsOf } from './entry-workbook.js';
 import type { EntrySheet } from './entry-workbook.js';
 import { factsPage, labelsAmong, recognizePage, unknownPage } from './facts-page.js';
@@ -42,9 +43,11 @@ import { IDENTITY } from './sections.js';
 import { factsAround, measuresAround, titlesOf } from './sheet-facts.js';
 import { ofWorkbook } from './of-workbook.js';
 import { isOfSomebody, oneAmount } from './one-amount.js';
+import { onlyRates } from './only-rates.js';
 import { OF_OUR_OWN, ownTotals } from './own-totals.js';
 import { controlFindings, isTemplate, settled, templateKind, templateReason } from './template.js';
 import { tablesOn } from './sides.js';
+import { sourcesAndUses } from './sources-and-uses.js';
 import { ALL_AHEAD, RUNS_AHEAD } from './still-to-come.js';
 import { plainTable, tableUnder } from './table.js';
 import type { GridTable } from './table.js';
@@ -436,6 +439,9 @@ function recognizeDraft(
 ): void {
   if (draft.page !== undefined) {
     recognizeOnPage(draft, context, names, tables);
+    const bought =
+      draft.table === null ? null : sourcesAndUses(draft.table, draft.recognition, context, true);
+    if (bought !== null) [draft.turned, draft.recognition] = [null, bought];
     return;
   }
   if (draft.table === null) return;
@@ -469,11 +475,14 @@ function recognizeDraft(
   const isSaid = context.kind !== undefined || PARTIES.some((key) => choice?.fixed?.[key]);
   const own = isSaid
     ? null
-    : ownTotals({ table, read }, draft.recognition, context.fileName, names);
+    : (ownTotals({ table, read }, draft.recognition, context.fileName, names) ??
+      ofEachVehicle(read, draft.recognition, context, names));
   // What a list is in truth says more than whose figures it adds up.
   const other =
+    sourcesAndUses(table, draft.recognition, context) ??
     otherList(read, draft.recognition, context) ??
     (own === null ? null : notRead(table, draft.recognition.kind, own)) ??
+    onlyRates(read, draft.recognition, context) ??
     knownByLittle(read, draft.recognition, context);
   if (other === null) return;
   draft.turned = null;

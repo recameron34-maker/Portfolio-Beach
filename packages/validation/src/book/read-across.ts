@@ -89,6 +89,7 @@ import {
   isParty,
   namesNobody,
   partyAcross,
+  partyOfNames,
   partyUnder,
 } from './whose.js';
 import type { Over, Party } from './whose.js';
@@ -318,7 +319,13 @@ class Across {
 
   /** Whose names the rows have. */
   private partiesOfRows(): Set<Party> {
-    return new Set(this.own.flatMap((column) => this.partyOf(column) ?? []));
+    const parties = new Set(this.own.flatMap((column) => this.partyOf(column) ?? []));
+    // With nothing over them our own vehicles are known by their form, and are not named again.
+    const [first] = this.own;
+    const isBlank = first?.heading.text === '';
+    if (isBlank && partyOfNames([...this.textsOf(first)], this.file) === 'vehicle')
+      parties.add('vehicle');
+    return parties;
   }
 
   /** Finds the columns that add the names up, whatever they are called. */
