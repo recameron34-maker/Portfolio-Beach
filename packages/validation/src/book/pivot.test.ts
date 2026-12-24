@@ -61,6 +61,36 @@ describe('a pivot table that is all its file has', () => {
     expect(found.totals.every(({ agrees }) => agrees)).toBe(true);
   });
 
+  /** The companies under who manages them, which no word on the sheet says. */
+  const BY_MANAGER = `Row Labels | Sum of Cost (USD) | Sum of FMV (USD)
+Mock Harborview Capital | 31000000 | 51400000
+Demo Ivy Packaging | 13200000 | 15800000
+Sample Cedar Logistics | 17800000 | 35600000
+Trial Meridian Partners | 20400000 | 33800000
+Demo Ginkgo Health | 20400000 | 33800000
+Grand Total | 51400000 | 85200000`;
+
+  it('takes the lines over its groups for sums where its own total has them once', () => {
+    const reading = alone('Pivot', BY_MANAGER);
+    expect(reading.rows.map(({ values }) => values.company)).toEqual([
+      'Demo Ivy Packaging',
+      'Sample Cedar Logistics',
+      'Demo Ginkgo Health',
+    ]);
+    const sections = sheetOf(reading).needs.find(({ field }) => field === 'sections');
+    expect(sections?.reason).toBe(
+      'Rows 2 and 5 ("Mock Harborview Capital" and "Trial Meridian Partners") stand over a group of rows, and nothing says what a name there is of.',
+    );
+    const said = readSheets(sheet('Pivot', BY_MANAGER), [
+      { sheet: 'Pivot', use: true, kind: 'holding', fixed: { sections: 'sponsor' } },
+    ]);
+    expect(said.rows.map(({ values }) => values.sponsor)).toEqual([
+      'Mock Harborview Capital',
+      'Mock Harborview Capital',
+      'Trial Meridian Partners',
+    ]);
+  });
+
   it('is read under another tab, with its unit beside the figure', () => {
     const lines = PIVOT.replace('Sum of Cost', 'Sum of Cost (USD m)').replace(
       'Sum of FMV',

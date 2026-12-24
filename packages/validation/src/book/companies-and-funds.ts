@@ -7,6 +7,7 @@ import {
   isCompanyLike,
   isNumbered,
   isOurs,
+  isProjectName,
   isSponsorsFund,
   mostAre,
 } from './contents.js';
@@ -54,6 +55,10 @@ const ofForm = (name: string): Of | null =>
     : isCompanyLike(name)
       ? 'company'
       : null;
+
+/** "Example Harrow Street IX": one of a row of funds, where the list has funds. Alone it could be a company. */
+const isInARow = (name: string): boolean =>
+  /\s[IVX]{1,5}$/.test(name) && !isOurs(name) && !isProjectName(name);
 
 const isStrong = (kind: 'holding' | 'commitment', heading: Heading, field: string): boolean =>
   fieldsOfHeading(kind, heading).some((one) => one.field === field && one.strength === 'strong');
@@ -128,7 +133,9 @@ function sorted(table: GridTable, own: TableColumn): Sorted | null {
   const found = { company: 0, fund: 0 };
   const nameIn = (row: number): string => cellOf(table, row, own)?.text.trim() ?? '';
   const under = Array.from({ length: Math.max(0, end - header - 1) }, (_, at) => header + 1 + at);
-  const maybe = maybeTotals(under.filter((row) => !repeats.has(row)).map(nameIn));
+  const listed = under.filter((row) => !repeats.has(row)).map(nameIn);
+  const maybe = maybeTotals(listed);
+  const hasFunds = listed.some((name) => ofForm(name) === 'fund');
   // Rows since the last total and all of them, and lines over the rows that are still to come.
   let since = new Map<number, Of>();
   const all = new Map<number, Of>();
@@ -178,7 +185,8 @@ function sorted(table: GridTable, own: TableColumn): Sorted | null {
       continue;
     }
     // Under "Fund" a name with "Holdings" in it is still a fund.
-    const form = byHeading === 'fund' ? null : ofForm(name);
+    const form =
+      byHeading === 'fund' ? null : (ofForm(name) ?? (hasFunds && isInARow(name) ? 'fund' : null));
     const kind = said ?? section ?? form ?? byHeading;
     if (!isNoName(name)) found[kind] += 1;
     put(row, kind);

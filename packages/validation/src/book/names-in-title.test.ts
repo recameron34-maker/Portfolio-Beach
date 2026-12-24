@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drawnSheet, readSheets, saidLines, sheetOf } from './fixtures.js';
+import { drawnSheet, readSheets, saidLines, sheetOf, skippedLines } from './fixtures.js';
 import { isNameAlone, namesInPart } from './names-in-title.js';
 import { namesInTitle } from './sheet-facts.js';
 import { isOfSheet } from './sheet-words.js';
@@ -404,8 +404,11 @@ describe('a name in its legal form at the head of a row', () => {
     expect(reading.rows.map(({ values }) => values.vehicle)).toEqual([
       'Sample Beach Co-Invest I, L.P.',
       'Sample Beach CV I, L.P.',
-      'Sample Beach GP, LLC',
       'Sample Beach Fund of Funds III, L.P.',
+    ]);
+    // The line of our general partner is a record as well, and none of a vehicle.
+    expect(skippedLines(sheetOf(reading))).toEqual([
+      '4: "Sample Beach GP, LLC" is "General partner", by column C ("Type"). It runs our vehicles and is none that invests.',
     ]);
   });
 

@@ -87,6 +87,30 @@ describe('a list that holds companies and funds of sponsors', () => {
     }
   });
 
+  it('has a name with a Roman number among the funds, where it has funds', () => {
+    const held = (name: string, other: string): string[] =>
+      records(
+        read(
+          'Positions',
+          `
+          Our positions at 30 June 2026
+          Investment | Vehicle | Cost (USD m) | Fair value (USD m)
+          Demo Heron Systems Inc. | Sample Beach Co-Invest I | 12.0 | 15.5
+          ${name} | Sample Beach Co-Invest II | 8.0 | 9.1
+          ${other} | Sample Beach Co-Invest II | 5.0 | 7.3
+          `,
+        ),
+      ).filter((line) => line.includes(name));
+    const fund = 'Sample Ironwood Fund VI';
+    expect(held('Example Harrow Street IX', fund)[0]).toContain('fund Example Harrow Street IX');
+    // A number in figures, a deal before it has a name, and a list without any fund.
+    expect(held('Trial Studio 54', fund)[0]).toContain('company Trial Studio 54');
+    expect(held('Project Crane II', fund)[0]).toContain('company Project Crane II');
+    expect(held('Example Harrow Street IX', 'Mock Birch Group')[0]).toContain(
+      'company Example Harrow Street IX',
+    );
+  });
+
   it('takes the lines over the rows for what they say, with a total under each group', () => {
     const reading = read(
       'POSITIONS',
