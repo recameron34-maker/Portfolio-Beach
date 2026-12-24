@@ -1,6 +1,6 @@
 import type { BookFinding, BookKind, BookRow, BookSheet } from '@pb/contracts';
 import { NAME_AT_HEAD } from '@pb/statements';
-import { EXPECTED_DOC_TYPES, pageOfPlace, pageOfRow } from '@pb/validation';
+import { EXPECTED_DOC_TYPES, isLaidOut, pageOfPlace, pageOfRow } from '@pb/validation';
 import { FLOW_OF_NOTICE } from '@pb/workflows';
 import type { PaperFiling } from '../documents/documents.service.js';
 import { UNLINKED } from '../documents/link.js';
@@ -13,9 +13,33 @@ import type { DraftRow, Entity, Party, Position, Text } from './model.js';
  * approves its figures can open it and every figure names it (CLAUDE.md rule 6). Everyone signed
  * in reads a document unless it names a position behind a wall (docs/05 SEC-5.3), so one that
  * cannot be put behind the walls its rows stand behind is not kept, and neither is one about a
- * client's own account, which only those entitled to the client read (SEC-5.2). A workbook is
- * never kept: it may hold the figures of every vehicle, and no one position is what it is about.
+ * client's own account, which only those entitled to the client read (SEC-5.2). A workbook is kept
+ * only when it is nothing but such papers (D41): any other may hold the figures of every vehicle,
+ * and no one position is what it is about.
  */
+
+/** A statement or a notice, whichever of the two readers knew its labels, and no list of them. */
+const isPaperSheet = (sheet: BookSheet): boolean =>
+  isLaidOut(sheet) ||
+  ((sheet.kind === 'statement' || sheet.kind === 'notice') && sheet.rowCount === 1);
+
+/**
+ * Whether a workbook is nothing but papers: every sheet with something in it is one, or gives
+ * several accounts and is read for each of ours.
+ */
+export function isPaperWorkbook(sheets: readonly BookSheet[]): boolean {
+  const listsAccounts = new Set(sheets.map(({ account }) => account?.of));
+  return (
+    sheets.some(isPaperSheet) &&
+    sheets.every(
+      (sheet) =>
+        isPaperSheet(sheet) ||
+        sheet.account !== undefined ||
+        listsAccounts.has(sheet.name) ||
+        sheet.findings.some(({ code }) => code === 'empty_sheet'),
+    )
+  );
+}
 
 type SaidRow = Pick<DraftRow, 'kind' | 'values'>;
 type AboutRow = Pick<DraftRow, 'holders' | 'subject'>;

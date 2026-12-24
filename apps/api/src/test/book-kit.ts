@@ -19,7 +19,6 @@ import type {
 import type { BookFileReading } from '@pb/validation';
 import { bookFileReader } from '../book/file-reader.js';
 import type { BookFileReader } from '../book/reader.js';
-import { looksLikePdf } from '../documents/receive.js';
 import type { Harness } from './harness.js';
 
 /*
@@ -90,10 +89,11 @@ export const rowsReader: BookFileReader = {
   },
 };
 
-/** Papers go through the reader the API runs with, and the rows of a book as they are given. */
+const isJson = (bytes: Uint8Array): boolean => bytes[0] === '{'.charCodeAt(0);
+/** Real files go through the reader the API runs with, and the rows of a book as they are given. */
 export const papersReader: BookFileReader = {
   ...bookFileReader,
-  read: (file) => (looksLikePdf(file.bytes) ? bookFileReader : rowsReader).read(file),
+  read: (file) => (isJson(file.bytes) ? rowsReader : bookFileReader).read(file),
 };
 
 export const fileOf = (given: Given): string =>

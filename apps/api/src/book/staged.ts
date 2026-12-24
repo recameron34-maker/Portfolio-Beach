@@ -28,7 +28,7 @@ import type {
 } from '@pb/contracts';
 import { asSystemActor, schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { BOOK_KIND_SPECS, normalizeName, pageOfPlace } from '@pb/validation';
+import { BOOK_KIND_SPECS, isLaidOut, normalizeName, pageOfPlace } from '@pb/validation';
 import { z } from 'zod';
 import type { NamedKind } from '../audit/records.js';
 import { inChunks } from '../common/batch.js';
@@ -159,7 +159,8 @@ const isOver = (letter: string, cell: string): boolean =>
 /**
  * Where the values of a row stand in its file, each by its field (decision 0041, D24): the page of
  * a paper with the words on it, or a cell. A value under its column in the row's own line is left
- * out: the columns of the sheet say where it is, and a book has thousands of rows. The words are
+ * out: the columns of the sheet say where it is, and a book has thousands of rows. A figure of a
+ * sheet that is laid out as a page stands under no column, and says its own cell. The words are
  * the row's own, so whoever may read the row may read them, whatever the rest of the file holds.
  */
 export function cellsIn(sheets: readonly BookSheet[]): (
@@ -180,10 +181,12 @@ export function cellsIn(sheets: readonly BookSheet[]): (
     const own: NonNullable<BookRow['cells']> = {};
     for (const [field, place] of Object.entries(cells)) {
       const over = columns.get(sheet)?.get(field) ?? [];
-      if (place === `${over[0]?.letter ?? ''}${row}`) continue;
+      const isOwn = isLaidOut({ columns: over });
+      if (!isOwn && place === `${over[0]?.letter ?? ''}${row}`) continue;
       const page = pageOfPlace(place);
       // Two figures of a paper can be added up to one value; a cell stands under one heading.
-      const from = page === null ? over.filter(({ letter }) => isOver(letter, place)) : over;
+      const isUnder = page === null && !isOwn;
+      const from = isUnder ? over.filter(({ letter }) => isOver(letter, place)) : over;
       const quoted = page === null ? [] : over.flatMap(({ samples }) => samples.slice(0, 1));
       own[field] = {
         column: from.length === 0 ? null : from.map(({ heading }) => heading).join(' and '),

@@ -34,7 +34,7 @@ import { DbService } from '../db/db.service.js';
 import type { AuditWriter } from '../db/db.service.js';
 import { DocumentsService } from '../documents/documents.service.js';
 import type { PaperFiling } from '../documents/documents.service.js';
-import { looksLikePdf } from '../documents/receive.js';
+import { looksLikePdf, whyNotKept } from '../documents/receive.js';
 import type { ReceivedFile } from '../documents/receive.js';
 import { documentSettingsOf } from '../documents/settings.js';
 import {
@@ -55,7 +55,7 @@ import { keepWithFile } from './keep.js';
 import { lockBook } from './lock.js';
 import type { PlannedRow } from './model.js';
 import { ownNames } from './own-names.js';
-import { filingOf, filingOnRecord, notKept, withKnownNames } from './paper.js';
+import { filingOf, filingOnRecord, isPaperWorkbook, notKept, withKnownNames } from './paper.js';
 import type { RowInput } from './plan.js';
 import { BookFileRefusal, NOT_READ, fileProblem } from './reader.js';
 import type { BookFileReader } from './reader.js';
@@ -262,7 +262,7 @@ export class BookService {
           ...rowsNotShown(planned.rows.length - shown.length),
         ],
       };
-      const isPaper = read.pages.length > 0;
+      const isPaper = read.pages.length > 0 || isPaperWorkbook(read.sheets);
       return { answer, filing: isPaper ? filingOnRecord(planned.rows, planned.behindWalls) : null };
     });
     if (read.rows.length > 0 && filing === null) return answer;
@@ -301,8 +301,10 @@ export class BookService {
     const bytes = Buffer.from(body.contentBase64, 'base64');
     const fileHash = contentHashOf(bytes);
     const names = body.choices?.names ?? [];
-    const isPaper = looksLikePdf(bytes);
     const read = await this.readFile(body, bytes, known);
+    const isPaper =
+      looksLikePdf(bytes) ||
+      (isPaperWorkbook(read.sheets) && (await whyNotKept(body.fileName, bytes)) === null);
     let planned: Planned = NOTHING_PLANNED;
     let filing: PaperFiling | null = null;
     let kept: { file: ReceivedFile; ref: DocumentRef; filing: PaperFiling } | null = null;
@@ -458,7 +460,7 @@ export class BookService {
     at: Date,
   ): Promise<{ rows: number; details?: HeldTotals['details'] }> {
     const approver = principal.roles.includes('approver');
-    requirePapersNamed(loaded.rows, body.rowIds);
+    requirePapersNamed(loaded.rows, loaded.book.sheets, body.rowIds);
     const taking = rowsFor(
       loaded.rows,
       body.rowIds,
@@ -727,13 +729,14 @@ const withQuestions = (sheets: readonly BookSheet[], asks: Planned['asks']): Boo
 
 const isThere = (record: { onRecord: boolean }): boolean => record.onRecord;
 
-/** A PDF under the name it was added with. One whose name says something else is still a PDF. */
-const paperFile = (name: string, bytes: Uint8Array, contentHash: string): ReceivedFile => ({
-  name: documentFileEnding(name) === 'pdf' ? name : `${name}.pdf`,
-  ending: 'pdf',
-  bytes,
-  contentHash,
-});
+/** A paper under the name it was added with. A PDF whose name says something else is still a PDF. */
+function paperFile(name: string, bytes: Uint8Array, contentHash: string): ReceivedFile {
+  const ending = documentFileEnding(name);
+  const isNamed = ending !== null && looksLikePdf(bytes) === (ending === 'pdf');
+  return isNamed
+    ? { name, ending, bytes, contentHash }
+    : { name: `${name}.pdf`, ending: 'pdf', bytes, contentHash };
+}
 
 const inFileOrder = (rows: readonly PlannedRow[]): PlannedRow[] =>
   [...rows].sort((a, b) => a.no - b.no);

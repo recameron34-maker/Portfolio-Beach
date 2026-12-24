@@ -2,8 +2,15 @@ import { BOOK_PAGES_AT_ONCE } from '@pb/contracts';
 import { PdfError, readPdf } from '@pb/pdf';
 import type { PdfDocument, PdfErrorCode } from '@pb/pdf';
 import { nodeInflate } from '@pb/pdf/node';
-import { drawnPages, labelToRemember, paperOfPdf, readBookPaper, tryLabel } from '@pb/statements';
-import { BOOK_FILE_LIMITS, BookFileError, bookGrids, readBookFile } from '@pb/validation';
+import {
+  drawnPages,
+  labelToRemember,
+  paperOfPdf,
+  readBookPaper,
+  readBookSheets,
+  tryLabel,
+} from '@pb/statements';
+import { BOOK_FILE_LIMITS, BookFileError, bookGrids } from '@pb/validation';
 import { nodeInflateRaw } from '@pb/xlsx/node';
 import { firstWordsOf, officeByContent } from '../documents/office.js';
 import { looksLikePdf, officeByName, whyNotKept } from '../documents/receive.js';
@@ -26,7 +33,8 @@ export const bookFileReader: BookFileReader = {
         inflateRaw: nodeInflateRaw,
         limits: BOOK_FILE_LIMITS,
       });
-      return readBookFile({ ...input, grids, limits });
+      // A sheet can be a statement or a notice, laid out as its PDF is (D41).
+      return readBookSheets({ ...input, grids, limits });
     } catch (error) {
       if (error instanceof BookFileError)
         throw new BookFileRefusal(error.message, error.code === 'too_large');

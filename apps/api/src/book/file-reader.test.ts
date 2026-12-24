@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { writePdf } from '@pb/pdf';
 import type { BookLists } from '@pb/validation';
-import { writeWorkbook } from '@pb/xlsx';
+import { writeTableWorkbook, writeWorkbook } from '@pb/xlsx';
+import type { TableCell } from '@pb/xlsx';
 import { MACRO_WORD_MAIN, deckFile, wordFile } from '../test/office-files.js';
 import { bookFileReader } from './file-reader.js';
 import type { BookFileInput, ReadBookFile } from './reader.js';
@@ -77,6 +78,38 @@ describe('the reader of files', () => {
     const rows = await rowsOf('Vehicles.txt', bytes);
     expect(rows.map(({ row, kind, name }) => ({ row, kind, name }))).toEqual([
       { row: 2, kind: 'vehicle', name: 'Sample Beach Co-Invest I' },
+    ]);
+  });
+
+  it('reads a sheet laid out as a page by the words of a PDF, each value with its cell', async () => {
+    const said = (v: string): TableCell => ({ t: 'text', v });
+    const money = (v: string): TableCell => ({ t: 'number', v, style: 'money' });
+    const bytes = writeTableWorkbook({
+      sheets: [
+        {
+          name: 'Q2 2026',
+          rows: [
+            [said('Example Growth Partners III, L.P.')],
+            [said('Capital Account Statement')],
+            [said('As of June 30, 2026')],
+            [said('Investor'), said('Sample Beach Co-Invest I, L.P.')],
+            [said('Balance, March 31, 2026'), money('1000000'), { t: 'empty' }, said('Commitment')],
+            [said('Net gain'), money('75000'), { t: 'empty' }, money('5000000')],
+            [said('Balance, June 30, 2026'), money('1075000')],
+          ],
+        },
+      ],
+    });
+    const { sheets, rows } = await read('statement.xlsx', bytes);
+    expect(sheets.map(({ name, kind, headerRow }) => [name, kind, headerRow])).toEqual([
+      ['Q2 2026', 'statement', null],
+    ]);
+    expect(rows).toMatchObject([
+      {
+        row: 7,
+        values: { asOf: '2026-06-30', opening: '1000000.00', value: '1075000.00' },
+        cells: { opening: 'B5', value: 'B7' },
+      },
     ]);
   });
 

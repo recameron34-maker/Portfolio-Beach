@@ -1,9 +1,9 @@
 import { eq, sql } from 'drizzle-orm';
 import type { Principal } from '@pb/adapters';
-import type { BookCommandBody, StagingState } from '@pb/contracts';
+import type { BookCommandBody, BookSheet, StagingState } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { emptyCounts, fileStatusOf } from '@pb/validation';
+import { emptyCounts, fileStatusOf, isLaidOut } from '@pb/validation';
 import { attempt, stagingMachine } from '@pb/workflows';
 import { updateEach } from '../common/batch.js';
 import { plural } from '../common/format.js';
@@ -46,16 +46,19 @@ export function rowsFor(
 /**
  * A file with several papers in it, or one that gives several accounts, is approved paper by paper:
  * each has figures of its own that a person held against its pages, so the request names them
- * (decision 0041, D41). The companies of one report are one paper.
+ * (decision 0041, D41). The companies of one report are one paper, and so is a sheet of a workbook
+ * that is laid out as one.
  */
 export function requirePapersNamed(
   rows: readonly StagedBookRow[],
+  sheets: readonly BookSheet[],
   rowIds: readonly string[] | undefined,
 ): void {
   if (rowIds !== undefined) return;
+  const laidOut = new Set(sheets.filter(isLaidOut).map(({ name }) => name));
   const papers = new Set(
     rows.flatMap(({ status, payload: { kind, cells, sheet } }) =>
-      status === 'validated' && pageOf(kind, cells) !== null ? [sheet] : [],
+      status === 'validated' && (pageOf(kind, cells) !== null || laidOut.has(sheet)) ? [sheet] : [],
     ),
   );
   if (papers.size > 1)
