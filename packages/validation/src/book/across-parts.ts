@@ -81,6 +81,12 @@ export const isCheck = (words: string): boolean => CHECKS.test(words);
 /** Whether some words over a column say that it adds the others up: "Total", "Combined". */
 export const isSum = (words: string): boolean => isTotalName(words) || ALL.test(words);
 
+const NOT_SETTLED =
+  /\b(?:indicat\w*|expected|exp|anticipated|target(?:ed)?|planned|proposed|projected|forecast|est|estimated?|soft|verbal|pending|tb[acd])\b/i;
+/** Whether a name has it in brackets that nothing under it is settled yet: "Fund IV (indicated)". */
+export const isNotSettled = (words: string): boolean =>
+  NOT_SETTLED.test(/\(([^()]*)\)/.exec(words)?.[1] ?? '');
+
 /** A figure beside what the figures it adds up come to. */
 export interface Apart {
   stated: string;

@@ -4,6 +4,7 @@ import { CLIENT_PARTS, partsOfClients } from './client-parts.js';
 import { namesAcross } from './across.js';
 import { apartByFigure } from './another-figure.js';
 import { AT_THE_BANK } from './bank-lines.js';
+import { recognizeByClosing } from './by-closing.js';
 import { recognizeByFigure } from './by-figure.js';
 import { recognizeByGroup, recognizeByParty, withDifferences } from './by-group.js';
 import type { ReadByFigure, Turned } from './by-figure.js';
@@ -521,6 +522,7 @@ function recognizeDraft(
   const table = withValuesSaid(dated, context.fileName);
   draft.table = table;
   const byFigure =
+    recognizeByClosing(table, context, names) ??
     recognizeByFigure(table, context, names) ??
     recognizeAcross(table, context, names) ??
     recognizeGroups(table, context, names);

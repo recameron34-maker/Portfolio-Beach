@@ -235,6 +235,8 @@ export interface NamesAcross {
   isOfOne: boolean;
   /** A line under them gives the sponsor or the sector of each, which only an investment has. */
   areInvestments?: boolean;
+  /** What stands under them was committed. */
+  areCommitments?: boolean;
 }
 export interface Whose {
   party: Party;
@@ -256,6 +258,7 @@ export function partyAcross({
   areOfSomebody,
   isOfOne,
   areInvestments = false,
+  areCommitments = false,
 }: NamesAcross): Whose | null {
   const names = all.map(({ name }) => name);
   const free = PARTIES.filter((party) => !rows.has(party));
@@ -271,6 +274,12 @@ export function partyAcross({
   if (inTitle.delete('company')) inTitle.add(mostAre(names, isOfSponsor) ? 'fund' : 'company');
   const [party, another] = [...inTitle].filter((one) => free.includes(one));
   if (party !== undefined && another === undefined) return { party, isSaid: true };
+  // What clients commit to is ours, whether it is called "Fund II" or by a short name nobody else knows.
+  const isAName = ({ heading }: { heading: Heading }): boolean => canBeName(heading);
+  if (areCommitments && rows.has('client') && free.includes('vehicle') && all.every(isAName)) {
+    const isSure = mostAre(names, (name) => isOurs(name) || isFundLike(name));
+    return { party: 'vehicle', isSaid: false, ...(isSure ? {} : { isGuess: true }) };
+  }
   const formed = FORMS.find(
     ([one, is]) => free.includes(one) && all.every(({ heading }) => is(heading)),
   );

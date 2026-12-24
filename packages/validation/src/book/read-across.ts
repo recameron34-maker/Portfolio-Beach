@@ -14,6 +14,7 @@ import {
   apartFrom,
   cellOf,
   isCheck,
+  isNotSettled,
   isOfWhich,
   isSum,
   isTotal,
@@ -151,6 +152,10 @@ interface Settled {
 }
 
 const OF_ANOTHER = 'It belongs to a second table.';
+const IS_OPEN = 'nothing of it is settled yet, and what is only expected is not on record';
+/** Whether the figures under some names are what was committed. */
+const isCommitted = ({ heading, field }: Figure): boolean =>
+  field === 'committed' || fieldsOfHeading('commitment', heading)[0]?.field === 'committed';
 
 class Across {
   private readonly contents: ReadonlyMap<number, Contents>;
@@ -668,6 +673,7 @@ class Across {
       areInvestments: this.under.some(
         ({ heading }) => heading !== null && isOfInvestments(heading),
       ),
+      areCommitments: figure !== null && isCommitted(figure),
     });
     if (whose === null) return null;
     const { party, isSaid, isGuess = false, isOpen = false } = whose;
@@ -782,6 +788,15 @@ class Across {
     return [sayWorth(what, 'investment', worth.why, cell)];
   }
 
+  /** Leaves out what clients only say they will commit: "Fund IV (indicated)". */
+  private leaveUnsettled(): void {
+    const open = this.named.filter(({ heading }) => isNotSettled(heading.text));
+    if (open.length === this.named.length) return;
+    this.named = this.named.filter((one) => !open.includes(one));
+    for (const { column, heading } of open)
+      this.left.push({ column, heading, reason: () => IS_OPEN, isLost: false, is: 'of nobody' });
+  }
+
   /** Whether more rows with figures are of one of these names, or give none. */
   private namesAgain(party: Party): boolean {
     const column = this.own.find((one) => this.partyOf(one) === party);
@@ -828,6 +843,7 @@ class Across {
     const settled = this.settle();
     if (settled === null || 'recognition' in settled) return settled;
     const { over, figure, isGuess } = settled;
+    if (isCommitted(figure)) this.leaveUnsettled();
     this.sortRows(figure, over);
     if (over === 'day' && !this.settleLabels()) return null;
     const worth = over === 'day' ? this.settleLastDay() : [];
