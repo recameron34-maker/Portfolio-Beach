@@ -47,6 +47,7 @@ import { controlFindings, isTemplate, settled, templateKind, templateReason } fr
 import { tablesOn } from './sides.js';
 import { plainTable, tableUnder } from './table.js';
 import type { GridTable } from './table.js';
+import { withHalves, withWholeNames } from './whole-names.js';
 import { whichAcross } from './which-across.js';
 import { notRead } from './wide.js';
 import type { FileContext } from './table-facts.js';
@@ -640,8 +641,9 @@ function withoutTable(draft: Draft): BookSheet {
 
 /** A sheet read, or its entry when it is left out. */
 function readDraft(draft: Draft, file: FileContext): { sheet: BookSheet; rows: BookReadRow[] } {
-  const { table, beside } = draft;
-  const read = readAsItIs(draft, file);
+  const { table, beside, grid } = draft;
+  const { sheet, rows } = readAsItIs(draft, file);
+  const read = { sheet: withHalves(sheet, grid), rows };
   if (table === null || beside === undefined || isPage(draft)) return read;
   const entry = columnOf(table, beside.year);
   return { ...read, sheet: withYearColumn(read.sheet, beside, entry, table.columns) };
@@ -834,7 +836,7 @@ export function readBookFile(input: BookReadInput): BookFileReading {
     grid,
     drafts:
       entryDraft(grid, entries.get(grid), choices.get(grid.name)) ??
-      draftsOf(grid, choices, fileName).map((draft) => datedDraft(draft, fileName)),
+      draftsOf(withWholeNames(grid), choices, fileName).map((draft) => datedDraft(draft, fileName)),
   }));
   let drafts = ofGrids.flatMap((one) => one.drafts);
   const contextOf = ({ table, choice }: Draft): SheetContext => ({

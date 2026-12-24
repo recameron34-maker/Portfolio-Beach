@@ -99,7 +99,7 @@ export function sayNotKnown(
   return say(
     'under_names',
     'warning',
-    `Row ${row + 1} says ${listed([...new Set(texts)].slice(0, 3))} under the names, and no heading says what that is, so it is not read.`,
+    `Row ${row + 1} says ${listed([...new Set(texts)].slice(0, 3))} ${row < table.header ? 'over' : 'under'} the names, and no heading says what that is, so it is not read.`,
     null,
     cell,
   );

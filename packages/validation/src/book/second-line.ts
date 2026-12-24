@@ -72,13 +72,18 @@ export const isOfEach = (heading: Heading): boolean =>
 export const isOfAHolder = (heading: Heading): boolean =>
   partiesOf(heading).some((party) => party === 'vehicle' || party === 'client');
 
-/** Whose names a heading is over. */
-const partiesOf = (heading: Heading): BookParty[] =>
-  BOOK_KIND_ORDER.flatMap((kind) =>
-    fieldsOfHeading(kind, heading).flatMap(({ field, strength }) =>
-      strength === 'strong' ? (bookField(kind, field ?? '')?.party ?? []) : [],
-    ),
+/** Whose names a heading is over. "Programme" is over vehicles as well, and "Name" over anybody's. */
+function partiesOf(heading: Heading): BookParty[] {
+  const all = BOOK_KIND_ORDER.flatMap((kind) =>
+    fieldsOfHeading(kind, heading).flatMap(({ field, strength }) => {
+      const party = bookField(kind, field ?? '')?.party;
+      return party === undefined ? [] : [{ party, strength }];
+    }),
   );
+  const strong = all.filter(({ strength }) => strength === 'strong');
+  const parties = [...new Set((strong.length > 0 ? strong : all).map(({ party }) => party))];
+  return strong.length > 0 || parties.length < 3 ? parties : [];
+}
 
 /** Whether a heading is over the days of the rows: "Quarter end", "As of", "Date". */
 const isOverDays = (heading: Heading): boolean =>
@@ -138,10 +143,12 @@ function lineAt({ rows }: BookGrid, row: number, from: number): Line | null {
  * Whether what stands behind the first word of a line are no headings themselves. A word of a list
  * can be one by chance, as "Growth" is behind "Strategy" and "Closed" behind "Status".
  */
-function areValues({ heading, words }: Line): boolean {
+function areValues({ first, heading, words }: Line): boolean {
   const known = [...words.values()].filter(isHeading);
-  return known.length === 0 || (rankOf(heading) === 0 && known.length * 2 <= words.size);
+  const canBeOfList = first === null || rankOf(heading) === 0;
+  return known.length === 0 || (canBeOfList && known.length * 2 <= words.size);
 }
+
 /** Whether a word is a heading for certain, and no unit alone. */
 function isHeading(text: string): boolean {
   const heading = readHeading(text);
@@ -247,13 +254,8 @@ function linesAround(table: GridTable, before: GridTable | undefined): Lines | n
   const columns = new Set(
     [...own.words.keys()].filter((column) => lines.every(({ words }) => words.has(column))),
   );
-  const areTies = lines.every(({ heading, row, words }) =>
-    areValues({
-      first,
-      heading,
-      row,
-      words: new Map([...words].filter(([at]) => columns.has(at))),
-    }),
+  const areTies = lines.every((line) =>
+    areValues({ ...line, words: new Map([...line.words].filter(([at]) => columns.has(at))) }),
   );
   const rows = under(grid, last.row + 1, end, columns, first);
   if (columns.size < 2 || !areTies || !rows.hasFigures) return null;
@@ -285,7 +287,7 @@ type Said = ReadonlyMap<number, number>;
  */
 function saidOver(
   grid: BookGrid,
-  { heading, row, words }: Line,
+  { first, heading, row, words }: Line,
   { words: names }: Line,
 ): Said | null {
   if (![...words.keys()].every((column) => names.has(column))) return null;
@@ -293,7 +295,9 @@ function saidOver(
   const each = new Map([...words.keys()].map((column) => [column, column] as const));
   if (texts.every((text) => currencyNamed(text) !== null)) return each;
   const party = partyOfNames(texts, new FileNames());
-  if (rankOf(heading) === null && party !== 'vehicle') return null;
+  // Words that nothing explains are no title either, where they begin over the names: "Core | Other".
+  const isPlain = first === null && texts.every((text) => isWordAlone(readHeading(text)));
+  if (rankOf(heading) === null && party !== 'vehicle' && !isPlain) return null;
   const merged = mergedRanges(grid).filter(({ top, bottom }) => top <= row && row <= bottom);
   let last: number | null = null;
   for (const [column, name] of [...names].sort(([a], [b]) => a - b)) {
@@ -308,6 +312,16 @@ function saidOver(
     ? each
     : null;
 }
+
+/** Whether a word is no day, no unit and no figure, which a line over a table says of all of it. */
+const isWordAlone = (heading: Heading): boolean =>
+  heading.core !== '' &&
+  heading.period === null &&
+  heading.yearless === null &&
+  heading.unit === null &&
+  heading.currency === null &&
+  !namesFigure(heading);
+
 /** Whether the word in a column stands in a merged cell, which ends where it ends. */
 const mergedOver = (merged: readonly { left: number; right: number }[], column: number): boolean =>
   merged.some(({ left, right }) => left === column && right > left);
@@ -332,6 +346,11 @@ export function onTheirNames(tables: readonly GridTable[]): GridTable[] {
       const each = line.row > names.row ? new Map(under) : saidOver(table.grid, line, names);
       return each === null ? [] : [[line.row, each] as const];
     });
+    // Nothing is said of the names, and the headings stand where they were found.
+    if (said.length === 0 && names.row === table.header) {
+      found.push(table);
+      continue;
+    }
     // The line stood under the headings of the table before, and its rows are that table's.
     const own = before?.grid === table.grid && before.header === names.row ? before : null;
     const whole = own ?? withHeadings(table, names.row);
