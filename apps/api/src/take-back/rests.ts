@@ -11,13 +11,15 @@ import type { ChangedRow, Row, Written } from './gather.js';
 import { saidByOthers, textOf } from './said.js';
 import { keyOf, mayBeTakenOut, partsOfKey } from './tables.js';
 import type { RowKey } from './tables.js';
+import { enteredUnder } from './under.js';
 
 /*
  * What later work rests on what a file wrote (decision 0041 D39): anything on record that names a
  * record of it, a record of it that was changed since, a row of another file or form that is about
- * one, a value the team prepared in the app from a figure of it, and a report made from it. It is
- * looked for in every table there is, under the step of a correction, and each thing found keeps
- * the row it rests on. What a person is told of it is held against what they may read (view.ts).
+ * one, a row that was entered under what it changed, a value the team prepared in the app from a
+ * figure of it, and a report made from it. It is looked for in every table there is, under the step
+ * of a correction, and each thing found keeps the row it rests on. What a person is told of it is
+ * held against what they may read (view.ts).
  */
 
 /** One thing that rests on a row the file wrote. */
@@ -41,7 +43,10 @@ export interface Resting {
   papersNamed: ReadonlySet<RowKey>;
   /** Papers that were expected and that one of the file answered: they are expected again. */
   expectedAgain: ReadonlyMap<string, RowKey>;
-  /** Rows of the file that were joined with each other: while one of them stays, all of them do. */
+  /**
+   * What stays when a row of the file does, beside what it names: the rows it was joined with, and
+   * what the file made a record say that this row says too (under.ts).
+   */
   together: ReadonlyMap<RowKey, readonly RowKey[]>;
 }
 
@@ -543,8 +548,9 @@ async function plansSince(tx: Tx, written: Written): Promise<Rest[]> {
 export async function whatRests(tx: Tx, fileId: string, all: Written): Promise<Resting> {
   const own = ownJoins(all);
   const joined = heldByJoins(all, own);
-  // A record the file changed and something else changed again has nothing to go back to, so
-  // nothing can rest on that either.
+  const saidToo = await saidByOthers(tx, fileId, all);
+  // A record the file changed and something else changed again has nothing to go back to: nothing
+  // else can rest on it than a list that found it as the file had left it.
   const goingBack = [...all.changed].filter(([, { columns }]) =>
     [...columns.values()].some(({ what }) => what === 'back'),
   );
@@ -553,7 +559,7 @@ export async function whatRests(tx: Tx, fileId: string, all: Written): Promise<R
   const together = madeOf(own, written);
   if (added.size + changed.size === 0)
     return {
-      rests: joined,
+      rests: [...joined, ...saidToo],
       along: new Map(),
       papersNamed: new Set(),
       expectedAgain: new Map(),
@@ -582,6 +588,14 @@ export async function whatRests(tx: Tx, fileId: string, all: Written): Promise<R
           },
         ],
   );
+  const { since: enteredSince, tied } = await enteredUnder(tx, written);
+  const under = enteredSince.map(({ on, table, id, at }): Rest => {
+    const join = written.joins.find((one) => one.at === at);
+    return join === undefined
+      ? { on, table, id, fileId: fileAt.get(at) ?? null }
+      : byJoin(on, join.id);
+  });
+  for (const [key, keys] of tied) together.set(key, [...(together.get(key) ?? []), ...keys]);
   const everyRow: (Row | ChangedRow)[] = [...added.values(), ...changed.values()];
   const about = await positionsOf(tx, everyRow);
   return {
@@ -593,7 +607,8 @@ export async function whatRests(tx: Tx, fileId: string, all: Written): Promise<R
       ...joined,
       ...naming,
       ...since,
-      ...(await saidByOthers(tx, fileId, written)),
+      ...under,
+      ...saidToo,
       ...(await plansSince(tx, written)),
       ...(await preparedValues(tx, about, written)),
       ...(await reports(tx, about, written)),

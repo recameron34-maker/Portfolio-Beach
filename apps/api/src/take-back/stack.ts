@@ -18,13 +18,23 @@ export interface Step {
 export interface TakenBack {
   at: number;
   of: ReadonlySet<number>;
+  /** Whether the record stayed in it, for something rested on what the file had given it. */
+  stayed?: boolean;
 }
+
+/** A correction that was carried out, with the records on file that stayed as its file had left them. */
+export interface Correction extends TakenBack {
+  kept: ReadonlySet<string>;
+}
+/** The corrections as they were for one record. */
+export const ofRecord = (corrections: readonly Correction[], id: string): TakenBack[] =>
+  corrections.map(({ at, of, kept }) => ({ at, of, stayed: kept.has(id) }));
 
 export type GoesBack =
   /** It is as it was without the file already. */
   | { what: 'nothing' }
-  /** Something later gave it another value, which stays. */
-  | { what: 'keeps'; since: number }
+  /** Something later gave it another value, which stays: what the file gave it was so until then. */
+  | { what: 'keeps'; since: number; gave: string; until: number }
   | { what: 'back'; from: string; to: string };
 
 interface Layer {
@@ -52,12 +62,15 @@ function layersOf(steps: readonly Step[], corrections: readonly TakenBack[]): La
   const times = [...new Set([...changes.keys(), ...takenBack.keys()])].sort((a, b) => a - b);
   for (const at of times) {
     const change = changes.get(at);
-    const of = takenBack.get(at)?.of;
-    if (of === undefined) {
+    const correction = takenBack.get(at);
+    if (correction === undefined) {
       if (change !== undefined && change.after !== null && change.after !== change.before)
         layers.push({ at, value: change.after });
       continue;
     }
+    // What the file gave a record that stayed lies where it did, also under a later value.
+    if (correction.stayed === true && change === undefined) continue;
+    const { of } = correction;
     const inForce = layers.at(-1);
     const without = layers.filter((layer) => layer.at === null || !of.has(layer.at));
     // A value that stood through the correction is still the file's when something rested on it:
@@ -87,7 +100,12 @@ export function goesBackTo(
   const inForce = layers.at(-1);
   if (inForce === undefined || !layers.some(({ at }) => at !== null && mine.has(at)))
     return { what: 'nothing' };
-  if (inForce.at !== null && !mine.has(inForce.at)) return { what: 'keeps', since: inForce.at };
+  if (inForce.at !== null && !mine.has(inForce.at)) {
+    const last = layers.findLastIndex(({ at }) => at !== null && mine.has(at));
+    const { value: gave } = layers[last] ?? inForce;
+    const until = layers[last + 1]?.at ?? inForce.at;
+    return { what: 'keeps', since: inForce.at, gave, until };
+  }
   const under = layers.filter(({ at }) => at === null || !mine.has(at)).at(-1);
   return under === undefined || under.value === inForce.value
     ? { what: 'nothing' }

@@ -54,6 +54,11 @@ const WITHDRAWN: Readonly<Record<string, string>> = {
   'mon.underwriting_case': "t.state = 'Withdrawn'",
   'rel.interaction': 't.removed_at is not null',
 };
+/** The condition that leaves out of the rows `t` of a table what was withdrawn. */
+export const notWithdrawn = (table: string): SQL => {
+  const withdrawn = WITHDRAWN[table];
+  return withdrawn === undefined ? sql`` : sql`and not (${named(withdrawn)})`;
+};
 /** Where records are kept. The staged rows are asked in their own way (rests.ts). */
 const SCHEMAS = ['core', 'deal', 'doc', 'mon', 'ops', 'rel', 'rpt'];
 
@@ -149,14 +154,12 @@ export async function namingOf(
       return sql`select ${text(column)}, (m.found)[1]::uuid from regexp_matches(${value}::text, ${A_UUID}, 'g') as m (found)`;
     });
     const inBook = mayBeTakenOut(table) ? sql`and ${inTheBook('t', joins)}` : sql``;
-    const withdrawn = WITHDRAWN[table];
-    const counts = withdrawn === undefined ? sql`` : sql`and not (${named(withdrawn)})`;
     const id = named(withId.has(table) ? 't.id' : 'v.ref');
     // "Is true" keeps the list a question about each row, looked up in what is made of it once. As a
     // table to join it would be gone through again for each row, for its length is not known.
     return sql`select distinct ${text(table)} as "table", ${id}::text as id, v.col as "column", v.ref::text as "names"
       from ${named(table)} t cross join lateral (${sql.join(each, sql` union all `)}) as v (col, ref)
-      where (v.ref in (select id from asked)) is true ${inBook} ${counts}`;
+      where (v.ref in (select id from asked)) is true ${inBook} ${notWithdrawn(table)}`;
   });
   const found = await askEach<{ table: string; id: string; column: string; names: string }>(
     tx,
