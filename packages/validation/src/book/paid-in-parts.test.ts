@@ -396,9 +396,9 @@ describe('payments that only look like the parts of another', () => {
     expect(usedOf(reading)).toEqual([name, other]);
     const said = reading.sheets.flatMap((each) => saidLines(each));
     expect(said.filter((line) => /in parts|as well|a few days/.test(line))).toEqual([]);
-    expect(reading.sheets.flatMap(skippedLines).filter((line) => /read once/.test(line))).toEqual(
-      [],
-    );
+    expect(
+      reading.sheets.flatMap(skippedLines).filter((line) => line.includes('read once')),
+    ).toEqual([]);
   });
 
   it('on the same list', () => {
