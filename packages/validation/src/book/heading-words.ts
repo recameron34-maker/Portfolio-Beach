@@ -445,6 +445,22 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     preferredReturn: [
       'preferred return|pref|preferred return rate|preferred rate of return|hurdle|hurdle rate|preferred',
     ],
+    minimumCommitment: [
+      'minimum commitment|min commitment|minimum investment|min investment|minimum subscription|minimum lp commitment|minimum investor commitment|minimum commitment size|smallest commitment|minimum ticket|minimum ticket size',
+      'minimum|min|minimum size',
+    ],
+    firstClose: [
+      'first closing|first close|first closing date|first close date|date of first closing|date of first close|initial closing|initial close|initial closing date|initial close date',
+      'first closed',
+    ],
+    finalClose: [
+      'final closing|final close|final closing date|final close date|date of final closing|date of final close|last closing|last closing date',
+      'final closed|closing date|date closed',
+    ],
+    termYears: [
+      'term in years|term years|fund term in years|fund term years|years of term|length of term|term length|life in years|fund life in years|fund life years',
+      'term|fund term|fund life|duration|fund duration',
+    ],
     noticeDays: [
       'days to pay a call|days to pay|notice days|call notice days|capital call notice days|call notice period|capital call notice period|drawdown notice period|notice period for calls|business days notice',
       'notice period|call notice|capital call notice|drawdown notice|days notice',

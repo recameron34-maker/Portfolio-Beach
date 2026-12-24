@@ -2492,6 +2492,8 @@ const PASSING_DATES = new Set([
   'exitDate',
   'commitmentDate',
   'finalCloseDate',
+  'firstClose',
+  'finalClose',
   'investmentPeriodEnd',
   'termEnd',
   'plannedExit',

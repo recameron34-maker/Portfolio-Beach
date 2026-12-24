@@ -14,6 +14,9 @@ const OF_A_RAISE: ReadonlySet<string> = new Set([
   'sizeTarget',
   'sizeHardCap',
   'sizeFinal',
+  'minimumCommitment',
+  'firstClose',
+  'finalClose',
   'vintage',
 ]);
 

@@ -17,7 +17,7 @@ import type { PaperReading } from './reading.js';
  * workbook is a page of labels with a figure beside or under each, as its PDF is, and is read by
  * the same labels. A sheet is read so when it says what it is and the labels know its main
  * figures. A list, with a row for each record, stays with the reader of tables, also where it
- * stands under a paper on the same sheet, and so does a page that reader reads as well. No answer
+ * stands under a paper on the same sheet, and so does a page that reader gets more from. No answer
  * about a figure moves a sheet from one to the other: only what a person says the sheet is does,
  * and the row of its headings.
  */
@@ -251,7 +251,7 @@ function isPage(page: Page, input: BookSheetsInput, { said, isTold }: Known): bo
   if (isList(records, kind) && !(isOfOthers && isOneForEach(records, kind))) return false;
   // The reader of tables takes a sheet as one, and no part of it.
   const isPart = page.grid !== page.sheet;
-  return accounts.length > 0 || isPart || !isAsGood(table, paper);
+  return accounts.length > 0 || isPart || !saysMore(table, paper);
 }
 
 /** What one paper says of every account on it: its fund and its days. */
@@ -307,15 +307,22 @@ function isList(records: readonly BookReadRow[], kind: BookKind): boolean {
 const asks = ({ sheets }: BookFileReading): number => sheets.flatMap(({ needs }) => needs).length;
 const asksLess = (one: BookFileReading, other: BookFileReading): boolean => asks(one) < asks(other);
 
-/** Whether the reader of tables gives the one record of a paper, with all the paper gives for it. */
-function isAsGood(table: BookFileReading, paper: BookFileReading): boolean {
+const givenOn = ({ values }: BookReadRow): number =>
+  Object.values(values).filter((value) => value !== null).length;
+
+/**
+ * Whether the reader of tables gives the one record of a paper with all the labels give for it, and
+ * more, or asks less. Where both say the same the page is a paper, so that it is checked as one.
+ */
+function saysMore(table: BookFileReading, paper: BookFileReading): boolean {
   const [one, ...others] = table.rows;
   const [own] = paper.rows;
   if (one === undefined || own === undefined || others.length > 0) return false;
-  if (one.kind !== own.kind || asks(table) + asks(paper) > 0) return false;
-  return Object.entries(own.values).every(
+  if (one.kind !== own.kind || asksLess(paper, table)) return false;
+  const isAll = Object.entries(own.values).every(
     ([key, value]) => value === null || one.values[key] === value,
   );
+  return isAll && (asksLess(table, paper) || givenOn(one) > givenOn(own));
 }
 
 /* ---- Reading them ---- */

@@ -444,6 +444,13 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       { key: 'sizeTarget', label: 'Target size', type: 'amount' },
       { key: 'sizeHardCap', label: 'Hard cap', type: 'amount' },
       { key: 'sizeFinal', label: 'Final size', type: 'amount' },
+      {
+        key: 'minimumCommitment',
+        label: 'Minimum commitment',
+        type: 'amount',
+        help: 'The least an investor may commit to it.',
+        added: true,
+      },
       currency,
       {
         key: 'managementFee',
@@ -463,7 +470,28 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         type: 'percent',
         help: 'What investors earn each year before the manager shares in the profit.',
       },
+      {
+        key: 'firstClose',
+        label: 'First closing',
+        type: 'date',
+        help: 'The day it took its first investors in, or plans to.',
+        added: true,
+      },
+      {
+        key: 'finalClose',
+        label: 'Final closing',
+        type: 'date',
+        help: 'The last day it took investors in, or plans to.',
+        added: true,
+      },
       investmentPeriodEnd,
+      {
+        key: 'termYears',
+        label: 'Term in years',
+        type: 'count',
+        help: 'How long it runs by its documents, without extensions.',
+        added: true,
+      },
       termEnd,
       {
         key: 'noticeDays',
