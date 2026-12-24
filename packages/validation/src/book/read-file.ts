@@ -36,6 +36,7 @@ import type { BookFileReading, BookGrid, BookReadInput, BookReadRow } from './re
 import { recognizeTable } from './recognize-table.js';
 import { noRecordsReason, recognize } from './recognize.js';
 import type { Recognition, SheetContext } from './recognize.js';
+import { withValuesSaid } from './new-value.js';
 import { REASONS } from './rows.js';
 import { counted, say } from './say.js';
 import { onTheirNames } from './second-line.js';
@@ -452,7 +453,8 @@ function recognizeDraft(
     draft.recognition = { ...recognize(draft.table, own), plain: true };
     return;
   }
-  const { table, findings } = byItsYear(draft.table, context.fileName);
+  const { table: dated, findings } = byItsYear(draft.table, context.fileName);
+  const table = withValuesSaid(dated, context.fileName);
   draft.table = table;
   const byFigure =
     recognizeByFigure(table, context, names) ??

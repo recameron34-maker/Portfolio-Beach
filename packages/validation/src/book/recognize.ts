@@ -55,6 +55,7 @@ import type { Moved } from './moved-between.js';
 import type { FileNames } from './names.js';
 import { countCarry } from './net-of-carry.js';
 import { leaveNextFund } from './next-fund.js';
+import { takeNewValue } from './new-value.js';
 import { whyNoAmount } from './no-amounts.js';
 import { whyNoPlace, withArticle } from './no-place.js';
 import { NUMBERS_THEM, TICKS, areTicks, numbersThem, readEachOnce } from './one-payment.js';
@@ -853,6 +854,7 @@ class Trial {
     if (kind === 'fund') leaveNextFund(uses);
     notes.push(...takeOwnMultiple(kind, this.table, uses));
     takeOurShare(kind, this.table, uses);
+    takeNewValue(kind, this.table, uses, this.context.fileName);
     this.keepLatest(uses);
     sayEstimates(uses);
     takeFinal(kind, uses);
