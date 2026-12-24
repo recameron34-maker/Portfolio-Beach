@@ -12,6 +12,7 @@ import { clientParts, partsNotRead, readTheWhole } from './client-parts.js';
 import { isMeasure, isMoney } from './columns.js';
 import { contentsOf } from './contents.js';
 import type { Contents } from './contents.js';
+import { withFigureOfCorner } from './corner-figure.js';
 import { cornerOf, sayInTheCorner, wordOfNames } from './corner-word.js';
 import type { Corner } from './corner-word.js';
 import { wordsAround } from './figures.js';
@@ -117,7 +118,8 @@ class AcrossGroups {
   ) {
     this.contents = contentsOf(all.around);
     this.corner = this.inTheCorner(all);
-    this.blocks = this.corner === null ? all : withCorner(all, this.corner);
+    this.blocks =
+      this.corner === null ? withFigureOfCorner(all, this.contents) : withCorner(all, this.corner);
     const { shared, parts } = this.blocks;
     this.areLists = shared.size === 0 || parts.some((part) => this.partyOf(part) !== null);
     this.rows = this.sortRows();

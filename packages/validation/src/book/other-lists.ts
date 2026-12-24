@@ -49,7 +49,7 @@ const KNOWN_FOR_CERTAIN: ReadonlySet<BookKind> = new Set<BookKind>([
  * under its dates. That it is known for what it is says more. What a table adds up by is said as
  * it is: a trial balance is no list of bank accounts.
  */
-const UNKNOWN: ReadonlySet<string> = new Set([
+export const UNKNOWN: ReadonlySet<string> = new Set([
   'not_recognized',
   'which_kind',
   'which_way',

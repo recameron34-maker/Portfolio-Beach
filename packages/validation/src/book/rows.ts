@@ -272,9 +272,14 @@ const DECISION = new Set(
 );
 const UNDECIDED =
   /^(?:open|pending|tb[acd]|to be (?:decided|confirmed|discussed)|undecided|not (?:yet )?decided|(?:under|in) review|deferred|postponed|on hold|offen|ausstehend|vertagt|en attente)$/i;
-/** Whether a column gives the status of each row. One that a person left out says nothing. */
+/**
+ * Whether a column gives the status of each row. One that a person left out says nothing, and a
+ * decision that is kept as the note still says what was declined.
+ */
 const isStatus = ({ field, column: { heading }, strength }: ColumnUse): boolean =>
-  field === null && strength !== 'given' && (STATUS.has(heading.key) || saysHowFar(heading));
+  (field === null || field === 'note') &&
+  strength !== 'given' &&
+  (STATUS.has(heading.key) || saysHowFar(heading));
 const statusIs = (
   { heading }: Pick<TableColumn, 'heading'>,
   status: string,

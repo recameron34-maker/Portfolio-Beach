@@ -918,9 +918,9 @@ class TableReader {
     const inSections = new Set(
       records.flatMap(({ sections }) => sections.map(({ field }) => field)),
     );
-    // Rows over the first line with a day are still of none.
-    if (day !== undefined && !records.every((record) => isOver(record, day)))
-      inSections.delete(day);
+    // Rows over the first line with a day, or with the type of some payments, are still of none.
+    for (const field of ['flowType', ...(day === undefined ? [] : [day])])
+      if (!records.every((record) => isOver(record, field))) inSections.delete(field);
     // A title that is the heading of the first rows is said of those.
     const around = { ...facts, names: facts.names.filter((name) => !isSaidIn(name, titles)) };
     const hasOwn = (field: string): boolean =>
