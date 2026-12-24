@@ -279,7 +279,7 @@ describe('several lines, and lines that are no longer than some of the names', (
         holding | Trial Bluewater Co-Invest III | Sample Harbour Vet | Sample Quay Capital | 20000000.00
       `),
     );
-    expect(skippedLines(sheetOf(reading)).join()).toMatch('Its status is "In diligence"');
+    expect(skippedLines(sheetOf(reading)).join()).toMatch('Its status in D4 is "In diligence"');
   });
 });
 

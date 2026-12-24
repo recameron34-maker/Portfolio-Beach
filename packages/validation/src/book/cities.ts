@@ -29,13 +29,13 @@ const REGIONS: Readonly<Record<string, string>> = {
   CA: 'AB Alberta|BC British Columbia|MB Manitoba|NB New Brunswick|NL Newfoundland and Labrador|NS Nova Scotia|NT Northwest Territories|NU Nunavut|ON Ontario|PE Prince Edward Island|QC Québec|SK Saskatchewan|YT Yukon',
   AU: 'ACT Australian Capital Territory|NSW New South Wales|NT Northern Territory|QLD Queensland|SA South Australia|TAS Tasmania|VIC Victoria|WA Western Australia',
 };
-/** Every region's code and name: "GA" is Georgia before it is Gabon. */
-const isRegion = (text: string): boolean => {
-  const key = placeKey(text);
-  return Object.keys(REGIONS).some((country) =>
-    regionsOf(country).some((words) => words.some((word) => placeKey(word) === key)),
+/** The countries that have a state or a province of this name or code: "WA" is one of two. */
+export const countriesOfRegion = (text: string): readonly string[] =>
+  Object.keys(REGIONS).filter((country) =>
+    regionsOf(country).some((words) => words.some((word) => placeKey(word) === placeKey(text))),
   );
-};
+/** Every region's code and name: "GA" is Georgia before it is Gabon. */
+const isRegion = (text: string): boolean => countriesOfRegion(text).length > 0;
 
 /** The most words a region's name has: "New South Wales". */
 const LONGEST_REGION = 4;

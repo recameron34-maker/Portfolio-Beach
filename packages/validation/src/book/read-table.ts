@@ -63,9 +63,11 @@ import type { Filled, PositionLine } from './positions.js';
 import { counted, inSentence, listed, say, spans, upper } from './say.js';
 import { DAY_OF, IDENTITY, askNames } from './sections.js';
 import { OF_POSITIONS, isSecurity, withoutSecurity } from './securities.js';
+import { OVER_A_YEAR } from './figures.js';
 import { columnOfFinal, estimatesIn } from './final-line.js';
 import type { Fact, SheetFacts } from './sheet-facts.js';
 import { against, isSaidIn, trustOf } from './sheet-facts.js';
+import { quartersDown } from './single-quarters.js';
 import { RUNS_AHEAD, ownDaysOf, stillToCome, whyAhead } from './still-to-come.js';
 import type { DayOfRow } from './still-to-come.js';
 import { IN_THE_HEADINGS, cellAt, cornerOf, rowAt } from './table.js';
@@ -74,6 +76,7 @@ import { asOwed } from './taken-off.js';
 import { dayOrQuarter, labelOf, takeFacts } from './table-facts.js';
 import type { FileContext } from './table-facts.js';
 import { termOf, wordsOfList } from './terms.js';
+import { typesOfClasses } from './terms-in-words.js';
 import { totalsOf } from './totals.js';
 import { reportCurrencyOf, twinOf } from './two-currencies.js';
 import type { ReportCurrency } from './two-currencies.js';
@@ -443,14 +446,17 @@ class TableReader {
     this.unplaced = sorted.unplaced;
     if (recognition.plain !== true) this.yearless = this.cellsWithoutYear(sorted.records);
     this.askYears(sorted.open);
-    const drafts = this.withoutEstimates(
-      this.withoutMethods(
-        this.withClosing(sorted.records.flatMap((one, i) => this.draftsOf(one, i))),
+    const drafts = this.withoutQuarters(
+      this.withoutEstimates(
+        this.withoutMethods(
+          this.withClosing(sorted.records.flatMap((one, i) => this.draftsOf(one, i))),
+        ),
       ),
     );
     this.readInFull(drafts);
     this.turnWhatIsTakenOff(drafts);
     this.takeSigns(drafts);
+    this.takeClassTypes(drafts);
     const currencies = this.settleCurrency(drafts, sorted.titles);
     this.askBlanks(this.isOfPositions ? takeFromParts(kind, drafts) : drafts);
     this.askTypes(drafts);
@@ -1034,8 +1040,10 @@ class TableReader {
     return reading;
   }
   /** Reads a cell; an ID as the name it stands for. */
-  private readOne({ field, style, use }: ReadColumn, cell: BookCell): CellReading {
+  private readOne({ field, style, use }: ReadColumn, whole: BookCell): CellReading {
     const { file } = this.input;
+    const cell = use.piece === undefined ? whole : use.piece(whole);
+    if (cell === null) return { value: null };
     if (use.part === 'mixed' && isSecurity(cell.text)) return { value: null };
     const behind = this.securityBehind(field, cell.text);
     if (behind !== null) {
@@ -1093,6 +1101,40 @@ class TableReader {
     return drafts.filter(({ values, row, index }) => {
       if (!isOpeningAlone((field) => values.get(field)?.value ?? null)) return true;
       this.without.push({ row, reason: NOT_IN, text: rowText(table.grid.rows[index] ?? []) });
+      return false;
+    });
+  }
+
+  /** The lines of company figures without the revenue and the EBITDA of one quarter. */
+  private withoutQuarters(drafts: Draft[]): Draft[] {
+    const { kind, table, recognition } = this.input;
+    const period = this.fields.get(DAY_OF.quarter ?? '')?.[0];
+    if (kind !== 'quarter' || recognition.plain === true || period === undefined) return drafts;
+    if ([...OVER_A_YEAR].some((key) => this.given.has(key))) return drafts;
+    const found = quartersDown(
+      drafts.map(({ row, index, values }) => ({
+        row,
+        period: table.grid.rows[index]?.[period.index]?.text ?? '',
+        who: values.get('company')?.value ?? '',
+        values,
+      })),
+    );
+    if (found === null) return drafts;
+    this.findings.push(found.finding);
+    // The debt at the end of a quarter stays, unless the line of its twelve months gives it too.
+    const saysAsMuch = (line: Draft, other: Draft): boolean =>
+      !found.rows.has(other.row) &&
+      [...line.values].every(
+        ([key, { value }]) => value === null || value === other.values.get(key)?.value,
+      );
+    return drafts.filter((line) => {
+      const { row, index, values } = line;
+      if (!found.rows.has(row)) return true;
+      for (const key of OVER_A_YEAR) values.delete(key);
+      const states = statesFigure(kind, (key) => (values.get(key)?.value ?? null) !== null);
+      if (states && !drafts.some((other) => saysAsMuch(line, other))) return true;
+      const text = rowText(table.grid.rows[index] ?? []);
+      this.without.push({ row, reason: found.reason, text });
       return false;
     });
   }
@@ -1166,6 +1208,32 @@ class TableReader {
     const column = this.fields.get('amount')?.[0]?.use.column ?? null;
     const said = takeOwnSigns(kind, drafts, column, facts.signs);
     if (said !== null) this.findings.push(said);
+  }
+
+  /** Where no column gives the type of a security, the name of its class can. */
+  private takeClassTypes(drafts: readonly Draft[]): void {
+    const { kind, recognition, file } = this.input;
+    const field = bookField(kind, 'securityType');
+    if (field === undefined || this.fields.has(field.key) || recognition.plain === true) return;
+    const classOf = ({ values }: Draft): string | null =>
+      values.get('securityClass')?.value ?? null;
+    const found = typesOfClasses(
+      drafts.flatMap((draft) => classOf(draft) ?? []),
+      file,
+    );
+    if (found === null) return;
+    const { types, finding, asked } = found;
+    const isGiven = this.given.has(field.key);
+    // An answer is for the classes whose names do not say it, and for all of them where each does.
+    if (asked === null && isGiven) return;
+    for (const draft of drafts) {
+      const term = types.get(classOf(draft) ?? '');
+      const cell = draft.values.get('securityClass')?.cell ?? null;
+      if (term !== undefined) draft.values.set(field.key, { field, value: term.code, cell });
+    }
+    this.findings.push(finding);
+    this.forget(field.key);
+    if (asked !== null && !isGiven) this.need(field.key, field.label, asked);
   }
 
   /** One record for every date a row has a figure at. */
@@ -1244,7 +1312,9 @@ class TableReader {
           ? this.readingAt(record.index, column)
           : this.readOne(column, carried.cell);
       const value = reading?.value ?? null;
-      const text = (carried?.cell ?? table.grid.rows[record.index]?.[index])?.text.trim() ?? '';
+      const whole = carried?.cell ?? table.grid.rows[record.index]?.[index];
+      const said = whole === undefined ? undefined : (column.use.piece?.(whole) ?? whole);
+      const text = said?.text.trim() ?? '';
       if (column.use.part === 'mixed' && isSecurity(text)) part = text;
       else part ??= this.securityBehind(field, text)?.security ?? null;
       if (reading !== undefined) this.judge(reading, column, { at, text, row }, findings);

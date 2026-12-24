@@ -203,6 +203,21 @@ export const SUBJECTS: readonly Subject[] = [
     holdsNoAmounts: true,
   },
   {
+    is: 'a list of changes to commitments',
+    so: 'The book keeps a commitment as it stands, and not each change to it',
+    rows: /^(?:(?:type|kind|nature) of )?change(?: type)?$|^(?:amendment|anderung|modification)$/,
+    called:
+      /\bchanges? (?:to|of|in) (?:\w+ ){0,3}commitments?\b|\bcommitments? (?:changes?|amendments?|adjustments?)\b|\b(?:increases?|reductions?|decreases?) (?:of|to|in) (?:\w+ ){0,3}commitments?\b/,
+    beside: [
+      /^(?:from|before|old|previous|prior|was|original|von|alt|avant)$/,
+      /^(?:to|after|new|now|revised|bis|neu|apres)$/,
+      /^(?:reason|why|note|notes|comment|comments|grund|motif)$/,
+      DAY,
+    ],
+    rulesOut: ['vehicle', 'fund', 'sponsor', 'client', 'commitment', 'client_commitment'],
+    takes: ['commitmentDate', 'committed', 'asOf', 'date'],
+  },
+  {
     is: 'a list of news',
     so: 'The book keeps no news',
     rows: /^(?:headline|news|news item|article|story|schlagzeile|meldung|titre|actualite)s?$/,
