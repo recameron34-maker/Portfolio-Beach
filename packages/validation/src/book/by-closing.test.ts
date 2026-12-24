@@ -298,3 +298,60 @@ describe('commitments of clients with a column for each vehicle', () => {
     );
   });
 });
+
+describe('what clients had committed in all by each closing', () => {
+  const TITLE = 'Sample Harbor Fund of Funds V, client commitments ($m)';
+  it('is not read as a new commitment at each, where no amount falls and none is missing', () => {
+    for (const lines of [
+      `
+${TITLE}
+Client | First close 2025-03-31 | Second close 2025-09-30 | Final close 2026-01-31
+Sample Teachers Pension Plan | 25.0 | 25.0 | 40.0
+Trial County Retirement System | 10.0 | 15.0 | 15.0
+Demo Insurance Group | | 60.0 | 60.0
+`,
+      `
+${TITLE}
+Client | First close 2025-03-31 | Second close 2025-09-30 | Final close 2026-01-31 | Total
+Sample Teachers Pension Plan | 25.0 | 25.0 | 40.0 | 40.0
+Trial County Retirement System | 10.0 | 15.0 | 15.0 | 15.0
+`,
+    ])
+      expect(commitmentsOf(read(lines))).toEqual([]);
+  });
+
+  it.each([
+    [
+      'a client that did not come in again',
+      `
+${TITLE}
+Client | First close 2025-03-31 | Second close 2025-09-30
+Sample Teachers Pension Plan | 25.0 | 25.0
+Trial County Retirement System | 10.0 |
+`,
+      3,
+    ],
+    [
+      'an amount that falls',
+      `
+${TITLE}
+Client | First close 2025-03-31 | Second close 2025-09-30
+Sample Teachers Pension Plan | 25.0 | 40.0
+Trial County Retirement System | 10.0 | 5.0
+`,
+      4,
+    ],
+    [
+      'a total that adds them up',
+      `
+${TITLE}
+Client | First close 2025-03-31 | Second close 2025-09-30 | Total
+Sample Teachers Pension Plan | 25.0 | 25.0 | 50.0
+Trial County Retirement System | 10.0 | 15.0 | 25.0
+`,
+      4,
+    ],
+  ])('is no doubt with %s', (_, lines, held) => {
+    expect(commitmentsOf(read(lines))).toHaveLength(held);
+  });
+});

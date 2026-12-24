@@ -19,7 +19,9 @@ const recordsOf = ({ rows }: BookFileReading): string[] =>
     [
       values.company,
       values.periodEnd,
-      ...FIGURES.flatMap((key) => (values[key] == null ? [] : [`${key} ${values[key]}`])),
+      ...FIGURES.flatMap((key) =>
+        typeof values[key] === 'string' ? [`${key} ${values[key]}`] : [],
+      ),
     ].join(', '),
   );
 const askedOf = (reading: BookFileReading): string[] =>
@@ -45,11 +47,13 @@ describe('quarters beside the twelve months they add up to', () => {
   });
 
   it('are known beside a year that is not the last of them', () => {
-    const reading = read(`
+    const reading = read(
+      `
 Trial Birch Holdings, P&L by quarter ($m)
 
         | Q1 2025 | Q2 2025 | Q3 2025 | Q4 2025 | FY 2025 | Q1 2026
-Revenue | 61.0    | 62.5    | 65.5    | 68.9    | 257.9   | 66.2`.slice(1));
+Revenue | 61.0    | 62.5    | 65.5    | 68.9    | 257.9   | 66.2`.slice(1),
+    );
     expect(recordsOf(reading)).toEqual([
       'Trial Birch Holdings, 2025-12-31, revenueLtm 257900000.00',
     ]);
@@ -63,12 +67,14 @@ Revenue | 61.0    | 62.5    | 65.5    | 68.9    | 257.9   | 66.2`.slice(1));
       'Revenue Q4 2025 | Revenue Q1 2026 | Revenue Q2 2026 | Revenue Q3 2026 | Revenue LTM Q3 2026',
     ],
   ])('are known with a line for each company, under %s', (_, headings) => {
-    const reading = read(`
+    const reading = read(
+      `
 Revenue by quarter ($m)
 
 Company               | ${headings}
 Trial Birch Holdings  | 68.9 | 66.2 | 71.5 | 73.7 | 280.3
-Sample Alder Software | 20.0 | 21.0 | 22.0 | 23.0 | 86.0`.slice(1));
+Sample Alder Software | 20.0 | 21.0 | 22.0 | 23.0 | 86.0`.slice(1),
+    );
     expect(recordsOf(reading)).toEqual([
       'Trial Birch Holdings, 2026-09-30, revenueLtm 280300000.00',
       'Sample Alder Software, 2026-09-30, revenueLtm 86000000.00',
@@ -77,7 +83,8 @@ Sample Alder Software | 20.0 | 21.0 | 22.0 | 23.0 | 86.0`.slice(1));
   });
 
   it('are known down the side, where the debt at the end of a quarter stays', () => {
-    const reading = read(`
+    const reading = read(
+      `
 Company figures by quarter ($m)
 
 Company              | Period      | Revenue | EBITDA | Net debt
@@ -85,7 +92,8 @@ Trial Birch Holdings | Q4 2025     | 68.9    | 11.9   | 120.0
 Trial Birch Holdings | Q1 2026     | 66.2    | 11.2   |
 Trial Birch Holdings | Q2 2026     | 71.5    | 13.3   | 117.0
 Trial Birch Holdings | Q3 2026     | 73.7    | 13.8   | 115.0
-Trial Birch Holdings | LTM Q3 2026 | 280.3   | 50.2   | 115.0`.slice(1));
+Trial Birch Holdings | LTM Q3 2026 | 280.3   | 50.2   | 115.0`.slice(1),
+    );
     expect(recordsOf(reading)).toEqual([
       'Trial Birch Holdings, 2025-12-31, netDebt 120000000.00',
       'Trial Birch Holdings, 2026-06-30, netDebt 117000000.00',
@@ -101,13 +109,15 @@ Trial Birch Holdings | LTM Q3 2026 | 280.3   | 50.2   | 115.0`.slice(1));
 
 describe('the end of twelve months', () => {
   it('is read where a line names it', () => {
-    const reading = read(`
+    const reading = read(
+      `
 Company figures ($m)
 
 Company               | Period             | Revenue | EBITDA
 Trial Birch Holdings  | LTM Q2 2026        | 276.5   | 49.3
 Trial Birch Holdings  | LTM to 30 Sep 2026 | 280.3   | 50.2
-Sample Alder Software | TTM Sep 2026       | 86.0    | 12.0`.slice(1));
+Sample Alder Software | TTM Sep 2026       | 86.0    | 12.0`.slice(1),
+    );
     expect(recordsOf(reading)).toEqual([
       'Trial Birch Holdings, 2026-06-30, revenueLtm 276500000.00, ebitdaLtm 49300000.00',
       'Trial Birch Holdings, 2026-09-30, revenueLtm 280300000.00, ebitdaLtm 50200000.00',
@@ -118,12 +128,14 @@ Sample Alder Software | TTM Sep 2026       | 86.0    | 12.0`.slice(1));
 
 describe('quarters that nothing shows to be single', () => {
   const across = (revenue: string, ebitda: string, headings?: string): BookFileReading =>
-    read(`
+    read(
+      `
 Trial Birch Holdings, P&L by quarter ($m)
 
         | ${headings ?? 'Q4 2025 | Q1 2026 | Q2 2026 | Q3 2026 | LTM Q3 2026'}
 Revenue | ${revenue}
-EBITDA  | ${ebitda}`.slice(1));
+EBITDA  | ${ebitda}`.slice(1),
+    );
 
   it.each([
     [
@@ -136,11 +148,7 @@ EBITDA  | ${ebitda}`.slice(1));
       '68.9 | 66.2 | 71.5 | 73.7 | 291.0',
       '11.9 | 11.2 | 13.3 | 13.8 | 50.2',
     ],
-    [
-      'a quarter that is missing',
-      '68.9 | | 71.5 | 73.7 | 280.3',
-      '11.9 | | 13.3 | 13.8 | 50.2',
-    ],
+    ['a quarter that is missing', '68.9 | | 71.5 | 73.7 | 280.3', '11.9 | | 13.3 | 13.8 | 50.2'],
   ])('are asked about as before: %s', (_, revenue, ebitda) => {
     expect(askedOf(across(revenue, ebitda))).toEqual(['months']);
   });
