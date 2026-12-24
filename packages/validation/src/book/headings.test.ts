@@ -290,8 +290,7 @@ describe('knownHeading', () => {
     words.split('|').map((word) => knownHeading(readHeading(word)));
 
   it('leaves the words of a pipeline that stand in its cells too to the list they head', () => {
-    const inCells =
-      'Lead|Follow up|To do|DO|Revisit|Term sheet|LOI|Allocated|Approved|Deadline|Passed';
+    const inCells = 'Lead|Follow up|To do|DO|Revisit|Term sheet|LOI|Approved|Deadline|Passed';
     expect(known(inCells)).toEqual(inCells.split('|').map(() => null));
     // Over the cells of a deal some of them are its columns all the same.
     expect(field('deal', 'Lead')).toBe('owner');

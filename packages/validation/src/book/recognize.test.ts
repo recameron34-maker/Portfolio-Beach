@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BookKind } from '@pb/contracts';
 import type { BookGrid } from './reading.js';
-import { LISTS, gridOf } from './fixtures.js';
+import { LISTS, gridOf, readSheets } from './fixtures.js';
 import { recognize } from './recognize.js';
 import type { Recognition } from './recognize.js';
 import { tablesOf } from './table.js';
@@ -503,15 +503,18 @@ describe('a column that other lists have too', () => {
   });
 
   it('makes no vehicle of a line about the deals across the top of a grid of shares', () => {
-    const grid = table(
-      'Grid',
-      'Vehicle|Demo Quartz II|Sample Harbour|Trial Signal|Mock Cedar|Allocated|Dry powder',
-      'Sponsor|Trial Partners|Sample Capital|Example Capital|Mock Partners||',
-      'Status|Closed 14 Aug|Closed 30 Sep|IC approved|Passed||',
-      'Trial Beach III|12.0|20.0|15.0|-|47.0|38.5',
-      'Demo Mandate|8.0|-|10.0|-|18.0|22.0',
+    const reading = readSheets(
+      table(
+        'Grid',
+        'Vehicle|Demo Quartz II|Sample Harbour|Trial Signal|Mock Cedar|Allocated|Dry powder',
+        'Sponsor|Trial Partners|Sample Capital|Example Capital|Mock Partners||',
+        'Status|Closed 14 Aug|Closed 30 Sep|IC approved|Passed||',
+        'Trial Beach III|12.0|20.0|15.0|-|47.0|38.5',
+        'Demo Mandate|8.0|-|10.0|-|18.0|22.0',
+      ),
     );
-    expect(seen(grid)).toMatchObject({ use: false });
+    expect(reading.sheets.some(({ use }) => use)).toBe(false);
+    expect(reading.rows).toEqual([]);
   });
 
   it('leaves a list of what was closed, with our vehicles and amounts, to the holdings', () => {
