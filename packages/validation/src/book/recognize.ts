@@ -14,6 +14,7 @@ import {
   contentsOf,
   fits,
   isFundLike,
+  isOneVehicle,
   isOurs,
   isSponsorsFund,
   isVehicleLike,
@@ -1256,7 +1257,11 @@ export function namedKinds(
   table: GridTable,
   { titles, fileName, only }: SheetContext,
 ): BookKind | null {
-  const kindOf = (name: string): BookKind | null => kindNamed(name, kindOfSheetName(name));
+  // "Sample Beach Fund of Funds IV, L.P." says whose the rows are, and not that they are funds.
+  const kindOf = (name: string): BookKind | null => {
+    const kind = kindNamed(name, kindOfSheetName(name));
+    return (kind === 'fund' || kind === 'vehicle') && isOneVehicle(name) ? null : kind;
+  };
   const own = kindOf(table.grid.name);
   // A second table on a sheet is what its own title says, whatever the sheet is called.
   const isSecond = table.top > 0 || table.name !== table.grid.name;
