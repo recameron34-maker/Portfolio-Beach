@@ -44,6 +44,7 @@ import { isOfSomebody, oneAmount } from './one-amount.js';
 import { OF_OUR_OWN, ownTotals } from './own-totals.js';
 import { controlFindings, isTemplate, settled, templateKind, templateReason } from './template.js';
 import { tablesOn } from './sides.js';
+import { ALL_AHEAD, RUNS_AHEAD } from './still-to-come.js';
 import { plainTable, tableUnder } from './table.js';
 import type { GridTable } from './table.js';
 import { whichAcross } from './which-across.js';
@@ -300,6 +301,8 @@ const REFUSED = new Set([
 const KNOWN_AS_IT_IS = new Set([
   'on_its_side',
   'by_party',
+  ALL_AHEAD,
+  RUNS_AHEAD,
   AT_THE_BANK,
   CLIENT_PARTS,
   OF_OUR_OWN,
@@ -538,8 +541,11 @@ function leavePlanned(draft: Draft, { fileName, only }: SheetContext): void {
   const { recognition, table, entry, choice, titleRows } = draft;
   if (recognition === null || table === null || entry !== undefined) return;
   if (choice?.kind !== undefined) return;
-  const finding = plannedSheet(table, recognition, { titleRows, fileName, only });
-  if (finding === null) return;
+  // What its name says tells more than that its figures run past today.
+  const isOpen = recognition.finding?.code === RUNS_AHEAD;
+  const of = isOpen ? { ...recognition, use: true } : recognition;
+  const finding = plannedSheet(table, of, { titleRows, fileName, only });
+  if (finding === null || (isOpen && finding.code !== 'planned')) return;
   if (finding.code !== 'planned') {
     draft.among = finding;
     return;
@@ -556,7 +562,7 @@ const isLeftAsPlanned = ({ recognition }: Draft): boolean =>
 const mayHoldNames = ({ entry, page, recognition }: Draft): boolean =>
   entry === undefined &&
   page === undefined &&
-  !['planned', 'not_of_workbook', AT_THE_BANK, OTHER_LIST].includes(
+  !['planned', ALL_AHEAD, RUNS_AHEAD, 'not_of_workbook', AT_THE_BANK, OTHER_LIST].includes(
     recognition?.finding?.code ?? '',
   );
 
@@ -671,10 +677,13 @@ function readAsItIs(draft: Draft, file: FileContext): { sheet: BookSheet; rows: 
   const said = around(turned?.around ?? table, kind, file.fileName, titleRows);
   const facts = draft.isUnderRecord === true ? { ...said, figures: [] } : said;
   const years = isPage(draft) ? NO_YEARS : (draft.years ?? NO_YEARS);
-  if (turned === null) return readTable({ table, kind, recognition, facts, years, choice, file });
+  if (turned === null) {
+    const read = readTable({ table, kind, recognition, facts, years, choice, file });
+    return 'leftOut' in read ? only(leftOut(draft, read.leftOut, read.confidence)) : read;
+  }
   // Its rows are not the sheet's, so the rows a person left out are already out of it.
   const { leaveOut: _leaveOut, ...answers } = choice ?? { sheet: draft.name, use: true };
-  const { sheet, rows } = readTable({
+  const read = readTable({
     table: turned.table,
     kind,
     recognition,
@@ -682,8 +691,10 @@ function readAsItIs(draft: Draft, file: FileContext): { sheet: BookSheet; rows: 
     years,
     choice: answers,
     file,
+    sheet: table,
   });
-  return { sheet: turned.entry(sheet), rows };
+  if ('leftOut' in read) return only(leftOut(draft, read.leftOut, read.confidence));
+  return { sheet: turned.entry(read.sheet), rows: read.rows };
 }
 
 /** What the figures have of themselves, and no other sheet gives them. */
@@ -825,10 +836,12 @@ export function readBookFile(input: BookReadInput): BookFileReading {
   const choices = new Map((input.choices?.sheets ?? []).map((choice) => [choice.sheet, choice]));
   const words = { lists, terms: new Map() };
   const unlisted = new Unlisted(words, choices.values());
-  const context = { ...words, bookCurrency, answers: unlisted.answers };
   const template = isTemplate(grids);
   const entries = entriesOf(grids, fileName);
   const isEntryWorkbook = isWorkbook(entries);
+  // The portal's own workbook is read as it was filled in, with a word about a day that is ahead.
+  const today = template || isEntryWorkbook ? undefined : input.today;
+  const context = { ...words, bookCurrency, answers: unlisted.answers, today };
   const ofGrids = grids.map((grid) => ({
     grid,
     drafts:
