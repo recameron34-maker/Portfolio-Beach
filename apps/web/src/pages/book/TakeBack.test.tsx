@@ -335,6 +335,20 @@ describe('Taking a file back', () => {
     expect(screen.getByRole('button', { name: 'Refuse' })).toBeEnabled();
   });
 
+  it('is not approved while something stands in its way, and says what', async () => {
+    const file = added();
+    ask(file);
+    const { open: waits } = show(file);
+    if (waits === null) throw new Error('nothing waits');
+    const stops =
+      'Trial Bay would have an exit date, Jun 30, 2023, before its investment date, Dec 29, 2023. Correct one of the two first, then take this file back.';
+    answer(file, { stops, open: { ...waits, isOwn: false, changed: false } });
+    await open(file, ['approver']);
+    expect((await screen.findByTestId('take-back-stops')).textContent).toBe(stops);
+    expect(screen.queryByRole('button', { name: /^Approve/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Refuse' })).toBeEnabled();
+  });
+
   it('says what stands when the portal says no, and when no answer comes back', async () => {
     const file = added();
     await open(file);

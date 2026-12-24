@@ -30,7 +30,10 @@ type Outcome = Pick<Plan, 'written' | 'leaves' | 'stays' | 'returns'>;
 type Returning = Outcome['returns'] extends ReadonlyMap<unknown, infer T> ? T : never;
 
 /** A record as it is once its values went back. */
-const afterwards = ({ row: { image }, columns }: Returning): { image: Image } => ({
+export const afterwards = ({
+  row: { image },
+  columns,
+}: Pick<Returning, 'columns'> & { row: Pick<Row, 'image'> }): { image: Image } => ({
   image: {
     ...image,
     ...Object.fromEntries([...columns].map(([c, { to }]) => [c, JSON.parse(to) as unknown])),

@@ -167,6 +167,8 @@ export interface FieldGroup {
   /** The key the choice goes by. */
   choice: string;
   fields: Readonly<Record<string, readonly string[]>>;
+  /** The columns of two days of which the second is never before the first: each is a choice by itself, unless those of the two records cross. */
+  inOrder?: readonly [first: string, second: string];
 }
 const each = (fields: Readonly<Record<string, string>>): FieldGroup[] =>
   Object.entries(fields).map(([field, column]) => ({
@@ -190,9 +192,12 @@ export const FIELDS: Readonly<Record<DoubleKind, readonly FieldGroup[]>> = {
       managementFee: 'management_fee',
       carriedInterest: 'carried_interest',
       preferredReturn: 'preferred_return',
-      investmentPeriodEnd: 'investment_period_end',
-      termEnd: 'term_end',
     }),
+    {
+      choice: 'termEnd',
+      fields: { investmentPeriodEnd: ['investment_period_end'], termEnd: ['term_end'] },
+      inOrder: ['investment_period_end', 'term_end'],
+    },
   ],
   company: [
     ...each({ sector: 'sector', geography: 'geography', description: 'description' }),
