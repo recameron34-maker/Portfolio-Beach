@@ -22,12 +22,12 @@ export interface Legend {
 
 /** One thing said of one code: "C = capital called", "(D): distribution", "V means value". */
 const ONE = /^["'(]?([a-z]{1,4})["')]?\s*(?:=|:|-|means|stands for)\s*([a-z].*)$/i;
-const APART = /[;,.]\s*|\s+and\s+|\s+\|\s+/i;
+const APART = /[;,.]| and | \| /i;
 
 /** What a line says of codes, by the code in small; nothing where it says it of fewer than two. */
 export function codesIn(text: string): ReadonlyMap<string, string> {
   const words = new Map<string, string>();
-  for (const part of text.split(APART)) {
+  for (const part of text.replace(/\s+/g, ' ').split(APART)) {
     const [, code = '', means = ''] = ONE.exec(part.trim()) ?? [];
     const key = code.toLowerCase();
     if (key === '' || means === '') continue;

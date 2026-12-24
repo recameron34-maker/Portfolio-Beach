@@ -74,7 +74,8 @@ export function splitRecallable(
     const cells = table.grid.rows[index] ?? [];
     const [written, again] = [from.column, part].map((column) => amountIn(cells[column.index]));
     if (typeof paid?.value !== 'string' || (isTyped && type?.value !== DISTRIBUTION)) continue;
-    if (written == null || again == null || D(written).isZero() || D(again).isZero()) continue;
+    if (typeof written !== 'string' || typeof again !== 'string') continue;
+    if (D(written).isZero() || D(again).isZero()) continue;
     // Both stand in the unit of the sheet and have its sign, as the amount was read.
     const whole = D(paid.value);
     const own = D(again).abs().times(whole).dividedBy(D(written).abs());

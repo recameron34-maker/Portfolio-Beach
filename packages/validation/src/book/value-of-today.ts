@@ -121,7 +121,7 @@ function onLines(list: GridTable, { columns }: Recognition, { sheet }: ReadOnce)
  * "Total value" has in it what came back, the balance of a ledger is the net of its flows, and
  * "Equity value (100%)" is of all investors.
  */
-const WITH_MORE = /\b(?:total|balance|cumulative)\b|[a-z].*\b100 ?%/i;
+const WITH_MORE = /\b(?:total|balance|cumulative)\b|^[^a-z]*[a-z].*\b100 ?%/i;
 
 /**
  * The payment that says whose a value is: one of the same column, or of the same line where the days
@@ -628,7 +628,7 @@ function sentencesOf(name: string, fates: readonly Fate[]): string {
       return `${they} ${is} read as an entry of ${own} own once what is asked here is answered.`;
     }),
     ...saying(ofFate('given'), (them, isOne) =>
-      isOne && given?.as != null
+      isOne && typeof given?.as === 'string'
         ? `"${given.by}" gives ${them} as ${moneyWords(given.as)}, and that is what is read.`
         : `"${given?.by ?? ''}" gives ${them} as well, and ${isOne ? 'it is' : 'they are'} read from there.`,
     ),
@@ -658,10 +658,12 @@ function sayOf({ sheet, rows }: ReadOnce, { name, values }: Apart<unknown>): Rea
   const fates = values.map(({ fate }) => fate);
   const isKept = fates.every(({ is }) => is === 'left');
   const isOpen = fates.some(({ is }) => is === 'left' || is === 'waits');
-  const inColumn = (cell: string | null): Fate[] =>
-    values.flatMap(({ at, fate }) =>
-      cell?.replace(/\d+$/, '') === columnLetters(at.amount.column) ? [fate] : [],
+  const inColumn = (cell: string | null): Fate[] => {
+    const [letters] = /^[A-Z]+/.exec(cell ?? '') ?? [];
+    return values.flatMap(({ at, fate }) =>
+      letters === columnLetters(at.amount.column) ? [fate] : [],
     );
+  };
   const findings = sheet.findings.map((one): BookFinding => {
     if (one.code === 'value_at_end') {
       const saysHow = HOW_TO_ADD.test(one.message);

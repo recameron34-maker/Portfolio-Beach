@@ -11,13 +11,12 @@ const FIRST_DAY = new RegExp(
   'i',
 );
 
+/** All of a text but the marks and blanks at its end. */
+const UP_TO_ITS_WORDS = /^.*[^\s,:]/s;
+
 /** The heading of an opening balance without the first day of its period; null for any other. */
 export function withoutFirstDay(text: string): string | null {
   if (!OPENING.test(text) || !FIRST_DAY.test(text)) return null;
-  const left = text
-    .replace(FIRST_DAY, ' ')
-    .replace(/[\s,:]+$/, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return left === '' ? null : left;
+  const [left = ''] = UP_TO_ITS_WORDS.exec(text.replace(FIRST_DAY, ' ')) ?? [];
+  return left === '' ? null : left.replace(/\s+/g, ' ').trim();
 }
