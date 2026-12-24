@@ -77,7 +77,7 @@ export const putRight = (row: DraftRow, held: { currency: string } | null): Text
   held === null || row.recordId === null || row.currency === held.currency ? null : row.currency;
 
 /** An amount of money, or what one share or note of a class costs. */
-export const hasAmount = (row: DraftRow): boolean =>
+export const hasAmount = (row: Pick<DraftRow, 'kind' | 'values'>): boolean =>
   bookFieldsOf(row.kind).some(
     ({ key, type, counts }) =>
       (type === 'amount' || type === 'signed' || counts === 'price') &&

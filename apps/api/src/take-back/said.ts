@@ -4,6 +4,7 @@ import { D } from '@pb/calc';
 import type { BookKind, BookLink, BookValues } from '@pb/contracts';
 import type { Tx } from '@pb/db';
 import { normalizeName } from '@pb/validation';
+import { hasAmount } from '../book/currency.js';
 import { asKept, partsOf } from '../book/flows.js';
 import { HELD_FIGURES } from '../book/plan-held.js';
 import { KEPT_OF_QUARTER } from '../book/plan-quarters.js';
@@ -310,9 +311,23 @@ async function paymentsSaid(
   return out;
 }
 
-/** Whether a row says a fact of a record as this file changed it there. */
+/**
+ * Whether a row says a fact of a record as this file changed it there: by a field, by the name it
+ * goes by, by what it was found under, as an investment by its company or by its number alone, or
+ * by an amount of the record itself, which is in its currency.
+ */
 function saysFact(row: TakenInRow, record: ChangedRow, isAbout: boolean): boolean {
   const { kind, given, links } = row.payload;
+  const goesBack = (column: string): boolean => record.columns.get(column)?.what === 'back';
+  const named = new Set(
+    links.flatMap(({ recordId }) => (recordId === null ? [] : [`"${recordId}"`])),
+  );
+  if ([...record.columns.values()].some((goes) => goes.what === 'back' && named.has(goes.from)))
+    return true;
+  const isNumberAll =
+    given.includes('investmentNumber') && !given.includes('company') && !given.includes('fund');
+  if (isNumberAll && goesBack('investment_number')) return true;
+  if (isAbout && goesBack('currency') && hasAmount(row.payload)) return true;
   const facts = FACTS[record.table] ?? {};
   const name = record.columns.get('name');
   const calls = (now: string): boolean =>

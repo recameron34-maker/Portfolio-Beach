@@ -55,7 +55,7 @@ const idsIn = (row: Row): string[] => idsOfImage(row.image);
 /**
  * The rows that stay with each: what it names of what is new, also where something else gave it
  * another one since, for that is what it goes back to once the later one is taken back; what it was
- * joined with; and what tables.ts says of them all.
+ * joined with or entered under (rests.ts); and what tables.ts says of them all.
  */
 function mates(
   fresh: readonly (Row | AddedRow)[],
@@ -63,7 +63,7 @@ function mates(
   together: ReadonlyMap<RowKey, readonly RowKey[]>,
 ): (row: Row | AddedRow) => Row[] {
   const byId = new Map(fresh.map((row) => [row.id, row]));
-  const byKey = new Map(fresh.map((row) => [row.key, row]));
+  const byKey = new Map(all.map((row) => [row.key, row]));
   const parts = new Map<RowKey, Row[]>();
   const slots = new Map<string, Row[]>();
   const slotOf = (row: Row): string | null => {

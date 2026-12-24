@@ -17,9 +17,9 @@ import {
   writtenElsewhere,
 } from './catalog.js';
 import { asOnRecord, changedOnTrail, changesByEvents } from './events.js';
-import { goesBackTo } from './stack.js';
+import { goesBackTo, standsSince } from './stack.js';
 import type { GoesBack, Step, TakenBack } from './stack.js';
-import { BOOKKEEPING, OUT_TABLE_NAMES, keyOf, mayBeTakenOut } from './tables.js';
+import { BOOKKEEPING, OUT_TABLE_NAMES, keyOf, mayBeTakenOut, partsOfKey } from './tables.js';
 import type { OutTableName, RowKey } from './tables.js';
 
 /*
@@ -447,4 +447,32 @@ export async function writtenWhen(
     for (const { id, at } of found.rows) out.set(keyOf(table, id), Number(at));
   }
   return out;
+}
+
+/**
+ * Since when a row says what it says today in all of some of its columns, for rows of these tables:
+ * since a file or a join gave it the last of them, or since it was written.
+ */
+export async function sayingSince(
+  tx: Tx,
+  { times, fileAt, corrections, joins }: Written,
+  keys: Iterable<RowKey>,
+): Promise<(key: RowKey, columns: readonly string[]) => number> {
+  const asked = [...new Set(keys)].map(partsOfKey);
+  const when = await writtenWhen(tx, asked);
+  const known: Known = { times, corrections, defaults: await defaultsOf(tx) };
+  const giving = new Set([...fileAt.keys(), ...joins.map(({ at }) => at)]);
+  const steps = new Map<RowKey, ReadonlyMap<string, readonly Step[]>>();
+  for (const table of await withHistory(tx)) {
+    const ids = asked.flatMap((row) => (row.table === table ? [row.id] : []));
+    if (ids.length === 0) continue;
+    for (const [id, own] of await stepsOf(tx, table, known, ids)) steps.set(keyOf(table, id), own);
+  }
+  return (key, columns) => {
+    const given = columns.flatMap((column) => {
+      const at = standsSince(steps.get(key)?.get(column) ?? [], corrections);
+      return at !== null && giving.has(at) ? [at] : [];
+    });
+    return Math.max(when.get(key) ?? 0, ...given);
+  };
 }
