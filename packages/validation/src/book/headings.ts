@@ -316,10 +316,14 @@ function matchesOf(kind: BookKind, heading: Heading): readonly HeadingMatch[] {
   }
   return found;
 }
+/** More letters than a heading over a column has. */
+const LONGEST_HEADING = 250;
 /** The results of a company, which are kept for twelve months, where the heading says how long they run. */
 const RESULTS: ReadonlySet<string> = new Set(['revenueLtm', 'ebitdaLtm']);
 function overTime(kind: BookKind, heading: Heading): readonly HeadingMatch[] | null {
   if (kind !== 'quarter' || heading.key.split(' ').includes('ltm')) return null;
+  // Each time named in a remark over a table would be taken off in turn, and each rest looked up twice.
+  if (heading.text.length > LONGEST_HEADING) return null;
   const apart = apartFromTime(heading.text);
   if (apart === null) return null;
   const found = matchesOf(kind, readHeading(apart.rest));
