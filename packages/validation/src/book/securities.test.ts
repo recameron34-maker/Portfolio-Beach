@@ -179,6 +179,44 @@ describe('a schedule by security', () => {
     ]);
   });
 
+  it('has the company in the column that names companies, also where it is named less often', () => {
+    // The company stands on the first of its lines and on its total, the security on every line.
+    const reading = readSheets(
+      gridOf('30 Sep 2026', [
+        ['Cost and fair value by security, Sample Beach Co-Invest I, L.P.'],
+        ['September 30, 2026, USD'],
+        [],
+        ['Investment', 'Security', 'Bought', 'Cost', 'Fair value'],
+        [
+          'Trial Cedar Holdings',
+          'Class A units',
+          dateCell('2022-04-14'),
+          '14,500,000',
+          '26,900,000',
+        ],
+        ['', 'Class B preferred', dateCell('2022-04-14'), '2,000,000', '2,900,000'],
+        ['Trial Cedar Holdings total', '', '', '16,500,000', '29,800,000'],
+        ['Demo Foundry Group', 'Common shares', dateCell('2023-09-18'), '12,000,000', '16,000,000'],
+        ['', 'Common shares', dateCell('2024-02-09'), '2,500,000', '3,250,000'],
+        ['Demo Foundry Group total', '', '', '14,500,000', '19,250,000'],
+        ['Total', '', '', '31,000,000', '49,050,000'],
+      ]),
+    );
+    const sheet = sheetOf(reading);
+    expect(sheet.columns.map(({ letter, field }) => `${letter} ${field ?? '-'}`)).toEqual([
+      'A company',
+      'B -',
+      'C entryDate',
+      'D cost',
+      'E value',
+    ]);
+    expect(rowLines(reading)).toEqual([
+      `5 holding: company Trial Cedar Holdings A5, entryDate 2022-04-14 C5, cost 16500000.00 D5:D6, value 29800000.00 E5:E6, ${AROUND}`,
+      `8 holding: company Demo Foundry Group A8, entryDate 2023-09-18 C8, cost 14500000.00 D8:D9, value 19250000.00 E8:E9, ${AROUND}`,
+    ]);
+    expect(rowSays(reading).filter((line) => line.includes('error'))).toEqual([]);
+  });
+
   it('can have a line for the company with its securities under it', () => {
     const rows = (cost: string): string[][] => [
       ...TITLES,

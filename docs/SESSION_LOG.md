@@ -3272,3 +3272,24 @@ The second reviews of the parts that were live ended while the sales part was be
 **Verified.** The numbers of the last run are in the pull request. Every cell of 102 files was compared with its page, and the data workbook with the portal's own answers: no difference. Loaded into an empty book, the data workbook comes back equal but for approved or closed deals and second base cases, which wait for a decision, and quarters whose books close some days early, which are read as the quarter end.
 
 **Left open.** The files were not opened in Excel or Power BI, which are not available here. My work has no download, and notes, tasks, documents and the steps of a deal are not in the file of everything. The words of a document's own text are searched in its first 2,000 characters. Two brochures and the tour video still speak of a CSV export. The other points are in `docs/handoff/plan-86/left.md`.
+
+
+### Session 77 (2026-12-23): issue 86, the file reader takes no rubbish (decision 0041 D51, the first part)
+
+**What was asked.** The owner's team loads its own spreadsheets. Most of what a team keeps holds no record of the portal, and most people press the button without reading every line. Four people who did not know the reader's rules wrote 491 made-up files (711 sheets) as such a team keeps them. The reader read 486 of the sheets, and offered 2,545 records.
+
+**What was wrong.** Task lists, bank accounts and bills became deals, investments or payments. Tables that add the book up by sector, year or sponsor became values of a company called after the file. A proposal the committee had declined became a commitment. The size of a deal on offer was taken for our own amount. What a sponsor's fund holds became ours. A call with its fee and its total on one row was counted twice, and today's value at the end of the working of a return was money received.
+
+**What changed.** Five builders took one theme each, in a working copy of their own, and every rule has a test that failed first:
+
+- *Lists about something else* are named and left alone: about forty kinds, told by three signs or more. From a list of people only those at sponsors are offered. What a client paid in or is worth is no investment.
+- *Days, periods and amounts:* our own amount and not the one on offer; a value brought forward on its own day; one, three or nine months not as twelve; the final value before an estimate.
+- *Names and totals:* a title is weighed part by part, words of a file such as "backup" are no names, and a last line that adds up all the others is their total under any name. What stands under a total is left out.
+- *Payments:* each once, on the day the money moved, as money paid or received.
+- *Sums, and figures that are not ours:* what cuts the book by something, what stands under dates and is no figure of an investment, the totals of our own vehicles, and what a sponsor's fund holds.
+
+**Joined.** The five touched the same places in the reader. Where two of them had a rule for the same thing it is one rule now, and four rules were added while joining: rows of nothing but our own vehicles hold nothing to record; the one investment a list is about is told from its title; the allocation of a deal to our vehicles is read as holdings; a page with labels never takes its name from the file.
+
+**Verified.** The numbers of the last run are in the pull request. Of the same 711 sheets the reader now reads 376 and offers 1,759 records. Four people with fresh eyes go through every one of the files before the second part is released, and their counts stand in that pull request.
+
+**Left open.** Tables with the vehicles, clients, companies, funds, years or days across the top are still left out with words: the second part. The reader has no clock, so a day still to come raises no doubt. Revenue by quarter that does not say how long it covers is still read as twelve months, with a request to check it. A vehicle of ours that is called like any sponsor's fund, with nothing else on the sheet that says it is ours, gets a question it did not get before. Names already on record cannot help the reader yet.

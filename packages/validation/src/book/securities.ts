@@ -22,6 +22,10 @@ const OVER_SECURITIES = keysOf(
     'instrument|instrument type|type of instrument|instrument description|share class|' +
     'class of shares|class of stock|class of units|share type|tranche',
 );
+/** Headings over which round or which purchase a row is: parts of a position like its securities. */
+const OVER_ROUNDS = keysOf(
+  'round|financing round|funding round|investment round|cheque|purchase|lot',
+);
 
 /** Words of which one must be there for a name to be that of a security. */
 const SAYS_SO = new Set(
@@ -113,12 +117,14 @@ export function withSecurities(found: Recognition, table: GridTable): Recognitio
   }
   const security = found.columns.find((use) => {
     if (use === company || (use.field !== null && use.field !== 'note')) return false;
-    return OVER_SECURITIES.has(use.column.heading.key) || mostAre(texts(use), isSecurity);
+    const { key } = use.column.heading;
+    return OVER_SECURITIES.has(key) || OVER_ROUNDS.has(key) || mostAre(texts(use), isSecurity);
   });
   if (security === undefined || texts(security).length === 0) return found;
   const part: ColumnUse = { ...security, part: 'own' };
   if (part.field === null) {
-    part.reason = `it says which security each row is, ${ADDED_UP}`;
+    const what = OVER_ROUNDS.has(part.column.heading.key) ? 'round' : 'security';
+    part.reason = `it says which ${what} each row is, ${ADDED_UP}`;
     delete part.unknown;
   }
   return { ...found, columns: found.columns.map((use) => (use === security ? part : use)) };
