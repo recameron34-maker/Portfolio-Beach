@@ -684,7 +684,8 @@ function readQuantity(field: BookField, cell: BookCell, style: ColumnStyle): Cel
   if (parts?.suffix !== null || (counts !== 'shares' && parts.unit !== null)) return refused;
   // "EUR 0.92" beside the euro is how many of them a dollar bought, and no rate of this record.
   if (counts === 'rate' && money !== null && !isSameCurrency(money, 'USD')) return refused;
-  const settled = settledNumber(parts, style);
+  // One unit of no currency is worth a thousand dollars, so 1,084 is a little more than one.
+  const settled = counts === 'rate' ? ratio(parts, style) : settledNumber(parts, style);
   if (settled === null) return { value: null, question: 'decimalMark' };
   // The unit of the amounts is none of the shares: only their own heading and the cell state one.
   const number = D(withoutNoise(settled)).times(parts.unit ?? style.unit);
@@ -1325,11 +1326,13 @@ const FIGURES: ReadonlySet<BookField['type']> = new Set([
 export function readCell(
   field: BookField,
   cell: BookCell,
-  style: ColumnStyle,
+  column: ColumnStyle,
   context: ValueContext,
 ): CellReading {
   if (cell.kind === 'empty') return GAP;
   if (!FIGURES.has(field.type) && cell.text.trim().toLowerCase() === 'nil') return GAP;
+  // A workbook's own number has a point, whatever mark the texts of its column are written with.
+  const style: ColumnStyle = cell.kind === 'number' ? { ...column, mark: 'point' } : column;
   switch (field.type) {
     case 'amount':
       return readAmount(cell, style, false);

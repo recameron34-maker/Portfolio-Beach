@@ -154,3 +154,10 @@ export function isWrongWayRound(currency: string, dollars: string, day: string):
     return (currency !== 'EUR' || day >= EURO_OVER_SINCE) && rate.lt(LEAST_OVER);
   return rate.gt(MOST_UNDER[currency] ?? '1');
 }
+
+/** More dollars than a unit of any of them has been worth in this century: the dinar of Kuwait came to 3.8. */
+const MORE_THAN_ANY = '5';
+
+/** Whether a rate is more than a unit of any currency has been worth, so that its point has slipped or it is in cents. */
+export const isMoreThanAny = (currency: string, dollars: string): boolean =>
+  CODES.has(currency) && D(dollars).gt(MORE_THAN_ANY);

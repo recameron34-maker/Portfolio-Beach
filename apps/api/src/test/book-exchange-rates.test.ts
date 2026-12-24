@@ -237,6 +237,25 @@ describe('exchange rates from a file', () => {
       ...['changed', 'new'],
     ]);
   });
+
+  it('ask about one that is more than a unit of any currency was worth, the first one too', async () => {
+    // The first rate of a currency has no other beside it, and a list in cents has only its like.
+    const read = await ops.read([
+      rateOf('GBP', '2024-06-30', '12.93'),
+      rateOf('CHF', '2024-06-30', '112.83'),
+      rateOf('CHF', '2024-09-30', '118.21'),
+      rateOf('KWD', '2024-06-30', '3.2612'),
+    ]);
+    const tooMuch = (currency: string, dollars: string): string[] => [
+      `This says that one ${currency} was worth ${dollars} US dollars, more than a unit of any currency has been. Check the point.`,
+    ];
+    expect(read.rows.map((row) => said(row, 'warning'))).toEqual([
+      tooMuch('GBP', '12.93'),
+      tooMuch('CHF', '112.83'),
+      tooMuch('CHF', '118.21'),
+      [],
+    ]);
+  });
 });
 
 describe('the form of an exchange rate', () => {

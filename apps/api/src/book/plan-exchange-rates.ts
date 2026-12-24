@@ -1,6 +1,6 @@
 import { D, RATES_ARE_IN, daysBetween } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
-import { isWrongWayRound } from '@pb/validation';
+import { isMoreThanAny, isWrongWayRound } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
 import { joinList } from '../common/format.js';
 import { finding, hasError, labelOf } from './model.js';
@@ -30,9 +30,15 @@ const OF_THE_DOLLAR = 'rate_of_the_dollar';
 const WRONG_WAY = 'wrong_way_round';
 const ONE_FOR_ONE = 'one_for_one';
 const FAR_FROM_OTHERS = 'far_from_others';
+const MORE_THAN_ANY = 'more_than_any';
 
 /** What of a rate looks like a slip: a file shows it before it is added, a form asks about it first. */
-export const RATE_DOUBTS: ReadonlySet<string> = new Set([WRONG_WAY, ONE_FOR_ONE, FAR_FROM_OTHERS]);
+export const RATE_DOUBTS: ReadonlySet<string> = new Set([
+  WRONG_WAY,
+  ONE_FOR_ONE,
+  FAR_FROM_OTHERS,
+  MORE_THAN_ANY,
+]);
 
 function linkRate(plan: Plan, row: DraftRow): void {
   plan.notYet(row, 'date');
@@ -161,7 +167,8 @@ interface Rate extends Pick<RateOnRecord, 'date'> {
 /**
  * A rate that is many times the ones before and after it is asked about: the point slipped, or the
  * row names another currency. One that agrees with either neighbour is left alone, so a slip in one
- * row is not laid at the door of the next.
+ * row is not laid at the door of the next. The first rate of a currency has no neighbour and a list
+ * in cents has only its like, so one no currency has reached is asked about in any case.
  */
 function askAboutFarOnes(plan: Plan): void {
   const byCurrency = new Map<string, Map<string, Rate>>();
@@ -190,15 +197,23 @@ function askAboutFarOnes(plan: Plan): void {
           ? []
           : [other],
       );
-      if (beside.length === 0 || !beside.every((other) => isFar(rate, other))) return;
-      const those = joinList(beside.map(({ date, dollars }) => `${dollars} on ${fmtDate(date)}`));
-      finding(
-        row,
-        'warning',
-        FAR_FROM_OTHERS,
-        `This is far from the nearest rate${beside.length === 1 ? '' : 's'} of ${currency}: ${those}. Check the point and the currency.`,
-        'dollars',
-      );
+      if (beside.length > 0 && beside.every((other) => isFar(rate, other))) {
+        const those = joinList(beside.map(({ date, dollars }) => `${dollars} on ${fmtDate(date)}`));
+        finding(
+          row,
+          'warning',
+          FAR_FROM_OTHERS,
+          `This is far from the nearest rate${beside.length === 1 ? '' : 's'} of ${currency}: ${those}. Check the point and the currency.`,
+          'dollars',
+        );
+      } else if (isMoreThanAny(currency, rate.dollars))
+        finding(
+          row,
+          'warning',
+          MORE_THAN_ANY,
+          `This says that one ${currency} was worth ${rate.dollars} US dollars, more than a unit of any currency has been. Check the point.`,
+          'dollars',
+        );
     });
   }
 }

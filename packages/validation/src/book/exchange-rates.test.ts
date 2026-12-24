@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   columnLines,
+  dateCell,
   drawnSheet,
+  gridOf,
   readSheets,
   rowLines,
   saidLines,
@@ -9,7 +11,7 @@ import {
   skippedLines,
 } from './fixtures.js';
 import type { BookFileReading } from './reading.js';
-import { isWrongWayRound } from './currencies.js';
+import { isMoreThanAny, isWrongWayRound } from './currencies.js';
 import { readCell, PLAIN_STYLE } from './values.js';
 import { bookField } from './kinds.js';
 import { rateHeading } from './rate-words.js';
@@ -52,6 +54,23 @@ describe('a sheet of exchange rates', () => {
     expect(reading.rows.flatMap(({ findings }) => findings)).toEqual([]);
     // The currency is what each rate is of. No amount stands on the sheet to be in one.
     expect(saidLines(sheetOf(reading))).toEqual([]);
+  });
+
+  it.each([
+    ['a number of the workbook', '1.293', 'number'],
+    ['a text with a point', '1.293', 'text'],
+    ['a text with a comma', '1,293', 'text'],
+  ] as const)('takes three places for what they are in %s, and asks nothing', (_, text, kind) => {
+    // One unit of no currency is worth a thousand dollars.
+    const reading = readSheets(
+      gridOf('Rates', [
+        ['Date', 'Currency', 'Rate to USD'],
+        [dateCell('2026-06-30'), 'GBP', { text, kind, percent: false }],
+        [dateCell('2026-09-30'), 'GBP', { text, kind, percent: false }],
+      ]),
+    );
+    expect(sheetOf(reading)).toMatchObject({ kind: 'exchange_rate', needs: [] });
+    expect(ratesOf(reading)).toEqual(['2026-06-30 GBP 1.293', '2026-09-30 GBP 1.293']);
   });
 
   it.each([
@@ -346,6 +365,16 @@ describe('a rate the other way round', () => {
       expect(isWrongWayRound(currency, given, '2026-09-30'), `${currency} ${given}`).toBe(false);
     // A euro was worth less than a dollar in its first years.
     expect(isWrongWayRound('EUR', '0.86', '2001-06-30')).toBe(false);
+  });
+});
+
+describe('a rate no currency has reached', () => {
+  it('is told by the most that a unit of any was worth', () => {
+    for (const given of ['5.01', '10.832', '1293'])
+      expect(isMoreThanAny('EUR', given), given).toBe(true);
+    for (const given of ['5', '3.8', '0.0067'])
+      expect(isMoreThanAny('KWD', given), given).toBe(false);
+    expect(isMoreThanAny('XXX', '1293')).toBe(false);
   });
 });
 
