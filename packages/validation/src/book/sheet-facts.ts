@@ -15,6 +15,7 @@ import {
 } from './headings.js';
 import type { DayNamed, Heading } from './headings.js';
 import { MADE_LABEL } from './heading-words.js';
+import { inBrackets } from './in-brackets.js';
 import {
   AS_OF_KEY,
   fieldOfLabel,
@@ -24,6 +25,7 @@ import {
   saysSomething,
 } from './labels.js';
 import {
+  allowsAnother,
   isPairOfCurrencies,
   measureIn,
   measureOf,
@@ -83,6 +85,8 @@ export interface OpenDay {
 export interface StatedCurrency extends Fact {
   /** It is said over this very table, where two that differ cannot both be true. */
   isOver?: boolean;
+  /** The line says itself that some of the rows can be in another: "USD 000s unless noted". */
+  butNotAll?: true;
 }
 
 export interface SheetFacts {
@@ -121,6 +125,8 @@ export interface SheetFacts {
   names: NamedFact[];
   /** What is left of them and only says what a sheet is: a name where the file lists it, and else none. */
   phrases?: readonly NamedFact[];
+  /** What the titles have in brackets, where a vehicle can stand behind the company. */
+  inside?: readonly Fact[];
   /** Figures beside a label over the table, by the label: of all its rows together, most often. */
   figures: readonly Fact[];
   /** The titles of a table that was put together, and has none of its own. */
@@ -566,7 +572,11 @@ export function factsAround(
   const measure = (said: Measure, words: string, from: string, isOver = false): void => {
     if (said.unit !== null)
       units.push({ unit: said.unit, value: unmarked(words, ' ()[]'), from, isOver });
-    if (said.currency !== null) currencies.push({ value: said.currency, from, isOver });
+    if (said.currency !== null)
+      currencies.push({
+        ...{ value: said.currency, from, isOver },
+        ...(allowsAnother(words) ? { butNotAll: true } : {}),
+      });
     if (said.oddUnit !== null) unread.unit ??= { value: said.oddUnit, from };
     if (said.noCurrency !== null) unread.currency ??= { value: said.noCurrency, from };
   };
@@ -633,10 +643,13 @@ export function factsAround(
   }
   const names: NamedFact[] = [...titled];
   const phrases: NamedFact[] = [];
+  const inside: Fact[] = [];
   for (const line of lines) {
     measure(measureIn(line.text), line.text, line.from, line.isOver);
     readDays(line, kind, '', found);
     if (line.where === 'note') continue;
+    if (line.where === 'title')
+      inside.push(...inBrackets(line.text).map((value) => ({ value, from: line.from })));
     for (const { name: value, whole, isOfSheet } of namesIn(line)) {
       const fact = {
         value,
@@ -685,6 +698,7 @@ export function factsAround(
     labelled,
     names,
     phrases,
+    inside,
     figures,
     ...(signs === undefined ? {} : { signs }),
   };

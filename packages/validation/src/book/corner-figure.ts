@@ -2,7 +2,8 @@ import type { Blocks, Part } from './across-blocks.js';
 import type { Contents } from './contents.js';
 import { figureOf } from './figures.js';
 import type { Words } from './figures.js';
-import { readHeading } from './headings.js';
+import { isOverFigures, readHeading } from './headings.js';
+import type { Heading } from './headings.js';
 import type { TableColumn } from './table.js';
 import { partiesUnder } from './whose.js';
 
@@ -23,6 +24,17 @@ export function figureInTheCorner(
   if (Math.max(cells.numbers, cells.dates) * 2 > cells.filled) return null;
   if (partiesUnder(heading).length > 0 || figureOf(heading) === null) return null;
   return { text: heading.text, from: `the heading in ${cell}`, loose: false };
+}
+
+/**
+ * Whether the words in the corner are over the names of figures, so that every row says itself what
+ * the amounts under the names are: "LTM 30 September 2026, $m" over revenue, EBITDA and net debt.
+ * Where no record keeps any of them, there is nothing to read: margins and cover ratios.
+ */
+export function isOverItsFigures(corner: Heading, labels: Iterable<string>): boolean {
+  if (!isOverFigures(corner)) return false;
+  const figures = [...labels].flatMap((label) => figureOf(readHeading(label)) ?? []);
+  return figures.length > 1 && figures.some(({ is }) => is !== 'left out');
 }
 
 /**

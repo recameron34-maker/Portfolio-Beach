@@ -4,7 +4,7 @@ import { isHowMany } from './cuts.js';
 import { ofVehicle } from './facts-page.js';
 import { COUNTS_THEM } from './heading-words.js';
 import { isOfInvestors } from './kept-nowhere.js';
-import { wordsOfName } from './names.js';
+import { isInitialsOf, wordsOfName } from './names.js';
 import type { FileNames } from './names.js';
 import type { ColumnUse, Recognition } from './recognize.js';
 import { isTotalName } from './rows.js';
@@ -103,18 +103,6 @@ function hasNamesLeft(table: GridTable, columns: readonly ColumnUse[]): boolean 
   });
 }
 
-/** Whether a short name is made of the first letters of another: "SBCI II" of "Sample Beach Co-Invest II". */
-function isShortFor(short: string, name: string): boolean {
-  const [letters = '', ...rest] = wordsOfName(short);
-  const words = wordsOfName(name.replaceAll('-', ' '));
-  const initials = words.slice(0, letters.length).map((word) => word.charAt(0));
-  return (
-    letters.length > 1 &&
-    initials.join('') === letters &&
-    rest.every((word) => words.includes(word))
-  );
-}
-
 /** Whether every word of a name stands in some text. */
 function hasWords(text: string, name: string): boolean {
   const words = new Set(wordsOfName(text));
@@ -177,7 +165,7 @@ export function ownTotals(
     ({ value }) =>
       !isOwn(value) &&
       !IN_A_NOTE.test(value) &&
-      !(own !== undefined && isShortFor(value, own.value)),
+      !(own !== undefined && isInitialsOf(value, own.value)),
   );
   if (others.some(({ value, from }) => hasForm(value) || trustOf({ value, from }) === 0))
     return null;

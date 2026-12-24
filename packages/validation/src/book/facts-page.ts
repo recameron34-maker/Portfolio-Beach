@@ -419,18 +419,19 @@ function partiesOf({ columns }: GridTable, { orCould }: { orCould: boolean }): S
   return parties;
 }
 
+/** Which of the three a list of the file has a name as. */
+const listedAs = ({ value, whole }: NamedFact, names: FileNames): BookParty | undefined =>
+  (['company', 'fund', 'vehicle'] as const).find(
+    (party) => names.has(party, value) || (whole !== undefined && names.has(party, whole)),
+  );
+
 /**
  * What a name is of: by the lists of the file, by its form, else a company. "Terms" and "Details"
  * are what a page is called, and name nobody.
  */
-function partyOf(
-  { value, whole }: NamedFact,
-  names: FileNames,
-  isGuessed: boolean,
-): BookParty | null {
-  const isListed = (party: BookParty): boolean =>
-    names.has(party, value) || (whole !== undefined && names.has(party, whole));
-  const listed = (['company', 'fund', 'vehicle'] as const).find(isListed);
+function partyOf(fact: NamedFact, names: FileNames, isGuessed: boolean): BookParty | null {
+  const { value } = fact;
+  const listed = listedAs(fact, names);
   if (listed !== undefined) return listed;
   if (isOurs(value)) return 'vehicle';
   if (isFundLike(value)) return 'fund';
@@ -620,7 +621,13 @@ export function recognizePage(
     if (!found.use) return { recognition: { ...found, columns: [] }, turned: null, labels: 0 };
   }
   const isLeftOut = (context.choice?.leaveOut ?? []).includes(rowOf(page) + 1);
-  const taken = over.filter(({ party }) => bookField(kind, party) !== undefined);
+  // A file is named in a hurry: what stands there alone tells what the page is, and is asked about
+  // before it goes on record (names-around.ts), unless a list of the file has it.
+  const taken = over.filter(
+    ({ party, fact }) =>
+      bookField(kind, party) !== undefined &&
+      (trustOf(fact) < 2 || listedAs(fact, names) !== undefined),
+  );
   const said = [...factsAround(table, kind, context.fileName).labelled.keys()].filter(
     (key) => bookField(kind, key) !== undefined,
   );
