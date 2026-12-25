@@ -278,6 +278,18 @@ describe('the menu in the styles (decision 0046)', () => {
   });
 });
 
+describe('what stands in for a list while it loads', () => {
+  it('has rows as high as the rows that replace them, whatever the spacing', () => {
+    const css = readFileSync(resolve(__dirname, '../styles.css'), 'utf8');
+    expect(css).toMatch(
+      /\.pb-table td,\s*\.pb-table th\[scope='row'\] \{\s*padding: var\(--pb-cell-py\) /,
+    );
+    expect(css).toMatch(
+      /\.pb-skeleton-row \{[^}]*height: calc\(var\(--pb-text-md-lh\) \+ 2 \* var\(--pb-cell-py\)\);/,
+    );
+  });
+});
+
 describe("the firm's own logo in the styles (decision 0046)", () => {
   const src = [resolve('apps/web/src'), resolve('src')].find((dir) =>
     existsSync(join(dir, 'styles.css')),

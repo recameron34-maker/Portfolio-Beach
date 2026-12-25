@@ -2096,7 +2096,7 @@ body > .fui-FluentProvider::before {
   display: flex;
   align-items: center;
   gap: var(--pb-space-5);
-  height: 32px;
+  height: calc(var(--pb-text-md-lh) + 2 * var(--pb-cell-py));
   border-bottom: 1px solid var(--pb-hairline);
 }
 .pb-skeleton-row > .pb-skeleton-bar {
