@@ -735,6 +735,47 @@ const outOfReach = (page) =>
   });
 
 /**
+ * Opens every list of the form or page before the person and looks at it. A list opens under its
+ * field or over it: never beside it, at the far end of the page, and never out of the window. And
+ * the page stays where it is.
+ */
+async function openLists(person, where) {
+  const { page } = person;
+  // The page behind a panel is out of reach, and its lists with it. A plain list is the browser's.
+  const lists = page.getByRole('combobox').and(page.locator('[role="combobox"]'));
+  for (const list of await lists.all()) {
+    if (!(await list.isVisible()) || !(await list.isEnabled())) continue;
+    await list.scrollIntoViewIfNeeded();
+    const before = await page.evaluate(() => globalThis.scrollY);
+    await list.click();
+    // One that takes several answers opens as a menu of things to tick.
+    const choices = page.getByRole('listbox').or(page.getByRole('menu')).first();
+    // What is typed freely only suggests: with nothing on record like it, no list opens.
+    const isTyped = await list.evaluate((it) => it.matches('input'));
+    const nothing = page.locator('[role="listbox"]:not(:has([role="option"]))');
+    await (isTyped ? choices.or(nothing).first() : choices).waitFor({ state: 'attached' });
+    if (isTyped && !(await choices.isVisible()) && (await nothing.count()) > 0) continue;
+    await choices.waitFor();
+    await look(person, `a list of ${where}`);
+    const fault = await list.evaluate((it, scrolled) => {
+      const field = (it.closest('.fui-Dropdown, .fui-Combobox') ?? it).getBoundingClientRect();
+      const box = globalThis.document
+        .querySelector('[role="listbox"], [role="menu"]')
+        .getBoundingClientRect();
+      if (Math.abs(globalThis.scrollY - scrolled) > 1) return 'the page jumps when a list opens';
+      if (box.left >= field.right - 1 || box.right <= field.left + 1)
+        return 'a list opens beside its field';
+      return box.top < -1 || box.bottom > globalThis.innerHeight + 1
+        ? 'a list opens out of the window'
+        : null;
+    }, before);
+    if (fault !== null) wrongHere(where, fault);
+    await page.keyboard.press('Escape');
+    await choices.waitFor({ state: 'hidden' });
+  }
+}
+
+/**
  * Opens every form that the page has a button for, looks at it with each of its lists open, and
  * leaves it by its Cancel. The buttons of a record stand on each of its tabs: `opened` holds what
  * was opened before, and is not opened again.
@@ -768,28 +809,15 @@ async function everyForm(person, address, opened) {
     const what = await answer;
     if (what !== 'a form') {
       if (what === 'nothing') wrongHere(where, 'it opens no form');
-      if (what === 'a page') await look(person, where);
+      if (what === 'a page') {
+        await look(person, where);
+        await openLists(person, where);
+      }
       await go(person, address);
       continue;
     }
     await look(person, where);
-    // The page behind a panel is out of reach, and its lists with it. A plain list is the browser's.
-    const lists = page.getByRole('combobox').and(page.locator('[role="combobox"]'));
-    for (const list of await lists.all()) {
-      if (!(await list.isVisible()) || !(await list.isEnabled())) continue;
-      await list.click();
-      // One that takes several answers opens as a menu of things to tick.
-      const choices = page.getByRole('listbox').or(page.getByRole('menu')).first();
-      // What is typed freely only suggests: with nothing on record like it, no list opens.
-      const isTyped = await list.evaluate((it) => it.matches('input'));
-      const nothing = page.locator('[role="listbox"]:not(:has([role="option"]))');
-      await (isTyped ? choices.or(nothing).first() : choices).waitFor({ state: 'attached' });
-      if (isTyped && !(await choices.isVisible()) && (await nothing.count()) > 0) continue;
-      await choices.waitFor();
-      await look(person, `a list of ${where}`);
-      await page.keyboard.press('Escape');
-      await choices.waitFor({ state: 'hidden' });
-    }
+    await openLists(person, where);
     try {
       await leave.click({ timeout: 10_000 });
     } catch (error) {
@@ -902,6 +930,11 @@ async function onPhone(phone) {
   const addresses = await menuOf(page);
   await menu.getByRole('link', { name: 'Portfolio', exact: true }).click();
   await main.getByRole('heading', { level: 1, name: 'Portfolio' }).waitFor();
+  // The longest form that is a page of its own: the lists at its end stand far down the page.
+  await go(phone, '/pipeline');
+  await main.getByRole('button', { name: 'New opportunity' }).first().click();
+  await main.getByRole('heading', { level: 1, name: 'New opportunity' }).waitFor();
+  await openLists(phone, '"New opportunity" on a phone');
   return everyPage(phone, addresses, (address) => look(phone, `${address} on a phone`));
 }
 

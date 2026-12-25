@@ -96,6 +96,7 @@
 /* The lines of the selected page, as the reader returned them: monospace, wrapped, scrolling inside
    a bounded block. */
 .pb-documents-page {
+  position: relative;
   margin: 0;
   padding: var(--pb-space-3) var(--pb-space-4);
   max-height: 480px;

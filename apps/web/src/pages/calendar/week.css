@@ -4,6 +4,7 @@
 /* A row for each person and a column for each day. The names keep their width and the days share
    the rest alike, so a column stands where it stood the week before. */
 .pb-week-frame {
+  position: relative;
   overflow-x: auto;
 }
 .pb-week {

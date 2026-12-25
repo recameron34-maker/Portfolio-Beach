@@ -309,6 +309,43 @@ describe('the styles', () => {
     expect([...new Set(used)].filter((name) => !given.has(name))).toEqual([]);
   });
 
+  it('hold in a frame that scrolls the words only a screen reader says: outside it they widen the page', () => {
+    // Such a word is placed by the nearest frame with a position. Where the frame that scrolls has
+    // none, a word beyond its edge ("today", over the last column of a week) is not cut off by it.
+    const rules = sources(/\.css$/).flatMap((text) =>
+      [...text.replaceAll(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{};]+)\{([^{}]*)\}/g)].flatMap(
+        ([, selectors = '', body = '']) =>
+          selectors.split(',').map((selector) => ({ selector: selector.trim(), body })),
+      ),
+    );
+    const placed = new Set(
+      rules
+        .filter(({ body }) => /position: (?:relative|sticky|absolute|fixed)/.test(body))
+        .map(({ selector }) => selector),
+    );
+    const scrolling = rules
+      .filter(({ body }) => /overflow(?:-[xy])?: (?:auto|scroll)/.test(body))
+      .map(({ selector }) => selector);
+    expect(scrolling.length).toBeGreaterThan(8);
+    // A form of a frame (".pb-table-wrap.is-tall") is placed as the frame itself is.
+    expect(
+      scrolling.filter((it) => !placed.has(it) && !placed.has(it.replace(/\.is-[a-z-]+$/, ''))),
+    ).toEqual([]);
+  });
+
+  it('make a field as high as the button and the list beside it, and as high as a finger needs', () => {
+    const text = sources(/styles\.css$/).join('\n');
+    expect([...text.matchAll(/--pb-field-h: ([^;]+);/g)].map(([, high]) => high)).toEqual([
+      'calc(20px + 12 * 1px)',
+      '44px',
+    ]);
+    // The kit says 32px, whatever the size of the words, and says it later than the styles of the
+    // app do: a rule of one class would lose.
+    expect(text).toMatch(
+      /:is\(\.fui-Input, [^)]+\):not\(\.pb-table \*\) \{\s*min-height: var\(--pb-field-h\);/,
+    );
+  });
+
   it('keep a file field in its frame: by itself Safari draws one wider than a dialog on a phone', () => {
     const fields = sources(/\.tsx$/).flatMap((text) =>
       [...text.matchAll(/<input\b(?:(?!\/>)[\s\S])*?type="file"(?:(?!\/>)[\s\S])*\/>/g)].map(
