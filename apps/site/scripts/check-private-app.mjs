@@ -303,15 +303,26 @@ async function look(person, where) {
       headed: [...main.querySelectorAll('h1')].some((heading) => heading.innerText.trim() !== ''),
       // Against the page itself, which leaves room for a scroll bar where the screen does not.
       sideways: root.scrollWidth - Math.round(root.getBoundingClientRect().width),
-      // What a form holds, against the form.
-      over: Math.max(
-        0,
-        ...parts
-          .slice(1)
-          .flatMap((form) => [form, ...form.querySelectorAll('*')])
-          .filter((it) => ['auto', 'scroll'].includes(globalThis.getComputedStyle(it).overflowX))
-          .map((it) => it.scrollWidth - it.clientWidth),
-      ),
+      // What a form holds, against the form: by how much it is wider, and which part of it is.
+      over: parts
+        .slice(1)
+        .flatMap((form) => [form, ...form.querySelectorAll('*')])
+        .filter((it) => ['auto', 'scroll'].includes(globalThis.getComputedStyle(it).overflowX))
+        .filter((it) => it.scrollWidth > it.clientWidth)
+        .map((it) => {
+          const edge = (one) => one.getBoundingClientRect().right;
+          const widest = [...it.querySelectorAll('*')].reduce((a, b) =>
+            edge(b) > edge(a) ? b : a,
+          );
+          const which = widest.closest('[class*="pb-"]') ?? widest;
+          return `${String(it.scrollWidth - it.clientWidth)} px wider than its frame, by <${widest.localName}> in ${which.className}`;
+        })[0],
+      // A button too low for its words, which then stand cut off.
+      cut: parts
+        .slice(1)
+        .flatMap((form) => [...form.querySelectorAll('button')])
+        .filter((it) => it.checkVisibility() && it.scrollHeight > it.clientHeight + 3)
+        .map((it) => it.innerText.replace(/\s+/g, ' ').trim())[0],
       odd: says(/\bundefined\b|\bNaN\b|\bnull\b|\[object Object\]/),
       unnamed: all('input, select, textarea').filter(
         (it) =>
@@ -330,7 +341,8 @@ async function look(person, where) {
   if (fitted > MOST_FITS) wrong.push(`its parts changed size ${String(fitted)} times over`);
   if (!seen.headed) wrong.push('it has no heading');
   if (seen.sideways > 0) wrong.push(`${String(seen.sideways)} px wider than the screen`);
-  if (seen.over > 0) wrong.push(`its form is ${String(seen.over)} px wider than its frame`);
+  if (seen.over !== undefined) wrong.push(`its form is ${seen.over}`);
+  if (seen.cut !== undefined) wrong.push(`a button cuts off its words: "${seen.cut}"`);
   if (seen.unnamed > 0) wrong.push(`fields without a name: ${String(seen.unnamed)}`);
   if (seen.odd !== undefined) wrong.push(`it says "${seen.odd}"`);
   if (seen.missing !== undefined) wrong.push(`it says "${seen.missing}"`);
@@ -808,11 +820,46 @@ async function giveToColleague(owner) {
   await look(owner, 'The week with what the team added');
 }
 
+const LOGO = '.pb-record-logo img';
+/** The picture came: a policy could refuse it. */
+const stands = (picture) => picture.evaluate((img) => img.decode());
+
+/**
+ * A file of logos (decision 0044): its list, then one picture for each name, as they are. Beside a
+ * company stands which of the managers shows it.
+ */
+function logosOf(picture, managers, companies) {
+  const part = (name, bytes) => {
+    const head = Buffer.alloc(30);
+    head.writeUInt32LE(0x04034b50, 0);
+    head.writeUInt32LE(bytes.length, 18);
+    head.writeUInt32LE(bytes.length, 22);
+    head.writeUInt16LE(name.length, 26);
+    return Buffer.concat([head, Buffer.from(name), bytes]);
+  };
+  const parts = [...managers, ...companies].map((_name, at) => part(`p/${at}.png`, picture));
+  let end = 0;
+  const pictures = parts.map(({ length }) => [(end += length) - picture.length, picture.length, 0]);
+  const list = {
+    format: 'portfolio-beach-logos-1',
+    made: '2026-12-24',
+    pictures,
+    managers: managers.map((name, at) => [name, at, []]),
+    companies: companies.map(([name, manager], at) => [name, managers.length + at, [manager]]),
+  };
+  return Buffer.concat([part('logos.json', Buffer.from(JSON.stringify(list))), ...parts]);
+}
+
+/** Light letters in the middle of an empty drawing that says its shape and not its size. */
+const LIGHT_LETTERS = Buffer.from(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><text x="60" y="210" font-size="40" fill="#fff" textLength="280">CEDAR HOLDINGS</text></svg>',
+);
+
 /** The firm's logo stands in this part of the page, and its picture came: a policy could refuse it. */
 async function logoIn(place) {
   const logo = place.getByRole('img', { name: 'Example Capital' });
   await logo.waitFor();
-  await logo.evaluate((picture) => picture.decode());
+  await stands(logo);
 }
 
 /**
@@ -992,12 +1039,76 @@ async function fullPortal() {
   await logoIn(page.getByRole('banner'));
   say('the logo that the owner gave stands at the top');
 
+  // The logos of sponsors and companies, from a made-up file: three names are sure, one is asked about.
+  await go(owner, '/data/logos');
+  const logos = logosOf(
+    picture,
+    ['Example Pine Partners', 'Example Oak Capital'],
+    [
+      ['Example Cedar Holdings', 0],
+      ['Example Maple', 1],
+    ],
+  );
+  await main
+    .getByLabel('File of logos')
+    .setInputFiles({ name: 'logos.zip', mimeType: 'application/zip', buffer: logos });
+  await main.getByText('It has the logos of 2 managers and 2 companies.').waitFor();
+  await main.getByText('3 of 5 sponsors and companies have a logo.').waitFor();
+  await main.getByRole('button', { name: /^Yes, use it/ }).click();
+  await main.getByText('4 of 5 sponsors and companies have a logo.').waitFor();
+  await look(owner, 'The logos');
+  // Pictures of their own, named as the records are: a drawing (SVG) is taken like any other.
+  const last = await main
+    .getByRole('table', { name: 'Without a logo' })
+    .getByRole('button', { name: /^Add a logo: / })
+    .getAttribute('aria-label');
+  const nameless = last?.replace('Add a logo: ', '');
+  await main.getByLabel('Many at once').setInputFiles([
+    { name: `${nameless}.svg`, mimeType: 'image/svg+xml', buffer: LIGHT_LETTERS },
+    { name: 'holiday.png', mimeType: 'image/png', buffer: picture },
+  ]);
+  await main.getByText(`1 logo added: ${nameless}.`).waitFor();
+  await main.getByText(/^Not used: holiday\.png\./).waitFor();
+  await main.getByText('5 of 5 sponsors and companies have a logo.').waitFor();
+  say('a picture of their own is taken by the name of its file');
+  await go(owner, '/portfolio');
+  await stands(
+    main
+      .getByRole('row', { name: /Example Cedar Holdings/ })
+      .locator(LOGO)
+      .first(),
+  );
+  await main.getByText('Example Cedar Holdings').first().click();
+  await main.getByRole('heading', { level: 1, name: 'Example Cedar Holdings' }).waitFor();
+  await main.getByRole('button', { name: 'Change the logo' }).click();
+  await page
+    .getByLabel('A picture of your own')
+    .setInputFiles({ name: 'cedar.svg', mimeType: 'image/svg+xml', buffer: LIGHT_LETTERS });
+  // Light letters on nothing: the drawing was cut to them, and stands on a dark ground.
+  const own = main.getByTestId('detail-banner').locator('.is-for-dark img');
+  await stands(own);
+  const [width, height] = await own.evaluate((img) => [img.naturalWidth, img.naturalHeight]);
+  assert.ok(width <= 480 && height <= 192, `the logo is ${width} by ${height}`);
+  assert.ok(width > 3 * height, `the drawing was not cut to what is seen: ${width} by ${height}`);
+  await look(owner, 'An investment with a logo of their own');
+  say('a logo is changed on the page of an investment');
+  await go(owner, '/sponsors');
+  await stands(
+    main
+      .getByRole('row', { name: /Example Pine Partners/ })
+      .locator(LOGO)
+      .first(),
+  );
+  say('a file of logos puts them beside the names of sponsors and companies');
+
   // Three look at every page at the same time, each in a browser of their own: what the phone
   // and the colleague see comes from the store alone.
   const [{ name: cookie, value }] = await owner.context.cookies();
   const session = `${cookie}=${value}`;
   const looked = await Promise.all([
-    everyPage(owner, await menuOf(page), (address) => look(owner, `${address} on a screen`)),
+    everyPage(owner, [...(await menuOf(page)), '/data/logos'], (address) =>
+      look(owner, `${address} on a screen`),
+    ),
     onPhone(await sit(office, PHONE, session)),
     asReader(await sit(office, SCREEN), office, link),
   ]);

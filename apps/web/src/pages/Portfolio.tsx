@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
@@ -20,6 +20,8 @@ import { derived, tokens } from '../app/theme.js';
 import { FilterField, FoldedFilters } from '../components/FilterFields.js';
 import { ListBar } from '../components/ListBar.js';
 import { ListSearch } from '../components/ListSearch.js';
+import { LogoContext } from '../components/record-logos.js';
+import { InvestmentLogo } from '../components/RecordLogo.js';
 import { Badge, Card, EmptyState, ErrorState, PageHeader, TabNav } from '../components/ui.js';
 import { gridThemes } from '../lib/grid.js';
 import { anyConverted, BOOK_CURRENCY, currencyName } from '../lib/currency-words.js';
@@ -134,19 +136,24 @@ const column = (
  * which one each has: every amount is in the book's all the same (docs/08 rule 19.2).
  */
 // eslint-disable-next-line react-refresh/only-export-components -- its own test reads the columns
-export const columnsFor = (narrow: boolean, mixed = false): ColDef<InvestmentSummary>[] => [
+export const columnsFor = (
+  narrow: boolean,
+  mixed = false,
+  logos = false,
+): ColDef<InvestmentSummary>[] => [
   column('number', { field: 'investmentNumber', width: 88, pinned: 'left' }),
   // A pinned column keeps its width (the grid flexes only the unpinned ones).
   column('company', {
     field: 'companyName',
     pinned: narrow ? null : 'left',
-    width: narrow ? 150 : 220,
+    width: narrow ? 150 : logos ? 284 : 220,
     minWidth: narrow ? 140 : 200,
     tooltipField: 'companyName',
     // On a phone the name wraps to a second line rather than end in an ellipsis: it is the column
     // that says which position a row is.
     wrapText: narrow,
     autoHeight: narrow,
+    ...(logos && !narrow ? { cellRenderer: CompanyCell } : {}),
   }),
   column('invested', {
     field: 'invested',
@@ -234,6 +241,16 @@ function markMoreAfter(frame: HTMLElement | null, api: GridApi<PositionsLine>): 
 /** How many of the filters stand in sight on a wide screen: the vehicle and the deal type. */
 const IN_SIGHT = 2;
 
+/** The company with its logo; a commitment to a fund has the logo of the fund's manager. */
+function CompanyCell({ data, value }: ICellRendererParams<InvestmentSummary, string>): ReactNode {
+  return (
+    <span className="pb-logo-cell">
+      {data === undefined ? null : <InvestmentLogo investment={data} />}
+      <span>{value}</span>
+    </span>
+  );
+}
+
 function StatusCell(p: ICellRendererParams<InvestmentSummary, boolean>): ReactNode {
   return p.value === true ? (
     <Badge tone="brand">Active</Badge>
@@ -311,7 +328,8 @@ export function PortfolioPage(): ReactNode {
   const log = useActionLog();
   const narrow = useNarrowScreen();
   const mixed = anyConverted(all.items);
-  const columns = useMemo(() => columnsFor(narrow, mixed), [narrow, mixed]);
+  const logos = useContext(LogoContext)?.hasAny === true;
+  const columns = useMemo(() => columnsFor(narrow, mixed, logos), [narrow, mixed, logos]);
   const isEmpty = all.first?.items.length === 0;
   const start = useNoneOnRecord(POSITIONS, isEmpty);
   const { sort, group } = address;

@@ -106,6 +106,12 @@ export function filesAt(
         body: bytes as Uint8Array<ArrayBuffer>,
       };
       const answer = await ask('saved', name, init, bytes.byteLength);
+      // The store answers in data. A page is somebody else's: a network that lets no file out says
+      // so in one, and not always with a status that means no.
+      if (answer.headers.get('content-type')?.startsWith('text/html') === true)
+        throw notAnswered(
+          'Something between this browser and the private store answered in its place, so the file is not kept. Try again, or from another network.',
+        );
       // Its status has said that the file is kept. The rest is read because a browser takes the
       // request for open until then, and ended it as a failed one when the time above was over.
       await answer.arrayBuffer().catch(() => null);

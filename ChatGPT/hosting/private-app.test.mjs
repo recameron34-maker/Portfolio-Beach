@@ -36,6 +36,7 @@ test('the full portal opens after sign-in, and its files and data stay behind it
     '/book/state',
     '/book/versions',
     '/logo',
+    '/logos',
     '/files/' + 'a'.repeat(64),
   ]) {
     const refused = await at.ask('GET', '/secret/team' + path);
@@ -235,6 +236,7 @@ test('the book is saved, read back and refused when someone saved in between', a
     organization: 'Example Capital',
     book: null,
     logo: null,
+    logos: 0,
   });
   assert.equal((await at.ask('GET', '/secret/team/book', { cookie })).status, 204);
   assert.equal((await save(at, cookie, 0, 'first')).status, 200);
@@ -538,6 +540,10 @@ test('every address answers each person as their access says, and nobody else at
     ['GET', '/logo', everyone],
     ['POST', '/logo', [403, 403, 403, 422]],
     ['POST', '/logo/remove', [403, 403, 403, 200]],
+    ['GET', '/logos', everyone],
+    ['POST', '/logos/pieces', [422, 422, 422, 422]],
+    ['POST', '/logos/picks', [403, 422, 422, 422]],
+    ['POST', '/logos/library', [403, 422, 422, 422]],
     ['GET', '/state', everyone],
     ['GET', '/published', everyone],
     ['GET', '/pulse', everyone],

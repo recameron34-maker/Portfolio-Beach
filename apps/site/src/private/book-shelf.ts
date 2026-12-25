@@ -1,8 +1,8 @@
 /*
  * The shelf of the private store (decision 0041, D3): every saved version of the book, every
- * uploaded file, and the firm's own logo (D46). It lives in the Durable Object that already holds
- * the seats (TeamBook in ChatGPT/hosting/team/store.mjs), adds six tables and changes none of those
- * that are there.
+ * uploaded file, the firm's own logo (D46), and what people said of the logos beside names (decision
+ * 0044). It lives in the Durable Object that already holds the seats (TeamBook in
+ * ChatGPT/hosting/team/store.mjs), adds eight tables and changes none of those that are there.
  *
  * It keeps bytes and never reads them: what a book says is the engine's business. A body is kept
  * in parts of 1 MB (one value may hold at most 8 MB, Cloudflare's limits page of 2026-11-13).
@@ -60,6 +60,26 @@ export interface FirmLogo {
   bytes: number;
 }
 
+/**
+ * What a person said of the logo beside a name: a piece of a kept file, or none. Everything else is
+ * matched by name in the page and not kept.
+ */
+export interface LogoPick {
+  /** What it is the name of, and the name as the page compares it. */
+  record: string;
+  picture: string | null;
+  at: number;
+  by: string;
+}
+/** The logos of sponsors and companies (decision 0044). */
+export interface Logos {
+  /** The file they are looked up in, or null while there is none. */
+  library: FirmLogo | null;
+  picks: LogoPick[];
+  /** Goes up with every change, so that an open page hears of it. */
+  changed: number;
+}
+
 /** A megabyte as a file manager counts it, so a file that reads "24 MB" there fits a limit of 25. */
 const MB = 1024 * 1024;
 const PART = MB;
@@ -68,6 +88,9 @@ export const BOOK_LIMIT = 40 * MB;
 export const FILE_LIMIT = 25 * MB;
 /** A logo is kept whole, in one value of the size that the parts of the other bodies have. */
 export const LOGO_LIMIT = PART;
+/** What one request for pieces of files gives at most, and how many it may name. */
+const PIECES_LIMIT = 8 * MB;
+const PIECES_AT_ONCE = 2000;
 /**
  * The store holds 10 GB on the host's paid plan (1 GB on its free one), and once it is full nobody
  * can sign in either. The shelf stays far inside that, and inside the 5 GB that are in the price of
@@ -172,7 +195,10 @@ export class BookShelf {
         'CREATE TABLE IF NOT EXISTS thinned_books(version INTEGER PRIMARY KEY, base INTEGER, at INTEGER, seat TEXT, actor TEXT, note TEXT, bytes INTEGER, sha TEXT); ' +
         'CREATE TABLE IF NOT EXISTS files(sha TEXT PRIMARY KEY, bytes INTEGER, at INTEGER, seat TEXT, actor TEXT); ' +
         'CREATE TABLE IF NOT EXISTS file_parts(sha TEXT, part INTEGER, body BLOB, PRIMARY KEY(sha,part)); ' +
-        'CREATE TABLE IF NOT EXISTS firm_logo(id INTEGER PRIMARY KEY, sha TEXT, type TEXT, bytes INTEGER, at INTEGER, seat TEXT, actor TEXT, body BLOB);',
+        'CREATE TABLE IF NOT EXISTS firm_logo(id INTEGER PRIMARY KEY, sha TEXT, type TEXT, bytes INTEGER, at INTEGER, seat TEXT, actor TEXT, body BLOB); ' +
+        // One line: the file that the logos of sponsors and companies come from, and the number of changes.
+        'CREATE TABLE IF NOT EXISTS logo_library(id INTEGER PRIMARY KEY, sha TEXT, at INTEGER, seat TEXT, actor TEXT, changed INTEGER); ' +
+        'CREATE TABLE IF NOT EXISTS logo_picks(record TEXT PRIMARY KEY, picture TEXT, at INTEGER, seat TEXT, actor TEXT);',
     );
   }
   private all(query: string, ...values: unknown[]): Record<string, unknown>[] {
@@ -407,6 +433,124 @@ export class BookShelf {
     this.storage.sql.exec('DELETE FROM firm_logo');
   }
 
+  /** The file that logos are looked up in, and what people said of single ones. */
+  logos(): Logos {
+    const [row] = this.all(
+      'SELECT l.sha,l.at,l.actor,l.changed,f.bytes FROM logo_library l LEFT JOIN files f ON f.sha=l.sha',
+    );
+    const picks = this.all('SELECT record,picture,at,actor FROM logo_picks ORDER BY record DESC');
+    return {
+      library:
+        typeof row?.sha === 'string'
+          ? { sha: row.sha, bytes: number(row.bytes), at: number(row.at), by: text(row.actor) }
+          : null,
+      picks: picks.map((pick) => ({
+        record: text(pick.record),
+        picture: typeof pick.picture === 'string' ? pick.picture : null,
+        at: number(pick.at),
+        by: text(pick.actor),
+      })),
+      changed: number(row?.changed ?? 0),
+    };
+  }
+  logosChanged(): number {
+    return number(this.all('SELECT changed FROM logo_library')[0]?.changed ?? 0);
+  }
+  private countLogoChange(): void {
+    this.storage.sql.exec(
+      'INSERT INTO logo_library(id,changed) VALUES(1,1) ON CONFLICT(id) DO UPDATE SET changed=changed+1',
+    );
+  }
+  /** Names the kept file that logos are looked up in, in the place of the one before it. */
+  putLibrary({ sha, seat, now }: { sha: string; seat: ShelfSeat; now: number }): void {
+    this.storage.transactionSync(() => {
+      this.mustHold(sha);
+      this.countLogoChange();
+      this.storage.sql.exec(
+        'UPDATE logo_library SET sha=?,at=?,seat=?,actor=? WHERE id=1',
+        sha,
+        now,
+        seat.id,
+        seat.name,
+      );
+    });
+  }
+  /** Keeps what a person says of names: a picture, none, or nothing any more. */
+  putPicks(input: { picks: readonly PickSaid[]; seat: ShelfSeat; now: number }): void {
+    const { picks, seat, now } = input;
+    this.storage.transactionSync(() => {
+      for (const sha of new Set(
+        picks.flatMap(({ picture }) => (picture ? [picture.slice(0, 64)] : [])),
+      ))
+        this.mustHold(sha);
+      for (const { record, picture } of picks)
+        if (picture === undefined)
+          this.storage.sql.exec('DELETE FROM logo_picks WHERE record=?', record);
+        else
+          this.storage.sql.exec(
+            'INSERT INTO logo_picks VALUES(?,?,?,?,?) ON CONFLICT(record) DO UPDATE SET picture=excluded.picture,at=excluded.at,seat=excluded.seat,actor=excluded.actor',
+            record,
+            picture,
+            now,
+            seat.id,
+            seat.name,
+          );
+      this.countLogoChange();
+    });
+  }
+  private mustHold(sha: string): void {
+    if (this.all('SELECT 1 AS found FROM files WHERE sha=?', sha).length === 0)
+      throw new ShelfError(422, 'That file is not in the private store.');
+  }
+  /**
+   * Pieces of kept files, one after another in the order asked for. Each part of a file is read
+   * once, however many pieces lie in it: the store reads a part whole for any of them.
+   */
+  pieces(asked: readonly Piece[]): Uint8Array {
+    const total = asked.reduce((sum, { length }) => sum + length, 0);
+    if (total > PIECES_LIMIT)
+      throw new ShelfError(413, 'That is more than one answer holds (8 MB).');
+    const body = new Uint8Array(total);
+    const parts = new Map<
+      string,
+      { sha: string; part: number; from: number; to: number; at: number }[]
+    >();
+    let at = 0;
+    for (const { sha, from, length } of asked) {
+      for (let next = from; next < from + length;) {
+        const part = Math.floor(next / PART);
+        const to = Math.min(from + length, (part + 1) * PART);
+        const key = `${sha}.${String(part)}`;
+        const wanted = {
+          sha,
+          part,
+          from: next - part * PART,
+          to: to - part * PART,
+          at: at + next - from,
+        };
+        parts.set(key, [...(parts.get(key) ?? []), wanted]);
+        next = to;
+      }
+      at += length;
+    }
+    for (const wanted of parts.values()) {
+      const [first] = wanted;
+      if (first === undefined) continue;
+      const [row] = this.all(
+        'SELECT body FROM file_parts WHERE sha=? AND part=?',
+        first.sha,
+        first.part,
+      );
+      const held = row === undefined ? null : new Uint8Array(row.body as ArrayBuffer);
+      for (const one of wanted) {
+        if (held === null || one.to > held.length)
+          throw new ShelfError(404, 'That piece is not in the private store.');
+        body.set(held.subarray(one.from, one.to), one.at);
+      }
+    }
+    return body;
+  }
+
   /** The bytes the shelf holds. */
   used(): { books: number; files: number } {
     const total = (table: 'books' | 'files'): number =>
@@ -491,12 +635,84 @@ function pictureType(body: Uint8Array): string | null {
   return reads('RIFF') && reads('WEBP', 8) ? 'image/webp' : null;
 }
 
+/** A piece of a kept file, as its name says it: the file, where it begins, how long it is, its ground. */
+interface Piece {
+  sha: string;
+  from: number;
+  length: number;
+}
+/** What is said of the logo beside a name: a picture, none (null), or nothing any more. */
+interface PickSaid {
+  record: string;
+  picture: string | null | undefined;
+}
+const PIECE = /^([0-9a-f]{64})\.(\d{1,8})\.([1-9]\d{0,7})\.[dl]$/;
+const RECORD = /^(?:sponsor|company):[\p{Ll}\p{Lo}\p{Lm}\p{M}\p{Nd}]{1,300}$/u;
+
+function pieceOf(name: unknown): Piece {
+  const [, sha, from, length] = (typeof name === 'string' ? PIECE.exec(name) : null) ?? [];
+  if (sha === undefined) throw new ShelfError(422, 'That names no piece of a kept file.');
+  return { sha, from: Number(from), length: Number(length) };
+}
+function pickOf(said: unknown): PickSaid {
+  const { record, picture } = (said ?? {}) as Record<string, unknown>;
+  if (typeof record !== 'string' || !RECORD.test(record))
+    throw new ShelfError(422, 'Name the sponsor or the company that the logo stands beside.');
+  if (picture !== null && picture !== undefined && pieceOf(picture).length > LOGO_LIMIT)
+    throw new ShelfError(
+      422,
+      'The picture is larger than the private store takes for a logo (1 MB).',
+    );
+  return { record, picture: picture as string | null | undefined };
+}
+/** What a request says in JSON: an object, or a refusal. */
+async function saidIn(request: Request): Promise<Record<string, unknown>> {
+  const body = await bodyWithin(request, MB, 'That is more than the private store takes at once.');
+  try {
+    const said: unknown = JSON.parse(new TextDecoder().decode(body));
+    if (typeof said === 'object' && said !== null) return said as Record<string, unknown>;
+  } catch {
+    // Said below, like everything that is no object.
+  }
+  throw new ShelfError(422, 'The request could not be read.');
+}
+/** A list of a request with something in it, and no longer than one request may be. */
+function listIn(said: unknown): unknown[] {
+  if (!Array.isArray(said) || said.length === 0 || said.length > PIECES_AT_ONCE)
+    throw new ShelfError(422, 'The request could not be read.');
+  return said;
+}
+
+/** Answers what is asked of the logos of sponsors and companies (decision 0044). */
+async function serveLogos(
+  asked: string,
+  request: Request,
+  shelf: BookShelf,
+  person: () => { seat: ShelfSeat; now: number },
+): Promise<Response | null> {
+  if (asked === 'GET /logos') return Response.json(shelf.logos());
+  if (asked === 'POST /logos/pieces') {
+    const pieces = listIn((await saidIn(request)).pieces).map(pieceOf);
+    const body = shelf.pieces(pieces) as Uint8Array<ArrayBuffer>;
+    return new Response(body, { headers: { 'content-type': 'application/octet-stream' } });
+  }
+  if (asked !== 'POST /logos/library' && asked !== 'POST /logos/picks') return null;
+  mayChange(person().seat);
+  const said = await saidIn(request);
+  if (asked === 'POST /logos/picks')
+    shelf.putPicks({ picks: listIn(said.picks).map(pickOf), ...person() });
+  else if (typeof said.sha === 'string' && SHA.test(said.sha))
+    shelf.putLibrary({ sha: said.sha, ...person() });
+  else throw new ShelfError(422, 'Name the file that the logos come from.');
+  return Response.json(shelf.logos());
+}
+
 const mayChange = (seat: ShelfSeat): void => {
   if (seat.role === 'reader') throw new ShelfError(403, 'Your access is to read only.');
 };
 
 /**
- * Answers one request about the book, a file or the logo. `who` checks the sign-in and names the
+ * Answers one request about the book, a file or the logos. `who` checks the sign-in and names the
  * person, or throws. It is asked again when a body has arrived: what took its time is kept only for
  * someone who is still signed in by then.
  */
@@ -524,7 +740,10 @@ export async function serveShelf(
         remaining: seat.remaining,
         book: shelf.newest(),
         logo: shelf.logo(),
+        logos: shelf.logosChanged(),
       });
+    const logos = await serveLogos(asked, request, shelf, person);
+    if (logos !== null) return logos;
     if (asked === 'GET /logo') {
       const picture = shelf.logoPicture();
       return picture === null

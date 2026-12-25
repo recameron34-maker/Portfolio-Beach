@@ -297,4 +297,17 @@ describe('the styles', () => {
     expect(used.length).toBeGreaterThan(500);
     expect([...new Set(used)].filter((name) => !given.has(name))).toEqual([]);
   });
+
+  it('keep a file field in its frame: by itself Safari draws one wider than a dialog on a phone', () => {
+    const fields = sources(/\.tsx$/).flatMap((text) =>
+      [...text.matchAll(/<input\b(?:(?!\/>)[\s\S])*?type="file"(?:(?!\/>)[\s\S])*\/>/g)].map(
+        ([field]) => field,
+      ),
+    );
+    const seen = fields.filter((field) => !/\n?\s+hidden\b/.test(field));
+    expect(seen.length).toBeGreaterThan(4);
+    expect(seen.filter((field) => !field.includes('className="pb-file"'))).toEqual([]);
+    // As wide as its frame says, which a width in percent does and a most in percent does not.
+    expect(sources(/\.css$/).join('\n')).toMatch(/\.pb-team-file \.pb-file \{\s*width: 100%;/);
+  });
 });

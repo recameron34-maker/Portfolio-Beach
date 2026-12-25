@@ -242,6 +242,12 @@
 .pb-team-file [aria-disabled='true'] {
   opacity: 0.5;
 }
+/* By itself Safari makes a file field as wide as 38 figures, which is more than a dialog has on a
+   phone. With a width in percent it is as narrow as what it stands in. */
+.pb-team-file .pb-file {
+  width: 100%;
+  max-width: 420px;
+}
 
 /* The guide: the list of the start card, with text to be read where that has a hint beside a name. */
 .pb-start-list.pb-guide > li {
@@ -297,4 +303,59 @@
 .pb-client-rules {
   margin: 0 0 var(--pb-space-2);
   padding-left: var(--pb-space-4);
+}
+
+/* The page of logos (decision 0044): a picture with its name, what lists it, and what to do. */
+.pb-logo-count {
+  margin: var(--pb-space-3) 0 0;
+  color: var(--pb-text);
+}
+.pb-logo-found {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pb-space-3);
+  text-align: left;
+}
+.pb-logo-found > .pb-record-logo.is-head {
+  width: 120px;
+}
+.pb-logo-found > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pb-logo-sub {
+  display: block;
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  font-weight: 400;
+  color: var(--pb-muted-strong);
+}
+.pb-table td.pb-logo-do {
+  text-align: right;
+  white-space: nowrap;
+}
+.pb-table td.pb-logo-do > * + * {
+  margin-left: var(--pb-space-2);
+}
+/* All of it is as wide as the dialog, however wide a field or a name would like to be: on a phone
+   Safari's own widths are more than there is. */
+.pb-logo-dialog,
+.pb-logo-dialog > .fui-Field,
+.pb-logo-choice {
+  grid-template-columns: minmax(0, 1fr);
+}
+.pb-logo-choice {
+  display: grid;
+  /* Each as high as its words: more than fit are scrolled to, not pressed together. */
+  grid-auto-rows: max-content;
+  gap: var(--pb-space-1);
+  max-height: 340px;
+  overflow: auto;
+}
+.pb-logo-choice > button {
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  padding: var(--pb-space-2);
 }

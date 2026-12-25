@@ -12,6 +12,8 @@ export const INVESTORS_LINK = {
   to: '/guide/investor-relations',
   href: '/guide/investor-relations',
 } as const;
+/** The logos of sponsors and companies (decision 0044); Records and the page of the team lead to it. */
+export const LOGOS_LINK = { label: 'Logos', to: '/data/logos', href: '/data/logos' } as const;
 /** Saved versions, who has access, and what they did. */
 export const TEAM_LINK = { label: 'Versions and team', to: '/team', href: '/team' } as const;
 

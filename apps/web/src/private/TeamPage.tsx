@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { Button, Field, Input, Select, useRestoreFocusTarget } from '@fluentui/react-components';
+import { Link } from '@tanstack/react-router';
 import { TableWrap } from '../components/TableWrap.js';
 import {
   Badge,
@@ -16,52 +17,19 @@ import { downloadBytes } from '../lib/download.js';
 import { plural } from '../lib/format.js';
 import { useDesk, useDeskView } from './desk-context.js';
 import { FirmMark } from './PrivateBar.js';
-import { RefusedError, SignedOutError } from './server.js';
+import { LOGOS_LINK } from './nav.js';
+import { openedHere, PICTURES } from './pictures.js';
 import type { ActivityEvent, Member } from './server.js';
 import { Ask, Said, Unread, VersionTable } from './team-parts.js';
 import type { Outcome } from './team-parts.js';
+import { useAction } from './use-action.js';
 import { useStore } from './use-store.js';
 import { BOOK_FILE, bookFileName, downloadVersion } from './version-file.js';
-import {
-  activityDetail,
-  momentOf,
-  SEAT_WORDS,
-  saveSign,
-  sizeOf,
-  versionLine,
-  wordsOf,
-} from './words.js';
+import { activityDetail, momentOf, SEAT_WORDS, saveSign, sizeOf, versionLine } from './words.js';
 import './private.css';
 
 /** The versions a page shows before "Show all". */
 const FIRST_VERSIONS = 12;
-
-type Say = (said: Outcome | null) => void;
-
-/** One action of this page: it says its result or its refusal, and the lists are read again. */
-function useAction<A, R>(
-  say: Say,
-  work: (input: A) => Promise<R>,
-  done: (result: R, input: A) => string,
-): { run: (input: A) => void; busy: boolean } {
-  const desk = useDesk();
-  const queryClient = useQueryClient();
-  const action = useMutation({
-    mutationFn: work,
-    onMutate: () => {
-      say(null);
-    },
-    onSuccess: (result, input) => {
-      say({ tone: 'good', text: done(result, input) });
-      return queryClient.invalidateQueries({ queryKey: ['private'] });
-    },
-    onError: (error) => {
-      if (error instanceof SignedOutError) void desk.check();
-      say({ tone: 'bad', text: wordsOf(error) });
-    },
-  });
-  return { run: action.mutate, busy: action.isPending };
-}
 
 /** The open book is told who is on the team, and its pages ask again for whom they can name. */
 function useTeamAgain(): () => void {
@@ -224,6 +192,7 @@ function Versions(): ReactNode {
             <input
               {...control}
               {...opener}
+              className="pb-file"
               type="file"
               accept={BOOK_FILE}
               // Switched off for real, the browser would take the keyboard off it.
@@ -617,31 +586,6 @@ function FirmName(): ReactNode {
   );
 }
 
-/** What the store takes for a logo (apps/site/src/private/book-shelf.ts looks at the bytes). */
-const PICTURES = 'image/png,image/jpeg,image/webp';
-/** The most pixels on a side: a logo is shown small, and every page has it open at its own size. */
-const MOST_PIXELS = 4000;
-
-/**
- * Opens a picture here before it takes the place of the logo there is. The store knows one by its
- * first bytes, and a file that was cut off on its way has those too: the logo would be gone, and
- * nobody would see another.
- */
-async function openedHere(picture: File): Promise<File> {
-  const seen = await createImageBitmap(picture).catch(() => null);
-  if (seen === null)
-    throw new RefusedError(
-      `${picture.name} does not open as a picture, so nothing was changed. Use a PNG, JPEG or WebP file. If it is one, save it again where it was made.`,
-    );
-  const { width, height } = seen;
-  seen.close();
-  if (Math.max(width, height) > MOST_PIXELS)
-    throw new RefusedError(
-      `${picture.name} is ${width.toLocaleString('en-US')} by ${height.toLocaleString('en-US')} pixels, which is more than a page can open quickly, so nothing was changed. Save it 1,000 pixels wide, and use that.`,
-    );
-  return picture;
-}
-
 /** The firm's own logo (decision 0041, D46): the owner gives it, and who is signed in sees it. */
 function FirmLogo(): ReactNode {
   const desk = useDesk();
@@ -680,7 +624,9 @@ function FirmLogo(): ReactNode {
       </SectionHeader>
       <p className="pb-meta">
         It stands at the top of every page, on a phone in the menu. Only people who are signed in
-        see it: the sign-in page does not have it. The private store keeps it.
+        see it: the sign-in page does not have it. The private store keeps it. The logos of your
+        sponsors and companies have a page of their own:{' '}
+        <Link to={LOGOS_LINK.to}>{LOGOS_LINK.label}</Link>.
       </p>
       {logo === null ? null : (
         <div className="pb-team-logo">
@@ -697,6 +643,7 @@ function FirmLogo(): ReactNode {
           <input
             {...control}
             ref={input}
+            className="pb-file"
             type="file"
             accept={PICTURES}
             // Switched off for real, the browser would take the keyboard off it.

@@ -1293,6 +1293,81 @@ p:last-child {
 .pb-table td.is-missing {
   color: var(--pb-muted-strong);
 }
+/* The logo of a sponsor or a company beside its name (decision 0044): a small tile with the ground it
+   was drawn for. In a cell of a table it has a column of its own, so that every line of the cell
+   stands beside it. */
+.pb-record-logo {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 56px;
+  height: 22px;
+}
+.pb-record-logo.is-there {
+  padding: 2px 4px;
+  background: var(--pb-bg);
+  border: 1px solid var(--pb-hairline);
+  border-radius: var(--pb-radius-sm);
+}
+.pb-record-logo.is-for-dark {
+  background: var(--pb-text);
+  border-color: var(--pb-text);
+}
+.pb-record-logo > img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+/* Many bring a white ground of their own: multiplied, the white takes the colour of the tile. */
+.pb-record-logo:not(.is-for-dark) > img {
+  mix-blend-mode: multiply;
+}
+.pb-record-logo.is-head {
+  align-self: center;
+  width: auto;
+  max-width: 160px;
+  height: 32px;
+  padding: 3px 6px;
+}
+/* The logo itself is the way to another one, at the head of a record's own page. */
+.pb-logo-change.fui-Button {
+  min-width: 0;
+  height: auto;
+  padding: 0;
+}
+.pb-logo-change.fui-Button:hover > .pb-record-logo {
+  border-color: var(--pb-muted-strong);
+}
+@media (min-width: 761px) {
+  .pb-table td:has(> .pb-record-logo) {
+    position: relative;
+    padding-left: calc(56px + 2 * var(--pb-space-2));
+  }
+  .pb-table td > .pb-record-logo {
+    position: absolute;
+    top: calc(var(--pb-cell-py) - 1px);
+    left: var(--pb-space-2);
+  }
+}
+/* On a phone the names need the width: there the logo stands at the head of a page only. */
+@media (max-width: 760px) {
+  .pb-table td > .pb-record-logo {
+    display: none;
+  }
+}
+.pb-logo-cell {
+  display: flex;
+  align-items: center;
+  gap: var(--pb-space-2);
+  min-width: 0;
+}
+.pb-logo-cell > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 /* A line under a figure (its date, or why it is missing) sits under the figure, at the right. */
 .pb-table td.num > .pb-cell-sub {
   justify-content: flex-end;

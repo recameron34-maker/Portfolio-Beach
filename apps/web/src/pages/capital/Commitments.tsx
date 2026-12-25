@@ -8,6 +8,7 @@ import { commitmentsQuery } from '../../app/queries.js';
 import { HorizontalBars } from '../../components/charts/index.js';
 import { ListBar } from '../../components/ListBar.js';
 import { ListSearch } from '../../components/ListSearch.js';
+import { RecordLogo } from '../../components/RecordLogo.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { TableWrap } from '../../components/TableWrap.js';
 import {
@@ -142,6 +143,7 @@ function CommitmentsTable({
           {rows.map((r) => (
             <tr key={r.id}>
               <td className="pb-cap-fund">
+                <RecordLogo of="sponsor" name={r.sponsorName} />
                 {r.sponsorFundName}
                 <span className="pb-cell-sub pb-cap-fund-detail">
                   {fundDetail(r).map((part, i) => (

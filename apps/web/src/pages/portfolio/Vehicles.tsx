@@ -20,6 +20,7 @@ import { EntryCell, FigureCells } from '../../components/FigureCells.js';
 import { ListBar } from '../../components/ListBar.js';
 import { ListSearch } from '../../components/ListSearch.js';
 import { NavTrendCard } from '../../components/NavTrendCard.js';
+import { InvestmentLogo, RecordLogo } from '../../components/RecordLogo.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { TableWrap } from '../../components/TableWrap.js';
 import {
@@ -345,6 +346,7 @@ function ScheduleTable({
                 <span className="pb-key">{p.investmentNumber}</span>
               </td>
               <td>
+                <InvestmentLogo investment={p} />
                 <Link to="/portfolio/$id" params={{ id: p.id }}>
                   {p.companyName}
                 </Link>
@@ -456,6 +458,7 @@ function FundCommitmentsCard({ vehicle }: { vehicle: VehicleDetail }): ReactNode
                 {rows.map((c) => (
                   <tr key={c.id}>
                     <td>
+                      <RecordLogo of="sponsor" name={c.sponsorName} />
                       {c.sponsorFundName}
                       <span className="pb-cell-sub pb-cap-fund-detail">
                         <span>

@@ -343,6 +343,8 @@ function refuseOtherPrograms(names: ReadonlyMap<string, unknown>): void {
     );
   if (has('Index/Document.iwa') || has('Index.zip'))
     other('This is a Numbers document. Open it in Numbers, export it to Excel and add that file.');
+  if (has('logos.json'))
+    other('This is the file of logos. Add it on the page Logos, which the page Records leads to.');
   if (has('word/document.xml'))
     other('This is a Word document. Add the workbook or the CSV file its figures come from.');
   if (has('ppt/presentation.xml'))

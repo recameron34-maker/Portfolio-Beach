@@ -19,7 +19,7 @@ import {
 } from '../app/nav.js';
 import { commandLabel } from '../lib/states.js';
 import GuidePage from './GuidePage.js';
-import { INVESTORS_LINK, RELATIONS_LINK, TEAM_LINK } from './nav.js';
+import { INVESTORS_LINK, LOGOS_LINK, RELATIONS_LINK, TEAM_LINK } from './nav.js';
 
 vi.mock('../app/env.js', () => ({ previewMode: false, privateMode: true }));
 vi.mock('@tanstack/react-router', async () =>
@@ -74,6 +74,7 @@ describe('the guide of the private portal', () => {
       'Add it to the book',
       'Close the gaps',
       'Compare the totals',
+      'Put the logos in',
     ]);
     expect(steps('As things happen').slice(0, 2)).toEqual(['What waits for you', 'What is due']);
     expect(steps('Each quarter')).toEqual([
@@ -114,6 +115,7 @@ describe('the guide of the private portal', () => {
     ['Values', 'Locked as soon as it is added'],
     ['Client packages', 'an approver accepts it with a reason'],
     ['Anything by its name', 'the beginning of its text'],
+    ['Put the logos in', 'none is sent anywhere'],
     ['The same rows again', 'A viewer opens the views the team shares and keeps none'],
     ['No guesses', 'the page of the investment says of which day'],
     ['Another currency', 'each amount at the exchange rate of its own day'],
@@ -138,7 +140,7 @@ describe('the guide of the private portal', () => {
         ADMIN_TABS,
         BOOK_LINKS,
         DATA_LINKS,
-        [TEAM_LINK, INVESTORS_LINK, RELATIONS_LINK],
+        [TEAM_LINK, INVESTORS_LINK, RELATIONS_LINK, LOGOS_LINK],
       ]
         .flat()
         .map(({ to }) => to)

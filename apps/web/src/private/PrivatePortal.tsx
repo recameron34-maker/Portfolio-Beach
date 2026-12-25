@@ -8,6 +8,7 @@ import { plural } from '../lib/format.js';
 import { CHECK_MS, isLocked } from './desk.js';
 import type { BookDesk, DeskStep, Trouble } from './desk.js';
 import { DeskContext, useDesk, useDeskView } from './desk-context.js';
+import { LogosProvider } from './LogosProvider.js';
 import { NotOpened } from './NotOpened.js';
 import type { PortalStart } from './start.js';
 import { versionLine } from './words.js';
@@ -263,7 +264,9 @@ function Open({ children }: { children: ReactNode }): ReactNode {
   const locked = isLocked(trouble);
   return (
     <>
-      <div hidden={locked}>{children}</div>
+      <div hidden={locked}>
+        <LogosProvider>{children}</LogosProvider>
+      </div>
       {locked ? <LockScreen /> : null}
     </>
   );

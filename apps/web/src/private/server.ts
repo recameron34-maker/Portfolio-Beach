@@ -27,6 +27,30 @@ const firmLogo = z.object({
 });
 export type FirmLogo = z.infer<typeof firmLogo>;
 const logoAnswer = z.object({ logo: firmLogo.nullable() });
+const keptAnswer = z.object({ sha: z.string() });
+
+/** The file that logos of sponsors and companies are looked up in, and what people said of single ones. */
+const logos = z.object({
+  library: firmLogo.nullable(),
+  picks: z.array(
+    z.object({
+      /** What it is the name of, and the name as it is compared (logo-match.ts). */
+      record: z.string(),
+      /** A piece of a kept file; null when the name has no logo, because a person said so. */
+      picture: z.string().nullable(),
+      at: z.number(),
+      by: z.string(),
+    }),
+  ),
+  /** Goes up with every change. */
+  changed: z.number(),
+});
+export type Logos = z.infer<typeof logos>;
+/** What a person says of a name: a picture, none, or nothing any more. */
+export interface LogoSaid {
+  record: string;
+  picture?: string | null;
+}
 
 const portalState = z.object({
   seat: z.object({
@@ -40,6 +64,8 @@ const portalState = z.object({
   book: savedBook.nullable(),
   /** Just after a release the store can still be the version before, which knows of no logo. */
   logo: firmLogo.nullable().default(null),
+  /** The number of changes to the logos of sponsors and companies. */
+  logos: z.number().default(0),
 });
 export type PortalState = z.infer<typeof portalState>;
 
@@ -251,6 +277,51 @@ export class PrivateServer {
       saveWithin(picture?.size ?? 0),
     );
     return (await this.read(answer, logoAnswer)).logo;
+  }
+
+  async logos(): Promise<Logos> {
+    return this.read(await this.ask('logos'), logos);
+  }
+  /** Keeps a file, by its content. Resolves to the name it has in the store. */
+  async keep(bytes: Uint8Array): Promise<string> {
+    const digest = await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>);
+    const sha = [...new Uint8Array(digest)]
+      .map((one) => one.toString(16).padStart(2, '0'))
+      .join('');
+    const answer = await this.ask(
+      `files/${sha}`,
+      { method: 'PUT', headers: this.from(), body: bytes as BodyInit },
+      [200],
+      saveWithin(bytes.length),
+    );
+    return (await this.read(answer, keptAnswer)).sha;
+  }
+  /** Gives the store the file that logos are looked up in, in the place of the one before it. */
+  async giveLogos(bytes: Uint8Array): Promise<Logos> {
+    const sha = await this.keep(bytes);
+    return this.read(await this.post('logos/library', { sha }), logos);
+  }
+  async pickLogos(picks: readonly LogoSaid[]): Promise<Logos> {
+    return this.read(await this.post('logos/picks', { picks }), logos);
+  }
+  /** Pieces of kept files, each by its name: the file, where it begins, how long it is. */
+  async pieces(names: readonly string[]): Promise<Uint8Array[]> {
+    const answer = await this.post('logos/pieces', { pieces: names });
+    let bytes: Uint8Array;
+    try {
+      bytes = new Uint8Array(await answer.arrayBuffer());
+    } catch (error) {
+      throw silence(error);
+    }
+    let at = 0;
+    const read = names.map((name) => {
+      const from = at;
+      at += Number(name.split('.')[2]);
+      return bytes.slice(from, at);
+    });
+    if (at !== bytes.length)
+      throw new UnreachableError('The pictures did not arrive whole from the private store.');
+    return read;
   }
 
   /** The newest book, or null when nothing was ever saved. A named version is for people who may save. */

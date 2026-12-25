@@ -56,6 +56,8 @@ export interface DeskView {
   seat: Seat;
   organization: string;
   logo: FirmLogo | null;
+  /** The number of changes to the logos of sponsors and companies, by the store's word. */
+  logos: number;
   /** The saved version this page stands on; null before the first save. */
   book: SavedBook | null;
   unsaved: number;
@@ -237,6 +239,7 @@ export class BookDesk {
           seat: state.seat,
           organization,
           logo: state.logo,
+          logos: state.logos,
           book: opened?.book ?? null,
           unsaved: 0,
           saving: false,
@@ -439,6 +442,7 @@ export class BookDesk {
       trouble: stays ? trouble : null,
       // What this person did with it while the answer was on its way is newer than the answer.
       logo: this.logoChanges === logoChanges ? state.logo : this.state.logo,
+      logos: state.logos,
     });
     return state;
   }

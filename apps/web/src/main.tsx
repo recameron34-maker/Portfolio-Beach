@@ -48,6 +48,7 @@ async function bootstrap(): Promise<void> {
         import('./private/GuidePage.js'),
         import('./private/InvestorRelationsPage.js'),
         import('./private/RelationsPage.js'),
+        import('./private/LogosPage.js'),
         import('./private/TeamPage.js'),
         import('./private/leave.js'),
         import('./private/EarlierPortal.js'),

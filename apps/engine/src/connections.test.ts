@@ -228,6 +228,14 @@ describe('kept files over HTTP', () => {
     await files.put(name, bytes);
   });
 
+  it('take no page of a network in between for the word of the store', async () => {
+    const headers = { 'content-type': 'text/html; charset=utf-8' };
+    const { send } = answering(new Response('<h1>Uploads are blocked</h1>', { headers }));
+    await expect(filesAt('/pe/files', 'seat-1', send).put(name, bytes)).rejects.toThrow(
+      'answered in its place, so the file is not kept',
+    );
+  });
+
   it("give the store's own sentence when it has one", async () => {
     const said = (status: number, error: unknown): Response => Response.json({ error }, { status });
     const { send } = answering(

@@ -6,6 +6,7 @@ import { ApiError } from '../../api/client.js';
 import { DEAL_TABS, SECURITIES_TAB } from '../../app/nav.js';
 import { commitmentsQuery, investmentQuery, meQuery } from '../../app/queries.js';
 import { TablesOf } from '../../components/DownloadTable.js';
+import { InvestmentLogo } from '../../components/RecordLogo.js';
 import {
   Badge,
   ErrorState,
@@ -79,6 +80,7 @@ function DealBanner({
       title={d.companyName}
       titleAside={
         <>
+          <InvestmentLogo investment={d} place="head" />
           <span className="pb-deal-number">{d.investmentNumber}</span>
           {d.isActive ? <Badge tone="brand">Active</Badge> : <Badge tone="neutral">Realized</Badge>}
         </>
