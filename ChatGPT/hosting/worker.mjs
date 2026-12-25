@@ -88,6 +88,7 @@ export default {
     workbookScript,
     portfolio,
     palette: brand.colors,
+    ground: brand.looks[0].colors.ui,
     displayFace: brand.fonts.display?.join(', '),
     portals,
     finance,

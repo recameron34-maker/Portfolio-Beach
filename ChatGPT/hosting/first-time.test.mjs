@@ -76,6 +76,24 @@ test('the page to sign in is as large and as strong as the portal behind it', as
   assert.ok(lab.includes('font: 13px/20px var(--ui-font)'), 'the Lab changed');
 });
 
+test('the page to sign in stands in the look the portal behind it comes in', async (t) => {
+  const text = (name) => readFileSync(new URL(name, import.meta.url), 'utf8');
+  const { colors, looks } = JSON.parse(text('../../config/brand.json'));
+  const { bg, card } = looks[0].colors.ui;
+  const at = office({
+    look: { styles: text('ledger.txt'), palette: colors, ground: { bg, card } },
+  });
+  t.after(at.close);
+  const page = await (await at.ask('GET', '/secret/team/app/')).text();
+  assert.ok(page.includes(`;--bg:${bg};`) && page.includes(`;--card:${card};`), 'another ground');
+  assert.match(page, /<div class="gate sheet">/);
+  const lab = await (await at.ask('GET', '/secret')).text();
+  assert.ok(lab.includes(`;--bg:${colors.ui.bg};`), 'the Lab changed');
+  assert.doesNotMatch(lab, /<div class="gate sheet">/);
+  // The Worker hands it over, or the test above says nothing about the live page.
+  assert.match(text('worker.mjs'), /ground: brand\.looks\[0\]\.colors\.ui,/);
+});
+
 test('a password that ran out in the Lab is still the one of the owner the first time', async (t) => {
   clock(t);
   const at = office({ lab: 'Palm7' });
