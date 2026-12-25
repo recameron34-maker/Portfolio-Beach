@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { digest, office, pageOf } from './fixtures/office.mjs';
 import { readQr } from './fixtures/read-qr.mjs';
 import { verifyGate } from './pages.mjs';
@@ -55,6 +56,24 @@ test("the owner's own password is enough the first time, and never again by itse
   // The long key is still the owner's, for the day the password or the phone is lost.
   t.mock.timers.tick(60000);
   await at.signIn(at.owner, { seed: owner.key });
+});
+
+test('the page to sign in is as large and as strong as the portal behind it', async (t) => {
+  const text = (name) => readFileSync(new URL(name, import.meta.url), 'utf8');
+  const palette = JSON.parse(text('../../config/brand.json')).colors;
+  const at = office({ look: { styles: text('ledger.txt'), palette } });
+  t.after(at.close);
+  const page = await (await at.ask('GET', '/secret/team/app/')).text();
+  assert.ok(page.includes('font: 0.9375rem/1.4423rem var(--ui-font)'), 'the words are small');
+  assert.ok(!/font(?:-size)?: \d+px/.test(page), 'a word keeps a size of its own');
+  assert.ok(
+    page.includes(`--muted:color-mix(in srgb, ${palette.ui.muted} 84%, black)`),
+    'thin notes',
+  );
+  assert.ok(page.includes('@media (max-width: 759px)'), 'the width of a phone grew too');
+  // The Lab's own pages stay as they are drawn.
+  const lab = await (await at.ask('GET', '/secret')).text();
+  assert.ok(lab.includes('font: 13px/20px var(--ui-font)'), 'the Lab changed');
 });
 
 test('a password that ran out in the Lab is still the one of the owner the first time', async (t) => {

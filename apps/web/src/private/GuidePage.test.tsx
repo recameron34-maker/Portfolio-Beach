@@ -85,6 +85,7 @@ describe('the guide of the private portal', () => {
       'Client packages',
     ]);
     expect(steps('Find it and take it with you')).toEqual([
+      'Larger words',
       'Anything by its name',
       'The same rows again',
       'A list in Excel',
@@ -116,6 +117,7 @@ describe('the guide of the private portal', () => {
     ['Client packages', 'an approver accepts it with a reason'],
     ['Anything by its name', 'the beginning of its text'],
     ['Put the logos in', 'none is sent anywhere'],
+    ['Larger words', 'in that browser alone'],
     ['The same rows again', 'A viewer opens the views the team shares and keeps none'],
     ['No guesses', 'the page of the investment says of which day'],
     ['Another currency', 'each amount at the exchange rate of its own day'],
@@ -176,6 +178,7 @@ describe('the guide of the private portal', () => {
     ['Add to the schedule', 'pages/calendar/SchedulePage.tsx'],
     ['Paste from Excel', 'pages/calendar/SchedulePage.tsx'],
     ['Start package', 'pages/reporting/packages/Packages.tsx'],
+    ['Text size', 'components/TextSize.tsx'],
     ['Search', 'components/SearchBox.tsx'],
     ['Keep this view', 'components/KeptViews.tsx'],
     ['Download', 'components/DownloadTable.tsx'],

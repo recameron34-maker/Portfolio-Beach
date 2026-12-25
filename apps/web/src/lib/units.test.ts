@@ -2,7 +2,7 @@ import { existsSync, globSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createTheme } from '../app/theme.js';
-import { inPx, inRem, scaled } from './units.js';
+import { inPx, inRem, scaled, scaledSheet } from './units.js';
 
 const src = [resolve('apps/web/src'), resolve('src')].find((dir) =>
   existsSync(join(dir, 'styles.css')),
@@ -31,9 +31,25 @@ describe('sizes follow the reader (decision 0045)', () => {
     expect(scaled('calc(11 * 1px)')).toBe('calc(11 * 1px)');
   });
 
+  it('reads a length without its nought, and takes no digits out of another one', () => {
+    expect(scaled('.5px')).toBe('.5px');
+    expect(scaled('0 -.5px 12.5px')).toBe(`0 -.5px ${inRem(12.5)}`);
+    expect(scaled('-8px')).toBe(`-${inRem(8)}`);
+  });
+
   it('leaves what a finger needs as it is: a hand does not grow with the words', () => {
     expect(scaled('44px')).toBe('44px');
     expect(scaled('43px')).toBe(inRem(43));
+  });
+
+  it('takes a whole stylesheet, and leaves the width of a screen as it is', () => {
+    expect(
+      scaledSheet(
+        '@media (max-width: 760px) {\n  a {\n    font: 13px/20px x;\n    top: -1px;\n  }\n}',
+      ),
+    ).toBe(
+      '@media (max-width: 760px) {\n  a {\n    font: 0.9375rem/1.4423rem x;\n    top: -1px;\n  }\n}',
+    );
   });
 
   it('gives a script the px of a length it reads from the styles', () => {

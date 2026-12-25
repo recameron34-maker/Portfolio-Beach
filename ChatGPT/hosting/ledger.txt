@@ -571,8 +571,10 @@ pre {
 .gate {
   max-width: 640px;
 }
+/* As high as the window has room for: the field to sign in stays in view without scrolling. */
 .gate #postcard:has(svg) {
   aspect-ratio: 16/10;
+  width: clamp(180px, (100dvh - 370px) * 1.6, 100%);
 }
 .gate svg {
   display: block;

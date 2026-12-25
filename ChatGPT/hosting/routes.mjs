@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/explicit-module-boundary-types -- plain JavaScript shared by Workers and Node tests, with JSDoc contracts */
 import { team, serveTeam } from './team/routes.mjs';
 import { namesPrivateFolder } from '../../apps/site/src/private/portal-routes.ts';
+import { scaledSheet } from '../../apps/web/src/lib/units.ts';
 import { configuration, patterns, sample } from './config.mjs';
 import {
   authorized,
@@ -137,14 +138,13 @@ export function createHandler(publicFetch, files) {
     files.book.match(/<script type="text\/plain" id="font-license">[\s\S]*?<\/script>/)?.[0] ?? '';
   // The offline walkthrough contains an older snapshot. Hosted views follow the repo theme.
   const colors = files.palette;
-  const tokens = Object.entries({ ...colors.brand, ...colors.ui, ...colors.status })
-    .map(([key, value]) => '--' + key + ':' + value)
-    .join(';');
-  const brand =
+  const look = (styles, ui = colors.ui) =>
     '<style>' +
     theme +
     ':root{' +
-    tokens +
+    Object.entries({ ...colors.brand, ...ui, ...colors.status })
+      .map(([key, value]) => '--' + key + ':' + value)
+      .join(';') +
     ';--display-face:' +
     (files.displayFace || 'Georgia,serif') +
     ';--series:' +
@@ -152,9 +152,22 @@ export function createHandler(publicFetch, files) {
     ';--comparison:' +
     files.comparison +
     '}' +
-    files.styles +
+    styles +
     '</style>' +
     fontLicense;
+  const brand = look(files.styles);
+  // The team's pages, the one to sign in first of all, are as easy to read as its portal (decision
+  // 0045): as large, and as strong in their notes, links and lines. The Lab's own stay as drawn.
+  const darker = (colour, kept) => `color-mix(in srgb, ${colour} ${kept}%, black)`;
+  const teamBrand = look(
+    scaledSheet(files.styles) +
+      `:root{--link-ink:${darker('var(--accent)', 62)};--watch-ink:${darker('var(--watch)', 58)}}`,
+    {
+      ...colors.ui,
+      muted: darker(colors.ui.muted, 84),
+      border: darker(colors.ui.border, 87),
+    },
+  );
   return async function handle(req, env, ctx) {
     const u = new URL(req.url),
       p = u.pathname;
@@ -192,7 +205,7 @@ export function createHandler(publicFetch, files) {
         body.includes('<!--portfolio-theme-->')
       )
         body = body
-          .replace('<!--portfolio-theme-->', () => brand)
+          .replace('<!--portfolio-theme-->', () => (p.startsWith(team) ? teamBrand : brand))
           .replaceAll('<!--portfolio-stamp-->', () => files.stamp.trim())
           .replace(
             '<!--portfolio-lake-->',

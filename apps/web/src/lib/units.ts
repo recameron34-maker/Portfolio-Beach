@@ -36,9 +36,19 @@ export function inPx(length: string): number {
   return Number(number) * (unit === 'rem' ? remPx() : 1);
 }
 
+/**
+ * A whole stylesheet as the build writes it, for the pages that no build of the app makes. What
+ * asks for the width of a screen stays as it is.
+ */
+export function scaledSheet(css: string): string {
+  return css.replace(/@(?:media|container)[^{]*\{|[^@]+/g, (part) =>
+    part.startsWith('@') ? part : scaled(part),
+  );
+}
+
 /** Every length of a CSS value from 4px up, in rem; the rest of the value as it is. */
 export function scaled(value: string): string {
-  return value.replace(/(\d+(?:\.\d+)?)px\b/g, (length, px: string) =>
+  return value.replace(/(?<![\w.])(\d+(?:\.\d+)?|\.\d+)px\b/g, (length, px: string) =>
     Number(px) < LEAST_PX || Number(px) === FINGER_PX ? length : inRem(Number(px)),
   );
 }
