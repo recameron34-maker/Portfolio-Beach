@@ -539,6 +539,10 @@ describe('the page in the styles (decision 0046)', () => {
       /\n\s*body \{\s*--pb-bg: white;\s*--pb-card: white;\s*--pb-ground: white;/,
     );
     expect(paper).toMatch(/html,\s*body,\s*#root \{\s*background: none;/);
+    // A sheet is as narrow as a phone, whose tables hold their first column over the rows' rules.
+    expect(paper).toMatch(
+      /\.pb-table :is\(th, td\):first-child,\s*\.pb-table\.pb-hold-2 :is\(th, td\):nth-child\(2\) \{\s*position: static;\s*background: none;/,
+    );
     expect(paper).toMatch(/\.pb-section-header,\s*\.pb-section-head \{\s*break-after: avoid;/);
   });
 

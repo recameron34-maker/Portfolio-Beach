@@ -3806,6 +3806,13 @@ body > .fui-FluentProvider::before {
   .pb-table tr {
     break-inside: avoid;
   }
+  /* A sheet is as narrow as a phone, whose tables hold a column in view: here nothing scrolls, and
+     the held cells would stand over the rules between the rows. */
+  .pb-table :is(th, td):first-child,
+  .pb-table.pb-hold-2 :is(th, td):nth-child(2) {
+    position: static;
+    background: none;
+  }
   /* Four figures a row on paper. balanceTiles writes the screen's columns inline and a page being
      printed is not measured again, so only an important rule reaches past them. */
   .pb-tiles {
