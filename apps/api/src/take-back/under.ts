@@ -47,7 +47,10 @@ interface Place extends Record<string, unknown> {
   table: string;
   names: string;
   says: string | null;
+  /** What a row of the table says by standing there; left out where that is whatever the record says. */
   always?: string;
+  /** Which rows `t` of the table say it; left out where each of them does. */
+  only?: string;
 }
 const ofForm = (table: string, always: string): Place => ({
   table,
@@ -62,6 +65,13 @@ const OF_ONE_FORM: readonly Place[] = [
   ofForm('mon.credit_terms', 'credit'),
   ofForm('mon.credit_performance', 'credit'),
   { table: 'mon.underwriting_case', names: 'investment_id', says: 'form' },
+];
+/** What was asked for, shared out or decided in the pipeline is in the currency of the deal, and keeps none of its own. */
+const OF_A_DEAL: readonly Place[] = [
+  { table: 'deal.allocation', names: 'opportunity_id', says: null },
+  { table: 'deal.closing', names: 'opportunity_id', says: null },
+  { table: 'deal.ic_decision', names: 'opportunity_id', says: null, only: 't.amount is not null' },
+  { table: 'deal.split', names: 'opportunity_id', says: null },
 ];
 /** A new investment that names no deal type has that of its vehicle. */
 const IN_A_VEHICLE: readonly Place[] = [
@@ -113,14 +123,22 @@ async function questionsOf(tx: Tx, { changed, joins }: Written): Promise<SQL[]> 
   const byTable = new Map<string, ChangedRow[]>();
   for (const row of changed.values())
     byTable.set(row.table, [...(byTable.get(row.table) ?? []), row]);
-  const ask = ({ table, names, says, always = '' }: Place, asked: readonly Asked[]): SQL => sql`
+  const said = ({ says, always }: Place): SQL =>
+    says !== null
+      ? sql`t.${named(says)}::text`
+      : always === undefined
+        ? sql`x.now`
+        : sql`${always}::text`;
+  const ask = (place: Place, asked: readonly Asked[]): SQL => {
+    const { table, names, says, only = 'true' } = place;
+    return sql`
     select ${table}::text as "table", t.id::text as id, ${names}::text as names, ${says}::text as says,
         x."on", x."column"
       from jsonb_to_recordset(${JSON.stringify(asked)}::jsonb)
         as x ("on" text, id uuid, "column" text, now text)
-      join ${named(table)} t on t.${named(names)} = x.id
-       and ${says === null ? sql`${always}::text` : sql`t.${named(says)}::text`} = x.now
-     where ${mayBeTakenOut(table) ? inTheBook('t', idsOf(joins)) : sql`true`} ${notWithdrawn(table)}`;
+      join ${named(table)} t on t.${named(names)} = x.id and ${said(place)} = x.now
+     where ${named(only)} and ${mayBeTakenOut(table) ? inTheBook('t', idsOf(joins)) : sql`true`} ${notWithdrawn(table)}`;
+  };
   const questions: SQL[] = [];
   for (const [table, rows] of byTable) {
     const again = new Map(SAID_AGAIN.map((column) => [column, goingBack(rows, column)] as const));
@@ -133,7 +151,9 @@ async function questionsOf(tx: Tx, { changed, joins }: Written): Promise<SQL[]> 
         ? [OF_ONE_FORM, goingBack(rows, 'deal_type', formOf)]
         : table === 'core.vehicle'
           ? [IN_A_VEHICLE, goingBack(rows, 'vehicle_type', dealTypeIn)]
-          : [[], []];
+          : table === 'deal.opportunity'
+            ? [OF_A_DEAL, goingBack(rows, 'currency')]
+            : [[], []];
     if (asked.length > 0) questions.push(...places.map((place) => ask(place, asked)));
   }
   return questions;

@@ -5,7 +5,7 @@ import type { Tx } from '@pb/db';
 import { NOT_STATED } from '../book/model.js';
 import { companiesPastWalls } from '../book/record.js';
 import { FUND_STAND_IN_DESCRIPTION } from '../portfolio/commitment-position.js';
-import { asArray, askEach, goingById, named } from '../take-back/catalog.js';
+import { asArray, askEach, goingById, named, withdrawnFrom } from '../take-back/catalog.js';
 import type { Image } from '../take-back/gather.js';
 import type { Naming } from '../take-back/catalog.js';
 import { keyOf, mayBeTakenOut } from '../take-back/tables.js';
@@ -113,17 +113,28 @@ export async function rowsBy(
 }
 
 /**
- * The rows a join in force left out of the book that name a record: they are in no list, and follow
- * the record they name, so that undoing that join finds them where they belong.
+ * The rows that hold on to nothing and name a record: a join in force left them out of the book, or
+ * somebody withdrew them again. They follow the record they name, so that undoing that join finds
+ * them where they belong, and a page that goes on listing them has the name.
  */
 export async function leftOutOf(tx: Tx, kind: DoubleKind, id: string): Promise<Naming[]> {
-  const asked = linksOf(kind)
-    .filter(({ table }) => mayBeTakenOut(table))
-    .map(
-      ({ table, column }) => sql`
+  const asked = linksOf(kind).flatMap(({ table, column }) => {
+    const withdrawn = withdrawnFrom(table);
+    const isOut = mayBeTakenOut(table);
+    const which = [
+      ...(isOut ? [sql`t.taken_out_by in (select id from joins)`] : []),
+      ...(withdrawn === null
+        ? []
+        : [isOut ? sql`t.taken_out_by is null and ${withdrawn}` : withdrawn]),
+    ];
+    return which.length === 0
+      ? []
+      : [
+          sql`
         select ${table}::text as "table", ${column}::text as "column", t.id::text as id from ${named(table)} t
-         where ${named(`t.${column}`)} = ${id}::uuid and t.taken_out_by in (select id from joins)`,
-    );
+         where ${named(`t.${column}`)} = ${id}::uuid and (${sql.join(which, sql` or `)})`,
+        ];
+  });
   const found = await askEach<{ table: string; column: string; id: string }>(
     tx,
     asked,

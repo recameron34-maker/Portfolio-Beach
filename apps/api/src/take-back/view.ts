@@ -57,6 +57,7 @@ interface OtherFile {
 }
 
 const REPORTS: Readonly<Record<string, string>> = {
+  'deal.paper': 'A paper of a deal was sent with them since.',
   'rpt.package': 'A client package was made with them since.',
   'rpt.weekly_issue': 'A weekly report was made with them since.',
   'rpt.approved_statistic':
@@ -74,9 +75,20 @@ const WORK: Readonly<Record<string, string>> = {
   'rel.interaction':
     'A call, a meeting or a note is about them. Whoever wrote it can remove it, then these can be taken back.',
   'deal.allocation': 'Shares of a deal were set for them in the portal.',
+  'deal.background_check':
+    'A background check was asked for. One that is still open can be cancelled on the page of the deal, then these can be taken back.',
   'deal.closing': 'A closing was opened for them in the portal.',
+  'deal.conflict_check': 'An approver looked for a conflict on a deal and said what came of it.',
+  'deal.diligence_task': 'A diligence task was added to a deal in the portal.',
   'deal.ic_decision': 'The investment committee decided on them in the portal.',
+  'deal.ic_vote': 'A member of the committee voted on a deal.',
   'deal.opportunity': 'A deal in the portal is about them.',
+  'deal.paper_part':
+    'Somebody wrote a part of the papers of a deal. Once it is empty again, these can be taken back.',
+  'deal.pass_follow_up': 'What became of a deal we passed on was noted on its page.',
+  'deal.split':
+    'A split of a deal between the vehicles was sent. One that waits for an answer can be withdrawn on the page of the deal, then these can be taken back.',
+  'deal.split_line': 'Shares of a deal were set for them in the portal.',
   'doc.document': 'A document was filed under them.',
   'doc.expected_reminder': 'They were asked for the papers of something that stays.',
 };

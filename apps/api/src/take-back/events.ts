@@ -15,8 +15,8 @@ import type { OutTableName } from './tables.js';
  * staged row, which holds both.
  */
 
-/** The column each field of an event is about. */
-const COLUMNS: Readonly<Partial<Record<OutTableName, Readonly<Record<string, string>>>>> = {
+/** The column each field of an event is about; null for a name told beside the id it stands for. */
+const COLUMNS: Readonly<Partial<Record<OutTableName, Readonly<Record<string, string | null>>>>> = {
   'deal.opportunity': {
     name: 'name',
     company: 'company_name',
@@ -27,7 +27,30 @@ const COLUMNS: Readonly<Partial<Record<OutTableName, Readonly<Record<string, str
     geography: 'geography',
     receivedDate: 'received_date',
     targetCommitment: 'target_commitment',
+    currency: 'currency',
     source: 'source',
+    answerBy: 'answer_by',
+    expectedClose: 'expected_close',
+    nextStep: 'next_step',
+    parkedUntil: 'parked_until',
+    strategy: 'strategy',
+    roundSize: 'round_size',
+    offeredAmount: 'offered_amount',
+    offeredFee: 'offered_fee',
+    offeredCarry: 'offered_carry',
+    offeredCostShare: 'offered_cost_share',
+    termsFrom: 'terms_from',
+    termSources: 'term_sources',
+    previousFund: 'previous_fund_id',
+    owner: null,
+    ownerId: 'owner_id',
+    outcome: 'outcome',
+    stage: 'stage',
+    decidedOn: 'decided_on',
+    passReason: 'pass_reason_code',
+    passNote: 'pass_note',
+    askedAmount: 'asked_amount',
+    receivedAmount: 'received_amount',
   },
   'rel.contact': { fullName: 'full_name', email: 'email', title: 'title' },
   'doc.document': {
@@ -48,10 +71,11 @@ const CHANGES = [
   'record.put_back',
 ] as const;
 
-/** A deal's event names its sponsor and its fund, and their records are found by those names. */
+/** A deal's event names its sponsor and its funds, and their records are found by those names. */
 const BY_NAME: Readonly<Record<string, string>> = {
   sponsor_id: 'core.sponsor',
   sponsor_fund_id: 'core.sponsor_fund',
+  previous_fund_id: 'core.sponsor_fund',
 };
 
 interface Event extends Record<string, unknown> {
@@ -96,7 +120,7 @@ function saidOf({ table, action, details, staged }: Event): [string, Omit<Step, 
       : pairsIn(details);
   return pairs.flatMap(([field, was, is]): [string, Omit<Step, 'at'>][] => {
     const column = columns[field];
-    return column === undefined || json(was) === json(is)
+    return column === undefined || column === null || json(was) === json(is)
       ? []
       : [[column, { before: json(was), after: json(is) }]];
   });

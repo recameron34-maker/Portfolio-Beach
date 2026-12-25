@@ -78,11 +78,18 @@ const NOTE = 'Said otherwise by a test file';
 const OTHERWISE: Readonly<Partial<Record<BookKind, BookValues>>> = {
   vehicle: { termEnd: '2041-12-31', vintage: '2016' },
   sponsor: { description: NOTE },
-  fund: { managementFee: '0.0111', sizeFinal: '987654321.00' },
+  fund: {
+    managementFee: '0.0111',
+    sizeFinal: '987654321.00',
+    nextRaise: '2031-03-31',
+    investedShare: '0.0123',
+    investedAsOf: DAY,
+    decidedBy: NOTE,
+    wantedToSee: NOTE,
+  },
   company: { description: NOTE, headOfficeCity: 'Oslo' },
   client_commitment: { committed: '7654321.00' },
   contact: { title: NOTE },
-  deal: { source: NOTE, targetCommitment: '7654321.00' },
   holding: { asOf: DAY, ownership: '0.0123', value: null, paidIn: '7654321.00' },
   commitment: { commitmentDate: '2016-05-31' },
   quarter: { revenueLtm: '7654321.00', ebitdaLtm: '765432.00', commentary: NOTE },
@@ -104,6 +111,31 @@ const OTHERWISE: Readonly<Partial<Record<BookKind, BookValues>>> = {
   client_date: { note: NOTE },
   client_answer: { answer: NOTE },
 };
+/** What a later file says otherwise of a deal: of one that is still open, or of how one ended. */
+const otherwiseOfADeal = ({ outcome = null, fund = null }: BookValues): BookValues => ({
+  source: NOTE,
+  targetCommitment: '7654321.00',
+  roundSize: '87654321.00',
+  offeredAmount: '7654321.00',
+  offeredFee: '0.0123',
+  offeredCarry: '0.0987',
+  offeredCostShare: '0.0456',
+  termsFrom: NOTE,
+  ...(outcome === null
+    ? {
+        answerBy: '2025-07-15',
+        expectedClose: '2025-08-29',
+        nextStep: NOTE,
+        parkedUntil: '2025-07-10',
+        strategy: 'strategy.growth',
+        ...(fund === null ? {} : { previousFund: fund }),
+      }
+    : { askedAmount: '6543210.00' }),
+});
+const otherwise = ({ kind, values }: GivenRow): BookValues => ({
+  ...values,
+  ...(kind === 'deal' ? otherwiseOfADeal(values) : OTHERWISE[kind]),
+});
 /** A payment and a notice of an investment that are not on record yet. */
 const added = (of: GivenRow | undefined): GivenRow[] => {
   const { investmentNumber = null, company = null, vehicle = null } = of?.values ?? {};
@@ -291,9 +323,9 @@ describe('a file of every kind of record', () => {
 
   it('goes back to every value it had, when a later file changed records of every kind', async () => {
     const before = await wholeBook(h);
-    const known = given.filter(({ kind }) => kind !== 'mark' && kind in OTHERWISE);
+    const known = given.filter(({ kind }) => kind === 'deal' || kind in OTHERWISE);
     const rows = [
-      ...known.map((row) => ({ ...row, values: { ...row.values, ...OTHERWISE[row.kind] } })),
+      ...known.map((row) => ({ ...row, values: otherwise(row) })),
       ...added(given.find(({ kind }) => kind === 'holding')),
     ];
     const taken = await book.take(rows, undefined, 'said-otherwise.xlsx');

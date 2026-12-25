@@ -354,6 +354,7 @@ const OF_A_COMMITMENT: readonly AmountsOf[] = [
 const OF_A_DEAL: readonly AmountsOf[] = [
   { table: schema.closing, of: schema.closing.opportunityId },
   { table: schema.allocation, of: schema.allocation.opportunityId },
+  { table: schema.split, of: schema.split.opportunityId },
   {
     table: schema.icDecision,
     of: schema.icDecision.opportunityId,

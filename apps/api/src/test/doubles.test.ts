@@ -554,6 +554,40 @@ async function enterAsNewAs(
   });
 }
 
+describe('a call that somebody took back again', () => {
+  it('goes with its sponsor when two sponsors are joined, and with who was on it', async () => {
+    const [one, twin] = ['Example Removed Partners', 'Example Removed Partners Twin'];
+    for (const sponsor of [one, twin]) await enterAsNew('sponsor', { sponsor }, 'sponsor');
+    await takeAndApprove(ops, [
+      {
+        kind: 'contact',
+        values: { fullName: 'Ada Sample', sponsor: twin, email: 'ada@r.example' },
+      },
+    ]);
+    const pair: Pair = ['sponsor', await idOf('sponsor', one), await idOf('sponsor', twin)];
+    const [person] = (await ops.records('contact', '?q=ada')).items;
+    const [call] = await query<{ id: string }>(
+      `insert into rel.interaction (sponsor_id, type, occurred_at, note, captured_by)
+       values ($1, 'call', '2025-05-06T10:00:00Z', 'A test call', $2) returning id::text`,
+      [pair[2], await userId('ops.one')],
+    );
+    await query(
+      'insert into rel.interaction_attendee (interaction_id, sponsor_id, contact_id) values ($1, $2, $3)',
+      [call?.id, pair[2], person?.id],
+    );
+    await query('update rel.interaction set removed_at = now(), note = null where id = $1', [
+      call?.id,
+    ]);
+    const before = await wholeBook(h);
+    await settle(h, pair);
+    expect(
+      await query('select sponsor_id::text as id from rel.interaction where id = $1', [call?.id]),
+    ).toEqual([{ id: pair[1] }]);
+    await settle(h, pair);
+    expect(differences(before, await wholeBook(h))).toEqual([]);
+  });
+});
+
 describe('two clients that are one', () => {
   const TWIN = 'Example Pension Plan Trust';
 

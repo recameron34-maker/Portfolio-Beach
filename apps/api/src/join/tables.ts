@@ -234,6 +234,16 @@ export const FIELDS: Readonly<Record<DoubleKind, readonly FieldGroup[]>> = {
       fields: { investmentPeriodEnd: ['investment_period_end'], termEnd: ['term_end'] },
       inOrder: ['investment_period_end', 'term_end'],
     },
+    // A share without the day it was told of would be a figure of today.
+    {
+      choice: 'investedShare',
+      fields: { investedShare: ['invested_share'], investedAsOf: ['invested_as_of'] },
+    },
+    ...each({
+      nextRaise: 'next_raise_on',
+      decidedBy: 'decided_by',
+      wantedToSee: 'wanted_to_see',
+    }),
   ],
   company: [
     ...each({ sector: 'sector', geography: 'geography', description: 'description' }),
@@ -277,6 +287,7 @@ export const NEVER_EMPTY: ReadonlySet<string> = new Set(['currency']);
 /** What the rows of the tables a file never writes are called, for one and for many; null for a part of another. */
 const CALLED: Readonly<Record<string, readonly [string, string] | null>> = {
   'deal.allocation': ['share of a deal', 'shares of deals'],
+  'deal.background_check': ['background check', 'background checks'],
   'mon.capital_event': ['change to the securities', 'changes to the securities'],
   'mon.class_list_statement': ['word on the list of classes', 'words on the list of classes'],
   'mon.vehicle_interest': ["vehicle's share", "vehicles' shares"],

@@ -26,6 +26,7 @@ export interface Naming {
  * What names records without resting on them: walls, who did what, and what only passes through. Whom
  * a comment names and whom an entry of the schedule is for is read with that comment or entry. A view
  * somebody keeps leaves out a filter whose record is not in the book any more (views/views.service.ts).
+ * What an approver had before them when they looked for a conflict is read with the record it is of.
  */
 export const NOT_ASKED: ReadonlySet<string> = new Set([
   'core.app_user',
@@ -33,6 +34,7 @@ export const NOT_ASKED: ReadonlySet<string> = new Set([
   'core.wall',
   'core.wall_member',
   'core.walled_record',
+  'deal.conflict_match',
   'ops.comment_mention',
   'ops.feature_flag',
   'ops.first_view',
@@ -45,19 +47,37 @@ export const NOT_ASKED: ReadonlySet<string> = new Set([
   'ops.systems_issue',
 ]);
 /**
+ * A column that says what a deal was into on the day somebody looked for a conflict. The look stays
+ * as it was written, and a deal that is into something else since asks for another one
+ * (pipeline/conflict-check.ts).
+ */
+const AS_IT_WAS: ReadonlySet<string> = new Set(['deal.conflict_check.sponsor_fund_id']);
+/**
  * What somebody withdrew again on its own page: it stays on record, says nothing any more and holds
- * on to nothing. It is read with what it is about, so by nobody once that has left the book.
+ * on to nothing. It is read with what it is about, so by nobody once that has left the book. The
+ * task of a background check holds on to nothing by itself: its check does, for as long as it stands.
  */
 const WITHDRAWN: Readonly<Record<string, string>> = {
+  'deal.background_check': "t.state = 'Cancelled'",
+  'deal.diligence_task': 't.background_check_id is not null',
+  'deal.paper_part': "t.words = ''",
+  'deal.split': "t.state in ('Returned', 'Withdrawn')",
+  'deal.split_line':
+    "exists (select 1 from deal.split p where p.id = t.split_id and p.state in ('Returned', 'Withdrawn'))",
   'mon.deal_change_request': "t.state = 'Rejected'",
   'mon.trade_ticket': "t.state = 'Withdrawn'",
   'mon.underwriting_case': "t.state = 'Withdrawn'",
   'rel.interaction': 't.removed_at is not null',
 };
-/** The condition that leaves out of the rows `t` of a table what was withdrawn. */
-export const notWithdrawn = (table: string): SQL => {
+/** Which of the rows `t` of a table were withdrawn; null for a table where nothing is. */
+export const withdrawnFrom = (table: string): SQL | null => {
   const withdrawn = WITHDRAWN[table];
-  return withdrawn === undefined ? sql`` : sql`and not (${named(withdrawn)})`;
+  return withdrawn === undefined ? null : sql`(${named(withdrawn)})`;
+};
+/** The condition that leaves those out. */
+export const notWithdrawn = (table: string): SQL => {
+  const withdrawn = withdrawnFrom(table);
+  return withdrawn === null ? sql`` : sql`and not ${withdrawn}`;
 };
 /** Where records are kept. The staged rows are asked in their own way (rests.ts). */
 const SCHEMAS = ['core', 'deal', 'doc', 'mon', 'ops', 'rel', 'rpt'];
@@ -110,8 +130,11 @@ export async function askEach<T extends Record<string, unknown>>(
   return answers.flat();
 }
 
-const NAMES_NO_RECORD = (column: string): boolean =>
-  column === 'id' || column === 'taken_out_by' || column.endsWith('_by');
+const namesNoRecord = ({ table, column }: Column): boolean =>
+  column === 'id' ||
+  column === 'taken_out_by' ||
+  column.endsWith('_by') ||
+  AS_IT_WAS.has(`${table}.${column}`);
 const A_UUID = sql.raw("'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'");
 
 /**
@@ -141,7 +164,7 @@ export async function namingOf(
   const withId = new Set<string>();
   for (const column of await columnsOf(tx, ['uuid', 'uuid[]', 'jsonb'])) {
     if (column.column === 'id') withId.add(column.table);
-    if (!NAMES_NO_RECORD(column.column))
+    if (!namesNoRecord(column))
       byTable.set(column.table, [...(byTable.get(column.table) ?? []), column]);
   }
   const inside = new Set<string>();

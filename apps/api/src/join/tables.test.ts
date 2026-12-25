@@ -2,8 +2,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DoubleKind } from '@pb/contracts';
 import { createTestDb } from '@pb/db/testing';
 import type { DbHandle } from '@pb/db';
+import { bookFieldsOf } from '@pb/validation';
 import { isNamed } from '../audit/records.js';
-import { MEETINGS, NAMES_IN, RECORD_TABLE, linkName, linksOf } from './tables.js';
+import { FIELDS, MEETINGS, NAMES_IN, RECORD_TABLE, linkName, linksOf } from './tables.js';
 
 /*
  * The list of what a join moves is held against the database: a column that names a sponsor, a fund,
@@ -18,7 +19,21 @@ const NEVER_MOVED: readonly string[] = [
 ];
 /** Columns without a key that name a record of any kind; what is said here of a wall is asked by itself. */
 const OF_ANY_KIND = ['entity_id', 'regarding_id'];
-const ASKED_ELSEWHERE: readonly string[] = ['core.walled_record.entity_id'];
+const ASKED_ELSEWHERE: readonly string[] = [
+  'core.walled_record.entity_id',
+  // What an approver had before them when they looked for a conflict stays as it was.
+  'deal.conflict_match.entity_id',
+];
+/** What a form asks for that nobody chooses between: names and addresses are all kept, and whose it is is the same. */
+const NO_CHOICE = new Set([
+  'sponsor',
+  'fund',
+  'company',
+  'client',
+  'alsoKnownAs',
+  'fullName',
+  'email',
+]);
 const KINDS = Object.keys(RECORD_TABLE).filter((kind): kind is DoubleKind => kind in RECORD_TABLE);
 
 let db: DbHandle;
@@ -50,6 +65,12 @@ describe('what a join moves', () => {
     const listed = new Set(linksOf(kind).map(linkName));
     expect(keys.filter((name) => !listed.has(name) && !NEVER_MOVED.includes(name))).toEqual([]);
     expect(keys.length).toBeGreaterThan(0);
+  });
+
+  it.each(KINDS)('lets the %s that stays take every value its form has', (kind) => {
+    const taken = new Set(FIELDS[kind].flatMap(({ fields }) => Object.keys(fields)));
+    const left = bookFieldsOf(kind).filter(({ key }) => !taken.has(key) && !NO_CHOICE.has(key));
+    expect(left.map(({ key }) => key)).toEqual([]);
   });
 
   it('moves only rows the audit trail has a name for, so each move says of what it was', () => {

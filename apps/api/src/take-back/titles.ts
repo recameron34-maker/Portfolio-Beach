@@ -66,6 +66,8 @@ export async function namesOf(tx: Tx, ids: ReadonlySet<string>, zone: string): P
     union all select t.id::text, t.name from core.sponsor t where t.id in (select id from asked)
     union all select t.id::text, t.name from core.sponsor_fund t where t.id in (select id from asked)
     union all select t.id::text, t.name from core.portfolio_company t where t.id in (select id from asked)
+    union all select t.id::text, t.name from core.restricted_name t where t.id in (select id from asked)
+    union all select t.id::text, t.display_name from core.app_user t where t.id in (select id from asked)
     union all select t.id::text, t.name from deal.opportunity t where t.id in (select id from asked)
     union all select t.id::text, t.full_name from rel.contact t where t.id in (select id from asked)
     union all select t.id::text, t.full_name from rel.client_person t where t.id in (select id from asked)
@@ -151,6 +153,10 @@ const CALLED: Readonly<Record<string, string>> = {
   size_target: 'Target size',
   size_hard_cap: 'Hard cap',
   size_final: 'Final size',
+  next_raise_on: 'Expected to raise next',
+  invested_share: 'Share invested',
+  decided_by: 'Who decided last time',
+  wanted_to_see: 'What they wanted to see',
   entry_date: 'Investment date',
   ownership_pct: 'Share of the vehicle',
   committed: 'Commitment',
@@ -168,6 +174,17 @@ const CALLED: Readonly<Record<string, string>> = {
   planned_exit_date: 'Planned exit',
   target_commitments: 'Planned commitments',
   received_date: 'Date received',
+  owner_id: 'Deal lead',
+  round_size: 'Size of the round',
+  offered_amount: 'Offered to us',
+  offered_fee: 'Fee offered',
+  offered_carry: 'Carry offered',
+  offered_cost_share: 'Our share of costs',
+  previous_fund_id: 'Fund before it',
+  decided_on: 'Decision date',
+  pass_reason_code: 'Pass reason',
+  asked_amount: 'Amount asked for',
+  received_amount: 'Amount received',
   full_name: 'Name',
   company_name: 'Company',
   portfolio_company_id: 'Company',
@@ -202,6 +219,7 @@ const SILENT: ReadonlySet<string> = new Set([
   'split',
   'ilpa_fields',
   'highlights',
+  'term_sources',
   'inputs',
   'workings',
   'candidates',
@@ -229,9 +247,11 @@ const SILENT: ReadonlySet<string> = new Set([
   'changed_by',
   'by_rule',
 ]);
-/** Columns with the name of somebody the team wrote down, and not of who did something here. */
+/** Columns the team wrote, though their name ends as one that says who did something here. */
 const WRITTEN: ReadonlySet<string> = new Set([
   'core.client.looked_after_by',
+  'core.sponsor_fund.decided_by',
+  'deal.opportunity.answer_by',
   'rel.client_answer.approved_by',
   'rel.client_record.next_step_by',
 ]);
@@ -247,13 +267,17 @@ export function labelOf(column: string): string {
 }
 
 const SHARES =
-  /^(ownership|ownership_pct|management_fee|carried_interest|preferred_return|stated_irr|gross_irr|dividend_rate|discount_rate|minimum_return_rate|underwritten_yield|annual_loss_rate)$/;
+  /^(ownership|ownership_pct|invested_share|management_fee|carried_interest|preferred_return|offered_fee|offered_carry|offered_cost_share|stated_irr|gross_irr|dividend_rate|discount_rate|minimum_return_rate|underwritten_yield|annual_loss_rate)$/;
 const MULTIPLES = /(multiple|moic)$/;
 const PLAIN = /^(vintage|year|closing_number|seniority_rank)$/;
 /** What one share or one unit costs or is worth: it is shown with every decimal it has. */
 const PRICES = /(price|amount_stated|par_value)/;
 /** A figure that is not money, shown in the same way. A rate is dollars whatever currency it is of. */
 const COUNTED = /(shares|ratio|numerator|places|votes)|^dollars$/;
+
+/** The figures of a deal: its event keeps them as text. */
+const KEPT_AS_TEXT =
+  /^(target_commitment|round_size|(offered|asked|received)_amount|offered_(fee|carry|cost_share))$/;
 
 /** Every code of the lists with its words. */
 export const labelsIn = (lists: BookLists): ReadonlyMap<string, string> =>
@@ -275,9 +299,7 @@ export function shownAs(
     const text = JSON.parse(json) as string;
     if (A_UUID.test(text)) return names.get(text) ?? null;
     if (A_DAY.test(text)) return fmtDate(text);
-    // A deal's event keeps its amount as text.
-    if (column === 'target_commitment' && A_FIGURE.test(text))
-      return figure(column, text, currency);
+    if (KEPT_AS_TEXT.test(column) && A_FIGURE.test(text)) return figure(column, text, currency);
     return labels.get(text) ?? (column === 'answer' ? STAND[text] : undefined) ?? text;
   }
   return A_FIGURE.test(json) ? figure(column, json, currency) : null;

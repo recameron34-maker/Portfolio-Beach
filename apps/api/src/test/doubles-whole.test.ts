@@ -117,6 +117,11 @@ const ONE_MORE: Readonly<Record<string, string>> = {
   'doc.expected_reminder.sponsor_fund_id': `(sending_id, sponsor_id, sponsor_fund_id, period_end, doc_type, sent_on, created_by)
       select gen_random_uuid(), f.sponsor_id, $1::uuid, '2016-03-31', 'doc_type.pcap', '2016-05-01', u.id
         from core.sponsor_fund f, core.app_user u where f.id = $1::uuid limit 1`,
+  'deal.opportunity.previous_fund_id': `(name, company_name, sponsor_id, sponsor_fund_id, deal_type, stage, received_date, owner_id, previous_fund_id)
+      select 'Their next fund', f.name, f.sponsor_id, null, 'deal_type.primary_fund', 'Screening', '2016-03-31', u.id, $1::uuid
+        from core.sponsor_fund f, core.app_user u where f.id = $1::uuid limit 1`,
+  'deal.background_check.contact_id': `(opportunity_id, subject_kind, contact_id, requested_by)
+      select o.id, 'contact', $1::uuid, u.id from deal.opportunity o, core.app_user u limit 1`,
   'doc.expected_reminder.contact_id': `(sending_id, sponsor_id, contact_id, investment_id, period_end, doc_type, sent_on, created_by)
       select gen_random_uuid(), c.sponsor_id, c.id, i.id, '2016-03-31', 'doc_type.pcap', '2016-05-01', u.id
         from rel.contact c, core.investment i, core.app_user u where c.id = $1::uuid limit 1`,
