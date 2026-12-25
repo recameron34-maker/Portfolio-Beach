@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
+import { inRem } from '../lib/units.js';
 import { Stamp } from './marks/Stamp.js';
 
 /**
@@ -12,7 +13,7 @@ export function Wordmark({ size = 20 }: { size?: number }): ReactNode {
   return (
     <span
       className="pb-wordmark-lockup"
-      style={{ '--pb-wordmark-stamp': `${size}px` } as CSSProperties}
+      style={{ '--pb-wordmark-stamp': inRem(size) } as CSSProperties}
     >
       <Stamp size={size} drawing="small" />
       <span className="pb-wordmark-name">Portfolio Beach</span>

@@ -346,6 +346,21 @@ describe('the styles', () => {
     );
   });
 
+  it('let every mark grow with the words beside it', () => {
+    // A mark has its size written on it, where the build does not reach. 20 and 132 are what a
+    // stamp and a postmark are when nobody says.
+    const pages = sources(/\.tsx$/).join('\n');
+    const written = pages.matchAll(
+      /<(?:Stamp|FundStamp|LockedSeal|Wordmark|Postmark)\b[^>]*?\b(?:size|width)=\{(\d+)\}/g,
+    );
+    const sizes = [...new Set(['20', '132', ...[...written].map(([, size = '']) => size)])];
+    expect(sizes.length).toBeGreaterThan(3);
+    const styles = sources(/marks\.css$/).join('\n');
+    expect(
+      sizes.filter((size) => !styles.includes(`.pb-mark[width='${size}'] {\n  width: ${size}px;`)),
+    ).toEqual([]);
+  });
+
   it('keep a file field in its frame: by itself Safari draws one wider than a dialog on a phone', () => {
     const fields = sources(/\.tsx$/).flatMap((text) =>
       [...text.matchAll(/<input\b(?:(?!\/>)[\s\S])*?type="file"(?:(?!\/>)[\s\S])*\/>/g)].map(
