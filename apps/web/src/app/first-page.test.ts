@@ -17,6 +17,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('what the portal opens on', () => {
@@ -48,6 +49,13 @@ describe('what the portal opens on', () => {
     const { opensElsewhere } = await loaded(true);
     expect(opensElsewhere('/')).toBe(true);
     expect(opensElsewhere('/')).toBe(false);
+  });
+
+  it('leaves a person on Home who loads Home again', async () => {
+    vi.spyOn(performance, 'getEntriesByType').mockReturnValue([
+      { type: 'reload' } as PerformanceNavigationTiming,
+    ]);
+    expect((await loaded(true)).opensElsewhere('/')).toBe(false);
   });
 
   it('never moves somebody away from a page they were sent to', async () => {

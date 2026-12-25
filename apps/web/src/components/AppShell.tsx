@@ -1,4 +1,4 @@
-import { lazy, Suspense, useContext, useState } from 'react';
+import { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -132,6 +132,35 @@ function NavItem({
       </span>
       <span className="pb-nav-label">{link.label}</span>
     </Link>
+  );
+}
+
+/**
+ * The areas of the menu. In a window lower than they are they scroll, and while some of them lie
+ * below its foot the frame says so to the stylesheet (`data-more-below`).
+ */
+function NavAreas({ children }: { children: ReactNode }): ReactNode {
+  const frame = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const areas = frame.current;
+    if (areas === null) return undefined;
+    const mark = (): void => {
+      const below = areas.scrollHeight - areas.scrollTop - areas.clientHeight;
+      areas.toggleAttribute('data-more-below', below > 1);
+    };
+    mark();
+    areas.addEventListener('scroll', mark, { passive: true });
+    const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(mark);
+    for (const el of [areas, ...areas.children]) resized?.observe(el);
+    return () => {
+      areas.removeEventListener('scroll', mark);
+      resized?.disconnect();
+    };
+  });
+  return (
+    <div ref={frame} className="pb-nav-areas">
+      {children}
+    </div>
   );
 }
 
@@ -343,7 +372,7 @@ export function AppShell(): ReactNode {
   }
   const navigation = (onNavigate?: () => void): ReactNode => (
     <nav className="pb-nav" aria-label="Main">
-      <div className="pb-nav-areas">
+      <NavAreas>
         <NavGroup
           id="pb-nav-focus"
           label={nav.area}
@@ -363,7 +392,7 @@ export function AppShell(): ReactNode {
         {nav.seldom.length === 0 ? null : (
           <SeldomGroup links={nav.seldom} onNavigate={onNavigate} />
         )}
-      </div>
+      </NavAreas>
       <NavGroup id="pb-nav-own" label={null} links={[PREFERENCES_LINK]} onNavigate={onNavigate} />
     </nav>
   );

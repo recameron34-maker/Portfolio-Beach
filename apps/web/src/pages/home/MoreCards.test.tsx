@@ -116,10 +116,14 @@ describe('Coming up', () => {
     );
   });
 
-  it('says when nothing is ahead', async () => {
+  it('says when nothing is ahead, and when the schedule cannot be read', async () => {
     answers(ok(calendarPage([calendarEntry({ on: '2025-06-12' })])));
     renderWithQuery(<ComingCard />);
     expect(await screen.findByText('Nothing is ahead by the end of July 2025')).toBeInTheDocument();
+    cleanup();
+    answers(failing(501, '/api/v1/calendar'));
+    renderWithQuery(<ComingCard />);
+    expect(await screen.findByTestId('home-coming-unavailable')).toBeInTheDocument();
   });
 });
 
@@ -160,9 +164,13 @@ describe('Deals in progress', () => {
     );
   });
 
-  it('says when no deal is in progress', async () => {
+  it('says when no deal is in progress, and when the pipeline cannot be read', async () => {
     answers(ok(opportunityPageFixture([])));
     renderWithQuery(<DealsCard />);
     expect(await screen.findByText('No deal is in progress')).toBeInTheDocument();
+    cleanup();
+    answers(failing(501, '/api/v1/opportunities'));
+    renderWithQuery(<DealsCard />);
+    expect(await screen.findByTestId('home-deals-unavailable')).toBeInTheDocument();
   });
 });

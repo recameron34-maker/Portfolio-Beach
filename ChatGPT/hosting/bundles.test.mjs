@@ -76,3 +76,11 @@ test('a page that checks what it is given never tries to make a program of a tex
   const entry = readFileSync(new URL('portal/app.jsx', import.meta.url), 'utf8');
   assert.equal(/^import .*$/m.exec(entry)?.[0], "import '../../../apps/web/src/app/no-eval.ts';");
 });
+
+test('after a refusal the field stands in a small phone, where the picture stood', () => {
+  const styles = readFileSync(new URL('team/styles.txt', import.meta.url), 'utf8');
+  assert.match(
+    styles,
+    /@media \(max-width: 899px\) and \(max-height: 760px\) \{\s*\.gate\.sheet:has\(\[role='alert'\]\) > figure \{\s*display: none;/,
+  );
+});

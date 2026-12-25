@@ -1,3 +1,5 @@
+import { previewMode } from './env.js';
+
 /**
  * Something a person chooses about how the portal looks to them (decisions 0045 and 0046). It is
  * kept in this browser and nowhere else: it says nothing about the book, a reader may not save
@@ -13,6 +15,20 @@ export interface KeptChoice<T> {
   forget: () => void;
   /** Tells whoever draws by it, until the returned function is called. */
   on: (heard: () => void) => () => void;
+}
+
+/** Whether the browser kept the last choice; what it did not keep holds until the page is closed. */
+let kept = true;
+export const wasKept = (): boolean => kept;
+
+/** Asks the browser to keep or drop something, and remembers whether it did. */
+function ask(browser: () => void): void {
+  try {
+    browser();
+    kept = true;
+  } catch {
+    kept = false;
+  }
 }
 
 export function keptChoice<T>({
@@ -31,6 +47,9 @@ export function keptChoice<T>({
   /** Puts it on the page. */
   show?: (value: T) => void;
 }): KeptChoice<T> {
+  // The demo is a page of the same website as the private portal, and a browser keeps things by
+  // website: what a visitor tries on there stays the demo's.
+  const name = previewMode ? `demo-${key}` : key;
   const listeners = new Set<() => void>();
   let chosen = standard;
   const change = (value: T): void => {
@@ -38,9 +57,9 @@ export function keptChoice<T>({
     show(value);
     for (const heard of listeners) heard();
   };
-  const kept = (): string | null => {
+  const last = (): string | null => {
     try {
-      return window.localStorage.getItem(key);
+      return window.localStorage.getItem(name);
     } catch {
       // A browser that keeps nothing starts at the standard.
       return null;
@@ -48,13 +67,13 @@ export function keptChoice<T>({
   };
   // What another window of the portal changes, this one shows too.
   const followOthers = (event: StorageEvent): void => {
-    if (event.key !== key && event.key !== null) return;
-    const words = kept();
+    if (event.key !== name && event.key !== null) return;
+    const words = last();
     change((words === null ? null : read(words)) ?? standard);
   };
   return {
     start: () => {
-      const words = kept();
+      const words = last();
       chosen = (words === null ? null : read(words)) ?? standard;
       show(chosen);
       window.removeEventListener('storage', followOthers);
@@ -64,20 +83,13 @@ export function keptChoice<T>({
     isStandard: () => chosen === standard,
     set: (value) => {
       if (write(value) === write(chosen)) return;
+      // First kept, then shown: whoever hears of it can say whether it was.
+      ask(() => window.localStorage.setItem(name, write(value)));
       change(value);
-      try {
-        window.localStorage.setItem(key, write(value));
-      } catch {
-        // It holds until the page is closed.
-      }
     },
     forget: () => {
+      ask(() => window.localStorage.removeItem(name));
       change(standard);
-      try {
-        window.localStorage.removeItem(key);
-      } catch {
-        // Nothing was kept.
-      }
     },
     on: (heard) => {
       listeners.add(heard);

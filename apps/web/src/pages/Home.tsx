@@ -509,6 +509,17 @@ const START_HERE: readonly WorkLink[] = [
   },
 ];
 
+/** What a team has before its first holding: the cards that stand though nothing is on record. */
+const BEFORE_HOLDINGS: ReadonlySet<HomeSection> = new Set(['work', 'waiting', 'coming', 'deals']);
+/** The cards drawn from the figures of the whole portfolio, which are read together. */
+const OF_THE_WHOLE: ReadonlySet<HomeSection> = new Set([
+  'tiles',
+  'exposure',
+  'sectors',
+  'sponsors',
+  'trend',
+]);
+
 function StartHereCard(): ReactNode {
   return (
     <Card>
@@ -547,17 +558,19 @@ export function HomePage(): ReactNode {
         : roleWords(me.data.roles);
   // With nothing on record there are no figures, and the way to fill the portal stands in their place.
   const cards = chosen ?? focus?.home ?? DEFAULT_HOME;
-  const sections = cards.filter((key) => !start.isNone || key === 'work');
+  const wanted = start.isNone ? cards.filter((key) => BEFORE_HOLDINGS.has(key)) : cards;
+  // Figures that cannot be read are said once, where the first card drawn from them would stand.
+  const [unread, ...unreadToo] =
+    summary === undefined ? wanted.filter((key) => OF_THE_WHOLE.has(key)) : [];
+  const sections = wanted.filter((key) => !unreadToo.includes(key));
   const section = (key: HomeSection): ReactNode => {
+    if (key === unread)
+      return <UnavailableState key={key} error={analytics.error} subject="Portfolio analytics" />;
     switch (key) {
       case 'work':
         return focus === null ? <StartHereCard key={key} /> : <WorkCard key={key} focus={focus} />;
       case 'tiles':
-        return summary !== undefined ? (
-          <Tiles key={key} summary={summary} />
-        ) : (
-          <UnavailableState key={key} error={analytics.error} subject="Portfolio analytics" />
-        );
+        return summary !== undefined ? <Tiles key={key} summary={summary} /> : null;
       case 'attention':
         return <AttentionCard key={key} />;
       case 'capital':

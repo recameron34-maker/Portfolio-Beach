@@ -1,6 +1,7 @@
 /* Preferences (decision 0046): questions with every answer in sight, and the cards of Home. */
 
-/* What the last press did. It keeps its line, so nothing moves under the pointer. */
+/* What the last press did, under the title of the page or of the card. It keeps its line, so
+   nothing moves under the pointer. */
 .pb-pref-said {
   min-height: var(--pb-text-md-lh);
   margin: calc(var(--pb-space-4) * -1) 0 var(--pb-space-3);
@@ -105,6 +106,15 @@
   margin: 0;
   padding: 0;
   list-style: none;
+  counter-reset: pb-card;
+}
+/* Its place stands before each card on Home, and changes in sight when the card is moved. */
+ol.pb-pref-cards > li::before {
+  counter-increment: pb-card;
+  content: counter(pb-card);
+  min-width: var(--pb-space-4);
+  font-variant-numeric: tabular-nums lining-nums;
+  color: var(--pb-muted);
 }
 .pb-pref-cards > li {
   display: flex;

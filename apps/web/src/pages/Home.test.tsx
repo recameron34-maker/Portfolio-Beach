@@ -17,6 +17,7 @@ import {
   withoutFiguresFixture,
 } from '../test/fixtures.js';
 import { opportunityPageFixture } from '../test/fixtures-pipeline.js';
+import { mockBookApi } from '../test/book-api.js';
 import { renderWithQuery } from '../test/render.js';
 import { homeChoice } from '../lib/home-cards.js';
 import { ROLE_FOCUS } from '../lib/role-focus.js';
@@ -366,6 +367,39 @@ describe('home dashboard', () => {
       'href',
       '/preferences',
     );
+  });
+
+  it('shows the deals of a team that holds nothing yet, when a person chose them', async () => {
+    homeChoice.set(['deals', 'tiles', 'attention']);
+    mockBookApi({
+      roles: ['operations'],
+      empty: true,
+      others: {
+        '/api/v1/analytics/summary': analyticsFixture({
+          activeInvestments: 0,
+          realizedInvestments: 0,
+        }),
+        '/api/v1/opportunities': opportunityPageFixture(),
+      },
+    });
+    renderWithQuery(<HomePage />);
+    expect(await screen.findByTestId('home-deals')).toBeInTheDocument();
+    expect(screen.getByTestId('start-here')).toBeInTheDocument();
+    // What rests on positions has nothing to show, and the way to fill the portal stands there.
+    expect(screen.queryByTestId('home-tiles')).toBeNull();
+    expect(screen.queryByTestId('home-attention')).toBeNull();
+  });
+
+  it('says once that the figures cannot be read, whichever of their cards a person chose', async () => {
+    homeChoice.set(['deals', 'sectors', 'trend', 'exposure']);
+    mockApi({
+      ...routes(),
+      '/api/v1/analytics/summary': failing(501, '/api/v1/analytics/summary'),
+      '/api/v1/opportunities?limit=200': ok(opportunityPageFixture()),
+    });
+    renderWithQuery(<HomePage />);
+    expect(await screen.findByTestId('home-deals')).toBeInTheDocument();
+    expect(await screen.findAllByText(/^Portfolio analytics/)).toHaveLength(1);
   });
 
   it('draws the largest of many sponsors, and says how many there are', async () => {

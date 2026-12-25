@@ -101,7 +101,7 @@
 .pb-val-batch > .pb-meta {
   margin: 0 var(--pb-space-2) 0 0;
   color: var(--pb-text);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 .pb-val-table .pb-val-select {
   width: 40px;
@@ -115,7 +115,7 @@
 }
 .pb-val-inputs .pb-kv td:has(> .pb-val-money) {
   white-space: nowrap;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 /* The lock text: the exact bytes the hash covers, in a monospace block that wraps but never reflows. */

@@ -57,7 +57,7 @@
 }
 .pb-issue-hash-value {
   max-width: 100%;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
   white-space: normal;
   overflow-wrap: anywhere;
 }

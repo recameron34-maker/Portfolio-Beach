@@ -116,7 +116,7 @@
   max-width: 100%;
   font-size: var(--pb-text-md);
   line-height: var(--pb-text-md-lh);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -318,7 +318,7 @@
 .pb-table.pb-pkg-grid th {
   color: var(--pb-muted);
   font-weight: 500;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 .pb-table.pb-pkg-grid td {
   white-space: nowrap;

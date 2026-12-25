@@ -216,11 +216,7 @@
 .pb-book-bar-note:empty {
   display: none;
 }
-/* The page keeps the reader's place itself while a file is read again (KeepPlace). */
-.pb-book-place {
-  overflow-anchor: none;
-}
-.pb-book-place,
+.pb-place,
 .pb-book-rows,
 .pb-book-part {
   scroll-margin-top: var(--pb-book-covered);
@@ -656,7 +652,7 @@
 .pb-book-row-facts dd {
   margin: 0;
   text-align: right;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 /* A name can be one long word, as a file's often is: it breaks before it widens the page. */
@@ -1155,7 +1151,7 @@
 .pb-start-list > li::before {
   content: counter(pb-start);
   color: var(--pb-muted);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 .pb-start-name {
   font-weight: 600;

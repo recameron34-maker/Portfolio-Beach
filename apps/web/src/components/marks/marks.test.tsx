@@ -171,6 +171,14 @@ describe('the postmark', () => {
     expect(svg()).toHaveClass('pb-mark', { exact: true });
   });
 
+  it('is drawn in the ink of the page it stands on, so that it shows on a dark one', () => {
+    const { container } = render(<Postmark asOf={AS_OF} today={from(-45)} label={LABEL} />);
+    const inks = [...container.querySelectorAll('circle, path, text')].flatMap((el) =>
+      ['fill', 'stroke'].map((of) => el.getAttribute(of)).filter((ink) => ink !== null),
+    );
+    expect(new Set(inks)).toEqual(new Set(['none', 'currentColor']));
+  });
+
   it('shows fresh, due and overdue by the dates freshness gives, the date always sharp', () => {
     const seen = [from(-45), from(-10), from(20)].map((today) => {
       const { container, unmount } = render(<Postmark asOf={AS_OF} today={today} label={LABEL} />);

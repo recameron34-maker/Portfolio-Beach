@@ -74,15 +74,12 @@ export function homeRows(order: readonly HomeSection[]): HomeSection[][] {
 export const homeChoice = keptChoice<readonly HomeSection[] | null>({
   key: 'pb-home',
   standard: null,
-  // A card that is no longer there drops out; one that came since waits under Preferences.
-  read: (kept) => [
-    ...new Set(
-      kept
-        .split(' ')
-        .map((key) => cardOf(key)?.key)
-        .filter((key) => key !== undefined),
-    ),
-  ],
+  // A card that is no longer there drops out; one that came since waits under Preferences. Kept
+  // empty, every card was hidden; words that name no card at all are nobody's arrangement.
+  read: (kept) => {
+    const cards = new Set(kept.split(' ').flatMap((key) => cardOf(key)?.key ?? []));
+    return kept !== '' && cards.size === 0 ? null : [...cards];
+  },
   write: (cards) => (cards === null ? 'as the role has it' : cards.join(' ')),
 });
 

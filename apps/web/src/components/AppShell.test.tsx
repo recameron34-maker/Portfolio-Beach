@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BOOK_LINKS, DATA_LINKS, NAV_GROUPS } from '../app/nav.js';
@@ -109,6 +109,19 @@ describe('the menu in a low window (decision 0046)', () => {
     const own = within(menu).getByText('Preferences');
     expect(areas).not.toContainElement(own);
     expect(menu.lastElementChild).toContainElement(own);
+    // The foot of the areas fades out while some of them lie below it, and only then.
+    const box = areas as HTMLElement;
+    expect(box).not.toHaveAttribute('data-more-below');
+    Object.defineProperties(box, {
+      scrollHeight: { value: 900 },
+      clientHeight: { value: 600 },
+      scrollTop: { value: 0, writable: true },
+    });
+    fireEvent.scroll(box);
+    expect(box).toHaveAttribute('data-more-below');
+    box.scrollTop = 300;
+    fireEvent.scroll(box);
+    expect(box).not.toHaveAttribute('data-more-below');
   });
 });
 

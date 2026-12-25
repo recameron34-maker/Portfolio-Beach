@@ -1,7 +1,8 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Button } from '@fluentui/react-components';
+import { wasKept } from '../../app/kept-choice.js';
 import type { KeptChoice } from '../../app/kept-choice.js';
 import {
   FIRST_PAGES,
@@ -22,6 +23,7 @@ import { Choice } from './Choice.js';
 import type { ChoiceOption } from './Choice.js';
 import { HomeCards } from './HomeCards.js';
 import { LookPicture } from './LookPicture.js';
+import { useSaid } from './use-said.js';
 import './preferences.css';
 
 /** A question whose answer is kept in this browser as soon as it is given. */
@@ -40,30 +42,30 @@ function Kept<K extends string>({
 
 const LOOK_OPTIONS = LOOKS.map((look) => ({ ...look, picture: <LookPicture look={look.key} /> }));
 
+const notKept = (): string =>
+  wasKept() ? '' : 'This browser could not keep that: it holds until you close the portal.';
+
 /**
  * How the portal looks and opens, for the person who sits here (decision 0046). Every change is on
  * the page at once and there is nothing to save. It is kept in this browser and nowhere else: the
  * book is the same for everybody, and a colleague at the next desk may like it another way.
  */
 export function PreferencesPage(): ReactNode {
-  const [said, setSaid] = useState('');
+  const [said, say] = useSaid(onPreferences, notKept);
   const isStandard = useSyncExternalStore(onPreferences, isAllStandard);
+  const backToStandard = (): void => {
+    forgetPreferences();
+    say('Everything is as the portal comes.');
+    // The button goes now, and the keyboard goes on with the first question.
+    document.querySelector<HTMLElement>('.pb-pref-choice input')?.focus();
+  };
   return (
     <>
       <PageHeader
         title="Preferences"
-        meta="How the portal looks and opens for you. Every change is there at once. It is kept in this browser, for you alone, and changes nothing for your colleagues."
+        meta="How the portal looks and opens for you. Every change is there at once. It is kept in this browser and changes nothing in anybody else's."
         actions={
-          isStandard ? undefined : (
-            <Button
-              onClick={() => {
-                forgetPreferences();
-                setSaid('Everything is as the portal comes.');
-              }}
-            >
-              Back to the standard
-            </Button>
-          )
+          isStandard ? undefined : <Button onClick={backToStandard}>Back to the standard</Button>
         }
       />
       <p role="status" className="pb-pref-said">
@@ -78,7 +80,7 @@ export function PreferencesPage(): ReactNode {
       </Card>
       <Card id="home">
         <SectionHeader actions={<Link to="/">Open Home</Link>}>Your Home page</SectionHeader>
-        <HomeCards onSaid={setSaid} />
+        <HomeCards />
       </Card>
       <Card>
         <SectionHeader>When you sign in</SectionHeader>

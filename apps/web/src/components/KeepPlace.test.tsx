@@ -11,7 +11,7 @@ const standsAt = (el: Element): number => {
   const over = [...document.querySelectorAll<HTMLElement>('[data-height]')].filter(
     (it) => (it.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
   );
-  const room = document.querySelector<HTMLElement>('.pb-book-place')?.style.paddingTop ?? '';
+  const room = document.querySelector<HTMLElement>('.pb-place')?.style.paddingTop ?? '';
   const heights = over.reduce((sum, it) => sum + Number(it.dataset.height), 0);
   return heights + (room === '' ? 0 : Number.parseFloat(room)) - scrolled;
 };

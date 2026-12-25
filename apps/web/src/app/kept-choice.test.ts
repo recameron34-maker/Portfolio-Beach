@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { keptChoice, oneOf } from './kept-choice.js';
+import { keptChoice, oneOf, wasKept } from './kept-choice.js';
+
+const env = vi.hoisted(() => ({ previewMode: false }));
+vi.mock('./env.js', () => env);
 
 const DRINKS = [{ key: 'tea' }, { key: 'coffee' }] as const;
 const drink = () => {
@@ -14,7 +17,10 @@ const drink = () => {
   return { choice, shown };
 };
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  env.previewMode = false;
+  localStorage.clear();
+});
 afterEach(() => vi.restoreAllMocks());
 
 describe('a choice kept in this browser', () => {
@@ -40,6 +46,33 @@ describe('a choice kept in this browser', () => {
       throw new Error('blocked');
     });
     expect(drink().choice.get()).toBe('tea');
+  });
+
+  it('knows whether the browser kept what was chosen last', () => {
+    const { choice } = drink();
+    const heard: boolean[] = [];
+    choice.on(() => heard.push(wasKept()));
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full');
+    });
+    choice.set('coffee');
+    full.mockRestore();
+    choice.set('tea');
+    choice.set('coffee');
+    choice.forget();
+    expect(heard).toEqual([false, true, true, true]);
+  });
+
+  it('leaves the private portal as it is when somebody tries things in the demo', () => {
+    // Both are pages of one website, and a browser keeps things by website.
+    drink().choice.set('coffee');
+    env.previewMode = true;
+    const demo = drink().choice;
+    expect(demo.get()).toBe('tea');
+    demo.set('coffee');
+    demo.set('tea');
+    env.previewMode = false;
+    expect(drink().choice.get()).toBe('coffee');
   });
 
   it('keeps nothing once it is back at the standard, so that a new standard reaches the person', () => {

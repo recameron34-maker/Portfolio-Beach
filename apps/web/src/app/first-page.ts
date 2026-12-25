@@ -19,12 +19,19 @@ export function firstPage(): Exclude<OpensOn, 'usual'> {
 
 let opened = false;
 
+/** Whether the person loaded again what they had before them. */
+const isLoadedAgain = (): boolean =>
+  performance
+    .getEntriesByType('navigation')
+    .some((entry) => 'type' in entry && entry.type === 'reload');
+
 /**
  * Whether the app was just loaded at the address of Home and opens on another page instead. Asked
- * at every page, and yes at most for the first: from then on Home is where its link says it is.
+ * at every page, and yes at most for the first: from then on Home is where its link says it is,
+ * and whoever loads it again stays on it.
  */
 export function opensElsewhere(pathname: string): boolean {
   if (opened) return false;
   opened = true;
-  return pathname === '/' && firstPage() !== '/';
+  return pathname === '/' && firstPage() !== '/' && !isLoadedAgain();
 }

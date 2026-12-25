@@ -6,7 +6,7 @@
 .pb-weekly-rows .pb-weekly-figure {
   text-align: right;
   white-space: nowrap;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 .pb-weekly-rows .pb-weekly-figure .pb-cell-sub {
   justify-content: flex-end;

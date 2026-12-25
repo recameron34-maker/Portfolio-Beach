@@ -25,6 +25,8 @@ export const lookChoice = keptChoice<string>({
     sheet.textContent = cssVariables(look);
     const { dark, tokens } = paletteOf(look);
     document.documentElement.dataset.ground = dark ? 'dark' : 'light';
+    // The look has its ground now; the one that stood in for it goes (app/ground-first.ts).
+    document.documentElement.style.removeProperty('background');
     // The bar of a phone's browser, and the portal's own on a home screen.
     document
       .querySelector('meta[name="theme-color"]')

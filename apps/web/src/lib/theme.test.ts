@@ -14,6 +14,7 @@ import {
   rgbTriplet,
   tokens,
 } from '../app/theme.js';
+import { STANDARD } from './units.js';
 
 const channels = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
@@ -58,9 +59,15 @@ describe('the looks (decision 0046)', () => {
       if (key === STANDARD_LOOK) expect(css).not.toContain('@media');
       else {
         expect(css.startsWith(cssVariables(STANDARD_LOOK)), key).toBe(true);
-        expect(css.slice(cssVariables(STANDARD_LOOK).length), key).toMatch(
-          /^@media screen\{:root\{.*\}\}$/s,
-        );
+        const [screen = '', paper = ''] = css
+          .slice(cssVariables(STANDARD_LOOK).length)
+          .split('@media print');
+        expect(screen, key).toMatch(/^@media screen\{:root\{[^{}]*\}\}$/);
+        // The kit's own colours stand on an element of the page, whatever the page's own are.
+        expect(paper, key).toMatch(/^\{\[class\*='fui-FluentProvider'\]\{[^{}]*\}\}$/);
+        const { colorNeutralBackground1, colorNeutralForeground1 } = createTheme();
+        expect(paper).toContain(`--colorNeutralBackground1:${colorNeutralBackground1} !important;`);
+        expect(paper).toContain(`--colorNeutralForeground1:${colorNeutralForeground1} !important;`);
       }
     }
   });
@@ -250,10 +257,22 @@ describe('the menu in the styles (decision 0046)', () => {
     );
   });
 
+  const rule = (selector: string): string | undefined =>
+    [...css.matchAll(/([^{};]+)\{([^{}]*)\}/g)].find(([, it]) => it?.trim() === selector)?.[2];
+
+  it("stands whole in a laptop's window: its rows and gaps give way before anything scrolls", () => {
+    const give = 'var(--pb-nav-give)';
+    expect(rule('.pb-rail')).toMatch(
+      /--pb-nav-give: clamp\(0px, calc\(\(100vh - \d+px\) \/ \d+\), /,
+    );
+    expect(rule('.pb-rail .pb-nav-item')).toContain(`height: calc(24px + ${give});`);
+    expect(rule('.pb-rail .pb-nav-group + .pb-nav-group')).toContain(give);
+    // A menu that ends on a whole line looks complete: what lies below its foot has to show.
+    expect(rule('.pb-rail .pb-nav-areas[data-more-below]')).toMatch(/mask-image: linear-gradient/);
+  });
+
   it('scrolls its areas under a bar of its own colour, never one of the page', () => {
     // On Windows a bar takes its place beside the words, and is light where the page is.
-    const rule = (selector: string): string | undefined =>
-      [...css.matchAll(/([^{};]+)\{([^{}]*)\}/g)].find(([, it]) => it?.trim() === selector)?.[2];
     expect(rule('.pb-rail .pb-nav-areas')).toMatch(/overflow-y: auto;/);
     expect(rule('.pb-rail .pb-nav-areas')).toMatch(/scrollbar-width: thin;/);
     expect(rule('.pb-rail .pb-nav-areas')).toMatch(
@@ -473,5 +492,65 @@ describe('the styles', () => {
     expect(seen.filter((field) => !field.includes('className="pb-file"'))).toEqual([]);
     // As wide as its frame says, which a width in percent does and a most in percent does not.
     expect(sources(/\.css$/).join('\n')).toMatch(/\.pb-team-file \.pb-file \{\s*width: 100%;/);
+  });
+});
+
+describe('the page in the styles (decision 0046)', () => {
+  const src = [resolve('apps/web/src'), resolve('src')].find((dir) =>
+    existsSync(join(dir, 'styles.css')),
+  );
+  const css = readFileSync(join(src ?? '', 'styles.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const body = (selector: string): string =>
+    [...css.matchAll(/([^{};]+)\{([^{}]*)\}/g)].find(([, it]) => it?.trim() === selector)?.[2] ??
+    '';
+
+  /** A length that follows the window, in the design's px, at a width of the window. */
+  const at = (width: number, of: string, name: string): number => {
+    const [, least, share, less, most] =
+      new RegExp(`${name}: clamp\\((\\d+)px, calc\\(([\\d.]+)vw - (\\d+)px\\), (\\d+)px\\);`)
+        .exec(of)
+        ?.map(Number) ?? [];
+    if (least === undefined || share === undefined || less === undefined || most === undefined)
+      throw new Error(`${name} does not follow the window`);
+    return Math.min(Math.max((share * width) / 100 / STANDARD - less, least), most);
+  };
+
+  it('gives a list on a laptop the room it had, and a desk more air', () => {
+    const roomy = body(':root');
+    const compact = body(":root[data-spacing='compact']");
+    // At the sides of the page and of a card, taken together.
+    const sides = (width: number, of: string): number =>
+      at(width, of, '--pb-page-x') + at(width, of, '--pb-card-x');
+    expect(sides(1366, roomy)).toBeLessThan(42);
+    expect(sides(1920, roomy)).toBe(70);
+    for (let width = 1024; width <= 2560; width += 64)
+      expect(sides(width, compact), String(width)).toBeLessThan(sides(width, roomy));
+  });
+
+  it('keeps a small card on one sheet of paper, and lets a list run on from its title', () => {
+    const paper = css.slice(css.indexOf('@media print'));
+    // Air on a screen is a sheet more on paper: its rows stand as close as before the roomier look.
+    expect(paper).toMatch(/^@media print \{\s*:root \{[^}]*--pb-cell-py: 6px;[^}]*--pb-gap: 16px;/);
+    expect(paper).toMatch(
+      /\.pb-card:not\(:has\(\.pb-table-wrap, \.pb-grid, \.fui-Field\)\),\s*\.pb-stat-tile \{\s*break-inside: avoid;/,
+    );
+    // Whoever prints grounds too gets one, and it is white: not ivory with a card's ground in it.
+    expect(paper).toMatch(
+      /\n\s*body \{\s*--pb-bg: white;\s*--pb-card: white;\s*--pb-ground: white;/,
+    );
+    expect(paper).toMatch(/html,\s*body,\s*#root \{\s*background: none;/);
+    expect(paper).toMatch(/\.pb-section-header,\s*\.pb-section-head \{\s*break-after: avoid;/);
+  });
+
+  it('writes no figure in the small old style, where a 1 is an I', () => {
+    // The display face has such figures, and a rule that asks for even widths alone brings them back.
+    const styles = readdirSync(src ?? '', { recursive: true, encoding: 'utf8' })
+      .filter((file) => file.endsWith('.css'))
+      .flatMap((file) => [
+        ...readFileSync(join(src ?? '', file), 'utf8').matchAll(/font-variant-numeric: ([^;]+);/g),
+      ])
+      .map(([, value = '']) => value);
+    expect(styles.length).toBeGreaterThan(10);
+    expect(styles.filter((value) => !/lining-nums|inherit/.test(value))).toEqual([]);
   });
 });

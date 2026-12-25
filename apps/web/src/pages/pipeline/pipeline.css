@@ -47,7 +47,7 @@
 .pb-pipe-count {
   font-weight: 500;
   color: var(--pb-muted-strong);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 .pb-pipe-cards {
   display: grid;
@@ -117,7 +117,7 @@
   font-size: var(--pb-text-sm);
   line-height: var(--pb-text-sm-lh);
   color: var(--pb-text);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
   white-space: nowrap;
 }
 .pb-pipe-target.is-missing {
@@ -154,7 +154,7 @@
   font-size: var(--pb-text-sm);
   line-height: var(--pb-text-sm-lh);
   color: var(--pb-muted-strong);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 /* ---- The opportunity's header: the stage, its commands and the preview marker ----
@@ -435,7 +435,7 @@
   width: 100%;
   margin: 0 0 var(--pb-space-4);
   border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 .pb-pipe-ledger th,
 .pb-pipe-ledger td {
@@ -537,7 +537,7 @@
 .pb-fit-score {
   font-weight: 600;
   color: var(--pb-text);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 /* The score again as a length, so the list can be read down its edge; the number says the same. */
 .pb-fit-meter {

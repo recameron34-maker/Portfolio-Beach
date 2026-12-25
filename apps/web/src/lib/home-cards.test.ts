@@ -57,6 +57,12 @@ describe('the cards of Home (decision 0046)', () => {
     expect(homeChoice.get()).toEqual(['tiles', 'deals']);
   });
 
+  it('are the usual ones when what was kept names none of them', () => {
+    localStorage.setItem('pb-home', '["tiles","attention"]');
+    homeChoice.start();
+    expect(homeChoice.get()).toBeNull();
+  });
+
   it('come at the end when they are added, and move a place at a time', () => {
     expect(withCard(['tiles', 'capital'], 'deals', true)).toEqual(['tiles', 'capital', 'deals']);
     expect(withCard(['tiles', 'capital'], 'tiles', false)).toEqual(['capital']);

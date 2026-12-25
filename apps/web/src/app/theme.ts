@@ -447,6 +447,7 @@ function variablesOf(palette: Palette): string {
     ['font-display', brand.fonts.display.join(', ')],
     ['font-mono', brand.fonts.mono.join(', ')],
     ...Object.entries(derived).map(([k, v]): [string, string] => [cssName(k), v]),
+    // As channels, for a wash at the strength a rule says; the walk drawn over the demo reads them too.
     ['primary-rgb', rgbTriplet(tokens.brand.primary)],
     ['accent-rgb', rgbTriplet(tokens.brand.accent)],
     ['accent-ink-rgb', rgbTriplet(derived.accentInk)],

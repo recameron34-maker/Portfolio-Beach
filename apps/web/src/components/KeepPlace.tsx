@@ -56,7 +56,7 @@ function takeFocus(heirs: readonly HTMLElement[]): HTMLElement | undefined {
  * away what has the focus, such as a row that was left out, the next one stands in its place. A page
  * at its very top cannot be scrolled back: there it gets room over it for what went. A class, because
  * only one can measure the page just before it changes. The browser's own way of doing this is
- * switched off for it in book.css: it does not know which control has the focus, and one browser has
+ * switched off for it in styles.css: it does not know which control has the focus, and one browser has
  * none.
  */
 export class KeepPlace extends Component<{ children: ReactNode }, object, Place | null> {
@@ -84,7 +84,7 @@ export class KeepPlace extends Component<{ children: ReactNode }, object, Place 
 
   override render(): ReactNode {
     return (
-      <div ref={this.frame} className="pb-book-place">
+      <div ref={this.frame} className="pb-place">
         {this.props.children}
       </div>
     );

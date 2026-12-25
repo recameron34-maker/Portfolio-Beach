@@ -66,6 +66,36 @@ test('a look is there at once, stays after a reload, and goes back to the standa
   await expect(answer(page, 'Look', 'Navy and ivory')).toBeChecked();
 });
 
+test('a dark look is under the page before the portal has loaded', async ({ page }) => {
+  await signInAs(page, 'deal.one', d);
+  await openPreferences(page);
+  await answer(page, 'Look', 'Evening').check();
+  // As on a slow connection: the page is there, its program is not.
+  let load = (): void => undefined;
+  const loaded = new Promise<void>((done) => {
+    load = done;
+  });
+  await page.route('**/src/main.tsx*', async (route) => {
+    await loaded;
+    await route.continue();
+  });
+  await page.reload({ waitUntil: 'commit' });
+  const under = (): Promise<string> =>
+    page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+  const [red, green, blue] = [1, 3, 5].map((at) =>
+    parseInt((evening?.bg ?? '').slice(at, at + 2), 16),
+  );
+  await expect.poll(under).toBe(`rgb(${red}, ${green}, ${blue})`);
+  await expect(page.getByRole('main')).toHaveCount(0);
+  load();
+  // Then the look itself is there, and goes with the next choice.
+  await page.getByRole('heading', { level: 1, name: 'Preferences' }).waitFor();
+  await answer(page, 'Look', 'Light linen').check();
+  const linen = others.find(({ name }) => name === 'Light linen');
+  expect(await ground(page)).toBe(linen?.bg);
+  expect(await under()).not.toBe(`rgb(${red}, ${green}, ${blue})`);
+});
+
 test('Home shows the cards a person chose, in their order', async ({ page }) => {
   await signInAs(page, 'deal.one', d);
   await openPreferences(page);

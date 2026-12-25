@@ -289,7 +289,7 @@
   font-size: var(--pb-text-sm);
   font-weight: 500;
   color: var(--pb-muted-strong);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 .pb-credit-strip {
   margin-top: var(--pb-space-4);

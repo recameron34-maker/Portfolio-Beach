@@ -403,6 +403,31 @@ async function menuOf(page) {
   return addresses;
 }
 
+/** The windows a menu has to stand whole in: those of laptops, a browser's bars taken off, and desks. */
+const WINDOWS = [
+  [1536, 730],
+  [1366, 768],
+  [1440, 780],
+  [1440, 900],
+  [1680, 940],
+  [1920, 1000],
+];
+
+/** The owner's menu, the longest there is, is in sight from its first line to its last. */
+async function wholeMenu({ page }) {
+  const cut = [];
+  for (const [width, height] of WINDOWS) {
+    await page.setViewportSize({ width, height });
+    const over = await page.locator('.pb-rail .pb-nav-areas').evaluate((areas) => {
+      const foot = areas.nextElementSibling?.getBoundingClientRect().bottom ?? Infinity;
+      return Math.max(areas.scrollHeight - areas.clientHeight, foot - globalThis.innerHeight);
+    });
+    if (over > 0) cut.push(`${width} by ${height}: ${over}px`);
+  }
+  await page.setViewportSize(SCREEN);
+  assert.deepEqual(cut, [], 'the menu does not fit the window');
+}
+
 /**
  * The pages at these addresses, with their tabs and the first record of each sort that a list on
  * them leads to. `at` is done on each. Gives how many there were.
@@ -1106,7 +1131,8 @@ async function fullPortal() {
     return { href, status: answer.status, icons: (await answer.json()).icons.length };
   });
   assert.deepEqual(forPhone, { href: MANIFEST, status: 200, icons: 3 });
-  say('signed in, and the book is empty');
+  await wholeMenu(owner);
+  say('signed in, the whole menu is in sight, and the book is empty');
 
   await give(owner, 'Entry workbook.xlsx', 'application/octet-stream', workbook);
   const read = await main.innerText();
