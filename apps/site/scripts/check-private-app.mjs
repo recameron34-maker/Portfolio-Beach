@@ -299,6 +299,18 @@ async function look(person, where) {
     const parts = [main, ...globalThis.document.querySelectorAll('[role="dialog"]')];
     const says = (words) => words.exec(parts.map((part) => part.innerText).join('\n'))?.[0];
     const all = (which) => parts.flatMap((part) => [...part.querySelectorAll(which)]);
+    const texts = parts.flatMap((part) => {
+      const walker = globalThis.document.createTreeWalker(part, globalThis.NodeFilter.SHOW_TEXT);
+      const found = [];
+      while (walker.nextNode()) found.push(walker.currentNode);
+      return found;
+    });
+    const linesOf = (text, { index, 0: { length } }) => {
+      const range = globalThis.document.createRange();
+      range.setStart(text, index);
+      range.setEnd(text, index + length);
+      return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size;
+    };
     return {
       headed: [...main.querySelectorAll('h1')].some((heading) => heading.innerText.trim() !== ''),
       // Against the page itself, which leaves room for a scroll bar where the screen does not.
@@ -327,6 +339,16 @@ async function look(person, where) {
       clipped: all('.pb-tiles > *')
         .filter((it) => it.checkVisibility() && it.scrollWidth > it.clientWidth + 1)
         .map((it) => it.innerText.replace(/\s+/g, ' ').trim())[0],
+      // Words that run out of their column, over the next.
+      spilled: all('td, th')
+        .filter((it) => it.checkVisibility() && it.scrollWidth > it.clientWidth + 1)
+        .map((it) => it.innerText.replace(/\s+/g, ' ').trim())[0],
+      // A figure that goes on in the next line reads as two.
+      broken: texts.flatMap((text) =>
+        [...text.data.matchAll(/[-$(]*\d{1,3}(?:,\d{3})+(?:\.\d+)?\)?|\d+\.\d+[%x]/g)]
+          .filter((figure) => linesOf(text, figure) > 1)
+          .map(([figure]) => figure),
+      )[0],
       // Two of the words and controls of the top bar, one over the other.
       crowded: [
         ...globalThis.document.querySelectorAll('.pb-topbar :is(a, button, .pb-topbar-user)'),
@@ -360,6 +382,8 @@ async function look(person, where) {
   if (seen.over !== undefined) wrong.push(`its form is ${seen.over}`);
   if (seen.cut !== undefined) wrong.push(`a button cuts off its words: "${seen.cut}"`);
   if (seen.clipped !== undefined) wrong.push(`a figure is cut off in its cell: "${seen.clipped}"`);
+  if (seen.spilled !== undefined) wrong.push(`"${seen.spilled}" runs over the next column`);
+  if (seen.broken !== undefined) wrong.push(`the figure ${seen.broken} is broken over two lines`);
   if (seen.crowded !== undefined) wrong.push(`the top bar has no room: ${seen.crowded}`);
   if (seen.unnamed > 0) wrong.push(`fields without a name: ${String(seen.unnamed)}`);
   if (seen.odd !== undefined) wrong.push(`it says "${seen.odd}"`);

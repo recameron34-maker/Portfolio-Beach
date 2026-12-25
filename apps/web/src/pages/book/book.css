@@ -877,8 +877,10 @@
 .pb-book-values.is-paper th[scope='row'] {
   width: 28%;
 }
+/* A figure in them stays in one piece: on a narrow phone the table scrolls in its frame instead. */
 .pb-book-values.is-paper .pb-book-values-cell {
   width: 42%;
+  overflow-wrap: break-word;
 }
 .pb-book-only {
   margin: 0 0 var(--pb-space-2);
@@ -1068,8 +1070,8 @@
   font-weight: 500;
   color: var(--pb-muted-strong);
 }
-.pb-pair th,
-.pb-pair td {
+/* Two classes: the heading of a table keeps its words on one line, and here it holds a name. */
+.pb-table.pb-pair :is(th, td) {
   vertical-align: top;
   white-space: normal;
   overflow-wrap: anywhere;
