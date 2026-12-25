@@ -73,13 +73,13 @@ export class KeepPlace extends Component<{ children: ReactNode }, object, Place 
     const el = place.el.isConnected ? place.el : takeFocus(place.heirs);
     if (el === undefined) return;
     const moved = topOf(el) - place.top;
-    // A part of a pixel counts too: a page that changes a little several times would drift.
     if (Math.abs(moved) < 0.1) return;
-    // What went down takes the room up again before the page is scrolled; what went up further than
-    // the page can be scrolled back is given it.
-    this.room -= moved > 0 ? Math.min(this.room, moved) : Math.min(0, moved + window.scrollY);
+    // A window scrolls by whole pixels and not over its start. So it is scrolled as if there were no
+    // room, until this stands where it stood or a little over it; the room is what is then missing.
+    // The part of a pixel left over at each change would add up, and the page would drift.
+    window.scrollBy(0, Math.ceil(moved - this.room));
+    this.room = Math.max(0, this.room + place.top - topOf(el));
     if (this.frame.current !== null) this.frame.current.style.paddingTop = `${this.room}px`;
-    window.scrollBy(0, topOf(el) - place.top);
   }
 
   override render(): ReactNode {

@@ -57,8 +57,22 @@ it('gives a page at its very top room for a line that went', () => {
   expect(movedBy(page(40, 41.6), 0, page(40))).toBeCloseTo(0, 6);
 });
 
-it('scrolls a page back by what went over it, to the nearest pixel', () => {
-  expect(movedBy(page(400, 41.6), 200, page(400))).toBeLessThanOrEqual(0.5);
+it('scrolls a page back by what went over it, to the part of a pixel', () => {
+  expect(movedBy(page(400, 41.6), 200, page(400))).toBeCloseTo(0, 6);
+});
+
+it('leaves no part of a pixel over that adds up with the next', () => {
+  // An answer adds two lines and what was read again takes most of them away. A window scrolls by
+  // whole pixels: 0.16 and 0.47 of one were left, and the button stood 0.6 lower than before.
+  const answered = page(100, 86.15625);
+  expect(movedBy(page(100, 40), 0, answered, page(100, 44.625))).toBeCloseTo(0, 6);
+});
+
+it('leaves no room over a page that is long scrolled away from its start', () => {
+  const steps = Array.from({ length: 40 }, (_, i) => page(900 - 5.3 * (i + 1), 40));
+  expect(movedBy(page(900, 40), 600, ...steps)).toBeCloseTo(0, 6);
+  const room = document.querySelector<HTMLElement>('.pb-place')?.style.paddingTop ?? '';
+  expect(Number.parseFloat(room)).toBeLessThan(1);
 });
 
 it('lets no small changes add up: each moves the page by a part of a pixel', () => {
