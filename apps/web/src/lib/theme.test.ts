@@ -252,9 +252,8 @@ describe('the menu in the styles (decision 0046)', () => {
 
   it('scrolls its areas under a bar of its own colour, never one of the page', () => {
     // On Windows a bar takes its place beside the words, and is light where the page is.
-    const rule = (selector: string): string =>
-      new RegExp(`(?:^|\\})\\s*${selector.replace(/[.]/g, '\\.')} \\{([^}]*)\\}`).exec(css)?.[1] ??
-      '';
+    const rule = (selector: string): string | undefined =>
+      [...css.matchAll(/([^{};]+)\{([^{}]*)\}/g)].find(([, it]) => it?.trim() === selector)?.[2];
     expect(rule('.pb-rail .pb-nav-areas')).toMatch(/overflow-y: auto;/);
     expect(rule('.pb-rail .pb-nav-areas')).toMatch(/scrollbar-width: thin;/);
     expect(rule('.pb-rail .pb-nav-areas')).toMatch(
