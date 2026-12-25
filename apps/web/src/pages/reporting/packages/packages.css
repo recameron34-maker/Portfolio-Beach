@@ -259,9 +259,9 @@
   /* The sheets, pages or slides of a file are one row that scrolls sideways, never five rows of
      tabs over the sheet, with the soft edges of a wide table's frame at an end that hides a tab. */
   .pb-pkg-sheets {
-    position: relative;
     flex-wrap: nowrap;
     overflow-x: auto;
+    position: relative;
     scrollbar-width: none;
     background:
       linear-gradient(to right, var(--pb-ground), var(--pb-ground)) left center / var(--pb-space-5)

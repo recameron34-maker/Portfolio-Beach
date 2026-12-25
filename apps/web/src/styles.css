@@ -468,6 +468,11 @@ p:last-child {
 :is(.fui-Input, .fui-Combobox, .fui-Dropdown, .fui-Select > select):not(.pb-table *) {
   min-height: var(--pb-field-h);
 }
+/* A box to type in has a width of its own from the browser, which grows with its words: in a narrow
+   column it takes the room there is. */
+.fui-Combobox__input {
+  min-width: 0;
+}
 /* What the kit hangs its lists on. When a list opens, the kit goes upwards from the first choice to
    what scrolls, and scrolls that to the choice, before the list stands in its place: where the page
    is a part of a px higher than it says, the page jumped to its top. With this dot, which nobody
