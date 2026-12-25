@@ -63,29 +63,6 @@ async function contentOf(db: DbHandle): Promise<Map<string, string>> {
 const SCHEMAS = ['audit', 'core', 'deal', 'doc', 'mon', 'ops', 'rel', 'rpt', 'stg'];
 
 /**
- * Loads the made-up dataset into a book of an earlier version. The loader writes the columns of
- * today, so each table has the ones it lacks while it runs.
- */
-async function loadInto(db: DbHandle, dataset: SyntheticDataset): Promise<void> {
-  const columnsOf = (of: DbHandle): Promise<{ table: string; column: string; type: string }[]> =>
-    of.query(`select a.attrelid::regclass::text as table, quote_ident(a.attname) as column,
-        format_type(a.atttypid, a.atttypmod) as type
-      from pg_attribute a join pg_class c on c.oid = a.attrelid
-      where c.relkind = 'r' and a.attnum > 0 and not a.attisdropped
-        and c.relnamespace::regnamespace::text not in ('pg_catalog', 'information_schema')
-      order by a.attrelid, a.attnum`);
-  const held = await columnsOf(db);
-  const tables = new Set(held.map(({ table }) => table));
-  const names = new Set(held.map(({ table, column }) => `${table}.${column}`));
-  const later = (await columnsOf(keep(await fresh()))).filter(
-    ({ table, column }) => tables.has(table) && !names.has(`${table}.${column}`),
-  );
-  await db.exec(later.map((c) => `alter table ${c.table} add ${c.column} ${c.type};`).join('\n'));
-  await loadSyntheticDataset(db, dataset);
-  await db.exec(later.map((c) => `alter table ${c.table} drop ${c.column};`).join('\n'));
-}
-
-/**
  * What the tables of these schemas hold, by the columns they have in `db`: a later version may have
  * given them more. The lists are not among them, since a version may add a term to one, and neither
  * are the steps the book went through.

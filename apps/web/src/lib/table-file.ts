@@ -1,11 +1,5 @@
 import { CURRENCY_COLUMN, filtersOf, KEPT_IN_COLUMN } from '@pb/contracts';
-import type {
-  Converted,
-  ListAddress,
-  ListFilterKind,
-  ListName,
-  ValueKind,
-} from '@pb/contracts';
+import type { Converted, ListAddress, ListFilterKind, ListName, ValueKind } from '@pb/contracts';
 import type { FileValue, TableRows } from '@pb/report-engine';
 import { BOOK_CURRENCY, unconverted } from './currency-words.js';
 import { formatDate, formatMonthYear, irrDisplay, labelOf, MISSING } from './format.js';

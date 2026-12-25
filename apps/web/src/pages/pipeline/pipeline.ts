@@ -39,7 +39,6 @@ import { formatDate, formatMoneyM, labelOf, MISSING, plural } from '../../lib/fo
 import { WHO_READS_EVERY_CLIENT } from '../../lib/roles.js';
 import { humanizeState } from '../../lib/states.js';
 import { eachInItsOwn } from '../../lib/table-file.js';
-import type { FileColumn } from '../../lib/table-file.js';
 import { isFairValue } from '../valuations/board.js';
 import { withoutReferences } from '../../lib/references.js';
 import { dueWords } from './deal-words.js';

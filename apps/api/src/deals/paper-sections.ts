@@ -352,8 +352,11 @@ export function pooledWords({ grossMoic, coverage }: PooledMetrics): string {
 function positionBlocks({ deal, memory, bookCurrency }: PaperFacts): PaperBlock[] {
   if (memory.positions.length === 0)
     return [quiet(`We hold and held nothing with ${sponsorOf(deal)}.`)];
-  const figure = (p: InvestmentFigures, name: 'paid_in' | 'value', amount: string | null): string =>
-    waitsForARate(p, name) ? NO_RATE : amountOf(amount, bookCurrency);
+  const figure = (
+    p: InvestmentFigures,
+    name: 'paid_in' | 'value',
+    amount: string | null,
+  ): string => (waitsForARate(p, name) ? NO_RATE : amountOf(amount, bookCurrency));
   return [
     {
       kind: 'table',

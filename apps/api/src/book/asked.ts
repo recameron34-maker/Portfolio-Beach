@@ -213,9 +213,7 @@ export class Asked {
   /** Asked once for the file, under the first sheet that names one of them. */
   private whetherToOpen(): OpenQuestion[] {
     const { sees } = this.plan.input;
-    const shown = this.unlisted.filter(({ rows }) =>
-      rows.every((row) => readsRow(row, sees)),
-    );
+    const shown = this.unlisted.filter(({ rows }) => rows.every((row) => readsRow(row, sees)));
     const rows = shown.flatMap((one) => one.rows).sort((a, b) => a.no - b.no);
     const [first] = rows;
     if (first === undefined) return [];

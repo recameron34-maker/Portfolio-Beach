@@ -79,21 +79,23 @@ export interface DealOnRecord {
 
 const NOT_FOUND = 'Paper not found';
 const UNWRITTEN = 'Nobody has written this part yet.';
-const KINDS: Record<DealPaperKind, { name: string; extension: string; mediaType: string; to: string }> =
-  {
-    committee: {
-      name: 'committee-paper',
-      extension: 'docx',
-      mediaType: DOCX_MEDIA_TYPE,
-      to: ' to the committee',
-    },
-    first_look: {
-      name: 'first-look',
-      extension: 'pptx',
-      mediaType: PPTX_MEDIA_TYPE,
-      to: '',
-    },
-  };
+const KINDS: Record<
+  DealPaperKind,
+  { name: string; extension: string; mediaType: string; to: string }
+> = {
+  committee: {
+    name: 'committee-paper',
+    extension: 'docx',
+    mediaType: DOCX_MEDIA_TYPE,
+    to: ' to the committee',
+  },
+  first_look: {
+    name: 'first-look',
+    extension: 'pptx',
+    mediaType: PPTX_MEDIA_TYPE,
+    to: '',
+  },
+};
 
 /** A name as the start of a file name: its letters and digits, with a hyphen between the words. */
 export function fileStem(name: string): string {

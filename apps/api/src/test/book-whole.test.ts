@@ -2,20 +2,16 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { alignedQuarterEnd } from '@pb/calc';
 import { investmentPage } from '@pb/contracts';
 import type { BookValues } from '@pb/contracts';
-import { BOOK_KIND_ORDER } from '@pb/validation';
 import { bookAs, confirmCases, effectsOf, problemsOf, rowsReader } from './book-kit.js';
 import type { BookAs, GivenRow } from './book-kit.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
-import { everythingOf, laterCases, recordsOf, startEmpty } from './whole-kit.js';
+import { everythingOf, KINDS, laterCases, recordsOf, startEmpty } from './whole-kit.js';
 
 /*
  * A whole portfolio, taken out of one book kind by kind and put into an empty one (decision 0041,
  * D6): nothing is asked, nothing is lost, and the pages show the same figures.
  */
-
-/** The kinds operations keep: the names that are restricted are for an approver (docs/05 SEC-5.3). */
-const KINDS = BOOK_KIND_ORDER.filter((kind) => kind !== 'restricted_name');
 
 let full: Harness;
 let empty: Harness;

@@ -356,7 +356,12 @@ export class DealsService {
     });
   }
 
-  draft(principal: Principal, requestId: string, id: string, kind: DealPaperKind): Promise<KeptFile> {
+  draft(
+    principal: Principal,
+    requestId: string,
+    id: string,
+    kind: DealPaperKind,
+  ): Promise<KeptFile> {
     return this.file(
       principal,
       requestId,
