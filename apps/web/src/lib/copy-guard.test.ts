@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import brand from '../../../../config/brand.json';
 import { REFERENCE } from '../test/copy-patterns.js';
 import { withoutReferences } from './references.js';
 
@@ -58,17 +59,41 @@ function codeLines(source: string): { line: number; text: string }[] {
   return out;
 }
 
+/** The lines of the pages and their helpers that are not as they should be. */
+const linesThat = (isWrong: (text: string) => boolean): string[] =>
+  [...FOLDERS, 'private'].flatMap((folder) =>
+    filesUnder(join(SRC, folder)).flatMap((file) =>
+      codeLines(readFileSync(file, 'utf8'))
+        .filter(({ text }) => isWrong(text))
+        .map(({ line, text }) => `${relative(SRC, file)}:${line}: ${text.trim()}`),
+    ),
+  );
+
+/** What of a line a person reads: all of it when it is nothing but words, else its texts. */
+function readOf(line: string): string {
+  const words = line.replace("{' '}", '').trim();
+  if (!/[{}=;<>()[\]]/.test(words) && words.split(' ').length > 2) return words;
+  return (line.match(/'[^']*'|"[^"]*"|`[^`]*`|(?<!=)>[^<>{}]+/g) ?? []).join(' ');
+}
+
+/** Words spelled as in Britain. A picture's file may be named in either spelling. */
+const BRITISH =
+  /(?<!color )\b(?:colour|centre|favour|behaviour|judgement|programme|catalogue|recognise|organise|analyse)/i;
+const isBritish = (line: string): boolean => BRITISH.test(readOf(line));
+
 describe('page copy', () => {
   it('never cites the build guide: no document path, control number, module or phase', () => {
-    const found: string[] = [];
-    for (const folder of FOLDERS) {
-      for (const file of filesUnder(join(SRC, folder))) {
-        for (const { line, text } of codeLines(readFileSync(file, 'utf8'))) {
-          if (REFERENCE.test(text)) found.push(`${relative(SRC, file)}:${line}: ${text.trim()}`);
-        }
-      }
-    }
-    expect(found).toEqual([]);
+    expect(linesThat((text) => REFERENCE.test(text))).toEqual([]);
+  });
+
+  it('is spelled as in the United States, where the team is', () => {
+    expect(linesThat(isBritish)).toEqual([]);
+    for (const { name, about } of brand.looks) expect(`${name}: ${about}`).not.toMatch(BRITISH);
+    for (const text of ['<h2>Colours</h2>', "title: 'At the centre'", '  in the colour of a page.'])
+      expect(isBritish(text), text).toBe(true);
+    // A name in the program is nobody's reading.
+    for (const text of ['stroke={colourOf(marker, colours)}', 'const all = () => colours;'])
+      expect(isBritish(text), text).toBe(false);
   });
 
   it('catches a configuration file, a section number, the guide and a build command', () => {

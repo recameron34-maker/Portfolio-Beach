@@ -247,6 +247,12 @@ describe('the words', () => {
     for (const text of strings(content)) expect(text).not.toMatch(sales);
   });
 
+  it('are spelled as in the United States, where the team is', () => {
+    const british =
+      /\b(?:colour|centre|favour|behaviour|judgement|programme|catalogue|recognise|organise|analyse)/i;
+    for (const text of strings(content)) expect(text).not.toMatch(british);
+  });
+
   it('say on every page that this is a prototype on synthetic data', () => {
     expect(content.SITE.footer).toContain('Prototype');
     expect(content.SITE.footer).toContain('Synthetic data only');

@@ -72,7 +72,7 @@ export function PreferencesPage(): ReactNode {
         {said}
       </p>
       <Card>
-        <SectionHeader>Colours and type</SectionHeader>
+        <SectionHeader>Colors and type</SectionHeader>
         <Kept title="Look" choice={lookChoice} options={LOOK_OPTIONS} />
         <Kept title="Text size" choice={textSizeChoice} options={TEXT_SIZES} />
         <Kept title="Titles" choice={titlesChoice} options={TITLES} />

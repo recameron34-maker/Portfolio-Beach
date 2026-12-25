@@ -56,7 +56,7 @@
     {
       "key": "linen",
       "name": "Light linen",
-      "about": "Light all over: white cards on pale linen, and a menu in the colour of the page.",
+      "about": "Light all over: white cards on pale linen, and a menu in the color of the page.",
       "dark": false,
       "colors": { "ui": { "bg": "#FBF9F5", "card": "#FFFFFF", "border": "#DDD6C9" } },
       "cards": "ringed",

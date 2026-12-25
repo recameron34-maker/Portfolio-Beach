@@ -546,6 +546,24 @@ describe('the page in the styles (decision 0046)', () => {
     expect(paper).toMatch(/\.pb-section-header,\s*\.pb-section-head \{\s*break-after: avoid;/);
   });
 
+  it('keeps the shade of a table that scrolls inside the cover over it', () => {
+    // A frame that begins between two pixels draws both at half strength in the first of them: a
+    // line of shade stood at the edge of tables that do not scroll at all.
+    for (const [frame, shades] of [
+      ['.pb-table-wrap', ['left 1px top 1px', 'right 1px top 1px']],
+      ['.pb-table-wrap.is-tall', ['left 1px top 1px', 'right 1px top 1px', 'left 1px bottom 1px']],
+    ] as const) {
+      const layers = body(frame)
+        .split(/,\s*(?=linear-gradient)/)
+        .filter((layer) => /\bscroll\b/.test(layer));
+      expect(layers, frame).toHaveLength(shades.length);
+      shades.forEach((at, i) => {
+        expect(layers[i], frame).toContain(`transparent) ${at} /`);
+        expect(layers[i], frame).toContain('calc(100% - 2px)');
+      });
+    }
+  });
+
   it('writes no figure in the small old style, where a 1 is an I', () => {
     // The display face has such figures, and a rule that asks for even widths alone brings them back.
     const styles = readdirSync(src ?? '', { recursive: true, encoding: 'utf8' })

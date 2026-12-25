@@ -185,7 +185,7 @@ const PARTS: readonly Part[] = [
             While you work alone, the page offers you <b>Take a second look</b> to answer it
             yourself. The portal finds the same names elsewhere in the book, and among the
             restricted names you keep under <Link to="/data/records">Records</Link>. The paper is
-            made there from what is on record: write the parts that need your judgement, then choose{' '}
+            made there from what is on record: write the parts that need your judgment, then choose{' '}
             <b>Send to the committee</b>. What was sent is kept as it was.
           </>
         ),

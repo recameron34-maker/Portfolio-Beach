@@ -35,7 +35,7 @@ function toStop(row: readonly (string | number)[]): SkyStop {
     typeof seaLine !== 'string'
   ) {
     // No file name in the message: the copy guard (lib/copy-guard.test.ts) allows one only in a comment.
-    throw new Error('The light over the water: each stop is [elevation, five colours]');
+    throw new Error('The light over the water: each stop is [elevation, five colors]');
   }
   return { elevation, skyTop, skyLow, skyLine, sea, seaLine };
 }

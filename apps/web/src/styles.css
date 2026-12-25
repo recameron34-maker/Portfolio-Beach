@@ -1297,7 +1297,8 @@ body > .fui-FluentProvider::before {
    clips with the table instead of widening the page. It reaches 8px past the section on each side,
    so a cell's text lines up with the section title and the hover band runs past it. Where the table
    is wider than the frame, a soft edge on the side that scrolls says so (two covers that travel
-   with the rows over two shadows that stay put). */
+   with the rows over two shadows that stay put, and start a pixel further in: where a frame begins
+   between two pixels, both are drawn at half strength in the first of them). */
 .pb-table-wrap {
   position: relative;
   overflow-x: auto;
@@ -1310,10 +1311,10 @@ body > .fui-FluentProvider::before {
       100% no-repeat local,
     linear-gradient(to left, var(--pb-ground), var(--pb-ground)) right center / var(--pb-space-5)
       100% no-repeat local,
-    linear-gradient(to right, rgba(var(--pb-shade-rgb), 0.08), transparent) left center /
-      var(--pb-space-5) 100% no-repeat scroll,
-    linear-gradient(to left, rgba(var(--pb-shade-rgb), 0.08), transparent) right center /
-      var(--pb-space-5) 100% no-repeat scroll;
+    linear-gradient(to right, rgba(var(--pb-shade-rgb), 0.08), transparent) left 1px top 1px /
+      var(--pb-space-5) calc(100% - 2px) no-repeat scroll,
+    linear-gradient(to left, rgba(var(--pb-shade-rgb), 0.08), transparent) right 1px top 1px /
+      var(--pb-space-5) calc(100% - 2px) no-repeat scroll;
 }
 .pb-table-wrap:focus-visible {
   outline-offset: 0;
@@ -1336,12 +1337,12 @@ body > .fui-FluentProvider::before {
       100% no-repeat local,
     linear-gradient(to top, var(--pb-ground), var(--pb-ground)) center bottom / 100%
       var(--pb-space-4) no-repeat local,
-    linear-gradient(to right, rgba(var(--pb-shade-rgb), 0.08), transparent) left center /
-      var(--pb-space-5) 100% no-repeat scroll,
-    linear-gradient(to left, rgba(var(--pb-shade-rgb), 0.08), transparent) right center /
-      var(--pb-space-5) 100% no-repeat scroll,
-    linear-gradient(to top, rgba(var(--pb-shade-rgb), 0.1), transparent) center bottom / 100%
-      var(--pb-space-4) no-repeat scroll;
+    linear-gradient(to right, rgba(var(--pb-shade-rgb), 0.08), transparent) left 1px top 1px /
+      var(--pb-space-5) calc(100% - 2px) no-repeat scroll,
+    linear-gradient(to left, rgba(var(--pb-shade-rgb), 0.08), transparent) right 1px top 1px /
+      var(--pb-space-5) calc(100% - 2px) no-repeat scroll,
+    linear-gradient(to top, rgba(var(--pb-shade-rgb), 0.1), transparent) left 1px bottom 1px /
+      calc(100% - 2px) var(--pb-space-4) no-repeat scroll;
 }
 .pb-table-wrap.is-tall[data-whole] {
   max-height: none;

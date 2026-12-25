@@ -293,7 +293,7 @@ export const TOUR = {
       more: [
         {
           shot: 'deal-fit',
-          alt: 'The portfolio fit card of a synthetic opportunity, marked as draft measures: a radar chart of seven measures from 0 at the centre to 100 at the rim, for sponsor tier, track record, fund commitment, room in the sector, room with the sponsor, room in the geography and deal size; and beside it each measure with its score, the figure it rests on and the rule that turns the figure into a score.',
+          alt: 'The portfolio fit card of a synthetic opportunity, marked as draft measures: a radar chart of seven measures from 0 at the center to 100 at the rim, for sponsor tier, track record, fund commitment, room in the sector, room with the sponsor, room in the geography and deal size; and beside it each measure with its score, the figure it rests on and the rule that turns the figure into a score.',
           caption: 'Portfolio fit: seven draft measures, each with its figure and its rule.',
         },
         {
@@ -329,7 +329,7 @@ export const TOUR = {
       more: [
         {
           shot: 'map',
-          alt: 'The Map tab of analytics: tiles counting positions on the map, cities, countries and one position with no head office recorded; filters for deal type, status, vehicle and sector; a map of North America with a marker at each head office, coloured by deal type, and one marker for two positions selected; and beside it a panel for that city listing its two companies with sponsor, vehicle, deal type, NAV and MOIC.',
+          alt: 'The Map tab of analytics: tiles counting positions on the map, cities, countries and one position with no head office recorded; filters for deal type, status, vehicle and sector; a map of North America with a marker at each head office, colored by deal type, and one marker for two positions selected; and beside it a panel for that city listing its two companies with sponsor, vehicle, deal type, NAV and MOIC.',
           caption: 'The co-investment map, with one city’s positions opened beside it.',
         },
         {
