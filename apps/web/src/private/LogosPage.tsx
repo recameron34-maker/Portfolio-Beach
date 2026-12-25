@@ -316,9 +316,11 @@ function Names({
       {table}
     </Card>
   ) : (
-    <Folded title={label} about={formatCount(rows.length)}>
-      {table}
-    </Folded>
+    <Card>
+      <Folded title={label} about={formatCount(rows.length)}>
+        {table}
+      </Folded>
+    </Card>
   );
 }
 

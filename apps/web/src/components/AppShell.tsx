@@ -454,7 +454,7 @@ export function AppShell(): ReactNode {
           open={drawerOpen}
           onOpenChange={(_e, data) => showDrawer(data.open)}
           position="start"
-          className="pb-drawer"
+          className="pb-drawer is-menu"
           aria-label="Navigation"
           backdrop={{ className: 'pb-dialog-backdrop' }}
           surfaceMotion={{

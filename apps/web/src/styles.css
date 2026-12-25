@@ -280,11 +280,11 @@ p:last-child {
   letter-spacing: 0;
   color: var(--pb-text);
 }
-:is(.pb-rail, .pb-drawer) .pb-wordmark-name {
+:is(.pb-rail, .pb-drawer.is-menu) .pb-wordmark-name {
   color: var(--pb-menu-name);
 }
 /* On the menu's ground a ring is the colour of the open item's icon, which shows on each of them. */
-:is(.pb-rail, .pb-drawer) :focus-visible {
+:is(.pb-rail, .pb-drawer.is-menu) :focus-visible {
   outline-color: var(--pb-menu-current-icon);
 }
 
@@ -674,15 +674,20 @@ body > .fui-FluentProvider::before {
   }
 }
 
-/* The phone's navigation: a drawer from the start edge, the rail's ground, the same groups. */
+/* A panel at an edge of the page: a record's, on the page's ground (book.css). */
 .fui-OverlayDrawer.pb-drawer {
   --fui-Drawer--size: 300px;
-  background: linear-gradient(var(--pb-menu-top), var(--pb-menu-foot));
+  background: var(--pb-ground);
   box-shadow: var(--pb-shadow-3);
+  color: var(--pb-text);
+}
+/* The phone's navigation is one too, from the start edge: the rail's ground, the same groups. */
+.fui-OverlayDrawer.pb-drawer.is-menu {
+  background: linear-gradient(var(--pb-menu-top), var(--pb-menu-foot));
   color: var(--pb-menu-words);
 }
 /* The kit's quiet buttons in it, in the menu's words and washes. */
-.pb-drawer .fui-Button {
+.pb-drawer.is-menu .fui-Button {
   --colorNeutralForeground2: var(--pb-menu-words);
   --colorNeutralForeground2Hover: var(--pb-menu-current);
   --colorNeutralForeground2Pressed: var(--pb-menu-current);
@@ -982,6 +987,10 @@ body > .fui-FluentProvider::before {
 .pb-card > :last-child {
   margin-bottom: 0;
 }
+/* Words, a notice or a fold over a card keep clear of its edge. */
+:is(p, details, div:has(> .pb-notice:only-child)) + :is(.pb-card, .pb-tiles) {
+  margin-top: var(--pb-space-4);
+}
 /* An error: its title in the bad ink after a dot of the bad colour. */
 .pb-card-error .pb-section-header {
   color: var(--pb-bad-ink);
@@ -1140,7 +1149,13 @@ body > .fui-FluentProvider::before {
   grid-auto-flow: column;
   grid-auto-columns: minmax(160px, 220px);
   width: max-content;
-  max-width: calc(100% + var(--pb-space-4));
+  max-width: 100%;
+}
+@media (max-width: 760px) {
+  .pb-tiles.is-compact {
+    grid-auto-columns: minmax(0, 1fr);
+    width: auto;
+  }
 }
 /* Figures in labelled groups (a vehicle's capital and its returns): each group a strip with its
    name over it, side by side while both fit with four cells across, else one over the other. */
@@ -2747,7 +2762,7 @@ body > .fui-FluentProvider::before {
    cut column fades out (Portfolio.tsx marks data-more-after from the grid's scroll). */
 .pb-grid {
   position: relative;
-  height: max(360px, calc(100dvh - var(--pb-header-h) - 220px));
+  height: max(360px, calc(100dvh - var(--pb-header-h) - 260px));
   margin-inline: calc(var(--pb-space-2) * -1);
 }
 .pb-grid[data-more-after]::after {
@@ -2769,7 +2784,7 @@ body > .fui-FluentProvider::before {
 }
 /* A phone wraps the company name (Portfolio.tsx), and the grid sizes a wrapped row to its cell:
    the lines, the padding around them and the cell's 1px borders. The padding is what the density's
-   row height leaves around one line, so a one-line name keeps the row at 36px, or 30px in Compact
+   row height leaves around one line, so a one-line name keeps the row at 40px, or 30px in Compact
    rows, and each further line adds its own leading. It pads the value, not the cell: the grid
    measures a cell again only when the box around the value changes size, as it then does when the
    density changes. */
@@ -3346,9 +3361,29 @@ body > .fui-FluentProvider::before {
 }
 @media (max-width: 760px) {
   :root {
-    --pb-header-h: calc(48 * 1px); /* room for a finger's 44px: it does not grow with the words */
+    --pb-text-title: 28px;
+    --pb-text-title-lh: 34px;
+    --pb-text-section: 20px;
+    --pb-text-section-lh: 26px;
+  }
+  :root[data-titles='plain'] {
+    --pb-text-title: 22px;
+    --pb-text-title-lh: 28px;
+    --pb-text-section: 16px;
+    --pb-text-section-lh: 24px;
+  }
+  :root,
+  :root[data-titles='plain'] {
     --pb-text-fig: 20px;
     --pb-text-fig-lh: 26px;
+  }
+  /* A narrow screen has no room to give away: the same margins, whatever the spacing. */
+  :root,
+  :root[data-spacing='compact'] {
+    --pb-header-h: calc(48 * 1px); /* room for a finger's 44px: it does not grow with the words */
+    --pb-card-x: 16px;
+    --pb-card-y: 14px;
+    --pb-gap: 16px;
   }
   /* One bar: the menu, the mark, the prototype marker, the user and Sign out, the 44px buttons at
      its edges so their icons sit on the page's 16px gutter. The navigation opens in the drawer. */
@@ -3678,6 +3713,8 @@ body > .fui-FluentProvider::before {
     box-shadow: none;
   }
   .pb-tiles {
+    --pb-strip-x: 0px;
+    --pb-strip-y: 0px;
     padding: 0;
     border-block: 1px solid var(--pb-border);
     border-radius: 0;

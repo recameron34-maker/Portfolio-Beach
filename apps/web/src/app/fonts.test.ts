@@ -134,7 +134,7 @@ describe('the display face (decision 0036)', () => {
       for (const [, selector, body] of rules(path).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
         const face = /font-family:\s*var\(--pb-font-(display|title)\);/.exec(body ?? '')?.[1];
         if (face !== 'display' && face !== 'title') continue;
-        set[face].push((selector ?? '').trim());
+        set[face].push((selector ?? '').trim().replace(/\s+/g, ' '));
         // One weight, and lining figures: the face's own figures are old-style, where a 1 reads
         // as a capital I. No capitals and no tracking: at most a slight tightening.
         expect(body, selector).toMatch(/font-weight:\s*600;/);
@@ -151,7 +151,7 @@ describe('the display face (decision 0036)', () => {
       '.pb-wordmark-name',
     ]);
     expect(set.title.sort()).toEqual([
-      '.pb-banner-title > h1',
+      '.pb-banner > h1, .pb-banner-title > h1',
       '.pb-dialog .fui-DialogTitle',
       '.pb-section-header',
       '.pb-stat-value',

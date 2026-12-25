@@ -7,7 +7,7 @@ import type { DoubleCommandBody, DoublePair as Shown, DoubleSide } from '@pb/con
 import { previewMode } from '../../app/env.js';
 import { meQuery } from '../../app/queries.js';
 import { TableWrap } from '../../components/TableWrap.js';
-import { EmptyLine, Notice, PageHeader, PageSkeleton, Subhead } from '../../components/ui.js';
+import { Card, EmptyLine, Notice, PageHeader, PageSkeleton, Subhead } from '../../components/ui.js';
 import { ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
 import { joinList, MISSING } from '../../lib/format.js';
 import { useActionLog, useFocusOnDone, useOneAtATime } from '../../lib/workflow.js';
@@ -419,25 +419,27 @@ function Pair({ ids, roles }: { ids: PairIds; roles: readonly string[] }): React
           {askedWords(open)}
         </Notice>
       )}
-      <SideBySide shown={shown} />
-      <WhatItDoes shown={shown} />
-      {shown.isJoined ? null : (
-        <Choices
-          shown={shown}
-          takes={takes}
-          onTakes={open === null && mayJoin ? setChosen : undefined}
-        />
-      )}
-      {mayJoin ? (
-        <Commands
-          shown={shown}
-          takes={takes}
-          mayDecide={canUse(roles, 'approve')}
-          pending={command.isPending}
-          run={run}
-        />
-      ) : null}
-      <Earlier shown={shown} />
+      <Card>
+        <SideBySide shown={shown} />
+        <WhatItDoes shown={shown} />
+        {shown.isJoined ? null : (
+          <Choices
+            shown={shown}
+            takes={takes}
+            onTakes={open === null && mayJoin ? setChosen : undefined}
+          />
+        )}
+        {mayJoin ? (
+          <Commands
+            shown={shown}
+            takes={takes}
+            mayDecide={canUse(roles, 'approve')}
+            pending={command.isPending}
+            run={run}
+          />
+        ) : null}
+        <Earlier shown={shown} />
+      </Card>
     </>
   );
 }

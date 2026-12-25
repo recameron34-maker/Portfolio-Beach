@@ -245,6 +245,36 @@ describe('the menu in the styles (decision 0046)', () => {
       /\.pb-nav-item:focus-visible \{[^}]*outline-color: var\(--pb-menu-current-icon\);/,
     );
   });
+
+  it('keeps its colours to itself', () => {
+    // A record's panel is a drawer too, on the page's ground: in the menu's ivory its title and its
+    // Cancel button could not be read.
+    const menu = /\.pb-rail|\.pb-drawer\.is-menu|\.pb-nav-|\.pb-drawer-(?:note|identity)/;
+    const strays = [...css.matchAll(/([^{};]+)\{([^{}]*)\}/g)]
+      .filter(([, , body]) => (body ?? '').includes('var(--pb-menu-'))
+      .flatMap(([, selector]) => (selector ?? '').split(/,(?![^(]*\))/))
+      .map((selector) => selector.trim())
+      .filter((selector) => !menu.test(selector));
+    expect(strays).toEqual([]);
+  });
+});
+
+describe("the firm's own logo in the styles (decision 0046)", () => {
+  const src = [resolve('apps/web/src'), resolve('src')].find((dir) =>
+    existsSync(join(dir, 'styles.css')),
+  );
+  const css = readFileSync(join(src ?? '', 'private/private.css'), 'utf8').replace(
+    /\/\*[\s\S]*?\*\//g,
+    '',
+  );
+
+  it('stands on a tile of paper: dark letters cannot be read on a navy menu or an evening page', () => {
+    // Multiplied, the picture takes the colour of what stands right behind it: the tile, which is
+    // an element of its own, with nothing of the menu showing through.
+    expect(css).toMatch(/\.pb-private-mark \{[^}]*background: var\(--pb-paper\);/);
+    expect(css).toMatch(/\.pb-private-mark \{[^}]*isolation: isolate;/);
+    expect(css).toMatch(/\.pb-private-logo \{[^}]*mix-blend-mode: multiply;/);
+  });
 });
 
 describe.each(LOOKS)('Fluent\'s theme in the look "$name" (decision 0036)', ({ key }) => {

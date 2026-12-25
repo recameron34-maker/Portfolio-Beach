@@ -266,6 +266,7 @@ export function ExposureTab(): ReactNode {
               <SharedScale>
                 <HorizontalBars
                   title={`NAV by ${label.toLowerCase()}`}
+                  heading
                   data={navBars}
                   kind="money"
                   valueColumn="NAV"
@@ -274,6 +275,7 @@ export function ExposureTab(): ReactNode {
                 />
                 <HorizontalBars
                   title={`Invested by ${label.toLowerCase()}`}
+                  heading
                   subtitle="Contributions to date"
                   data={investedBars}
                   kind="money"

@@ -56,7 +56,6 @@ export function PreferencesPage(): ReactNode {
         actions={
           isStandard ? undefined : (
             <Button
-              size="small"
               onClick={() => {
                 forgetPreferences();
                 setSaid('Everything is as the portal comes.');

@@ -17,14 +17,16 @@ export function FirmMark(): ReactNode {
   const [missing, setMissing] = useState<string | null>(null);
   if (logo !== null && logo.sha !== missing)
     return (
-      <img
-        className="pb-private-logo"
-        src={desk.server.logoUrl(logo)}
-        alt={organization === '' ? 'Logo' : organization}
-        onError={() => {
-          setMissing(logo.sha);
-        }}
-      />
+      <span className="pb-private-mark">
+        <img
+          className="pb-private-logo"
+          src={desk.server.logoUrl(logo)}
+          alt={organization === '' ? 'Logo' : organization}
+          onError={() => {
+            setMissing(logo.sha);
+          }}
+        />
+      </span>
     );
   return organization === '' ? null : <span className="pb-private-firm">{organization}</span>;
 }

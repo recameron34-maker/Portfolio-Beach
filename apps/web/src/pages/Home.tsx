@@ -604,7 +604,7 @@ export function HomePage(): ReactNode {
                 Show the preview guide
               </Button>
             ) : null}
-            <Link to="/preferences" hash="home" className="pb-quiet-link">
+            <Link to="/preferences" hash="home">
               Change this page
             </Link>
           </>

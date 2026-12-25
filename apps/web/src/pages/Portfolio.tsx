@@ -413,85 +413,91 @@ export function PortfolioPage(): ReactNode {
     <>
       {header}
       {/* The controls stand over the grid; the tab names the page, so no section title. */}
-      <ListBar
-        views="/portfolio"
-        className="pb-grid-bar"
-        file={
-          left.length > 0 && all.first !== undefined
-            ? tableFile('positions', positionList, left, {
-                ...positionsUnder(address, all.items),
-                asOf: all.first.asOf,
-              })
-            : null
-        }
-        busy={!all.isWhole || !found.isWhole}
-        count={
-          <span data-testid="portfolio-count">
-            {found.first === undefined
-              ? ''
-              : all.isReading || found.isReading
-                ? 'Reading every position'
-                : shownLabel(left.length, ofThem.length)}
-          </span>
-        }
-        view={
-          <ToggleButton
-            size="small"
-            appearance="subtle"
-            checked={compact}
-            icon={<TextDensity16Regular />}
-            onClick={() => setCompact((c) => !c)}
-          >
-            Compact rows
-          </ToggleButton>
-        }
-      >
-        <ListSearch words={address.q} narrowBy={narrowBy} placeholder="Company, sponsor, vehicle" />
-        {inSight}
-        <FoldedFilters label={narrow ? 'Filters' : 'More filters'} set={set}>
-          {folded}
-        </FoldedFilters>
-      </ListBar>
-      <div className="pb-grid" data-testid="portfolio-grid" ref={gridFrame}>
-        <AgGridReact<PositionsLine>
-          ref={gridRef}
-          theme={compact ? gridThemes.compact : gridThemes.roomy}
-          rowData={lines}
-          loading={found.first === undefined || start.isPending}
-          // A group stands across the list, so no column is ever asked about one.
-          columnDefs={columns as ColDef<PositionsLine>[]}
-          // The list comes in the order of the address, over every row and within each group; the
-          // grid only says which column was pressed.
-          defaultColDef={{ sortable: true, resizable: true, comparator: () => 0 }}
-          suppressMultiSort
-          onSortChanged={(e) => {
-            if (e.source !== 'uiColumnSorted') return;
-            const by = e.api.getColumnState().find((c) => typeof c.sort === 'string');
-            narrowBy({
-              sort: by === undefined ? '' : `${by.sort === 'desc' ? '-' : ''}${by.colId}`,
-            });
-          }}
-          onGridReady={(e) => showOrder(e.api, sort)}
-          isFullWidthRow={isFullWidthRow}
-          fullWidthCellRenderer={GroupRow}
-          localeText={{
-            noRowsToShow: 'No position matches. Clear the search, or pick another filter.',
-          }}
-          getRowId={(p) => lineId(p.data)}
-          onRowClicked={(e) => open(e.data)}
-          onCellKeyDown={(e) => {
-            if (e.event instanceof KeyboardEvent && e.event.key === 'Enter') open(e.data);
-          }}
-          onFirstDataRendered={edges}
-          onBodyScroll={edges}
-          onGridSizeChanged={edges}
-          onColumnResized={edges}
-          onDisplayedColumnsChanged={edges}
-          domLayout="normal"
-          animateRows={false}
-          suppressCellFocus={false}
-        />
-      </div>
+      <Card>
+        <ListBar
+          views="/portfolio"
+          className="pb-grid-bar"
+          file={
+            left.length > 0 && all.first !== undefined
+              ? tableFile('positions', positionList, left, {
+                  ...positionsUnder(address, all.items),
+                  asOf: all.first.asOf,
+                })
+              : null
+          }
+          busy={!all.isWhole || !found.isWhole}
+          count={
+            <span data-testid="portfolio-count">
+              {found.first === undefined
+                ? ''
+                : all.isReading || found.isReading
+                  ? 'Reading every position'
+                  : shownLabel(left.length, ofThem.length)}
+            </span>
+          }
+          view={
+            <ToggleButton
+              size="small"
+              appearance="subtle"
+              checked={compact}
+              icon={<TextDensity16Regular />}
+              onClick={() => setCompact((c) => !c)}
+            >
+              Compact rows
+            </ToggleButton>
+          }
+        >
+          <ListSearch
+            words={address.q}
+            narrowBy={narrowBy}
+            placeholder="Company, sponsor, vehicle"
+          />
+          {inSight}
+          <FoldedFilters label={narrow ? 'Filters' : 'More filters'} set={set}>
+            {folded}
+          </FoldedFilters>
+        </ListBar>
+        <div className="pb-grid" data-testid="portfolio-grid" ref={gridFrame}>
+          <AgGridReact<PositionsLine>
+            ref={gridRef}
+            theme={compact ? gridThemes.compact : gridThemes.roomy}
+            rowData={lines}
+            loading={found.first === undefined || start.isPending}
+            // A group stands across the list, so no column is ever asked about one.
+            columnDefs={columns as ColDef<PositionsLine>[]}
+            // The list comes in the order of the address, over every row and within each group; the
+            // grid only says which column was pressed.
+            defaultColDef={{ sortable: true, resizable: true, comparator: () => 0 }}
+            suppressMultiSort
+            onSortChanged={(e) => {
+              if (e.source !== 'uiColumnSorted') return;
+              const by = e.api.getColumnState().find((c) => typeof c.sort === 'string');
+              narrowBy({
+                sort: by === undefined ? '' : `${by.sort === 'desc' ? '-' : ''}${by.colId}`,
+              });
+            }}
+            onGridReady={(e) => showOrder(e.api, sort)}
+            isFullWidthRow={isFullWidthRow}
+            fullWidthCellRenderer={GroupRow}
+            localeText={{
+              noRowsToShow: 'No position matches. Clear the search, or pick another filter.',
+            }}
+            getRowId={(p) => lineId(p.data)}
+            onRowClicked={(e) => open(e.data)}
+            onCellKeyDown={(e) => {
+              if (e.event instanceof KeyboardEvent && e.event.key === 'Enter') open(e.data);
+            }}
+            onFirstDataRendered={edges}
+            onBodyScroll={edges}
+            onGridSizeChanged={edges}
+            onColumnResized={edges}
+            onDisplayedColumnsChanged={edges}
+            domLayout="normal"
+            animateRows={false}
+            suppressCellFocus={false}
+          />
+        </div>
+      </Card>
     </>
   );
 }
