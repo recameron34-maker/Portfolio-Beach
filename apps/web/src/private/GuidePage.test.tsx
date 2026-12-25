@@ -15,6 +15,7 @@ import {
   NOT_IN_PRIVATE,
   PIPELINE_TABS,
   PORTFOLIO_TABS,
+  PREFERENCES_LINK,
   REPORTING_TABS,
   VALUATION_TABS,
 } from '../app/nav.js';
@@ -96,6 +97,7 @@ describe('the guide of the private portal', () => {
     ]);
     expect(steps('Find it and take it with you')).toEqual([
       'Larger words',
+      'A page you like to look at',
       'Anything by its name',
       'The same rows again',
       'A list in Excel',
@@ -131,6 +133,7 @@ describe('the guide of the private portal', () => {
     ['Anything by its name', 'the beginning of its text'],
     ['Put the logos in', 'none is sent anywhere'],
     ['Larger words', 'in that browser alone'],
+    ['A page you like to look at', 'your colleagues keep theirs'],
     ['The same rows again', 'A viewer opens the views the team shares and keeps none'],
     ['No guesses', 'the page of the investment says of which day'],
     ['Another currency', 'each amount at the exchange rate of its own day'],
@@ -156,7 +159,7 @@ describe('the guide of the private portal', () => {
         ADMIN_TABS,
         BOOK_LINKS,
         DATA_LINKS,
-        [TEAM_LINK, INVESTORS_LINK, RELATIONS_LINK, LOGOS_LINK],
+        [TEAM_LINK, INVESTORS_LINK, RELATIONS_LINK, LOGOS_LINK, PREFERENCES_LINK],
       ]
         .flat()
         .map(({ to }) => to)
@@ -194,6 +197,7 @@ describe('the guide of the private portal', () => {
     ['Paste from Excel', 'pages/calendar/SchedulePage.tsx'],
     ['Start package', 'pages/reporting/packages/Packages.tsx'],
     ['Text size', 'components/TextSize.tsx'],
+    ['Back to the standard', 'pages/preferences/Preferences.tsx'],
     ['Search', 'components/SearchBox.tsx'],
     ['Keep this view', 'components/KeptViews.tsx'],
     ['Download', 'components/DownloadTable.tsx'],

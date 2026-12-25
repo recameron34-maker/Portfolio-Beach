@@ -1024,12 +1024,29 @@ async function withTheLargestText({ page }) {
   assert.equal(rem, '20.8', 'the largest text size does not hold');
 }
 
+/**
+ * Likes a dark page better, and what comes next on Home (decision 0046): both are this person's own,
+ * so a reader, who may save nothing to the book, has them like everybody else.
+ */
+async function inTheEveningLook(person) {
+  const { page, main } = person;
+  await go(person, '/preferences');
+  await main.getByRole('radio', { name: 'Evening' }).check();
+  await main.getByRole('button', { name: 'Show Coming up' }).click();
+  await main.getByText('Coming up is on your Home page, at the end.').waitFor();
+  await go(person, '/');
+  await main.getByTestId('home-coming').getByRole('listitem').first().waitFor();
+  const ground = await page.evaluate(() => globalThis.document.documentElement.dataset.ground);
+  assert.equal(ground, 'dark', 'the look chosen under Preferences does not hold');
+}
+
 /** A colleague who may only read, with the largest text: the same figures, and nothing to change on any page. */
 async function asReader(reader, office, link) {
   const { page, main, context } = reader;
   await signIn(reader, office, { link });
   await withTheLargestText(reader);
   await holdHome(reader, 'a colleague who may only read');
+  await inTheEveningLook(reader);
   await logoIn(page.getByRole('banner'));
   // What was given to them before they came is theirs: in their own work and in their own week.
   await go(reader, '/work');

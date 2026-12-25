@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { EVERYTHING } from '@pb/contracts';
 import { Card, PageHeader, SectionHeader } from '../components/ui.js';
 import { MISSING } from '../lib/format.js';
+import { PREFERENCES_LINK } from '../app/nav.js';
 import { INVESTORS_LINK, RELATIONS_LINK } from './nav.js';
 import '../pages/book/book.css';
 import './private.css';
@@ -371,6 +372,18 @@ const PARTS: readonly Part[] = [
             <b>Text size</b> at the top of the page (on a phone, in the menu) makes the words and
             everything around them larger or smaller. It is kept in that browser alone, so each of
             you chooses your own.
+          </>
+        ),
+      },
+      {
+        name: 'A page you like to look at',
+        does: (
+          <>
+            <Link to={PREFERENCES_LINK.to}>{PREFERENCES_LINK.label}</Link>, at the foot of the menu,
+            has three looks (navy and ivory, light, and a dark one for the evening), plain titles,
+            closer rows, which cards <Link to="/">Home</Link> shows and in what order, and the page
+            the portal opens on. Every change is there at once, for you alone: your colleagues keep
+            theirs. <b>Back to the standard</b> undoes them all.
           </>
         ),
       },

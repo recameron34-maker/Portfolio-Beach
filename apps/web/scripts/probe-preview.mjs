@@ -1336,6 +1336,52 @@ check(
   );
 }
 
+// ---- How the portal looks to one person (decision 0046) ----------------------------------------
+
+/** Every card Home can show, each with what the demo has for it, in a look that is not the usual one. */
+{
+  const missesBefore = (await misses()).length;
+  const errorsBefore = errors.length;
+  const groundOf = () => page.evaluate(() => globalThis.document.documentElement.dataset.ground);
+  await signIn('deal.one');
+  await page.goto(`${origin}/#/preferences`);
+  await settle();
+  await page.getByRole('radio', { name: 'Evening' }).check();
+  const show = page.getByRole('button', { name: /^Show / });
+  const asked = await show.count();
+  while ((await show.count()) > 0) await show.first().click();
+  const names = await page
+    .getByRole('list', { name: 'On your Home page, in this order' })
+    .locator('.pb-pref-name')
+    .allInnerTexts();
+  await page.getByRole('link', { name: 'Open Home' }).click();
+  await page.getByTestId('home-deals').getByRole('listitem').first().waitFor();
+  await settle();
+  const closed = await page.locator('[data-testid^="home-"][data-testid$="-unavailable"]').count();
+  await page.reload();
+  await page.getByTestId('home-deals').waitFor();
+  check(
+    'preferences: a look and every card of Home, there at once and still there after a reload',
+    asked > 4 && names.length === 12 && closed === 0 && (await groundOf()) === 'dark',
+    `${names.length} cards, ${closed} without an answer`,
+  );
+  await page.goto(`${origin}/#/preferences`);
+  await page.getByRole('button', { name: 'Back to the standard' }).click();
+  check(
+    'preferences: one button puts everything back to the standard',
+    (await groundOf()) === 'light' &&
+      (await page.getByRole('radio', { name: 'Navy and ivory' }).isChecked()) &&
+      (await show.count()) === asked,
+  );
+  const missed = (await misses()).slice(missesBefore);
+  const wrong = errors.slice(errorsBefore);
+  check(
+    'preferences: every request had its answer in the demo, and no page error',
+    missed.length === 0 && wrong.length === 0,
+    [...missed, ...wrong].join(', '),
+  );
+}
+
 // ---- Simulated workflow journeys at the API level, inside the page -------------------------
 
 /** Sets the credential the way src/app/session.ts does, then sends as src/api/client.ts does. */

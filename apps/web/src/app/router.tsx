@@ -114,7 +114,6 @@ import { WorkPage } from '../pages/work/WorkPage.js';
 import { parseWorkSearch } from '../pages/work/list.js';
 import { previewMode, privateMode } from './env.js';
 import { firstPage, opensElsewhere } from './first-page.js';
-import { PREFERENCES_LINK } from './nav.js';
 import { tabTitle } from './page-names.js';
 import { getCredential } from './session.js';
 
@@ -171,7 +170,7 @@ const scheduleRoute = createRoute({
   validateSearch: parseCalendarSearch,
 });
 /** How the portal looks and opens for the person signed in (decision 0046). */
-const preferencesRoute = child(PREFERENCES_LINK.to, PreferencesPage);
+const preferencesRoute = child('/preferences', PreferencesPage);
 const portfolioRoute = child('/portfolio', PortfolioPage);
 const vehiclesRoute = child('/portfolio/vehicles', VehiclesPage);
 const vehicleRoute = child('/portfolio/vehicles/$id', VehicleDetailPage);
