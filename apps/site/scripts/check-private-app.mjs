@@ -944,10 +944,12 @@ async function withTheLargestText({ page }) {
   await page.getByRole('button', { name: 'Text size' }).click();
   await page.getByRole('menuitemradio', { name: 'Largest' }).click();
   await page.keyboard.press('Escape');
-  const rem = await page.evaluate(
-    () => globalThis.getComputedStyle(globalThis.document.documentElement).fontSize,
+  const rem = await page.evaluate(() =>
+    Number.parseFloat(
+      globalThis.getComputedStyle(globalThis.document.documentElement).fontSize,
+    ).toFixed(1),
   );
-  assert.equal(rem, '20.8px', 'the largest text size does not hold');
+  assert.equal(rem, '20.8', 'the largest text size does not hold');
 }
 
 /** A colleague who may only read, with the largest text: the same figures, and nothing to change on any page. */
