@@ -323,6 +323,22 @@ async function look(person, where) {
         .flatMap((form) => [...form.querySelectorAll('button')])
         .filter((it) => it.checkVisibility() && it.scrollHeight > it.clientHeight + 3)
         .map((it) => it.innerText.replace(/\s+/g, ' ').trim())[0],
+      // A key figure wider than its cell, which the strip cuts off.
+      clipped: all('.pb-tiles > *')
+        .filter((it) => it.checkVisibility() && it.scrollWidth > it.clientWidth + 1)
+        .map((it) => it.innerText.replace(/\s+/g, ' ').trim())[0],
+      // Two of the words and controls of the top bar, one over the other.
+      crowded: [
+        ...globalThis.document.querySelectorAll('.pb-topbar :is(a, button, .pb-topbar-user)'),
+      ]
+        .filter((it) => it.checkVisibility() && it.getBoundingClientRect().width > 0)
+        .map((it) => ({
+          name: it.innerText.trim() || it.ariaLabel,
+          at: it.getBoundingClientRect(),
+        }))
+        .flatMap((it, i, bar) =>
+          i > 0 && it.at.left < bar[i - 1].at.right - 1 ? [`${bar[i - 1].name} / ${it.name}`] : [],
+        )[0],
       odd: says(/\bundefined\b|\bNaN\b|\bnull\b|\[object Object\]/),
       unnamed: all('input, select, textarea').filter(
         (it) =>
@@ -343,6 +359,8 @@ async function look(person, where) {
   if (seen.sideways > 0) wrong.push(`${String(seen.sideways)} px wider than the screen`);
   if (seen.over !== undefined) wrong.push(`its form is ${seen.over}`);
   if (seen.cut !== undefined) wrong.push(`a button cuts off its words: "${seen.cut}"`);
+  if (seen.clipped !== undefined) wrong.push(`a figure is cut off in its cell: "${seen.clipped}"`);
+  if (seen.crowded !== undefined) wrong.push(`the top bar has no room: ${seen.crowded}`);
   if (seen.unnamed > 0) wrong.push(`fields without a name: ${String(seen.unnamed)}`);
   if (seen.odd !== undefined) wrong.push(`it says "${seen.odd}"`);
   if (seen.missing !== undefined) wrong.push(`it says "${seen.missing}"`);
@@ -887,10 +905,23 @@ async function onPhone(phone) {
   return everyPage(phone, addresses, (address) => look(phone, `${address} on a phone`));
 }
 
-/** A colleague who may only read: the same figures, and nothing to change on any page. */
+/** Sits at a small screen and chooses the largest text, as whoever needs it does. */
+async function withTheLargestText({ page }) {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByRole('button', { name: 'Text size' }).click();
+  await page.getByRole('menuitemradio', { name: 'Largest' }).click();
+  await page.keyboard.press('Escape');
+  const rem = await page.evaluate(
+    () => globalThis.getComputedStyle(globalThis.document.documentElement).fontSize,
+  );
+  assert.equal(rem, '20.8px', 'the largest text size does not hold');
+}
+
+/** A colleague who may only read, with the largest text: the same figures, and nothing to change on any page. */
 async function asReader(reader, office, link) {
   const { page, main, context } = reader;
   await signIn(reader, office, { link });
+  await withTheLargestText(reader);
   await holdHome(reader, 'a colleague who may only read');
   await logoIn(page.getByRole('banner'));
   // What was given to them before they came is theirs: in their own work and in their own week.

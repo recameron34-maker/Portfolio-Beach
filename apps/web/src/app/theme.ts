@@ -1,9 +1,23 @@
 import { createLightTheme } from '@fluentui/react-components';
 import type { BrandVariants, Theme } from '@fluentui/react-components';
 import brand from '../../../../config/brand.json';
+import { scaled } from '../lib/units.js';
 
-/** Tokens come from config/brand.json (docs/06). Nothing in the UI hard-codes a color. */
-export const tokens = brand.colors;
+const BLACK: [number, number, number] = [0, 0, 0];
+
+/**
+ * Tokens come from config/brand.json (docs/06). Nothing in the UI hard-codes a color. The app
+ * reads two of them a step darker than the brand writes them, so that secondary words and lines
+ * are plain to see for everybody (decision 0045); a report file keeps the brand's own.
+ */
+export const tokens = {
+  ...brand.colors,
+  ui: {
+    ...brand.colors.ui,
+    muted: shade(brand.colors.ui.muted, 0.16), // #484f5a  secondary words (7.2:1 on bg)
+    border: shade(brand.colors.ui.border, 0.13), // #bdb6aa  rules and frames (1.75:1 on bg)
+  },
+};
 /** The marks' own colours and light (decision 0029). Only components/marks paints with them. */
 export const marks = brand.marks;
 
@@ -19,7 +33,6 @@ function mix(hex: string, towards: [number, number, number], amount: number): st
 }
 
 const PAGE = hexToRgb(tokens.ui.bg); // tints move toward ui.bg, never toward a literal white
-const BLACK: [number, number, number] = [0, 0, 0];
 
 /**
  * A 16-step brand ramp around the primary color, darker at 10 and lighter at 160, as Fluent
@@ -61,26 +74,27 @@ export const derived = {
   primaryTint8: tint(tokens.brand.primary, 0.92), // #e2dfda  selected row, key chip, brand badge
   primaryTint12: tint(tokens.brand.primary, 0.88), // #d9d8d3  pressed states
   accentTint10: tint(tokens.brand.accent, 0.9), // #e4e4e1  accent badge background
-  accentInk: shade(tokens.brand.accent, 0.3), // #3f5d76  links, and the only accent used as text (6.03:1 on bg)
+  accentInk: shade(tokens.brand.accent, 0.38), // #385268  links, and the only accent used as text (7.11:1 on bg)
   sandPale: tint(tokens.brand.sand, 0.5), // #efe9df  nothing paints it
   sandEdge: shade(tokens.brand.sand, 0.08), // #d7d1c5  nothing paints it
   sky: tint(tokens.brand.accent, 0.86), // #dee0de  nothing paints it (the tests pin it)
   sea: tint(tokens.brand.accent, 0.72), // #c8d1d5  nothing paints it
   seaDeep: tint(tokens.brand.primary, 0.78), // #c3c4c3  nothing paints it
   surface2: tint(tokens.ui.text, 0.97), // #ece9e2  empty-state and disabled fills, never the page
-  hairline: tint(tokens.ui.border, 0.4), // #e3ddd1  rules inside tables and lists
-  borderStrong: shade(tokens.ui.border, 0.12), // #bfb8ac  hovered input borders
-  mutedStrong: shade(tokens.ui.muted, 0.18), // #474d58  secondary text on any tinted surface
-  goodInk: shade(tokens.status.good, 0.15), // #2d5e44  good as text
+  hairline: tint(tokens.ui.border, 0.4), // #d3cdc2  rules inside tables and lists
+  borderStrong: shade(tokens.ui.border, 0.12), // #a6a096  hovered input borders
+  mutedStrong: shade(tokens.ui.muted, 0.18), // #3b414a  secondary text on any tinted surface
+  goodInk: shade(tokens.status.good, 0.2), // #2a5840  good as text
   goodTint: tint(tokens.status.good, 0.92), // #e4e5db
-  watchInk: shade(tokens.status.watch, 0.25), // #895b17  watch as text (raw watch is 3.17:1)
+  watchInk: shade(tokens.status.watch, 0.42), // #6a4612  watch as text (raw watch is 3.17:1)
   watchTint: tint(tokens.status.watch, 0.92), // #eee6d7
-  badInk: shade(tokens.status.bad, 0.1), // #8e3a2e  bad as text
+  badInk: shade(tokens.status.bad, 0.16), // #85362b  bad as text
   badTint: tint(tokens.status.bad, 0.92), // #ece1d9
   // Brass is jewellery (decision 0036): the raw value is 2.58:1 on the page, so it is never a
   // line of state or text as it is. The line is under the current tab and the current step.
   brassLine: shade(tokens.brand.brass, 0.13), // #9c7e4d  3.33:1 on the page, 3.63 on the card
-  brassInk: shade(tokens.brand.brass, 0.34), // #76603b  the current step's state word (5.22:1 on bg)
+  brassInk: shade(tokens.brand.brass, 0.48), // #5d4b2e  the current step's state word (7.29:1 on bg)
+  quietInk: tint(tokens.ui.muted, 0.25), // #73777d  a word that cannot be used now (4.28:1 on the card)
 } as const;
 
 /**
@@ -130,7 +144,7 @@ function neutralSlots(): Partial<Theme> {
   const selected = derived.primaryTint8;
   const pressed = derived.primaryTint12;
   const fill = derived.surface2; // empty and disabled fills
-  const quiet = derived.borderStrong; // a disabled word, as quiet as Fluent's own
+  const quiet = derived.quietInk; // a disabled word: quieter, and still one that can be read
   const t = rgbTriplet(text);
   const c = rgbTriplet(card);
   const g = rgbTriplet(page);
@@ -152,7 +166,7 @@ function neutralSlots(): Partial<Theme> {
     colorNeutralForeground3Hover: strong,
     colorNeutralForeground3Pressed: strong,
     colorNeutralForeground3Selected: strong,
-    colorNeutralForeground4: muted, // a placeholder: 6.22:1 on the card
+    colorNeutralForeground4: muted, // a placeholder: 7.86:1 on the card
     colorNeutralForeground5: muted,
     colorNeutralForeground5Hover: text,
     colorNeutralForeground5Pressed: text,
@@ -225,7 +239,7 @@ function neutralSlots(): Partial<Theme> {
     colorNeutralCardBackgroundSelected: selected,
     colorNeutralCardBackgroundDisabled: fill,
 
-    colorNeutralStrokeAccessible: muted, // an input's lower edge, a check box, a switch: 6.22:1 on the card
+    colorNeutralStrokeAccessible: muted, // an input's lower edge, a check box, a switch: 7.86:1 on the card
     colorNeutralStrokeAccessibleHover: strong,
     colorNeutralStrokeAccessiblePressed: strong,
     colorNeutralStroke1: tokens.ui.border,
@@ -259,6 +273,15 @@ function neutralSlots(): Partial<Theme> {
   };
 }
 
+/** The kit's words and the room around them, in the reader's measure as the styles' (lib/units.ts). */
+function sizes(base: Theme): Partial<Theme> {
+  return Object.fromEntries(
+    Object.entries(base)
+      .filter(([slot]) => /^(?:fontSize|lineHeight|spacing)/.test(slot))
+      .map(([slot, value]) => [slot, scaled(String(value))]),
+  );
+}
+
 export function createTheme(): Theme {
   const base = createLightTheme(brandRamp(tokens.brand.primary));
   const p = rgbTriplet(tokens.brand.primary);
@@ -266,6 +289,12 @@ export function createTheme(): Theme {
   return {
     ...base,
     ...neutralSlots(),
+    ...sizes({
+      ...base,
+      fontSizeBase100: '11px',
+      fontSizeBase300: '13px',
+      lineHeightBase300: '20px',
+    }),
     // A link is the accent's ink: the text is the primary's navy, and a link must still read as
     // one. Its states change the underline, not the colour (styles.css).
     colorBrandForegroundLink: derived.accentInk,
@@ -299,13 +328,11 @@ export function createTheme(): Theme {
     colorPaletteRedBorder2: tokens.status.bad,
     colorPaletteDarkOrangeForeground1: derived.watchInk,
     colorPaletteGreenForeground1: derived.goodInk,
-    // Decision 0026: square corners on controls, a little more on dialogs; body text 13px/20px.
+    // Decision 0026: square corners on controls, a little more on dialogs; body text 13px/20px as drawn.
     borderRadiusSmall: '2px',
     borderRadiusMedium: '4px',
     borderRadiusLarge: '4px',
     borderRadiusXLarge: '6px',
-    fontSizeBase300: '13px',
-    lineHeightBase300: '20px',
     shadow2: `0 1px 2px rgba(${t}, 0.06)`,
     shadow4: `0 1px 2px rgba(${t}, 0.06), 0 2px 6px rgba(${p}, 0.08)`,
     shadow8: shadows.raised,

@@ -19,7 +19,7 @@ import {
   valueLabelPosition,
 } from './scale.js';
 import type { ValueKind } from './scale.js';
-import { useWidth } from './useWidth.js';
+import { drawn, useWidth } from './useWidth.js';
 
 /** Room right of the plot for the value label at the end of the longest bar. */
 const PAD_R = 76;
@@ -53,7 +53,7 @@ export function BridgeChart({
   testId?: string | undefined;
 }): ReactNode {
   const { axis } = useAmounts();
-  const [ref, width, measured] = useWidth();
+  const [ref, width, measured, scale] = useWidth();
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
   const spans = bridgeSpans(steps);
   const levels = spans.flatMap((s) => [s.from, s.to]);
@@ -103,9 +103,7 @@ export function BridgeChart({
       <div ref={ref} className="pb-chart-canvas">
         <svg
           className="pb-chart-svg"
-          width={width}
-          height={height}
-          viewBox={`0 0 ${width} ${height}`}
+          {...drawn(width, height, scale)}
           role="group"
           aria-label={title}
         >

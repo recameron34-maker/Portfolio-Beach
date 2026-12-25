@@ -177,16 +177,16 @@ h2.pb-chart-title {
   stroke-dasharray: 5 4;
 }
 .pb-chart-tick {
-  font-size: var(--pb-text-xs);
+  font-size: var(--pb-drawn-xs);
   fill: var(--pb-muted);
   font-variant-numeric: tabular-nums;
 }
 .pb-chart-label {
-  font-size: var(--pb-text-sm);
+  font-size: var(--pb-drawn-sm);
   fill: var(--pb-text);
 }
 .pb-chart-value {
-  font-size: var(--pb-text-sm);
+  font-size: var(--pb-drawn-sm);
   fill: var(--pb-text);
   font-variant-numeric: tabular-nums;
 }
@@ -325,12 +325,12 @@ h2.pb-chart-title {
 }
 /* A ring's figure sits on the ring itself, on a halo of the page colour so the line passes behind it. */
 .pb-radar-ring-label {
-  font-size: var(--pb-text-xs);
+  font-size: var(--pb-drawn-xs);
   fill: var(--pb-muted);
   font-variant-numeric: tabular-nums;
   paint-order: stroke;
   stroke: var(--pb-bg);
-  stroke-width: 4px;
+  stroke-width: 4;
   stroke-linejoin: round;
 }
 .pb-radar-spoke {
@@ -356,7 +356,7 @@ h2.pb-chart-title {
   text-decoration: underline;
 }
 .pb-radar-label {
-  font-size: var(--pb-text-sm);
+  font-size: var(--pb-drawn-sm);
   fill: var(--pb-muted);
   cursor: default;
 }

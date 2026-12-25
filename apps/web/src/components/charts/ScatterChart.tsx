@@ -4,7 +4,7 @@ import { ChartFigure } from './ChartFigure.js';
 import type { TooltipState } from './ChartFigure.js';
 import { axisLabels, linearScale, niceTicks, outlierFences, seriesColor } from './scale.js';
 import type { ValueKind } from './scale.js';
-import { useWidth } from './useWidth.js';
+import { drawn, useWidth } from './useWidth.js';
 
 export interface ScatterPoint {
   /** What the mark stands for, such as a company; unique within the chart. */
@@ -72,7 +72,7 @@ export function ScatterChart({
   height?: number | undefined;
   testId?: string | undefined;
 }): ReactNode {
-  const [ref, width, measured] = useWidth();
+  const [ref, width, measured, scale] = useWidth();
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
   const chartHeight = height ?? (width >= 900 ? 360 : 300);
   const fences = clampOutliers ? outlierFences(points.map((p) => p.x)) : null;
@@ -151,9 +151,7 @@ export function ScatterChart({
       <div ref={ref} className="pb-chart-canvas">
         <svg
           className="pb-chart-svg"
-          width={width}
-          height={chartHeight}
-          viewBox={`0 0 ${width} ${chartHeight}`}
+          {...drawn(width, chartHeight, scale)}
           role="group"
           aria-label={title}
         >

@@ -1,10 +1,14 @@
 import '@testing-library/jest-dom/vitest';
 import { configure } from '@testing-library/react';
+import { REM_PX, STANDARD } from './lib/units.js';
 import { computerIn } from './test/zone.js';
 
 // A page tells days and times where its reader is (decision 0041, D47). The reader of a test is in
 // UTC, wherever the machine that runs it stands, unless the test puts them somewhere else.
 computerIn('UTC');
+
+// A test sees the drawings at the size they are laid out in (lib/units.ts, decision 0045).
+document.documentElement.style.fontSize = `${REM_PX / STANDARD}px`;
 
 // Beside the other suites on a busy machine a page takes several times what it takes alone, so
 // what a test waits for is given longer before it is called missing. A test that finds it at once

@@ -9,11 +9,13 @@ import { RouterProvider } from '@tanstack/react-router';
 import './styles.css';
 import { privateMode } from './app/env.js';
 import { router } from './app/router.js';
+import { startTextSize } from './app/text-size.js';
 import { createTheme, cssVariables } from './app/theme.js';
 
 const style = document.createElement('style');
 style.textContent = cssVariables();
 document.head.appendChild(style);
+startTextSize();
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },

@@ -14,7 +14,7 @@ import {
   seriesColor,
 } from './scale.js';
 import type { ValueKind } from './scale.js';
-import { useWidth } from './useWidth.js';
+import { drawn, useWidth } from './useWidth.js';
 
 export interface LineSeries {
   name: string;
@@ -95,7 +95,7 @@ export function LineChart({
   testId?: string | undefined;
 }): ReactNode {
   const { axis } = useAmounts();
-  const [ref, width, measured] = useWidth();
+  const [ref, width, measured, scale] = useWidth();
   const [active, setActive] = useState<number | null>(null);
   const all = series.flatMap((s) => s.values).filter((v): v is number => v !== null);
   const ticks = baselineZero
@@ -147,7 +147,7 @@ export function LineChart({
 
   const nearest = (clientX: number, el: SVGSVGElement): number => {
     const rect = el.getBoundingClientRect();
-    const px = clientX - rect.left;
+    const px = (clientX - rect.left) / scale;
     let best = 0;
     let bestD = Infinity;
     for (let i = 0; i < x.length; i++) {
@@ -276,9 +276,7 @@ export function LineChart({
       <div ref={ref} className="pb-chart-canvas">
         <svg
           className="pb-chart-svg"
-          width={width}
-          height={height}
-          viewBox={`0 0 ${width} ${height}`}
+          {...drawn(width, height, scale)}
           role="group"
           aria-label={title}
           tabIndex={0}

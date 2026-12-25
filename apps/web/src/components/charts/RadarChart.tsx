@@ -11,7 +11,7 @@ import {
   radarShape,
 } from './radar.js';
 import { seriesColor } from './scale.js';
-import { useWidth } from './useWidth.js';
+import { drawn, useWidth } from './useWidth.js';
 
 export interface RadarAxis {
   key: string;
@@ -59,7 +59,7 @@ export function RadarChart({
   onActive?: ((key: string | null) => void) | undefined;
   testId?: string | undefined;
 }): ReactNode {
-  const [ref, width, measured] = useWidth(480);
+  const [ref, width, measured, scale] = useWidth(480);
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
   const { radius, cx, cy, height } = radarLayout(width);
   const count = axes.length;
@@ -128,9 +128,7 @@ export function RadarChart({
       <div ref={ref} className="pb-chart-canvas">
         <svg
           className="pb-chart-svg pb-radar"
-          width={width}
-          height={height}
-          viewBox={`0 0 ${width} ${height}`}
+          {...drawn(width, height, scale)}
           role="group"
           aria-label={title}
         >

@@ -17,6 +17,7 @@ import type { InvestmentPage, InvestmentSummary } from '@pb/contracts';
 import { PORTFOLIO_TABS } from '../app/nav.js';
 import { investmentsPage, investmentsQuery, LIST_LIMIT } from '../app/queries.js';
 import { derived, tokens } from '../app/theme.js';
+import { useDrawnScale } from '../components/charts/useWidth.js';
 import { FilterField, FoldedFilters } from '../components/FilterFields.js';
 import { ListBar } from '../components/ListBar.js';
 import { ListSearch } from '../components/ListSearch.js';
@@ -117,6 +118,17 @@ const amountBasis =
   (of: 'invested' | 'distributions', basis: typeof paymentsBasis) =>
   (row: InvestmentSummary): string | null =>
     openReasons(row)[of] ?? basis(row, [row.invested, row.distributions]);
+
+/** The columns' widths are the design's: they grow with the words that stand in them. */
+const asWideAs = (
+  scale: number,
+  columns: ColDef<InvestmentSummary>[],
+): ColDef<InvestmentSummary>[] =>
+  columns.map((column) => ({
+    ...column,
+    ...(column.width === undefined ? {} : { width: Math.round(column.width * scale) }),
+    ...(column.minWidth === undefined ? {} : { minWidth: Math.round(column.minWidth * scale) }),
+  }));
 
 /** A column under the heading and the name the list is put in order by it with. */
 const column = (
@@ -329,7 +341,11 @@ export function PortfolioPage(): ReactNode {
   const narrow = useNarrowScreen();
   const mixed = anyConverted(all.items);
   const logos = useContext(LogoContext)?.hasAny === true;
-  const columns = useMemo(() => columnsFor(narrow, mixed, logos), [narrow, mixed, logos]);
+  const scale = useDrawnScale();
+  const columns = useMemo(
+    () => asWideAs(scale, columnsFor(narrow, mixed, logos)),
+    [narrow, mixed, logos, scale],
+  );
   const isEmpty = all.first?.items.length === 0;
   const start = useNoneOnRecord(POSITIONS, isEmpty);
   const { sort, group } = address;

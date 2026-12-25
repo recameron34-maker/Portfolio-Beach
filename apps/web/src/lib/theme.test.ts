@@ -52,7 +52,7 @@ describe('derived tokens and contrast (docs/06 addendum)', () => {
     expect(cssName('surface2')).toBe('surface-2');
   });
 
-  it('keeps every text pair the stylesheet uses at WCAG AA (docs/06)', () => {
+  it('keeps every word easy to read: 7:1 on the page and the card, 6:1 on a tint (docs/06, decision 0045)', () => {
     const bg = tokens.ui.bg;
     const card = tokens.ui.card;
     const sand = tokens.brand.sand;
@@ -92,25 +92,28 @@ describe('derived tokens and contrast (docs/06 addendum)', () => {
       // A link is the accent's ink, on a hovered and on a selected row too.
       [derived.accentInk, derived.primaryTint4],
       [derived.accentInk, derived.primaryTint8],
-      // A status word in a row under the pointer, and in the selected row (the watch word there
-      // takes the text colour: see the forbidden pairs).
+      // A status word in a row under the pointer, and in the selected row.
       [derived.goodInk, derived.primaryTint4],
       [derived.watchInk, derived.primaryTint4],
       [derived.badInk, derived.primaryTint4],
       [derived.goodInk, derived.primaryTint8],
+      [derived.watchInk, derived.primaryTint8],
       [derived.badInk, derived.primaryTint8],
       [tokens.ui.text, derived.primaryTint8],
       // The brass ink: the state word under the current step.
       [derived.brassInk, bg],
       [derived.brassInk, sand],
       [derived.brassInk, card],
-      // A status word on the sand. The watch ink there is the lowest text pair held here (4.61).
+      // A status word on the sand.
       [derived.goodInk, sand],
       [derived.watchInk, sand],
       [derived.badInk, sand],
     ];
+    // 7:1 is the enhanced level of the guidelines, meant for eyes that see less contrast.
     for (const [a, b] of text)
-      expect(contrastRatio(a, b), `${a} on ${b}`).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(a, b), `${a} on ${b}`).toBeGreaterThanOrEqual(
+        b === bg || b === card ? 7 : 6,
+      );
     const nonText: [string, string][] = [
       [tokens.brand.accent, bg],
       [tokens.brand.accent, card],
@@ -133,9 +136,6 @@ describe('derived tokens and contrast (docs/06 addendum)', () => {
     expect(contrastRatio(tokens.brand.brass, tokens.ui.card)).toBeLessThan(3);
     expect(contrastRatio(derived.brassLine, tokens.ui.bg)).toBeLessThan(4.5); // the line is never text
     expect(contrastRatio(derived.brassLine, tokens.brand.sand)).toBeLessThan(3);
-    // The watch ink on the selected row's tint: a watch word there takes the text colour and its
-    // dot keeps the tone (styles.css).
-    expect(contrastRatio(derived.watchInk, derived.primaryTint8)).toBeLessThan(4.5);
     // A value inside a stacked bar: on some series colours neither the page nor the text colour
     // reaches 4.5:1, so no figure stands inside a bar (StackedBars prints the total past its tip).
     const bestOnSeries = Math.min(
@@ -148,11 +148,10 @@ describe('derived tokens and contrast (docs/06 addendum)', () => {
   });
 
   it('lets muted text stand on the page, the sand and the card, and the stronger muted on every tint (docs/06)', () => {
-    // The ledger grey failed on the sand; the brand's muted passes on the three plain surfaces.
-    // On a tint, secondary text stays the stronger muted: muted has 4.58:1 on the pressed tint,
-    // too little room to be a rule.
+    // The app reads the brand's muted a step darker (decision 0045); on a tint, secondary text
+    // stays the stronger muted.
     for (const surface of [tokens.ui.bg, tokens.brand.sand, tokens.ui.card])
-      expect(contrastRatio(tokens.ui.muted, surface), surface).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(tokens.ui.muted, surface), surface).toBeGreaterThanOrEqual(6);
     for (const tinted of [
       derived.primaryTint4,
       derived.primaryTint8,
@@ -163,7 +162,19 @@ describe('derived tokens and contrast (docs/06 addendum)', () => {
       derived.badTint,
       derived.surface2,
     ])
-      expect(contrastRatio(derived.mutedStrong, tinted), tinted).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(derived.mutedStrong, tinted), tinted).toBeGreaterThanOrEqual(7);
+  });
+
+  it('draws lines that can be seen, and a disabled word that can still be read (decision 0045)', () => {
+    expect(contrastRatio(tokens.ui.border, tokens.ui.bg)).toBeGreaterThanOrEqual(1.7);
+    expect(contrastRatio(derived.hairline, tokens.ui.bg)).toBeGreaterThanOrEqual(1.35);
+    expect(contrastRatio(derived.borderStrong, tokens.ui.bg)).toBeGreaterThanOrEqual(2);
+    const quiet = createTheme().colorNeutralForegroundDisabled;
+    expect(contrastRatio(quiet, tokens.ui.card)).toBeGreaterThanOrEqual(4);
+    // Quieter than a word that can be used.
+    expect(contrastRatio(quiet, tokens.ui.card)).toBeLessThan(
+      contrastRatio(tokens.ui.muted, tokens.ui.card) - 2,
+    );
   });
 
   it('gives every chart series 3:1 against the page, the sand and the card', () => {
