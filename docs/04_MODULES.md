@@ -129,6 +129,8 @@ Global rules in `CLAUDE.md` apply to every module. Workflow states are defined i
 - Every fit score equals its rule over the figures the API returns with it, and those figures equal what the Exposure tab and the sponsor page report (API test); a measure with a missing input is answered with no score and a reason, never a zero.
 - A person outside a deal's wall finds it in no log, no count, no memory and no comparison, and only an approver and an auditor learn that a name is restricted (API tests, `apps/api/src/test/deal-memory.test.ts`).
 - A split adds up to its amount to the cent or is refused, and one that is not the policy's is not in force before an approver other than its author says so (API test).
+- A deal is in one currency, which its form asks for, and every amount entered on it later is kept in that one. A file gives a deal another currency only with every amount of the deal given again (API tests, `apps/api/src/test/deals-corrected.test.ts` and `deal-memory.test.ts`).
+- A file that is taken back takes along every value it gave a deal, a fund or the register of restricted names, and what somebody did on a deal since holds it and is named (API tests, `deals-corrected.test.ts` and `take-back-whole.test.ts`).
 - A book saved before all this opens, and each of its deals still moves (`apps/engine/src/deals-before.test.ts`).
 
 ## M6. Relationship Intelligence
