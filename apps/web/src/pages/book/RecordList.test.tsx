@@ -243,7 +243,9 @@ describe('what the page cannot show', () => {
     at.kind = 'client';
     mockBookApi().fail(/\/book\/records\/client\?/, 'The list stopped');
     renderWithQuery(<RecordListPage />);
-    expect(await screen.findByText('Clients could not load', {}, SLOW)).toBeInTheDocument();
+    expect(
+      await screen.findByText('Clients could not load: The list stopped', {}, SLOW),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/on record yet/)).toBeNull();
   });
 

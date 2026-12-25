@@ -92,7 +92,12 @@ describe('what a page of the book could not load', () => {
     address.params = { kind: 'cash_flow' };
     api.fail(/\/book\/records\//, 'The service is starting.');
     open(<RecordListPage />);
-    expect(await screen.findByTestId('error-state')).toHaveTextContent('Cash flows could not load');
+    // On the card of the list, where its rows would be: no second card, and the search stays.
+    const failed = await screen.findByText('Cash flows could not load: The service is starting.');
+    const card = failed.closest('.pb-card');
+    expect(card).toContainElement(screen.getByRole('button', { name: 'Try again' }));
+    expect(card).toContainElement(screen.getByRole('searchbox', { name: 'Search by name' }));
+    expect(screen.queryByTestId('error-state')).toBeNull();
     await tryAgain();
     expect(await screen.findByRole('table', { name: 'Cash flows' })).toBeInTheDocument();
   });
