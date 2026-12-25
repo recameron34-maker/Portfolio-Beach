@@ -376,10 +376,7 @@ class SlideSetter {
     switch (block.kind) {
       case 'text':
       case 'note': {
-        const style: BoxStyle =
-          block.kind === 'text'
-            ? { size: 'body', color: 'text' }
-            : { size: 'small', color: 'muted' };
+        const style: BoxStyle = { size: 'body', color: block.kind === 'text' ? 'text' : 'muted' };
         return paragraphsOf(block.text).map((line) =>
           this.strip(block.kind, [line], [this.width], [style]),
         );
@@ -401,7 +398,7 @@ class SlideSetter {
           this.width,
         );
         const styles = block.columns.map(({ align }): BoxStyle => ({
-          size: 'small',
+          size: 'body',
           color: 'text',
           ...(align === undefined ? {} : { align }),
         }));

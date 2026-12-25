@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { readDocumentLayout } from '@pb/docx';
 import type { DocumentLayout } from '@pb/docx';
-import { readDeckLayout } from '@pb/pptx';
+import { readDeckLayout, textSizeOf } from '@pb/pptx';
 import type { DeckLayout } from '@pb/pptx';
 import { nodeInflateRaw } from '@pb/xlsx/node';
 import { paperDeck, paperDocument, paperLook, wrapWords } from './deal-paper.js';
@@ -147,6 +147,21 @@ describe('a paper as slides', () => {
       'Apr 17, 2026',
     ]);
     expect(slides[1]?.[0]).toBe('Shares');
+  });
+
+  it('sets nothing on a slide smaller than 12 points, so that it is read across a table', async () => {
+    const deck = await asDeck(paper());
+    const sizes = deck.slides.flatMap((slide) =>
+      slide.shapes.flatMap((shape) =>
+        shape.kind === 'textBox'
+          ? shape.paragraphs.flatMap((p) =>
+              p.runs.map(({ size }) => (size === null ? 0 : textSizeOf(size))),
+            )
+          : [],
+      ),
+    );
+    expect(sizes.length).toBeGreaterThan(0);
+    expect(Math.min(...sizes)).toBe(1200);
   });
 
   it('carries long words on to further slides and leaves none of them out', async () => {
