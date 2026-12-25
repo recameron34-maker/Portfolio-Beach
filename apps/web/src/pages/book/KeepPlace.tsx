@@ -73,7 +73,8 @@ export class KeepPlace extends Component<{ children: ReactNode }, object, Place 
     const el = place.el.isConnected ? place.el : takeFocus(place.heirs);
     if (el === undefined) return;
     const moved = topOf(el) - place.top;
-    if (Math.abs(moved) < 1) return;
+    // A part of a pixel counts too: a page that changes a little several times would drift.
+    if (Math.abs(moved) < 0.1) return;
     // What went down takes the room up again before the page is scrolled; what went up further than
     // the page can be scrolled back is given it.
     this.room -= moved > 0 ? Math.min(this.room, moved) : Math.min(0, moved + window.scrollY);
