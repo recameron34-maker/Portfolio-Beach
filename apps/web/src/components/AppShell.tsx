@@ -33,6 +33,7 @@ import {
   Home16Regular,
   MoreHorizontal16Regular,
   Navigation20Regular,
+  Options16Regular,
   People16Regular,
   PuzzlePiece16Regular,
   QuestionCircle16Regular,
@@ -45,6 +46,7 @@ import {
   Warning16Regular,
 } from '@fluentui/react-icons';
 import { privateMode } from '../app/env.js';
+import { PREFERENCES_LINK } from '../app/nav.js';
 import { meQuery, mockUsersQuery } from '../app/queries.js';
 import { clearCredential, setCredential } from '../app/session.js';
 import { ApiError } from '../api/client.js';
@@ -107,6 +109,7 @@ const NAV_ICONS: Record<string, ReactNode> = {
   [RELATIONS_LINK.to]: <People16Regular />,
   [GUIDE_LINK.to]: <QuestionCircle16Regular />,
   [TEAM_LINK.to]: <History16Regular />,
+  [PREFERENCES_LINK.to]: <Options16Regular />,
 };
 
 function NavItem({
@@ -357,6 +360,7 @@ export function AppShell(): ReactNode {
         />
       )}
       {nav.seldom.length === 0 ? null : <SeldomGroup links={nav.seldom} onNavigate={onNavigate} />}
+      <NavGroup id="pb-nav-own" label={null} links={[PREFERENCES_LINK]} onNavigate={onNavigate} />
     </nav>
   );
   return (
@@ -489,7 +493,7 @@ export function AppShell(): ReactNode {
               </Suspense>
             )}
             {navigation(closeDrawer)}
-            <TextSize />
+            <TextSize onLeave={closeDrawer} />
             {me.data !== undefined || PRIVATE !== null ? (
               <div className="pb-drawer-identity">
                 {me.data === undefined ? null : (

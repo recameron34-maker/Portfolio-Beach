@@ -32,9 +32,14 @@ export function balanceTiles(grid: HTMLElement | null): (() => void) | undefined
       (n, tile) => n + (tile.classList.contains('is-wide') ? 2 : 1),
       0,
     );
-    const across = (grid.clientWidth + gap) / (min + gap);
-    const cols = tileColumns(cells, across);
-    grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+    // A cell is never narrower than its figure; where the figures of a row need more than there
+    // is, the row holds fewer of them.
+    const spread = (across: number): number => {
+      const cols = tileColumns(cells, across);
+      grid.style.gridTemplateColumns = `repeat(${cols}, minmax(min-content, 1fr))`;
+      return cols > 1 && grid.scrollWidth > grid.clientWidth ? spread(cols - 1) : cols;
+    };
+    const cols = spread((grid.clientWidth + gap) / (min + gap));
     // A last row left with one tile stretches it across the row, so the grid ends on a full line
     // (five tiles in two columns read 2 + 2 + 1 with the last one full width).
     const tiles = [...grid.children].filter((t): t is HTMLElement => t instanceof HTMLElement);

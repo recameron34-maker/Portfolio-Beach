@@ -1,3 +1,4 @@
+import { homeChoice } from '../lib/home-cards.js';
 import { previewMode } from './env.js';
 import { keptChoice, oneOf } from './kept-choice.js';
 import type { KeptChoice } from './kept-choice.js';
@@ -7,8 +8,8 @@ import { LOOKS, STANDARD_LOOK, cssVariables, paletteOf } from './theme.js';
 
 /*
  * What a person changes about the portal under Preferences (decision 0046): its look, the letters
- * of its titles, the room on its pages and the page it opens on; the text size is beside it, and
- * the cards of Home are in lib/home-cards.ts. Each is kept in this browser.
+ * of its titles, the room on its pages and the page it opens on. The text size is beside this
+ * file, the cards of Home are in lib/home-cards.ts. Each is kept in this browser.
  */
 
 let sheet: HTMLStyleElement | null = null;
@@ -81,12 +82,13 @@ export const opensOnChoice = keptChoice<OpensOn>({
   read: oneOf(FIRST_PAGES),
 });
 
-const CHOICES: readonly Pick<KeptChoice<never>, 'start' | 'forget'>[] = [
+const CHOICES: readonly Omit<KeptChoice<never>, 'get' | 'set'>[] = [
   lookChoice,
   titlesChoice,
   spacingChoice,
   opensOnChoice,
   textSizeChoice,
+  homeChoice,
 ];
 
 /** Before the first page is drawn: everything as this person left it. */
@@ -94,7 +96,18 @@ export function startPreferences(): void {
   for (const choice of CHOICES) choice.start();
 }
 
-/** Everything back as the portal comes; the cards of Home go back on their own. */
+/** Everything back as the portal comes. */
 export function forgetPreferences(): void {
   for (const choice of CHOICES) choice.forget();
+}
+
+/** Whether everything is as the portal comes. */
+export const isAllStandard = (): boolean => CHOICES.every((choice) => choice.isStandard());
+
+/** Tells whoever draws by any of it, until the returned function is called. */
+export function onPreferences(heard: () => void): () => void {
+  const ends = CHOICES.map((choice) => choice.on(heard));
+  return () => {
+    for (const end of ends) end();
+  };
 }

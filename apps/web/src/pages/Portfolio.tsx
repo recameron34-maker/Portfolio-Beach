@@ -16,7 +16,7 @@ import { KEPT_IN_COLUMN } from '@pb/contracts';
 import type { InvestmentPage, InvestmentSummary } from '@pb/contracts';
 import { PORTFOLIO_TABS } from '../app/nav.js';
 import { investmentsPage, investmentsQuery, LIST_LIMIT } from '../app/queries.js';
-import { derived, tokens } from '../app/theme.js';
+import { spacingChoice } from '../app/preferences.js';
 import { useDrawnScale } from '../components/charts/useWidth.js';
 import { FilterField, FoldedFilters } from '../components/FilterFields.js';
 import { ListBar } from '../components/ListBar.js';
@@ -68,30 +68,6 @@ import {
   underPlaces,
 } from './portfolio/positions.js';
 import type { PositionOrder, PositionsAddress, PositionsLine } from './portfolio/positions.js';
-
-/**
- * The grid in the app's quiet table look (docs/06 section 2): an unfilled header in muted ink over
- * a stronger rule, no rules between columns and no frame, and a table's 8px at the sides of each
- * cell (the grid reaches 8px past its section, as a table does). The shared themes of lib/grid.ts
- * stay as they are; this page sets its look on top of them.
- */
-const quietGrid = {
-  headerBackgroundColor: tokens.ui.bg,
-  headerTextColor: derived.mutedStrong,
-  headerFontWeight: 600,
-  headerColumnBorder: false,
-  headerColumnResizeHandleColor: tokens.ui.border,
-  headerRowBorder: { color: derived.borderStrong },
-  pinnedColumnBorder: { color: derived.hairline },
-  wrapperBorder: false,
-  wrapperBorderRadius: 0,
-  cellHorizontalPadding: 8,
-  accentColor: tokens.brand.accent,
-} as const;
-const themes = {
-  comfortable: gridThemes.comfortable.withParams(quietGrid),
-  compact: gridThemes.compact.withParams(quietGrid),
-};
 
 const decimalColumn: Pick<ColDef<InvestmentSummary>, 'type' | 'cellClass'> = {
   type: 'rightAligned',
@@ -329,7 +305,7 @@ function showOrder(api: GridApi<PositionsLine> | undefined, sort: PositionsAddre
 
 export function PortfolioPage(): ReactNode {
   const [address, narrowBy] = useListAddress('positions');
-  const [compact, setCompact] = useState(false);
+  const [compact, setCompact] = useState(() => spacingChoice.get() === 'compact');
   const gridRef = useRef<AgGridReact<PositionsLine>>(null);
   const gridFrame = useRef<HTMLDivElement>(null);
   const edges = (e: { api: GridApi<PositionsLine> }): void =>
@@ -479,7 +455,7 @@ export function PortfolioPage(): ReactNode {
       <div className="pb-grid" data-testid="portfolio-grid" ref={gridFrame}>
         <AgGridReact<PositionsLine>
           ref={gridRef}
-          theme={compact ? themes.compact : themes.comfortable}
+          theme={compact ? gridThemes.compact : gridThemes.roomy}
           rowData={lines}
           loading={found.first === undefined || start.isPending}
           // A group stands across the list, so no column is ever asked about one.

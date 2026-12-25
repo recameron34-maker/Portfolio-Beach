@@ -216,11 +216,6 @@
 .pb-book-bar-note:empty {
   display: none;
 }
-/* The bar's own line parts it from the first section under it. */
-.pb-book-place > .pb-card:first-child {
-  padding-top: 0;
-  border-top: 0;
-}
 /* The page keeps the reader's place itself while a file is read again (KeepPlace). */
 .pb-book-place {
   overflow-anchor: none;
@@ -904,11 +899,6 @@
 }
 .pb-paper-rows:focus {
   outline: none;
-}
-/* The first section starts level with the paper beside it, as it does under a page's header. */
-.pb-paper-rows > .pb-card:first-child {
-  padding-top: 0;
-  border-top: 0;
 }
 .pb-paper-head {
   display: flex;

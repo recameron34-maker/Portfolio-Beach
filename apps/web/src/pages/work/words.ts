@@ -293,6 +293,13 @@ const PART_OF_DEAL: Partial<Record<WorkStep, string>> = {
   approve_split: 'deal-split',
 };
 
+/** The place as a link takes it. */
+export const linkTo = ({ to, search, hash }: Place) => ({
+  to,
+  search: (search ?? {}) as never,
+  ...(hash === undefined ? {} : { hash }),
+});
+
 /** Where a line's step is taken; null for a task about nothing in particular, which is done here. */
 export function placeOf({
   kind,

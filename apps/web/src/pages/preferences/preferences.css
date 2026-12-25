@@ -1,0 +1,129 @@
+/* Preferences (decision 0046): questions with every answer in sight, and the cards of Home. */
+
+/* What the last press did. It keeps its line, so nothing moves under the pointer. */
+.pb-pref-said {
+  min-height: var(--pb-text-md-lh);
+  margin: calc(var(--pb-space-4) * -1) 0 var(--pb-space-3);
+  font-weight: 500;
+  color: var(--pb-good-ink);
+}
+
+.pb-pref-choice {
+  min-width: 0;
+  margin: 0;
+  padding: var(--pb-space-4) 0;
+  border: 0;
+}
+.pb-pref-choice + .pb-pref-choice {
+  border-top: 1px solid var(--pb-hairline);
+}
+.pb-pref-choice:last-child {
+  padding-bottom: 0;
+}
+/* A legend is drawn into its frame unless it floats. */
+.pb-pref-choice > legend {
+  float: left;
+  width: 100%;
+  margin: 0 0 var(--pb-space-2);
+  padding: 0;
+  font-weight: 600;
+}
+.pb-pref-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr));
+  gap: var(--pb-space-3);
+  clear: both;
+}
+.pb-pref-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 var(--pb-space-3);
+  align-items: center;
+  align-content: start;
+  min-width: 0;
+  padding: var(--pb-space-3);
+  border-radius: var(--pb-radius-lg);
+  box-shadow: inset 0 0 0 1px var(--pb-border);
+  cursor: pointer;
+}
+.pb-pref-option:hover {
+  background: var(--pb-primary-tint-4);
+}
+.pb-pref-option.is-chosen {
+  box-shadow: inset 0 0 0 2px var(--pb-brand-primary);
+}
+.pb-pref-option > input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--pb-brand-primary);
+  cursor: inherit;
+}
+.pb-pref-name {
+  font-weight: 600;
+  color: var(--pb-text);
+}
+.pb-pref-about {
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  color: var(--pb-muted);
+}
+.pb-pref-option > .pb-pref-about {
+  grid-column: 2;
+}
+
+/* The looks, each with its picture over its name. */
+.pb-pref-choice.has-pictures .pb-pref-options {
+  grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr));
+}
+.pb-look-picture {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: auto;
+  margin-bottom: var(--pb-space-3);
+  border-radius: var(--pb-radius);
+  box-shadow: 0 0 0 1px var(--pb-hairline);
+}
+
+/* The letters a title would be in, shown on the answer itself. */
+.pb-pref-option[data-choice='classic'] > .pb-pref-name {
+  font-family: var(--pb-font-display);
+  font-size: var(--pb-text-section);
+  font-weight: 600;
+  font-variant-numeric: lining-nums;
+}
+
+/* The cards of Home. */
+.pb-pref-list-title {
+  margin: var(--pb-space-4) 0 var(--pb-space-1);
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  font-weight: 600;
+  color: var(--pb-muted);
+}
+.pb-pref-cards {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pb-pref-cards > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pb-space-1) var(--pb-space-4);
+  padding: var(--pb-space-2) 0;
+  border-top: 1px solid var(--pb-hairline);
+}
+.pb-pref-cards > li:first-child {
+  border-top: 0;
+}
+.pb-pref-card-words {
+  display: grid;
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+.pb-pref-card-do {
+  display: flex;
+  gap: var(--pb-space-1);
+}

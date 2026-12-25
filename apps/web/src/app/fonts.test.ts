@@ -120,40 +120,62 @@ describe('the display face (decision 0036)', () => {
       );
       for (const [, value] of css.matchAll(/font-family\s*:\s*([^;]+);/g))
         expect(value?.trim(), relative(SRC ?? '', path)).toMatch(
-          /^(var\(--pb-font-(ui|display|mono)\)|inherit)$/,
+          /^(var\(--pb-font-(ui|title|display|mono)\)|inherit)$/,
         );
     }
   });
 
-  it('is set in two places only: the name beside the stamp and the greeting under the postcard', () => {
-    // Decision 0026 took a serif title off every page, because the app read as generated. The
-    // face came back for the brand's own words and nothing else: no page title, no section
-    // title, no dialog, no figure, no table, no label and no button reads the display stack.
-    const set: string[] = [];
+  it('is on the words of the brand, on titles and on key figures, and on nothing else', () => {
+    // Decision 0026 took the serif off every title, 0036 gave it back to the brand's own words, and
+    // 0046 gives it to titles and key figures: the owner chose the look that has it there. No
+    // table, no label, no button and no running text reads it.
+    const set: Record<'display' | 'title', string[]> = { display: [], title: [] };
     for (const path of stylesheets()) {
       for (const [, selector, body] of rules(path).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-        if (!(body ?? '').includes('--pb-font-display')) continue;
-        expect(body, selector).toMatch(/font-family:\s*var\(--pb-font-display\);/);
-        set.push((selector ?? '').trim());
+        const face = /font-family:\s*var\(--pb-font-(display|title)\);/.exec(body ?? '')?.[1];
+        if (face !== 'display' && face !== 'title') continue;
+        set[face].push((selector ?? '').trim());
         // One weight, and lining figures: the face's own figures are old-style, where a 1 reads
         // as a capital I. No capitals and no tracking: at most a slight tightening.
         expect(body, selector).toMatch(/font-weight:\s*600;/);
         expect(body, selector).toMatch(/font-variant-numeric:\s*lining-nums;/);
-        expect(body, selector).not.toMatch(/text-transform/);
+        expect(body, selector).not.toMatch(/text-transform:(?!\s*none;)/);
         const spacing = /letter-spacing:\s*([^;]+);/.exec(body ?? '')?.[1]?.trim() ?? '0';
-        expect(['0', '-0.005em'], selector).toContain(spacing);
+        expect(['0', '-0.005em', '-0.01em'], selector).toContain(spacing);
       }
     }
-    expect(set.sort()).toEqual(['.pb-signin-postcard-caption', '.pb-wordmark-name']);
+    expect(set.display.sort()).toEqual([
+      // The answer under Preferences that shows it.
+      ".pb-pref-option[data-choice='classic'] > .pb-pref-name",
+      '.pb-signin-postcard-caption',
+      '.pb-wordmark-name',
+    ]);
+    expect(set.title.sort()).toEqual([
+      '.pb-banner-title > h1',
+      '.pb-dialog .fui-DialogTitle',
+      '.pb-section-header',
+      '.pb-stat-value',
+      'h2.pb-chart-title',
+    ]);
   });
 
-  it('sets the name at 19/24 with no letter spacing, and the greeting at 22/28', () => {
+  it('leaves titles and key figures for who asks for plain ones', () => {
+    const styles = rules(join(SRC ?? '', 'styles.css'));
+    expect(/:root\s*\{([^}]*)\}/.exec(styles)?.[1]).toMatch(
+      /--pb-font-title:\s*var\(--pb-font-display\);/,
+    );
+    expect(/:root\[data-titles='plain'\]\s*\{([^}]*)\}/.exec(styles)?.[1]).toMatch(
+      /--pb-font-title:\s*var\(--pb-font-ui\);/,
+    );
+  });
+
+  it('sets the name at 21/26 with no letter spacing, and the greeting at 24/30', () => {
     const styles = rules(join(SRC ?? '', 'styles.css'));
     const root = /:root\s*\{([^}]*)\}/.exec(styles)?.[1] ?? '';
     const value = (name: string): string | undefined =>
       new RegExp(`${name}\\s*:\\s*([^;]+);`).exec(root)?.[1]?.trim();
-    expect([value('--pb-text-name'), value('--pb-text-name-lh')]).toEqual(['19px', '24px']);
-    expect([value('--pb-text-greeting'), value('--pb-text-greeting-lh')]).toEqual(['22px', '28px']);
+    expect([value('--pb-text-name'), value('--pb-text-name-lh')]).toEqual(['21px', '26px']);
+    expect([value('--pb-text-greeting'), value('--pb-text-greeting-lh')]).toEqual(['24px', '30px']);
     const body = (selector: string): string =>
       new RegExp(`(?:^|\\})\\s*\\${selector}\\s*\\{([^}]*)\\}`).exec(styles)?.[1] ?? '';
     const name = body('.pb-wordmark-name');

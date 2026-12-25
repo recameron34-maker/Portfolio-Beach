@@ -1,16 +1,21 @@
 import { isNarrowScreen } from '../lib/media.js';
 import { previewMode } from './env.js';
+import { opensOnChoice } from './preferences.js';
+import type { OpensOn } from './preferences.js';
 
 /*
- * What the portal opens on (decision 0041 D32). A phone is looked at between two meetings, so it
- * opens on what waits for the person holding it; a desk opens on Home. The demo opens on Home
+ * What the portal opens on (decision 0041 D32): the page a person chose under Preferences
+ * (decision 0046), or else by the screen. A phone is looked at between two meetings, so it opens
+ * on what waits for the person holding it; a desk opens on Home. The demo opens on Home
  * everywhere: it is there to show the portfolio, and nothing waits for its visitor.
  */
 
-type FirstPage = '/' | '/work';
-
 /** The page a person lands on after they sign in. */
-export const firstPage = (): FirstPage => (!previewMode && isNarrowScreen() ? '/work' : '/');
+export function firstPage(): Exclude<OpensOn, 'usual'> {
+  const chosen = opensOnChoice.get();
+  if (chosen !== 'usual') return chosen;
+  return !previewMode && isNarrowScreen() ? '/work' : '/';
+}
 
 let opened = false;
 

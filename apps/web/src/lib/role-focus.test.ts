@@ -3,7 +3,6 @@ import { appRole } from '@pb/contracts';
 import { BOOK_LINKS, DATA_LINKS, NAV_GROUPS } from '../app/nav.js';
 import {
   focusOf,
-  HOME_SECTIONS,
   KNOWN_PATHS,
   navFor,
   orderByFocus,
@@ -11,6 +10,7 @@ import {
   TAB_ROWS,
   tabsFor,
 } from './role-focus.js';
+import { HOME_SECTIONS } from './home-cards.js';
 
 const SIGN_IN_ROLES = appRole.options.filter((role) => role !== 'service');
 const EVERY_LINK = [...NAV_GROUPS, ...BOOK_LINKS, ...DATA_LINKS];
@@ -102,7 +102,7 @@ describe('a person who works every desk', () => {
 
   it('is of the portfolio on Home: the figures, then what needs attention', () => {
     // Links to every page of the menu, and checks of the record, stood under it and said nothing new.
-    expect(whole.home).toEqual(['tiles', 'attention', 'capital', 'charts']);
+    expect(whole.home).toEqual(['tiles', 'attention', 'capital', 'exposure', 'trend']);
   });
 
   it('leads to what the book still lacks right after the way to add files', () => {

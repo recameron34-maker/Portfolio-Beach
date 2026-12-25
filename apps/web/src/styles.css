@@ -53,8 +53,8 @@
   --pb-text-lg-lh: 20px;
   --pb-text-xl: 16px; /* dialog titles */
   --pb-text-xl-lh: 24px;
-  --pb-text-title: 38px; /* page titles */
-  --pb-text-title-lh: 44px;
+  --pb-text-title: 40px; /* page titles */
+  --pb-text-title-lh: 46px;
   --pb-text-section: 22px; /* section titles */
   --pb-text-section-lh: 28px;
   --pb-text-fig: 27px; /* key figures */
@@ -1074,39 +1074,56 @@ body > .fui-FluentProvider::before {
 }
 
 /* ---- Figures strip ---- */
-/* One card of cells, the figures in ink. The rules between cells are drawn by the cells themselves
-   (a 1px shadow on each cell's left and top), and the strip clips the ones on its first column and
-   first row, so the empty end of a short last row stays plain. --pb-tile-min is the narrowest a cell
-   may get; balanceTiles (lib/tiles.ts) then evens out the rows. */
+/* One card of cells, the figures in ink. Each cell draws the rules on its left and its top, inside
+   its own edge, and the strip covers those of its first column and its first row, so the empty end
+   of a short last row stays plain. --pb-tile-min is the narrowest a cell may get; balanceTiles
+   (lib/tiles.ts) then evens out the rows. */
 .pb-tiles {
   --pb-ground: var(--pb-card);
   --pb-tile-min: 150px;
+  --pb-strip-x: calc(var(--pb-card-x) - var(--pb-space-3));
+  --pb-strip-y: calc(var(--pb-card-y) - 10px);
+  position: relative;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--pb-tile-min)), 1fr));
   gap: 0;
   margin: 0 0 var(--pb-gap);
-  padding: calc(var(--pb-card-y) - var(--pb-space-3)) calc(var(--pb-card-x) - var(--pb-space-4));
+  padding: var(--pb-strip-y) var(--pb-strip-x);
   background: var(--pb-ground);
-  background-clip: border-box;
   border-radius: var(--pb-radius-lg);
   box-shadow: var(--pb-shadow-card);
-  overflow: clip;
-  overflow-clip-margin: content-box;
+}
+.pb-tiles::before,
+.pb-tiles::after {
+  content: '';
+  position: absolute;
+  background: var(--pb-ground);
+}
+.pb-tiles::before {
+  inset-block: var(--pb-strip-y);
+  left: calc(var(--pb-strip-x) - 1px);
+  width: 3px;
+}
+.pb-tiles::after {
+  inset-inline: var(--pb-strip-x);
+  top: var(--pb-strip-y);
+  height: 2px;
 }
 /* Inside a section the strip stands on its card: no second card, one rule above and one below. */
 :is(.pb-card, .pb-dialog, .pb-tiles) .pb-tiles {
+  --pb-strip-x: 0px;
+  --pb-strip-y: 0px;
   margin-inline: calc(var(--pb-space-2) * -1);
-  padding: 0;
   border-block: 1px solid var(--pb-hairline);
   border-radius: 0;
   box-shadow: none;
 }
 .pb-tiles > * {
   box-shadow:
-    -1px 0 0 var(--pb-hairline),
-    0 -1px 0 var(--pb-hairline);
+    inset 1px 0 0 var(--pb-hairline),
+    inset 0 1px 0 var(--pb-hairline);
 }
-/* The strip clips at its edge, so a control in a cell keeps its focus ring inside the cell. */
+/* The next cell lies over this one's edge, so a control keeps its focus ring inside its cell. */
 .pb-tiles :focus-visible {
   outline-offset: -2px;
 }
@@ -1158,7 +1175,7 @@ body > .fui-FluentProvider::before {
   gap: 2px;
   min-width: 0;
   min-height: 0;
-  padding: var(--pb-space-2) var(--pb-space-3) var(--pb-space-3);
+  padding: 10px var(--pb-space-3);
   background: var(--pb-ground);
   border: 0;
   border-radius: 0;
@@ -1235,9 +1252,9 @@ body > .fui-FluentProvider::before {
       100% no-repeat local,
     linear-gradient(to left, var(--pb-ground), var(--pb-ground)) right center / var(--pb-space-5)
       100% no-repeat local,
-    linear-gradient(to right, rgba(var(--pb-shade-rgb), 0.12), transparent) left center /
+    linear-gradient(to right, rgba(var(--pb-shade-rgb), 0.08), transparent) left center /
       var(--pb-space-5) 100% no-repeat scroll,
-    linear-gradient(to left, rgba(var(--pb-shade-rgb), 0.12), transparent) right center /
+    linear-gradient(to left, rgba(var(--pb-shade-rgb), 0.08), transparent) right center /
       var(--pb-space-5) 100% no-repeat scroll;
 }
 .pb-table-wrap:focus-visible {
@@ -1261,9 +1278,9 @@ body > .fui-FluentProvider::before {
       100% no-repeat local,
     linear-gradient(to top, var(--pb-ground), var(--pb-ground)) center bottom / 100%
       var(--pb-space-4) no-repeat local,
-    linear-gradient(to right, rgba(var(--pb-shade-rgb), 0.12), transparent) left center /
+    linear-gradient(to right, rgba(var(--pb-shade-rgb), 0.08), transparent) left center /
       var(--pb-space-5) 100% no-repeat scroll,
-    linear-gradient(to left, rgba(var(--pb-shade-rgb), 0.12), transparent) right center /
+    linear-gradient(to left, rgba(var(--pb-shade-rgb), 0.08), transparent) right center /
       var(--pb-space-5) 100% no-repeat scroll,
     linear-gradient(to top, rgba(var(--pb-shade-rgb), 0.1), transparent) center bottom / 100%
       var(--pb-space-4) no-repeat scroll;
@@ -1342,12 +1359,12 @@ body > .fui-FluentProvider::before {
   color: var(--pb-muted-strong);
   font-size: var(--pb-text-sm);
   line-height: var(--pb-text-sm-lh);
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0;
   white-space: nowrap;
-  border-bottom: 1px solid var(--pb-border-strong);
+  border-bottom: 1px solid var(--pb-border);
 }
-/* Rows of 32px around a 20px line; cells top-aligned so a cell with a second line reads down. */
+/* Rows of 38px around a 20px line; cells top-aligned so a cell with a second line reads down. */
 .pb-table td,
 .pb-table th[scope='row'] {
   padding: var(--pb-cell-py) var(--pb-space-2);
@@ -1837,7 +1854,9 @@ body > .fui-FluentProvider::before {
   flex-wrap: wrap;
   gap: 0 var(--pb-space-1);
   margin: 0 0 var(--pb-space-5) calc(var(--pb-tab-pad) * -1);
-  box-shadow: inset 0 -1px 0 var(--pb-border);
+  /* The rule starts where the first tab's words do, over the edge of what stands under it. */
+  background: linear-gradient(var(--pb-border), var(--pb-border)) var(--pb-tab-pad) bottom / 100%
+    1px no-repeat var(--pb-tabs-ground, transparent);
   scrollbar-width: none;
 }
 .pb-tabs::-webkit-scrollbar {
@@ -2095,6 +2114,45 @@ body > .fui-FluentProvider::before {
 .pb-home-work a:focus-visible {
   text-decoration: underline;
   text-decoration-color: currentColor;
+}
+/* What waits, what comes next, the deals that are due: a line each, its day at the end of it. */
+.pb-home-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pb-home-lines > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--pb-space-4);
+  padding: var(--pb-space-2) 0;
+  border-top: 1px solid var(--pb-hairline);
+}
+.pb-home-lines > li:first-child {
+  border-top: 0;
+}
+.pb-home-lines > li > div {
+  display: grid;
+  flex: 1 1 14rem;
+  justify-items: start;
+  min-width: 0;
+}
+.pb-home-lines > li > div > :first-child {
+  font-weight: 600;
+  color: var(--pb-text);
+  text-decoration: none;
+}
+.pb-home-lines > li > div > a:hover,
+.pb-home-lines > li > div > a:focus-visible {
+  text-decoration: underline;
+}
+.pb-home-lines-small,
+.pb-home-lines-aside {
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  color: var(--pb-muted);
 }
 /* A description that does not fit beside its link goes on in a second line: cut short it would
    leave out the end of the sentence, which is often what the page is for. */
@@ -2700,7 +2758,7 @@ body > .fui-FluentProvider::before {
   bottom: 0;
   z-index: 2;
   width: var(--pb-space-4);
-  background: linear-gradient(to left, rgba(var(--pb-shade-rgb), 0.12), transparent);
+  background: linear-gradient(to left, rgba(var(--pb-shade-rgb), 0.08), transparent);
   pointer-events: none;
 }
 /* The words of the column the edge cuts fade out over the last 32px, so a cut name reads as cut,
@@ -3429,7 +3487,7 @@ body > .fui-FluentProvider::before {
     height: 36px;
     padding-inline: var(--pb-space-1);
     color: var(--pb-muted-strong);
-    font-size: var(--pb-text-title);
+    font-size: var(--pb-text-section);
     line-height: 1;
     pointer-events: none;
   }

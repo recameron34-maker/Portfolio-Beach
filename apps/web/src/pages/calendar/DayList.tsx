@@ -7,6 +7,7 @@ import { entriesWords } from './calendar.js';
 import type { Day } from './calendar.js';
 import type { OpenedEntry } from './EntryPanel.js';
 import { forWords, kindWord, lateWords, longDay, smallOf } from './shown.js';
+import { linkTo } from '../work/words.js';
 import { placeOf, titleOf } from './words.js';
 
 /*
@@ -38,17 +39,7 @@ export function EntryTitle({
         {words}
       </button>
     );
-  return place === null ? (
-    <span>{words}</span>
-  ) : (
-    <Link
-      to={place.to}
-      search={(place.search ?? {}) as never}
-      {...(place.hash === undefined ? {} : { hash: place.hash })}
-    >
-      {words}
-    </Link>
-  );
+  return place === null ? <span>{words}</span> : <Link {...linkTo(place)}>{words}</Link>;
 }
 
 /** Everything on one day, a line each: what it is, for whom, and how it stands. */

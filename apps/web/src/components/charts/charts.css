@@ -34,8 +34,11 @@
 h2.pb-chart-title {
   display: block;
   margin: 0;
-  font-size: var(--pb-text-lg);
-  line-height: var(--pb-text-lg-lh);
+  font-family: var(--pb-font-title);
+  font-size: var(--pb-text-section);
+  line-height: var(--pb-text-section-lh);
+  font-weight: 600;
+  font-variant-numeric: lining-nums;
 }
 /* The subtitle says what the chart is drawn from, on the line under the title. */
 .pb-chart-subtitle {

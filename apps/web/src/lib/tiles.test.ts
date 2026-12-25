@@ -34,8 +34,7 @@ describe('even rows of tiles', () => {
 
 describe('balanceTiles', () => {
   // Each grid is put in the document, as a mounted grid is: from jsdom 31, as in a browser, an
-  // element outside a document has no computed style, so --pb-tile-min would read empty. jsdom 31
-  // also reads the zero of minmax back as 0px, as browsers do, so the columns match either form.
+  // element outside a document has no computed style, so --pb-tile-min would read empty.
   afterEach(() => {
     vi.unstubAllGlobals();
     document.body.replaceChildren();
@@ -71,9 +70,32 @@ describe('balanceTiles', () => {
     const cleanup = balanceTiles(grid);
     expect(observed).toEqual([grid]);
     // 996px fits five 172px tiles with 12px gaps; eight tiles go 4 + 4.
-    expect(grid.style.gridTemplateColumns).toMatch(/^repeat\(4, minmax\(0(?:px)?, 1fr\)\)$/);
+    expect(grid.style.gridTemplateColumns).toMatch(/^repeat\(4, minmax\(min-content, 1fr\)\)$/);
     cleanup?.();
     expect(disconnect).toHaveBeenCalled();
+  });
+
+  it('puts fewer in a row where their figures need more room than there is', () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly callback: () => void) {}
+        observe(): void {
+          this.callback();
+        }
+        disconnect = vi.fn();
+      },
+    );
+    const grid = document.createElement('div');
+    document.body.append(grid);
+    grid.style.setProperty('--pb-tile-min', '100px');
+    Object.defineProperty(grid, 'clientWidth', { value: 700 });
+    // Seven tiles of 100px would fit; their figures need 130px each.
+    const columns = () => Number(/^repeat\((\d+)/.exec(grid.style.gridTemplateColumns)?.[1]);
+    Object.defineProperty(grid, 'scrollWidth', { get: () => Math.max(700, columns() * 130) });
+    for (let i = 0; i < 7; i++) grid.append(document.createElement('div'));
+    balanceTiles(grid);
+    expect(grid.style.gridTemplateColumns).toBe('repeat(4, minmax(min-content, 1fr))');
   });
 
   it('stretches a lone last tile across the row at phone width, and only then', () => {
@@ -96,12 +118,12 @@ describe('balanceTiles', () => {
     const tiles = Array.from({ length: 5 }, () => document.createElement('div'));
     grid.append(...tiles);
     balanceTiles(grid);
-    expect(grid.style.gridTemplateColumns).toMatch(/^repeat\(2, minmax\(0(?:px)?, 1fr\)\)$/);
+    expect(grid.style.gridTemplateColumns).toMatch(/^repeat\(2, minmax\(min-content, 1fr\)\)$/);
     expect(tiles.map((t) => t.style.gridColumn)).toEqual(['', '', '', '', '1 / -1']);
     // Wide enough for 3 + 2 the last row holds two tiles, and nothing stretches.
     Object.defineProperty(grid, 'clientWidth', { value: 540, configurable: true });
     balanceTiles(grid);
-    expect(grid.style.gridTemplateColumns).toMatch(/^repeat\(3, minmax\(0(?:px)?, 1fr\)\)$/);
+    expect(grid.style.gridTemplateColumns).toMatch(/^repeat\(3, minmax\(min-content, 1fr\)\)$/);
     expect(tiles.every((t) => t.style.gridColumn === '')).toBe(true);
   });
 });

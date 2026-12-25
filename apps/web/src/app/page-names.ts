@@ -11,6 +11,7 @@ import {
   NAV_GROUPS,
   PIPELINE_TABS,
   PORTFOLIO_TABS,
+  PREFERENCES_LINK,
   REPORTING_TABS,
   VALUATION_TABS,
 } from './nav.js';
@@ -39,6 +40,7 @@ const tabs = (
 /** By the address as the router writes it, `/portfolio/$id/performance`. */
 const NAMES: ReadonlyMap<string, string> = new Map<string, string>([
   ...links(NAV_GROUPS),
+  ...links([PREFERENCES_LINK]),
   ...tabs('Portfolio', PORTFOLIO_TABS),
   ...tabs('Pipeline', PIPELINE_TABS),
   ...tabs('Documents', DOCUMENTS_TABS),

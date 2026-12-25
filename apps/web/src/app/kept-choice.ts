@@ -7,6 +7,7 @@ export interface KeptChoice<T> {
   /** Before the first page is drawn: what was chosen here last time. */
   start: () => void;
   get: () => T;
+  isStandard: () => boolean;
   set: (value: T) => void;
   /** Back to the standard, which from then on is whatever the portal says it is. */
   forget: () => void;
@@ -60,6 +61,7 @@ export function keptChoice<T>({
       window.addEventListener('storage', followOthers);
     },
     get: () => chosen,
+    isStandard: () => chosen === standard,
     set: (value) => {
       if (write(value) === write(chosen)) return;
       change(value);

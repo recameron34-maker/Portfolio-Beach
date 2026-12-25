@@ -15,6 +15,8 @@ import {
   REPORTING_TABS,
   VALUATION_TABS,
 } from '../app/nav.js';
+import { HOME_SECTIONS } from './home-cards.js';
+import type { HomeSection } from './home-cards.js';
 import type { Role } from './roles.js';
 
 /**
@@ -23,16 +25,6 @@ import type { Role } from './roles.js';
  * hides access, which stays with the API. A link the configuration leaves out keeps its usual
  * place after the listed ones, so a new page appears for every role without a change here.
  */
-export const HOME_SECTIONS = [
-  'work',
-  'tiles',
-  'attention',
-  'capital',
-  'charts',
-  'dataHealth',
-] as const;
-export type HomeSection = (typeof HOME_SECTIONS)[number];
-
 const workLink = z.object({ to: z.string(), label: z.string(), what: z.string() }).strict();
 const roleFocus = z
   .object({
@@ -243,29 +235,8 @@ export const DEFAULT_HOME: readonly HomeSection[] = [
   'tiles',
   'attention',
   'capital',
-  'charts',
+  'exposure',
+  'trend',
   'dataHealth',
   'work',
 ];
-
-/** The sections that take half the width; two that follow each other share a row. */
-const HALF_WIDTH: ReadonlySet<HomeSection> = new Set(['attention', 'capital', 'dataHealth']);
-
-/** Groups the sections into rows: a full-width one alone, half-width ones in pairs. */
-export function homeRows(order: readonly HomeSection[]): HomeSection[][] {
-  const rows: HomeSection[][] = [];
-  for (const section of order) {
-    const last = rows[rows.length - 1];
-    const first = last?.[0];
-    if (
-      HALF_WIDTH.has(section) &&
-      last !== undefined &&
-      first !== undefined &&
-      last.length === 1 &&
-      HALF_WIDTH.has(first)
-    )
-      last.push(section);
-    else rows.push([section]);
-  }
-  return rows;
-}

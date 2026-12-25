@@ -53,7 +53,7 @@ export const STANDARD_LOOK: string = LOOKS[0]?.key ?? '';
 
 const configOf = (key: string): LookConfig => {
   const look = CONFIG.find((it) => it.key === key) ?? CONFIG[0];
-  if (look === undefined) throw new Error('config/brand.json: looks is empty');
+  if (look === undefined) throw new Error('no look is configured');
   return look;
 };
 
@@ -478,14 +478,21 @@ function variablesOf(palette: Palette): string {
   return values.map(([name, value]) => `--pb-${name}:${value};`).join('');
 }
 
+/** The inside of `:root` for one look: its variables, and what the browser draws by itself. */
+const rootOf = (palette: Palette): string =>
+  `color-scheme:${palette.dark ? 'dark' : 'light'};${variablesOf(palette)}`;
+
 /**
  * CSS custom properties so feature-scoped styles can use the same tokens. Paper is white whatever
- * the screen is, so another look than the standard one is for the screen only.
+ * the screen is, so another look than the standard one is for the screen only; the kit's own
+ * variables, which stand on an element of the page, go back to the standard on paper too.
  */
 export function cssVariables(look = STANDARD_LOOK): string {
-  const standard = `:root{${variablesOf(paletteOf(STANDARD_LOOK))}}`;
+  const standard = `:root{${rootOf(paletteOf(STANDARD_LOOK))}}`;
   const palette = paletteOf(look);
-  return palette === paletteOf(STANDARD_LOOK)
-    ? standard
-    : `${standard}@media screen{:root{${variablesOf(palette)}}}`;
+  if (palette === paletteOf(STANDARD_LOOK)) return standard;
+  const kit = Object.entries(createTheme())
+    .map(([slot, value]) => `--${slot}:${String(value)} !important;`)
+    .join('');
+  return `${standard}@media screen{:root{${rootOf(palette)}}}@media print{[class*='fui-FluentProvider']{${kit}}}`;
 }
