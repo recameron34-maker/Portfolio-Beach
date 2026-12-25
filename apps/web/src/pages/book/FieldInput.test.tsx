@@ -22,15 +22,18 @@ function Alone({
   kind,
   field: key,
   names,
+  given = '',
   onDone,
 }: {
   kind: BookKind;
   field: string;
   names?: readonly string[];
+  /** What stands in the field when the form opens. */
+  given?: string;
   onDone?: (typed: string) => void;
 }): ReactNode {
   const field = fieldOf(kind, key);
-  const [typed, setTyped] = useState('');
+  const [typed, setTyped] = useState(given);
   return (
     <>
       <Field label={field.label}>
@@ -200,6 +203,26 @@ describe('a field that holds one of a list', () => {
     await user.type(input, 'nzd');
     await user.tab();
     expect(input).toHaveProperty('value', 'NZD');
+  });
+
+  it('offers the whole list to whoever opens it over an answer, until they type', async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<Alone kind="deal" field="currency" given="USD" />);
+    const input = screen.getByRole('combobox', { name: 'Currency' });
+    const offeredNow = (): (string | null)[] =>
+      screen.queryAllByRole('option').map((option) => option.textContent);
+    await user.click(input);
+    expect(offeredNow()).toEqual(
+      expect.arrayContaining(['USD, US Dollar', 'EUR, Euro', 'GBP, British Pound']),
+    );
+    await user.click(screen.getByRole('option', { name: 'EUR, Euro' }));
+    expect(held()).toBe('{"value":"EUR"}');
+    // The same again over the new answer; from the first letter on it is a search as before.
+    await user.click(input);
+    expect(offeredNow()).toContain('USD, US Dollar');
+    await user.clear(input);
+    await user.type(input, 'GB');
+    expect(offeredNow()).toEqual(['GBP, British Pound']);
   });
 
   it('offers the countries by name, and takes a code', async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   Button,
@@ -15,6 +15,7 @@ import { LONGEST_NOTE, NOTE_KINDS } from '@pb/contracts';
 import type { SponsorInteraction } from '@pb/contracts';
 import { sponsorContactsQuery } from '../../app/queries.js';
 import { dayHere } from '../../lib/day.js';
+import { useFirstProblem } from '../../lib/first-problem.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { AnswerChoice } from '../book/AnswerButtons.js';
 import { lowerFirst } from '../book/book.js';
@@ -340,11 +341,7 @@ export function NotePanel({
   const offered =
     owner === undefined || people.some(({ id }) => id === owner.id) ? people : [...people, owner];
 
-  // To the first field that needs another look, after each try and each answer.
-  useEffect(() => {
-    if (tries > 0)
-      document.getElementById(formId)?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-  }, [tries, refused, formId]);
+  useFirstProblem(formId, tries, refused);
 
   const submit = (close: () => void): void => {
     if (write.isPending) return;

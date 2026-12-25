@@ -57,11 +57,14 @@ export function SuggestInput({
   onDone: (typed: string) => void;
 }): ReactNode {
   const [open, setOpen] = useState(false);
+  /** Whether anything was typed since the list was opened: before that, an answer is no search. */
+  const [isSearch, setIsSearch] = useState(false);
   const known = useMemo(
     () => suggestions.map((one) => ({ ...one, sought: normalizeName(one.words) })),
     [suggestions],
   );
-  const sought = normalizeName(typed);
+  const isAnswer = !isSearch && known.some((one) => one.value === typed);
+  const sought = isAnswer ? '' : normalizeName(typed);
   const matching = known.filter((one) => one.sought.includes(sought)).slice(0, MOST_SUGGESTED);
   return (
     <Combobox
@@ -72,8 +75,14 @@ export function SuggestInput({
       value={typed}
       selectedOptions={[]}
       open={open && matching.length > 0}
-      onOpenChange={(_e, data) => setOpen(data.open)}
-      onChange={(event) => onTyped(event.target.value)}
+      onOpenChange={(_e, data) => {
+        setOpen(data.open);
+        setIsSearch(false);
+      }}
+      onChange={(event) => {
+        setIsSearch(true);
+        onTyped(event.target.value);
+      }}
       onBlur={(event) => onDone(event.target.value)}
       onOptionSelect={(_e, data) => {
         if (data.optionValue === undefined) return;

@@ -143,15 +143,17 @@ describe('the fields of a deal', () => {
     ]);
     const amounts = 'it gives amounts, and the record keeps a share here';
     const none = 'a deal has no place for it';
+    const unknown =
+      'nothing this portal keeps of a deal goes by that name. Choose what it is if it belongs on record';
     expect(saidLines(sheetOf(reading))).toEqual([
       `warning D1: Column D, "Fee", is not read: ${amounts}. It holds 2 cells.`,
       `warning E1: Column E, "Carry", is not read: ${amounts}. It holds 2 cells.`,
       'note F1: Column F, "Round", is not read: its cells are not what a deal keeps as size of the round.',
-      `warning G1: Column G, "Term sheet", is not read: ${none}. It holds 2 cells.`,
-      'note H1: Column H, "Offered", is not read: its cells are not what a deal keeps as amount offered to us.',
-      `warning I1: Column I, "LOI", is not read: ${none}. It holds 1 cell.`,
+      `warning G1: Column G, "Term sheet", is not read: ${unknown}. It holds 2 cells.`,
+      'note H1: Column H, "Offered", is not read: its cells say yes or no, and not how much.',
+      `warning I1: Column I, "LOI", is not read: ${unknown}. It holds 1 cell.`,
       `warning J1: Column J, "Document", is not read: ${none}. It holds 2 cells.`,
-      `warning K1: Column K, "Terms", is not read: ${none}. It holds 2 cells.`,
+      `warning K1: Column K, "Terms", is not read: ${unknown}. It holds 2 cells.`,
     ]);
   });
 

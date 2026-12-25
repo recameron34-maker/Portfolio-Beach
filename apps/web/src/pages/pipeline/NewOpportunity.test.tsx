@@ -255,6 +255,20 @@ describe('new opportunity form', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it('goes to the first field that holds it back, after each try', async () => {
+    mockApi(routes(['deal_team']));
+    renderWithQuery(<NewOpportunityPage />);
+    const form = await screen.findByRole('form', { name: 'New opportunity' });
+    // The button stands at the foot of a long form, out of sight of what it waits for.
+    const send = within(form).getByRole('button', { name: 'Log opportunity' });
+    await userEvent.click(send);
+    const name = within(form).getByRole('textbox', { name: /^Deal name/ });
+    expect(name).toHaveFocus();
+    await userEvent.type(name, 'Project Example');
+    await userEvent.click(send);
+    expect(within(form).getByRole('combobox', { name: /^Deal type/ })).toHaveFocus();
+  });
+
   it('unfolds the terms when one of them holds the form back, until the person folds them again', async () => {
     mockApi(routes(['deal_team']));
     renderWithQuery(<NewOpportunityPage />);

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
@@ -22,6 +22,7 @@ import {
 import { amountsIn } from '../../lib/amounts.js';
 import type { Amounts } from '../../lib/amounts.js';
 import { BOOK_CURRENCY } from '../../lib/currency-words.js';
+import { useFirstProblem } from '../../lib/first-problem.js';
 import { labelOf } from '../../lib/format.js';
 import { humanizeState } from '../../lib/states.js';
 import { offered } from '../../lib/offered.js';
@@ -373,7 +374,10 @@ function Form({ roles }: { roles: readonly string[] }): ReactNode {
   const taxonomy = useQuery(taxonomyQuery);
   const sponsors = useQuery(sponsorsQuery);
   const [draft, setDraft] = useState<Draft>(EMPTY);
-  const [touched, setTouched] = useState(false);
+  const formId = useId();
+  const [tries, setTries] = useState(0);
+  const touched = tries > 0;
+  useFirstProblem(formId, tries);
   const sponsor = useQuery({ ...sponsorQuery(draft.sponsorId), enabled: draft.sponsorId !== '' });
   const create = useCreateOpportunity();
   const log = useActionLog();
@@ -391,7 +395,7 @@ function Form({ roles }: { roles: readonly string[] }): ReactNode {
   const isFund = isFundDeal(draft);
   const body = bodyOf(draft, fundName);
   const submit = (): void => {
-    setTouched(true);
+    setTries((n) => n + 1);
     if (body === null || blocked !== null) return;
     create.mutate(body, {
       onSuccess: (created) => {
@@ -414,6 +418,7 @@ function Form({ roles }: { roles: readonly string[] }): ReactNode {
         </Notice>
       )}
       <form
+        id={formId}
         noValidate
         data-testid="new-opportunity-form"
         aria-label="New opportunity"
