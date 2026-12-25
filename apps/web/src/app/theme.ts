@@ -1,110 +1,178 @@
-import { createLightTheme } from '@fluentui/react-components';
+import { createDarkTheme, createLightTheme } from '@fluentui/react-components';
 import type { BrandVariants, Theme } from '@fluentui/react-components';
 import brand from '../../../../config/brand.json';
 import { scaled } from '../lib/units.js';
 
-const BLACK: [number, number, number] = [0, 0, 0];
-
-/**
- * Tokens come from config/brand.json (docs/06). Nothing in the UI hard-codes a color. The app
- * reads two of them a step darker than the brand writes them, so that secondary words and lines
- * are plain to see for everybody (decision 0045); a report file keeps the brand's own.
- */
-export const tokens = {
-  ...brand.colors,
-  ui: {
-    ...brand.colors.ui,
-    muted: shade(brand.colors.ui.muted, 0.16), // #484f5a  secondary words (7.2:1 on bg)
-    border: shade(brand.colors.ui.border, 0.13), // #bdb6aa  rules and frames (1.75:1 on bg)
-  },
-};
 /** The marks' own colours and light (decision 0029). Only components/marks paints with them. */
 export const marks = brand.marks;
 
-function hexToRgb(hex: string): [number, number, number] {
+type Rgb = readonly [number, number, number];
+
+function hexToRgb(hex: string): Rgb {
   const h = hex.replace('#', '');
   return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
 }
 
-function mix(hex: string, towards: [number, number, number], amount: number): string {
-  const [r, g, b] = hexToRgb(hex);
-  const ch = (c: number, t: number) => Math.round(c + (t - c) * amount);
-  return `#${[ch(r, towards[0]), ch(g, towards[1]), ch(b, towards[2])].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+function mix(hex: string, towards: Rgb, amount: number): string {
+  const from = hexToRgb(hex);
+  return `#${from
+    .map((c, i) => Math.round(c + ((towards[i] ?? c) - c) * amount))
+    .map((v) => v.toString(16).padStart(2, '0'))
+    .join('')}`;
 }
 
-const PAGE = hexToRgb(tokens.ui.bg); // tints move toward ui.bg, never toward a literal white
-
-/**
- * A 16-step brand ramp around the primary color, darker at 10 and lighter at 160, as Fluent
- * expects. The light steps move toward the page as every tint does: toward white, navy gives the
- * cool greys the brand's palette replaced (decision 0036). Step 160 is the selected row's tint.
- */
-export function brandRamp(primary: string): BrandVariants {
-  const steps = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160] as const;
-  const ramp = {} as Record<(typeof steps)[number], string>;
-  for (const step of steps) {
-    // 80 is the primary itself; below mixes toward black, above toward the page.
-    const t = (step - 80) / 80;
-    ramp[step] =
-      t === 0 ? primary : t < 0 ? mix(primary, BLACK, -t * 0.85) : mix(primary, PAGE, t * 0.92);
-  }
-  return ramp;
-}
-
-/** Mix toward the page background. */
-export function tint(hex: string, amount: number): string {
-  return mix(hex, PAGE, amount);
-}
-/** Mix toward black. */
-export function shade(hex: string, amount: number): string {
-  return mix(hex, BLACK, amount);
-}
 /** "r, g, b" so styles.css can write rgba(var(--pb-x-rgb), a) and still derive from brand.json. */
 export function rgbTriplet(hex: string): string {
   return hexToRgb(hex).join(', ');
 }
 
-/**
- * Derived tokens (docs/06 addendum): every value is a formula over config/brand.json.
- * The hex comments are what the formulas produce today, for review only; the formulas govern.
- */
-export const derived = {
-  primaryDeep: shade(tokens.brand.primary, 0.2), // #152335  Fluent's pressed inverted ground, nothing else
-  primaryTint4: tint(tokens.brand.primary, 0.96), // #eae7e0  row and nav hover, notice wash
-  primaryTint8: tint(tokens.brand.primary, 0.92), // #e2dfda  selected row, key chip, brand badge
-  primaryTint12: tint(tokens.brand.primary, 0.88), // #d9d8d3  pressed states
-  accentTint10: tint(tokens.brand.accent, 0.9), // #e4e4e1  accent badge background
-  accentInk: shade(tokens.brand.accent, 0.38), // #385268  links, and the only accent used as text (7.11:1 on bg)
-  sandPale: tint(tokens.brand.sand, 0.5), // #efe9df  nothing paints it
-  sandEdge: shade(tokens.brand.sand, 0.08), // #d7d1c5  nothing paints it
-  sky: tint(tokens.brand.accent, 0.86), // #dee0de  nothing paints it (the tests pin it)
-  sea: tint(tokens.brand.accent, 0.72), // #c8d1d5  nothing paints it
-  seaDeep: tint(tokens.brand.primary, 0.78), // #c3c4c3  nothing paints it
-  surface2: tint(tokens.ui.text, 0.97), // #ece9e2  empty-state and disabled fills, never the page
-  hairline: tint(tokens.ui.border, 0.4), // #d3cdc2  rules inside tables and lists
-  borderStrong: shade(tokens.ui.border, 0.12), // #a6a096  hovered input borders
-  mutedStrong: shade(tokens.ui.muted, 0.18), // #3b414a  secondary text on any tinted surface
-  goodInk: shade(tokens.status.good, 0.2), // #2a5840  good as text
-  goodTint: tint(tokens.status.good, 0.92), // #e4e5db
-  watchInk: shade(tokens.status.watch, 0.42), // #6a4612  watch as text (raw watch is 3.17:1)
-  watchTint: tint(tokens.status.watch, 0.92), // #eee6d7
-  badInk: shade(tokens.status.bad, 0.16), // #85362b  bad as text
-  badTint: tint(tokens.status.bad, 0.92), // #ece1d9
-  // Brass is jewellery (decision 0036): the raw value is 2.58:1 on the page, so it is never a
-  // line of state or text as it is. The line is under the current tab and the current step.
-  brassLine: shade(tokens.brand.brass, 0.13), // #9c7e4d  3.33:1 on the page, 3.63 on the card
-  brassInk: shade(tokens.brand.brass, 0.48), // #5d4b2e  the current step's state word (7.29:1 on bg)
-  quietInk: tint(tokens.ui.muted, 0.25), // #73777d  a word that cannot be used now (4.28:1 on the card)
-} as const;
+type Colours = typeof brand.colors;
+
+/** A look as config/brand.json writes it: what it changes of the brand's colours, and its menu. */
+interface LookConfig {
+  key: string;
+  name: string;
+  about: string;
+  dark: boolean;
+  colors: { [Group in keyof Colours]?: Partial<Colours[Group]> };
+  /** What a row under the pointer is tinted with, where the primary would not show. */
+  wash?: string;
+  /** Whether a card stands above the page by its shadow, or by a ring as well. */
+  cards: string;
+  menu: Record<
+    'top' | 'foot' | 'edge' | 'name' | 'words' | 'icon' | 'label' | 'current' | 'currentIcon',
+    string
+  > & { wash: string };
+}
+
+const CONFIG: readonly LookConfig[] = brand.looks;
+
+/** The looks a person can choose from (decision 0046); the first is everybody's until they do. */
+export const LOOKS = CONFIG.map(({ key, name, about }) => ({ key, name, about }));
+export const STANDARD_LOOK: string = LOOKS[0]?.key ?? '';
+
+const configOf = (key: string): LookConfig => {
+  const look = CONFIG.find((it) => it.key === key) ?? CONFIG[0];
+  if (look === undefined) throw new Error('config/brand.json: looks is empty');
+  return look;
+};
 
 /**
- * The two shadows of what floats over the page: the navy and the text colour at low strength,
- * never a black. Fluent's menus and popovers take them (createTheme), and the grid's (lib/grid.ts).
+ * The colours of one look (docs/06): the brand's, with what the look changes of them. The app
+ * reads two of them a step stronger than they are written, so that secondary words and lines are
+ * plain to see for everybody (decision 0045); a report file keeps the brand's own.
+ *
+ * Every other value is a formula over those. A tint moves toward the look's page, never toward a
+ * literal white, and an ink moves away from it: toward black on a light page, toward white on a
+ * dark one. The hex comments are what the formulas give in the standard look, for review only.
  */
-export const shadows = {
-  raised: `0 2px 6px rgba(${rgbTriplet(tokens.ui.text)}, 0.06), 0 6px 16px -8px rgba(${rgbTriplet(tokens.brand.primary)}, 0.16)`,
-  overlay: `0 12px 32px -12px rgba(${rgbTriplet(tokens.brand.primary)}, 0.28), 0 2px 6px rgba(${rgbTriplet(tokens.ui.text)}, 0.06)`,
-} as const;
+function paletteFrom(look: LookConfig) {
+  const colours = {
+    brand: { ...brand.colors.brand, ...look.colors.brand },
+    ui: { ...brand.colors.ui, ...look.colors.ui },
+    status: { ...brand.colors.status, ...look.colors.status },
+    chartSeries: (look.colors.chartSeries ?? brand.colors.chartSeries) as string[],
+    chartMuted: (look.colors.chartMuted ?? brand.colors.chartMuted) as string,
+  };
+  const page = hexToRgb(colours.ui.bg);
+  const far: Rgb = look.dark ? [255, 255, 255] : [0, 0, 0];
+  const tint = (hex: string, amount: number): string => mix(hex, page, amount);
+  const shade = (hex: string, amount: number): string => mix(hex, far, amount);
+
+  const tokens = {
+    ...colours,
+    ui: {
+      ...colours.ui,
+      muted: shade(colours.ui.muted, 0.16), // #484f5a  secondary words (7.3:1 on the page)
+      border: shade(colours.ui.border, 0.13), // #bdb6aa  rules and frames (1.77:1 on the page)
+    },
+  };
+  // On a dark page a tint has to be stronger to be seen beside a card that is lighter than it.
+  const wash = look.wash ?? tokens.brand.primary;
+  const [hover, chosen, pressed, fill] = look.dark
+    ? [0.14, 0.2, 0.24, 0.12]
+    : [0.04, 0.08, 0.12, 0.03];
+  const tone = look.dark ? 0.18 : 0.08;
+  const derived = {
+    primaryDeep: shade(tokens.brand.primary, 0.2), // #152335  Fluent's pressed inverted ground, nothing else
+    primaryTint4: tint(wash, 1 - hover), // #ebe8e1  a row under the pointer, a notice
+    primaryTint8: tint(wash, 1 - chosen), // #e3e0db  the chosen row
+    primaryTint12: tint(wash, 1 - pressed), // #dad8d4  what is held down
+    accentInk: shade(tokens.brand.accent, 0.38), // #385268  links, and the only accent used as text
+    surface2: tint(wash, 1 - fill), // #edeae3  empty and disabled fills, never the page
+    hairline: tint(tokens.ui.border, 0.55), // #dbd6cc  the rules inside tables and lists, on a card
+    borderStrong: shade(tokens.ui.border, 0.12), // #a6a096  hovered input borders
+    mutedStrong: shade(tokens.ui.muted, 0.18), // #3b414a  secondary text on any tinted surface
+    goodInk: shade(tokens.status.good, 0.2), // #2a5840  good as text
+    goodTint: tint(tokens.status.good, 1 - tone), // #e5e6dc
+    watchInk: shade(tokens.status.watch, 0.42), // #6a4612  watch as text (raw watch is 3.2:1)
+    watchTint: tint(tokens.status.watch, 1 - tone), // #efe6d8
+    badInk: shade(tokens.status.bad, 0.16), // #85362b  bad as text
+    badTint: tint(tokens.status.bad, 1 - tone), // #ede2da
+    // Brass is jewellery (decision 0036): the raw value is under 3:1 on a light page, so it is
+    // never a line of state or text as it is. The line is under the current tab and the current step.
+    brassLine: shade(tokens.brand.brass, 0.13), // #9c7e4d  3.36:1 on the page, 3.75 on the card
+    brassInk: shade(tokens.brand.brass, 0.48), // #5d4b2e  the current step's state word
+    quietInk: tint(tokens.ui.muted, 0.25), // #73777e  a word that cannot be used now (4.4:1 on the card)
+  };
+  // What darkens: a shadow, the page behind a dialog. On a dark page the text would light it up.
+  const cast = look.dark ? '0, 0, 0' : rgbTriplet(tokens.ui.text);
+  const [near, wide, veil] = look.dark ? [0.4, 0.6, 0.6] : [0.06, 0.28, 0.32];
+  return {
+    dark: look.dark,
+    tokens,
+    derived,
+    cast,
+    veil: `rgba(${cast}, ${veil})`,
+    /**
+     * The shadows of what floats over the page (menus and popovers, then dialogs), and the one a
+     * card rests on: the text colour at low strength, never a black on a light page.
+     */
+    shadows: {
+      raised: `0 2px 6px rgba(${cast}, ${near}), 0 6px 16px -8px rgba(${cast}, ${wide * 0.6})`,
+      overlay: `0 12px 32px -12px rgba(${cast}, ${wide}), 0 2px 6px rgba(${cast}, ${near})`,
+      card:
+        look.cards === 'ringed'
+          ? `0 0 0 1px ${derived.hairline}, 0 10px 30px -26px rgba(${cast}, ${wide})`
+          : `0 1px 2px rgba(${cast}, ${near}), 0 18px 40px -28px rgba(${cast}, ${wide})`,
+    },
+    /** The menu's ground from its head to its foot, its words, and the two washes behind an item. */
+    menu: { ...look.menu, under: 0.08, open: look.dark ? 0.14 : 0.18 },
+    ramp: { page, far },
+  };
+}
+
+export type Palette = ReturnType<typeof paletteFrom>;
+
+const PALETTES = new Map(CONFIG.map((look) => [look.key, paletteFrom(look)]));
+
+/** The colours of a look by its key; for a key nobody knows, the standard look's. */
+export function paletteOf(key: string): Palette {
+  const palette = PALETTES.get(configOf(key).key);
+  if (palette === undefined) throw new Error(`no palette for the look "${key}"`);
+  return palette;
+}
+
+/** The standard look's, for what is drawn once for everybody: the grid's names, a workbook. */
+export const { tokens, derived } = paletteOf(STANDARD_LOOK);
+
+/**
+ * A 16-step brand ramp around the primary color, away from the page at 10 and near it at 160, as
+ * Fluent expects. The light steps move toward the page as every tint does: toward white, navy
+ * gives the cool greys the brand's palette replaced (decision 0036).
+ */
+export function brandRamp(primary: string, look = STANDARD_LOOK): BrandVariants {
+  const steps = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160] as const;
+  const { page, far } = paletteOf(look).ramp;
+  const ramp = {} as Record<(typeof steps)[number], string>;
+  for (const step of steps) {
+    // 80 is the primary itself.
+    const t = (step - 80) / 80;
+    ramp[step] =
+      t === 0 ? primary : t < 0 ? mix(primary, far, -t * 0.85) : mix(primary, page, t * 0.92);
+  }
+  return ramp;
+}
 
 /** primaryTint4 -> primary-tint-4, surface2 -> surface-2, goodInk -> good-ink. */
 export function cssName(key: string): string {
@@ -134,7 +202,7 @@ export function contrastRatio(a: string, b: string): number {
  * states are the primary's tints, and a word on the brand's navy is the page colour. No slot keeps
  * a colour of Fluent's own: lib/theme.test.ts holds every neutral and brand slot to a token.
  */
-function neutralSlots(): Partial<Theme> {
+function neutralSlots({ tokens, derived, veil, cast }: Palette): Partial<Theme> {
   const text = tokens.ui.text;
   const muted = tokens.ui.muted;
   const strong = derived.mutedStrong;
@@ -148,6 +216,7 @@ function neutralSlots(): Partial<Theme> {
   const t = rgbTriplet(text);
   const c = rgbTriplet(card);
   const g = rgbTriplet(page);
+  const s = cast;
   return {
     colorNeutralForeground1: text,
     colorNeutralForeground1Hover: text,
@@ -197,7 +266,7 @@ function neutralSlots(): Partial<Theme> {
     colorNeutralBackground3Hover: selected,
     colorNeutralBackground3Pressed: pressed,
     colorNeutralBackground3Selected: selected,
-    colorNeutralBackground4: tokens.brand.sand,
+    colorNeutralBackground4: fill,
     colorNeutralBackground4Hover: fill,
     colorNeutralBackground4Pressed: selected,
     colorNeutralBackground4Selected: card,
@@ -231,7 +300,7 @@ function neutralSlots(): Partial<Theme> {
     colorNeutralStencil2: hover,
     colorNeutralStencil1Alpha: `rgba(${t}, 0.1)`,
     colorNeutralStencil2Alpha: `rgba(${t}, 0.05)`,
-    colorBackgroundOverlay: `rgba(${t}, 0.32)`, // the dimmed page under a dialog (styles.css)
+    colorBackgroundOverlay: veil, // the dimmed page under a dialog (styles.css)
     colorScrollbarOverlay: `rgba(${t}, 0.5)`,
     colorNeutralCardBackground: card,
     colorNeutralCardBackgroundHover: card,
@@ -264,12 +333,12 @@ function neutralSlots(): Partial<Theme> {
     colorNeutralStrokeAlpha: `rgba(${t}, 0.05)`,
     colorNeutralStrokeAlpha2: `rgba(${c}, 0.2)`,
     colorStrokeFocus1: card,
-    colorNeutralShadowAmbient: `rgba(${t}, 0.12)`,
-    colorNeutralShadowKey: `rgba(${t}, 0.14)`,
-    colorNeutralShadowAmbientLighter: `rgba(${t}, 0.06)`,
-    colorNeutralShadowKeyLighter: `rgba(${t}, 0.07)`,
-    colorNeutralShadowAmbientDarker: `rgba(${t}, 0.2)`,
-    colorNeutralShadowKeyDarker: `rgba(${t}, 0.24)`,
+    colorNeutralShadowAmbient: `rgba(${s}, 0.12)`,
+    colorNeutralShadowKey: `rgba(${s}, 0.14)`,
+    colorNeutralShadowAmbientLighter: `rgba(${s}, 0.06)`,
+    colorNeutralShadowKeyLighter: `rgba(${s}, 0.07)`,
+    colorNeutralShadowAmbientDarker: `rgba(${s}, 0.2)`,
+    colorNeutralShadowKeyDarker: `rgba(${s}, 0.24)`,
   };
 }
 
@@ -282,13 +351,26 @@ function sizes(base: Theme): Partial<Theme> {
   );
 }
 
-export function createTheme(): Theme {
-  const base = createLightTheme(brandRamp(tokens.brand.primary));
-  const p = rgbTriplet(tokens.brand.primary);
-  const t = rgbTriplet(tokens.ui.text);
+/**
+ * Fluent's own theme under ours. On a dark page its other colours (a palette's reds and greens)
+ * come from its dark theme; the brand's slots keep the light theme's steps, where a button under
+ * the pointer goes a step away from the page.
+ */
+function fluentBase(look: string, { tokens, dark }: Palette): Theme {
+  const ramp = brandRamp(tokens.brand.primary, look);
+  const light = createLightTheme(ramp);
+  if (!dark) return light;
+  const brands = Object.entries(light).filter(([slot]) => slot.includes('Brand'));
+  return { ...createDarkTheme(ramp), ...(Object.fromEntries(brands) as Partial<Theme>) };
+}
+
+export function createTheme(look = STANDARD_LOOK): Theme {
+  const palette = paletteOf(look);
+  const { tokens, derived, shadows, cast } = palette;
+  const base = fluentBase(look, palette);
   return {
     ...base,
-    ...neutralSlots(),
+    ...neutralSlots(palette),
     ...sizes({
       ...base,
       fontSizeBase100: '11px',
@@ -320,21 +402,21 @@ export function createTheme(): Theme {
     colorBrandForegroundInverted: tokens.ui.bg, // a brand word on the navy, as every word there
     colorBrandForegroundInvertedHover: tokens.ui.bg,
     colorBrandForegroundInvertedPressed: tokens.ui.bg,
-    colorBrandShadowAmbient: `rgba(${t}, 0.3)`,
-    colorBrandShadowKey: `rgba(${t}, 0.25)`,
+    colorBrandShadowAmbient: `rgba(${cast}, 0.3)`,
+    colorBrandShadowKey: `rgba(${cast}, 0.25)`,
     // A field's message under it, in the status inks and not Fluent's own reds and greens.
     colorPaletteRedForeground1: derived.badInk,
     colorPaletteRedForeground3: derived.badInk,
     colorPaletteRedBorder2: tokens.status.bad,
     colorPaletteDarkOrangeForeground1: derived.watchInk,
     colorPaletteGreenForeground1: derived.goodInk,
-    // Decision 0026: square corners on controls, a little more on dialogs; body text 13px/20px as drawn.
-    borderRadiusSmall: '2px',
-    borderRadiusMedium: '4px',
-    borderRadiusLarge: '4px',
-    borderRadiusXLarge: '6px',
-    shadow2: `0 1px 2px rgba(${t}, 0.06)`,
-    shadow4: `0 1px 2px rgba(${t}, 0.06), 0 2px 6px rgba(${p}, 0.08)`,
+    // Decision 0046: round corners, as styles.css has them; body text 13px/20px as drawn.
+    borderRadiusSmall: '5px',
+    borderRadiusMedium: '8px',
+    borderRadiusLarge: '10px',
+    borderRadiusXLarge: '14px',
+    shadow2: `0 1px 2px rgba(${cast}, 0.06)`,
+    shadow4: `0 1px 2px rgba(${cast}, 0.06), 0 2px 6px rgba(${cast}, 0.08)`,
     shadow8: shadows.raised,
     shadow16: shadows.overlay,
     fontFamilyBase: brand.fonts.ui.join(', '),
@@ -343,24 +425,67 @@ export function createTheme(): Theme {
   };
 }
 
-/** CSS custom properties so feature-scoped styles can use the same tokens. */
-export function cssVariables(): string {
-  const chart = tokens.chartSeries.map((c, i) => `--pb-chart-${i + 1}:${c};`).join('');
-  const base = `--pb-chart-muted:${tokens.chartMuted};--pb-brand-primary:${tokens.brand.primary};--pb-brand-accent:${tokens.brand.accent};--pb-brand-sand:${tokens.brand.sand};--pb-brand-brass:${tokens.brand.brass};--pb-bg:${tokens.ui.bg};--pb-card:${tokens.ui.card};--pb-text:${tokens.ui.text};--pb-muted:${tokens.ui.muted};--pb-border:${tokens.ui.border};--pb-good:${tokens.status.good};--pb-watch:${tokens.status.watch};--pb-bad:${tokens.status.bad};--pb-font-ui:${brand.fonts.ui.join(', ')};--pb-font-display:${brand.fonts.display.join(', ')};--pb-font-mono:${brand.fonts.mono.join(', ')};`;
-  const extra = Object.entries(derived)
-    .map(([k, v]) => `--pb-${cssName(k)}:${v};`)
-    .join('');
-  const rgb: [string, string][] = [
-    ['primary', tokens.brand.primary],
-    ['accent', tokens.brand.accent],
-    ['accent-ink', derived.accentInk],
-    ['sand', tokens.brand.sand],
+/** The variables of one look, as the inside of a rule. */
+function variablesOf(palette: Palette): string {
+  const { tokens, derived, shadows, menu } = palette;
+  const values: [name: string, value: string][] = [
+    ...tokens.chartSeries.map((c, i): [string, string] => [`chart-${i + 1}`, c]),
+    ['chart-muted', tokens.chartMuted],
+    ['brand-primary', tokens.brand.primary],
+    ['brand-accent', tokens.brand.accent],
+    ['brand-brass', tokens.brand.brass],
     ['bg', tokens.ui.bg],
+    ['card', tokens.ui.card],
     ['text', tokens.ui.text],
+    ['muted', tokens.ui.muted],
+    ['border', tokens.ui.border],
     ['good', tokens.status.good],
     ['watch', tokens.status.watch],
     ['bad', tokens.status.bad],
+    ['font-ui', brand.fonts.ui.join(', ')],
+    ['font-display', brand.fonts.display.join(', ')],
+    ['font-mono', brand.fonts.mono.join(', ')],
+    ...Object.entries(derived).map(([k, v]): [string, string] => [cssName(k), v]),
+    ['primary-rgb', rgbTriplet(tokens.brand.primary)],
+    ['accent-rgb', rgbTriplet(tokens.brand.accent)],
+    ['accent-ink-rgb', rgbTriplet(derived.accentInk)],
+    ['bg-rgb', rgbTriplet(tokens.ui.bg)],
+    ['text-rgb', rgbTriplet(tokens.ui.text)],
+    ['good-rgb', rgbTriplet(tokens.status.good)],
+    ['watch-rgb', rgbTriplet(tokens.status.watch)],
+    ['bad-rgb', rgbTriplet(tokens.status.bad)],
+    // What darkens, at the strength a rule says: a shadow, the edge of a table that scrolls.
+    ['shade-rgb', palette.cast],
+    ['veil', palette.veil],
+    ['shadow-raised', shadows.raised],
+    ['shadow-overlay', shadows.overlay],
+    ['shadow-card', shadows.card],
+    // A logo was drawn for paper or for ink, and no look changes which.
+    ['paper', paletteOf(STANDARD_LOOK).tokens.ui.bg],
+    ['ink', paletteOf(STANDARD_LOOK).tokens.ui.text],
+    ['menu-top', menu.top],
+    ['menu-foot', menu.foot],
+    ['menu-edge', menu.edge],
+    ['menu-name', menu.name],
+    ['menu-words', menu.words],
+    ['menu-icon', menu.icon],
+    ['menu-label', menu.label],
+    ['menu-current', menu.current],
+    ['menu-current-icon', menu.currentIcon],
+    ['menu-under', `rgba(${rgbTriplet(menu.words)}, ${menu.under})`],
+    ['menu-open', `rgba(${rgbTriplet(menu.wash)}, ${menu.open})`],
   ];
-  const triplets = rgb.map(([k, v]) => `--pb-${k}-rgb:${rgbTriplet(v)};`).join('');
-  return `:root{${chart}${base}${extra}${triplets}}`;
+  return values.map(([name, value]) => `--pb-${name}:${value};`).join('');
+}
+
+/**
+ * CSS custom properties so feature-scoped styles can use the same tokens. Paper is white whatever
+ * the screen is, so another look than the standard one is for the screen only.
+ */
+export function cssVariables(look = STANDARD_LOOK): string {
+  const standard = `:root{${variablesOf(paletteOf(STANDARD_LOOK))}}`;
+  const palette = paletteOf(look);
+  return palette === paletteOf(STANDARD_LOOK)
+    ? standard
+    : `${standard}@media screen{:root{${variablesOf(palette)}}}`;
 }

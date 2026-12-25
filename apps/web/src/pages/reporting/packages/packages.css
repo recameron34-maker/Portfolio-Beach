@@ -268,9 +268,9 @@
         100% no-repeat local,
       linear-gradient(to left, var(--pb-ground), var(--pb-ground)) right center / var(--pb-space-5)
         100% no-repeat local,
-      linear-gradient(to right, rgba(var(--pb-text-rgb), 0.12), transparent) left center /
+      linear-gradient(to right, rgba(var(--pb-shade-rgb), 0.12), transparent) left center /
         var(--pb-space-5) 100% no-repeat scroll,
-      linear-gradient(to left, rgba(var(--pb-text-rgb), 0.12), transparent) right center /
+      linear-gradient(to left, rgba(var(--pb-shade-rgb), 0.12), transparent) right center /
         var(--pb-space-5) 100% no-repeat scroll;
   }
   .pb-pkg-sheets::-webkit-scrollbar {
