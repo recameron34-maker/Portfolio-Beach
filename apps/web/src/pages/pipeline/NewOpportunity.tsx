@@ -4,6 +4,7 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Field as FluentField, Input, Option } from '@fluentui/react-components';
 import type { OpportunityCreateBody } from '@pb/contracts';
+import type { BookField } from '@pb/validation';
 import { DEAL_ENTRY_STAGES, FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
 import type { DealEntryStage } from '@pb/workflows';
 import { describeActionError } from '../../app/mutations.js';
@@ -18,10 +19,15 @@ import {
   SectionHeader,
   Subhead,
 } from '../../components/ui.js';
-import { formatMoneyM, labelOf } from '../../lib/format.js';
+import { amountsIn } from '../../lib/amounts.js';
+import type { Amounts } from '../../lib/amounts.js';
+import { BOOK_CURRENCY } from '../../lib/currency-words.js';
+import { labelOf } from '../../lib/format.js';
 import { humanizeState } from '../../lib/states.js';
 import { offered } from '../../lib/offered.js';
 import { blockedTitle, resultSuffix, useActionLog } from '../../lib/workflow.js';
+import { FieldInput } from '../book/FieldInput.js';
+import { readTyped } from '../book/form-values.js';
 import { peopleQuery } from '../work/api.js';
 import { useCreateOpportunity } from './api.js';
 import { rateOfText } from './deal-words.js';
@@ -46,6 +52,8 @@ interface Draft {
   geography: string;
   receivedDate: string;
   targetCommitment: string;
+  /** What every amount of the deal is in, as typed. */
+  currency: string;
   source: string;
   answerBy: string;
   expectedClose: string;
@@ -75,6 +83,7 @@ const EMPTY: Draft = {
   geography: '',
   receivedDate: '',
   targetCommitment: '',
+  currency: BOOK_CURRENCY,
   source: '',
   answerBy: '',
   expectedClose: '',
@@ -93,6 +102,16 @@ const EMPTY: Draft = {
 };
 
 const isFundDeal = (d: Draft): boolean => d.dealType === FUND_COMMITMENT_DEAL_TYPE;
+
+/** The currency as the forms of the records ask for it (pages/book). */
+const CURRENCY: BookField = { key: 'currency', label: 'Currency', type: 'currency' };
+
+/** What the deal is in once a whole code was given, else what is wrong with what was typed. */
+function currencyOf(d: Draft): { code: string } | { problem: string } {
+  const read = readTyped(CURRENCY, d.currency);
+  if ('problem' in read) return read;
+  return read.value === null ? { problem: 'Give the currency of the deal.' } : { code: read.value };
+}
 
 const DAYS = ['answerBy', 'expectedClose'] as const;
 const AMOUNTS = ['roundSize', 'offeredAmount'] as const;
@@ -141,6 +160,8 @@ function bodyOf(d: Draft, fundName: string): OpportunityCreateBody | null {
   if (name === '' || companyName === '' || d.sponsorId === '' || d.dealType === '') return null;
   if (!isIsoDate(d.receivedDate)) return null;
   if (commitment !== '' && !isPositiveAmount(commitment)) return null;
+  const currency = currencyOf(d);
+  if ('problem' in currency) return null;
   const later = laterOf(d);
   if (later === null) return null;
   const source = d.source.trim();
@@ -156,6 +177,7 @@ function bodyOf(d: Draft, fundName: string): OpportunityCreateBody | null {
     ...(d.geography === '' ? {} : { geography: d.geography }),
     receivedDate: d.receivedDate,
     ...(commitment === '' ? {} : { targetCommitment: commitment }),
+    ...(currency.code === BOOK_CURRENCY ? {} : { currency: currency.code }),
     ...(source === '' ? {} : { source }),
     ...(d.stage === 'Sourced' ? {} : { stage: d.stage, ...(note === '' ? {} : { note }) }),
   };
@@ -270,9 +292,12 @@ function OfferPart({
   draft,
   isTried,
   set,
+  amounts,
   strategies,
   funds,
 }: PartProps & {
+  /** The currency of the deal, for the words beside its amounts. */
+  amounts: Amounts;
   strategies: readonly { code: string; label: string }[];
   /** The other funds of the sponsor, on a deal that is a commitment to one of its funds. */
   funds: readonly { id: string; name: string }[] | null;
@@ -284,10 +309,10 @@ function OfferPart({
       RATES.some((key) => rateProblem(draft[key]) !== null));
   const amount = (key: (typeof AMOUNTS)[number], label: string): ReactNode => (
     <TextField
-      label={`${label} (dollars)`}
+      label={`${label} (${amounts.unit})`}
       isDecimal
       hint={
-        isPositiveAmount(draft[key]) ? `Reads as ${formatMoneyM(draft[key].trim())}.` : 'Optional.'
+        isPositiveAmount(draft[key]) ? `Reads as ${amounts.money(draft[key].trim())}.` : 'Optional.'
       }
       wrong={wrong(amountProblem(draft[key]))}
       value={draft[key]}
@@ -357,6 +382,9 @@ function Form({ roles }: { roles: readonly string[] }): ReactNode {
   const blocked = blockedTitle({ allowed: canCreate, roles: PIPELINE_ROLES.createOpportunity });
   const commitment = draft.targetCommitment.trim();
   const commitmentOk = commitment === '' || isPositiveAmount(commitment);
+  const currency = currencyOf(draft);
+  // Until a code is whole, the amounts are said in the currency of the book.
+  const amounts = amountsIn('code' in currency ? currency.code : BOOK_CURRENCY);
   const sponsorName = sponsors.data?.items.find((s) => s.id === draft.sponsorId)?.name ?? '';
   const funds = sponsor.data?.funds ?? [];
   const fundName = funds.find((f) => f.id === draft.sponsorFundId)?.name ?? '';
@@ -505,7 +533,20 @@ function Form({ roles }: { roles: readonly string[] }): ReactNode {
             />
           </FluentField>
           <FluentField
-            label="Target commitment (dollars)"
+            label="Currency"
+            required
+            {...(touched && 'problem' in currency
+              ? { validationState: 'error' as const, validationMessage: currency.problem }
+              : { hint: 'Every amount of the deal is in it.' })}
+          >
+            <FieldInput
+              field={CURRENCY}
+              typed={draft.currency}
+              onTyped={(code) => set({ currency: code })}
+            />
+          </FluentField>
+          <FluentField
+            label={`Target commitment (${amounts.unit})`}
             {...(touched && !commitmentOk
               ? {
                   validationState: 'error' as const,
@@ -515,7 +556,7 @@ function Form({ roles }: { roles: readonly string[] }): ReactNode {
               : {
                   hint:
                     commitment !== '' && commitmentOk
-                      ? `Reads as ${formatMoneyM(commitment)}.`
+                      ? `Reads as ${amounts.money(commitment)}.`
                       : 'Optional. Digits with an optional decimal point, for example 15000000.00.',
                 })}
           >
@@ -565,6 +606,7 @@ function Form({ roles }: { roles: readonly string[] }): ReactNode {
           draft={draft}
           isTried={touched}
           set={set}
+          amounts={amounts}
           strategies={termsOf(taxonomy.data, 'strategy')}
           funds={isFund ? funds.filter((f) => f.id !== draft.sponsorFundId) : null}
         />

@@ -234,6 +234,11 @@ describe('the funds before a fund', () => {
     expect(list).toMatchObject({ previousId: null, previousBy: null });
     expect(ids(list)).toEqual(['III', 'II', 'I']);
   });
+  it('never takes a fund for the one before itself, as when two entries of one fund were joined', () => {
+    const joined = fundsBefore('II', 'II', funds.slice(0, 3));
+    expect(joined).toMatchObject({ previousId: 'I', previousBy: 'vintage' });
+    expect(ids(joined)).toEqual(['I']);
+  });
   it('does not take a fund of another sponsor for the one before it', () => {
     expect(fundsBefore('II', 'elsewhere', funds.slice(0, 3))).toMatchObject({
       previousId: null,
@@ -276,6 +281,20 @@ describe('the funds that come back', () => {
     // Somebody said which fund came before it, and the next fund is not on record.
     const said = { ...deal, sponsorFundId: null, previousFundId: 'other' };
     expect(fundsComingBack(funds, [said])[0]).toMatchObject({ nextDeal: { id: 'd1' } });
+  });
+  it('takes no deal into a fund for the one after that fund', () => {
+    // Two entries of one fund were joined, and the deal named both of them.
+    const deal = {
+      id: 'd1',
+      name: 'Project Example Elm',
+      sponsorFundId: 'II',
+      previousFundId: 'II',
+    };
+    expect(fundsComingBack(funds, [deal]).map((r) => [r.fund.id, r.nextDeal?.id])).toEqual([
+      ['I', 'd1'],
+      ['other', undefined],
+      ['II', undefined],
+    ]);
   });
 });
 

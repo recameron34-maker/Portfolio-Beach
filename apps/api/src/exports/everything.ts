@@ -1590,7 +1590,7 @@ function recordSheet(kind: BookKind): Sheet {
 }
 
 /** Kinds of record that came after the file: their sheets stand after those it had. */
-const CAME_LATER: readonly BookKind[] = ['exchange_rate', ...RELATION_KINDS];
+const CAME_LATER: readonly BookKind[] = ['exchange_rate', ...RELATION_KINDS, 'restricted_name'];
 /** Each kind of record that has a sheet, in the order of the sheets. */
 export const RECORDS: readonly BookKind[] = [
   ...BOOK_KIND_ORDER.filter((kind) => !CAME_LATER.includes(kind)),

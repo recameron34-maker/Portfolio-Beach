@@ -75,6 +75,32 @@ const STEPS: Readonly<
     // The words a form chooses from are rows of a table that was there before.
     lists: /^(?:client_[a-z_]+|investor_type)\./,
   },
+  '0108': {
+    tables: [
+      ...['core.restricted_name', 'deal.background_check', 'deal.paper_part'].flatMap((table) => [
+        table,
+        `${table}_history`,
+      ]),
+      ...['closing_confirmation', 'committee', 'conflict_check', 'conflict_match', 'ic_vote'].map(
+        (table) => `deal.${table}`,
+      ),
+      ...['paper', 'pass_follow_up', 'split', 'split_line'].map((table) => `deal.${table}`),
+    ],
+    columns: [
+      ...['next_raise_on', 'invested_share', 'invested_as_of', 'decided_by', 'wanted_to_see'].map(
+        (column) => `core.sponsor_fund.${column}`,
+      ),
+      ...[
+        ...['answer_by', 'expected_close', 'parked_until', 'next_step', 'strategy', 'round_size'],
+        ...['offered_amount', 'offered_fee', 'offered_carry', 'offered_cost_share', 'terms_from'],
+        ...['term_sources', 'previous_fund_id', 'outcome', 'decided_on', 'asked_amount'],
+        'received_amount',
+      ].map((column) => `deal.opportunity.${column}`),
+      ...['deal.diligence_task.background_check_id', 'deal.ic_decision.paper_id'],
+      ...['deal.ic_decision.tally', 'deal.closing_item.signed_by', 'deal.closing_item.signed_on'],
+    ],
+    lists: /^(?:deal_outcome\.|diligence_workstream\.background_check$)/,
+  },
 };
 const ALL = Object.keys(STEPS);
 

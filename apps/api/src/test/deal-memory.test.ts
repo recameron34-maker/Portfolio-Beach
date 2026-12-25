@@ -613,6 +613,49 @@ describe('what we know from before', () => {
   });
 });
 
+describe('a deal in another currency', () => {
+  it('is opened in it, and every amount of it stays in it', async () => {
+    const usual = await create({ targetCommitment: '3000000.00' });
+    expect(usual.currency).toBe('USD');
+    const { id, ...deal } = await create({
+      currency: 'EUR',
+      targetCommitment: '2000000.00',
+      offeredAmount: '5000000.00',
+    });
+    expect(deal).toMatchObject({ currency: 'EUR', targetCommitment: '2000000.00' });
+    const log = offerLog.parse(await get('head.one', '/api/v1/deals/offers'));
+    const inLog = (one: string) => log.items.find((i) => i.opportunityId === one)?.currency;
+    expect([inLog(id), inLog(usual.id)]).toEqual(['EUR', 'USD']);
+    await kit.toApproved(id, '2000000.00');
+    const amount = '2000000.00';
+    const vehicleId = h.dataset.vehicles[0]!.id;
+    await kit.allocate(id, [{ vehicleId, received: amount }]);
+    const split = await post('deal.one', id, '/splits', { amount, lines: [{ vehicleId, amount }] });
+    expect(split.status, JSON.stringify(split.body)).toBe(201);
+    const kept = await h.runtime.db.query<{ currency: string }>(
+      ['ic_decision', 'allocation', 'split']
+        .map((table) => `select currency from deal.${table} where opportunity_id = $1`)
+        .join(' union all '),
+      [id],
+    );
+    expect(kept.map(({ currency }) => currency)).toEqual(['EUR', 'EUR', 'EUR']);
+  });
+  it('names a currency by its code', async () => {
+    const res = await kit.send('deal.one', 'post', '/api/v1/opportunities', {
+      name: 'Project Memory in euros',
+      companyName: 'Memory Holdings in euros',
+      sponsorId: walled.sponsorId,
+      dealType: 'deal_type.co_invest_equity',
+      receivedDate: h.dataset.asOf,
+      currency: 'euros',
+    });
+    expect(res.status).toBe(400);
+    expect(problem(res).errors).toEqual([
+      expect.objectContaining({ path: 'currency', message: 'A three-letter currency code' }),
+    ]);
+  });
+});
+
 describe('a manager who comes back', () => {
   it('is on the list by the day the next fund is raised, and its new fund is tied to the one before', async () => {
     const head = bookAs(h, 'head.one');

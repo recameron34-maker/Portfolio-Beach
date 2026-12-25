@@ -330,8 +330,9 @@ create table deal.split (
   id uuid primary key default gen_random_uuid(),
   opportunity_id uuid not null references deal.opportunity (id),
   version integer not null check (version >= 1),
-  -- What is shared out: the lines add up to it.
+  -- What is shared out: the lines add up to it. All of them are in the currency of the deal.
   amount numeric(20,2) not null check (amount > 0),
+  currency char(3) not null default 'USD',
   -- What the policy worked it out from; null where the policy could give no shares.
   basis text check (basis in ('capital_left', 'asked')),
   follows_policy boolean not null,

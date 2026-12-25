@@ -99,6 +99,48 @@ describe('new opportunity form', () => {
     expect(navigate).toHaveBeenCalledWith({ to: '/pipeline/$id', params: { id: OPP_ID.sourced } });
   }, 30_000);
 
+  it('takes a deal in another currency, and says every amount in it', async () => {
+    mockApi(routes(['deal_team']));
+    renderWithQuery(<NewOpportunityPage />);
+    const form = await screen.findByTestId('new-opportunity-form');
+    expect(within(form).getByLabelText('Target commitment (dollars)')).toBeInTheDocument();
+    await userEvent.type(within(form).getByLabelText(/Deal name/), 'Project Dune');
+    await userEvent.type(within(form).getByLabelText(/Company name/), 'Dune Logistics Holdings');
+    await pick(/Sponsor$/, 'Kelpwood Capital Partners');
+    await pick(/Deal type/, 'Co-investment (equity)');
+    fireEvent.change(within(form).getByLabelText(/Received date/), {
+      target: { value: '2025-03-10' },
+    });
+    const currency = within(form).getByRole('combobox', { name: /Currency/ });
+    expect(currency).toHaveValue('USD');
+    await userEvent.clear(currency);
+    await userEvent.type(currency, 'eu');
+    await userEvent.type(within(form).getByLabelText(/Target commitment/), '15000000');
+    await userEvent.click(within(form).getByRole('button', { name: 'Log opportunity' }));
+    expect(form).toHaveTextContent('Type the three-letter code, such as USD.');
+    expect(sentPosts()).toEqual([]);
+    await userEvent.type(currency, 'r');
+    await userEvent.tab();
+    expect(currency).toHaveValue('EUR');
+    expect(within(form).getByLabelText('Target commitment (EUR)')).toBeInTheDocument();
+    expect(form).toHaveTextContent('Reads as EUR 15.0M.');
+    await userEvent.click(within(form).getByText(/^What is offered/));
+    await userEvent.type(within(form).getByLabelText('Offered to us (EUR)'), '20000000');
+    expect(form).toHaveTextContent('Reads as EUR 20.0M.');
+    await userEvent.click(within(form).getByRole('button', { name: 'Log opportunity' }));
+    expect(await screen.findByText(/Project Dune logged at Sourced/)).toBeInTheDocument();
+    expect(sentPosts()).toEqual([
+      [
+        PIPE_PATHS.create,
+        expect.objectContaining({
+          currency: 'EUR',
+          targetCommitment: '15000000',
+          offeredAmount: '20000000',
+        }),
+      ],
+    ]);
+  }, 30_000);
+
   it('brings in a deal at the stage it stands at, and one that was passed with why', async () => {
     mockApi(
       routes(['deal_team'], {

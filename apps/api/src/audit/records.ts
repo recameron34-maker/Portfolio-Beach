@@ -316,6 +316,7 @@ export const KEEPS_AMOUNTS = [
   'mon.holding_movement',
   'deal.opportunity',
   'deal.ic_decision',
+  'deal.split',
   'deal.allocation',
   'deal.closing',
 ] as const satisfies readonly NamedKind[];

@@ -360,10 +360,7 @@ export const underwritingCaseBody = z
     /** Equity: the plan by date, in order and none past the planned exit; left out when there is none. */
     points: z.array(underwritingPointBody).max(UNDERWRITING_MAX_POINTS).optional(),
     /** The currency of every figure; the one of the investment when left out. */
-    currency: z
-      .string()
-      .regex(/^[A-Z]{3}$/, 'A three-letter currency code')
-      .optional(),
+    currency: s.currencyCode.optional(),
     note: s.plainText(2000).min(1).optional(),
     revisionReason: reason.optional(),
     /** A document of the position, with the page or the sheet and cell the figures are on. */

@@ -847,6 +847,8 @@ export const opportunityCreateBody = z
     geography: s.taxonomyCodeOf('geography').optional(),
     receivedDate: s.isoDate,
     targetCommitment: positiveDecimal.optional(),
+    /** What every amount of the deal is in; the currency of the book when left out. */
+    currency: s.currencyCode.optional(),
     source: s.plainText(500).optional(),
     ...dealNextBody,
     /** Where the deal stands already; Sourced when not given. Approved and after are refused (docs/18 section 4). */

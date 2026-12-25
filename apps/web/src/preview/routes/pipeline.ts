@@ -68,6 +68,7 @@ import {
   voteRoundMachine,
 } from '@pb/workflows';
 import type { FundCommitmentGate, StageMove } from '@pb/workflows';
+import { BOOK_CURRENCY } from '../../lib/currency-words.js';
 import { dayOf } from '../../lib/day.js';
 import { getKey } from '../keys.js';
 import { recordMiss } from '../monitor.js';
@@ -469,7 +470,7 @@ export const createOpportunityRoute = defineSimRoute({
       owner: lead === undefined ? personOf(req.actor) : { id: lead.userId, name: lead.displayName },
       receivedDate: body.receivedDate,
       targetCommitment: body.targetCommitment ?? null,
-      currency: 'USD',
+      currency: body.currency ?? BOOK_CURRENCY,
       // The first stage history row is written with the deal, today.
       stageEnteredOn: today,
       broughtIn: stage !== 'Sourced',

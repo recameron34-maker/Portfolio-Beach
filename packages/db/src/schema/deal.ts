@@ -343,6 +343,7 @@ export const split = deal.table('split', {
   opportunityId: uuid('opportunity_id').notNull(),
   version: integer('version').notNull(),
   amount: money('amount').notNull(),
+  currency: char('currency', { length: 3 }).notNull().default('USD'),
   /** capital_left or asked: what the policy shared by; null where it could give no shares. */
   basis: text('basis'),
   followsPolicy: boolean('follows_policy').notNull(),

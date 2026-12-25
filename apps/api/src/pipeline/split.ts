@@ -316,6 +316,7 @@ export async function sendSplit(
         opportunityId: deal.id,
         version,
         amount: body.amount,
+        currency: deal.currency,
         basis: proposal.ok ? proposal.basis : null,
         followsPolicy: follows,
         reason: body.reason ?? null,

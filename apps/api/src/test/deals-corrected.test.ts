@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { dealDossier } from '@pb/contracts';
 import type { BookValues, DealDossier } from '@pb/contracts';
-import type { SyntheticDataset } from '@pb/synthetic';
+import type { SyntheticDataset } from '@pb/db';
 import {
   CO_INVEST,
   CO_INVEST_TWO,

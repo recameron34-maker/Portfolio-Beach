@@ -296,8 +296,7 @@ export class PipelineService {
             geography: body.geography ?? null,
             receivedDate: body.receivedDate,
             targetCommitment: body.targetCommitment ?? null,
-            // The board's form asks for no currency; a deal in another has its own form (docs/18).
-            currency: bookCurrencyOf(this.definitions),
+            currency: body.currency ?? bookCurrencyOf(this.definitions),
             source: body.source ?? null,
             stage,
             note: body.note ?? null,

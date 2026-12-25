@@ -400,13 +400,29 @@ describe('a saved book', () => {
     const after = await contentOf(opened);
 
     // With the tables that later steps added, for what is taken back, for two papers about the same,
-    // for My work, for the schedule, for the views of a list that are kept and for the clients.
+    // for My work, for the schedule, for the views of a list that are kept, for the clients and
+    // for what a deal has beside its stage.
     const made = [...after.keys()].filter((table) => !tables.has(table));
     expect(made).toEqual([
       'core.book_correction',
       'core.book_correction_history',
       'core.exchange_rate',
       'core.exchange_rate_history',
+      'core.restricted_name',
+      'core.restricted_name_history',
+      'deal.background_check',
+      'deal.background_check_history',
+      'deal.closing_confirmation',
+      'deal.committee',
+      'deal.conflict_check',
+      'deal.conflict_match',
+      'deal.ic_vote',
+      'deal.paper',
+      'deal.paper_part',
+      'deal.paper_part_history',
+      'deal.pass_follow_up',
+      'deal.split',
+      'deal.split_line',
       'doc.expected_reminder',
       'doc.paper_pair',
       'doc.paper_pair_history',

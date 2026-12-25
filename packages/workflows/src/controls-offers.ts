@@ -166,6 +166,10 @@ interface NamedFund extends FundOfSponsor {
   name: string;
 }
 
+/** The fund somebody said came before the one of the deal: never that one itself, which two entries joined into one can leave. */
+const statedBefore = (fundId: string | null, stated: string | null): string | null =>
+  stated === fundId ? null : stated;
+
 /**
  * The funds of a sponsor to set beside a deal into one of them: the one it follows first, then the
  * newest. The one before it is the one somebody said, else the only one it can be. A deal whose
@@ -180,11 +184,12 @@ export function fundsBefore<T extends NamedFund>(
   const own = funds.find((f) => f.id === fundId);
   const newest = { id: '', vintage: 9999, strategy: null };
   const vintage = own?.vintage ?? newest.vintage;
-  const found = stated ?? fundBefore(own ?? newest, funds);
+  const said = statedBefore(fundId, stated);
+  const found = said ?? fundBefore(own ?? newest, funds);
   const previousId = funds.some((f) => f.id === found) ? found : null;
   return {
     previousId,
-    previousBy: previousId === null ? null : stated === null ? 'vintage' : 'stated',
+    previousBy: previousId === null ? null : said === null ? 'vintage' : 'stated',
     funds: funds
       .filter(
         (f) =>
@@ -228,7 +233,9 @@ export function fundsComingBack<
   return funds
     .flatMap((fund) => {
       const next = open.find(
-        (deal) => (deal.previousFundId ?? before.get(deal.sponsorFundId ?? '') ?? null) === fund.id,
+        ({ sponsorFundId, previousFundId }) =>
+          (statedBefore(sponsorFundId, previousFundId) ?? before.get(sponsorFundId ?? '')) ===
+          fund.id,
       );
       return followed.has(fund.id) && next === undefined
         ? []
