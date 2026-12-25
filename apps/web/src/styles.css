@@ -387,8 +387,16 @@ p:last-child {
   .pb-topbar .fui-Button.pb-search-open {
     min-width: 0;
   }
-  .pb-topbar :is(.pb-initials, .pb-topbar-user, .pb-private-firm) {
+  .pb-topbar :is(.pb-initials, .pb-private-firm) {
     display: none;
+  }
+}
+/* On a phone the name is all that says who is signed in, and it is cut short where it must be. */
+@media (min-width: 761px) {
+  @container pb-topbar (max-width: 46rem) {
+    .pb-topbar-user {
+      display: none;
+    }
   }
 }
 
