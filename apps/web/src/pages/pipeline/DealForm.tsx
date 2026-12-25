@@ -8,6 +8,7 @@ import {
   Option,
   Textarea,
 } from '@fluentui/react-components';
+import { SecondPerson } from '../../components/SecondPerson.js';
 import { RowsSkeleton, Card, SectionHeader } from '../../components/ui.js';
 
 /*
@@ -124,6 +125,7 @@ export function DealForm({
   command,
   closed = null,
   waits = null,
+  own,
   isBusy,
   onSend,
   beside,
@@ -136,6 +138,8 @@ export function DealForm({
   closed?: string | null;
   /** Why it cannot be sent now, or null. */
   waits?: string | null;
+  /** Where it waits for somebody else: what an owner who works alone is told in its place. */
+  own?: string;
   isBusy: boolean;
   onSend: () => void;
   /** Another command beside it. */
@@ -168,7 +172,11 @@ export function DealForm({
         {beside}
         {why === null ? null : (
           <span className="pb-meta" id={reasonId}>
-            {why}.
+            {closed === null && own !== undefined ? (
+              <SecondPerson otherwise={`${why}.`} own={own} />
+            ) : (
+              `${why}.`
+            )}
           </span>
         )}
       </div>

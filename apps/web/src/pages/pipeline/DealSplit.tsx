@@ -20,6 +20,7 @@ import {
 } from '@pb/workflows';
 import type { SplitProposal } from '@pb/workflows';
 import { vehiclesQuery } from '../../app/queries.js';
+import { SecondPerson } from '../../components/SecondPerson.js';
 import { ReasonDialog } from '../../components/WorkflowActions.js';
 import { TableWrap } from '../../components/TableWrap.js';
 import { Badge, Card, EmptyLine, NumCell, SectionHeader } from '../../components/ui.js';
@@ -311,20 +312,28 @@ function VersionCommands({
   const name = `split ${version.version}`;
   if (isOwn)
     return (
-      <Button
-        size="small"
-        appearance="outline"
-        disabled={isBusy}
-        onClick={() =>
-          say(
-            dealCommand.answerSplit(id, version.id, { command: 'withdraw' }),
-            `Withdrawn: ${name}`,
-            `Withdraw ${name}`,
-          )
-        }
-      >
-        Withdraw
-      </Button>
+      <>
+        <Button
+          size="small"
+          appearance="outline"
+          disabled={isBusy}
+          onClick={() =>
+            say(
+              dealCommand.answerSplit(id, version.id, { command: 'withdraw' }),
+              `Withdrawn: ${name}`,
+              `Withdraw ${name}`,
+            )
+          }
+        >
+          Withdraw
+        </Button>
+        <span className="pb-meta">
+          <SecondPerson
+            otherwise="You sent these shares: somebody else approves them."
+            own="You sent these shares. To approve them yourself, take a second look: the audit trail says that you did."
+          />
+        </span>
+      </>
     );
   if (!roles.includes('approver')) return <span className="pb-meta">An approver answers it.</span>;
   return (

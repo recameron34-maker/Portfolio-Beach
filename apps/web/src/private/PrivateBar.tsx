@@ -88,7 +88,9 @@ export function ConfirmOwn({
 }): ReactNode {
   const { seat } = useDeskView();
   const { second, change } = useSecondLook();
-  if (seat.role !== 'owner' || second) return second ? null : otherwise;
+  if (seat.role !== 'owner') return otherwise;
+  // What was done from the second seat is answered from the first one.
+  if (second) return `${otherwise} Go back to your seat to do it yourself.`;
   return (
     <>
       <span>{own}</span>{' '}

@@ -153,6 +153,7 @@ function CheckForm({
           ? 'You lead this deal: somebody else says whether there is a conflict'
           : null
       }
+      own="You lead this deal. To say yourself whether there is a conflict, take a second look: the audit trail says that you did."
       isBusy={isBusy}
       onSend={send}
     >

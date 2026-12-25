@@ -120,6 +120,7 @@ function RecordForm({
           ? 'You asked for this check: somebody else records what came of it'
           : null
       }
+      own="You asked for this check. To record yourself what came of it, take a second look: the audit trail says that you did."
       isBusy={isBusy}
       onSend={() => {
         setTried(true);
