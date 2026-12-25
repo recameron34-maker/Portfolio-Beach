@@ -1,7 +1,7 @@
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDb, loadMigrations, loadSyntheticDataset, migrate, withUserContext } from '@pb/db';
-import type { DbHandle, Migration, SyntheticDataset } from '@pb/db';
+import type { DbHandle, Migration } from '@pb/db';
 import { generateDataset } from '@pb/synthetic';
 import { BookRefusal, openBook, writeBook } from './book-file.js';
 import type { OpenBookOptions } from './book-file.js';
