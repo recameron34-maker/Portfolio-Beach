@@ -44,7 +44,7 @@ function putBack({ tables, values }, sqlite, kept) {
  * store written before (fixtures/earlier-portal.json), with the key of its owner. `lab` is the
  * short password the owner has given the Lab, which is kept in a store of its own.
  */
-export function office({ held, lab } = {}) {
+export function office({ held, lab, look } = {}) {
   const sqlite = new DatabaseSync(':memory:');
   const kept = new Map();
   if (held) putBack(held, sqlite, kept);
@@ -122,10 +122,13 @@ export function office({ held, lab } = {}) {
       },
     },
   };
-  const handle = createHandler((request) => {
-    outside.push(new URL(request.url).pathname);
-    return new Response('the public site');
-  }, files);
+  const handle = createHandler(
+    (request) => {
+      outside.push(new URL(request.url).pathname);
+      return new Response('the public site');
+    },
+    { ...files, ...look },
+  );
   const ask = (method, path, { cookie, headers = {}, body } = {}) =>
     handle(
       new Request(site + path, {

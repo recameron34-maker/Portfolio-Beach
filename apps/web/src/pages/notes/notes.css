@@ -144,6 +144,7 @@
 }
 /* A sponsor with many people scrolls in its own frame, so the words to write stay near. */
 .pb-notes-contacts {
+  position: relative;
   display: grid;
   max-height: 220px;
   overflow-y: auto;

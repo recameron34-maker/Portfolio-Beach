@@ -345,6 +345,7 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .pb-logo-choice {
+  position: relative;
   display: grid;
   /* Each as high as its words: more than fit are scrolled to, not pressed together. */
   grid-auto-rows: max-content;

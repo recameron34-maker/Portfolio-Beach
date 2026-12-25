@@ -15,11 +15,23 @@ import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { scaledSheet } from '../../apps/web/src/lib/units.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = resolve(here, '../..');
 const own = 'ChatGPT/hosting/';
 const hash = (text) => createHash('sha256').update(text).digest('hex');
+
+/** Styles as the full portal's build writes them (decision 0045): larger, in the measure of whoever reads them. */
+const readable = {
+  name: 'for-the-reader',
+  setup(build) {
+    build.onLoad({ filter: /\.css$/ }, ({ path }) => ({
+      contents: scaledSheet(readFileSync(path, 'utf8')),
+      loader: 'css',
+    }));
+  },
+};
 
 const shared = {
   absWorkingDir: root,
@@ -53,6 +65,7 @@ const pages = [
     supported: { 'template-literal': false },
     charset: 'ascii',
     loader: { '.woff2': 'dataurl' },
+    plugins: [readable],
   },
 ];
 /** A file's name here, by the name esbuild gives it. */

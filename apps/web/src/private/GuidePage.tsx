@@ -319,6 +319,16 @@ const PARTS: readonly Part[] = [
     inOrder: false,
     steps: [
       {
+        name: 'Larger words',
+        does: (
+          <>
+            <b>Text size</b> at the top of the page (on a phone, in the menu) makes the words and
+            everything around them larger or smaller. It is kept in that browser alone, so each of
+            you chooses your own.
+          </>
+        ),
+      },
+      {
         name: 'Anything by its name',
         does: (
           <>

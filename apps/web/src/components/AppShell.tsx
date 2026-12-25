@@ -59,6 +59,7 @@ import { DeskContext } from '../private/desk-context.js';
 import { GUIDE_LINK, PORTAL_LINKS, RELATIONS_LINK, TEAM_LINK } from '../private/nav.js';
 import { DrawerSlide, useReducedMotion } from './motion.js';
 import { SearchBox } from './SearchBox.js';
+import { TextSize } from './TextSize.js';
 import { byRole, initialsOf, roleWords } from './people.js';
 import { PageSkeleton } from './ui.js';
 import { Wordmark } from './Wordmark.js';
@@ -403,6 +404,7 @@ export function AppShell(): ReactNode {
         {me.data === undefined ? null : (
           <SearchBox key={me.data.userId} roles={me.data.roles} narrow={narrow} />
         )}
+        {narrow ? null : <TextSize />}
         {/* The name is read again when the owner changes seats: the button that was pressed stays. */}
         {me.data !== undefined || PRIVATE !== null ? (
           <>
@@ -487,6 +489,7 @@ export function AppShell(): ReactNode {
               </Suspense>
             )}
             {navigation(closeDrawer)}
+            <TextSize />
             {me.data !== undefined || PRIVATE !== null ? (
               <div className="pb-drawer-identity">
                 {me.data === undefined ? null : (

@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { generateDataset } from '@pb/synthetic';
+import { STANDARD } from '../src/lib/units.js';
 import { loadDataset, settled, signInAs } from './fixtures.js';
 
 /**
@@ -82,7 +83,9 @@ test('a viewer sees who may read client commitments instead of the table', async
   await expect(page.getByRole('table', { name: 'Schedule of investments' })).toBeVisible();
 });
 
-test("a vehicle's stamp keeps rows 32px and its paper lined up on both pages", async ({ page }) => {
+test("a vehicle's stamp keeps rows at 32px of the design and its paper lined up on both pages", async ({
+  page,
+}) => {
   await signInAs(page, 'viewer.one', d);
   await page.goto('/portfolio/vehicles');
   const rows = page.getByRole('table', { name: 'Vehicles' }).locator('tbody tr');
@@ -96,16 +99,21 @@ test("a vehicle's stamp keeps rows 32px and its paper lined up on both pages", a
       const box = stamp.getBoundingClientRect();
       // Where a row starts is a fraction of a pixel, which leaves its trace in the height.
       const height = Math.round(tr.getBoundingClientRect().height * 1000) / 1000;
-      return [height, Math.round(box.left + box.width / 8 - x)];
+      return [height, Math.abs(Math.round(box.left + box.width / 8 - x))];
     }),
   );
   expect(measured.length).toBeGreaterThan(1);
-  expect(measured).toEqual(measured.map((_, i) => [i < measured.length - 1 ? 33 : 32, 0]));
+  // What the design draws at 32px stands 15/13 larger at the standard text size; a hairline does not.
+  const row = 32 * STANDARD;
+  for (const [i, [height, offset]] of measured.entries()) {
+    expect(height, `row ${i + 1}`).toBeCloseTo(i < measured.length - 1 ? row + 1 : row, 1);
+    expect(offset, `the paper in row ${i + 1}`).toBe(0);
+  }
   await openVehicleFromList(page, CV_FUND);
   const title = await page.getByTestId('vehicle-banner').getByRole('heading').boundingBox();
   const stamp = await page.locator('.pb-vehicles-stamp > svg').boundingBox();
   const paper = (stamp?.x ?? 0) + (stamp?.width ?? 0) / 8;
-  expect(Math.round(paper - (title?.x ?? 0) - (title?.width ?? 0))).toBe(12);
+  expect(Math.round(paper - (title?.x ?? 0) - (title?.width ?? 0))).toBe(Math.round(12 * STANDARD));
 });
 
 test('a sponsor opens from the Sponsors list', async ({ page }) => {

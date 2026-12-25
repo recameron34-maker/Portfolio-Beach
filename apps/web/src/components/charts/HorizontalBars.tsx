@@ -19,7 +19,7 @@ import {
 } from './scale.js';
 import type { ValueKind } from './scale.js';
 import { useSharedDomain } from './shared-scale.js';
-import { useWidth } from './useWidth.js';
+import { drawn, useWidth } from './useWidth.js';
 
 export interface BarDatum {
   label: string;
@@ -63,7 +63,7 @@ export function HorizontalBars({
   testId?: string | undefined;
 }): ReactNode {
   const { axis } = useAmounts();
-  const [ref, width, measured] = useWidth();
+  const [ref, width, measured, scale] = useWidth();
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
   const hasEmphasis = data.some((d) => d.emphasis === true);
   const names = data.map((d) => d.label);
@@ -111,9 +111,7 @@ export function HorizontalBars({
       <div ref={ref} className="pb-chart-canvas">
         <svg
           className="pb-chart-svg"
-          width={width}
-          height={height}
-          viewBox={`0 0 ${width} ${height}`}
+          {...drawn(width, height, scale)}
           role="group"
           aria-label={title}
           data-labels={rows.layout}

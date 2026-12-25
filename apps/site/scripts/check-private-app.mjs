@@ -299,6 +299,18 @@ async function look(person, where) {
     const parts = [main, ...globalThis.document.querySelectorAll('[role="dialog"]')];
     const says = (words) => words.exec(parts.map((part) => part.innerText).join('\n'))?.[0];
     const all = (which) => parts.flatMap((part) => [...part.querySelectorAll(which)]);
+    const texts = parts.flatMap((part) => {
+      const walker = globalThis.document.createTreeWalker(part, globalThis.NodeFilter.SHOW_TEXT);
+      const found = [];
+      while (walker.nextNode()) found.push(walker.currentNode);
+      return found;
+    });
+    const linesOf = (text, { index, 0: { length } }) => {
+      const range = globalThis.document.createRange();
+      range.setStart(text, index);
+      range.setEnd(text, index + length);
+      return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size;
+    };
     return {
       headed: [...main.querySelectorAll('h1')].some((heading) => heading.innerText.trim() !== ''),
       // Against the page itself, which leaves room for a scroll bar where the screen does not.
@@ -323,6 +335,32 @@ async function look(person, where) {
         .flatMap((form) => [...form.querySelectorAll('button')])
         .filter((it) => it.checkVisibility() && it.scrollHeight > it.clientHeight + 3)
         .map((it) => it.innerText.replace(/\s+/g, ' ').trim())[0],
+      // A key figure wider than its cell, which the strip cuts off.
+      clipped: all('.pb-tiles > *')
+        .filter((it) => it.checkVisibility() && it.scrollWidth > it.clientWidth + 1)
+        .map((it) => it.innerText.replace(/\s+/g, ' ').trim())[0],
+      // Words that run out of their column, over the next.
+      spilled: all('td, th')
+        .filter((it) => it.checkVisibility() && it.scrollWidth > it.clientWidth + 1)
+        .map((it) => it.innerText.replace(/\s+/g, ' ').trim())[0],
+      // A figure that goes on in the next line reads as two.
+      broken: texts.flatMap((text) =>
+        [...text.data.matchAll(/[-$(]*\d{1,3}(?:,\d{3})+(?:\.\d+)?\)?|\d+\.\d+[%x]/g)]
+          .filter((figure) => linesOf(text, figure) > 1)
+          .map(([figure]) => figure),
+      )[0],
+      // Two of the words and controls of the top bar, one over the other.
+      crowded: [
+        ...globalThis.document.querySelectorAll('.pb-topbar :is(a, button, .pb-topbar-user)'),
+      ]
+        .filter((it) => it.checkVisibility() && it.getBoundingClientRect().width > 0)
+        .map((it) => ({
+          name: it.innerText.trim() || it.ariaLabel,
+          at: it.getBoundingClientRect(),
+        }))
+        .flatMap((it, i, bar) =>
+          i > 0 && it.at.left < bar[i - 1].at.right - 1 ? [`${bar[i - 1].name} / ${it.name}`] : [],
+        )[0],
       odd: says(/\bundefined\b|\bNaN\b|\bnull\b|\[object Object\]/),
       unnamed: all('input, select, textarea').filter(
         (it) =>
@@ -343,6 +381,10 @@ async function look(person, where) {
   if (seen.sideways > 0) wrong.push(`${String(seen.sideways)} px wider than the screen`);
   if (seen.over !== undefined) wrong.push(`its form is ${seen.over}`);
   if (seen.cut !== undefined) wrong.push(`a button cuts off its words: "${seen.cut}"`);
+  if (seen.clipped !== undefined) wrong.push(`a figure is cut off in its cell: "${seen.clipped}"`);
+  if (seen.spilled !== undefined) wrong.push(`"${seen.spilled}" runs over the next column`);
+  if (seen.broken !== undefined) wrong.push(`the figure ${seen.broken} is broken over two lines`);
+  if (seen.crowded !== undefined) wrong.push(`the top bar has no room: ${seen.crowded}`);
   if (seen.unnamed > 0) wrong.push(`fields without a name: ${String(seen.unnamed)}`);
   if (seen.odd !== undefined) wrong.push(`it says "${seen.odd}"`);
   if (seen.missing !== undefined) wrong.push(`it says "${seen.missing}"`);
@@ -717,6 +759,47 @@ const outOfReach = (page) =>
   });
 
 /**
+ * Opens every list of the form or page before the person and looks at it. A list opens under its
+ * field or over it: never beside it, at the far end of the page, and never out of the window. And
+ * the page stays where it is.
+ */
+async function openLists(person, where) {
+  const { page } = person;
+  // The page behind a panel is out of reach, and its lists with it. A plain list is the browser's.
+  const lists = page.getByRole('combobox').and(page.locator('[role="combobox"]'));
+  for (const list of await lists.all()) {
+    if (!(await list.isVisible()) || !(await list.isEnabled())) continue;
+    await list.scrollIntoViewIfNeeded();
+    const before = await page.evaluate(() => globalThis.scrollY);
+    await list.click();
+    // One that takes several answers opens as a menu of things to tick.
+    const choices = page.getByRole('listbox').or(page.getByRole('menu')).first();
+    // What is typed freely only suggests: with nothing on record like it, no list opens.
+    const isTyped = await list.evaluate((it) => it.matches('input'));
+    const nothing = page.locator('[role="listbox"]:not(:has([role="option"]))');
+    await (isTyped ? choices.or(nothing).first() : choices).waitFor({ state: 'attached' });
+    if (isTyped && !(await choices.isVisible()) && (await nothing.count()) > 0) continue;
+    await choices.waitFor();
+    await look(person, `a list of ${where}`);
+    const fault = await list.evaluate((it, scrolled) => {
+      const field = (it.closest('.fui-Dropdown, .fui-Combobox') ?? it).getBoundingClientRect();
+      const box = globalThis.document
+        .querySelector('[role="listbox"], [role="menu"]')
+        .getBoundingClientRect();
+      if (Math.abs(globalThis.scrollY - scrolled) > 1) return 'the page jumps when a list opens';
+      if (box.left >= field.right - 1 || box.right <= field.left + 1)
+        return 'a list opens beside its field';
+      return box.top < -1 || box.bottom > globalThis.innerHeight + 1
+        ? 'a list opens out of the window'
+        : null;
+    }, before);
+    if (fault !== null) wrongHere(where, fault);
+    await page.keyboard.press('Escape');
+    await choices.waitFor({ state: 'hidden' });
+  }
+}
+
+/**
  * Opens every form that the page has a button for, looks at it with each of its lists open, and
  * leaves it by its Cancel. The buttons of a record stand on each of its tabs: `opened` holds what
  * was opened before, and is not opened again.
@@ -750,28 +833,15 @@ async function everyForm(person, address, opened) {
     const what = await answer;
     if (what !== 'a form') {
       if (what === 'nothing') wrongHere(where, 'it opens no form');
-      if (what === 'a page') await look(person, where);
+      if (what === 'a page') {
+        await look(person, where);
+        await openLists(person, where);
+      }
       await go(person, address);
       continue;
     }
     await look(person, where);
-    // The page behind a panel is out of reach, and its lists with it. A plain list is the browser's.
-    const lists = page.getByRole('combobox').and(page.locator('[role="combobox"]'));
-    for (const list of await lists.all()) {
-      if (!(await list.isVisible()) || !(await list.isEnabled())) continue;
-      await list.click();
-      // One that takes several answers opens as a menu of things to tick.
-      const choices = page.getByRole('listbox').or(page.getByRole('menu')).first();
-      // What is typed freely only suggests: with nothing on record like it, no list opens.
-      const isTyped = await list.evaluate((it) => it.matches('input'));
-      const nothing = page.locator('[role="listbox"]:not(:has([role="option"]))');
-      await (isTyped ? choices.or(nothing).first() : choices).waitFor({ state: 'attached' });
-      if (isTyped && !(await choices.isVisible()) && (await nothing.count()) > 0) continue;
-      await choices.waitFor();
-      await look(person, `a list of ${where}`);
-      await page.keyboard.press('Escape');
-      await choices.waitFor({ state: 'hidden' });
-    }
+    await openLists(person, where);
     try {
       await leave.click({ timeout: 10_000 });
     } catch (error) {
@@ -884,13 +954,33 @@ async function onPhone(phone) {
   const addresses = await menuOf(page);
   await menu.getByRole('link', { name: 'Portfolio', exact: true }).click();
   await main.getByRole('heading', { level: 1, name: 'Portfolio' }).waitFor();
+  // The longest form that is a page of its own: the lists at its end stand far down the page.
+  await go(phone, '/pipeline');
+  await main.getByRole('button', { name: 'New opportunity' }).first().click();
+  await main.getByRole('heading', { level: 1, name: 'New opportunity' }).waitFor();
+  await openLists(phone, '"New opportunity" on a phone');
   return everyPage(phone, addresses, (address) => look(phone, `${address} on a phone`));
 }
 
-/** A colleague who may only read: the same figures, and nothing to change on any page. */
+/** Sits at a small screen and chooses the largest text, as whoever needs it does. */
+async function withTheLargestText({ page }) {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByRole('button', { name: 'Text size' }).click();
+  await page.getByRole('menuitemradio', { name: 'Largest' }).click();
+  await page.keyboard.press('Escape');
+  const rem = await page.evaluate(() =>
+    Number.parseFloat(
+      globalThis.getComputedStyle(globalThis.document.documentElement).fontSize,
+    ).toFixed(1),
+  );
+  assert.equal(rem, '20.8', 'the largest text size does not hold');
+}
+
+/** A colleague who may only read, with the largest text: the same figures, and nothing to change on any page. */
 async function asReader(reader, office, link) {
   const { page, main, context } = reader;
   await signIn(reader, office, { link });
+  await withTheLargestText(reader);
   await holdHome(reader, 'a colleague who may only read');
   await logoIn(page.getByRole('banner'));
   // What was given to them before they came is theirs: in their own work and in their own week.

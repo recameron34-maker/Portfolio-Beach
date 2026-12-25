@@ -7,7 +7,9 @@
 /* The ledger look's tokens (decision 0026, docs/06 sections 1, 2 and 5). Every size, space, radius
    and duration below is written by its name; a px value elsewhere is a rule or a fixed geometry. */
 :root {
-  --pb-header-h: 44px;
+  --pb-header-h: 43px;
+  /* A field: a line of words and the room a button has around it. */
+  --pb-field-h: calc(20px + 12 * 1px);
   --pb-nav-w: 224px;
 
   /* Shape: 2px on identifiers and focus outlines, 4px on controls and notices, 6px on dialogs. */
@@ -42,7 +44,7 @@
   --pb-text-md-lh: 20px;
   --pb-text-lg: 14px; /* section titles */
   --pb-text-lg-lh: 20px;
-  --pb-text-xl: 16px; /* dialog titles; on a touch screen, what is typed in a field */
+  --pb-text-xl: 16px; /* dialog titles */
   --pb-text-xl-lh: 24px;
   --pb-text-title: 20px; /* page titles */
   --pb-text-title-lh: 28px;
@@ -52,6 +54,9 @@
   --pb-text-prose-lh: 22px;
   --pb-text-name: 19px; /* the wordmark's name */
   --pb-text-name-lh: 24px;
+  /* Words inside a drawing, which is made larger as a whole (components/charts/useWidth.ts). */
+  --pb-drawn-xs: calc(11 * 1px);
+  --pb-drawn-sm: calc(12 * 1px);
   --pb-text-greeting: 22px; /* the greeting under the sign-in postcard */
   --pb-text-greeting-lh: 28px;
 
@@ -83,7 +88,6 @@ body,
   background: var(--pb-bg);
   color: var(--pb-text);
   font-family: var(--pb-font-ui);
-  font-size: var(--pb-text-md);
   line-height: var(--pb-text-md-lh);
   /* Plex sets every digit on one width already; this keeps figures in columns in the fallback faces. */
   font-variant-numeric: tabular-nums lining-nums;
@@ -92,12 +96,26 @@ body,
 }
 /* Fluent's provider paints its own element in the colour of a control's ground, which is the card:
    the page under it is limestone, so the provider paints nothing (the id outranks its class). */
+body {
+  font-size: var(--pb-text-md);
+}
 #root > .fui-FluentProvider {
   background-color: transparent;
 }
 /* The scrollbar's room is kept even when a dialog stops the page scrolling, so nothing shifts. */
 html {
   scrollbar-gutter: stable;
+}
+/* The text size a person chose (app/text-size.ts, decision 0045) makes the rem, and the build
+   writes every length of these styles in rem. On a phone, where a line holds few words, a size
+   above the standard takes half the step; paper is printed as the design is drawn. */
+:root {
+  font-size: calc(100% * var(--pb-text-size, 1));
+}
+@media (max-width: 760px) {
+  :root {
+    font-size: calc(100% * min(var(--pb-text-size, 1), (1 + var(--pb-text-size, 1)) / 2));
+  }
 }
 * {
   box-sizing: border-box;
@@ -342,9 +360,44 @@ p:last-child {
   padding: 0 var(--pb-space-6);
   background: var(--pb-bg);
   border-bottom: 1px solid var(--pb-hairline);
+  container: pb-topbar / inline-size;
 }
 .pb-topbar-spacer {
   flex: 1 0 0;
+}
+/* The bar in its own measure: its room against the size the words were chosen in (decision 0045).
+   With less of it a control keeps its picture; its name stays for a screen reader and as its title. */
+@container pb-topbar (max-width: 60rem) {
+  .pb-text-size .pb-topbar-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+@container pb-topbar (max-width: 46rem) {
+  .pb-search-open .pb-topbar-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .pb-topbar .fui-Button.pb-search-open {
+    min-width: 0;
+  }
+  .pb-topbar :is(.pb-initials, .pb-private-firm) {
+    display: none;
+  }
+}
+/* On a phone the name is all that says who is signed in, and it is cut short where it must be. */
+@media (min-width: 761px) {
+  @container pb-topbar (max-width: 46rem) {
+    .pb-topbar-user {
+      display: none;
+    }
+  }
 }
 
 /* The prototype marker: a watch dot and "Prototype", then the data rule, cut short if it must be
@@ -410,6 +463,26 @@ p:last-child {
   white-space: nowrap;
   font-weight: 500;
 }
+/* The kit fixes the height of a field at 32px, whatever the size of the words in it. It grows with
+   them, as a button and a list do, so a row of a form is one height at every text size. */
+:is(.fui-Input, .fui-Combobox, .fui-Dropdown, .fui-Select > select):not(.pb-table *) {
+  min-height: var(--pb-field-h);
+}
+/* A box to type in has a width of its own from the browser, which grows with its words: in a narrow
+   column it takes the room there is. */
+.fui-Combobox__input {
+  min-width: 0;
+}
+/* What the kit hangs its lists on. When a list opens, the kit goes upwards from the first choice to
+   what scrolls, and scrolls that to the choice, before the list stands in its place: where the page
+   is a part of a px higher than it says, the page jumped to its top. With this dot, which nobody
+   sees, it stops here, where nothing scrolls. */
+body > .fui-FluentProvider::before {
+  content: '';
+  position: absolute;
+  width: 1px;
+  height: 1px;
+}
 /* Fluent's Dropdown keeps its behaviour; two classes here outrank its one-class styles. */
 .fui-Dropdown.pb-user-switcher {
   min-width: 0;
@@ -436,6 +509,7 @@ p:last-child {
   font-weight: 500;
   color: var(--pb-muted-strong);
 }
+.fui-Button.pb-text-size,
 .fui-Button.pb-topbar-signout {
   flex: none;
   min-width: 0;
@@ -502,6 +576,7 @@ p:last-child {
   color: var(--pb-muted-strong);
 }
 .pb-search-results {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
@@ -1276,13 +1351,6 @@ p:last-child {
 }
 .pb-table tr.is-selected > :first-child {
   box-shadow: inset 2px 0 0 var(--pb-brand-accent);
-}
-/* On that tint the watch ink falls to 4.42:1, under the 4.5:1 a word needs (the good and the bad
-   inks hold 5.65:1): there a watch word takes the text colour, and the dot beside it keeps the
-   tone. */
-.pb-table tr.is-selected .pb-badge-watch,
-.pb-table tr.is-selected .pb-status-watch {
-  color: var(--pb-text);
 }
 .pb-table td.num,
 .pb-table th.num {
@@ -3203,7 +3271,7 @@ p:last-child {
 }
 @media (max-width: 760px) {
   :root {
-    --pb-header-h: 48px;
+    --pb-header-h: calc(48 * 1px); /* room for a finger's 44px: it does not grow with the words */
     --pb-text-fig: 20px;
     --pb-text-fig-lh: 26px;
   }
@@ -3326,6 +3394,7 @@ p:last-child {
      last tab, or before the first, that takes no room of its own). The chevron is there even when
      the next tab starts right at the edge, where a fade alone would show nothing. */
   .pb-tabs {
+    position: relative;
     flex-wrap: nowrap;
     overflow-x: auto;
   }
@@ -3377,6 +3446,9 @@ p:last-child {
 }
 /* Controls a finger can hit: 44px tall on a touch screen or a phone. */
 @media (pointer: coarse), (max-width: 760px) {
+  :root {
+    --pb-field-h: 44px;
+  }
   .pb-main .fui-Button,
   .pb-drawer .fui-Button,
   .pb-tabs a,
@@ -3439,21 +3511,7 @@ p:last-child {
      field is as tall as the buttons beside it; one in a table keeps its row's line. */
   :is(input, textarea, select):not([type='checkbox'], [type='radio'], [type='file']),
   .fui-Dropdown > .fui-Dropdown__button {
-    font-size: var(--pb-text-xl);
-  }
-  .fui-Input,
-  .fui-Combobox,
-  .fui-Dropdown,
-  .fui-Select,
-  .fui-Select > select {
-    min-height: 44px;
-  }
-  .pb-table .fui-Input,
-  .pb-table .fui-Combobox,
-  .pb-table .fui-Dropdown,
-  .pb-table .fui-Select,
-  .pb-table .fui-Select > select {
-    min-height: 0;
+    font-size: max(calc(16 * 1px), var(--pb-text-md));
   }
 }
 @media (max-width: 560px) {
@@ -3518,6 +3576,9 @@ p:last-child {
   }
 }
 @media print {
+  :root {
+    font-size: calc(100% * 13 / 15);
+  }
   .pb-rail,
   .pb-topbar,
   .pb-skip,

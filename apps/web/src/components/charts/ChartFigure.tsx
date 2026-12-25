@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { DataLine16Regular, Table16Regular } from '@fluentui/react-icons';
 import { MOTION, useReducedMotion } from '../motion.js';
 import { TableWrap } from '../TableWrap.js';
+import { useDrawnScale } from './useWidth.js';
 
 export interface SeriesKey {
   name: string;
@@ -108,6 +109,8 @@ export function ChartFigure({
     };
   }, [phase]);
 
+  /** The words over a chart are placed in the drawing's px. */
+  const scale = useDrawnScale();
   const toggle = (): void => {
     setSwapped(true);
     setShowTable((v) => !v);
@@ -204,7 +207,7 @@ export function ChartFigure({
             <div
               className="pb-chart-tooltip"
               role="tooltip"
-              style={{ left: tooltip.left, top: tooltip.top }}
+              style={{ left: tooltip.left * scale, top: tooltip.top * scale }}
             >
               <div className="pb-chart-tooltip-title">{tooltip.title}</div>
               {tooltip.rows.map((r) => (

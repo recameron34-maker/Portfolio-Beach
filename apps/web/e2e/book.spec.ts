@@ -161,7 +161,8 @@ const dialogClosed = async (page: Page): Promise<void> => {
 
 for (const width of [1280, 360]) {
   test.describe(`the book at ${width} pixels wide`, () => {
-    test.use({ viewport: { width, height: width === 1280 ? 900 : 740 } });
+    const height = width === 1280 ? 900 : 740;
+    test.use({ viewport: { width, height } });
 
     test('files are chosen, read and checked @a11y', async ({ page }) => {
       test.setTimeout(180_000);
@@ -499,16 +500,20 @@ for (const width of [1280, 360]) {
       await page.keyboard.press('Escape');
       await expect(lacked).toHaveCount(0);
       // The last answer takes the line under the buttons away: nothing moves, not even here at the
-      // top of the page, where it cannot be scrolled back.
+      // top of the page, where it cannot be scrolled back. The window is tall enough to show both.
+      const tall = 900;
+      await page.setViewportSize({ width, height: tall });
       await page.getByRole('button', { name: 'Take them as printed' }).press('Enter');
       const about = page.getByRole('button', { name: /^Trial Harbor Services in/ });
       const place = async (): Promise<number> => (await about.boundingBox())?.y ?? Number.NaN;
       await about.focus();
       await page.evaluate(() => window.scrollTo(0, 0));
       const before = await place();
+      expect(before, 'what is pressed is in sight').toBeLessThan(tall);
       await page.keyboard.press('Enter');
       await expect(page.getByRole('button', { name: 'Add to the book' })).toBeEnabled();
       expect(await place()).toBeCloseTo(before, 0);
+      await page.setViewportSize({ width, height });
       await back();
       await open(FILES.report);
       await page

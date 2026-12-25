@@ -261,6 +261,7 @@
   .pb-pkg-sheets {
     flex-wrap: nowrap;
     overflow-x: auto;
+    position: relative;
     scrollbar-width: none;
     background:
       linear-gradient(to right, var(--pb-ground), var(--pb-ground)) left center / var(--pb-space-5)

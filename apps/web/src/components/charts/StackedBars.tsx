@@ -17,7 +17,7 @@ import {
   valueLabelPosition,
 } from './scale.js';
 import type { ValueKind } from './scale.js';
-import { useWidth } from './useWidth.js';
+import { drawn, useWidth } from './useWidth.js';
 
 export interface StackSegment {
   name: string;
@@ -66,7 +66,7 @@ export function StackedBars({
   testId?: string | undefined;
 }): ReactNode {
   const { axis } = useAmounts();
-  const [ref, width, measured] = useWidth();
+  const [ref, width, measured, scale] = useWidth();
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
   const totals = data.map((d) => d.segments.reduce((s, seg) => s + Math.max(0, seg.value), 0));
   const ticks = niceTicks(0, Math.max(0, ...totals), 4);
@@ -114,9 +114,7 @@ export function StackedBars({
       <div ref={ref} className="pb-chart-canvas">
         <svg
           className="pb-chart-svg"
-          width={width}
-          height={height}
-          viewBox={`0 0 ${width} ${height}`}
+          {...drawn(width, height, scale)}
           role="group"
           aria-label={title}
         >
