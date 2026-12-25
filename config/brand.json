@@ -32,6 +32,95 @@
     ],
     "chartMuted": "#C6BCAB"
   },
+  "looks": [
+    {
+      "key": "navy",
+      "name": "Navy and ivory",
+      "about": "A deep navy menu beside ivory pages, with soft white cards.",
+      "dark": false,
+      "colors": { "ui": { "bg": "#F4F0E8", "card": "#FFFDF9" } },
+      "cards": "lifted",
+      "menu": {
+        "top": "#1B2E46",
+        "foot": "#13223A",
+        "edge": "#13223A",
+        "name": "#F6F0E3",
+        "words": "#E6DFD0",
+        "icon": "#B9C4D0",
+        "label": "#CDB88A",
+        "current": "#FFFFFF",
+        "currentIcon": "#E5CB94",
+        "wash": "#D9BE86"
+      }
+    },
+    {
+      "key": "linen",
+      "name": "Light linen",
+      "about": "Light all over: white cards on pale linen, and a menu in the color of the page.",
+      "dark": false,
+      "colors": { "ui": { "bg": "#FBF9F5", "card": "#FFFFFF", "border": "#DDD6C9" } },
+      "cards": "ringed",
+      "menu": {
+        "top": "#FBF9F5",
+        "foot": "#FBF9F5",
+        "edge": "#E6DFD2",
+        "name": "#1A2C42",
+        "words": "#35455A",
+        "icon": "#7A6B4C",
+        "label": "#6B5D40",
+        "current": "#1A2C42",
+        "currentIcon": "#6B5D40",
+        "wash": "#B39159"
+      }
+    },
+    {
+      "key": "evening",
+      "name": "Evening",
+      "about": "Ivory words on deep navy, for a dim room and for eyes that find white pages bright.",
+      "dark": true,
+      "colors": {
+        "brand": {
+          "primary": "#D9BE86",
+          "accent": "#7FAACF",
+          "sand": "#0C1522",
+          "brass": "#CDAE74"
+        },
+        "ui": {
+          "bg": "#101B2A",
+          "card": "#182638",
+          "text": "#EEE7D9",
+          "muted": "#C4C2B9",
+          "border": "#3A4D66"
+        },
+        "status": { "good": "#86BC9A", "watch": "#DDA94A", "bad": "#E89C8A" },
+        "chartSeries": [
+          "#5B9BD5",
+          "#C98C33",
+          "#22A892",
+          "#DE7152",
+          "#9887EF",
+          "#5FA846",
+          "#DB6A9B",
+          "#B07A3A"
+        ],
+        "chartMuted": "#5C6E85"
+      },
+      "wash": "#8FB4DA",
+      "cards": "ringed",
+      "menu": {
+        "top": "#0C1522",
+        "foot": "#0C1522",
+        "edge": "#1B2A3D",
+        "name": "#F6F0E3",
+        "words": "#D9D3C6",
+        "icon": "#9FB1C4",
+        "label": "#CDB88A",
+        "current": "#FFFFFF",
+        "currentIcon": "#E5CB94",
+        "wash": "#D9BE86"
+      }
+    }
+  ],
   "marks": {
     "ink": "#1A2C42",
     "inkLift": "#2B4262",

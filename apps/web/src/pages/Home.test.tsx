@@ -16,8 +16,11 @@ import {
   watchlistFixture,
   withoutFiguresFixture,
 } from '../test/fixtures.js';
+import { opportunityPageFixture } from '../test/fixtures-pipeline.js';
+import { mockBookApi } from '../test/book-api.js';
 import { renderWithQuery } from '../test/render.js';
-import { homeRows, ROLE_FOCUS } from '../lib/role-focus.js';
+import { homeChoice } from '../lib/home-cards.js';
+import { ROLE_FOCUS } from '../lib/role-focus.js';
 import { HomePage } from './Home.js';
 
 vi.mock('@tanstack/react-router', async () =>
@@ -35,6 +38,7 @@ const routes = (): MockRoutes => ({
 describe('home dashboard', () => {
   afterEach(() => {
     cleanup();
+    homeChoice.forget();
     vi.restoreAllMocks();
   });
 
@@ -270,7 +274,7 @@ describe('home dashboard', () => {
   });
 
   it.each([
-    ['operations', ['home-work', 'home-capital', 'home-tiles', 'home-attention', 'home-exposure']],
+    ['operations', ['home-work', 'home-capital', 'home-tiles', 'home-exposure', 'home-attention']],
     ['approver', ['home-work', 'home-tiles', 'home-attention', 'home-capital', 'home-exposure']],
   ] as const)('orders the page for %s as its focus says', async (role, order) => {
     mockApi({
@@ -336,25 +340,93 @@ describe('home dashboard', () => {
     expect(screen.queryByText(/late figures/i)).not.toBeInTheDocument();
   });
 
-  it('pairs half-width cards that follow each other, and gives every other section its own row', () => {
-    expect(homeRows(['work', 'tiles', 'attention', 'capital', 'charts', 'dataHealth'])).toEqual([
-      ['work'],
-      ['tiles'],
-      ['attention', 'capital'],
-      ['charts'],
-      ['dataHealth'],
-    ]);
-    expect(homeRows(['work', 'capital', 'dataHealth', 'tiles', 'attention', 'charts'])).toEqual([
-      ['work'],
-      ['capital', 'dataHealth'],
-      ['tiles'],
-      ['attention'],
-      ['charts'],
-    ]);
-    expect(homeRows(['attention', 'capital', 'dataHealth'])).toEqual([
-      ['attention', 'capital'],
-      ['dataHealth'],
-    ]);
+  it('shows the cards a person chose, in their order, whatever their role', async () => {
+    homeChoice.set(['deals', 'tiles', 'sectors', 'sponsors']);
+    mockApi({
+      ...routes(),
+      '/api/v1/opportunities?limit=200': ok(opportunityPageFixture()),
+    });
+    renderWithQuery(<HomePage />);
+    const deals = await screen.findByTestId('home-deals');
+    const tiles = screen.getByTestId('home-tiles');
+    expect(deals.compareDocumentPosition(tiles) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Exposure by sector' })).toBeVisible();
+    expect(screen.getByRole('heading', { level: 2, name: 'Exposure by sponsor' })).toBeVisible();
+    for (const id of ['home-work', 'home-attention', 'home-exposure'])
+      expect(screen.queryByTestId(id)).not.toBeInTheDocument();
+  });
+
+  it('says so when a person hid every card, and leads to where they are', async () => {
+    homeChoice.set([]);
+    mockApi(routes());
+    renderWithQuery(<HomePage />);
+    expect(await screen.findByTestId('home-empty')).toHaveTextContent(
+      'You chose no card for this page',
+    );
+    expect(screen.getByRole('link', { name: 'Change this page' })).toHaveAttribute(
+      'href',
+      '/preferences',
+    );
+  });
+
+  it('shows the deals of a team that holds nothing yet, when a person chose them', async () => {
+    homeChoice.set(['deals', 'tiles', 'attention']);
+    mockBookApi({
+      roles: ['operations'],
+      empty: true,
+      others: {
+        '/api/v1/analytics/summary': analyticsFixture({
+          activeInvestments: 0,
+          realizedInvestments: 0,
+        }),
+        '/api/v1/opportunities': opportunityPageFixture(),
+      },
+    });
+    renderWithQuery(<HomePage />);
+    expect(await screen.findByTestId('home-deals')).toBeInTheDocument();
+    expect(screen.getByTestId('start-here')).toBeInTheDocument();
+    // What rests on positions has nothing to show, and the way to fill the portal stands there.
+    expect(screen.queryByTestId('home-tiles')).toBeNull();
+    expect(screen.queryByTestId('home-attention')).toBeNull();
+  });
+
+  it('says once that the figures cannot be read, whichever of their cards a person chose', async () => {
+    homeChoice.set(['deals', 'sectors', 'trend', 'exposure']);
+    mockApi({
+      ...routes(),
+      '/api/v1/analytics/summary': failing(501, '/api/v1/analytics/summary'),
+      '/api/v1/opportunities?limit=200': ok(opportunityPageFixture()),
+    });
+    renderWithQuery(<HomePage />);
+    expect(await screen.findByTestId('home-deals')).toBeInTheDocument();
+    expect(await screen.findAllByText(/^Portfolio analytics/)).toHaveLength(1);
+  });
+
+  it('draws the largest of many sponsors, and says how many there are', async () => {
+    homeChoice.set(['sponsors']);
+    const summary = analyticsFixture();
+    const [bucket] = summary.exposures.sponsor;
+    if (bucket === undefined) throw new Error('the fixture has one');
+    mockApi({
+      ...routes(),
+      '/api/v1/analytics/summary': ok({
+        ...summary,
+        exposures: {
+          ...summary.exposures,
+          sponsor: Array.from({ length: 15 }, (_, i) => ({
+            ...bucket,
+            key: `sponsor ${String(i)}`,
+            label: `Example Partners ${String(i + 1)}`,
+            nav: `${String(i + 1)}000000.00`,
+          })),
+        },
+      }),
+    });
+    renderWithQuery(<HomePage />);
+    const chart = await screen.findByTestId('home-sponsors');
+    expect(chart).toHaveTextContent('Example Partners 15');
+    expect(chart).not.toHaveTextContent('Example Partners 3$');
+    expect(screen.getByText(/^The 12 largest of 15 sponsors\./)).toBeInTheDocument();
   });
 
   it('degrades the capital activity card to an empty state when the endpoint is not implemented', async () => {

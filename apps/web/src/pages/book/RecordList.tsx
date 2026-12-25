@@ -12,7 +12,7 @@ import { ListBar } from '../../components/ListBar.js';
 import { ListSearch } from '../../components/ListSearch.js';
 import { RecordLogo } from '../../components/RecordLogo.js';
 import { TableWrap } from '../../components/TableWrap.js';
-import { EmptyLine, KeyValueTable, PageHeader, RowsSkeleton } from '../../components/ui.js';
+import { Card, EmptyLine, KeyValueTable, PageHeader, RowsSkeleton } from '../../components/ui.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { dayOf } from '../../lib/day.js';
@@ -232,87 +232,91 @@ function RecordList({ kind, roles }: { kind: BookKind; roles: readonly string[] 
         actions={mayEnter ? add : undefined}
       />
       <ActionStatus latest={log.latest} testId="record-status" />
-      {isEmpty ? (
-        <>
-          <EmptyLine title={`No ${lowerFirst(plural)} on record yet`} />
-          <AddFilesLine />
-        </>
-      ) : (
-        <ListBar
-          file={
-            shown === 0
-              ? null
-              : tableFile(
-                  'records',
-                  (all) => recordColumns(kind, all),
-                  () =>
-                    everyRow(list.data?.pages ?? [], (cursor) => recordsPage(kind, sought, cursor)),
-                  {
-                    ...underFilters('records', { kind, ...address }, { kind: () => plural }),
-                    title: plural,
-                  },
-                )
-          }
-          busy={isSearching}
-          count={
-            <span aria-live="polite">
-              {list.isPending || list.isError
-                ? ''
-                : isSearching
-                  ? 'Searching'
-                  : shown === 0
-                    ? ''
-                    : howMany(kind, shown, sought, list.hasNextPage)}
-            </span>
-          }
-        >
-          <ListSearch
-            label="Search by name"
-            className="pb-w-l"
-            words={sought}
-            narrowBy={narrowBy}
-          />
-        </ListBar>
-      )}
-      {list.isPending ? (
-        <RowsSkeleton rows={8} label={`Loading the ${lowerFirst(plural)}`} />
-      ) : list.isError && !list.isFetchNextPageError ? (
-        <CouldNotLoad query={list} subject={plural} />
-      ) : isEmpty ? null : shown === 0 ? (
-        <EmptyLine
-          title={`No ${lowerFirst(label)} matches "${sought}"`}
-          detail="Clear the search to see all of them."
-        />
-      ) : (
-        <div className="pb-book-group" ref={table} onFocus={onFocus} onKeyDown={onKeyDown}>
-          <RecordTable
-            kind={kind}
-            records={records}
-            sought={sought}
-            open={open?.id ?? null}
-            stop={stop}
+      <Card>
+        {isEmpty ? (
+          <>
+            <EmptyLine title={`No ${lowerFirst(plural)} on record yet`} />
+            <AddFilesLine />
+          </>
+        ) : (
+          <ListBar
+            file={
+              shown === 0
+                ? null
+                : tableFile(
+                    'records',
+                    (all) => recordColumns(kind, all),
+                    () =>
+                      everyRow(list.data?.pages ?? [], (cursor) =>
+                        recordsPage(kind, sought, cursor),
+                      ),
+                    {
+                      ...underFilters('records', { kind, ...address }, { kind: () => plural }),
+                      title: plural,
+                    },
+                  )
+            }
             busy={isSearching}
-            onOpen={setOpen}
+            count={
+              <span aria-live="polite">
+                {list.isPending || list.isError
+                  ? ''
+                  : isSearching
+                    ? 'Searching'
+                    : shown === 0
+                      ? ''
+                      : howMany(kind, shown, sought, list.hasNextPage)}
+              </span>
+            }
+          >
+            <ListSearch
+              label="Search by name"
+              className="pb-w-l"
+              words={sought}
+              narrowBy={narrowBy}
+            />
+          </ListBar>
+        )}
+        {list.isPending ? (
+          <RowsSkeleton rows={8} label={`Loading the ${lowerFirst(plural)}`} />
+        ) : list.isError && !list.isFetchNextPageError ? (
+          <CouldNotLoad query={list} subject={plural} inline />
+        ) : isEmpty ? null : shown === 0 ? (
+          <EmptyLine
+            title={`No ${lowerFirst(label)} matches "${sought}"`}
+            detail="Clear the search to see all of them."
           />
-          {shown > 1 ? <RowKeysHint /> : null}
-          {list.isFetchNextPageError ? (
-            <UnavailableState error={list.error} subject="The rest of the list" inline />
-          ) : null}
-          {list.hasNextPage ? (
-            <p>
-              <Button
-                disabledFocusable={list.isFetchingNextPage}
-                onClick={() => {
-                  goOn();
-                  void list.fetchNextPage();
-                }}
-              >
-                {list.isFetchingNextPage ? 'Loading more' : 'Show more'}
-              </Button>
-            </p>
-          ) : null}
-        </div>
-      )}
+        ) : (
+          <div className="pb-book-group" ref={table} onFocus={onFocus} onKeyDown={onKeyDown}>
+            <RecordTable
+              kind={kind}
+              records={records}
+              sought={sought}
+              open={open?.id ?? null}
+              stop={stop}
+              busy={isSearching}
+              onOpen={setOpen}
+            />
+            {shown > 1 ? <RowKeysHint /> : null}
+            {list.isFetchNextPageError ? (
+              <UnavailableState error={list.error} subject="The rest of the list" inline />
+            ) : null}
+            {list.hasNextPage ? (
+              <p>
+                <Button
+                  disabledFocusable={list.isFetchingNextPage}
+                  onClick={() => {
+                    goOn();
+                    void list.fetchNextPage();
+                  }}
+                >
+                  {list.isFetchingNextPage ? 'Loading more' : 'Show more'}
+                </Button>
+              </p>
+            ) : null}
+          </div>
+        )}
+      </Card>
       {open === null ? null : mayEnter ? (
         <RecordPanel
           key={open.id}

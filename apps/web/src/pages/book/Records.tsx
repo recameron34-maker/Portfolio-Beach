@@ -7,7 +7,7 @@ import { BOOK_KIND_SPECS } from '@pb/validation';
 import { previewMode } from '../../app/env.js';
 import { meQuery } from '../../app/queries.js';
 import { TableWrap } from '../../components/TableWrap.js';
-import { EmptyLine, PageHeader } from '../../components/ui.js';
+import { Card, EmptyLine, PageHeader } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
 import { privateMode } from '../../app/env.js';
 import { joinList } from '../../lib/format.js';
@@ -160,41 +160,43 @@ function Kinds({ roles, log }: { roles: readonly string[]; log: ActionLog }): Re
       {counts.isError ? (
         <CouldNotLoad query={counts} subject="The number of records" inline />
       ) : null}
-      <TableWrap
-        label="Kinds of record"
-        busy={counts.isPending}
-        file={tableFile(
-          'record_kinds',
-          [
-            ['Kind', 'text', (kind) => BOOK_KIND_SPECS[kind].plural],
-            ['What it holds', 'text', (kind) => BOOK_KIND_SPECS[kind].says],
-            ['On record', 'count', (kind) => onRecord.get(kind)],
-          ],
-          groups.flatMap(({ kinds }) => kinds),
-        )}
-      >
-        <table className="pb-table pb-record-kinds" aria-label="Kinds of record">
-          <KindHeads />
-          {groups.map(({ name, kinds }) => (
-            <tbody key={name}>
-              <tr className="pb-group-row">
-                <th colSpan={3} scope="rowgroup">
-                  {name}
-                </th>
-              </tr>
-              {kinds.map(lineOf)}
-            </tbody>
-          ))}
-        </table>
-      </TableWrap>
-      {none.length === 0 ? null : (
-        <Folded title={NONE_YET} about={noneWords(none)}>
-          <table className="pb-table pb-record-kinds" aria-label={NONE_YET}>
+      <Card>
+        <TableWrap
+          label="Kinds of record"
+          busy={counts.isPending}
+          file={tableFile(
+            'record_kinds',
+            [
+              ['Kind', 'text', (kind) => BOOK_KIND_SPECS[kind].plural],
+              ['What it holds', 'text', (kind) => BOOK_KIND_SPECS[kind].says],
+              ['On record', 'count', (kind) => onRecord.get(kind)],
+            ],
+            groups.flatMap(({ kinds }) => kinds),
+          )}
+        >
+          <table className="pb-table pb-record-kinds" aria-label="Kinds of record">
             <KindHeads />
-            <tbody>{none.map(lineOf)}</tbody>
+            {groups.map(({ name, kinds }) => (
+              <tbody key={name}>
+                <tr className="pb-group-row">
+                  <th colSpan={3} scope="rowgroup">
+                    {name}
+                  </th>
+                </tr>
+                {kinds.map(lineOf)}
+              </tbody>
+            ))}
           </table>
-        </Folded>
-      )}
+        </TableWrap>
+        {none.length === 0 ? null : (
+          <Folded title={NONE_YET} about={noneWords(none)}>
+            <table className="pb-table pb-record-kinds" aria-label={NONE_YET}>
+              <KindHeads />
+              <tbody>{none.map(lineOf)}</tbody>
+            </table>
+          </Folded>
+        )}
+      </Card>
       {isEmpty ? null : (
         <p className="pb-note">
           For a model or a dashboard of your own there is another file, with what the portal works

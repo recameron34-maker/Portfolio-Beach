@@ -124,7 +124,7 @@
   font-size: var(--pb-text-xl);
   line-height: var(--pb-text-xl-lh);
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 .pb-statistic.is-withdrawn .pb-statistic-value {
   color: var(--pb-muted);

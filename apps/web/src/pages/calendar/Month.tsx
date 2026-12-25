@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { addDays } from '@pb/calc';
 import type { CalendarEntry } from '@pb/contracts';
 import { formatDate, formatMonthYear } from '../../lib/format.js';
+import { Card } from '../../components/ui.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { entriesWords, monthsFrom, weeksOf } from './calendar.js';
 import { DaySection, EntryTitle } from './DayList.js';
@@ -159,23 +160,25 @@ function PhoneMonth({
   const entries = days.get(on) ?? [];
   return (
     <>
-      <Weeks month={month} today={today} short>
-        {(day) => {
-          const count = days.get(day)?.length ?? 0;
-          return (
-            <button
-              type="button"
-              aria-pressed={day === on}
-              aria-label={`${formatDate(day)}${day === today ? ', today' : ''}: ${count === 0 ? 'nothing' : entriesWords(count)}`}
-              onClick={() => setPicked(day)}
-            >
-              <span>{Number(day.slice(8))}</span>
-              {/* Drawn by the stylesheet: the name says how many, and holds what is written here. */}
-              <span className="pb-month-count" data-count={count === 0 ? undefined : count} />
-            </button>
-          );
-        }}
-      </Weeks>
+      <Card>
+        <Weeks month={month} today={today} short>
+          {(day) => {
+            const count = days.get(day)?.length ?? 0;
+            return (
+              <button
+                type="button"
+                aria-pressed={day === on}
+                aria-label={`${formatDate(day)}${day === today ? ', today' : ''}: ${count === 0 ? 'nothing' : entriesWords(count)}`}
+                onClick={() => setPicked(day)}
+              >
+                <span>{Number(day.slice(8))}</span>
+                {/* Drawn by the stylesheet: the name says how many, and holds what is written here. */}
+                <span className="pb-month-count" data-count={count === 0 ? undefined : count} />
+              </button>
+            );
+          }}
+        </Weeks>
+      </Card>
       <DaySection day={{ on, entries }} readers={readers} />
       {entries.length === 0 ? <p className="pb-meta">Nothing on this day.</p> : null}
     </>
@@ -199,10 +202,10 @@ export function Month({
   });
   if (narrow) return <PhoneMonth key={month} month={month} days={days} readers={readers} />;
   return (
-    <div className="pb-month-frame">
+    <Card>
       <Weeks month={month} today={readers.today} short={false}>
         {(day) => <DayCell day={day} entries={days.get(day) ?? []} readers={readers} />}
       </Weeks>
-    </div>
+    </Card>
   );
 }

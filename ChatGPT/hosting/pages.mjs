@@ -194,7 +194,7 @@ export function teamWorkbook(owner) {
 function peSignIn(title, form, postcard = true) {
   return page(
     title,
-    `<div class="gate">
+    `<div class="gate sheet">
  ${postcard ? '<figure><div id="postcard"></div><!--portfolio-lake--><figcaption>Greetings from Portfolio Beach.</figcaption></figure>' : ''}
  <h1>${title}</h1>${form}</div>`,
     false,

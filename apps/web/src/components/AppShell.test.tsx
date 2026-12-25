@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BOOK_LINKS, DATA_LINKS, NAV_GROUPS } from '../app/nav.js';
@@ -78,6 +78,50 @@ describe('the main navigation', () => {
       expect(item, link.to).not.toBeNull();
       expect(item?.querySelector('.pb-nav-icon svg'), link.to).not.toBeNull();
     }
+  });
+});
+
+describe('the menu in a low window (decision 0046)', () => {
+  beforeEach(() => {
+    setCredential('viewer.one');
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } }),
+    );
+  });
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    clearCredential();
+  });
+
+  it('scrolls the areas alone: a person finds their preferences at its foot at once', () => {
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <AppShell />
+      </QueryClientProvider>,
+    );
+    const menu = screen.getByRole('navigation', { name: 'Main' });
+    const areas = menu.querySelector('.pb-nav-areas');
+    expect(areas).toContainElement(within(menu).getByText('Portfolio'));
+    expect(areas).toContainElement(within(menu).getByText('Taxonomy'));
+    const own = within(menu).getByText('Preferences');
+    expect(areas).not.toContainElement(own);
+    expect(menu.lastElementChild).toContainElement(own);
+    // The foot of the areas fades out while some of them lie below it, and only then.
+    const box = areas as HTMLElement;
+    expect(box).not.toHaveAttribute('data-more-below');
+    Object.defineProperties(box, {
+      scrollHeight: { value: 900 },
+      clientHeight: { value: 600 },
+      scrollTop: { value: 0, writable: true },
+    });
+    fireEvent.scroll(box);
+    expect(box).toHaveAttribute('data-more-below');
+    box.scrollTop = 300;
+    fireEvent.scroll(box);
+    expect(box).not.toHaveAttribute('data-more-below');
   });
 });
 

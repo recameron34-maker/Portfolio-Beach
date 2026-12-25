@@ -83,7 +83,7 @@ test('a viewer sees who may read client commitments instead of the table', async
   await expect(page.getByRole('table', { name: 'Schedule of investments' })).toBeVisible();
 });
 
-test("a vehicle's stamp keeps rows at 32px of the design and its paper lined up on both pages", async ({
+test("a vehicle's stamp keeps rows at 38px of the design and its paper lined up on both pages", async ({
   page,
 }) => {
   await signInAs(page, 'viewer.one', d);
@@ -103,8 +103,9 @@ test("a vehicle's stamp keeps rows at 32px of the design and its paper lined up 
     }),
   );
   expect(measured.length).toBeGreaterThan(1);
-  // What the design draws at 32px stands 15/13 larger at the standard text size; a hairline does not.
-  const row = 32 * STANDARD;
+  // A line of 20px with 9px over and under it, as in every table: the stamp is no taller than that.
+  // What the design draws stands 15/13 larger at the standard text size; a hairline does not.
+  const row = 38 * STANDARD;
   for (const [i, [height, offset]] of measured.entries()) {
     expect(height, `row ${i + 1}`).toBeCloseTo(i < measured.length - 1 ? row + 1 : row, 1);
     expect(offset, `the paper in row ${i + 1}`).toBe(0);

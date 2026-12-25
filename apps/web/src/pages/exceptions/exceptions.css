@@ -42,7 +42,7 @@
   font-size: var(--pb-text-lg);
   line-height: var(--pb-text-lg-lh);
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
   color: var(--pb-text);
   overflow-wrap: break-word;
 }

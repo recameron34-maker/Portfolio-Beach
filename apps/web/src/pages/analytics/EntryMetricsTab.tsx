@@ -139,7 +139,7 @@ function EntryScatterCard({ view }: { view: ShownView }): ReactNode {
   return (
     <Card testId="entry-scatter-card">
       {/* The scatter is the section's chart, so its title is the section's. */}
-      <SectionHeader aside="One mark per company, coloured by entry net leverage band">
+      <SectionHeader aside="One mark per company, colored by entry net leverage band">
         Entry purchase multiple against gross MOIC
       </SectionHeader>
       {points.length === 0 ? (

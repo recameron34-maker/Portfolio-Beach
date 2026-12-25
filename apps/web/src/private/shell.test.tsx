@@ -105,6 +105,7 @@ describe('the frame of every private page', () => {
         'What is missing',
         'Guide',
         'Versions and team',
+        'Preferences',
       ]),
     );
     expect(seldom).not.toHaveAttribute('open');

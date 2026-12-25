@@ -216,16 +216,7 @@
 .pb-book-bar-note:empty {
   display: none;
 }
-/* The bar's own line parts it from the first section under it. */
-.pb-book-place > .pb-card:first-child {
-  padding-top: 0;
-  border-top: 0;
-}
-/* The page keeps the reader's place itself while a file is read again (KeepPlace). */
-.pb-book-place {
-  overflow-anchor: none;
-}
-.pb-book-place,
+.pb-place,
 .pb-book-rows,
 .pb-book-part {
   scroll-margin-top: var(--pb-book-covered);
@@ -347,10 +338,19 @@
   padding-top: var(--pb-space-3);
   border-top: 1px solid var(--pb-hairline);
 }
+/* The first thing on its card needs no rule over it. */
+.pb-card > .pb-fold:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
 .pb-fold > summary {
   padding-block: var(--pb-space-1);
   border-radius: var(--pb-radius);
   cursor: pointer;
+}
+.pb-fold[open] > summary {
+  margin-bottom: var(--pb-space-3);
 }
 .pb-fold > summary:hover {
   background: var(--pb-primary-tint-8);
@@ -652,7 +652,7 @@
 .pb-book-row-facts dd {
   margin: 0;
   text-align: right;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 /* A name can be one long word, as a file's often is: it breaks before it widens the page. */
@@ -905,11 +905,6 @@
 .pb-paper-rows:focus {
   outline: none;
 }
-/* The first section starts level with the paper beside it, as it does under a page's header. */
-.pb-paper-rows > .pb-card:first-child {
-  padding-top: 0;
-  border-top: 0;
-}
 .pb-paper-head {
   display: flex;
   flex-wrap: wrap;
@@ -1156,7 +1151,7 @@
 .pb-start-list > li::before {
   content: counter(pb-start);
   color: var(--pb-muted);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 .pb-start-name {
   font-weight: 600;

@@ -17,6 +17,13 @@ export const NAV_GROUPS: { label: string; to: string }[] = [
   { label: 'Admin', to: '/admin/flags' },
 ];
 
+/** How the portal looks and opens for the person signed in (decision 0046): the last line of the menu. */
+export const PREFERENCES_LINK = {
+  label: 'Preferences',
+  to: '/preferences',
+  href: '/preferences',
+} as const;
+
 // Phase 3: W1 valuations (M10) and change requests (M11)
 /** Where the marks worked out from approved statements and reports are read and decided (decision 0023). */
 export const SUGGESTIONS_PATH = '/valuations/suggestions';

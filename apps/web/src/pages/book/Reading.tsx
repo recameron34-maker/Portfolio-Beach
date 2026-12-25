@@ -14,6 +14,7 @@ import {
   RowsSkeleton,
   SectionHeader,
 } from '../../components/ui.js';
+import { KeepPlace } from '../../components/KeepPlace.js';
 import { ActionStatus, ReasonDialog } from '../../components/WorkflowActions.js';
 import { joinList, plural, upperFirst } from '../../lib/format.js';
 import { useNarrowScreen } from '../../lib/media.js';
@@ -61,7 +62,6 @@ import { HowReadSection } from './HowRead.js';
 import { useIsHere } from './is-here.js';
 import { isPaperAlone } from './keep-as.js';
 import { KeepCard } from './KeepFiles.js';
-import { KeepPlace } from './KeepPlace.js';
 import { LeftOutSection, TotalsNotice } from './LeftOut.js';
 import { OwnDataOnly } from './OwnDataOnly.js';
 import { usePanelClose } from './panel-close.js';

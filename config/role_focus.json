@@ -26,7 +26,7 @@
         "/sponsors"
       ],
       "tabs": {},
-      "home": ["tiles", "attention", "capital", "charts"],
+      "home": ["tiles", "attention", "capital", "exposure", "trend"],
       "work": [
         {
           "to": "/data/add",
@@ -98,7 +98,7 @@
           "/portfolio/vehicles"
         ]
       },
-      "home": ["work", "tiles", "attention", "charts", "capital", "dataHealth"],
+      "home": ["work", "tiles", "attention", "capital", "exposure", "trend", "dataHealth"],
       "work": [
         {
           "to": "/pipeline",
@@ -182,7 +182,7 @@
           "/portfolio/watchlist"
         ]
       },
-      "home": ["work", "capital", "dataHealth", "tiles", "attention", "charts"],
+      "home": ["work", "capital", "dataHealth", "tiles", "exposure", "trend", "attention"],
       "work": [
         {
           "to": "/data/add",
@@ -272,7 +272,7 @@
           "/reporting/disclosures"
         ]
       },
-      "home": ["work", "tiles", "attention", "capital", "charts", "dataHealth"],
+      "home": ["work", "tiles", "attention", "capital", "exposure", "trend", "dataHealth"],
       "work": [
         {
           "to": "/valuations",
@@ -320,7 +320,7 @@
         ],
         "/analytics": ["/analytics", "/analytics/clients", "/analytics/performance"]
       },
-      "home": ["work", "tiles", "charts", "attention"],
+      "home": ["work", "tiles", "exposure", "trend", "attention"],
       "work": [
         {
           "to": "/reporting/packages",
@@ -374,7 +374,7 @@
           "/capital-activity/commitments"
         ]
       },
-      "home": ["work", "dataHealth", "tiles", "attention", "capital", "charts"],
+      "home": ["work", "dataHealth", "tiles", "attention", "capital", "exposure", "trend"],
       "work": [
         {
           "to": "/admin/audit",
@@ -411,7 +411,7 @@
       "does": "Run the platform: feature flags, access, integrations and reference data. This role does not read deal workflows.",
       "nav": ["/admin/flags", "/data/health", "/data/dictionary", "/data/taxonomy", "/assistants"],
       "tabs": {},
-      "home": ["work", "dataHealth", "tiles", "charts"],
+      "home": ["work", "dataHealth", "tiles", "exposure", "trend"],
       "work": [
         {
           "to": "/admin/flags",
@@ -446,7 +446,7 @@
       "does": "Read the portfolio you are entitled to see. Nothing can be changed from this role.",
       "nav": ["/portfolio", "/analytics", "/sponsors", "/reporting"],
       "tabs": {},
-      "home": ["work", "tiles", "charts", "attention"],
+      "home": ["work", "tiles", "exposure", "trend", "attention"],
       "work": [
         {
           "to": "/portfolio",

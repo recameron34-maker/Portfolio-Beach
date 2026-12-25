@@ -123,9 +123,6 @@
 }
 
 /* The month of a phone: the days say how much is on them, and the chosen one is written out below. */
-.pb-month.is-short {
-  margin-bottom: var(--pb-space-5);
-}
 .pb-month.is-short th {
   padding-inline: 0;
   text-align: center;

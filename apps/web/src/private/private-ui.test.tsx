@@ -240,6 +240,7 @@ describe('while the portal is open', () => {
     // Whoever hears the page instead of seeing it still hears whose portal it is.
     const logo = screen.getByRole('img', { name: 'Example Capital' });
     expect(logo).toHaveAttribute('src', '/secret/team/logo?v=of first.png');
+    expect(logo.parentElement).toHaveClass('pb-private-mark');
     expect(screen.queryByText('Example Capital')).toBeNull();
     fireEvent.error(logo);
     expect(screen.getByText('Example Capital')).toBeVisible();

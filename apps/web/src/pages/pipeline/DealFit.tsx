@@ -87,7 +87,7 @@ function FitBody({ fit, detail }: { fit: OpportunityFit; detail: OpportunityDeta
         <div className="pb-fit-chart">
           <RadarChart
             title="Fit by measure"
-            subtitle="0 at the centre, 100 at the rim"
+            subtitle="0 at the center, 100 at the rim"
             axes={rows.map((r) => ({
               key: r.key,
               label: r.axis,

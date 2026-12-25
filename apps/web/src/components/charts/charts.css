@@ -34,8 +34,11 @@
 h2.pb-chart-title {
   display: block;
   margin: 0;
-  font-size: var(--pb-text-lg);
-  line-height: var(--pb-text-lg-lh);
+  font-family: var(--pb-font-title);
+  font-size: var(--pb-text-section);
+  line-height: var(--pb-text-section-lh);
+  font-weight: 600;
+  font-variant-numeric: lining-nums;
 }
 /* The subtitle says what the chart is drawn from, on the line under the title. */
 .pb-chart-subtitle {
@@ -179,7 +182,7 @@ h2.pb-chart-title {
 .pb-chart-tick {
   font-size: var(--pb-drawn-xs);
   fill: var(--pb-muted);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 .pb-chart-label {
   font-size: var(--pb-drawn-sm);
@@ -188,7 +191,7 @@ h2.pb-chart-title {
 .pb-chart-value {
   font-size: var(--pb-drawn-sm);
   fill: var(--pb-text);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 /* A line under a chart about how it is drawn (a mark held at the axis edge). */
 .pb-chart-note {
@@ -242,7 +245,7 @@ h2.pb-chart-title {
 .pb-chart-tooltip-value {
   font-weight: 600;
   color: var(--pb-text);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 .pb-chart-tooltip-name {
   color: var(--pb-muted);
@@ -327,7 +330,7 @@ h2.pb-chart-title {
 .pb-radar-ring-label {
   font-size: var(--pb-drawn-xs);
   fill: var(--pb-muted);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
   paint-order: stroke;
   stroke: var(--pb-bg);
   stroke-width: 4;
@@ -363,7 +366,7 @@ h2.pb-chart-title {
 .pb-radar-score {
   fill: var(--pb-text);
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 .pb-radar-axis:hover .pb-radar-label,
 .pb-radar-axis:focus-visible .pb-radar-label,

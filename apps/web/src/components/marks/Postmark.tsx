@@ -1,7 +1,6 @@
 import { useId } from 'react';
 import type { ReactNode } from 'react';
 import { freshness, ringPath, ringStart, seeded, wavePath } from './geometry.js';
-import { MARK } from './palette.js';
 import './marks.css';
 
 const MONTHS = [
@@ -35,6 +34,11 @@ export interface PostmarkProps {
   lagDays?: number;
   /** Press in and draw the lines once (a page's first load). Only a fresh postmark draws. */
   draw?: boolean;
+  /**
+   * What it is struck in. It stands on the page itself, not on a paper of its own, so on a page it
+   * takes the ink of the words there; only a file of its own has to name one.
+   */
+  ink?: string;
 }
 
 /**
@@ -48,6 +52,7 @@ export function Postmark({
   width = 132,
   lagDays = 60,
   draw = false,
+  ink = 'currentColor',
 }: PostmarkProps): ReactNode {
   const id = `pb-postmark${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const { wear } = freshness(asOf, today, lagDays);
@@ -73,7 +78,7 @@ export function Postmark({
           cy={36}
           r={32}
           fill="none"
-          stroke={MARK.ink}
+          stroke={ink}
           strokeWidth={1.7}
           strokeOpacity={r2(1 - 0.35 * wear)}
         />
@@ -82,11 +87,11 @@ export function Postmark({
           cy={36}
           r={18.6}
           fill="none"
-          stroke={MARK.ink}
+          stroke={ink}
           strokeWidth={1}
           strokeOpacity={r2(1 - 0.35 * wear)}
         />
-        <text fill={MARK.ink} fontSize={5.6} fontWeight={600} style={FONT}>
+        <text fill={ink} fontSize={5.6} fontWeight={600} style={FONT}>
           <textPath href={`#${id}-ring`} textLength={2 * Math.PI * 23.4 - 4} lengthAdjust="spacing">
             {RING}
           </textPath>
@@ -95,7 +100,7 @@ export function Postmark({
           x={36}
           y={35}
           textAnchor="middle"
-          fill={MARK.ink}
+          fill={ink}
           fontSize={8.6}
           fontWeight={600}
           letterSpacing={0.34}
@@ -107,7 +112,7 @@ export function Postmark({
           x={36}
           y={45.4}
           textAnchor="middle"
-          fill={MARK.ink}
+          fill={ink}
           fontSize={8.6}
           fontWeight={600}
           letterSpacing={0.34}
@@ -121,7 +126,7 @@ export function Postmark({
             className="pb-postmark-line"
             d={wavePath(70, 160, y, 2.4, 13)}
             fill="none"
-            stroke={MARK.ink}
+            stroke={ink}
             strokeWidth={1.6}
             strokeLinecap="round"
             strokeOpacity={r2(1 - 0.72 * wear)}

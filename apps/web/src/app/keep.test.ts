@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { tokens } from './theme.js';
 
 /*
  * What a phone needs to keep the portal on its home screen (decision 0041 D32): the page names a
@@ -56,12 +57,8 @@ describe('the portal on a home screen', () => {
     );
   });
 
-  it('has the colour of the page behind it, as the brand says it', () => {
-    const { bg } = (
-      JSON.parse(readFileSync(join(WEB, '../../config/brand.json'), 'utf8')) as {
-        colors: { ui: { bg: string } };
-      }
-    ).colors.ui;
+  it('has the colour of the page behind it, as everybody has it until they choose another', () => {
+    const { bg } = tokens.ui;
     expect(page.querySelector('meta[name="theme-color"]')?.getAttribute('content')).toBe(bg);
     expect(manifest).toMatchObject({ background_color: bg, theme_color: bg });
   });

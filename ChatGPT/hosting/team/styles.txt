@@ -126,3 +126,85 @@
   min-height: 36px;
   font-weight: 500;
 }
+/* The page to sign in on (decision 0046): one sheet on the page, as a card of the portal behind it,
+   with the picture beside what there is to fill in where the window has room for both. */
+.gate.sheet {
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 32px;
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--text) 6%, transparent),
+    0 18px 40px -28px color-mix(in srgb, var(--text) 28%, transparent);
+}
+.gate.sheet h1,
+.gate.sheet figcaption {
+  font-family: var(--display-face);
+  font-variant-numeric: lining-nums;
+  font-weight: 600;
+}
+.gate.sheet h1 {
+  margin-top: 0;
+  font-size: 30px;
+  line-height: 36px;
+}
+.gate.sheet > figure + h1 {
+  margin-top: 20px;
+}
+.gate.sheet figcaption {
+  font-size: 19px;
+  line-height: 24px;
+  color: var(--muted);
+}
+.gate.sheet svg {
+  border: 0;
+  border-radius: 10px;
+}
+.gate.sheet .qr svg {
+  border-radius: 0;
+}
+/* A form can bring its script, which then stands between it and the note under it. */
+.gate.sheet > script + .hint {
+  margin-top: 12px;
+}
+.gate.sheet #postcard:has(svg) {
+  width: clamp(180px, (100dvh - 430px) * 1.6, 100%);
+}
+@media (max-width: 759px) {
+  .gate.sheet {
+    padding: 20px;
+  }
+}
+/* What was refused has to be read and put right in one screen: the picture was seen before. */
+@media (max-width: 899px) and (max-height: 760px) {
+  .gate.sheet:has([role='alert']) > figure {
+    display: none;
+  }
+}
+@media (min-width: 900px) {
+  .gate.sheet {
+    margin-top: clamp(0px, 5dvh, 56px);
+    padding: 40px;
+  }
+  .gate.sheet:has(> figure) {
+    display: grid;
+    grid-template: 1fr repeat(10, auto) 1fr / repeat(2, minmax(0, 1fr));
+    column-gap: 48px;
+    max-width: 1080px;
+  }
+  .gate.sheet > figure {
+    grid-row: 1 / -1;
+    align-self: center;
+  }
+  .gate.sheet > figure ~ * {
+    grid-column: 2;
+  }
+  .gate.sheet > figure + h1 {
+    margin-top: 0;
+    align-self: end;
+  }
+  .gate.sheet #postcard:has(svg) {
+    width: 100%;
+  }
+}

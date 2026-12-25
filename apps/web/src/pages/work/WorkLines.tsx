@@ -2,28 +2,26 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Button } from '@fluentui/react-components';
-import { daysBetween } from '@pb/calc';
 import type { WorkLine } from '@pb/contracts';
-import { Badge, Card, SectionHeader } from '../../components/ui.js';
+import { Card, SectionHeader } from '../../components/ui.js';
 import { ActionStatus } from '../../components/WorkflowActions.js';
-import { formatDate, lowerFirst } from '../../lib/format.js';
+import { lowerFirst } from '../../lib/format.js';
 import { focusOf } from '../../lib/role-focus.js';
-import { dueLabel, dueTone } from '../../lib/states.js';
 import type { ActionLog } from '../../lib/workflow.js';
-import { ALERT_DAYS_BEFORE_DUE } from '../deal/data.js';
+import { DueWords } from './DueWords.js';
 import { GROUP_WORDS, groupsOf, isInOneLine, lookOf, offersStep, rowsOf } from './list.js';
 import { Look } from './Looks.js';
 import {
   allTogether,
   kindWord,
   kindWords,
+  linkTo,
   noteOf,
   placeOf,
   stepWords,
   titleOf,
   withWords,
 } from './words.js';
-import type { Place } from './words.js';
 import './work.css';
 
 /*
@@ -34,33 +32,8 @@ import './work.css';
 
 const STATUS_ID = 'work-status';
 
-const linkTo = ({ to, search, hash }: Place) => ({
-  to,
-  search: (search ?? {}) as never,
-  ...(hash === undefined ? {} : { hash }),
-});
 /** The control of a line, by which the keyboard goes on from one line to the next. */
 const controlId = (key: string): string => `work-do-${key}`;
-
-/** Since when a line waits, where that adds something: before the day it is due, and not still to come. */
-const sinceOf = ({ due, since }: WorkLine, today: string): string | null =>
-  since === null || since > today || (due !== null && since >= due) ? null : formatDate(since);
-
-function DueWords({ line, today }: { line: WorkLine; today: string }): ReactNode {
-  const { due } = line;
-  const since = sinceOf(line, today);
-  if (due === null) return since === null ? null : <span className="pb-meta">Since {since}</span>;
-  const days = daysBetween(today, due);
-  return (
-    <>
-      <Badge tone={dueTone(days, ALERT_DAYS_BEFORE_DUE)}>{dueLabel(days)}</Badge>
-      <span className="pb-meta">
-        {formatDate(due)}
-        {since === null ? null : `, since ${since}`}
-      </span>
-    </>
-  );
-}
 
 function Line({
   line,

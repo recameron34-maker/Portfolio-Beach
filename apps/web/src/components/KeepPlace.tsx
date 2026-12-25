@@ -56,7 +56,7 @@ function takeFocus(heirs: readonly HTMLElement[]): HTMLElement | undefined {
  * away what has the focus, such as a row that was left out, the next one stands in its place. A page
  * at its very top cannot be scrolled back: there it gets room over it for what went. A class, because
  * only one can measure the page just before it changes. The browser's own way of doing this is
- * switched off for it in book.css: it does not know which control has the focus, and one browser has
+ * switched off for it in styles.css: it does not know which control has the focus, and one browser has
  * none.
  */
 export class KeepPlace extends Component<{ children: ReactNode }, object, Place | null> {
@@ -73,17 +73,18 @@ export class KeepPlace extends Component<{ children: ReactNode }, object, Place 
     const el = place.el.isConnected ? place.el : takeFocus(place.heirs);
     if (el === undefined) return;
     const moved = topOf(el) - place.top;
-    if (Math.abs(moved) < 1) return;
-    // What went down takes the room up again before the page is scrolled; what went up further than
-    // the page can be scrolled back is given it.
-    this.room -= moved > 0 ? Math.min(this.room, moved) : Math.min(0, moved + window.scrollY);
+    if (Math.abs(moved) < 0.1) return;
+    // A window scrolls by whole pixels and not over its start. So it is scrolled as if there were no
+    // room, until this stands where it stood or a little over it; the room is what is then missing.
+    // The part of a pixel left over at each change would add up, and the page would drift.
+    window.scrollBy(0, Math.ceil(moved - this.room));
+    this.room = Math.max(0, this.room + place.top - topOf(el));
     if (this.frame.current !== null) this.frame.current.style.paddingTop = `${this.room}px`;
-    window.scrollBy(0, topOf(el) - place.top);
   }
 
   override render(): ReactNode {
     return (
-      <div ref={this.frame} className="pb-book-place">
+      <div ref={this.frame} className="pb-place">
         {this.props.children}
       </div>
     );

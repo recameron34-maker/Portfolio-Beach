@@ -52,26 +52,33 @@
   color: var(--pb-muted-strong);
 }
 
-/* The filter row of the value creation tabs: the six fields in an even grid with the count and
-   Clear filters at its end, on the fields' bottom line; three across on a smaller laptop. Values
-   that do not fit end in an ellipsis rather than widening their field. The fields and the button
-   are the height of every other filter row (32px), the same as the measure selector under them. */
+/* The filter row of the value creation tabs: the six fields four across, with the count and Clear
+   filters in the two places left at their end, on the fields' bottom line; all in one line where
+   the page is wide, three across where it is narrow. How wide is measured on the row itself and in
+   the reader's own text size. Values that do not fit end in an ellipsis rather than widening their
+   field. The fields and the button are the height of every other filter row (32px), the same as the
+   measure selector under them. */
 .pb-vc-filters {
+  container: pb-filters / inline-size;
   margin: 0 0 var(--pb-space-5);
 }
 .pb-vc-filters > .pb-toolbar {
   display: grid;
-  grid-template-columns: repeat(6, minmax(120px, 1fr)) auto;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   align-items: end;
   gap: var(--pb-space-2) var(--pb-space-3);
   margin: 0;
 }
 .pb-vc-filters > .pb-toolbar > .pb-toolbar-end {
+  grid-column: span 2;
   align-items: center;
+  justify-content: flex-end;
   min-height: 32px;
   margin-left: 0;
 }
-.pb-vc-filters .pb-analytics-filter {
+/* A field fills its place; the width of the measure selector below is for a selector alone. */
+.pb-vc-filters > .pb-toolbar .pb-analytics-filter,
+.pb-vc-filters > .pb-folded-filters-fields .pb-analytics-filter {
   width: 100%;
   min-width: 0;
 }
@@ -84,13 +91,20 @@
 .pb-vc-filters > .pb-folded-filters-fields {
   margin-top: var(--pb-space-3);
 }
-@media (max-width: 1320px) {
+@container pb-filters (min-width: 72rem) {
+  .pb-vc-filters > .pb-toolbar {
+    grid-template-columns: repeat(6, minmax(0, 1fr)) auto;
+  }
+  .pb-vc-filters > .pb-toolbar > .pb-toolbar-end {
+    grid-column: auto;
+  }
+}
+@container pb-filters (max-width: 40rem) {
   .pb-vc-filters > .pb-toolbar {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .pb-vc-filters > .pb-toolbar > .pb-toolbar-end {
     grid-column: 1 / -1;
-    justify-content: flex-end;
   }
 }
 /* The measure selector of a chart, in the toolbar over it. */
@@ -275,7 +289,7 @@
   font-size: var(--pb-text-sm);
   font-weight: 500;
   color: var(--pb-muted-strong);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 .pb-credit-strip {
   margin-top: var(--pb-space-4);

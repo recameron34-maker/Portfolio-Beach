@@ -1,4 +1,4 @@
-import { lazy, Suspense, useContext, useState } from 'react';
+import { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -33,6 +33,7 @@ import {
   Home16Regular,
   MoreHorizontal16Regular,
   Navigation20Regular,
+  Options16Regular,
   People16Regular,
   PuzzlePiece16Regular,
   QuestionCircle16Regular,
@@ -45,6 +46,7 @@ import {
   Warning16Regular,
 } from '@fluentui/react-icons';
 import { privateMode } from '../app/env.js';
+import { PREFERENCES_LINK } from '../app/nav.js';
 import { meQuery, mockUsersQuery } from '../app/queries.js';
 import { clearCredential, setCredential } from '../app/session.js';
 import { ApiError } from '../api/client.js';
@@ -107,6 +109,7 @@ const NAV_ICONS: Record<string, ReactNode> = {
   [RELATIONS_LINK.to]: <People16Regular />,
   [GUIDE_LINK.to]: <QuestionCircle16Regular />,
   [TEAM_LINK.to]: <History16Regular />,
+  [PREFERENCES_LINK.to]: <Options16Regular />,
 };
 
 function NavItem({
@@ -129,6 +132,35 @@ function NavItem({
       </span>
       <span className="pb-nav-label">{link.label}</span>
     </Link>
+  );
+}
+
+/**
+ * The areas of the menu. In a window lower than they are they scroll, and while some of them lie
+ * below its foot the frame says so to the stylesheet (`data-more-below`).
+ */
+function NavAreas({ children }: { children: ReactNode }): ReactNode {
+  const frame = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const areas = frame.current;
+    if (areas === null) return undefined;
+    const mark = (): void => {
+      const below = areas.scrollHeight - areas.scrollTop - areas.clientHeight;
+      areas.toggleAttribute('data-more-below', below > 1);
+    };
+    mark();
+    areas.addEventListener('scroll', mark, { passive: true });
+    const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(mark);
+    for (const el of [areas, ...areas.children]) resized?.observe(el);
+    return () => {
+      areas.removeEventListener('scroll', mark);
+      resized?.disconnect();
+    };
+  });
+  return (
+    <div ref={frame} className="pb-nav-areas">
+      {children}
+    </div>
   );
 }
 
@@ -340,23 +372,28 @@ export function AppShell(): ReactNode {
   }
   const navigation = (onNavigate?: () => void): ReactNode => (
     <nav className="pb-nav" aria-label="Main">
-      <NavGroup
-        id="pb-nav-focus"
-        label={nav.area}
-        links={PRIVATE === null ? nav.focus : [...nav.focus, RELATIONS_LINK]}
-        onNavigate={onNavigate}
-      />
-      <NavGroup id="pb-nav-more" label="More" links={nav.more} onNavigate={onNavigate} />
-      <NavGroup id="pb-nav-data" label="Data" links={nav.data} onNavigate={onNavigate} />
-      {PRIVATE === null ? null : (
+      <NavAreas>
         <NavGroup
-          id="pb-nav-private"
-          label="Private portal"
-          links={PORTAL_LINKS}
+          id="pb-nav-focus"
+          label={nav.area}
+          links={PRIVATE === null ? nav.focus : [...nav.focus, RELATIONS_LINK]}
           onNavigate={onNavigate}
         />
-      )}
-      {nav.seldom.length === 0 ? null : <SeldomGroup links={nav.seldom} onNavigate={onNavigate} />}
+        <NavGroup id="pb-nav-more" label="More" links={nav.more} onNavigate={onNavigate} />
+        <NavGroup id="pb-nav-data" label="Data" links={nav.data} onNavigate={onNavigate} />
+        {PRIVATE === null ? null : (
+          <NavGroup
+            id="pb-nav-private"
+            label="Private portal"
+            links={PORTAL_LINKS}
+            onNavigate={onNavigate}
+          />
+        )}
+        {nav.seldom.length === 0 ? null : (
+          <SeldomGroup links={nav.seldom} onNavigate={onNavigate} />
+        )}
+      </NavAreas>
+      <NavGroup id="pb-nav-own" label={null} links={[PREFERENCES_LINK]} onNavigate={onNavigate} />
     </nav>
   );
   return (
@@ -450,7 +487,7 @@ export function AppShell(): ReactNode {
           open={drawerOpen}
           onOpenChange={(_e, data) => showDrawer(data.open)}
           position="start"
-          className="pb-drawer"
+          className="pb-drawer is-menu"
           aria-label="Navigation"
           backdrop={{ className: 'pb-dialog-backdrop' }}
           surfaceMotion={{
@@ -489,7 +526,7 @@ export function AppShell(): ReactNode {
               </Suspense>
             )}
             {navigation(closeDrawer)}
-            <TextSize />
+            <TextSize onLeave={closeDrawer} />
             {me.data !== undefined || PRIVATE !== null ? (
               <div className="pb-drawer-identity">
                 {me.data === undefined ? null : (

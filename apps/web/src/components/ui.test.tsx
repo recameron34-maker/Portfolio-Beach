@@ -612,7 +612,7 @@ describe('tab row on a phone', () => {
       /\.pb-tabs\[data-more-before\]::before,\s*\.pb-tabs\[data-more-after\]::after \{([^}]*)\}/.exec(
         css,
       )?.[1] ?? '';
-    expect(chevron).toMatch(/font-size: var\(--pb-text-title\);/);
+    expect(chevron).toMatch(/font-size: var\(--pb-text-section\);/);
     expect(css).not.toMatch(/font-size:\s*\d/);
   });
 

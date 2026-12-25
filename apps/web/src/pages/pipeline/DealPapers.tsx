@@ -367,7 +367,7 @@ export function PapersCard({
       {parts.length === 0 ? null : (
         <>
           <Subhead>
-            {isLive ? 'Parts that need your judgement' : 'What was written for them'}
+            {isLive ? 'Parts that need your judgment' : 'What was written for them'}
           </Subhead>
           <ul className="pb-pipe-paper-parts">
             {parts.map((part) => (

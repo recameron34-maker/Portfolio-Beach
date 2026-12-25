@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { CalendarEntry } from '@pb/contracts';
+import { Card } from '../../components/ui.js';
 import { useNarrowScreen } from '../../lib/media.js';
 import { formatDate, lowerFirst } from '../../lib/format.js';
 import type { Readers } from './DayList.js';
@@ -268,37 +269,39 @@ export function Week({
   const { me, team, today } = readers;
   if (useNarrowScreen()) return <Days entries={entries} days={days} readers={readers} />;
   return (
-    <div className="pb-week-frame">
-      <table className="pb-week">
-        <caption className="pb-visually-hidden">The week of {weekWords(monday)}</caption>
-        <thead>
-          <tr>
-            <th scope="col">
-              <span className="pb-visually-hidden">For whom</span>
-            </th>
-            {days.map((day) => (
-              <th
-                key={day}
-                scope="col"
-                className={day === today ? 'is-today' : undefined}
-                {...(day === today ? { 'aria-current': 'date' as const } : {})}
-              >
-                <span className="pb-week-day">{weekdayName(day)}</span> {shortDay(day)}
-                {day === today ? <span className="pb-visually-hidden">, today</span> : null}
+    <Card>
+      <div className="pb-week-frame">
+        <table className="pb-week">
+          <caption className="pb-visually-hidden">The week of {weekWords(monday)}</caption>
+          <thead>
+            <tr>
+              <th scope="col">
+                <span className="pb-visually-hidden">For whom</span>
               </th>
-            ))}
-          </tr>
-        </thead>
-        {weekRows(entries, monday, team, me, person).map((row) => (
-          <PersonRows
-            key={row.person?.id ?? TEAM}
-            row={row}
-            days={days}
-            isAll={person === null}
-            readers={readers}
-          />
-        ))}
-      </table>
-    </div>
+              {days.map((day) => (
+                <th
+                  key={day}
+                  scope="col"
+                  className={day === today ? 'is-today' : undefined}
+                  {...(day === today ? { 'aria-current': 'date' as const } : {})}
+                >
+                  <span className="pb-week-day">{weekdayName(day)}</span> {shortDay(day)}
+                  {day === today ? <span className="pb-visually-hidden">, today</span> : null}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          {weekRows(entries, monday, team, me, person).map((row) => (
+            <PersonRows
+              key={row.person?.id ?? TEAM}
+              row={row}
+              days={days}
+              isAll={person === null}
+              readers={readers}
+            />
+          ))}
+        </table>
+      </div>
+    </Card>
   );
 }

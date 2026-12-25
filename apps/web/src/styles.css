@@ -4,27 +4,27 @@
    Grid areas: rail, top, main. Any new direct child of .pb-shell in the flow must set grid-area. */
 @import './app/fonts.css';
 
-/* The ledger look's tokens (decision 0026, docs/06 sections 1, 2 and 5). Every size, space, radius
-   and duration below is written by its name; a px value elsewhere is a rule or a fixed geometry. */
+/* The look's tokens (decision 0046, docs/06 sections 1, 2 and 5): titles in the display face, soft
+   cards on a warm page, and room around them. A person can change the colours, the titles' face and
+   the room under Preferences. Every size, space, radius and duration below is written by its name; a
+   px value elsewhere is a rule or a fixed geometry. */
 :root {
-  --pb-header-h: 43px;
+  --pb-header-h: 56px;
   /* A field: a line of words and the room a button has around it. */
   --pb-field-h: calc(20px + 12 * 1px);
-  --pb-nav-w: 224px;
+  --pb-nav-w: clamp(212px, calc(7.4vw + 124px), 232px);
 
-  /* Shape: 2px on identifiers and focus outlines, 4px on controls and notices, 6px on dialogs. */
-  --pb-radius-sm: 2px;
-  --pb-radius: 4px;
-  --pb-radius-lg: 6px;
-  /* Shadows only on what floats over the page: tooltips and menus (2), dialogs and the drawer (3).
-     Sections, figures and steps carry none; the first token stays so the rules that name it hold. */
-  --pb-shadow-1: 0 0 0 transparent;
-  --pb-shadow-2:
-    0 2px 6px rgba(var(--pb-text-rgb), 0.06), 0 6px 16px -8px rgba(var(--pb-primary-rgb), 0.16);
-  --pb-shadow-3:
-    0 12px 32px -12px rgba(var(--pb-primary-rgb), 0.28), 0 2px 6px rgba(var(--pb-text-rgb), 0.06);
+  /* Shape: 4px on identifiers and focus outlines, 7px on controls and notices, 14px on cards and
+     dialogs. */
+  --pb-radius-sm: 4px;
+  --pb-radius: 7px;
+  --pb-radius-lg: 14px;
+  /* Shadows, which the look colours (app/theme.ts): a card rests on the page by its own, tooltips
+     and menus float over it (2), dialogs and the drawer higher still (3). */
+  --pb-shadow-2: var(--pb-shadow-raised);
+  --pb-shadow-3: var(--pb-shadow-overlay);
 
-  /* Space, on a 4px scale. A table cell's 6px vertical padding is the one value off it. */
+  /* Space, on a 4px scale. A table cell's 9px vertical padding is the one value off it. */
   --pb-space-1: 4px;
   --pb-space-2: 8px;
   --pb-space-3: 12px;
@@ -32,33 +32,43 @@
   --pb-space-5: 24px;
   --pb-space-6: 32px;
   --pb-space-7: 48px;
-  --pb-cell-py: 6px;
+  --pb-cell-py: 9px;
+  /* The room at the sides of a page, inside a card and between two of them. The sides give way in a
+     laptop's window, where a list needs the width for its columns. */
+  --pb-page-x: clamp(20px, calc(7.4vw - 68px), 44px);
+  --pb-card-x: clamp(20px, calc(3vw - 15px), 26px);
+  --pb-card-y: 22px;
+  --pb-gap: 24px;
 
-  /* Type: one sans family, weights 400, 500 and 600, each size with its line height. The last two
-     sizes are the display face's, in its one weight (decision 0036): the name and the greeting. */
+  /* Type: a sans for what is read and worked with, weights 400, 500 and 600, each size with its line
+     height; the display face, in its one weight, for page titles, section titles, key figures, the
+     name and the greeting (decision 0046). Who reads the sans more easily sets those in it too. */
+  --pb-font-title: var(--pb-font-display);
   --pb-text-xs: 11px; /* axis ticks only */
   --pb-text-xs-lh: 16px;
   --pb-text-sm: 12px; /* labels, table headers, sub-lines, status words, crumbs */
   --pb-text-sm-lh: 16px;
   --pb-text-md: 13px; /* body, cells, navigation, tabs, buttons, inputs */
   --pb-text-md-lh: 20px;
-  --pb-text-lg: 14px; /* section titles */
+  --pb-text-lg: 14px; /* titles inside a section, a day, a page that has nothing to show */
   --pb-text-lg-lh: 20px;
-  --pb-text-xl: 16px; /* dialog titles */
+  --pb-text-xl: 16px; /* titles between a section's and the words */
   --pb-text-xl-lh: 24px;
-  --pb-text-title: 20px; /* page titles */
-  --pb-text-title-lh: 28px;
-  --pb-text-fig: 22px; /* key figures */
-  --pb-text-fig-lh: 28px;
+  --pb-text-title: 40px; /* page titles */
+  --pb-text-title-lh: 46px;
+  --pb-text-section: 22px; /* section titles */
+  --pb-text-section-lh: 28px;
+  --pb-text-fig: 27px; /* key figures */
+  --pb-text-fig-lh: 34px;
   --pb-text-prose: 14px; /* commentary and descriptions */
   --pb-text-prose-lh: 22px;
-  --pb-text-name: 19px; /* the wordmark's name */
-  --pb-text-name-lh: 24px;
+  --pb-text-name: 21px; /* the wordmark's name */
+  --pb-text-name-lh: 26px;
   /* Words inside a drawing, which is made larger as a whole (components/charts/useWidth.ts). */
   --pb-drawn-xs: calc(11 * 1px);
   --pb-drawn-sm: calc(12 * 1px);
-  --pb-text-greeting: 22px; /* the greeting under the sign-in postcard */
-  --pb-text-greeting-lh: 28px;
+  --pb-text-greeting: 24px; /* the greeting under the sign-in postcard */
+  --pb-text-greeting-lh: 30px;
 
   /* Motion (section "Motion" below; mirrored in components/motion.ts, which a test holds to it). */
   --pb-ease: cubic-bezier(0.2, 0, 0, 1); /* entrances and hovers */
@@ -77,6 +87,27 @@
      place. What must match its ground (a table's held header and column, the covers over a
      scrolling edge, a figures strip) paints this, never a surface by name. */
   --pb-ground: var(--pb-bg);
+}
+
+/* What a person changes under Preferences (app/preferences.ts). Titles in the sans are drawn
+   smaller: it is the wider and the taller of the two faces. */
+:root[data-titles='plain'] {
+  --pb-font-title: var(--pb-font-ui);
+  --pb-text-title: 26px;
+  --pb-text-title-lh: 34px;
+  --pb-text-section: 16px;
+  --pb-text-section-lh: 24px;
+  --pb-text-fig: 22px;
+  --pb-text-fig-lh: 28px;
+}
+/* More on a screen: the same words, less room around them. */
+:root[data-spacing='compact'] {
+  --pb-header-h: 46px;
+  --pb-cell-py: 5px;
+  --pb-page-x: clamp(16px, calc(5vw - 45px), 32px);
+  --pb-card-x: clamp(16px, calc(3vw - 19px), 20px);
+  --pb-card-y: 16px;
+  --pb-gap: 16px;
 }
 
 /* ---- Base ---- */
@@ -156,8 +187,8 @@ p:last-child {
 }
 
 /* ---- Shell ---- */
-/* A rail the full height of the page beside a top bar and the page. The rail's surface and its
-   rule belong to the grid column, so they run to the foot of every page; its contents stay in view
+/* A rail the full height of the page beside a top bar and the page. The rail's ground and its
+   edge belong to the grid column, so they run to the foot of every page; its contents stay in view
    while the page scrolls. Under 760px one bar holds everything and the navigation is a drawer. */
 .pb-shell {
   display: grid;
@@ -193,8 +224,12 @@ p:last-child {
 .pb-rail {
   grid-area: rail;
   min-width: 0;
-  background: var(--pb-brand-sand);
-  border-right: 1px solid var(--pb-border);
+  /* What each row of the menu gets beyond the least it needs, and each gap in proportion: nothing
+     in a laptop's window, so that the menu stands there whole, and all of it on a desk's. The
+     longest menu needs 628px without it, and 26.4 times what it gets: 19 rows and the gaps. */
+  --pb-nav-give: clamp(0px, calc((100vh - 640px) / 27), calc(var(--pb-cell-py) + 1px));
+  background: linear-gradient(var(--pb-menu-top), var(--pb-menu-foot));
+  border-right: 1px solid var(--pb-menu-edge);
 }
 .pb-rail-inner {
   position: sticky;
@@ -203,23 +238,43 @@ p:last-child {
   flex-direction: column;
   max-height: 100vh;
   max-height: 100dvh;
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
 .pb-rail-brand {
   flex: none;
   display: flex;
   align-items: center;
   height: var(--pb-header-h);
-  padding: 0 var(--pb-space-4);
+  padding: 0 var(--pb-space-5);
 }
+/* In a window lower than the menu its areas scroll, under a bar in the menu's own colour at the
+   rail's edge, and what is the person's own stays in sight below them. */
 .pb-rail .pb-nav {
-  padding: var(--pb-space-2) var(--pb-space-2) var(--pb-space-5);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: calc(var(--pb-space-2) + var(--pb-nav-give) / 2) var(--pb-space-3);
+}
+.pb-rail .pb-nav-item {
+  height: calc(24px + var(--pb-nav-give));
+}
+.pb-rail .pb-nav-areas {
+  position: relative;
+  min-height: 0;
+  margin-right: calc(-1 * var(--pb-space-3));
+  padding-right: var(--pb-space-3);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--pb-menu-bar) transparent;
+}
+/* The foot fades out while areas lie below it: a menu that ends on a whole line looks complete. */
+.pb-rail .pb-nav-areas[data-more-below] {
+  mask-image: linear-gradient(to top, transparent, var(--pb-text) var(--pb-space-6));
 }
 
 /* The wordmark: the product's stamp (components/marks, which colour it), then the name in the
-   display face, the face the stamp's "pb" is drawn from (decision 0036). The name and the sign-in
-   greeting are the only words the app sets in it: every title, label and figure stays in the sans. */
+   display face, the face the stamp's "pb" is drawn from (decision 0036), whatever face a person
+   chose for the titles. */
 .pb-wordmark {
   display: inline-flex;
   align-items: center;
@@ -250,34 +305,53 @@ p:last-child {
   letter-spacing: 0;
   color: var(--pb-text);
 }
+:is(.pb-rail, .pb-drawer.is-menu) .pb-wordmark-name {
+  color: var(--pb-menu-name);
+}
+/* On the menu's ground a ring is the colour of the open item's icon, which shows on each of them. */
+:is(.pb-rail, .pb-drawer.is-menu) :focus-visible {
+  outline-color: var(--pb-menu-current-icon);
+}
 
-/* Navigation: groups under a small label; the current area on the card colour, in a hairline ring. */
+/* Navigation: groups under a small label; the current area on a wash of the menu's own. */
 .pb-nav-group {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 .pb-nav-group + .pb-nav-group {
-  margin-top: var(--pb-space-4);
+  margin-top: var(--pb-space-5);
+}
+.pb-nav-areas + .pb-nav-group {
+  flex: none;
+  margin-top: var(--pb-space-3);
+  padding-top: var(--pb-space-3);
+  border-top: 1px solid var(--pb-menu-edge);
+}
+.pb-rail .pb-nav-group + .pb-nav-group {
+  margin-top: calc(var(--pb-space-2) + var(--pb-nav-give) * 1.6);
+}
+.pb-rail .pb-nav-areas + .pb-nav-group {
+  margin-top: calc(var(--pb-space-1) + var(--pb-nav-give) * 0.8);
+  padding-top: calc(var(--pb-space-1) + var(--pb-nav-give) * 0.8);
 }
 .pb-nav-group-label {
   display: block;
   margin: 0 0 var(--pb-space-1);
-  padding: 0 var(--pb-space-2);
+  padding: 0 var(--pb-space-3);
   font-size: var(--pb-text-sm);
   line-height: var(--pb-text-sm-lh);
   font-weight: 500;
-  color: var(--pb-muted-strong);
+  color: var(--pb-menu-label);
 }
 .pb-nav-item {
   display: flex;
   align-items: center;
-  gap: var(--pb-space-2);
-  height: 30px;
-  padding: 0 var(--pb-space-2);
-  border: 1px solid transparent;
+  gap: var(--pb-space-3);
+  height: calc(var(--pb-cell-py) + 25px);
+  padding: 0 var(--pb-space-3);
   border-radius: var(--pb-radius);
-  color: var(--pb-text);
+  color: var(--pb-menu-words);
   font-size: var(--pb-text-md);
   line-height: var(--pb-text-md-lh);
   font-weight: 500;
@@ -285,26 +359,18 @@ p:last-child {
   white-space: nowrap;
   transition:
     color var(--pb-dur-fast) var(--pb-ease),
-    background-color var(--pb-dur-fast) var(--pb-ease),
-    border-color var(--pb-dur-fast) var(--pb-ease);
+    background-color var(--pb-dur-fast) var(--pb-ease);
 }
-/* The rail is the sand, so the hover is the primary laid over it at the 8% the tint mixes in:
-   the tint itself is mixed with the page and reads as a cool patch on the sand. */
 .pb-nav-item:hover {
-  background: rgba(var(--pb-primary-rgb), 0.08);
+  background: var(--pb-menu-under);
 }
 .pb-nav-item:focus-visible {
-  outline-offset: -1px;
-}
-/* The ring sits on the item's own edge, and on the hover's fill it is 2.66:1. So a focused item
-   keeps the sand under its ring while the pointer is on it (3.07:1); the current item stands on
-   the card (3.73:1) and keeps it. */
-.pb-nav-item:focus-visible:not([aria-current='page']) {
-  background: transparent;
+  outline-color: var(--pb-menu-current-icon);
+  outline-offset: -2px;
 }
 .pb-nav-item[aria-current='page'] {
-  background: var(--pb-card);
-  border-color: var(--pb-border);
+  background: var(--pb-menu-open);
+  color: var(--pb-menu-current);
   font-weight: 600;
 }
 .pb-nav-icon {
@@ -312,7 +378,7 @@ p:last-child {
   flex: none;
   width: 16px;
   height: 16px;
-  color: var(--pb-muted-strong);
+  color: var(--pb-menu-icon);
   transition: color var(--pb-dur-fast) var(--pb-ease);
 }
 .pb-nav-icon > svg {
@@ -330,7 +396,6 @@ p:last-child {
 }
 .pb-nav-seldom > summary {
   list-style: none;
-  color: var(--pb-muted-strong);
   cursor: pointer;
 }
 .pb-nav-seldom > summary::-webkit-details-marker {
@@ -340,10 +405,10 @@ p:last-child {
   margin-top: 2px;
 }
 .pb-nav-item:hover .pb-nav-icon {
-  color: var(--pb-text);
+  color: var(--pb-menu-words);
 }
 .pb-nav-item[aria-current='page'] .pb-nav-icon {
-  color: var(--pb-brand-primary);
+  color: var(--pb-menu-current-icon);
 }
 
 /* The top bar over the page: the prototype marker on the left, the user on the right. */
@@ -357,10 +422,18 @@ p:last-child {
   gap: var(--pb-space-3);
   min-width: 0;
   height: var(--pb-header-h);
-  padding: 0 var(--pb-space-6);
+  padding: 0 var(--pb-page-x);
   background: var(--pb-bg);
-  border-bottom: 1px solid var(--pb-hairline);
   container: pb-topbar / inline-size;
+}
+/* No rule under the bar: what scrolls under it fades out over the last few px. */
+.pb-topbar::after {
+  content: '';
+  position: absolute;
+  inset: 100% 0 auto;
+  height: var(--pb-space-3);
+  background: linear-gradient(var(--pb-bg), rgba(var(--pb-bg-rgb), 0));
+  pointer-events: none;
 }
 .pb-topbar-spacer {
   flex: 1 0 0;
@@ -639,11 +712,28 @@ body > .fui-FluentProvider::before {
   }
 }
 
-/* The phone's navigation: a drawer from the start edge, the rail's surface, the same groups. */
+/* A panel at an edge of the page: a record's, on the page's ground (book.css). */
 .fui-OverlayDrawer.pb-drawer {
   --fui-Drawer--size: 300px;
-  background: var(--pb-brand-sand);
+  background: var(--pb-ground);
   box-shadow: var(--pb-shadow-3);
+  color: var(--pb-text);
+}
+/* The phone's navigation is one too, from the start edge: the rail's ground, the same groups. */
+.fui-OverlayDrawer.pb-drawer.is-menu {
+  background: linear-gradient(var(--pb-menu-top), var(--pb-menu-foot));
+  color: var(--pb-menu-words);
+}
+/* The kit's quiet buttons in it, in the menu's words and washes. */
+.pb-drawer.is-menu .fui-Button {
+  --colorNeutralForeground2: var(--pb-menu-words);
+  --colorNeutralForeground2Hover: var(--pb-menu-current);
+  --colorNeutralForeground2Pressed: var(--pb-menu-current);
+  --colorNeutralForeground2BrandHover: var(--pb-menu-current-icon);
+  --colorNeutralForeground2BrandPressed: var(--pb-menu-current-icon);
+  --colorSubtleBackgroundHover: var(--pb-menu-under);
+  --colorSubtleBackgroundPressed: var(--pb-menu-open);
+  color: var(--pb-menu-words);
 }
 .fui-DrawerHeader.pb-drawer-head {
   flex-direction: row;
@@ -657,19 +747,19 @@ body > .fui-FluentProvider::before {
   padding: var(--pb-space-2) var(--pb-space-2) var(--pb-space-5);
 }
 .pb-drawer-note {
-  margin: 0 var(--pb-space-2) var(--pb-space-4);
+  margin: 0 var(--pb-space-3) var(--pb-space-4);
   font-size: var(--pb-text-sm);
   line-height: var(--pb-text-sm-lh);
-  color: var(--pb-muted-strong);
+  color: var(--pb-menu-label);
 }
 .pb-drawer-identity {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--pb-space-2);
-  margin: var(--pb-space-5) var(--pb-space-2) 0;
+  margin: var(--pb-space-5) var(--pb-space-3) 0;
   padding-top: var(--pb-space-4);
-  border-top: 1px solid var(--pb-border);
+  border-top: 1px solid var(--pb-menu-open);
 }
 .pb-drawer-user {
   flex: 1 1 0;
@@ -686,7 +776,7 @@ body > .fui-FluentProvider::before {
   min-width: 0;
   width: 100%;
   max-width: 1480px;
-  padding: var(--pb-space-5) var(--pb-space-6) var(--pb-space-7);
+  padding: var(--pb-space-4) var(--pb-page-x) calc(var(--pb-space-7) + var(--pb-space-5));
 }
 /* The skip link's target takes focus without drawing a ring around the whole page. */
 .pb-main:focus {
@@ -702,9 +792,9 @@ body > .fui-FluentProvider::before {
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas: 'crumbs crumbs' 'title actions' 'meta actions';
   column-gap: var(--pb-space-5);
-  row-gap: 2px;
+  row-gap: var(--pb-space-1);
   align-items: center;
-  margin: 0 0 var(--pb-space-5);
+  margin: 0 0 var(--pb-gap);
   padding: 0;
   border: 0;
 }
@@ -717,10 +807,11 @@ body > .fui-FluentProvider::before {
   grid-area: title;
   min-width: 0;
   margin: 0;
-  font-family: var(--pb-font-ui);
+  font-family: var(--pb-font-title);
   font-size: var(--pb-text-title);
   line-height: var(--pb-text-title-lh);
   font-weight: 600;
+  font-variant-numeric: lining-nums;
   letter-spacing: -0.01em;
   color: var(--pb-text);
 }
@@ -772,7 +863,7 @@ body > .fui-FluentProvider::before {
   white-space: nowrap;
   letter-spacing: 0;
   color: var(--pb-muted);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 .pb-title-part::before {
   content: '\00B7';
@@ -920,57 +1011,28 @@ body > .fui-FluentProvider::before {
   color: var(--pb-muted);
 }
 
+/* The page keeps the reader's place itself while what is in it changes (components/KeepPlace). */
+.pb-place {
+  overflow-anchor: none;
+}
+
 /* ---- Sections and section titles ---- */
-/* A section (Card) is flat: a hairline rule above its content and space below, no frame. The first
-   section after the page header, the tabs, the figures strip or the analytics context row carries
-   no rule, looking past a result line that is still empty and into a wrapper that holds a page's
-   body (pb-page-body); a frame (is-panel) is only for what stands apart from the page, and keeps
-   its whole frame wherever it opens. */
+/* A section (Card) is a sheet on the page: the card's ground, round corners, a soft shadow and
+   room around what it holds (decision 0046). What must match its ground paints --pb-ground. */
 .pb-card {
-  background: none;
-  border: 0;
-  border-top: 1px solid var(--pb-border);
-  border-radius: 0;
-  box-shadow: none;
-  padding: var(--pb-space-4) 0 0;
-  margin: 0 0 var(--pb-space-6);
+  --pb-ground: var(--pb-card);
+  background: var(--pb-card);
+  border-radius: var(--pb-radius-lg);
+  box-shadow: var(--pb-shadow-card);
+  padding: var(--pb-card-y) var(--pb-card-x);
+  margin: 0 0 var(--pb-gap);
 }
 .pb-card > :last-child {
   margin-bottom: 0;
 }
-:is(.pb-banner, .pb-tabs, .pb-tiles, .pb-page-context, .pb-tab-rule) + .pb-card:not(.is-panel),
-:is(.pb-banner, .pb-tabs, .pb-tiles, .pb-page-context, .pb-tab-rule) + .pb-two-col > .pb-card,
-:is(.pb-banner, .pb-tabs, .pb-tiles, .pb-page-context, .pb-tab-rule)
-  + .pb-action-status:empty
-  + .pb-card:not(.is-panel),
-:is(.pb-banner, .pb-tabs, .pb-tiles, .pb-page-context, .pb-tab-rule)
-  + .pb-action-status:empty
-  + .pb-two-col
-  > .pb-card,
-:is(.pb-banner, .pb-tabs, .pb-tiles, .pb-page-context, .pb-tab-rule)
-  + .pb-page-body
-  > .pb-card:first-child,
-:is(.pb-banner, .pb-tabs, .pb-tiles, .pb-page-context, .pb-tab-rule)
-  + .pb-page-body
-  > .pb-two-col:first-child
-  > .pb-card {
-  border-top: 0;
-  padding-top: 0;
-}
-/* A section that ends on a figures strip: the strip's lower rule is the next section's rule, so
-   the next section draws none and starts as close under it as a section starts under its own. */
-.pb-card:has(> .pb-tiles:last-child):has(+ .pb-card) {
-  margin-bottom: 0;
-}
-.pb-card:has(> .pb-tiles:last-child) + .pb-card {
-  border-top: 0;
-}
-.pb-card.is-panel {
-  --pb-ground: var(--pb-card);
-  border: 1px solid var(--pb-border);
-  border-radius: var(--pb-radius-lg);
-  padding: var(--pb-space-4);
-  background: var(--pb-card);
+/* Words, a notice or a fold over a card keep clear of its edge. */
+:is(p, details, div:has(> .pb-notice:only-child)) + :is(.pb-card, .pb-tiles) {
+  margin-top: var(--pb-space-4);
 }
 /* An error: its title in the bad ink after a dot of the bad colour. */
 .pb-card-error .pb-section-header {
@@ -995,9 +1057,11 @@ body > .fui-FluentProvider::before {
   justify-content: space-between;
   gap: var(--pb-space-1) var(--pb-space-3);
   margin: 0 0 var(--pb-space-3);
-  font-size: var(--pb-text-lg);
-  line-height: var(--pb-text-lg-lh);
+  font-family: var(--pb-font-title);
+  font-size: var(--pb-text-section);
+  line-height: var(--pb-text-section-lh);
   font-weight: 600;
+  font-variant-numeric: lining-nums;
   letter-spacing: 0;
   text-transform: none;
   color: var(--pb-text);
@@ -1010,9 +1074,11 @@ body > .fui-FluentProvider::before {
   align-items: center;
   gap: var(--pb-space-1) var(--pb-space-2);
   min-width: 0;
+  font-family: var(--pb-font-ui);
   font-size: var(--pb-text-sm);
   line-height: var(--pb-text-sm-lh);
   font-weight: 400;
+  font-variant-numeric: tabular-nums lining-nums;
   letter-spacing: 0;
   text-transform: none;
   color: var(--pb-muted);
@@ -1047,42 +1113,69 @@ body > .fui-FluentProvider::before {
   margin-top: 0;
 }
 /* Two sections side by side once each can be 440px wide (room for a four-column table); else
-   stacked. Each keeps its own rule; the gap is the space between sections. */
+   stacked. The two are one height, so a row of cards ends on one line. */
 .pb-two-col {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
-  gap: var(--pb-space-6);
-  align-items: start;
-  margin-bottom: var(--pb-space-6);
+  gap: var(--pb-gap);
+  align-items: stretch;
+  margin-bottom: var(--pb-gap);
 }
 .pb-two-col > .pb-card {
   margin-bottom: 0;
 }
 
 /* ---- Figures strip ---- */
-/* One strip of cells between two rules, the figures in ink. The rules between cells are drawn by
-   the cells themselves (a 1px shadow on each cell's left and top), and the strip clips the ones on
-   its first column and first row, so the empty end of a short last row stays plain page.
-   --pb-tile-min is the narrowest a cell may get; balanceTiles (lib/tiles.ts) then evens out the
-   rows. Like a table, the strip reaches 8px past the section on each side and its cells keep 8px
-   at their sides, so every label starts on the section title's edge and every rule of a strip or
-   a table runs the same 8px past it. */
+/* One card of cells, the figures in ink. Each cell draws the rules on its left and its top, inside
+   its own edge, and the strip covers those of its first column and its first row, so the empty end
+   of a short last row stays plain. --pb-tile-min is the narrowest a cell may get; balanceTiles
+   (lib/tiles.ts) then evens out the rows. */
 .pb-tiles {
+  --pb-ground: var(--pb-card);
   --pb-tile-min: 150px;
+  --pb-strip-x: calc(var(--pb-card-x) - var(--pb-space-3));
+  --pb-strip-y: calc(var(--pb-card-y) - 10px);
+  position: relative;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--pb-tile-min)), 1fr));
   gap: 0;
-  margin: 0 calc(var(--pb-space-2) * -1) var(--pb-space-6);
+  margin: 0 0 var(--pb-gap);
+  padding: var(--pb-strip-y) var(--pb-strip-x);
   background: var(--pb-ground);
-  border-block: 1px solid var(--pb-border);
-  overflow: hidden;
+  border-radius: var(--pb-radius-lg);
+  box-shadow: var(--pb-shadow-card);
+}
+.pb-tiles::before,
+.pb-tiles::after {
+  content: '';
+  position: absolute;
+  background: var(--pb-ground);
+}
+.pb-tiles::before {
+  inset-block: var(--pb-strip-y);
+  left: calc(var(--pb-strip-x) - 1px);
+  width: 3px;
+}
+.pb-tiles::after {
+  inset-inline: var(--pb-strip-x);
+  top: var(--pb-strip-y);
+  height: 2px;
+}
+/* Inside a section the strip stands on its card: no second card, one rule above and one below. */
+:is(.pb-card, .pb-dialog, .pb-tiles) .pb-tiles {
+  --pb-strip-x: 0px;
+  --pb-strip-y: 0px;
+  margin-inline: calc(var(--pb-space-2) * -1);
+  border-block: 1px solid var(--pb-hairline);
+  border-radius: 0;
+  box-shadow: none;
 }
 .pb-tiles > * {
   box-shadow:
-    -1px 0 0 var(--pb-hairline),
-    0 -1px 0 var(--pb-hairline);
+    inset 1px 0 0 var(--pb-hairline),
+    inset 0 1px 0 var(--pb-hairline);
 }
-/* The strip clips at its edge, so a control in a cell keeps its focus ring inside the cell. */
+/* The next cell lies over this one's edge, so a control keeps its focus ring inside its cell. */
 .pb-tiles :focus-visible {
   outline-offset: -2px;
 }
@@ -1099,15 +1192,21 @@ body > .fui-FluentProvider::before {
   grid-auto-flow: column;
   grid-auto-columns: minmax(160px, 220px);
   width: max-content;
-  max-width: calc(100% + var(--pb-space-4));
+  max-width: 100%;
+}
+@media (max-width: 760px) {
+  .pb-tiles.is-compact {
+    grid-auto-columns: minmax(0, 1fr);
+    width: auto;
+  }
 }
 /* Figures in labelled groups (a vehicle's capital and its returns): each group a strip with its
    name over it, side by side while both fit with four cells across, else one over the other. */
 .pb-tiles-groups {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
-  gap: 0 var(--pb-space-6);
-  margin-bottom: var(--pb-space-6);
+  gap: var(--pb-space-4) var(--pb-gap);
+  margin-bottom: var(--pb-gap);
 }
 .pb-tiles-group {
   display: grid;
@@ -1125,10 +1224,6 @@ body > .fui-FluentProvider::before {
   font-weight: 600;
   color: var(--pb-muted-strong);
 }
-.pb-tiles-groups + .pb-card {
-  border-top: 0;
-  padding-top: 0;
-}
 .pb-stat-tile.is-wide {
   grid-column: span 2;
 }
@@ -1138,7 +1233,7 @@ body > .fui-FluentProvider::before {
   gap: 2px;
   min-width: 0;
   min-height: 0;
-  padding: var(--pb-space-2) var(--pb-space-2) var(--pb-space-3);
+  padding: 10px var(--pb-space-3);
   background: var(--pb-ground);
   border: 0;
   border-radius: 0;
@@ -1174,15 +1269,17 @@ body > .fui-FluentProvider::before {
   background: var(--pb-bad);
 }
 .pb-stat-value {
+  font-family: var(--pb-font-title);
   font-size: var(--pb-text-fig);
   line-height: var(--pb-text-fig-lh);
   font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--pb-text);
-  font-variant-numeric: tabular-nums lining-nums;
+  font-variant-numeric: lining-nums;
 }
 /* The missing placeholder stays quiet, on the figure's line so the hints below still line up. */
 .pb-stat-value.is-missing {
+  font-family: var(--pb-font-ui);
   font-size: var(--pb-text-lg);
   font-weight: 500;
   letter-spacing: 0;
@@ -1200,7 +1297,8 @@ body > .fui-FluentProvider::before {
    clips with the table instead of widening the page. It reaches 8px past the section on each side,
    so a cell's text lines up with the section title and the hover band runs past it. Where the table
    is wider than the frame, a soft edge on the side that scrolls says so (two covers that travel
-   with the rows over two shadows that stay put). */
+   with the rows over two shadows that stay put, and start a pixel further in: where a frame begins
+   between two pixels, both are drawn at half strength in the first of them). */
 .pb-table-wrap {
   position: relative;
   overflow-x: auto;
@@ -1213,10 +1311,10 @@ body > .fui-FluentProvider::before {
       100% no-repeat local,
     linear-gradient(to left, var(--pb-ground), var(--pb-ground)) right center / var(--pb-space-5)
       100% no-repeat local,
-    linear-gradient(to right, rgba(var(--pb-text-rgb), 0.12), transparent) left center /
-      var(--pb-space-5) 100% no-repeat scroll,
-    linear-gradient(to left, rgba(var(--pb-text-rgb), 0.12), transparent) right center /
-      var(--pb-space-5) 100% no-repeat scroll;
+    linear-gradient(to right, rgba(var(--pb-shade-rgb), 0.08), transparent) left 1px top 1px /
+      var(--pb-space-5) calc(100% - 2px) no-repeat scroll,
+    linear-gradient(to left, rgba(var(--pb-shade-rgb), 0.08), transparent) right 1px top 1px /
+      var(--pb-space-5) calc(100% - 2px) no-repeat scroll;
 }
 .pb-table-wrap:focus-visible {
   outline-offset: 0;
@@ -1239,12 +1337,12 @@ body > .fui-FluentProvider::before {
       100% no-repeat local,
     linear-gradient(to top, var(--pb-ground), var(--pb-ground)) center bottom / 100%
       var(--pb-space-4) no-repeat local,
-    linear-gradient(to right, rgba(var(--pb-text-rgb), 0.12), transparent) left center /
-      var(--pb-space-5) 100% no-repeat scroll,
-    linear-gradient(to left, rgba(var(--pb-text-rgb), 0.12), transparent) right center /
-      var(--pb-space-5) 100% no-repeat scroll,
-    linear-gradient(to top, rgba(var(--pb-text-rgb), 0.1), transparent) center bottom / 100%
-      var(--pb-space-4) no-repeat scroll;
+    linear-gradient(to right, rgba(var(--pb-shade-rgb), 0.08), transparent) left 1px top 1px /
+      var(--pb-space-5) calc(100% - 2px) no-repeat scroll,
+    linear-gradient(to left, rgba(var(--pb-shade-rgb), 0.08), transparent) right 1px top 1px /
+      var(--pb-space-5) calc(100% - 2px) no-repeat scroll,
+    linear-gradient(to top, rgba(var(--pb-shade-rgb), 0.1), transparent) left 1px bottom 1px /
+      calc(100% - 2px) var(--pb-space-4) no-repeat scroll;
 }
 .pb-table-wrap.is-tall[data-whole] {
   max-height: none;
@@ -1320,12 +1418,12 @@ body > .fui-FluentProvider::before {
   color: var(--pb-muted-strong);
   font-size: var(--pb-text-sm);
   line-height: var(--pb-text-sm-lh);
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0;
   white-space: nowrap;
-  border-bottom: 1px solid var(--pb-border-strong);
+  border-bottom: 1px solid var(--pb-border);
 }
-/* Rows of 32px around a 20px line; cells top-aligned so a cell with a second line reads down. */
+/* Rows of 38px around a 20px line; cells top-aligned so a cell with a second line reads down. */
 .pb-table td,
 .pb-table th[scope='row'] {
   padding: var(--pb-cell-py) var(--pb-space-2);
@@ -1375,13 +1473,13 @@ body > .fui-FluentProvider::before {
 }
 .pb-record-logo.is-there {
   padding: 2px 4px;
-  background: var(--pb-bg);
+  background: var(--pb-paper);
   border: 1px solid var(--pb-hairline);
   border-radius: var(--pb-radius-sm);
 }
 .pb-record-logo.is-for-dark {
-  background: var(--pb-text);
-  border-color: var(--pb-text);
+  background: var(--pb-ink);
+  border-color: var(--pb-ink);
 }
 .pb-record-logo > img {
   display: block;
@@ -1491,7 +1589,7 @@ body > .fui-FluentProvider::before {
   color: var(--pb-muted-strong);
   font-size: var(--pb-text-sm);
   letter-spacing: 0;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
   white-space: nowrap;
 }
 .pb-list {
@@ -1815,7 +1913,9 @@ body > .fui-FluentProvider::before {
   flex-wrap: wrap;
   gap: 0 var(--pb-space-1);
   margin: 0 0 var(--pb-space-5) calc(var(--pb-tab-pad) * -1);
-  box-shadow: inset 0 -1px 0 var(--pb-border);
+  /* The rule starts where the first tab's words do, over the edge of what stands under it. */
+  background: linear-gradient(var(--pb-border), var(--pb-border)) var(--pb-tab-pad) bottom / 100%
+    1px no-repeat var(--pb-tabs-ground, transparent);
   scrollbar-width: none;
 }
 .pb-tabs::-webkit-scrollbar {
@@ -1999,7 +2099,9 @@ body > .fui-FluentProvider::before {
 .pb-skeleton-tiles {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
-  border-block: 1px solid var(--pb-border);
+  background: var(--pb-card);
+  border-radius: var(--pb-radius-lg);
+  box-shadow: var(--pb-shadow-card);
   overflow: hidden;
 }
 .pb-skeleton-tile {
@@ -2019,7 +2121,7 @@ body > .fui-FluentProvider::before {
   display: flex;
   align-items: center;
   gap: var(--pb-space-5);
-  height: 32px;
+  height: calc(var(--pb-text-md-lh) + 2 * var(--pb-cell-py));
   border-bottom: 1px solid var(--pb-hairline);
 }
 .pb-skeleton-row > .pb-skeleton-bar {
@@ -2071,6 +2173,45 @@ body > .fui-FluentProvider::before {
 .pb-home-work a:focus-visible {
   text-decoration: underline;
   text-decoration-color: currentColor;
+}
+/* What waits, what comes next, the deals that are due: a line each, its day at the end of it. */
+.pb-home-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pb-home-lines > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--pb-space-4);
+  padding: var(--pb-space-2) 0;
+  border-top: 1px solid var(--pb-hairline);
+}
+.pb-home-lines > li:first-child {
+  border-top: 0;
+}
+.pb-home-lines > li > div {
+  display: grid;
+  flex: 1 1 14rem;
+  justify-items: start;
+  min-width: 0;
+}
+.pb-home-lines > li > div > :first-child {
+  font-weight: 600;
+  color: var(--pb-text);
+  text-decoration: none;
+}
+.pb-home-lines > li > div > a:hover,
+.pb-home-lines > li > div > a:focus-visible {
+  text-decoration: underline;
+}
+.pb-home-lines-small,
+.pb-home-lines-aside {
+  font-size: var(--pb-text-sm);
+  line-height: var(--pb-text-sm-lh);
+  color: var(--pb-muted);
 }
 /* A description that does not fit beside its link goes on in a second line: cut short it would
    leave out the end of the sentence, which is often what the page is for. */
@@ -2220,17 +2361,12 @@ body > .fui-FluentProvider::before {
   margin: 0;
 }
 /* The questions and the answer: one column, then from 1100px the questions on the left (360px)
-   and the answer beside them, each a section with its own rule. The first one after the header
-   (and the off line) has none, like any first section. */
+   and the answer beside them, each a section of its own. */
 .pb-assistant {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  column-gap: var(--pb-space-6);
+  column-gap: var(--pb-gap);
   align-items: start;
-}
-:is(.pb-banner, .pb-assistant-off) + .pb-assistant > .pb-card:first-child {
-  border-top: 0;
-  padding-top: 0;
 }
 .pb-assistant-waiting {
   display: none;
@@ -2238,10 +2374,6 @@ body > .fui-FluentProvider::before {
 @media (min-width: 1100px) {
   .pb-assistant {
     grid-template-columns: 360px minmax(0, 1fr);
-  }
-  :is(.pb-banner, .pb-assistant-off) + .pb-assistant > .pb-card {
-    border-top: 0;
-    padding-top: 0;
   }
   .pb-assistant-waiting {
     display: block;
@@ -2407,12 +2539,14 @@ body > .fui-FluentProvider::before {
   box-shadow: var(--pb-shadow-3);
 }
 .pb-dialog .fui-DialogTitle {
-  font-size: var(--pb-text-xl);
-  line-height: var(--pb-text-xl-lh);
+  font-family: var(--pb-font-title);
+  font-size: var(--pb-text-section);
+  line-height: var(--pb-text-section-lh);
   font-weight: 600;
+  font-variant-numeric: lining-nums;
 }
 .fui-DialogSurface__backdrop.pb-dialog-backdrop {
-  background: rgba(var(--pb-text-rgb), 0.32);
+  background: var(--pb-veil);
 }
 .pb-dialog-content {
   display: grid;
@@ -2672,7 +2806,7 @@ body > .fui-FluentProvider::before {
    cut column fades out (Portfolio.tsx marks data-more-after from the grid's scroll). */
 .pb-grid {
   position: relative;
-  height: max(360px, calc(100dvh - var(--pb-header-h) - 220px));
+  height: max(360px, calc(100dvh - var(--pb-header-h) - 260px));
   margin-inline: calc(var(--pb-space-2) * -1);
 }
 .pb-grid[data-more-after]::after {
@@ -2683,7 +2817,7 @@ body > .fui-FluentProvider::before {
   bottom: 0;
   z-index: 2;
   width: var(--pb-space-4);
-  background: linear-gradient(to left, rgba(var(--pb-text-rgb), 0.12), transparent);
+  background: linear-gradient(to left, rgba(var(--pb-shade-rgb), 0.08), transparent);
   pointer-events: none;
 }
 /* The words of the column the edge cuts fade out over the last 32px, so a cut name reads as cut,
@@ -2694,7 +2828,7 @@ body > .fui-FluentProvider::before {
 }
 /* A phone wraps the company name (Portfolio.tsx), and the grid sizes a wrapped row to its cell:
    the lines, the padding around them and the cell's 1px borders. The padding is what the density's
-   row height leaves around one line, so a one-line name keeps the row at 36px, or 30px in Compact
+   row height leaves around one line, so a one-line name keeps the row at 40px, or 30px in Compact
    rows, and each further line adds its own leading. It pads the value, not the cell: the grid
    measures a cell again only when the box around the value changes size, as it then does when the
    density changes. */
@@ -2790,7 +2924,7 @@ body > .fui-FluentProvider::before {
   white-space: nowrap;
 }
 .pb-truncated-id {
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
   cursor: help;
 }
 /* The role table: the role in words, "Your role" after it in muted words, its users under it. */
@@ -3115,7 +3249,7 @@ body > .fui-FluentProvider::before {
 .pb-taxonomy-index-count {
   font-size: var(--pb-text-sm);
   color: var(--pb-muted-strong);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 /* A count beside a filter, on the input's line. */
@@ -3271,9 +3405,29 @@ body > .fui-FluentProvider::before {
 }
 @media (max-width: 760px) {
   :root {
-    --pb-header-h: calc(48 * 1px); /* room for a finger's 44px: it does not grow with the words */
+    --pb-text-title: 28px;
+    --pb-text-title-lh: 34px;
+    --pb-text-section: 20px;
+    --pb-text-section-lh: 26px;
+  }
+  :root[data-titles='plain'] {
+    --pb-text-title: 22px;
+    --pb-text-title-lh: 28px;
+    --pb-text-section: 16px;
+    --pb-text-section-lh: 24px;
+  }
+  :root,
+  :root[data-titles='plain'] {
     --pb-text-fig: 20px;
     --pb-text-fig-lh: 26px;
+  }
+  /* A narrow screen has no room to give away: the same margins, whatever the spacing. */
+  :root,
+  :root[data-spacing='compact'] {
+    --pb-header-h: calc(48 * 1px); /* room for a finger's 44px: it does not grow with the words */
+    --pb-card-x: 16px;
+    --pb-card-y: 14px;
+    --pb-gap: 16px;
   }
   /* One bar: the menu, the mark, the prototype marker, the user and Sign out, the 44px buttons at
      its edges so their icons sit on the page's 16px gutter. The navigation opens in the drawer. */
@@ -3412,7 +3566,7 @@ body > .fui-FluentProvider::before {
     height: 36px;
     padding-inline: var(--pb-space-1);
     color: var(--pb-muted-strong);
-    font-size: var(--pb-text-title);
+    font-size: var(--pb-text-section);
     line-height: 1;
     pointer-events: none;
   }
@@ -3578,6 +3732,20 @@ body > .fui-FluentProvider::before {
 @media print {
   :root {
     font-size: calc(100% * 13 / 15);
+    /* Air on a screen is a sheet more on paper. */
+    --pb-cell-py: 6px;
+    --pb-gap: 16px;
+  }
+  /* One ground, that of the paper: whoever prints grounds too gets no card on a page. */
+  html,
+  body,
+  #root {
+    background: none;
+  }
+  body {
+    --pb-bg: white;
+    --pb-card: white;
+    --pb-ground: white;
   }
   .pb-rail,
   .pb-topbar,
@@ -3594,9 +3762,31 @@ body > .fui-FluentProvider::before {
   .pb-main {
     padding: 0;
   }
-  .pb-card,
+  /* A section on paper has a rule above it in place of the sheet it stands on. */
+  .pb-card {
+    padding: var(--pb-space-4) 0 0;
+    background: none;
+    border-top: 1px solid var(--pb-border);
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .pb-tiles {
+    --pb-strip-x: 0px;
+    --pb-strip-y: 0px;
+    padding: 0;
+    border-block: 1px solid var(--pb-border);
+    border-radius: 0;
+    box-shadow: none;
+  }
+  /* A small card stays on one sheet. A list or a form is longer than a sheet anyway: it runs on
+     under its title, which stays with the first of it. */
+  .pb-card:not(:has(.pb-table-wrap, .pb-grid, .fui-Field)),
   .pb-stat-tile {
     break-inside: avoid;
+  }
+  .pb-section-header,
+  .pb-section-head {
+    break-after: avoid;
   }
   .pb-table-wrap {
     overflow: visible;
@@ -3616,6 +3806,13 @@ body > .fui-FluentProvider::before {
   }
   .pb-table tr {
     break-inside: avoid;
+  }
+  /* A sheet is as narrow as a phone, whose tables hold a column in view: here nothing scrolls, and
+     the held cells would stand over the rules between the rows. */
+  .pb-table :is(th, td):first-child,
+  .pb-table.pb-hold-2 :is(th, td):nth-child(2) {
+    position: static;
+    background: none;
   }
   /* Four figures a row on paper. balanceTiles writes the screen's columns inline and a page being
      printed is not measured again, so only an important rule reaches past them. */

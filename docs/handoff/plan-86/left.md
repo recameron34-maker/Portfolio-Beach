@@ -51,3 +51,13 @@ Read before it went live, by an AI agent that built none of it (decision 0041 D4
 - "Annually", "every quarter", "Closed" or "Done" are asked about once for a file and not taken by themselves: the lists of the workbook have other words.
 - The days of the clients do not stand on the team schedule, and a next step nobody closes leaves the list of what is due after thirty days.
 - A person with the investor relations role and no other cannot open the lists of records in the full app. In the private portal an editor can.
+
+## The look and Preferences
+
+Read before it went live, by an AI agent that built none of it (decision 0046).
+
+- What a person likes is kept in the browser, and there by nobody's name: two people who share one computer share the look.
+- A link opened while signed out leads to Home once the person has signed in, not to the page it named. It was so before.
+- The demo's list of made-up people lies over its Sign out button in a window up to 1440px wide. It was so before, and the private portal has no such list.
+- Somebody who holds the platform administrator's role and no other is offered the page Pipeline and the card of deals, and both are empty for them. Nobody in the private portal holds that role alone.
+- Not looked at: Safari, Firefox and Edge by hand (the browser tests run in Chromium, and some in WebKit and Firefox), a printer, a screen reader.

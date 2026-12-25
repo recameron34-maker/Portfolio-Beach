@@ -117,11 +117,7 @@ function HubCard({ may }: { may: HubWrites }): ReactNode {
           may.add || may.index ? (
             <>
               {may.add ? (
-                <Button
-                  size="small"
-                  appearance="primary"
-                  onClick={() => void navigate({ to: '/data/add' })}
-                >
+                <Button appearance="primary" onClick={() => void navigate({ to: '/data/add' })}>
                   Add documents
                 </Button>
               ) : null}

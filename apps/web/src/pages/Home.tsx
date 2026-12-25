@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
@@ -50,8 +51,10 @@ import { irrFlagHint, watchFlagLabel } from '../lib/labels.js';
 import { isSettled, noticeState, paymentNote } from '../lib/notices.js';
 import { leftOutNote, NAV_BASIS, POOLED_IRR_BASIS, salesInNav } from '../lib/value-words.js';
 import { usePreviewGuide } from '../lib/preview-guide.js';
-import { DEFAULT_HOME, focusOf, homeRows } from '../lib/role-focus.js';
-import type { HomeSection, RoleFocus, WorkLink } from '../lib/role-focus.js';
+import { homeChoice, homeRows } from '../lib/home-cards.js';
+import type { HomeSection } from '../lib/home-cards.js';
+import { DEFAULT_HOME, focusOf } from '../lib/role-focus.js';
+import type { RoleFocus, WorkLink } from '../lib/role-focus.js';
 import { tableFile } from '../lib/table-file.js';
 import { largestByNav } from './analytics/helpers.js';
 import { NextToAdd } from './book/NextToAdd.js';
@@ -60,6 +63,7 @@ import { RowsWaiting } from './book/RowsWaiting.js';
 import { StartHere } from './book/StartHere.js';
 import { attentionFile } from './capital/notice-files.js';
 import { dataCheckRows } from './data-display.js';
+import { ComingCard, DealsCard, WaitingCard } from './home/MoreCards.js';
 import { NextStepsCard } from './notes/NextStepsCard.js';
 import { FLAGGED } from './portfolio/watchlist-files.js';
 import { balanceTiles } from '../lib/tiles.js';
@@ -360,49 +364,71 @@ function CapitalActivityCard(): ReactNode {
   );
 }
 
-function ChartsRow({ summary }: { summary: AnalyticsSummary }): ReactNode {
-  const vehicles = summary.exposures.vehicle.map((b) => ({
-    label: b.label,
-    value: Number(b.nav ?? '0'),
-    display: formatMoneyM(b.nav),
-  }));
-  const leftOut = leftOutNote(summary.exposures.vehicle, false);
-  // Each chart's title is its section's heading: no second heading over it.
+/** Bars a card of Home draws; Analytics has every one of them. */
+const MOST_BARS = 12;
+
+/** The NAV by vehicle, by sector or by sponsor. The chart's title is its section's heading. */
+function ExposureCard({ summary, by }: { summary: AnalyticsSummary; by: ExposureBy }): ReactNode {
+  const { of, one, testId } = EXPOSURES[by];
+  const title = `Exposure by ${one}`;
+  const buckets = summary.exposures[of];
+  // A book has as many sponsors as it likes: the card shows the largest, and says how many.
+  const most = buckets.length > MOST_BARS;
+  const shown = most
+    ? [...buckets].sort((a, b) => Number(b.nav ?? '0') - Number(a.nav ?? '0')).slice(0, MOST_BARS)
+    : buckets;
+  const leftOut = leftOutNote(buckets, false);
   return (
-    <div className="pb-two-col">
-      <Card>
-        {vehicles.length === 0 ? (
-          <>
-            <SectionHeader>Exposure by vehicle</SectionHeader>
-            <EmptyState
-              title="No active positions"
-              detail="Exposure appears once positions are active."
-            />
-          </>
-        ) : (
-          <>
-            <HorizontalBars
-              title="Exposure by vehicle"
-              heading
-              subtitle={NAV_BASIS}
-              data={vehicles}
-              kind="money"
-              valueColumn="NAV"
-              summary={`NAV by vehicle across ${plural(vehicles.length, 'vehicle')}; ${largestByNav(summary.exposures.vehicle)}.`}
-              testId="home-exposure"
-            />
-            {leftOut !== null ? (
-              <p className="pb-meta" data-testid="home-exposure-left-out">
-                {leftOut}
-              </p>
-            ) : null}
-          </>
-        )}
-      </Card>
-      <NavTrendCard points={summary.navSeries} testId="home-nav-series" />
-    </div>
+    <Card>
+      {buckets.length === 0 ? (
+        <>
+          <SectionHeader>{title}</SectionHeader>
+          <EmptyState
+            title="No active positions"
+            detail="Exposure appears once positions are active."
+          />
+        </>
+      ) : (
+        <>
+          <HorizontalBars
+            title={title}
+            heading
+            subtitle={NAV_BASIS}
+            data={shown.map((b) => ({
+              label: b.label,
+              value: Number(b.nav ?? '0'),
+              display: formatMoneyM(b.nav),
+            }))}
+            kind="money"
+            valueColumn="NAV"
+            summary={`NAV by ${one} across ${plural(buckets.length, one)}; ${largestByNav(buckets)}.`}
+            testId={testId}
+          />
+          {most ? (
+            <p className="pb-meta">
+              The {MOST_BARS} largest of {plural(buckets.length, one)}.{' '}
+              <Link to="/analytics">Open Analytics</Link> for all of them.
+            </p>
+          ) : null}
+          {leftOut !== null ? (
+            <p className="pb-meta" data-testid={`${testId}-left-out`}>
+              {leftOut}
+            </p>
+          ) : null}
+        </>
+      )}
+    </Card>
   );
 }
+type ExposureBy = 'exposure' | 'sectors' | 'sponsors';
+const EXPOSURES = {
+  exposure: { of: 'vehicle', one: 'vehicle', testId: 'home-exposure' },
+  sectors: { of: 'sector', one: 'sector', testId: 'home-sectors' },
+  sponsors: { of: 'sponsor', one: 'sponsor', testId: 'home-sponsors' },
+} as const satisfies Record<
+  ExposureBy,
+  { of: keyof AnalyticsSummary['exposures']; one: string; testId: string }
+>;
 
 function DataHealthCard(): ReactNode {
   const health = useQuery({ ...dataHealthQuery, placeholderData: keepPreviousData });
@@ -483,6 +509,17 @@ const START_HERE: readonly WorkLink[] = [
   },
 ];
 
+/** What a team has before its first holding: the cards that stand though nothing is on record. */
+const BEFORE_HOLDINGS: ReadonlySet<HomeSection> = new Set(['work', 'waiting', 'coming', 'deals']);
+/** The cards drawn from the figures of the whole portfolio, which are read together. */
+const OF_THE_WHOLE: ReadonlySet<HomeSection> = new Set([
+  'tiles',
+  'exposure',
+  'sectors',
+  'sponsors',
+  'trend',
+]);
+
 function StartHereCard(): ReactNode {
   return (
     <Card>
@@ -493,14 +530,16 @@ function StartHereCard(): ReactNode {
 }
 
 /**
- * The page a person opens every morning. It leads with the work of their role, then shows the
- * sections that role uses, in its order: pooled figures, what needs attention, capital activity,
- * exposure and trend, data health. A portal with nothing on record leads with how to fill it.
+ * The page a person opens every morning: the cards they chose under Preferences, in their order
+ * (decision 0046), and until then those of their role: its work, pooled figures, what needs
+ * attention, capital activity, exposure and trend, data health. A portal with nothing on record
+ * leads with how to fill it.
  */
 export function HomePage(): ReactNode {
   const me = useQuery(meQuery);
   const analytics = useQuery({ ...analyticsQuery, placeholderData: keepPreviousData });
   const guide = usePreviewGuide();
+  const chosen = useSyncExternalStore(homeChoice.on, homeChoice.get);
   const summary = analytics.data;
   const start = useNoneOnRecord(
     SHOWS_FROM,
@@ -518,25 +557,40 @@ export function HomePage(): ReactNode {
         ? focus.area.toLowerCase()
         : roleWords(me.data.roles);
   // With nothing on record there are no figures, and the way to fill the portal stands in their place.
-  const sections = (focus?.home ?? DEFAULT_HOME).filter((key) => !start.isNone || key === 'work');
+  const cards = chosen ?? focus?.home ?? DEFAULT_HOME;
+  const wanted = start.isNone ? cards.filter((key) => BEFORE_HOLDINGS.has(key)) : cards;
+  // Figures that cannot be read are said once, where the first card drawn from them would stand.
+  const [unread, ...unreadToo] =
+    summary === undefined ? wanted.filter((key) => OF_THE_WHOLE.has(key)) : [];
+  const sections = wanted.filter((key) => !unreadToo.includes(key));
   const section = (key: HomeSection): ReactNode => {
+    if (key === unread)
+      return <UnavailableState key={key} error={analytics.error} subject="Portfolio analytics" />;
     switch (key) {
       case 'work':
         return focus === null ? <StartHereCard key={key} /> : <WorkCard key={key} focus={focus} />;
       case 'tiles':
-        return summary !== undefined ? (
-          <Tiles key={key} summary={summary} />
-        ) : (
-          <UnavailableState key={key} error={analytics.error} subject="Portfolio analytics" />
-        );
+        return summary !== undefined ? <Tiles key={key} summary={summary} /> : null;
       case 'attention':
         return <AttentionCard key={key} />;
       case 'capital':
         return <CapitalActivityCard key={key} />;
-      case 'charts':
-        return summary !== undefined ? <ChartsRow key={key} summary={summary} /> : null;
+      case 'exposure':
+      case 'sectors':
+      case 'sponsors':
+        return summary !== undefined ? <ExposureCard key={key} summary={summary} by={key} /> : null;
+      case 'trend':
+        return summary !== undefined ? (
+          <NavTrendCard key={key} points={summary.navSeries} testId="home-nav-series" />
+        ) : null;
       case 'dataHealth':
         return <DataHealthCard key={key} />;
+      case 'waiting':
+        return <WaitingCard key={key} />;
+      case 'coming':
+        return <ComingCard key={key} />;
+      case 'deals':
+        return <DealsCard key={key} />;
     }
   };
   return (
@@ -552,21 +606,34 @@ export function HomePage(): ReactNode {
           </>
         }
         actions={
-          guide.hidden ? (
-            <Button
-              size="small"
-              appearance="secondary"
-              autoFocus={guide.focus === 'show'}
-              onClick={guide.show}
-            >
-              Show the preview guide
-            </Button>
-          ) : undefined
+          <>
+            {guide.hidden ? (
+              <Button
+                size="small"
+                appearance="secondary"
+                autoFocus={guide.focus === 'show'}
+                onClick={guide.show}
+              >
+                Show the preview guide
+              </Button>
+            ) : null}
+            <Link to="/preferences" hash="home">
+              Change this page
+            </Link>
+          </>
         }
       />
       <RowsWaiting />
       {start.isNone ? <StartHere /> : null}
       <NextStepsCard />
+      {cards.length === 0 ? (
+        <Card testId="home-empty">
+          <EmptyState
+            title="You chose no card for this page"
+            detail="Preferences lists every card there is."
+          />
+        </Card>
+      ) : null}
       {homeRows(sections).map((row) =>
         row.length === 2 ? (
           <div className="pb-two-col" key={row.join('+')}>

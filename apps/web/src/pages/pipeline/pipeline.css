@@ -10,17 +10,17 @@
 }
 
 /* ---- The board: one column per live stage, Sourced to Closing ----
-   Columns in the page colour divided by a rule, each headed by its stage and count over the
-   stronger rule a table header has. Like a table, the board reaches 8px past its section and its
-   cards keep 8px at their sides, so a card's text lines up with the section title; it scrolls
-   sideways inside the section when seven columns do not fit. The columns arrive left to right,
-   once; the cards have no entrance of their own. */
+   Each stage is headed by its name and count over a rule, and its deals lie under it as cards in
+   the page's colour; room parts the columns, not lines. The board scrolls sideways inside the
+   section when seven columns do not fit. The columns arrive left to right, once; the cards have no
+   entrance of their own. */
 .pb-pipe-board {
   position: relative;
   display: grid;
   grid-auto-flow: column;
   grid-template-columns: repeat(7, minmax(148px, 1fr));
-  margin: 0 calc(var(--pb-space-2) * -1) var(--pb-space-5);
+  gap: var(--pb-space-2);
+  margin: 0 0 var(--pb-space-5);
   padding: 0;
   overflow-x: auto;
   list-style: none;
@@ -29,20 +29,16 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  background: var(--pb-bg);
   animation: pb-enter var(--pb-dur-enter) var(--pb-ease) backwards;
   animation-delay: calc(var(--i, 0) * var(--pb-stagger));
-}
-.pb-pipe-column + .pb-pipe-column {
-  border-left: 1px solid var(--pb-border);
 }
 .pb-pipe-column > h3 {
   display: flex;
   align-items: baseline;
   gap: var(--pb-space-2);
-  margin: 0;
-  padding: 0 var(--pb-space-2) var(--pb-space-2);
-  border-bottom: 1px solid var(--pb-border-strong);
+  margin: 0 0 var(--pb-space-2);
+  padding: 0 0 var(--pb-space-2);
+  border-bottom: 1px solid var(--pb-border);
   font-size: var(--pb-text-sm);
   line-height: var(--pb-text-sm-lh);
   font-weight: 600;
@@ -51,18 +47,18 @@
 .pb-pipe-count {
   font-weight: 500;
   color: var(--pb-muted-strong);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 .pb-pipe-cards {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  gap: var(--pb-space-2);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .pb-pipe-empty {
   margin: 0;
-  padding: var(--pb-space-2);
   font-size: var(--pb-text-sm);
   line-height: var(--pb-text-sm-lh);
   color: var(--pb-muted-strong);
@@ -78,13 +74,13 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   min-width: 0;
-  padding: var(--pb-space-2);
+  padding: 10px;
   background: var(--pb-bg);
-  border-bottom: 1px solid var(--pb-hairline);
+  border-radius: var(--pb-radius);
   transition: background-color var(--pb-dur-fast) var(--pb-ease);
 }
 .pb-pipe-card:hover {
-  background: var(--pb-primary-tint-4);
+  background: var(--pb-primary-tint-8);
 }
 .pb-pipe-card-row {
   display: flex;
@@ -121,7 +117,7 @@
   font-size: var(--pb-text-sm);
   line-height: var(--pb-text-sm-lh);
   color: var(--pb-text);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
   white-space: nowrap;
 }
 .pb-pipe-target.is-missing {
@@ -158,7 +154,7 @@
   font-size: var(--pb-text-sm);
   line-height: var(--pb-text-sm-lh);
   color: var(--pb-muted-strong);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 /* ---- The opportunity's header: the stage, its commands and the preview marker ----
@@ -439,7 +435,7 @@
   width: 100%;
   margin: 0 0 var(--pb-space-4);
   border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 .pb-pipe-ledger th,
 .pb-pipe-ledger td {
@@ -488,15 +484,10 @@
   flex-wrap: nowrap;
 }
 
-/* Once the deal is a position, the closing panel says so once at its top; the sections under the
-   sentence draw no rule of their own. */
+/* Once the deal is a position, the closing panel says so once at its top. */
 .pb-page-body > .pb-notice:first-child {
   margin-top: 0;
   margin-bottom: var(--pb-space-5);
-}
-.pb-page-body > .pb-notice:first-child + .pb-two-col > .pb-card {
-  border-top: 0;
-  padding-top: 0;
 }
 
 /* ---- Portfolio fit (DealFit.tsx): the radar chart beside the reading of each measure ---- */
@@ -546,7 +537,7 @@
 .pb-fit-score {
   font-weight: 600;
   color: var(--pb-text);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 /* The score again as a length, so the list can be read down its edge; the number says the same. */
 .pb-fit-meter {
@@ -603,9 +594,6 @@
     grid-template-columns: minmax(0, 1fr);
     row-gap: var(--pb-space-4);
     overflow-x: visible;
-  }
-  .pb-pipe-column + .pb-pipe-column {
-    border-left: 0;
   }
   /* The header's commands under the meta line, from the left. */
   .pb-pipe-head-actions {

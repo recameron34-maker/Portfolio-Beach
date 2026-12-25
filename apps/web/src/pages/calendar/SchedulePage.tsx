@@ -301,7 +301,7 @@ function Nothing({
   children: ReactNode;
 }): ReactNode {
   return (
-    <>
+    <Card>
       <EmptyState
         title={`Nothing${whom === null ? '' : ` for ${whom}`} ${duringWords(period)}`}
         detail={WHAT_STANDS_HERE}
@@ -326,7 +326,7 @@ function Nothing({
           </Button>
         )}
       </span>
-    </>
+    </Card>
   );
 }
 

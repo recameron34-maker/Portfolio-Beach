@@ -87,6 +87,7 @@ import { DiligenceTab } from '../pages/deal/DiligenceTab.js';
 import { PortfolioPage } from '../pages/Portfolio.js';
 import { VehicleDetailPage, VehiclesPage } from '../pages/portfolio/Vehicles.js';
 import { WatchlistPage } from '../pages/portfolio/Watchlist.js';
+import { PreferencesPage } from '../pages/preferences/Preferences.js';
 import { ClientsPage, WeeklyIssuePage, WeeklyReportPage } from '../pages/reporting/Reporting.js';
 import { ClientPage } from '../pages/reporting/ClientPage.js';
 import { DisclosuresPage } from '../pages/reporting/Disclosures.js';
@@ -112,7 +113,7 @@ import { parseCalendarSearch } from '../pages/calendar/calendar.js';
 import { WorkPage } from '../pages/work/WorkPage.js';
 import { parseWorkSearch } from '../pages/work/list.js';
 import { previewMode, privateMode } from './env.js';
-import { opensElsewhere } from './first-page.js';
+import { firstPage, opensElsewhere } from './first-page.js';
 import { tabTitle } from './page-names.js';
 import { getCredential } from './session.js';
 
@@ -146,7 +147,7 @@ const appRoute = createRoute({
     // eslint-disable-next-line @typescript-eslint/only-throw-error -- router idiom
     if (getCredential() === null) throw redirect({ to: '/sign-in' });
     // eslint-disable-next-line @typescript-eslint/only-throw-error -- router idiom
-    if (!preload && opensElsewhere(location.pathname)) throw redirect({ to: '/work' });
+    if (!preload && opensElsewhere(location.pathname)) throw redirect({ to: firstPage() });
   },
 });
 
@@ -168,6 +169,8 @@ const scheduleRoute = createRoute({
   component: SchedulePage,
   validateSearch: parseCalendarSearch,
 });
+/** How the portal looks and opens for the person signed in (decision 0046). */
+const preferencesRoute = child('/preferences', PreferencesPage);
 const portfolioRoute = child('/portfolio', PortfolioPage);
 const vehiclesRoute = child('/portfolio/vehicles', VehiclesPage);
 const vehicleRoute = child('/portfolio/vehicles/$id', VehicleDetailPage);
@@ -405,6 +408,7 @@ const routeTree = rootRoute.addChildren([
     homeRoute,
     workRoute,
     scheduleRoute,
+    preferencesRoute,
     portfolioRoute,
     vehiclesRoute,
     vehicleRoute,

@@ -15,8 +15,8 @@
 /* Every figure strip of the workspace sets its figures a step smaller than a page's key figures:
    the strip repeats over every tab and leads nothing on its own. */
 .pb-deal-tiles {
-  --pb-text-fig: 20px;
-  --pb-text-fig-lh: 26px;
+  --pb-text-fig: 23px;
+  --pb-text-fig-lh: 30px;
 }
 
 /* A figure in the book's currency beside the position's own, and the line that says at which rates. */
@@ -40,21 +40,15 @@
   position: sticky;
   top: var(--pb-header-h);
   z-index: 10;
-  background: var(--pb-bg);
+  --pb-tabs-ground: var(--pb-bg);
   transition: box-shadow var(--pb-dur-fast) var(--pb-ease);
 }
 .pb-tabs.pb-deal-tabs[data-stuck] {
-  margin-inline: calc(var(--pb-space-6) * -1);
-  padding-inline: calc(var(--pb-space-6) - var(--pb-space-3)) var(--pb-space-6);
+  margin-inline: calc(var(--pb-page-x) * -1);
+  padding-inline: calc(var(--pb-page-x) - var(--pb-tab-pad)) var(--pb-page-x);
   box-shadow:
     inset 0 -1px 0 var(--pb-border-strong),
-    0 1px 0 rgba(var(--pb-text-rgb), 0.06);
-}
-@media (max-width: 1100px) {
-  .pb-tabs.pb-deal-tabs[data-stuck] {
-    margin-inline: calc(var(--pb-space-5) * -1);
-    padding-inline: calc(var(--pb-space-5) - var(--pb-space-3)) var(--pb-space-5);
-  }
+    0 1px 0 rgba(var(--pb-shade-rgb), 0.06);
 }
 @media (max-width: 760px) {
   .pb-tabs.pb-deal-tabs[data-stuck] {
@@ -95,10 +89,6 @@
 .pb-deal-jump a:hover,
 .pb-deal-jump a:focus-visible {
   text-decoration: underline;
-}
-.pb-deal-jump + .pb-card {
-  border-top: 0;
-  padding-top: 0;
 }
 @media (min-width: 1680px) {
   .pb-deal-jump {

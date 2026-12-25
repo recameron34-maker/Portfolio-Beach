@@ -4,6 +4,7 @@ import { generateDataset } from '@pb/synthetic';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { formatDate } from '../../lib/format.js';
+import { MARK } from './palette.js';
 import { Postmark } from './Postmark.js';
 import { Stamp } from './Stamp.js';
 
@@ -61,6 +62,7 @@ const MARKS: readonly StaticMark[] = [
           today={PREVIEW_AS_OF}
           label={`Data as of ${formatDate(PREVIEW_AS_OF)}.`}
           width={164}
+          ink={MARK.ink}
         />,
       ),
   },

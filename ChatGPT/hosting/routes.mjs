@@ -130,7 +130,7 @@ function fixtureReply(input, fixture, mode) {
 }
 /**
  * @param {(request: Request, env: object, ctx?: object) => Promise<Response>} publicFetch
- * @param {{book: string, onboarding: string, client: string, portfolio: string, protocol: string, verifier: string, fixture: object, close: object, workflow: string, workspaceScript: string, styles: string, palette: object, displayFace: string, lake: string, stamp: string, series: string, portals: string, comparison: string}} files
+ * @param {{ground?: object, book: string, onboarding: string, client: string, portfolio: string, protocol: string, verifier: string, fixture: object, close: object, workflow: string, workspaceScript: string, styles: string, palette: object, displayFace: string, lake: string, stamp: string, series: string, portals: string, comparison: string}} files
  */
 export function createHandler(publicFetch, files) {
   const theme = files.book.match(/<style>([\s\S]*?:root\{[^}]+\})/)?.[1] ?? '';
@@ -157,13 +157,15 @@ export function createHandler(publicFetch, files) {
     fontLicense;
   const brand = look(files.styles);
   // The team's pages, the one to sign in first of all, are as easy to read as its portal (decision
-  // 0045): as large, and as strong in their notes, links and lines. The Lab's own stay as drawn.
+  // 0045): as large, and as strong in their notes, links and lines. They have the ground and the
+  // card of the look it comes in (decision 0046). The Lab's own stay as drawn.
   const darker = (colour, kept) => `color-mix(in srgb, ${colour} ${kept}%, black)`;
   const teamBrand = look(
     scaledSheet(files.styles) +
       `:root{--link-ink:${darker('var(--accent)', 62)};--watch-ink:${darker('var(--watch)', 58)}}`,
     {
       ...colors.ui,
+      ...files.ground,
       muted: darker(colors.ui.muted, 84),
       border: darker(colors.ui.border, 87),
     },

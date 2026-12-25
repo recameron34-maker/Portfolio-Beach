@@ -403,6 +403,31 @@ async function menuOf(page) {
   return addresses;
 }
 
+/** The windows a menu has to stand whole in: those of laptops, a browser's bars taken off, and desks. */
+const WINDOWS = [
+  [1536, 730],
+  [1366, 768],
+  [1440, 780],
+  [1440, 900],
+  [1680, 940],
+  [1920, 1000],
+];
+
+/** The owner's menu, the longest there is, is in sight from its first line to its last. */
+async function wholeMenu({ page }) {
+  const cut = [];
+  for (const [width, height] of WINDOWS) {
+    await page.setViewportSize({ width, height });
+    const over = await page.locator('.pb-rail .pb-nav-areas').evaluate((areas) => {
+      const foot = areas.nextElementSibling?.getBoundingClientRect().bottom ?? Infinity;
+      return Math.max(areas.scrollHeight - areas.clientHeight, foot - globalThis.innerHeight);
+    });
+    if (over > 0) cut.push(`${width} by ${height}: ${over}px`);
+  }
+  await page.setViewportSize(SCREEN);
+  assert.deepEqual(cut, [], 'the menu does not fit the window');
+}
+
 /**
  * The pages at these addresses, with their tabs and the first record of each sort that a list on
  * them leads to. `at` is done on each. Gives how many there were.
@@ -1024,12 +1049,40 @@ async function withTheLargestText({ page }) {
   assert.equal(rem, '20.8', 'the largest text size does not hold');
 }
 
+/** Where each person changes how the portal looks to them alone, a reader too. */
+const PREFERENCES = '/preferences';
+
+/**
+ * Likes a dark page better, and what comes next on Home (decision 0046): both are this person's own,
+ * so a reader, who may save nothing to the book, has them like everybody else, and what they choose
+ * stays between them and their browser.
+ */
+async function inTheEveningLook(person) {
+  const { page, main } = person;
+  const sent = [];
+  const watch = (request) => {
+    if (request.method() !== 'GET') sent.push(`${request.method()} ${request.url()}`);
+  };
+  page.on('request', watch);
+  await go(person, PREFERENCES);
+  await main.getByRole('radio', { name: 'Evening' }).check();
+  await main.getByRole('button', { name: 'Show Coming up' }).click();
+  await main.getByText('Coming up is on your Home page, at the end.').waitFor();
+  await go(person, '/');
+  await main.getByTestId('home-coming').getByRole('listitem').first().waitFor();
+  const ground = await page.evaluate(() => globalThis.document.documentElement.dataset.ground);
+  assert.equal(ground, 'dark', 'the look chosen under Preferences does not hold');
+  page.off('request', watch);
+  assert.deepEqual(sent, [], 'what a person likes left their browser');
+}
+
 /** A colleague who may only read, with the largest text: the same figures, and nothing to change on any page. */
 async function asReader(reader, office, link) {
   const { page, main, context } = reader;
   await signIn(reader, office, { link });
   await withTheLargestText(reader);
   await holdHome(reader, 'a colleague who may only read');
+  await inTheEveningLook(reader);
   await logoIn(page.getByRole('banner'));
   // What was given to them before they came is theirs: in their own work and in their own week.
   await go(reader, '/work');
@@ -1047,6 +1100,8 @@ async function asReader(reader, office, link) {
   const count = await everyPage(reader, addresses, async (address) => {
     const where = `${address} for a reader`;
     await look(reader, where);
+    // Their own page is theirs to change (inTheEveningLook saw that nothing of it is sent).
+    if (address === PREFERENCES) return;
     for (const way of await waysToChange(reader)) wrongHere(where, `it offers "${way}"`);
   });
   await finds(reader, 'a colleague who may only read');
@@ -1076,7 +1131,8 @@ async function fullPortal() {
     return { href, status: answer.status, icons: (await answer.json()).icons.length };
   });
   assert.deepEqual(forPhone, { href: MANIFEST, status: 200, icons: 3 });
-  say('signed in, and the book is empty');
+  await wholeMenu(owner);
+  say('signed in, the whole menu is in sight, and the book is empty');
 
   await give(owner, 'Entry workbook.xlsx', 'application/octet-stream', workbook);
   const read = await main.innerText();

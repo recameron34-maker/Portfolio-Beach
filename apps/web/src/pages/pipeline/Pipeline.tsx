@@ -325,7 +325,6 @@ function Board({
         actions={
           <>
             <Button
-              size="small"
               appearance="primary"
               icon={<Add16Regular />}
               disabled={newBlocked !== null}

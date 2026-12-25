@@ -44,7 +44,7 @@
   margin-top: var(--pb-space-1);
   font-size: var(--pb-text-sm);
   line-height: var(--pb-text-sm-lh);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 .pb-intake-diff-line {
   display: grid;
