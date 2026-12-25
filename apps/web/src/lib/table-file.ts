@@ -1,8 +1,8 @@
 import { CURRENCY_COLUMN, filtersOf, KEPT_IN_COLUMN } from '@pb/contracts';
-import type { Converted, ListAddress, ListName, ValueKind } from '@pb/contracts';
+import type { Converted, ListAddress, ListFilterKind, ListName, ValueKind } from '@pb/contracts';
 import type { FileValue, TableRows } from '@pb/report-engine';
 import { BOOK_CURRENCY, unconverted } from './currency-words.js';
-import { formatDate, irrDisplay, labelOf, MISSING } from './format.js';
+import { formatDate, formatMonthYear, irrDisplay, labelOf, MISSING } from './format.js';
 
 export type { TableRows } from '@pb/report-engine';
 
@@ -34,7 +34,10 @@ export type FileColumn<Row> = readonly [
 export type FileColumns<Row> =
   | readonly FileColumn<Row>[]
   | ((all: readonly Row[], currency: string) => readonly FileColumn<Row>[]);
-/** Why a table has no file of its own. */
+/**
+ * Why a table has no file of its own. The last one: the audit trail keeps how many rows were taken,
+ * and it is read by some who may open the page and are not shown each of them.
+ */
 export interface NoFile {
   none:
     | 'a form'
@@ -42,7 +45,8 @@ export interface NoFile {
     | 'a file shown on the page'
     | 'the words of a chart'
     | 'how something works'
-    | 'kept by the site and not by the book';
+    | 'kept by the site and not by the book'
+    | 'how many there are is not for every reader';
 }
 
 export interface TableFile {
@@ -75,7 +79,7 @@ export const irrValue = (row: {
   irrFlag: string | null;
 }): string | null => (irrDisplay(row) === 'NM' ? 'NM' : row.grossIrr);
 
-const columnsOf = <Row>(
+export const columnsOf = <Row>(
   columns: FileColumns<Row>,
   ...of: [all: readonly Row[], currency: string]
 ): readonly FileColumn<Row>[] => (typeof columns === 'function' ? columns(...of) : columns);
@@ -201,6 +205,13 @@ export const underFilters = <L extends ListName>(
   narrowed: filterWords(list, address, names),
 });
 
+/** How a value of each kind is told where the page has no name for it; the others stand as they are. */
+const TOLD: Partial<Record<ListFilterKind, (value: string) => string>> = {
+  date: formatDate,
+  month: (month) => formatMonthYear(`${month}-01`),
+  code: labelOf,
+};
+
 /**
  * The filters of an address in words. `names` says what the page calls a value: a vehicle by its
  * name, a state by its word. One it does not name is told as it is: a date, a code of the taxonomy.
@@ -214,9 +225,6 @@ export function filterWords<L extends ListName>(
     const value = inAddress(address)[key];
     if (value === undefined) return [];
     const named = (names as Readonly<Record<string, (value: string) => string | undefined>>)[key];
-    const words =
-      named?.(value) ??
-      (kind === 'date' ? formatDate(value) : kind === 'code' ? labelOf(value) : value);
-    return [[label, words] as const];
+    return [[label, named?.(value) ?? TOLD[kind]?.(value) ?? value] as const];
   });
 }

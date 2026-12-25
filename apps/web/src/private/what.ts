@@ -17,6 +17,7 @@ const SUBJECTS: readonly (readonly [string, string])[] = [
   ['/change-requests', 'Change requests'],
   ['/closings', 'Closing'],
   ['/comments', 'Comments'],
+  ['/committee', 'Committee'],
   ['/data-exceptions', 'Data exceptions'],
   ['/disclosures', 'Disclosures'],
   ['/documents', 'Documents'],
@@ -59,6 +60,7 @@ export function subjectOf(path: string): string {
 const NAMES = [
   'name',
   'title',
+  'dealName',
   'companyName',
   'investmentName',
   'sponsorFundName',

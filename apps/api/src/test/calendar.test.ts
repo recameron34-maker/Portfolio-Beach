@@ -264,6 +264,7 @@ describe('the calendar', () => {
       expect(admin.hidden).toEqual([
         'answer_by',
         'expected_close',
+        'look_again',
         'close',
         'client_reports_due',
         'diligence_due',
@@ -377,10 +378,7 @@ describe('the calendar', () => {
   });
 
   describe('the dates other parts keep', () => {
-    it('are there once their columns are: a deal to answer, a close expected, a term that ends', async () => {
-      // The columns of migration 0071, which this one does not wait for.
-      for (const column of ['answer_by', 'expected_close'])
-        await query(`alter table deal.opportunity add column if not exists ${column} date`);
+    it('are there: a deal to answer or to look at again, a close expected, a term that ends', async () => {
       const live = h.dataset.opportunities!.find(
         ({ stage, id }) =>
           stage === 'Diligence' &&
@@ -388,11 +386,10 @@ describe('the calendar', () => {
       )!;
       const vehicle = h.dataset.vehicles[0]!;
       const fund = h.dataset.sponsorFunds[0]!;
-      await query('update deal.opportunity set answer_by = $2, expected_close = $3 where id = $1', [
-        live.id,
-        '2031-05-06',
-        '2031-06-30',
-      ]);
+      await query(
+        'update deal.opportunity set answer_by = $2, expected_close = $3, parked_until = $4 where id = $1',
+        [live.id, '2031-05-06', '2031-06-30', '2031-05-20'],
+      );
       await query('update core.vehicle set term_end = $2 where id = $1', [
         vehicle.id,
         '2031-05-31',
@@ -409,6 +406,7 @@ describe('the calendar', () => {
       ).toEqual([
         ['2031-05-06', 'answer_by', live.name, live.companyName],
         ['2031-05-15', 'investment_period_end', fund.name, fund.name],
+        ['2031-05-20', 'look_again', live.name, live.companyName],
         // A vehicle of ours can carry the name of a client, so a file does not name it.
         ['2031-05-31', 'term_end', vehicle.name, null],
         ['2031-06-30', 'expected_close', live.name, live.companyName],

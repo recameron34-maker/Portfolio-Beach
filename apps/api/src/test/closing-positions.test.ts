@@ -303,11 +303,14 @@ describe('a closed deal and the positions it became (docs/18 section 4)', () => 
       expect(approved.gates.fundCommitment).toEqual({ ok: false, reason: NAME_IT });
       expect(refusal(await kit.open(id, '5000000.00'))).toBe(NAME_IT);
 
-      const setFund = (fundId: string | null) =>
-        h.runtime.db.query('update deal.opportunity set sponsor_fund_id = $1 where id = $2', [
+      // A deal into another fund, or into none, is looked at again for a conflict (section 4.1).
+      const setFund = async (fundId: string | null): Promise<void> => {
+        await h.runtime.db.query('update deal.opportunity set sponsor_fund_id = $1 where id = $2', [
           fundId,
           id,
         ]);
+        await kit.noConflict(id);
+      };
       await setFund(fund.id);
       expect((await kit.detail('ops.one', id)).gates.fundCommitment).toEqual({
         ok: true,

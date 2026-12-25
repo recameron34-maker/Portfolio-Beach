@@ -9,6 +9,8 @@ import { documentSettingsOf } from '../documents/settings.js';
 
 export interface WorkSettings {
   capitalActivity?: unknown;
+  /** What the way to the committee needs (pipeline/settings.ts). */
+  pipeline?: unknown;
   watchlist?: { missingValuationDays?: unknown };
   priorYearPeriodEndToleranceDays?: unknown;
   reporting?: { clientReportDueDays?: { quarter?: unknown; yearEnd?: unknown } };

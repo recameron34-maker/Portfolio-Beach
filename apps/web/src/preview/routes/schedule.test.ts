@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { addMonths } from '@pb/calc';
-import { calendarPage, scheduleEntriesAdded, scheduleEntryRow, taskPage } from '@pb/contracts';
+import {
+  calendarPage,
+  opportunityDetail,
+  scheduleEntriesAdded,
+  scheduleEntryRow,
+  taskPage,
+} from '@pb/contracts';
 import type {
   CalendarEntry,
   RecordRef,
@@ -224,6 +230,37 @@ describe('the team schedule of the demo', () => {
       'july-1',
     ]);
     expect((await calendarOf(f, 'viewer.one')).hidden).toEqual(['papers_due']);
+  });
+
+  it('has the days of the deals as the session stands, called by their company outside', async () => {
+    const f = setup();
+    const ofDeal = async (who: string, id: string) =>
+      (await calendarOf(f, who)).entries
+        .filter(({ about }) => about?.id === id)
+        .map(({ what, on, outside, done }) => ({ what, on, outside, done }));
+    const made = await send(f, 'deal.one', 'POST', '/api/v1/opportunities', {
+      name: 'Project Heron',
+      companyName: 'Heron Holdings Co',
+      sponsorId: IDS.sponsor,
+      dealType: 'deal_type.co_invest_equity',
+      receivedDate: '2025-06-20',
+      answerBy: '2025-07-08',
+      expectedClose: '2025-07-31',
+    });
+    expect(made.status, made.text).toBe(201);
+    const { id } = opportunityDetail.parse(made.json);
+    const day = { outside: 'Heron Holdings Co', done: false };
+    for (const who of ['deal.one', 'ops.one'])
+      expect(await ofDeal(who, id)).toEqual([
+        { what: 'answer_by', on: '2025-07-08', ...day },
+        { what: 'expected_close', on: '2025-07-31', ...day },
+      ]);
+    const passed = await send(f, 'deal.one', 'POST', `/api/v1/opportunities/${id}/commands`, {
+      command: 'pass',
+      passReasonCode: 'pass_reason.valuation',
+    });
+    expect(passed.status, passed.text).toBe(200);
+    expect(await ofDeal('deal.one', id)).toEqual([]);
   });
 
   it('says which years it holds when it is asked for another', async () => {

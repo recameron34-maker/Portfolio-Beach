@@ -23,8 +23,8 @@ import { ENTRY_WORKBOOK_NAME, instructions } from './entry-words.js';
  * The portal's own blank workbook is the file teams were given on 2026-12-22 (decision 0041, D23):
  * the same sheets in the same order, the same words, and a reader that finds nothing in it to ask
  * about. What came since says that a sheet is read by now, and stands behind what was there: a
- * column behind the columns of its sheet, a list behind the lists. The lists here are the ones that
- * file was given out with.
+ * column behind the columns of its sheet, a list behind the lists, and the register that approvers
+ * keep behind every sheet of records. The lists here are the ones that file was given out with.
  */
 
 const grid = (name: string): BookGrid => {
@@ -90,6 +90,9 @@ const trimmed = (rows: readonly (readonly string[])[]): string[][] =>
 /** The kind of record that a sheet is read as by now; null for one that waits. */
 const kindOf = (name: string): BookKind | null =>
   BOOK_KIND_ORDER.find((kind) => BOOK_KIND_SPECS[kind].plural === name) ?? null;
+/** The one sheet of records added since: the register that approvers keep. */
+const REGISTER = BOOK_KIND_SPECS.restricted_name;
+const REGISTER_HEADINGS = REGISTER.fields.map(({ label }) => label);
 /** The headings of a sheet: the ones it was given out with, then the ones added since. */
 const headingsOf = ({ name, headings }: (typeof SENT_SHEETS)[number]): string[] => {
   const kind = kindOf(name);
@@ -100,7 +103,12 @@ const headingsOf = ({ name, headings }: (typeof SENT_SHEETS)[number]): string[] 
 describe('the blank workbook', () => {
   it('has the sheets of the one teams were given, in its order, each with its line and headings', async () => {
     const sheets = await opened();
-    expect(sheets.map(({ name }) => name)).toEqual(sentWorkbook().map(({ name }) => name));
+    const names = sheets.map(({ name }) => name);
+    const [guide, lists] = names.slice(-2);
+    expect(names.filter((name) => name !== REGISTER.plural)).toEqual(
+      sentWorkbook().map(({ name }) => name),
+    );
+    expect(names.slice(-3)).toEqual([REGISTER.plural, guide, lists]);
     for (const sent of SENT_SHEETS) {
       const { name, over } = sent;
       const sheet = sheets.find((one) => one.name === name);
@@ -126,9 +134,10 @@ describe('the blank workbook', () => {
       expect(guide, `${sheet}, ${rest[0]}`).toContainEqual([sheet, ...rest.slice(0, -1), read]);
     }
     // One line for each column of each sheet, in their order.
-    expect(guide.slice(1).map(([sheet, column]) => [sheet, column])).toEqual(
-      SENT_SHEETS.flatMap((one) => headingsOf(one).map((column) => [one.name, column])),
-    );
+    expect(guide.slice(1).map(([sheet, column]) => [sheet, column])).toEqual([
+      ...SENT_SHEETS.flatMap((one) => headingsOf(one).map((column) => [one.name, column])),
+      ...REGISTER_HEADINGS.map((column) => [REGISTER.plural, column]),
+    ]);
     for (const [sheet, column, , means, how] of guide.slice(1)) {
       expect(means, `${sheet}, ${column}`).toMatch(/\.$/);
       expect(how, `${sheet}, ${column}`).toMatch(/\.$/);
@@ -146,7 +155,12 @@ describe('the blank workbook', () => {
     // The file itself has more lines than are kept here of it, and a list added since stands behind.
     const first = lists.slice(0, sent.length).map((row) => row.slice(0, size));
     expect(trimmed(first)).toEqual(trimmed(sent));
-    expect(lists[0]?.slice(size)).toEqual(['Cap basis', 'Day count']);
+    expect(lists[0]?.slice(size)).toEqual([
+      'Deal outcome',
+      'Pass reason',
+      'Cap basis',
+      'Day count',
+    ]);
 
     const sheets = entrySheets(sentTaxonomy());
     const holdings = sheets.find(({ name }) => name === 'Holdings');
@@ -204,7 +218,9 @@ describe('the blank workbook', () => {
       expect(
         columns.map(({ heading }) => heading),
         name,
-      ).toEqual(sent === undefined ? [] : headingsOf(sent));
+      ).toEqual(
+        kind === REGISTER.kind ? REGISTER_HEADINGS : sent === undefined ? [] : headingsOf(sent),
+      );
     }
   });
 });

@@ -15,8 +15,8 @@ import type { OutTableName } from './tables.js';
  * staged row, which holds both.
  */
 
-/** The column each field of an event is about. */
-const COLUMNS: Readonly<Partial<Record<OutTableName, Readonly<Record<string, string>>>>> = {
+/** The column each field of an event is about; null for a name told beside the id it stands for. */
+const COLUMNS: Readonly<Partial<Record<OutTableName, Readonly<Record<string, string | null>>>>> = {
   'deal.opportunity': {
     name: 'name',
     company: 'company_name',
@@ -27,7 +27,32 @@ const COLUMNS: Readonly<Partial<Record<OutTableName, Readonly<Record<string, str
     geography: 'geography',
     receivedDate: 'received_date',
     targetCommitment: 'target_commitment',
+    currency: 'currency',
     source: 'source',
+    answerBy: 'answer_by',
+    expectedClose: 'expected_close',
+    nextStep: 'next_step',
+    parkedUntil: 'parked_until',
+    strategy: 'strategy',
+    roundSize: 'round_size',
+    offeredAmount: 'offered_amount',
+    offeredFee: 'offered_fee',
+    offeredCarry: 'offered_carry',
+    offeredCostShare: 'offered_cost_share',
+    termsFrom: 'terms_from',
+    termSources: 'term_sources',
+    previousFund: 'previous_fund_id',
+    owner: null,
+    ownerId: 'owner_id',
+    outcome: 'outcome',
+    stage: 'stage',
+    decidedOn: 'decided_on',
+    passReason: 'pass_reason_code',
+    // The team passes on a deal in words of its own (pipeline/pipeline.service.ts).
+    passReasonCode: 'pass_reason_code',
+    passNote: 'pass_note',
+    askedAmount: 'asked_amount',
+    receivedAmount: 'received_amount',
   },
   'rel.contact': { fullName: 'full_name', email: 'email', title: 'title' },
   'doc.document': {
@@ -42,16 +67,19 @@ const COLUMNS: Readonly<Partial<Record<OutTableName, Readonly<Record<string, str
 };
 const CHANGES = [
   'opportunity.update',
+  'opportunity.pass',
+  'opportunity.reopen',
   'contact.update',
   'document.link',
   'document.classify',
   'record.put_back',
 ] as const;
 
-/** A deal's event names its sponsor and its fund, and their records are found by those names. */
+/** A deal's event names its sponsor and its funds, and their records are found by those names. */
 const BY_NAME: Readonly<Record<string, string>> = {
   sponsor_id: 'core.sponsor',
   sponsor_fund_id: 'core.sponsor_fund',
+  previous_fund_id: 'core.sponsor_fund',
 };
 
 interface Event extends Record<string, unknown> {
@@ -96,7 +124,7 @@ function saidOf({ table, action, details, staged }: Event): [string, Omit<Step, 
       : pairsIn(details);
   return pairs.flatMap(([field, was, is]): [string, Omit<Step, 'at'>][] => {
     const column = columns[field];
-    return column === undefined || json(was) === json(is)
+    return column === undefined || column === null || json(was) === json(is)
       ? []
       : [[column, { before: json(was), after: json(is) }]];
   });
@@ -191,6 +219,13 @@ async function recordsNamed(
 }
 
 /**
+ * Events of a record that left it as it was: somebody opened it, or took a list, a draft or a file
+ * of it away. The shares asked for a deal are rows of their own, asked for by the deal they name for
+ * as long as there are any (rests.ts).
+ */
+const LEFT_IT_AS_IT_WAS = ['%.read', '%\\_download', 'list.export', 'opportunity.allocations.%'];
+
+/**
  * Of the deals and people a file added, those that somebody did something with since: when last, and
  * what the file said where the record says something else today. What a correction put back is as
  * if it had never been, and so is what a join did: that is held against the join itself.
@@ -205,7 +240,7 @@ export async function changedOnTrail(
   const events = await eventsWhere(
     tx,
     sql`e.entity = ${table} and e.entity_id = any(${asArray(ids)}::uuid[])
-      and e.action not like '%.read'
+      and not (e.action like any(${asArray(LEFT_IT_AS_IT_WAS)}::text[]))
       and (e.action not like 'record.%' or e.action = any(${CHANGING}))`,
   );
   const later = events.filter(({ at }) => Number(at) > last);

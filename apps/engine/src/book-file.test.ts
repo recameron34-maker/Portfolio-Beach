@@ -103,18 +103,19 @@ const columnsOf = (db: DbHandle): Promise<{ table: string; column: string; type:
       where c.relkind = 'r' and a.attnum > 0 and not a.attisdropped order by 1, 2`);
 
 /**
- * A book with these rows as a version saved it that had none of the steps `without`, and none of
- * the later ones either. The loader writes the columns of today, so the tables are lent those of the
+ * A book with these rows as a version saved it that had none of the steps `without`, and none from
+ * `later` on either. The loader writes the columns of today, so the tables are lent those of the
  * missing steps while it runs.
  */
 async function earlierBook(
   without: readonly string[],
   rows: Parameters<typeof loadSyntheticDataset>[1],
+  later = LATER,
 ): Promise<DbHandle> {
   const db = keep(await createDb({ kind: 'pglite' }));
   await migrate(
     db,
-    all.filter((m) => m.id < LATER && !without.includes(m.id)),
+    all.filter((m) => m.id < later && !without.includes(m.id)),
   );
   const tables = new Set((await contentOf(db)).keys());
   const had = new Set((await columnsOf(db)).map(({ table, column }) => `${table}.${column}`));
@@ -377,13 +378,29 @@ describe('a saved book', () => {
     const after = await contentOf(opened);
 
     // With the tables that later steps added, for what is taken back, for two papers about the same,
-    // for My work, for the schedule, for the views of a list that are kept and for the clients.
+    // for My work, for the schedule, for the views of a list that are kept, for the clients and
+    // for what a deal has beside its stage.
     const made = [...after.keys()].filter((table) => !tables.has(table));
     expect(made).toEqual([
       'core.book_correction',
       'core.book_correction_history',
       'core.exchange_rate',
       'core.exchange_rate_history',
+      'core.restricted_name',
+      'core.restricted_name_history',
+      'deal.background_check',
+      'deal.background_check_history',
+      'deal.closing_confirmation',
+      'deal.committee',
+      'deal.conflict_check',
+      'deal.conflict_match',
+      'deal.ic_vote',
+      'deal.paper',
+      'deal.paper_part',
+      'deal.paper_part_history',
+      'deal.pass_follow_up',
+      'deal.split',
+      'deal.split_line',
       'doc.expected_reminder',
       'doc.paper_pair',
       'doc.paper_pair_history',
@@ -570,12 +587,8 @@ describe('a saved book', () => {
   });
 
   it('opens one saved before views were kept (0100) with nothing of it changed, and has the views from then on', async () => {
-    const db = keep(await createDb({ kind: 'pglite' }));
-    await migrate(
-      db,
-      all.filter((m) => m.id !== '0100'),
-    );
-    await loadSyntheticDataset(db, generateDataset({ profile: 'small', seed: 42 }));
+    // Nor the steps after it: 0108 carries kept views over from a page to the one in its place.
+    const db = await earlierBook([], generateDataset({ profile: 'small', seed: 42 }), '0100');
     const schemas = ['audit', 'core', 'deal', 'doc', 'mon', 'ops', 'rel', 'rpt', 'stg'];
     const heldBy = await byColumnsOf(db, schemas);
     const before = await heldBy(db);

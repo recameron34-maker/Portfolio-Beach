@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BookKind } from '@pb/contracts';
 import type { BookGrid } from './reading.js';
-import { LISTS, gridOf } from './fixtures.js';
+import { LISTS, gridOf, readSheets } from './fixtures.js';
 import { recognize } from './recognize.js';
 import type { Recognition } from './recognize.js';
 import { tablesOf } from './table.js';
@@ -448,6 +448,116 @@ describe('what a sheet is', () => {
       seen(table('Funds', 'Name|Type|Vintage|Currency', `Sample Beach I|${type}|2021|USD`)).kind;
     expect(kindOf('Buyout')).toBe('fund');
     expect(kindOf('Co-invest')).toBe('vehicle');
+  });
+});
+
+describe('a column that other lists have too', () => {
+  // An owner, a next step, a day to answer by and an outcome say nothing of what the rows are.
+  it('makes no list of deals of a call log or of the open points', () => {
+    const calls = table(
+      'Calls',
+      'Date|Sponsor|Company|Spoke to|By|Notes|Next step',
+      '2026-10-06|Example Partners|Trial Cedar|Sam Example|AB|Volumes are down|Ask for October',
+      '2026-10-08|Sample Capital|Trial Birch|Alex Example|AB|Banks are chosen|Send our view',
+    );
+    const points = table(
+      'Points',
+      'No.|Company|Sponsor|Point|Raised|Due|Status|Owner',
+      '1|Trial Cedar|Example Partners|Letter of the lenders|2026-09-02|2026-10-15|Open|AB',
+      '2|Trial Birch|Sample Capital|Forecast for 2027|2026-09-14|2026-11-16|Closed|CD',
+    );
+    for (const sheet of [calls, points]) {
+      const { kind, use } = seen(sheet);
+      expect(use && kind === 'deal', sheet.name).toBe(false);
+    }
+  });
+
+  it('settles nothing between two kinds, so a list of consents or of signatures is asked about', () => {
+    const consents = table(
+      'Consents',
+      'Fund|Subject|Received|Reply by|Our answer|Decided by|Sent',
+      'Example Growth III|Longer term|2026-08-03|2026-08-24|Agreed|Sam Example|2026-08-20',
+      'Sample Buyout VI|New key person|2026-09-14|2026-10-05|Agreed|Alex Example|2026-10-01',
+    );
+    const signed = table(
+      'Sign-off',
+      'Company|Vehicle|Preparer|Reviewer|Draft|Committee|Outcome|Paper',
+      'Trial Cedar|Sample Beach I|AB|CD|2026-10-12|2026-10-22|As proposed|VC-1',
+      'Trial Birch|Sample Beach I|AB|CD|2026-10-14|2026-10-29|Deferred|VC-2',
+    );
+    for (const sheet of [consents, signed])
+      expect(seen(sheet), sheet.name).toMatchObject({ confidence: 'unsure', use: false });
+  });
+
+  it('gives no weight to a figure of another sort: returns by deal type stay without a line each', () => {
+    const found = seen(
+      table(
+        'By type',
+        'Deal type|Deals|Invested|Distributed|NAV|MOIC|IRR',
+        'Co-investment|9|162.9|15.7|214.6|1.41x|8.2%',
+        'Continuation vehicle|2|45.8|9.5|97.0|2.33x|17.0%',
+      ),
+    );
+    expect(found).toMatchObject({ kind: null, use: false });
+    expect(found.finding?.code).toBe('added_up');
+  });
+
+  it('makes no vehicle of a line about the deals across the top of a grid of shares', () => {
+    const reading = readSheets(
+      table(
+        'Grid',
+        'Vehicle|Demo Quartz II|Sample Harbour|Trial Signal|Mock Cedar|Allocated|Dry powder',
+        'Sponsor|Trial Partners|Sample Capital|Example Capital|Mock Partners||',
+        'Status|Closed 14 Aug|Closed 30 Sep|IC approved|Passed||',
+        'Trial Beach III|12.0|20.0|15.0|-|47.0|38.5',
+        'Demo Mandate|8.0|-|10.0|-|18.0|22.0',
+      ),
+    );
+    expect(reading.sheets.some(({ use }) => use)).toBe(false);
+    expect(reading.rows).toEqual([]);
+  });
+
+  it('leaves a list of what was closed, with our vehicles and amounts, to the holdings', () => {
+    const found = seen(
+      table(
+        'Closed',
+        'Deal|Company|Sponsor|Type|Closed on|Vehicle|Amount ($m)',
+        'Alder|Trial Alder|Example Partners|Co-invest|2026-12-04|Sample Beach I|17.5',
+        'Birch|Trial Birch|Sample Capital|Co-invest|2026-06-30|Sample Beach I|15.0',
+      ),
+    );
+    expect(found.kind).toBe('holding');
+  });
+});
+
+describe('the register of restricted names', () => {
+  const rows = [
+    'Trial Cedar|We sit on its board|2026-01-05|',
+    'Trial Birch|Our adviser|2025-06-01|',
+  ];
+
+  it('is a sheet that says so, in its name or over its columns', () => {
+    const named = table('Restricted list', 'Name|Reason|From|To', ...rows);
+    const headed = table(
+      'Sheet1',
+      'Restricted company|Reason for restriction|Restricted since|Restricted until',
+      ...rows,
+    );
+    for (const sheet of [named, headed])
+      expect(seen(sheet), sheet.name).toMatchObject({ kind: 'restricted_name', use: true });
+  });
+
+  it('is no list of who is away, and none of what was left out', () => {
+    for (const name of ['Away', 'Sheet1']) {
+      const away = table(
+        name,
+        'Name|Reason|From|To',
+        'Sam Example|Holiday|2026-12-21|2027-01-04',
+        'Alex Example|Training|2026-11-09|2026-11-13',
+      );
+      const { kind, use } = seen(away);
+      expect(use && kind === 'restricted_name', name).toBe(false);
+    }
   });
 });
 

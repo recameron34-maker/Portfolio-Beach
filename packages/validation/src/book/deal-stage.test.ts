@@ -76,12 +76,12 @@ describe('the stage of a deal', () => {
     );
     expect(columnLines(sheetOf(reading)).slice(2, 6)).toEqual([
       'C Stage: stage',
-      'D Next step: none',
+      'D Next step: nextStep',
       'E Probability: none',
-      'F Expected close: none',
+      'F Expected close: expectedClose',
     ]);
     expect(saidLines(sheetOf(reading)).join('\n')).toContain(
-      'the pipeline keeps the stage a deal is at, not what may come next',
+      'the pipeline keeps the stage a deal is at, not how likely it is',
     );
   });
 });

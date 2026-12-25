@@ -106,10 +106,35 @@
       "Approved": 30,
       "Closing": 45
     },
+    "reminders": {
+      "_note": "What a deal is due (docs/18 section 4, decision 0041 D33): its answer, its close and the day it was set aside until are said to be due soon this many days before.",
+      "dueSoonDays": 5
+    },
     "icConditionTask": {
       "_note": "IC conditions become diligence tasks (docs/04 M7, decision 0033): each condition of an approved IC decision is filed as an open task in this workstream (a diligence_workstream taxonomy code), its title the prefix followed by the condition as recorded.",
       "workstream": "diligence_workstream.legal",
       "titlePrefix": "IC condition: "
+    },
+    "conflictCheck": {
+      "_note": "Whether the way to the committee needs a person other than the deal lead to have said that there is no conflict, or one that is cleared (docs/18 section 4.1, decision 0041 D33). The names are compared either way.",
+      "requiredForIc": true
+    },
+    "committee": {
+      "_note": "The rule of a committee that votes (docs/18 section 4.2, decision 0041 D33): more members for than against, once the quorum is there. quorumAbove is the share of the members the quorum is more than when nobody sets another. Who sits on it is set in the app by an approver, under Pipeline, Decisions; with nobody on it, one recorded decision is enough.",
+      "quorumAbove": "0.5"
+    },
+    "split": {
+      "_note": "How a deal is shared between our vehicles (docs/18 section 4.3, decision 0041 D33). The shares follow the first of these that every vehicle on the deal has on record: capital_left, what it has left to invest, or asked, what was asked for on its behalf. Each share is rounded down to roundTo, and what is left over goes to the shares that lost most by it.",
+      "order": ["capital_left", "asked"],
+      "roundTo": "1000.00"
+    },
+    "backgroundChecks": {
+      "_note": "Whether the task of a background check holds the way to the committee until its outcome is recorded (docs/18 section 4.4, decision 0040 D6).",
+      "requiredForIc": true
+    },
+    "comingBack": {
+      "_note": "A fund whose manager is expected to raise again within this many months is said to be coming back soon (docs/04 M5, decision 0041 D33).",
+      "soonMonths": 12
     }
   },
   "aiBudgets": {

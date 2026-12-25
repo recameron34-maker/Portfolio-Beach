@@ -1,4 +1,5 @@
 import { SHORT_PERIOD_DAYS } from '@pb/calc';
+import { roundingWords } from '@pb/workflows';
 import { formatMultiple, formatPct, joinList, plural } from './format.js';
 
 /** The decimals a plain decimal carries ("6.25" has two); null for any other spelling. */
@@ -46,6 +47,10 @@ function limit(
 }
 
 const share = (value: number): string => limitText('Pct', value);
+
+/** A setting written as a plain decimal in quotes, as shares and amounts are; else null. */
+const decimal = (value: unknown): number | null =>
+  typeof value === 'string' && decimalsOf(value) !== null ? Number(value) : null;
 const afterQuarter = (days: number): string => `${plural(days, 'day')} after a quarter ends`;
 
 /** The most days of a list of reminders before a due date: the pages count from the first of them. */
@@ -69,7 +74,13 @@ export function limitsInWords(definitions: Readonly<Record<string, unknown>>): L
   const notices = of('capitalActivity');
   const rates = of('fx');
   const papers = of('documents');
-  const stages = of('pipeline').stageAgingDays;
+  const deals = of('pipeline');
+  const stages = deals.stageAgingDays;
+  const within = (part: string): Readonly<Record<string, unknown>> => {
+    const settings = deals[part];
+    return isGroup(settings) ? settings : {};
+  };
+  const { roundTo } = within('split');
   return [
     {
       name: 'IRR of a short holding',
@@ -144,5 +155,30 @@ export function limitsInWords(definitions: Readonly<Record<string, unknown>>): L
           return `More than ${joinList([`${plural(first, 'day')} in ${names[0] ?? ''}`, ...rest.map((days, at) => `${days} in ${names[at + 1] ?? ''}`)])}`;
         })
       : []),
+    ...limit(
+      'A deal due soon',
+      [within('reminders').dueSoonDays],
+      (days) =>
+        `From ${plural(days, 'day')} before an answer is due, before its expected close and before the day it was set aside until`,
+    ),
+    ...limit(
+      'The votes of a committee',
+      [decimal(within('committee').quorumAbove)],
+      (above) =>
+        `More members for than against, once more than ${share(above)} of its members voted, or as many as were set for it`,
+    ),
+    ...(typeof roundTo === 'string' && decimal(roundTo) !== null
+      ? [
+          {
+            name: 'Shares of a deal',
+            says: roundingWords({ order: [], roundTo }).replace(/\.$/, ''),
+          },
+        ]
+      : []),
+    ...limit(
+      'A fund coming back soon',
+      [within('comingBack').soonMonths],
+      (months) => `Its manager is expected to raise again within ${plural(months, 'month')}`,
+    ),
   ];
 }

@@ -41,11 +41,21 @@ export const upper = (text: string): string => `${text.charAt(0).toUpperCase()}$
 export const counted = (count: number, one: string, many = `${one}s`): string =>
   `${count} ${count === 1 ? one : many}`;
 
+/** Labels over a column that name nothing in the middle of a sentence. */
+const NAMED_IN_SENTENCES: Readonly<Record<string, string>> = {
+  'As of': 'as-of date',
+  'Answer by': 'day to answer by',
+  'Parked until': 'day it is parked until',
+  'Offered to us': 'amount offered to us',
+  'Expected to raise next': 'day of the next raise',
+  'Invested as of': 'day of the share invested',
+  'Who decided last time': 'people who decided last time',
+  'What they wanted to see': 'points they wanted to see',
+};
 /** A label as the middle of a sentence has it: "Stated IRR" is "stated IRR", and "EBITDA" stays. */
 export const inSentence = (label: string): string =>
-  label === 'As of'
-    ? 'as-of date'
-    : label.replace(/\b\p{Lu}(?=\p{Ll})/gu, (letter) => letter.toLowerCase());
+  NAMED_IN_SENTENCES[label] ??
+  label.replace(/\b\p{Lu}(?=\p{Ll})/gu, (letter) => letter.toLowerCase());
 
 /** An amount with its thousands apart: "5,600,100.00". */
 export function moneyWords(amount: string): string {

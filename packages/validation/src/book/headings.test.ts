@@ -5,6 +5,7 @@ import {
   fieldsOfHeading,
   headingKey,
   kindOfSheetName,
+  knownHeading,
   readHeading,
 } from './headings.js';
 import { BOOK_KIND_SPECS, READ_KINDS, readFieldsOf } from './kinds.js';
@@ -156,8 +157,8 @@ describe('fieldOfHeading', () => {
       ['quarter', 'Sponsor comments', 'commentary'],
       ['deal', 'Rec\u2019d', 'receivedDate'],
       ['deal', "Date rec'd", 'receivedDate'],
-      ['deal', 'Exp. close', null],
-      ['deal', 'Status / next step', null],
+      ['deal', 'Exp. close', 'expectedClose'],
+      ['deal', 'Status / next step', 'nextStep'],
       ['contact', 'Tel.', null],
       ['contact', 'Mobile no.', null],
       ['commitment', 'Partnership', 'fund'],
@@ -271,8 +272,8 @@ describe('fieldOfHeading', () => {
     expect(fieldOfHeading('holding', readHeading('Prior quarter NAV'))?.reason).toBe(
       'it is of an earlier date',
     );
-    expect(fieldOfHeading('deal', readHeading('Next step'))?.reason).toBe(
-      'the pipeline keeps the stage a deal is at, not what may come next',
+    expect(fieldOfHeading('deal', readHeading('Probability'))?.reason).toBe(
+      'the pipeline keeps the stage a deal is at, not how likely it is',
     );
     // A heading that says nothing but that is told by it.
     for (const text of ['Change', 'Variance', 'QoQ', 'Change vs. prior quarter', '\u0394 QoQ'])
@@ -284,6 +285,25 @@ describe('fieldOfHeading', () => {
         'it is of an earlier date',
       );
     expect(fieldOfHeading('mark', readHeading('Change of control'))).toBeNull();
+  });
+});
+
+describe('knownHeading', () => {
+  const known = (words: string): (string | null)[] =>
+    words.split('|').map((word) => knownHeading(readHeading(word)));
+
+  it('leaves the words of a pipeline that stand in its cells too to the list they head', () => {
+    const inCells = 'Lead|Follow up|To do|DO|Revisit|Term sheet|LOI|Approved|Deadline|Passed';
+    expect(known(inCells)).toEqual(inCells.split('|').map(() => null));
+    // Over the cells of a deal some of them are its columns all the same.
+    expect(field('deal', 'Lead')).toBe('owner');
+    expect(field('deal', 'Allocated')).toBe('receivedAmount');
+    expect(field('deal', 'Follow up')).toBe('nextStep');
+  });
+
+  it('knows for certain those that no cell of a list says', () => {
+    const headings = 'Next step|Round|Raise|Offered|Offer|On offer|Size of the round';
+    expect(known(headings)).toEqual(headings.split('|').map(() => 'certain'));
   });
 });
 

@@ -19,6 +19,8 @@ const ASKED = keysOf(ASKED_FOR);
 const WHOSE = keysOf('coinvest|coinvest amount|equity amount');
 /** What a company earns is on many lists, and is no size of the deal. */
 const EARNED = keysOf('ebitda|revenue');
+/** Amounts of a deal that are not ours alone and are kept under their own names. */
+const OF_ITS_OWN: ReadonlySet<string> = new Set(['roundSize', 'offeredAmount']);
 
 const NO_PLACE = 'a deal has no place for it';
 
@@ -44,7 +46,11 @@ export function oursAlone<T extends { at: number; match: { field: string } }>(
     const filled = [...cellsUnder(table, column)].filter(({ text }) => !isGap(text));
     return filled.filter(isAmount).length * 2 >= filled.length;
   };
-  let isBesideWhole = false;
+  // The size of the round and what we were offered are amounts of the deal too, and have a place.
+  let isBesideWhole = claims.some(({ at, match }) => {
+    const use = OF_ITS_OWN.has(match.field) ? uses[at] : undefined;
+    return use !== undefined && holdsAmounts(use);
+  });
   for (const use of uses) {
     if (use.strength === 'given') continue;
     // "Available" over "Yes" is no amount.

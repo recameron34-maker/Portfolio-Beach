@@ -354,6 +354,12 @@ const OF_A_COMMITMENT: readonly AmountsOf[] = [
 const OF_A_DEAL: readonly AmountsOf[] = [
   { table: schema.closing, of: schema.closing.opportunityId },
   { table: schema.allocation, of: schema.allocation.opportunityId },
+  // One that was returned or withdrawn stays as it was sent, and says nothing any more.
+  {
+    table: schema.split,
+    of: schema.split.opportunityId,
+    only: inArray(schema.split.state, ['Sent', 'Approved']),
+  },
   {
     table: schema.icDecision,
     of: schema.icDecision.opportunityId,

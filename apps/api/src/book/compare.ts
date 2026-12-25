@@ -27,6 +27,8 @@ export interface Against {
   sees: ReaderSees;
   currency: string;
   today: string;
+  /** The time zone the days of the portal are counted in. */
+  zone: string;
   quarterTolerance: number;
   sameFlowDays: number;
   tie: TieTolerances;
@@ -52,7 +54,7 @@ export interface Compared extends Against {
 }
 
 export async function compareRows(tx: Tx, given: Compared): Promise<Planned> {
-  const { sheets, ...against } = given;
+  const { sheets, zone, ...against } = given;
   const input = { ...against, ...(await pastJoins(tx, given)) };
   const { clientIds } = input.sees;
   const kinds = new Set(input.rows.map((row) => row.kind));
@@ -61,9 +63,9 @@ export async function compareRows(tx: Tx, given: Compared): Promise<Planned> {
   const beside: BookKind[] = isAsked ? ['cash_flow', 'notice'] : [];
   return planBook({
     ...input,
-    record: await loadRecord(tx, kinds, clientIds),
+    record: await loadRecord(tx, kinds, clientIds, zone),
     figureHolders: await loadFigureHolders(tx, input.rows, clientIds),
-    notes: await notesOf(tx, input.rows),
+    notes: await notesOf(tx, input.rows, zone),
     figuresOf: (holders) => loadFigures(tx, new Set([...kinds, ...beside]), holders, clientIds),
     withAmounts: (records) => loadWithAmounts(tx, records, clientIds),
     ...(sheets === undefined ? {} : { asking: askingOf(tx, sheets, clientIds) }),
@@ -113,11 +115,15 @@ const askingOf = (
 });
 
 /** The note that stands beside each record a form gives another one. */
-async function notesOf(tx: Tx, rows: readonly RowInput[]): Promise<ReadonlyMap<string, Text>> {
+async function notesOf(
+  tx: Tx,
+  rows: readonly RowInput[],
+  zone: string,
+): Promise<ReadonlyMap<string, Text>> {
   const notes = new Map<string, Text>();
   for (const { kind, recordId = null, given } of rows)
     if (recordId !== null && given?.has('note') === true) {
-      const held = (await loadValuesOf(tx, kind, [recordId])).get(recordId);
+      const held = (await loadValuesOf(tx, kind, [recordId], zone)).get(recordId);
       notes.set(recordId, held?.note ?? null);
     }
   return notes;

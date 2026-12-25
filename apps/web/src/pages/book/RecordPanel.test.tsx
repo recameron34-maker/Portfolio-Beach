@@ -74,6 +74,14 @@ const GIVEN: Record<BookField['type'], { typed: string; sent: string }> = {
   email: { typed: 'sample.person@example.com', sent: 'sample.person@example.com' },
 };
 
+/** Opens every part of the form that is folded, as a person does who fills all of it in. */
+async function openParts(dialog: HTMLElement): Promise<void> {
+  for (const part of dialog.querySelectorAll<HTMLDetailsElement>('details'))
+    if (!part.open) await userEvent.click(part.querySelector('summary') ?? part);
+  for (const part of dialog.querySelectorAll('details'))
+    await waitFor(() => expect(part).toHaveAttribute('open'));
+}
+
 async function give(field: BookField): Promise<string> {
   const control = input(field.label);
   if (field.type === 'term') {
@@ -128,6 +136,7 @@ describe('the form for a new record', () => {
         if (needed.has(field.key)) expect(input(field.label)).toBeRequired();
         else expect(input(field.label)).not.toBeRequired();
       const sent: Record<string, string> = {};
+      await openParts(dialog);
       for (const field of shown) sent[field.key] = await give(field);
       await press(`Add ${label.charAt(0).toLowerCase()}${label.slice(1)}`);
       await waitFor(() => expect(entries()).toHaveLength(1));
@@ -145,6 +154,57 @@ describe('the form for a new record', () => {
     },
     20_000,
   );
+
+  it('folds the parts of a long record until somebody wants one, and never over something wrong', async () => {
+    const dialog = await open({ kind: 'deal' });
+    const part = (title: string): HTMLDetailsElement => {
+      const summary = within(dialog).getByText(title, { selector: 'summary' });
+      return summary.parentElement as HTMLDetailsElement;
+    };
+    // What every deal has stands open. The rest, which most have only later, waits for a press.
+    const parts = [...dialog.querySelectorAll<HTMLDetailsElement>('.pb-book-part')];
+    expect(parts.map((one) => [one.querySelector('summary')?.textContent, one.open])).toEqual([
+      ['The deal', true],
+      ['What comes next', false],
+      ['What is offered', false],
+      ['How it ended', false],
+    ]);
+    await userEvent.click(within(dialog).getByText('What is offered'));
+    await waitFor(() => expect(part('What is offered')).toHaveAttribute('open'));
+    fireEvent.change(input('Fee offered'), { target: { value: 'low' } });
+    await userEvent.click(within(dialog).getByText('What is offered'));
+    await waitFor(() => expect(part('What is offered')).not.toHaveAttribute('open'));
+    await press('Add deal');
+    // What cannot be read is shown, however the part was left.
+    await waitFor(() => expect(part('What is offered')).toHaveAttribute('open'));
+    expect(part('What comes next')).not.toHaveAttribute('open');
+    expect(entries()).toEqual([]);
+  });
+
+  it('begins with the part open that already holds something', async () => {
+    api.add('deal', {
+      name: 'Project Example',
+      sponsor: 'Example Growth Partners',
+      nextStep: 'Call the lender',
+    });
+    const deal = api.records('deal').find((one) => one.values.name === 'Project Example');
+    const dialog = await open({ kind: 'deal', record: deal });
+    const opened = [...dialog.querySelectorAll('details[open] > summary')];
+    expect(opened.map((one) => one.textContent)).toEqual(['The deal', 'What comes next']);
+    expect(input('Next step')).toHaveValue('Call the lender');
+  });
+
+  it('offers the people of the team for who leads a deal, and takes no name for a new one', async () => {
+    const people = [{ id: '00000000-0000-4000-8000-00000000b001', name: 'Morgan Example' }];
+    api = mockBookApi({ others: { '/api/v1/people': { items: people } } });
+    const dialog = await open({ kind: 'deal' });
+    await userEvent.click(within(dialog).getByText('What comes next'));
+    const lead = input('Deal lead');
+    await userEvent.type(lead, 'morgan');
+    await userEvent.click(await screen.findByRole('option', { name: 'Morgan Example' }));
+    expect(lead).toHaveValue('Morgan Example');
+    expect(under('Deal lead')).not.toContain('Not on record yet');
+  });
 
   it('sends nothing until what is needed is given, and goes to the first of it', async () => {
     await open({ kind: 'holding' });
@@ -876,5 +936,8 @@ describe('a form with many fields', () => {
     expect(part('Conversion or exercise').open).toBe(true);
     expect(entries()).toEqual([]);
     await waitFor(() => expect(input('Investment number')).toHaveFocus());
+    // Put right, the part does not shut under the hands of whoever is typing in it.
+    fireEvent.change(input('Conversion ratio'), { target: { value: '2' } });
+    expect(part('Conversion or exercise').open).toBe(true);
   });
 });

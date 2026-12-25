@@ -855,6 +855,8 @@ function closingItems(
       documentId: given?.documentId ?? null,
       status: given?.status ?? 'open',
       waivedReason: given?.status === 'waived' ? `${i.code} held by outside counsel` : null,
+      signedBy: null,
+      signedOn: null,
     };
   });
 }
@@ -877,6 +879,7 @@ function templateTasks(
       requiredForIc: t.requiredForIc,
       evidenceDocumentId: null,
       waivedReason: s === 'waived' ? 'covered by the sponsor review' : null,
+      isBackgroundCheck: false,
       comments: 0,
     };
   });
@@ -1489,6 +1492,13 @@ export function buildWorld(
     passReasonCode: null,
     investmentId: null,
     rowVersion: 1,
+    answerBy: null,
+    expectedClose: null,
+    nextStep: null,
+    parkedUntil: null,
+    due: null,
+    outcome: null,
+    decidedOn: null,
     ...overrides,
   });
   const history = (
@@ -1626,6 +1636,7 @@ export function buildWorld(
       closing: null,
       gates: {
         diligence: { requiredOpen: 4, ok: false, carriedOver: 0 },
+        conflict: { required: true, ok: false, result: null },
         icDecision: { ok: false },
         closing: {
           checklistComplete: false,
@@ -1647,6 +1658,7 @@ export function buildWorld(
       closing: null,
       gates: {
         diligence: { requiredOpen: 0, ok: true, carriedOver: 0 },
+        conflict: { required: true, ok: true, result: 'none' },
         icDecision: { ok: false },
         closing: {
           checklistComplete: false,
@@ -1676,6 +1688,7 @@ export function buildWorld(
       closing: summaryOf(openClosing),
       gates: {
         diligence: { requiredOpen: 0, ok: true, carriedOver: 0 },
+        conflict: { required: true, ok: true, result: 'none' },
         icDecision: { ok: true },
         closing: {
           checklistComplete: false,
@@ -1697,6 +1710,7 @@ export function buildWorld(
       closing: null,
       gates: {
         diligence: { requiredOpen: 4, ok: false, carriedOver: 0 },
+        conflict: { required: true, ok: false, result: null },
         icDecision: { ok: false },
         closing: {
           checklistComplete: false,
@@ -1723,6 +1737,7 @@ export function buildWorld(
       closing: null,
       gates: {
         diligence: { requiredOpen: 0, ok: true, carriedOver: 0 },
+        conflict: { required: true, ok: true, result: 'none' },
         icDecision: { ok: false },
         closing: {
           checklistComplete: false,
@@ -1759,6 +1774,7 @@ export function buildWorld(
       closing: summaryOf(confirmedClosing),
       gates: {
         diligence: { requiredOpen: 0, ok: true, carriedOver: 0 },
+        conflict: { required: true, ok: true, result: 'none' },
         icDecision: { ok: true },
         closing: { checklistComplete: true, allocationTiedOut: true, confirmed: true, ok: true },
         fundCommitment: null,
@@ -1789,6 +1805,7 @@ export function buildWorld(
       closing: null,
       gates: {
         diligence: { requiredOpen: 0, ok: true, carriedOver: 4 },
+        conflict: { required: true, ok: true, result: 'none' },
         icDecision: { ok: false },
         closing: {
           checklistComplete: false,

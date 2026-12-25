@@ -1,0 +1,72 @@
+{
+  "_note": "The papers of a deal (docs/04 M5, decision 0041 D33). `look` names the report templates the papers take their page, font, slide and colours from: the newest version of each. `papers` lists the sections of each paper in order. The record fills deal, terms, fit, shares, conflict, conditions, earlier_deals, positions and earlier_funds; every other section is a part a person writes on the deal's page, listed under `parts` with what belongs in it. A part nobody wrote is said to be missing in the paper. The committee paper is a Word file and the first look a PowerPoint file.",
+  "look": {
+    "document": "vehicle_quarterly_document",
+    "deck": "client_summary_deck"
+  },
+  "papers": {
+    "committee": {
+      "title": "Paper for the investment committee",
+      "sections": [
+        "deal",
+        "recommendation",
+        "what_it_is",
+        "why_this_deal",
+        "terms",
+        "what_could_go_wrong",
+        "how_we_get_paid",
+        "fit",
+        "shares",
+        "conflict",
+        "conditions",
+        "positions",
+        "earlier_deals",
+        "earlier_funds"
+      ]
+    },
+    "first_look": {
+      "title": "First look",
+      "sections": [
+        "deal",
+        "what_it_is",
+        "first_view",
+        "terms",
+        "open_questions",
+        "fit",
+        "positions",
+        "earlier_deals",
+        "earlier_funds"
+      ]
+    }
+  },
+  "parts": {
+    "what_it_is": {
+      "title": "What it is",
+      "help": "What the company or the fund does, how it makes its money and what is happening now, in a few sentences."
+    },
+    "first_view": {
+      "title": "Our first view",
+      "help": "Whether it is worth the work of a full review, and why."
+    },
+    "open_questions": {
+      "title": "What we need to find out",
+      "help": "The questions that decide it, one a line."
+    },
+    "recommendation": {
+      "title": "What we recommend",
+      "help": "What the committee is asked to decide: the amount, the vehicles and the conditions."
+    },
+    "why_this_deal": {
+      "title": "Why this deal",
+      "help": "The reasons it should do well, each with what it rests on."
+    },
+    "what_could_go_wrong": {
+      "title": "What could go wrong",
+      "help": "The risks that matter most, one a line, with what would limit each."
+    },
+    "how_we_get_paid": {
+      "title": "How we get paid",
+      "help": "The way out, when it is expected and what the return rests on."
+    }
+  }
+}

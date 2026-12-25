@@ -228,7 +228,12 @@
       "Investment period end",
       "Term end",
       "Came from",
-      "Last changed (UTC)"
+      "Last changed (UTC)",
+      "Expected to raise next",
+      "Share invested",
+      "Invested as of",
+      "Who decided last time",
+      "What they wanted to see"
     ],
     "Companies": [
       "Key",
@@ -425,7 +430,25 @@
       "Stage",
       "Note",
       "Came from",
-      "Last changed (UTC)"
+      "Last changed (UTC)",
+      "Answer by",
+      "Expected close",
+      "Next step",
+      "Deal lead",
+      "Parked until",
+      "Strategy",
+      "Size of the round",
+      "Offered to us",
+      "Fee offered",
+      "Carry offered",
+      "Our share of costs",
+      "Terms from",
+      "Fund before it",
+      "Outcome",
+      "Decision date",
+      "Pass reason",
+      "Amount asked for",
+      "Amount received"
     ],
     "Base cases": [
       "Key",
@@ -654,6 +677,7 @@
       "Approved on",
       "Look again on",
       "Source"
-    ]
+    ],
+    "Restricted names": ["Key", "Name", "Reason", "From", "To", "Came from", "Last changed (UTC)"]
   }
 }

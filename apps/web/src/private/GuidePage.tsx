@@ -169,9 +169,55 @@ const PARTS: readonly Part[] = [
         name: 'A new deal',
         does: (
           <>
-            Choose <b>New opportunity</b> in the <Link to="/pipeline">Pipeline</Link>. When the deal
-            closes, its position is opened in each vehicle that takes part, and the page of the deal
-            offers to add its payment and its first value.
+            Choose <b>New opportunity</b> in the <Link to="/pipeline">Pipeline</Link>, and say what
+            comes next and by when an answer is due: the board, the work of its lead and the team
+            schedule show both. The page of the deal says what you know from before about its
+            manager and its company.
+          </>
+        ),
+      },
+      {
+        name: 'Before the committee',
+        does: (
+          <>
+            On the page of the deal somebody other than its lead says whether there is a conflict.
+            While you work alone, the page offers you <b>Take a second look</b> to answer it
+            yourself. The portal finds the same names elsewhere in the book, and among the
+            restricted names you keep under <Link to="/data/records">Records</Link>. The paper is
+            made there from what is on record: write the parts that need your judgement, then choose{' '}
+            <b>Send to the committee</b>. What was sent is kept as it was.
+          </>
+        ),
+      },
+      {
+        name: 'The decision',
+        does: (
+          <>
+            One recorded decision is enough. If several of you decide together, name who votes under{' '}
+            <Link to="/pipeline/decisions">Decisions</Link>: each then votes on the page of the
+            deal. Every answer you gave is listed there with its reason.
+          </>
+        ),
+      },
+      {
+        name: 'A deal that closes',
+        does: (
+          <>
+            Its position is opened in each vehicle that takes part, and the page of the deal offers
+            to add its payment and its first value.{' '}
+            <Link to="/pipeline/closings">Closings by month</Link> says what still waits for
+            somebody to confirm it.
+          </>
+        ),
+      },
+      {
+        name: 'Deals you answered before',
+        does: (
+          <>
+            Fill in the Deals sheet of the entry workbook, each with its outcome, and add it like
+            any other file. <Link to="/analytics/offers">Offers</Link> then says what each manager
+            offered you and how often you took it, and{' '}
+            <Link to="/pipeline/coming-back">Coming back</Link> whose next fund is near.
           </>
         ),
       },
@@ -448,9 +494,9 @@ const PARTS: readonly Part[] = [
         does: (
           <>
             Whoever prepares a value on the board or a package, or asks to take something back, does
-            not approve it: a reviewer or the owner does. An owner who works alone chooses{' '}
-            <b>Take a second look</b> at the top of the page (on a phone, in the menu), and the
-            audit trail says so.
+            not approve it, and whoever leads a deal does not say whether there is a conflict: a
+            reviewer or the owner does. An owner who works alone chooses <b>Take a second look</b>{' '}
+            at the top of the page (on a phone, in the menu), and the audit trail says so.
           </>
         ),
       },

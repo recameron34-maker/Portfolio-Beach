@@ -57,11 +57,14 @@ export function SuggestInput({
   onDone: (typed: string) => void;
 }): ReactNode {
   const [open, setOpen] = useState(false);
+  /** Whether anything was typed since the list was opened: before that, an answer is no search. */
+  const [isSearch, setIsSearch] = useState(false);
   const known = useMemo(
     () => suggestions.map((one) => ({ ...one, sought: normalizeName(one.words) })),
     [suggestions],
   );
-  const sought = normalizeName(typed);
+  const isAnswer = !isSearch && known.some((one) => one.value === typed);
+  const sought = isAnswer ? '' : normalizeName(typed);
   const matching = known.filter((one) => one.sought.includes(sought)).slice(0, MOST_SUGGESTED);
   return (
     <Combobox
@@ -72,8 +75,14 @@ export function SuggestInput({
       value={typed}
       selectedOptions={[]}
       open={open && matching.length > 0}
-      onOpenChange={(_e, data) => setOpen(data.open)}
-      onChange={(event) => onTyped(event.target.value)}
+      onOpenChange={(_e, data) => {
+        setOpen(data.open);
+        setIsSearch(false);
+      }}
+      onChange={(event) => {
+        setIsSearch(true);
+        onTyped(event.target.value);
+      }}
       onBlur={(event) => onDone(event.target.value)}
       onOptionSelect={(_e, data) => {
         if (data.optionValue === undefined) return;
@@ -182,20 +191,20 @@ const NO_NAMES: readonly string[] = [];
 export function FieldInput({
   field,
   typed,
-  names = NO_NAMES,
+  names,
   onTyped,
   onDone,
 }: {
   field: BookField;
   typed: string;
-  /** What is on record of the sort the field names, for its suggestions. */
+  /** What the field usually names, offered as it is typed in; undefined for one that offers nothing. */
   names?: readonly string[] | undefined;
   onTyped: (typed: string) => void;
   /** The person is done with the field: it was left, Enter was pressed or a value was chosen. */
   onDone?: ((typed: string) => void) | undefined;
 }): ReactNode {
   const suggestions = useMemo(
-    () => names.map((name): Suggestion => ({ value: name, words: name })),
+    () => (names ?? NO_NAMES).map((name): Suggestion => ({ value: name, words: name })),
     [names],
   );
   const isDate = field.type === 'date' || field.type === 'quarter_end';
@@ -206,7 +215,7 @@ export function FieldInput({
   if (field.type === 'term')
     return <TermInput domain={field.domain ?? ''} typed={typed} onTyped={choose} />;
   if (field.type === 'flag') return <ChoiceInput typed={typed} choices={YES_NO} onTyped={choose} />;
-  if (field.type === 'name')
+  if (field.type === 'name' || (field.type === 'text' && names !== undefined))
     return (
       <SuggestInput
         typed={typed}

@@ -27,6 +27,6 @@ export const RECORD_GROUPS: readonly { name: string; kinds: readonly BookKind[] 
     name: 'Companies in detail',
     kinds: ['quarter', 'base_case', 'base_case_year', 'security', 'security_right'],
   },
-  { name: 'Deals and contacts', kinds: ['deal', 'contact'] },
+  { name: 'Deals and contacts', kinds: ['deal', 'contact', 'restricted_name'] },
   { name: 'Clients', kinds: ['client', 'client_commitment', ...RELATION_KINDS] },
 ];

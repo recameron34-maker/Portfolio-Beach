@@ -2,6 +2,7 @@ import { addMonths, dateWords } from '@pb/calc';
 import {
   calendarPage,
   calendarQuery,
+  opportunityPage,
   scheduleCommandBody,
   scheduleEntriesBody,
   scheduleEntryBody,
@@ -23,6 +24,8 @@ import {
   attempt,
   calendarList,
   calendarWindow,
+  closeDay,
+  dealDays,
   isSettled,
   leaveOutFault,
   putBackFault,
@@ -36,6 +39,7 @@ import type { ScheduleFacts } from '@pb/workflows';
 import { dayOf } from '../../lib/day.js';
 import { LIST_LIMIT } from '../../app/queries.js';
 import { jsonResponse, workflowProblem } from '../problems.js';
+import { OPPORTUNITIES_PATH, ensureClosings, ensureOpportunities } from '../state.js';
 import type { SimActor, SimScheduleEntry } from '../state.js';
 import { byText, defineSimRoute, personOf, recordActivity, staleIfMatch } from './common.js';
 import type { SimContext, SimRequest } from './common.js';
@@ -45,9 +49,9 @@ import { insiders, noRecord, refused } from './tasks.js';
 
 /*
  * The team schedule (docs/18 section 26) in the browser. The days of the records are recorded, a
- * year in each answer; the tasks and what the team wrote itself are the session's, which opens on
- * those of the made-up book, so that what a visitor adds, finishes or takes off is on the schedule
- * as it is in the API (apps/api/src/work).
+ * year in each answer; the deals, the tasks and what the team wrote itself are the session's, which
+ * opens on those of the made-up book, so that what a visitor adds, finishes or takes off is on the
+ * schedule as it is in the API (apps/api/src/work).
  */
 
 /* ---- What was recorded ---- */
@@ -109,6 +113,13 @@ const NAMED_OUTSIDE: readonly RecordKind[] = [
 async function outsideOf(records: ReaderRecords, about: RecordRef | null): Promise<string | null> {
   if (about === null) return null;
   if (NAMED_OUTSIDE.includes(about.entity)) return about.name;
+  // What we call a deal among ourselves stays here.
+  if (about.entity === 'deal.opportunity')
+    return (
+      (await records.ask(OPPORTUNITIES_PATH, opportunityPage))?.items.find(
+        ({ id }) => id === about.id,
+      )?.companyName ?? null
+    );
   if (about.entity !== 'core.investment') return null;
   const held = await investmentsOf((path, schema) => records.ask(path, schema));
   return held.find(({ id }) => id === about.id)?.companyName ?? null;
@@ -116,7 +127,27 @@ async function outsideOf(records: ReaderRecords, about: RecordRef | null): Promi
 
 /** Whether an entry is kept by the session, so that its recording is not what counts. */
 const isKept = ({ kind, what }: CalendarEntry): boolean =>
-  kind === 'team' || what === 'task_due' || what === 'question_due';
+  kind === 'team' || kind === 'deal' || what === 'task_due' || what === 'question_due';
+
+/** The days of the deals and of their closings, as the session stands, without their name outside. */
+async function daysOfDeals(
+  { state, recordings }: SimContext,
+  records: ReaderRecords,
+): Promise<Omit<CalendarEntry, 'outside'>[]> {
+  const closings = ensureClosings(state, recordings);
+  const days: Omit<CalendarEntry, 'outside'>[] = [];
+  for (const { row, closingId } of ensureOpportunities(state, recordings).values()) {
+    const about = await records.ref({ entity: 'deal.opportunity', id: row.id });
+    if (about === null) continue;
+    const closing = closings.get(closingId ?? '');
+    const closeDate = closing?.closeDate ?? null;
+    days.push(...dealDays({ ...row, about, closeDate }, recordings.asOf));
+    const day =
+      closing === undefined ? null : closeDay({ ...closing, about, dealStage: row.stage });
+    if (day !== null) days.push(day);
+  }
+  return days;
+}
 
 /** GET /api/v1/calendar: the days of the months asked for, as the session stands. */
 export const calendarRoute = defineSimRoute({
@@ -156,6 +187,8 @@ export const calendarRoute = defineSimRoute({
           paid === undefined ? entry : { ...entry, done: isSettled(paid.row.state) },
         );
     }
+    for (const day of await daysOfDeals(ctx, records))
+      days.set(day.key, { ...day, outside: await outsideOf(records, day.about) });
     for (const { about: key, ...task } of ctx.state.tasks.values()) {
       const about = key === null ? null : await records.ref(key);
       if (key !== null && about === null) continue;

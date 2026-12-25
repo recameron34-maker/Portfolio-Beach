@@ -21,6 +21,10 @@ export function isLiveStage(stage: string): boolean {
   return !SETTLED_STAGES.includes(stage);
 }
 
+/** Whether the sponsor has our answer at this stage: from the committee's yes on, and once we passed. */
+export const hasOurAnswer = (stage: string): boolean =>
+  stage === 'Approved' || stage === 'Closing' || !isLiveStage(stage);
+
 const ENTRIES: readonly DealStage[] = DEAL_ENTRY_STAGES;
 
 /**
@@ -37,18 +41,51 @@ export const dealEntryRefusal = (stage: DealStage): string =>
 /** The term a stage goes by in a file and in a form (the list `deal_stage`). */
 export const dealStageCode = (stage: DealStage): string => `deal_stage.${stage.toLowerCase()}`;
 
-/** What a passed deal says of itself when nobody wrote down why. */
-const PASSED_BEFORE = 'Passed before it was recorded here';
+/** How a deal ended that was over before it was on record (the list `deal_outcome`, docs/18 section 4.5). */
+export const DEAL_TAKEN = 'deal_outcome.taken';
+export const DEAL_PASSED = 'deal_outcome.passed';
 
-/** What the first step of a new deal's history says, and what a passed one is kept with. */
+/**
+ * Where a deal that is brought in stands, by the stage and the outcome that are given of it; null
+ * when they cannot both be right. It is over once it was passed, at whatever stage it had come to,
+ * or has closed. That we mean to take one is no close: such a deal stands at its stage.
+ */
+export function dealStanding(
+  stage: DealStage | null,
+  outcome: string | null,
+): { stage: DealStage; outcome: string | null } | null {
+  if (outcome === DEAL_PASSED) return { stage: 'Passed', outcome };
+  if (stage === 'Passed') return outcome === DEAL_TAKEN ? null : { stage, outcome: DEAL_PASSED };
+  if (stage === 'Closed' || (stage === null && outcome === DEAL_TAKEN))
+    return { stage: 'Closed', outcome: DEAL_TAKEN };
+  return { stage: stage ?? 'Sourced', outcome: null };
+}
+
+/**
+ * What the first step of a new deal's history says, and what one that is over is kept with. A pass
+ * without a reason of the list has the words of its note for one. Without those it has none: that
+ * nobody said why is a gap, and is shown as one.
+ */
 export function dealEntry(
-  stage: DealEntryStage,
+  stage: DealEntryStage | 'Closed',
   note: string | null,
-): { reason: string | null; passReasonCode: string | null; passNote: string | null } {
+  passReasonCode: string | null = null,
+): {
+  reason: string | null;
+  outcome: string | null;
+  passReasonCode: string | null;
+  passNote: string | null;
+} {
   const said = note === null || note.trim() === '' ? null : note.trim();
-  if (stage !== 'Passed') return { reason: said, passReasonCode: null, passNote: null };
-  const why = said ?? PASSED_BEFORE;
-  return { reason: why, passReasonCode: 'pass_reason.other', passNote: why };
+  const open = { reason: said, outcome: null, passReasonCode: null, passNote: null };
+  if (stage === 'Closed') return { ...open, outcome: DEAL_TAKEN };
+  if (stage !== 'Passed') return open;
+  return {
+    reason: said,
+    outcome: DEAL_PASSED,
+    passReasonCode: passReasonCode ?? (said === null ? null : 'pass_reason.other'),
+    passNote: said,
+  };
 }
 
 /**
@@ -82,7 +119,7 @@ export function fundFitFlags<K extends string>(
     .map((m) => m.key);
 }
 
-/** What the pipeline list may be searched by (the pass log): every one optional, all must hold. */
+/** What the pipeline list may be searched by: every one optional, all must hold. */
 export interface OpportunitySearch {
   /** Words that each begin a word of the deal name or the company name, whatever the case (words.ts). */
   q?: string | undefined;

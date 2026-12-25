@@ -65,6 +65,16 @@ const checksOf = (precondition: Check | undefined): readonly Check[] =>
 
 /** A context that satisfies every precondition in every machine, so allowed rows can be exercised generically. */
 const happyRecord = {
+  // A deal that is not on record yet, brought in with its answer (docs/18 section 4.5).
+  isNew: true,
+  // What stands beside a deal (docs/18 sections 4.1 to 4.4).
+  conflictCleared: true,
+  leadId: DEAL,
+  isMember: true,
+  votesCarry: true,
+  followsPolicy: true,
+  isOwn: true,
+  requestedBy: OPS,
   inputsComplete: true,
   validationPassed: true,
   preparedBy: OPS,

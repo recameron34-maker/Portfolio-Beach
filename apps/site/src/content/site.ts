@@ -279,7 +279,7 @@ export const TOUR = {
       short: 'Pipeline',
       kicker: 'Pipeline, diligence, IC and closing',
       title: 'From first look to a closed position.',
-      body: 'The pipeline board shows every deal by stage. Entering diligence creates the task list for the deal type. A deal cannot go to the investment committee while a required task is open, and cannot be approved without a recorded decision. The closing has one close date, a required-document checklist and allocations that must tie to the commitment exactly before operations can confirm it.',
+      body: 'The pipeline board shows every deal by stage. Entering diligence creates the task list for the deal type. A deal cannot go to the investment committee while a required task is open or before somebody other than its lead has looked for a conflict, and cannot be approved without a recorded decision. The closing has one close date, a required-document checklist and allocations that must tie to the commitment exactly before operations can confirm it.',
       points: [
         'Each opportunity shows its portfolio fit: seven draft measures from 0 to 100, worked out from recorded figures and drawn as a radar chart, each with the figure and the rule behind it. A measure with no recorded figure has no score.',
         'Passing on a deal needs a reason code.',

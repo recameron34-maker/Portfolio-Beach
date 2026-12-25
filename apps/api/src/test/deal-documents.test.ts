@@ -431,13 +431,17 @@ describe('the papers of a deal (decision 0041, D24)', () => {
     );
     expect((await complete(first!.id, { evidenceDocumentId: mine.id })).status).toBe(200);
     for (const task of rest) expect((await complete(task.id, {})).status).toBe(200);
+    // Somebody who does not lead the deal says that there is no conflict, which the committee needs.
+    expect(
+      (await kit.send('head.one', 'post', `${deal}/conflict-checks`, { result: 'none' })).status,
+    ).toBe(201);
     expect(
       (await kit.send('deal.one', 'post', `${deal}/commands`, { command: 'advance' })).status,
     ).toBe(200);
 
     const decision = (body: object) =>
       kit.send('head.one', 'post', `${deal}/ic-decisions`, {
-        decisionDate: '2026-06-29',
+        decisionDate: h.dataset.asOf,
         decision: 'approved',
         amount: '3000000.00',
         conditions: [],

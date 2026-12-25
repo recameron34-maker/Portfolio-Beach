@@ -1,5 +1,6 @@
 import { D } from '@pb/calc';
 import { z } from 'zod';
+import { dealNextBody, dealNextShape } from './deal-next.js';
 import * as s from './schemas.js';
 
 /**
@@ -514,6 +515,8 @@ export const diligenceTask = z.object({
   waivedReason: z.string().nullable(),
   /** How often the team commented on it; null for a reader who is not shown what was said. */
   comments: z.number().int().nonnegative().nullable(),
+  /** The task of a background check: it closes through the check, and no command of its own moves it. */
+  isBackgroundCheck: z.boolean().default(false),
 });
 export type DiligenceTask = z.infer<typeof diligenceTask>;
 
@@ -621,7 +624,8 @@ export const opportunityRow = z.object({
   currency: z.string(),
   /**
    * The day the current stage was entered (the received date before any stage move): for a passed
-   * deal, the day it was passed.
+   * deal, the day it was passed. For one brought in with its answer it is `decidedOn`, or the day
+   * it was brought in when that is not known.
    */
   stageEnteredOn: s.isoDate,
   /**
@@ -635,6 +639,7 @@ export const opportunityRow = z.object({
   /** The investment the opportunity became on close. */
   investmentId: s.uuid.nullable(),
   rowVersion: z.number().int(),
+  ...dealNextShape,
 });
 export type OpportunityRow = z.infer<typeof opportunityRow>;
 
@@ -657,7 +662,13 @@ export type StageHistoryEntry = z.infer<typeof stageHistoryEntry>;
  * record (docs/18 section 12), and `closing.ok` needs it with the checklist and the tie-out.
  * `fundCommitment` stands for a deal into a fund from Approved until it closes, and is null
  * otherwise: whether the commitments it becomes can be written, and the reason when they cannot.
+ * `conflict` is the look for a conflict (docs/18 section 4.1): what was said last of the deal as it
+ * is named now, and whether the deal may go on by it. It defaults on parse so answers recorded
+ * before it still read.
  */
+export const conflictResult = z.enum(['none', 'cleared_with_conditions', 'not_cleared']);
+export type ConflictResult = z.infer<typeof conflictResult>;
+
 export const opportunityGates = z.object({
   diligence: z.object({
     requiredOpen: z.number().int(),
@@ -672,6 +683,9 @@ export const opportunityGates = z.object({
     ok: z.boolean(),
   }),
   fundCommitment: z.object({ ok: z.boolean(), reason: z.string().nullable() }).nullable(),
+  conflict: z
+    .object({ required: z.boolean(), ok: z.boolean(), result: conflictResult.nullable() })
+    .default({ required: false, ok: true, result: null }),
 });
 export type OpportunityGates = z.infer<typeof opportunityGates>;
 
@@ -833,7 +847,10 @@ export const opportunityCreateBody = z
     geography: s.taxonomyCodeOf('geography').optional(),
     receivedDate: s.isoDate,
     targetCommitment: positiveDecimal.optional(),
+    /** What every amount of the deal is in; the currency of the book when left out. */
+    currency: s.currencyCode.optional(),
     source: s.plainText(500).optional(),
+    ...dealNextBody,
     /** Where the deal stands already; Sourced when not given. Approved and after are refused (docs/18 section 4). */
     stage: dealStage.optional(),
     /** Kept with that first stage: for a deal that was passed, why. */
@@ -885,6 +902,14 @@ export const diligenceTaskCommandBody = z.discriminatedUnion('command', [
   z.object({ command: z.literal('complete'), evidenceDocumentId: s.uuid.optional() }).strict(),
   z.object({ command: z.literal('waive'), reason }).strict(),
   z.object({ command: z.literal('reopen') }).strict(),
+  // Who sees to it and until when; its status stays as it is, and so does what is not said here.
+  z
+    .object({
+      command: z.literal('assign'),
+      ownerId: s.uuid.nullable().optional(),
+      dueDate: s.isoDate.nullable().optional(),
+    })
+    .strict(),
 ]);
 export type DiligenceTaskCommandBody = z.infer<typeof diligenceTaskCommandBody>;
 
@@ -899,12 +924,23 @@ export const diligenceTaskCreateBody = z
   .strict();
 export type DiligenceTaskCreateBody = z.infer<typeof diligenceTaskCreateBody>;
 
+const conditionText = s.plainText(500).min(1);
+
+/** A condition of a decision: its words alone, or with who sees to it and until when. */
+export const icConditionInput = z.union([
+  conditionText,
+  z
+    .object({ text: conditionText, ownerId: s.uuid.optional(), dueDate: s.isoDate.optional() })
+    .strict(),
+]);
+export type IcConditionInput = z.infer<typeof icConditionInput>;
+
 export const icDecisionBody = z
   .object({
     decisionDate: s.isoDate,
     decision: icDecisionOutcome,
     amount: positiveDecimal.optional(),
-    conditions: z.array(s.plainText(500).min(1)).max(50),
+    conditions: z.array(icConditionInput).max(50),
     /** The paper the committee decided on: one of the deal's, or one that is no deal's. */
     memoDocumentId: s.uuid.optional(),
   })
@@ -931,10 +967,10 @@ export const allocationsPutBody = z
 export type AllocationsPutBody = z.infer<typeof allocationsPutBody>;
 
 /**
- * The board's filters, and the search of the pass log (decision 0033): text found anywhere in the
- * deal name or the company name whatever the case, the sponsor, the pass reason code, and the day
- * the current stage was entered, both ends included (with stage Passed, the day of the pass).
- * Every filter given must hold.
+ * What the deals may be asked for (decisions 0033 and 0041, D31): words of the deal name and the
+ * company name, each by how it begins, the sponsor, the pass reason code, and the day the current
+ * stage was entered, both ends included (with stage Passed, the day of the pass). Every filter given
+ * must hold.
  */
 export const opportunityListQuery = s.pageQuery.extend({
   stage: dealStage.optional(),
@@ -978,11 +1014,29 @@ export const closingItem = z.object({
   documentId: s.uuid.nullable(),
   status: closingItemStatus,
   waivedReason: z.string().nullable(),
+  /** Who signed the paper and on which day, once somebody said so. */
+  signedBy: z.string().nullable().default(null),
+  signedOn: s.isoDate.nullable().default(null),
 });
 export type ClosingItem = z.infer<typeof closingItem>;
 
 export const closingItemCommandBody = z.discriminatedUnion('command', [
-  z.object({ command: z.literal('receive'), documentId: s.uuid }).strict(),
+  z
+    .object({
+      command: z.literal('receive'),
+      documentId: s.uuid,
+      signedBy: s.trimmedText(200).min(1).optional(),
+      signedOn: s.isoDate.optional(),
+    })
+    .strict(),
+  // Who signed a paper that is in, said or put right later.
+  z
+    .object({
+      command: z.literal('sign'),
+      signedBy: s.trimmedText(200).min(1),
+      signedOn: s.isoDate,
+    })
+    .strict(),
   z.object({ command: z.literal('waive'), reason }).strict(),
   z.object({ command: z.literal('reopen') }).strict(),
 ]);

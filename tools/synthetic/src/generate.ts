@@ -26,6 +26,8 @@ import { generateSecurities } from './securities.js';
 import type { GeneratedSecurities } from './securities.js';
 import { generateStatistics } from './statistics.js';
 import type { GeneratedStatistics } from './statistics.js';
+import { generateNext } from './whats-next.js';
+import type { GeneratedNext } from './whats-next.js';
 import { generateUnderwriting } from './underwriting.js';
 import type { UnderwritingCaseRow } from './underwriting.js';
 
@@ -53,11 +55,13 @@ export type GeneratedDataset = Omit<
   | keyof GeneratedRelationships
   | keyof GeneratedStatistics
   | keyof GeneratedSecurities
+  | keyof GeneratedNext
 > &
   ControlsDataset &
   GeneratedRelationships &
   GeneratedStatistics &
-  GeneratedSecurities & {
+  GeneratedSecurities &
+  GeneratedNext & {
     companyAliases: CompanyAlias[];
     capitalNotices: ControlledCapitalNotice[];
     underwritingCases: UnderwritingCaseRow[];
@@ -1415,6 +1419,11 @@ export function generateDataset(options: GenerateOptions = {}): GeneratedDataset
     { seed, tag },
   );
 
+  // ---- What comes next (docs/14 section 10) --------------------------------------------------
+  // Said of the deals and the funds as they finally stand, with nothing drawn from any stream.
+  const { opportunities, closings } = controls;
+  const next = generateNext({ asOf, users, sponsorFunds, commitments, opportunities, closings });
+
   const dataset: GeneratedDataset = {
     version: 1,
     profile: profile.name,
@@ -1446,6 +1455,7 @@ export function generateDataset(options: GenerateOptions = {}): GeneratedDataset
     ...relationships,
     ...statistics,
     ...securities,
+    ...next,
     scenarios: scenarioLog,
   };
   void D;

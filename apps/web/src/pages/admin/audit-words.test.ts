@@ -80,7 +80,7 @@ describe('what an audit event says was done', () => {
         ? [...text.matchAll(/^ {2}'([a-z]+\.[a-z_]+)': \{/gm)].map((found) => found[1] ?? '')
         : [],
     );
-    expect(tables).toHaveLength(46);
+    expect(tables).toHaveLength(47);
     const said = tables.map((table) => whatWasDone('record.take_out', table));
     for (const [i, words] of said.entries()) {
       expect(words, tables[i]).toMatch(/^[A-Z][A-Za-z ,-]+ taken out of the book$/);
@@ -165,6 +165,32 @@ describe('what an audit event says of a change', () => {
         ],
       }),
     ).toEqual(['Due date: none, was Mar 15, 2024', 'Applied period: 2024-Q2, was 2024-Q1']);
+  });
+
+  it('says where a deal stands once its answer is put right, and what was noted of it before', () => {
+    expect(
+      changeLines({
+        entity: 'deal.opportunity',
+        changes: [
+          { field: 'outcome', before: 'deal_outcome.passed', after: 'deal_outcome.taken' },
+          { field: 'stage', before: 'Passed', after: 'Closed' },
+          { field: 'passNote', before: 'Too early for the fund', after: null },
+        ],
+      }),
+    ).toEqual([
+      'Outcome: Taken, was Passed',
+      'Stage: Closed, was Passed',
+      'Pass note: none, was Too early for the fund',
+    ]);
+  });
+
+  it('says an answer about a conflict and a vote as the page of the deal says them', () => {
+    const said = (entity: string, field: string, before: string, after: string): string[] =>
+      changeLines({ entity, changes: [{ field, before, after }] });
+    expect(said('deal.conflict_check', 'result', 'none', 'cleared_with_conditions')).toEqual([
+      'Answer: Cleared with conditions, was No conflict',
+    ]);
+    expect(said('deal.ic_vote', 'vote', 'for', 'aside')).toEqual(['Vote: Stood aside, was For']);
   });
 
   it('says what a figure was that left the book, and which state a value has again', () => {

@@ -2,6 +2,7 @@ import {
   boolean,
   char,
   date,
+  integer,
   jsonb,
   numeric,
   pgSchema,
@@ -9,7 +10,7 @@ import {
   timestamp,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { standardColumns, takenOut } from './columns.js';
+import { bytea, standardColumns, takenOut } from './columns.js';
 
 export const deal = pgSchema('deal');
 
@@ -29,6 +30,18 @@ export const dealStage = deal.enum('stage', [
 export const closingState = deal.enum('closing_state', ['Open', 'OpsConfirmed']);
 
 const money = (name: string) => numeric(name, { precision: 20, scale: 2 });
+const share = (name: string) => numeric(name, { precision: 12, scale: 8 });
+
+/** Where one term of a deal was read: the words given with it, the cell of a file, or by hand. */
+export interface TermSource {
+  /** What the person or the row said it was read in, such as a paper and its page. */
+  from: string | null;
+  fileName: string | null;
+  sheet: string | null;
+  row: number | null;
+  /** The day it was put on record. */
+  on: string;
+}
 
 /**
  * The pipeline record (docs/04 M5 skeleton, migration 0013). The company is a name until known as a
@@ -53,12 +66,35 @@ export const opportunity = deal.table('opportunity', {
   targetCommitment: money('target_commitment'),
   currency: char('currency', { length: 3 }).notNull().default('USD'),
   source: text('source'),
-  /** A pass_reason.* code, required when the stage is Passed. */
+  /** A pass_reason.* code; null on a Passed deal only when it was brought in without one. */
   passReasonCode: text('pass_reason_code'),
   passNote: text('pass_note'),
   /** Set on close; unique, so one opportunity becomes at most one position. */
   investmentId: uuid('investment_id').unique(),
   scenarioTag: text('scenario_tag'),
+  /** The day our answer is due. */
+  answerBy: date('answer_by'),
+  /** The day somebody expects it to close; the close date itself is deal.closing's alone. */
+  expectedClose: date('expected_close'),
+  parkedUntil: date('parked_until'),
+  nextStep: text('next_step'),
+  /** A strategy.* code. */
+  strategy: text('strategy'),
+  roundSize: money('round_size'),
+  offeredAmount: money('offered_amount'),
+  offeredFee: share('offered_fee'),
+  offeredCarry: share('offered_carry'),
+  offeredCostShare: share('offered_cost_share'),
+  termsFrom: text('terms_from'),
+  /** By term (a key of the registry's deal kind), where it was read. */
+  termSources: jsonb('term_sources').$type<Record<string, TermSource>>().notNull().default({}),
+  /** On a deal that is a fund: the fund of the same manager before it. */
+  previousFundId: uuid('previous_fund_id'),
+  /** deal_outcome.taken or deal_outcome.passed: only on a deal brought in with its answer. */
+  outcome: text('outcome'),
+  decidedOn: date('decided_on'),
+  askedAmount: money('asked_amount'),
+  receivedAmount: money('received_amount'),
   ...takenOut,
   ...standardColumns,
 });
@@ -90,9 +126,18 @@ export const diligenceTask = deal.table('diligence_task', {
   requiredForIc: boolean('required_for_ic').notNull().default(false),
   evidenceDocumentId: uuid('evidence_document_id'),
   waivedReason: text('waived_reason'),
+  /** Set on the task of a background check: it closes through that check alone. */
+  backgroundCheckId: uuid('background_check_id'),
   ...takenOut,
   ...standardColumns,
 });
+
+/** The votes a decision stands on: the rule as it was that day, and each member's row in force. */
+export interface IcTally {
+  members: string[];
+  quorum: number;
+  votes: { id: string; memberId: string; vote: 'for' | 'against' | 'abstain' | 'aside' }[];
+}
 
 /** The committee's decision, recorded by an approver and never edited; a later row supersedes. */
 export const icDecision = deal.table('ic_decision', {
@@ -107,6 +152,10 @@ export const icDecision = deal.table('ic_decision', {
   conditions: jsonb('conditions').notNull().default([]),
   memoDocumentId: uuid('memo_document_id'),
   recordedBy: uuid('recorded_by').notNull(),
+  /** The committee paper in force on the day, when one was sent. */
+  paperId: uuid('paper_id'),
+  /** The votes it stands on; null for a team without a committee. */
+  tally: jsonb('tally').$type<IcTally>(),
   ...standardColumns,
 });
 
@@ -155,6 +204,9 @@ export const closingItem = deal.table('closing_item', {
   /** open, received (needs a document) or waived (needs a reason). */
   status: text('status').notNull().default('open'),
   waivedReason: text('waived_reason'),
+  /** Who signed the paper, and on which day, when somebody recorded it. */
+  signedBy: text('signed_by'),
+  signedOn: date('signed_on'),
   ...standardColumns,
 });
 
@@ -171,5 +223,158 @@ export const legalTerm = deal.table('legal_term', {
   status: text('status').notNull().default('draft'),
   confirmedBy: uuid('confirmed_by'),
   confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+  ...standardColumns,
+});
+
+/** What became of a deal we passed on: a line, where it was read, the day it was known (docs/03). */
+export const passFollowUp = deal.table('pass_follow_up', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  opportunityId: uuid('opportunity_id').notNull(),
+  knownOn: date('known_on').notNull(),
+  what: text('what').notNull(),
+  source: text('source').notNull(),
+  recordedBy: uuid('recorded_by').notNull(),
+  ...standardColumns,
+});
+
+/** What an approver other than the deal's lead said of a conflict (docs/18 section 4.1). */
+export const conflictCheck = deal.table('conflict_check', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  opportunityId: uuid('opportunity_id').notNull(),
+  /** What was looked at: the company as the deal named it, or the fund it is into once on record. */
+  companyName: text('company_name'),
+  sponsorFundId: uuid('sponsor_fund_id'),
+  /** none, cleared_with_conditions or not_cleared. */
+  result: text('result').notNull(),
+  conditions: text('conditions'),
+  note: text('note'),
+  checkedBy: uuid('checked_by').notNull(),
+  ...standardColumns,
+});
+
+/** One record the approver had before them, readable only by whoever may read that record. */
+export const conflictMatch = deal.table('conflict_match', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  conflictCheckId: uuid('conflict_check_id').notNull(),
+  /** investment, opportunity, fund_holding or restricted_name. */
+  entity: text('entity').notNull(),
+  entityId: uuid('entity_id').notNull(),
+  ...standardColumns,
+});
+
+/** That a background check was made; never what was found, and never a file (decision 0040 D6). */
+export const backgroundCheck = deal.table('background_check', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  opportunityId: uuid('opportunity_id').notNull(),
+  /** contact, sponsor or company. */
+  subjectKind: text('subject_kind').notNull(),
+  contactId: uuid('contact_id'),
+  /** The company as the deal named it when the check was asked for. */
+  companyName: text('company_name'),
+  /** Open, Recorded or Cancelled. */
+  state: text('state').notNull().default('Open'),
+  madeBy: text('made_by'),
+  madeOn: date('made_on'),
+  /** clear, accepted_with_conditions or not_accepted. */
+  outcome: text('outcome'),
+  requestedBy: uuid('requested_by').notNull(),
+  reviewedBy: uuid('reviewed_by'),
+  ...standardColumns,
+});
+
+/** What a person writes in a deal's papers where the record cannot, one text for each part. */
+export const paperPart = deal.table('paper_part', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  opportunityId: uuid('opportunity_id').notNull(),
+  part: text('part').notNull(),
+  words: text('words').notNull(),
+  ...standardColumns,
+});
+
+/** A record that a paper names beside its own deal. */
+export interface PaperName {
+  entity: 'sponsor' | 'investment' | 'opportunity';
+  id: string;
+}
+
+/** A paper as it was sent: its content, its bytes and their SHA-256. Never changed. */
+export const paper = deal.table('paper', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  opportunityId: uuid('opportunity_id').notNull(),
+  /** committee or first_look. */
+  kind: text('kind').notNull(),
+  version: integer('version').notNull(),
+  fileName: text('file_name').notNull(),
+  mediaType: text('media_type').notNull(),
+  byteSize: integer('byte_size').notNull(),
+  sha256: text('sha256').notNull(),
+  content: jsonb('content').notNull(),
+  /** What else it names: whoever may not read one of them does not read the paper. */
+  names: jsonb('names').$type<PaperName[]>().notNull(),
+  bytes: bytea('bytes').notNull(),
+  sentBy: uuid('sent_by').notNull(),
+  ...standardColumns,
+});
+
+/** Who decides: the newest row is in force, and nobody in it means one recorded decision. */
+export const committee = deal.table('committee', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  members: uuid('members').array().notNull(),
+  quorum: integer('quorum').notNull(),
+  setBy: uuid('set_by').notNull(),
+  ...standardColumns,
+});
+
+/** One vote of one member; a later one takes its place and the earlier one stays readable. */
+export const icVote = deal.table('ic_vote', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  opportunityId: uuid('opportunity_id').notNull(),
+  memberId: uuid('member_id').notNull(),
+  /** for, against, abstain or aside. */
+  vote: text('vote').notNull(),
+  comment: text('comment').notNull(),
+  paperId: uuid('paper_id'),
+  ...standardColumns,
+});
+
+/** One version of how a deal is shared between our vehicles (docs/18 section 4.3). */
+export const split = deal.table('split', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  opportunityId: uuid('opportunity_id').notNull(),
+  version: integer('version').notNull(),
+  amount: money('amount').notNull(),
+  currency: char('currency', { length: 3 }).notNull().default('USD'),
+  /** capital_left or asked: what the policy shared by; null where it could give no shares. */
+  basis: text('basis'),
+  followsPolicy: boolean('follows_policy').notNull(),
+  reason: text('reason'),
+  /** Sent, Approved, Returned or Withdrawn. */
+  state: text('state').notNull(),
+  preparedBy: uuid('prepared_by').notNull(),
+  decidedBy: uuid('decided_by'),
+  decidedAt: timestamp('decided_at', { withTimezone: true }),
+  decisionNote: text('decision_note'),
+  ...standardColumns,
+});
+
+/** One vehicle of a split: what it asked for, what the policy gives it, if anything, and what this gives it. */
+export const splitLine = deal.table('split_line', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  splitId: uuid('split_id').notNull(),
+  vehicleId: uuid('vehicle_id').notNull(),
+  asked: money('asked').notNull(),
+  capitalLeft: money('capital_left'),
+  proposed: money('proposed'),
+  amount: money('amount').notNull(),
+  ...standardColumns,
+});
+
+/** That a person looked at a closing in the list of its month and found date and amount right. */
+export const closingConfirmation = deal.table('closing_confirmation', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  closingId: uuid('closing_id').notNull(),
+  closedOn: date('closed_on').notNull(),
+  commitmentAmount: money('commitment_amount').notNull(),
+  confirmedBy: uuid('confirmed_by').notNull(),
   ...standardColumns,
 });

@@ -114,6 +114,7 @@ const NAMES = {
       select id, name from core.vehicle union all select id, name from core.sponsor
       union all select id, name from core.client) r on r.id in (a.vehicle_id, a.sponsor_id, a.client_id)`,
   'core.client': sql`select id, name, null from core.client`,
+  'core.restricted_name': sql`select id, name, null from core.restricted_name`,
   'core.lp_commitment': sql`select l.id, c.name || ' in ' || v.name, l.commitment_date
     from core.lp_commitment l join core.client c on c.id = l.client_id join core.vehicle v on v.id = l.vehicle_id`,
   'core.fund_holding': sql`select h.id, c.name || ' in ' || f.name, null
@@ -184,8 +185,29 @@ const NAMES = {
     from deal.opportunity_stage_history x join deal.opportunity o on o.id = x.opportunity_id`,
   'deal.diligence_task': sql`select x.id, x.title || ', ' || o.name, x.due_date
     from deal.diligence_task x join deal.opportunity o on o.id = x.opportunity_id`,
+  'deal.pass_follow_up': sql`select x.id, o.name, x.known_on
+    from deal.pass_follow_up x join deal.opportunity o on o.id = x.opportunity_id`,
+  'deal.conflict_check': sql`select x.id, o.name, (x.created_at at time zone 'UTC')::date
+    from deal.conflict_check x join deal.opportunity o on o.id = x.opportunity_id`,
+  'deal.background_check': sql`select x.id, o.name || ', ' || case x.subject_kind
+      when 'company' then x.company_name when 'sponsor' then s.name
+      else coalesce(k.full_name, 'a contact of ' || s.name) end, x.made_on
+    from deal.background_check x join deal.opportunity o on o.id = x.opportunity_id
+    join core.sponsor s on s.id = o.sponsor_id left join rel.contact k on k.id = x.contact_id`,
+  'deal.paper_part': sql`select x.id, o.name || ', ' || replace(x.part, '_', ' '), null
+    from deal.paper_part x join deal.opportunity o on o.id = x.opportunity_id`,
+  'deal.paper': sql`select x.id, o.name || ', version ' || x.version, (x.created_at at time zone 'UTC')::date
+    from deal.paper x join deal.opportunity o on o.id = x.opportunity_id`,
+  // Who sat on it from then on.
+  'deal.committee': sql`select x.id, coalesce((select string_agg(u.display_name, ', ' order by u.display_name)
+      from core.app_user u where u.id = any (x.members)), 'No members'), (x.created_at at time zone 'UTC')::date
+    from deal.committee x`,
+  'deal.ic_vote': sql`select x.id, o.name, (x.created_at at time zone 'UTC')::date
+    from deal.ic_vote x join deal.opportunity o on o.id = x.opportunity_id`,
   'deal.ic_decision': sql`select x.id, o.name, x.decision_date
     from deal.ic_decision x join deal.opportunity o on o.id = x.opportunity_id`,
+  'deal.split': sql`select x.id, o.name || ', version ' || x.version, null
+    from deal.split x join deal.opportunity o on o.id = x.opportunity_id`,
   // A share is of a deal, or of the position it became.
   'deal.allocation': sql`select x.id, v.name || ' in ' || coalesce(o.name, p.name), null
     from deal.allocation x join core.vehicle v on v.id = x.vehicle_id
@@ -194,6 +216,8 @@ const NAMES = {
   'deal.closing': sql`select id, name, null from closed`,
   'deal.closing_item': sql`select x.id, x.label || ', ' || c.name, null
     from deal.closing_item x join closed c on c.id = x.closing_id`,
+  'deal.closing_confirmation': sql`select x.id, c.name, x.closed_on
+    from deal.closing_confirmation x join closed c on c.id = x.closing_id`,
   'deal.legal_term': sql`select x.id, t.label || ', ' || c.name, null
     from deal.legal_term x
     join closed c on c.id = x.closing_id join core.taxonomy_term t on t.code = x.term_type`,
@@ -292,6 +316,7 @@ export const KEEPS_AMOUNTS = [
   'mon.holding_movement',
   'deal.opportunity',
   'deal.ic_decision',
+  'deal.split',
   'deal.allocation',
   'deal.closing',
 ] as const satisfies readonly NamedKind[];

@@ -385,7 +385,8 @@ describe('migrations', () => {
     );
     expect(domains).toEqual([
       { domain: 'change_type', n: 9 },
-      { domain: 'diligence_workstream', n: 8 },
+      // Eight of migration 0013 and the background check of migration 0108.
+      { domain: 'diligence_workstream', n: 9 },
       { domain: 'legal_term_type', n: 10 },
       { domain: 'pass_reason', n: 8 },
     ]);
@@ -449,7 +450,7 @@ describe('migrations', () => {
 
   it('0013: the policies per control table, append-only stage history and decisions, delete on allocations only', async () => {
     const policies = await handle.query<{ table: string; policyname: string; cmd: string }>(
-      "select schemaname || '.' || tablename as \"table\", policyname, cmd from pg_policies where ((schemaname = 'deal' and (tablename not like '%\\_history' or tablename = 'opportunity_stage_history')) or (schemaname = 'mon' and tablename in ('wire_instruction', 'trade_ticket', 'deal_change_request'))) and policyname <> all($1) order by 1, 2",
+      "select schemaname || '.' || tablename as \"table\", policyname, cmd from pg_policies where ((schemaname = 'deal' and tablename in ('allocation', 'closing', 'closing_item', 'diligence_task', 'ic_decision', 'legal_term', 'opportunity', 'opportunity_stage_history')) or (schemaname = 'mon' and tablename in ('wire_instruction', 'trade_ticket', 'deal_change_request'))) and policyname <> all($1) order by 1, 2",
       [TAKING_BACK],
     );
     expect(policies).toEqual([
@@ -1030,6 +1031,7 @@ describe('migrations', () => {
       'core.lp_commitment',
       'core.portfolio_company',
       'core.record_alias',
+      'core.restricted_name',
       'core.sponsor',
       'core.sponsor_fund',
       'core.vehicle',

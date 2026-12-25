@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, exists, gte, inArray, isNull, lte, ne, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { AdapterSet, Principal } from '@pb/adapters';
@@ -40,6 +40,7 @@ import { zoneOf } from '../common/dates.js';
 import { ADAPTERS, DEFINITIONS } from '../common/tokens.js';
 import { DbService } from '../db/db.service.js';
 import { loadExpected, loadFollowed } from '../documents/expected.js';
+import { loadOpportunities } from '../pipeline/rows.js';
 import { heldOn, loadInvestmentRows } from '../portfolio/loaders.js';
 import { statedEntryDate } from '../portfolio/metrics.js';
 import { loadRecordRefs, outsideNames, recordKeyText } from './records.js';
@@ -78,10 +79,6 @@ interface Source {
 const within = (column: AnyPgColumn, { window: { from, to } }: CalendarRead): SQL | undefined =>
   and(gte(column, from), lte(column, to));
 
-/** The dates of a deal are a part of their own: read by name, and null until the deal has them. */
-const dayOfDeal = (column: string): SQL<string | null> =>
-  sql<string | null>`to_jsonb(${sql.identifier('opportunity')}) ->> ${column}`;
-
 async function notices(tx: Tx, at: CalendarRead): Promise<Entry[]> {
   const rows = await buildNoticeRows(tx, at.today, within(schema.capitalNotice.dueDate, at), {
     orderBy: DUE_ORDER,
@@ -93,23 +90,25 @@ async function notices(tx: Tx, at: CalendarRead): Promise<Entry[]> {
 
 const { opportunity, closing } = schema;
 
-async function deals(tx: Tx): Promise<Entry[]> {
-  const rows = await tx
-    .select({
-      id: opportunity.id,
-      stage: opportunity.stage,
-      answerBy: dayOfDeal('answer_by'),
-      expectedClose: dayOfDeal('expected_close'),
-      hasClosing: sql<boolean>`${exists(
-        tx
-          .select({ id: closing.id })
-          .from(closing)
-          .where(eq(closing.opportunityId, opportunity.id)),
-      )}`,
-    })
-    .from(opportunity)
-    .where(ne(opportunity.stage, 'Passed'));
-  return rows.flatMap((row) => dealDays({ ...row, about: key('deal.opportunity', row.id) }));
+async function deals(tx: Tx, at: CalendarRead): Promise<Entry[]> {
+  const { answerBy, expectedClose, parkedUntil } = opportunity;
+  const rows = await loadOpportunities(tx, {
+    zone: at.zone,
+    where: and(
+      ne(opportunity.stage, 'Passed'),
+      or(within(answerBy, at), within(expectedClose, at), within(parkedUntil, at)),
+    ),
+  });
+  return rows.flatMap((row) =>
+    dealDays(
+      {
+        ...row,
+        about: key('deal.opportunity', row.id),
+        stageEnteredOn: row.stageEnteredOn ?? row.receivedDate,
+      },
+      at.today,
+    ),
+  );
 }
 
 async function closings(tx: Tx, at: CalendarRead): Promise<(Entry | null)[]> {
@@ -387,7 +386,7 @@ const teamEntries = async (tx: Tx, { window, today }: CalendarRead): Promise<Ent
 
 const SOURCES: readonly Source[] = [
   { kind: 'notice', days: ['notice_due'], read: notices },
-  { kind: 'deal', days: ['answer_by', 'expected_close'], read: deals },
+  { kind: 'deal', days: ['answer_by', 'expected_close', 'look_again'], read: deals },
   { kind: 'deal', days: ['close'], read: closings },
   { kind: 'documents', days: ['papers_due'], read: papers },
   {

@@ -408,16 +408,37 @@ export class Plan {
   }
 
   /** A share is some part of the whole: 12.5 for 12.5% would be kept as twelve times all of it. */
-  share(row: DraftRow, field: string): void {
+  share(row: DraftRow, field: string, most = 1): void {
     const share = row.values[field] ?? null;
-    if (share !== null && (D(share).isNegative() || D(share).gt(1)))
+    if (share !== null && (D(share).isNegative() || D(share).gt(most)))
       finding(
         row,
         'error',
         'share',
-        `The ${labelOf(row, field).toLowerCase()} must be between 0 and 1, where 1 is all of it.`,
+        `The ${labelOf(row, field).toLowerCase()} must be between 0 and ${String(most)}, where 1 is all of it.`,
         field,
       );
+  }
+
+  /**
+   * What somebody takes for managing money: a share of more than all of it is refused, and one far
+   * above or below what is usual is asked about.
+   */
+  charge(row: DraftRow, field: string, usual: string, papers: string): void {
+    this.share(row, field);
+    const share = D(row.values[field] ?? '0');
+    if (share.isNegative() || share.isZero() || share.gt(1)) return;
+    const full = share.times('100');
+    // 0.015 in a column of 2, 1.5 and 1.75 is read as 0.015%, which nobody charges.
+    const says = share.gt(usual)
+      ? `is far above the usual. Check it against ${papers}.`
+      : full.lte(usual)
+        ? `is far below the usual. If ${fmtShare(full.toFixed())} is meant, correct the figure.`
+        : null;
+    if (says === null) return;
+    const name = labelOf(row, field).toLowerCase();
+    const message = `A ${name} of ${fmtShare(share.toFixed())} ${says}`;
+    finding(row, 'warning', 'unusual_term', message, field);
   }
 
   /**

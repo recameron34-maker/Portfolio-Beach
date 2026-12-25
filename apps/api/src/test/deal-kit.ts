@@ -1,14 +1,18 @@
+import { randomUUID } from 'node:crypto';
 import { expect } from 'vitest';
 import { addDays } from '@pb/calc';
 import { closingDetail, opportunityDetail } from '@pb/contracts';
 import type { ClosingDetail, OpportunityDetail } from '@pb/contracts';
+import { nodeInflateRaw } from '@pb/xlsx/node';
+import { readZipDirectory, readZipEntry } from '@pb/xlsx/package';
 import type { Response } from 'supertest';
 import type { Harness } from './harness.js';
 
 /*
  * A deal from the day it is logged to the day it closes, through the API and as the people who do
- * it: the deal team moves it, the committee approves it, operations confirm its closing and close
- * it. Every required item is waived with a reason, so a test needs no document.
+ * it: the deal team moves it, an approver looks for a conflict, the committee approves it, and
+ * operations confirm its closing and close it. Every required item is waived with a reason, so a
+ * test needs no document.
  */
 
 /** The people of a deal. */
@@ -44,8 +48,18 @@ export interface DealKit {
     body?: object,
     requestId?: string,
   ): Promise<Response>;
+  /** A file, as its bytes. */
+  file(who: string, path: string): Promise<Response>;
+  /** Puts a record behind a wall only the insider stands inside; what it answers takes it down. */
+  wall(
+    entity: 'investment' | 'sponsor' | 'opportunity',
+    id: string,
+    insider: string,
+  ): Promise<() => Promise<void>>;
   detail(who: string, id: string): Promise<OpportunityDetail>;
   create(deal: NewDeal): Promise<OpportunityDetail>;
+  /** An approver looks for a conflict and finds none. */
+  noConflict(id: string): Promise<void>;
   /** From Sourced to Approved, the decision dated the day before the made-up book's own day. */
   toApproved(id: string, amount: string): Promise<OpportunityDetail>;
   allocate(id: string, lines: readonly Line[]): Promise<void>;
@@ -57,6 +71,24 @@ export interface DealKit {
   close(id: string, requestId?: string): Promise<Response>;
   /** All of it: a new deal, its lines and its closing on the day of the made-up book. */
   closed(deal: NewDeal, lines: readonly Line[], requestId?: string): Promise<OpportunityDetail>;
+}
+
+/** Where a Word file keeps its words, and a PowerPoint file those of each slide. */
+const WORDS_IN = /^(?:word\/document|ppt\/slides\/slide\d+)\.xml$/;
+
+/** The words of a Word or a PowerPoint file, one line for each run of them. */
+export async function wordsOf(res: Response): Promise<string> {
+  expect(res.status).toBe(200);
+  const bytes = new Uint8Array(res.body as Buffer);
+  const parts = [...readZipDirectory(bytes)].filter(([name]) => WORDS_IN.test(name));
+  if (parts.length === 0) throw new Error('the file is neither a Word nor a PowerPoint file');
+  const words: string[] = [];
+  for (const [, entry] of parts) {
+    const xml = await readZipEntry(bytes, entry, nodeInflateRaw, 10_000_000);
+    const runs = new TextDecoder().decode(xml).matchAll(/<([wa]:t)(?: [^>]*)?>([^<]*)<\/\1>/g);
+    words.push(...[...runs].map((run) => run[2] ?? ''));
+  }
+  return words.join('\n');
 }
 
 const total = (lines: readonly Line[]): string =>
@@ -87,12 +119,54 @@ export function dealKit(h: Harness, cast: Cast = CAST): DealKit {
 
   const kit: DealKit = {
     send,
+    file: (who, path) =>
+      Promise.resolve(
+        h
+          .http()
+          .get(path)
+          .set('authorization', h.as(who))
+          .buffer(true)
+          .parse((res, done) => {
+            const chunks: Buffer[] = [];
+            res.on('data', (chunk: Buffer) => chunks.push(chunk));
+            res.on('end', () => done(null, Buffer.concat(chunks)));
+          }),
+      ),
+    async wall(entity, id, insider) {
+      const wallId = randomUUID();
+      const query = (sql: string, params: unknown[]) => h.runtime.db.query(sql, params);
+      const member = h.dataset.users.find((u) => u.externalId === insider)!.id;
+      await query('insert into core.wall (id, name) values ($1, $2)', [
+        wallId,
+        `Project Wall ${wallId}`,
+      ]);
+      await query('insert into core.wall_member (wall_id, user_id) values ($1, $2)', [
+        wallId,
+        member,
+      ]);
+      await query(
+        'insert into core.walled_record (wall_id, entity, entity_id) values ($1, $2, $3)',
+        [wallId, entity, id],
+      );
+      return async () => {
+        await query('delete from core.walled_record where wall_id = $1', [wallId]);
+      };
+    },
     detail: (who, id) => read(send(who, 'get', `/api/v1/opportunities/${id}`)),
     create: (deal) =>
       read(
         send(cast.team, 'post', '/api/v1/opportunities', { ...deal, receivedDate: h.dataset.asOf }),
         201,
       ),
+    async noConflict(id) {
+      const looked = await send(
+        cast.approver,
+        'post',
+        `/api/v1/opportunities/${id}/conflict-checks`,
+        { result: 'none' },
+      );
+      expect(looked.status, JSON.stringify(looked.body)).toBe(201);
+    },
     async toApproved(id, amount) {
       for (const stage of ['Screening', 'Prescreen', 'Diligence'])
         expect((await read(advance(cast.team, id))).stage).toBe(stage);
@@ -106,6 +180,7 @@ export function dealKit(h: Harness, cast: Cast = CAST): DealKit {
             { command: 'complete' },
           ),
         );
+      await kit.noConflict(id);
       expect((await read(advance(cast.team, id))).stage).toBe('IC');
       await read(
         send(cast.approver, 'post', `/api/v1/opportunities/${id}/ic-decisions`, {

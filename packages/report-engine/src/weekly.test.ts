@@ -639,6 +639,17 @@ describe('buildWeeklyPipeline: the pipeline section of the weekly report', () =>
       ['Project 02', null, '2025-08-06'],
     ]);
     expect(section.opportunities).toEqual([]);
+    // Where somebody said on which day, the days it lies in are told.
+    const dated = { ...broughtIn(3, '2025-08-01'), decidedOn: '2025-08-06' };
+    expect(pipelineOf([dated]).moves.map((m) => [m.name, m.movedOn])).toEqual([
+      ['Project 03', '2025-08-06'],
+    ]);
+    const before = {
+      ...dated,
+      moves: [move('2025-07-31', null, 'Passed')],
+      decidedOn: '2025-07-31',
+    };
+    expect(pipelineOf([{ ...before, receivedDate: '2025-07-20' }]).moves).toEqual([]);
   });
 
   it('names a sponsor its reader reads, by id, and none for one they may not read', () => {

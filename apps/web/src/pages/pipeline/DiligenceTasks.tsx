@@ -27,8 +27,10 @@ import { humanizeState } from '../../lib/states.js';
 import { blockedTitle, resultSuffix } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { useCreateDiligenceTask, useDiligenceTaskCommand } from './api.js';
+import { ChoiceField, TextField } from './DealForm.js';
 import { DocumentField } from '../documents/DocumentField.js';
 import type { ChosenDocument } from '../documents/DocumentField.js';
+import { peopleQuery } from '../work/api.js';
 import { CommentsButton } from '../work/Comments.js';
 import {
   carriedOverNote,
@@ -43,7 +45,10 @@ import { dialogSurfaceMotion, useJustChanged, useReducedMotion } from '../../com
 import { tableFile } from '../../lib/table-file.js';
 import type { FileColumn } from '../../lib/table-file.js';
 
-type Pending = { kind: 'complete'; task: DiligenceTask } | { kind: 'waive'; task: DiligenceTask };
+interface Pending {
+  kind: 'complete' | 'waive' | 'assign';
+  task: DiligenceTask;
+}
 
 /** Completing a task may name the document that shows it. */
 function EvidenceDialog({
@@ -95,6 +100,79 @@ function EvidenceDialog({
               </Button>
               <Button appearance="primary" type="submit" disabled={isAdding}>
                 Complete
+              </Button>
+            </DialogActions>
+          </DialogBody>
+        </form>
+      </DialogSurface>
+    </Dialog>
+  );
+}
+
+/**
+ * Who sees to a task and until when. Only what was changed here is sent, so a day typed by one and
+ * a name chosen by another meanwhile both stand.
+ */
+function AssignDialog({
+  task,
+  onCancel,
+  onSubmit,
+}: {
+  task: DiligenceTask;
+  onCancel: () => void;
+  onSubmit: (change: { ownerId?: string | null; dueDate?: string | null }) => void;
+}): ReactNode {
+  const team = useQuery(peopleQuery);
+  const { owner, dueDate: due } = task;
+  const [ownerId, setOwnerId] = useState(owner?.id ?? '');
+  const [dueDate, setDueDate] = useState(due ?? '');
+  const motion = dialogSurfaceMotion(useReducedMotion());
+  const people = team.data?.items ?? [];
+  // Whoever has it now stays among the choices, also once they left the team.
+  const choices =
+    owner === null || people.some((p) => p.id === owner.id) ? people : [owner, ...people];
+  const change = {
+    ...(ownerId === (owner?.id ?? '') ? {} : { ownerId: ownerId === '' ? null : ownerId }),
+    ...(dueDate === (due ?? '') ? {} : { dueDate: dueDate === '' ? null : dueDate }),
+  };
+  const ready = (dueDate === '' || isIsoDate(dueDate)) && Object.keys(change).length > 0;
+  return (
+    <Dialog
+      surfaceMotion={motion}
+      open
+      onOpenChange={(_e, d) => {
+        if (!d.open) onCancel();
+      }}
+    >
+      <DialogSurface className="pb-dialog" backdrop={{ className: 'pb-dialog-backdrop' }}>
+        <form
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (ready) onSubmit(change);
+          }}
+        >
+          <DialogBody>
+            <DialogTitle>Who and when</DialogTitle>
+            <DialogContent className="pb-dialog-content">
+              <p className="pb-meta">{task.title}</p>
+              <ChoiceField
+                label="Owner"
+                value={ownerId}
+                onChange={setOwnerId}
+                options={[
+                  { value: '', text: 'Nobody yet' },
+                  ...choices.map((p) => ({ value: p.id, text: p.name })),
+                ]}
+              />
+              <TextField type="date" label="Due" value={dueDate} onChange={setDueDate} />
+            </DialogContent>
+            <DialogActions>
+              <Button appearance="secondary" onClick={onCancel}>
+                Cancel
+              </Button>
+              <Button appearance="primary" type="submit" disabled={!ready}>
+                Save
               </Button>
             </DialogActions>
           </DialogBody>
@@ -239,6 +317,7 @@ function TaskActions({
         <>
           {button('Complete', () => onStart({ kind: 'complete', task }))}
           {button('Waive', () => onStart({ kind: 'waive', task }))}
+          {button('Who and when', () => onStart({ kind: 'assign', task }), 'subtle')}
         </>
       ) : (
         button('Reopen', () => onReopen(task), 'subtle')
@@ -274,6 +353,7 @@ export function DiligenceTasksCard({
   roles,
   log,
   readOnly = false,
+  takesMore = true,
 }: {
   opportunityId: string;
   tasks: readonly DiligenceTask[];
@@ -282,6 +362,8 @@ export function DiligenceTasksCard({
   roles: readonly string[];
   log: ActionLog | null;
   readOnly?: boolean;
+  /** Whether a task can be added: not on a deal that is over, whose own tasks still move. */
+  takesMore?: boolean;
 }): ReactNode {
   const command = useDiligenceTaskCommand();
   const changed = useJustChanged();
@@ -296,23 +378,26 @@ export function DiligenceTasksCard({
       {
         onSuccess: (updated) => {
           const now = updated.diligenceTasks.find((t) => t.id === task.id);
+          const due = now?.dueDate ?? null;
           changed.mark(task.id);
           log?.record(
             'good',
-            `${task.title} is now ${humanizeState(now?.status ?? body.command)} ${resultSuffix()}`,
+            body.command === 'assign'
+              ? `${task.title}: ${now?.owner?.name ?? 'nobody yet'}, ${due === null ? 'no due date' : `due ${formatDate(due)}`} ${resultSuffix()}`
+              : `${task.title} is now ${humanizeState(now?.status ?? body.command)} ${resultSuffix()}`,
           );
         },
         onError: (error) =>
           log?.record(
             'bad',
-            `${humanizeState(body.command)} ${task.title}: ${describeActionError(error)}`,
+            `${body.command === 'assign' ? 'Who and when' : humanizeState(body.command)} ${task.title}: ${describeActionError(error)}`,
           ),
       },
     );
   };
   const close = (): void => setPending(null);
   return (
-    <Card testId="diligence-tasks">
+    <Card testId="diligence-tasks" id="diligence-tasks">
       <SectionHeader
         aside={
           tasks.length === 0
@@ -383,13 +468,17 @@ export function DiligenceTasksCard({
                   ) : null}
                   {readOnly ? null : (
                     <td className="pb-col-fit">
-                      <TaskActions
-                        task={t}
-                        roles={roles}
-                        busy={command.isPending}
-                        onStart={setPending}
-                        onReopen={(task) => issue(task, { command: 'reopen' })}
-                      />
+                      {t.isBackgroundCheck ? (
+                        <span className="pb-meta">Follows its background check</span>
+                      ) : (
+                        <TaskActions
+                          task={t}
+                          roles={roles}
+                          busy={command.isPending}
+                          onStart={setPending}
+                          onReopen={(task) => issue(task, { command: 'reopen' })}
+                        />
+                      )}
                     </td>
                   )}
                 </tr>
@@ -398,7 +487,7 @@ export function DiligenceTasksCard({
           </table>
         </TableWrap>
       )}
-      {readOnly || log === null ? null : (
+      {readOnly || log === null || !takesMore ? null : (
         <AddTaskForm opportunityId={opportunityId} roles={roles} log={log} />
       )}
       {pending?.kind === 'complete' ? (
@@ -422,6 +511,16 @@ export function DiligenceTasksCard({
           onCancel={close}
           onSubmit={(reason) => {
             issue(pending.task, { command: 'waive', reason });
+            close();
+          }}
+        />
+      ) : null}
+      {pending?.kind === 'assign' ? (
+        <AssignDialog
+          task={pending.task}
+          onCancel={close}
+          onSubmit={(change) => {
+            issue(pending.task, { command: 'assign', ...change });
             close();
           }}
         />

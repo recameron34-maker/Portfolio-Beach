@@ -12,6 +12,7 @@ import type {
 import { bookField, normalizeName } from '@pb/validation';
 import type { UnsaidCurrency } from '@pb/validation';
 import { fmtDate } from '../common/dates.js';
+import type { DealEnd } from '../deals/ended.js';
 
 /*
  * The book as the staging works on it (decision 0041): what is on record, with what the rows of a
@@ -154,6 +155,15 @@ export interface Deal extends Kept {
   readonly kind: 'deal';
   sponsor: Party;
   fund: Party | null;
+  /** On a deal that is a fund: the fund of the same manager before it. */
+  previousFund: Party | null;
+  /** How it ended on its page. Null while it goes on, and for one brought in with its answer. */
+  readonly ended: DealEnd | null;
+}
+
+/** A name on the register of those we may not invest in unasked (core.restricted_name). */
+export interface RestrictedName extends Kept {
+  readonly kind: 'restricted_name';
 }
 
 /** What investor relations keeps of a client: a person, a talk, a request, a term, an answer (D40). */
@@ -183,6 +193,7 @@ export type Entity =
   | BaseCase
   | Contact
   | Deal
+  | RestrictedName
   | ClientRecord
   | SecurityClass;
 
@@ -576,7 +587,10 @@ export function mention(row: DraftRow, ...records: Entity[]): void {
 /** A row compared with the record: what taking it in would do. */
 export interface PlannedRow extends DraftRow {
   effect: BookEffect;
-  /** Taking it in changes a figure that is locked: an approver does that, with a reason. */
+  /**
+   * An approver takes it in: it changes a figure that is locked, which they say why of, or it is of
+   * a kind that not everyone who keeps the book reads.
+   */
   needsApprover: boolean;
 }
 
@@ -598,10 +612,14 @@ export const beginning = (holder: Holder): { field: string; basis: string; label
 export const FIRST_ON_RECORD = 'first_on_record';
 export const STATED = 'stated';
 
-/** What the rows of the file say of a fact, else what is on record. */
-export function factNow(entity: Entity, field: string): Text {
+/**
+ * What the rows of the file say of a fact, else what is on record. A row with an error says nothing
+ * to the others; where the question is about that row itself, give it, and what it says counts.
+ */
+export function factNow(entity: Entity, field: string, row?: DraftRow): Text {
   const said = entity.said.get(field);
-  return said !== undefined && !hasError(said.row) ? said.value : (entity.facts[field] ?? null);
+  const counts = said !== undefined && (said.row === row || !hasError(said.row));
+  return counts ? said.value : (entity.facts[field] ?? null);
 }
 
 /** The date a position began as somebody stated it; null while it is only the first date known. */
@@ -656,6 +674,8 @@ export function entityName(entity: Entity): string {
       return entity.facts.fullName ?? entity.sponsor.name;
     case 'deal':
       return entity.facts.name ?? entity.sponsor.name;
+    case 'restricted_name':
+      return entity.facts.name ?? 'A restricted name';
     case 'client_record':
       return clientRecordName(entity);
     case 'security_class':
@@ -672,7 +692,10 @@ export function entityName(entity: Entity): string {
 /** The record a name field of another record points at. */
 export function pointedAt(entity: Entity, field: string): Party | null {
   if (entity.kind === 'fund' && field === 'sponsor') return entity.sponsor;
-  if (entity.kind === 'deal') return field === 'sponsor' || field === 'fund' ? entity[field] : null;
+  if (entity.kind === 'deal')
+    return field === 'sponsor' || field === 'fund' || field === 'previousFund'
+      ? entity[field]
+      : null;
   if (entity.kind !== 'investment') return null;
   if (field === 'company' || field === 'vehicle') return entity[field];
   return field === 'sponsor' || field === 'fund' ? entity[field] : null;

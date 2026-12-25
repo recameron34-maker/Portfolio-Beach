@@ -12,16 +12,24 @@ import {
 import type {
   AllocationRow,
   ApprovedStatistic,
+  BackgroundCheck,
   BankDetails,
   CapitalNoticeDetail,
   CapitalNoticeRow,
   ChangeRequestRow,
   ClassifierEvidence,
   ClosingItem,
+  ClosingMonthRow,
   ClosingState,
   CommentRow,
+  Committee,
+  ConflictCheck,
+  ConflictResult,
   DataExceptionState,
+  DealFollowUp,
+  DealOffer,
   DealPosition,
+  DecisionRow,
   DiligenceTask,
   DisclosureVersion,
   DocumentReviewStatus,
@@ -33,6 +41,7 @@ import type {
   ExtractionUnit,
   ExtractionValidationState,
   IcDecision,
+  IcVote,
   IntakeFinding,
   IntakeLink,
   IntakeRow,
@@ -43,6 +52,7 @@ import type {
   LookthroughRow,
   OpportunityDetail,
   OpportunityRow,
+  PaperPart,
   Person,
   QuarterSource,
   RealizationOutlookCode,
@@ -51,6 +61,7 @@ import type {
   ReportFile,
   ReportPackageFile,
   ScheduleEntryRow,
+  SplitVersion,
   StageHistoryEntry,
   StagingState,
   SuggestionBasis,
@@ -69,7 +80,7 @@ import type {
   WireInstructionRow,
 } from '@pb/contracts';
 import type { PdfErrorCode } from '@pb/pdf';
-import type { AllocationTotals, WorkingInput } from '@pb/workflows';
+import type { AllocationTotals, VoteGiven, WorkingInput } from '@pb/workflows';
 import type { z } from 'zod';
 import { LIST_LIMIT } from '../app/queries.js';
 import type { PreviewUser, Recordings } from './fixtures.js';
@@ -237,6 +248,40 @@ export function seedEventOrder(
   return { count: history.length + 1, history, tasks, decisions };
 }
 
+/**
+ * What was said of a deal beside its record in this session (routes/deals.ts), newest first and the
+ * same for every reader. What the API said of a recorded deal is each reader's own recording, and
+ * these are laid over it.
+ */
+export interface SimDealWords {
+  /** What the form of a deal logged in this session gave beyond its row; null for a recorded one. */
+  given: { offer: DealOffer; previousFundId: string | null } | null;
+  /** What the gate reads: the last look for a conflict since the deal was last reopened. */
+  conflict: ConflictResult | null;
+  checks: ConflictCheck[];
+  followUps: DealFollowUp[];
+  /** Each with its place in the order of events (SimEventOrder), which says what round it counts in. */
+  votes: (VoteGiven & Omit<IcVote, 'vote' | 'counts'>)[];
+  /** How many said what when a decision was recorded, by the decision. */
+  decided: Map<string, NonNullable<DecisionRow['votes']>>;
+  splits: SplitVersion[];
+  background: BackgroundCheck[];
+  /** The parts of the papers written in this session, each in place of the one of its name. */
+  parts: PaperPart[];
+}
+
+export const nothingSaid = (): SimDealWords => ({
+  given: null,
+  conflict: null,
+  checks: [],
+  followUps: [],
+  votes: [],
+  decided: new Map(),
+  splits: [],
+  background: [],
+  parts: [],
+});
+
 /** A view somebody keeps of a page's list (ops.kept_view), with everybody whose page opens on it. */
 export interface SimView {
   id: string;
@@ -255,7 +300,7 @@ export interface SimOpportunity {
   passNote: string | null;
   stageHistory: StageHistoryEntry[];
   tasks: DiligenceTask[];
-  /** Latest first by decision date; the IC gate reads the latest of the current round (order). */
+  /** The one that counts first (decisionsInOrder in routes/deal-record.ts), as the API lists them. */
   decisions: IcDecision[];
   /**
    * The allocation lines the simulation holds: every line of the deal once its list was replaced
@@ -275,6 +320,7 @@ export interface SimOpportunity {
   positions: DealPosition[];
   /** When each stage move, task change and decision happened, relative to one another. */
   order: SimEventOrder;
+  said: SimDealWords;
   origin: 'recorded' | 'created';
   changed: boolean;
 }
@@ -481,7 +527,15 @@ export interface SimAuditEvent {
     | 'ic_decision'
     | 'closing'
     | 'closing_item'
+    | 'closing_confirmation'
     | 'legal_term'
+    | 'pass_follow_up'
+    | 'conflict_check'
+    | 'committee'
+    | 'ic_vote'
+    | 'split'
+    | 'background_check'
+    | 'paper_part'
     | 'investment'
     | 'underwriting_case'
     | 'valuation_suggestion'
@@ -841,6 +895,10 @@ export interface PreviewState {
   opportunities: Map<string, SimOpportunity> | null;
   /** Closings, seeded lazily from the recorded closing details the opportunities name; null until then. */
   closings: Map<string, SimClosing> | null;
+  /** Who votes on a deal, once it was set in this session; null until then, when the recording says. */
+  committee: Committee | null;
+  /** The closings somebody confirmed for their month in this session, by closing id. */
+  confirmedClosings: Map<string, NonNullable<ClosingMonthRow['confirmed']>>;
   /** Positions a simulated close created this session, by investment id. */
   investments: Map<string, SimInvestment>;
   /**
@@ -943,6 +1001,8 @@ export function createPreviewState(): PreviewState {
     changeRequests: null,
     opportunities: null,
     closings: null,
+    committee: null,
+    confirmedClosings: new Map(),
     investments: new Map(),
     underwritingCases: null,
     suggestions: new Map(),
@@ -983,6 +1043,8 @@ export function resetPreviewState(state: PreviewState): void {
   state.changeRequests = null;
   state.opportunities = null;
   state.closings = null;
+  state.committee = null;
+  state.confirmedClosings.clear();
   state.investments.clear();
   state.underwritingCases = null;
   state.suggestions.clear();
@@ -1246,6 +1308,7 @@ export function seedOpportunities(recordings: Recordings): Map<string, SimOpport
         closingId: detail?.closing?.id ?? null,
         positions: detail?.positions ?? [],
         order: seedEventOrder(detail),
+        said: { ...nothingSaid(), conflict: detail?.gates.conflict.result ?? null },
         origin: 'recorded',
         changed: false,
       });

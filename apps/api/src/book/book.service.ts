@@ -21,6 +21,7 @@ import type {
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
+import { BOOK_KIND_SPECS } from '@pb/validation';
 import type { BookLists } from '@pb/validation';
 import { attempt, stagingMachine } from '@pb/workflows';
 import { updateEach } from '../common/batch.js';
@@ -64,7 +65,7 @@ import { filingOf, filingOnRecord, notKept, withKnownNames } from './paper.js';
 import type { RowInput } from './plan.js';
 import { BookFileRefusal, NOT_READ, fileProblem } from './reader.js';
 import type { BookFileReader } from './reader.js';
-import { loadLists, readsAll, whatReaderSees } from './record.js';
+import { loadLists, readsKind, readsRow, whatReaderSees } from './record.js';
 import type { ReaderSees } from './record.js';
 import { countRecords, loadRecordOf, loadRecords } from './records.js';
 import type { RecordPage } from './records.js';
@@ -147,12 +148,13 @@ export class BookService {
   private against(sees: ReaderSees): Against {
     // Only what rows are compared with: the settings hold what a file may be and who answers a notice too.
     const { maxRows: _maxRows, settlement: _settlement, ...against } = this.settings();
-    return { sees, ...against, today: this.adapters.clock.today() };
+    const { clock } = this.adapters;
+    return { sees, ...against, today: clock.today(), zone: clock.zone };
   }
 
   private known(principal: Principal, requestId: string): Promise<Known> {
     return this.db.run(principal, requestId, async (tx) => ({
-      sees: await whatReaderSees(tx),
+      sees: await whatReaderSees(tx, principal.roles),
       lists: await loadLists(tx),
     }));
   }
@@ -222,7 +224,7 @@ export class BookService {
         sheets: body.choices?.sheets ?? [],
         ...this.against(sees),
       });
-      const shown = inFileOrder(planned.rows).filter((row) => readsAll(row.about, sees));
+      const shown = inFileOrder(planned.rows).filter((row) => readsRow(row, sees));
       const cellsOf = cellsIn(read.sheets);
       const answer: BookReading = {
         fileName,
@@ -457,7 +459,7 @@ export class BookService {
     const { fileHash } = loaded;
     const documentId = fileHash === null ? null : await this.documents.holding(tx, fileHash);
     const file = { ...loaded.header.file, documentId };
-    const against = this.against(await whatReaderSees(tx));
+    const against = this.against(await whatReaderSees(tx, principal.roles));
     const { today: asOf } = against;
     // A form shows its one record as it is now; what a file did to the book is kept with the file.
     const before =
@@ -527,7 +529,7 @@ export class BookService {
           return { ...input, unsaid: input.unsaid ?? unsaid.get(row.no) };
         }),
         names,
-        ...this.against(await whatReaderSees(tx)),
+        ...this.against(await whatReaderSees(tx, principal.roles)),
       });
       const now = new Map(stagedRows(fileId, planned.rows, names).map((row) => [row.rowNo, row]));
       const { ok: maySettle } = attempt(stagingMachine, 'flagged', 'revalidate', {
@@ -581,9 +583,12 @@ export class BookService {
     return this.db.run(principal, requestId, async (tx, audit) => {
       await lockBook(tx);
       const lists = await loadLists(tx);
-      const held = recordId === undefined ? null : await loadRecordOf(tx, kind, recordId, lists);
-      if (recordId !== undefined && held === null) throw await notThere(tx, kind, recordId, lists);
-      const against = this.against(await whatReaderSees(tx));
+      const { zone } = this.adapters.clock;
+      const held =
+        recordId === undefined ? null : await loadRecordOf(tx, kind, recordId, lists, zone);
+      if (recordId !== undefined && held === null)
+        throw await notThere(tx, kind, recordId, lists, zone);
+      const against = this.against(await whatReaderSees(tx, principal.roles));
       const names = body.names ?? [];
       const form = formName(kind);
       const planned = await compareRows(tx, {
@@ -605,7 +610,7 @@ export class BookService {
       const row = planned.rows[0];
       if (row === undefined) throw new Error('the form was not compared');
       if (held !== null) requireAsShown(body.shown ?? {}, held.values, row.changes);
-      const shown = readsAll(row.about, against.sees);
+      const shown = readsRow(row, against.sees);
       // What a person outside a wall cannot settle is not said to them: the form waits for someone who may.
       if (shown && row.effect === 'problem') throw toCorrect(row.findings);
       if (shown && body.confirmed !== true) askFirst(row, body.values);
@@ -669,9 +674,10 @@ export class BookService {
     return { file: { id, source: 'entry', fileName, documentId: null }, row: asStaged(staged) };
   }
 
-  /** How many records of each kind are on record. */
+  /** How many records of each kind are on record. A kind the person does not read is left out, never none. */
   async counts(principal: Principal, requestId: string): Promise<BookRecordCounts> {
-    return this.db.run(principal, requestId, countRecords);
+    const { kinds } = await this.db.run(principal, requestId, countRecords);
+    return { kinds: kinds.filter(({ kind }) => readsKind(kind, principal.roles)) };
   }
 
   /** What is on record of a kind, as the forms show it. */
@@ -681,8 +687,14 @@ export class BookService {
     kind: BookKind,
     page: RecordPage,
   ): Promise<BookRecordList> {
+    if (!readsKind(kind, principal.roles))
+      throw new ProblemError(
+        403,
+        'forbidden',
+        `Only an approver or an auditor reads the ${BOOK_KIND_SPECS[kind].plural.toLowerCase()}`,
+      );
     return this.db.run(principal, requestId, async (tx) =>
-      loadRecords(tx, kind, page, await loadLists(tx)),
+      loadRecords(tx, kind, page, await loadLists(tx), this.adapters.clock.zone),
     );
   }
 }
@@ -695,10 +707,11 @@ async function notThere(
   kind: BookKind,
   recordId: string,
   lists: BookLists,
+  zone: string,
 ): Promise<ProblemError> {
   const now = (await standsNowFor(tx, [recordId])).get(recordId);
   // Read as the person who asks: of one they may not see, nothing is said.
-  const stays = now === undefined ? null : await loadRecordOf(tx, kind, now, lists);
+  const stays = now === undefined ? null : await loadRecordOf(tx, kind, now, lists, zone);
   return new ProblemError(
     404,
     'not-found',

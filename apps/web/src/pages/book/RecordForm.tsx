@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Field as FluentField } from '@fluentui/react-components';
@@ -6,13 +6,14 @@ import type { BookKind, BookParty, BookRecord } from '@pb/contracts';
 import { BOOK_KIND_SPECS, normalizeName } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { taxonomyQuery } from '../../app/queries.js';
+import { FoldedPart } from '../../components/FoldedPart.js';
 import { termsOf } from '../pipeline/pipeline.js';
 import { AnswerButtons } from './AnswerButtons.js';
 import { currencyOf, partyWord, valueText } from './book.js';
 import { FieldInput } from './FieldInput.js';
 import { useFormStart } from './form-start.js';
 import { LONG_TEXTS, readTyped } from './form-values.js';
-import { isOwnName, nameOf, useKnownRecords } from './names.js';
+import { isOwnName, nameOf, useKnownRecords, useNamesOffered } from './names.js';
 import {
   candidatesIn,
   fieldsNeeded,
@@ -76,10 +77,7 @@ function RecordField({
   const own = isOwnName(kind, party);
   // While a record is given a new name, the names of the others are nothing to choose from.
   const { records, known } = useKnownRecords(own && record !== null ? undefined : party);
-  const names = useMemo(
-    () => (party === undefined ? [] : records.map((one) => nameOf(party, one))),
-    [party, records],
-  );
+  const names = useNamesOffered(field, records);
   const cell = useRef<HTMLDivElement>(null);
   /** What the field was left with: it is judged once the person is done with it, not as they type. */
   const [left, setLeft] = useState<string | null>(null);
@@ -190,43 +188,6 @@ function FieldMeanings({ fields }: { fields: readonly BookField[] }): ReactNode 
 }
 
 /**
- * Fields under one heading, folded away while the form asks for none of them. It stays as the
- * person leaves it, except that it cannot be folded over a field that needs another look.
- */
-function FormPart({
-  label,
-  asked,
-  marked,
-  children,
-}: {
-  label: string;
-  asked: boolean;
-  marked: boolean;
-  children: ReactNode;
-}): ReactNode {
-  const [left, setLeft] = useState<boolean | null>(null);
-  const open = marked || (left ?? asked);
-  const fold = useRef<HTMLDetailsElement>(null);
-  // On every drawing: the browser folds it by itself, and React would not see that it did.
-  useLayoutEffect(() => {
-    if (fold.current !== null && fold.current.open !== open) fold.current.open = open;
-  });
-  return (
-    <details
-      ref={fold}
-      className="pb-details pb-book-part"
-      onToggle={(event) => {
-        const now = event.currentTarget.open;
-        if (now !== open) setLeft(now);
-      }}
-    >
-      <summary>{label}</summary>
-      <div className="pb-form-grid pb-book-form">{children}</div>
-    </details>
-  );
-}
-
-/**
  * One record as fields to fill in or to change, drawn from the list of what its kind holds
  * (packages/validation/src/book/kinds.ts). It shows and asks; the panel it stands in sends it.
  */
@@ -278,9 +239,8 @@ export function RecordForm({
   // A page that has settled the type does not ask for it: new terms of a class are of its own.
   const type = typeField === undefined ? '' : (fixed[typeField] ?? holds(typeField));
   /** Whether a field is one to fill in here: the type has it, something stands in it, or it was asked for. */
-  const isAsked = ({ key, forTypes }: BookField): boolean =>
-    forTypes === undefined ||
-    forTypes.includes(type) ||
+  const isAsked = ({ key, forTypes }: BookField, isExtra: boolean): boolean =>
+    (!isExtra && (forTypes === undefined || forTypes.includes(type))) ||
     holds(key) !== '' ||
     key === beginAt ||
     needed.has(key);
@@ -320,14 +280,15 @@ export function RecordForm({
         parts.map((part) => {
           const fields = shown.filter(({ key }) => part.fields.includes(key));
           return fields.length === 0 ? null : (
-            <FormPart
+            <FoldedPart
               key={part.label}
+              className="pb-book-part"
               label={part.label}
-              asked={fields.some(isAsked)}
+              asked={fields.some((field) => isAsked(field, part.folded === true))}
               marked={fields.some(({ key }) => key in problems || key in refusals)}
             >
-              {fields.map(asField)}
-            </FormPart>
+              <div className="pb-form-grid pb-book-form">{fields.map(asField)}</div>
+            </FoldedPart>
           );
         })
       )}

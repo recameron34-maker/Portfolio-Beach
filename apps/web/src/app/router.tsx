@@ -23,6 +23,7 @@ import {
   EntryMetricsTab,
   ExposureTab,
   MapTab,
+  OffersTab,
   PacingTab,
   PerformanceAnalyticsTab,
   RealizationsTab,
@@ -74,6 +75,9 @@ import { ExtractionRunPage } from '../pages/extraction/ExtractionRun.js';
 import { HomePage } from '../pages/Home.js';
 import { InvestmentDetailPage } from '../pages/InvestmentDetail.js';
 import { PipelinePage } from '../pages/pipeline/Pipeline.js';
+import { ClosingMonthPage } from '../pages/pipeline/ClosingMonth.js';
+import { ComingBackPage } from '../pages/pipeline/ComingBack.js';
+import { DecisionsPage } from '../pages/pipeline/Decisions.js';
 // Phase 3: W3 pipeline (M5), diligence and closing (M8, M22)
 import { ClosingPage } from '../pages/pipeline/Closing.js';
 import { NewOpportunityPage } from '../pages/pipeline/NewOpportunity.js';
@@ -193,6 +197,10 @@ const dealActivityRoute = dealTab('/activity', ActivityTab);
 const pipelineRoute = child('/pipeline', PipelinePage);
 // Phase 3: W3 pipeline (M5), diligence and closing (M8, M22). The literal path sits before $id.
 const pipelineNewRoute = child('/pipeline/new', NewOpportunityPage);
+// What is learned from all the deals together (docs/04 M5 and M8), before $id as well.
+const decisionsRoute = child('/pipeline/decisions', DecisionsPage);
+const comingBackRoute = child('/pipeline/coming-back', ComingBackPage);
+const closingMonthRoute = child('/pipeline/closings', ClosingMonthPage);
 const opportunityRoute = child('/pipeline/$id', OpportunityPage);
 const opportunityClosingRoute = child('/pipeline/$id/closing', ClosingPage);
 const sponsorsRoute = child('/sponsors', SponsorsPage);
@@ -281,6 +289,7 @@ const analyticsEntryMetricsRoute = filteredAnalyticsTab('/entry-metrics', EntryM
 const analyticsMapRoute = analyticsTab('/map', MapTab);
 const analyticsCreditRoute = analyticsTab('/credit', CreditTab);
 const analyticsRealizationsRoute = analyticsTab('/realizations', RealizationsTab);
+const analyticsOffersRoute = analyticsTab('/offers', OffersTab);
 const analyticsClientsRoute = analyticsTab('/clients', ClientAnalyticsTab);
 
 const assistantsRoute = child('/assistants', AssistantsPage);
@@ -417,6 +426,9 @@ const routeTree = rootRoute.addChildren([
     pipelineRoute,
     // Phase 3: W3 pipeline (M5), diligence and closing (M8, M22)
     pipelineNewRoute,
+    decisionsRoute,
+    comingBackRoute,
+    closingMonthRoute,
     opportunityRoute,
     opportunityClosingRoute,
     sponsorsRoute,
@@ -455,6 +467,7 @@ const routeTree = rootRoute.addChildren([
       analyticsMapRoute,
       analyticsCreditRoute,
       analyticsRealizationsRoute,
+      analyticsOffersRoute,
       analyticsClientsRoute,
     ]),
     assistantsRoute,

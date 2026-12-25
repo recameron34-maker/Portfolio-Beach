@@ -76,8 +76,16 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
       preferred_return: 'restricted_mnpi',
       investment_period_end: 'restricted_mnpi',
       term_end: 'restricted_mnpi',
+      // When its manager raises again, how far it is invested and what we said last time.
+      next_raise_on: 'restricted_mnpi',
+      invested_share: 'restricted_mnpi',
+      invested_as_of: 'restricted_mnpi',
+      decided_by: 'restricted_mnpi',
+      wanted_to_see: 'restricted_mnpi',
     },
   },
+  // A name nobody may invest in unasked and why: that it is on the list is what is restricted.
+  'core.restricted_name': { default: 'restricted_mnpi', retention: 'books_and_records' },
   'core.fund_alias': { default: 'internal', retention: 'books_and_records' },
   // Another name of a vehicle, a sponsor or a client (migration 0055): a client's name is client
   // data, so the table takes the class of core.client.
@@ -288,13 +296,75 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
       due_date: 'internal',
       required_for_ic: 'internal',
       evidence_document_id: 'internal',
+      background_check_id: 'internal',
     },
   },
   'deal.ic_decision': {
     default: 'restricted_mnpi',
     retention: 'books_and_records',
-    columns: { memo_document_id: 'internal', recorded_by: 'confidential_personal' },
+    columns: {
+      memo_document_id: 'internal',
+      paper_id: 'internal',
+      recorded_by: 'confidential_personal',
+    },
   },
+  // What each member said and which way they voted is personal; who votes at all is too.
+  'deal.ic_vote': {
+    default: 'confidential_personal',
+    retention: 'books_and_records',
+    columns: { opportunity_id: 'internal', paper_id: 'internal' },
+  },
+  'deal.committee': { default: 'confidential_personal', retention: 'books_and_records' },
+  'deal.pass_follow_up': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: { recorded_by: 'confidential_personal' },
+  },
+  // A conflict check names the records it compared; a match is read only with the record itself.
+  'deal.conflict_check': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: { checked_by: 'confidential_personal' },
+  },
+  'deal.conflict_match': { default: 'restricted_mnpi', retention: 'books_and_records' },
+  // That a person or a company was checked, by whom and with which word (decision 0040 D6): personal
+  // throughout. What was found is not here at all.
+  'deal.background_check': {
+    default: 'confidential_personal',
+    retention: 'books_and_records',
+    columns: { opportunity_id: 'internal' },
+  },
+  'deal.paper_part': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: { part: 'internal' },
+  },
+  'deal.paper': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: {
+      kind: 'internal',
+      version: 'internal',
+      media_type: 'internal',
+      byte_size: 'internal',
+      sha256: 'internal',
+      names: 'internal',
+      sent_by: 'confidential_personal',
+    },
+  },
+  'deal.split': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: {
+      version: 'internal',
+      basis: 'internal',
+      follows_policy: 'internal',
+      prepared_by: 'confidential_personal',
+      decided_by: 'confidential_personal',
+      decided_at: 'internal',
+    },
+  },
+  'deal.split_line': { default: 'restricted_mnpi', retention: 'books_and_records' },
   'deal.allocation': { default: 'restricted_mnpi', retention: 'books_and_records' },
   'deal.closing': {
     default: 'restricted_mnpi',
@@ -305,8 +375,18 @@ export const CLASSIFICATION: Record<string, TableClassification> = {
       reopen_reason: 'internal',
     },
   },
-  // The checklist says which closing documents were received, not what they say.
-  'deal.closing_item': { default: 'internal', retention: 'books_and_records' },
+  // The checklist says which closing documents were received, not what they say; who signed is a
+  // person.
+  'deal.closing_item': {
+    default: 'internal',
+    retention: 'books_and_records',
+    columns: { signed_by: 'confidential_personal' },
+  },
+  'deal.closing_confirmation': {
+    default: 'restricted_mnpi',
+    retention: 'books_and_records',
+    columns: { confirmed_by: 'confidential_personal' },
+  },
   'deal.legal_term': {
     default: 'restricted_mnpi',
     retention: 'books_and_records',

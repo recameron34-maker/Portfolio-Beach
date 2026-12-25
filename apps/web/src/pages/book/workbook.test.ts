@@ -104,11 +104,13 @@ describe('the sheets of records', () => {
     );
   });
 
-  it('opens as the one teams were given: its sheets, their lines and their headings', async () => {
-    // The sheets it has beyond the kinds of record explain them, or are for later.
-    const kinds = new Set(OF_THE_BOOK.map((kind) => BOOK_KIND_SPECS[kind].plural));
+  it('opens as the one teams were given, and what came later stands behind it', async () => {
+    // The sheets it has beyond the kinds of record explain them, or are for later. A list kept by
+    // approvers is no part of what a whole team fills in: it stands behind the sheets it was given.
+    const given = OF_THE_BOOK.filter((kind) => BOOK_KIND_SPECS[kind].readBy === undefined);
+    const kinds = new Set(given.map((kind) => BOOK_KIND_SPECS[kind].plural));
     const sent = SENT_SHEETS.filter(({ name }) => kinds.has(name));
-    expect(sent).toHaveLength(OF_THE_BOOK.length);
+    expect(sent).toHaveLength(given.length);
     // No other line is another one than teams were given.
     expect(
       Object.keys(SAID_ANEW).every((name) =>
@@ -120,13 +122,15 @@ describe('the sheets of records', () => {
       bookFieldsOf(kind ?? 'vehicle')
         .filter(({ key, added }) => added && NO_COLUMN[kind ?? 'vehicle']?.includes(key) !== true)
         .map(({ label }) => label);
-    expect((await read({})).map(({ name, rows }) => [name, ...rows])).toEqual(
+    const sheets = await read({});
+    expect(sheets.slice(0, sent.length).map(({ name, rows }) => [name, ...rows])).toEqual(
       sent.map((sheet, at) => [
         sheet.name,
         [lineNow(sheet)],
-        [...sheet.headings, ...addedTo(OF_THE_BOOK[at])],
+        [...sheet.headings, ...addedTo(given[at])],
       ]),
     );
+    expect(sheets.slice(sent.length).map(({ name }) => name)).toEqual(['Restricted names']);
   });
 
   /** The field a heading stands for: its label, or the kind's own word over the names it lists. */
@@ -284,8 +288,9 @@ describe('the workbook of everything on record', () => {
     const deal = { name: 'Trial Larch', stage: 'deal_stage.passed', note: 'Priced too high' };
     const [, headings = [], row = []] =
       (await rowsOf({ deal: [record(deal, 'deal')] })).get('deal') ?? [];
-    expect(headings.slice(-2)).toEqual(['Stage', 'Note']);
-    expect(row.slice(-2)).toEqual(['Passed', 'Priced too high']);
+    const at = headings.indexOf('Stage');
+    expect(headings.slice(at, at + 2)).toEqual(['Stage', 'Note']);
+    expect(row.slice(at, at + 2)).toEqual(['Passed', 'Priced too high']);
   });
 
   it('holds every record of the book, each under the headings of the blank workbook', async () => {
@@ -297,6 +302,15 @@ describe('the workbook of everything on record', () => {
       expect(rows.slice(2)).toHaveLength(book.records(kind).length);
     }
     expect(book.records('holding').length).toBeGreaterThan(0);
+  });
+
+  it('puts what came later of a deal under its own headings, past the ones no field takes', async () => {
+    const deal = record({ name: 'Project Example', nextStep: 'Call the lender' }, 'deal');
+    const [, headings = [], row = []] = (await rowsOf({ deal: [deal] })).get('deal') ?? [];
+    expect(row[headings.indexOf('Deal name')]).toBe('Project Example');
+    expect(row[headings.indexOf('Stage')] ?? '').toBe('');
+    expect(row[headings.indexOf('Next step')]).toBe('Call the lender');
+    expect(headings.indexOf('Next step')).toBeGreaterThan(headings.indexOf('Stage'));
   });
 
   it('writes a text that a spreadsheet cannot hold as it is, and still opens', async () => {

@@ -23,6 +23,18 @@ import {
 } from '../../test/fixtures-pipeline.js';
 import { DEAL_DOCUMENT_ID, dealDocumentPageFixture } from '../../test/fixtures-deal.js';
 import {
+  checkFixture,
+  DEAL_PATHS,
+  DOSSIER_ID,
+  dossierFixture,
+  matchFixture,
+  paperPartFixture,
+  PEOPLE,
+  splitVersionFixture,
+  peopleFixture,
+  voteFixture,
+} from '../../test/fixtures-dossier.js';
+import {
   refusalFixture,
   rolePrincipal,
   sentPosts,
@@ -71,6 +83,7 @@ function open(
     [PIPE_PATHS.me]: ok(rolePrincipal(roles)),
     [PIPE_PATHS.opportunity(detail.id)]: ok(detail),
     [PIPE_PATHS.fit(detail.id)]: ok(opportunityFitFixture({ opportunityId: detail.id })),
+    [DEAL_PATHS.dossier(detail.id)]: ok(dossierFixture({ opportunityId: detail.id })),
     [PIPE_PATHS.taxonomy]: ok(taxonomyFixture()),
     [PIPE_PATHS.vehicles]: ok(vehicleListFixture()),
     [PIPE_PATHS.clients]: ok(clientListFixture()),
@@ -139,6 +152,7 @@ describe('opportunity page', () => {
     const lines = within(gates).getAllByRole('listitem');
     expect(lines.map((l) => l.textContent)).toEqual([
       'Waiting1 diligence task required for IC is still open; the advance to IC waits for them (an approver may override with a reason).',
+      'ClearSomebody other than the deal lead found no conflict.',
       'WaitingNo approved IC decision is recorded since the deal last entered IC; the advance from IC waits for one.',
       'WaitingNo closing record yet: it opens when the deal advances from Approved with a close date and a commitment.',
       'WaitingThe allocation tie-out starts once the closing record exists.',
@@ -222,11 +236,16 @@ describe('opportunity page', () => {
     expect(within(page).getByTestId('allocations-editor')).not.toHaveTextContent('Received');
     expect(within(page).getByTestId('action-log')).toHaveTextContent('No actions yet');
     // The sections in the page's order: gates, the work, the fit, then the record.
+    await within(page).findByTestId('deal-conflict');
     const order = [
       'opportunity-gates',
+      'deal-conflict',
       'diligence-tasks',
+      'deal-papers',
       'ic-decisions',
+      'deal-split',
       'allocations-editor',
+      'deal-memory',
       'opportunity-fit',
       'opportunity-history',
       'opportunity-closing',
@@ -313,6 +332,166 @@ describe('opportunity page', () => {
     ).toHaveTextContent('Price above our range');
   });
 
+  it('shows on a deal that is over only what was kept of it, and nothing left to do', async () => {
+    const over = opportunityDetailFixture({
+      stage: 'Passed',
+      passReasonCode: 'pass_reason.valuation',
+    });
+    const beside = ['deal-conflict', 'deal-background', 'deal-papers', 'deal-votes', 'deal-split'];
+    const jumps = (): (string | null)[] =>
+      within(screen.getByRole('navigation', { name: 'On this page' }))
+        .getAllByRole('link')
+        .map((link) => link.textContent);
+    const bare = dossierFixture({ opportunityId: over.id });
+    open(['deal_team', 'approver', 'operations'], over, {
+      [DEAL_PATHS.dossier(over.id)]: ok({
+        ...bare,
+        papers: { parts: [paperPartFixture()], versions: [] },
+      }),
+    });
+    await screen.findByTestId('deal-ended');
+    expect(beside.filter((card) => screen.queryByTestId(card) !== null)).toEqual([]);
+    expect(jumps()).toEqual(['Reason', 'Diligence', 'From before']);
+    // No step waits any more: the reason stands where the gates were, and no form asks for more.
+    const why = screen.getByTestId('opportunity-gates');
+    expect(within(why).getByRole('heading', { name: 'Why we passed' })).toBeInTheDocument();
+    expect(why).toHaveTextContent('Valuation');
+    expect(within(why).queryAllByRole('listitem')).toEqual([]);
+    expect(screen.getByTestId('diligence-tasks')).toBeInTheDocument();
+    for (const gone of [
+      'diligence-task-form',
+      'ic-decisions',
+      'allocations-editor',
+      'opportunity-closing',
+    ])
+      expect(screen.queryByTestId(gone)).toBeNull();
+    cleanup();
+    vi.restoreAllMocks();
+
+    open(['deal_team', 'approver', 'operations'], over, {
+      [DEAL_PATHS.dossier(over.id)]: ok({
+        ...bare,
+        conflicts: { ...bare.conflicts, matches: [matchFixture()], checks: [checkFixture()] },
+        background: {
+          isRequired: true,
+          subjects: [],
+          checks: [
+            {
+              id: DOSSIER_ID.background,
+              subject: 'sponsor',
+              name: 'Kelpwood Capital Partners',
+              state: 'Recorded',
+              madeBy: 'Sample Screening Co',
+              madeOn: '2025-06-02',
+              outcome: 'clear',
+              requestedBy: PEOPLE.LEAD,
+              reviewedBy: PEOPLE.HEAD,
+            },
+          ],
+        },
+        votes: { mayVote: false, votes: [voteFixture()], tally: null },
+        split: { ...bare.split, versions: [splitVersionFixture({ state: 'Approved' })] },
+        papers: {
+          parts: [
+            paperPartFixture({ words: 'It grew through two downturns.', rowVersion: 1 }),
+            paperPartFixture({ part: 'first_view', title: 'Our first view' }),
+          ],
+          versions: [],
+        },
+      }),
+    });
+    await screen.findByTestId('deal-ended');
+    expect(beside.filter((card) => screen.queryByTestId(card) === null)).toEqual([]);
+    expect(jumps()).toContain('Conflict');
+    for (const form of ['conflict-form', 'background-ask-form', 'split-form', 'vote-form'])
+      expect(screen.queryByTestId(form)).toBeNull();
+    // What was said of the names stays; what they are compared with today is of no use any more.
+    expect(screen.getByRole('table', { name: 'What was said of it' })).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Names on record that are the same' })).toBeNull();
+    // Of its papers what was written stays, and nothing asks to be written or sent.
+    const kept = screen.getByTestId('deal-papers');
+    expect(kept).toHaveTextContent('It grew through two downturns.');
+    expect(kept).not.toHaveTextContent('Our first view');
+    expect(
+      within(kept).queryByRole('button', { name: /Send|Draft|draft|Write|Change/ }),
+    ).toBeNull();
+  });
+
+  it('shows no gate, no task and no closing on a deal brought in with its answer', async () => {
+    const taken = opportunityDetailFixture({
+      stage: 'Closed',
+      outcome: 'deal_outcome.taken',
+      decidedOn: '2019-03-14',
+      broughtIn: true,
+      diligenceTasks: [],
+    });
+    open(['deal_team', 'approver', 'operations'], taken, {
+      [DEAL_PATHS.dossier(taken.id)]: ok(dossierFixture({ opportunityId: taken.id })),
+    });
+    expect(await screen.findByTestId('deal-ended')).toHaveTextContent('Mar 14, 2019');
+    const page = screen.getByTestId('opportunity-detail');
+    expect(page).not.toHaveTextContent('Waiting');
+    for (const gone of [
+      'opportunity-gates',
+      'diligence-tasks',
+      'ic-decisions',
+      'allocations-editor',
+      'opportunity-closing',
+    ])
+      expect(screen.queryByTestId(gone)).toBeNull();
+    expect(screen.getByTestId('opportunity-history')).toBeInTheDocument();
+  });
+
+  it.each(['deal-conflict', 'deal-background', 'deal-papers', 'deal-decision', 'deal-split'])(
+    'comes out at the part its address asks for, once it is there: %s',
+    async (part) => {
+      const scrolled = vi.fn();
+      Element.prototype.scrollIntoView = scrolled;
+      const deal = opportunityDetailFixture();
+      // As the private portal has it: the whole address stands after the first "#".
+      window.location.hash = `/pipeline/${deal.id}#${part}`;
+      try {
+        open(['approver'], deal);
+        await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(1));
+        expect(scrolled.mock.contexts[0]).toBe(document.getElementById(part));
+      } finally {
+        window.location.hash = '';
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      }
+    },
+  );
+
+  it.each(['Screening', 'Diligence', 'IC', 'Closed', 'Passed'] as const)(
+    'offers a reader nothing to change on a deal at %s',
+    async (stage) => {
+      const deal = opportunityDetailFixture({ stage });
+      const bare = dossierFixture({ opportunityId: deal.id });
+      open(['viewer'], deal, {
+        [DEAL_PATHS.dossier(deal.id)]: ok({
+          ...bare,
+          conflicts: { ...bare.conflicts, matches: [matchFixture()], checks: [checkFixture()] },
+          votes: { mayVote: false, votes: [voteFixture()], tally: null },
+          split: { ...bare.split, versions: [splitVersionFixture()] },
+        }),
+      });
+      await screen.findByTestId('deal-papers');
+      const page = screen.getByTestId('opportunity-detail');
+      // The form that adds a task shows its fields to everyone and keeps its button shut.
+      const fields = [...page.querySelectorAll('textarea, input, select')].filter(
+        (field) => field.closest('[data-testid="diligence-task-form"]') === null,
+      );
+      expect(fields).toEqual([]);
+      const offered = within(page)
+        .queryAllByRole('button')
+        .filter((it) => !it.hasAttribute('disabled') && it.getAttribute('aria-disabled') !== 'true')
+        .filter((it) => !it.hasAttribute('aria-expanded'))
+        .map((it) => it.getAttribute('aria-label') ?? it.textContent ?? '');
+      // What is left opens a file, the table of a chart or what was said of a task: it changes nothing.
+      const reads = /^(?:Download|Draft|Minute|Show table|Comment on)\b/;
+      expect(offered.filter((says) => !reads.test(says))).toEqual([]);
+    },
+  );
+
   it('lets an approver override the diligence gate with a reason and reports the new stage', async () => {
     const state = stateful(opportunityDetailFixture());
     open(['approver'], opportunityDetailFixture(), {
@@ -381,22 +560,31 @@ describe('opportunity page', () => {
   }, 30_000);
 
   it('opens the closing with a close date and commitment when advancing from Approved', async () => {
+    const decided = {
+      id: PIPE_ID.decision,
+      decisionDate: '2025-06-20',
+      decision: 'approved' as const,
+      amount: '20000000.00',
+      conditions: [],
+      memoDocumentId: null,
+      recordedBy: { id: ID.user, name: 'Harper Lindqvist' },
+    };
     const approved = opportunityDetailFixture({
       id: OPP_ID.approved,
       stage: 'Approved',
+      // The API gives the one that counts first: it was put right with a day before the first.
       icDecisions: [
+        decided,
         {
-          id: PIPE_ID.decision,
-          decisionDate: '2025-06-20',
-          decision: 'approved',
-          amount: '20000000.00',
-          conditions: [],
-          memoDocumentId: null,
-          recordedBy: { id: ID.user, name: 'Harper Lindqvist' },
+          ...decided,
+          id: '00000000-0000-4000-8000-000000000520',
+          decisionDate: '2025-06-24',
+          amount: '35000000.00',
         },
       ],
       gates: {
         diligence: { requiredOpen: 0, ok: true, carriedOver: 0 },
+        conflict: { required: true, ok: true, result: 'none' },
         icDecision: { ok: true },
         closing: {
           checklistComplete: false,
@@ -413,13 +601,26 @@ describe('opportunity page', () => {
       [PIPE_PATHS.commands(OPP_ID.approved)]: () => state.set(closingOpportunityFixture()),
     });
     await screen.findByTestId('opportunity-detail');
+    expect(
+      within(screen.getByRole('table', { name: 'IC decisions' }))
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => row.firstElementChild?.textContent),
+    ).toEqual(['Jun 20, 2025', 'Jun 24, 2025']);
     await userEvent.click(button('Advance to Closing, Project Dune'));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByRole('heading', { name: 'Open closing' })).toHaveFocus();
     // A first closing: nothing to say about a record the deal already has.
     expect(within(dialog).queryByTestId('closing-reentry-note')).toBeNull();
-    // The commitment starts from the approved IC amount.
-    expect(within(dialog).getByLabelText(/Commitment/)).toHaveValue('20000000.00');
+    // The commitment starts from the approved IC amount, and one above it is remarked on.
+    const commitment = within(dialog).getByLabelText(/Commitment/);
+    expect(commitment).toHaveValue('20000000.00');
+    const MORE = 'More than the committee approved, which is $20,000,000.';
+    expect(dialog).not.toHaveTextContent(MORE);
+    fireEvent.change(commitment, { target: { value: '20000000.01' } });
+    expect(dialog).toHaveTextContent(MORE);
+    fireEvent.change(commitment, { target: { value: '20000000.00' } });
+    expect(dialog).not.toHaveTextContent(MORE);
     expect(within(dialog).getByRole('button', { name: 'Open closing' })).toBeDisabled();
     fireEvent.change(within(dialog).getByLabelText(/Close date/), {
       target: { value: '2025-08-15' },
@@ -565,12 +766,75 @@ describe('opportunity page', () => {
     );
   }, 30_000);
 
+  it('gives an open task to somebody else and another day, and says who has it now', async () => {
+    const before = opportunityDetailFixture();
+    const given = {
+      ...before,
+      diligenceTasks: before.diligenceTasks.map((t) =>
+        t.id === PIPE_ID.taskLegal ? { ...t, owner: PEOPLE.HEAD, dueDate: '2025-07-15' } : t,
+      ),
+    };
+    open(['deal_team'], before, {
+      [DEAL_PATHS.people]: ok(peopleFixture()),
+      [PIPE_PATHS.taskCommands(OPP_ID.diligence, PIPE_ID.taskLegal)]: ok(given),
+    });
+    await screen.findByTestId('opportunity-detail');
+    await userEvent.click(button('Who and when, Legal due diligence summary'));
+    const dialog = await screen.findByRole('dialog', { name: 'Who and when' });
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'Owner' }));
+    await userEvent.click(await screen.findByRole('option', { name: PEOPLE.HEAD.name }));
+    const due = within(dialog).getByLabelText('Due');
+    await userEvent.clear(due);
+    await userEvent.type(due, '2025-07-15');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await dialogClosed();
+    expect(await screen.findByTestId('opportunity-action-status')).toHaveTextContent(
+      `Legal due diligence summary: ${PEOPLE.HEAD.name}, due Jul 15, 2025`,
+    );
+    expect(sentPosts()).toEqual([
+      [
+        PIPE_PATHS.taskCommands(OPP_ID.diligence, PIPE_ID.taskLegal),
+        { command: 'assign', ownerId: PEOPLE.HEAD.id, dueDate: '2025-07-15' },
+      ],
+    ]);
+    // A task that is done is reopened before it is given to somebody.
+    expect(
+      screen.queryByRole('button', { name: 'Who and when, Market and competitive review' }),
+    ).toBeNull();
+  }, 30_000);
+
+  it('changes only the day of a task when only the day is typed, so whoever took it meanwhile keeps it', async () => {
+    open(['deal_team'], opportunityDetailFixture(), {
+      [DEAL_PATHS.people]: ok(peopleFixture()),
+      [PIPE_PATHS.taskCommands(OPP_ID.diligence, PIPE_ID.taskLegal)]: ok(
+        opportunityDetailFixture(),
+      ),
+    });
+    await screen.findByTestId('opportunity-detail');
+    await userEvent.click(button('Who and when, Legal due diligence summary'));
+    const dialog = await screen.findByRole('dialog', { name: 'Who and when' });
+    const save = within(dialog).getByRole('button', { name: 'Save' });
+    expect(save).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText('Due'), { target: { value: '2025-08-15' } });
+    await userEvent.click(save);
+    await dialogClosed();
+    await waitFor(() =>
+      expect(sentPosts()).toEqual([
+        [
+          PIPE_PATHS.taskCommands(OPP_ID.diligence, PIPE_ID.taskLegal),
+          { command: 'assign', dueDate: '2025-08-15' },
+        ],
+      ]),
+    );
+  }, 30_000);
+
   it('records an IC decision for an approver while the deal is at IC', async () => {
     const atIc = opportunityDetailFixture({
       id: OPP_ID.ic,
       stage: 'IC',
       gates: {
         diligence: { requiredOpen: 0, ok: true, carriedOver: 0 },
+        conflict: { required: true, ok: true, result: 'none' },
         icDecision: { ok: false },
         closing: {
           checklistComplete: false,
@@ -623,7 +887,7 @@ describe('opportunity page', () => {
     const form = screen.getByTestId('ic-decision-form');
     // The form says what recording conditions does, before anything is sent.
     expect(form).toHaveTextContent(
-      'Each condition of an approval becomes an open diligence task for the deal lead.',
+      'Each condition of an approval becomes an open diligence task for the deal lead, or for whoever you name beside it.',
     );
     expect(screen.queryByText('IC condition: Key person clause confirmed')).toBeNull();
     fireEvent.change(within(form).getByLabelText(/Decision date/), {
@@ -820,6 +1084,143 @@ describe('opportunity page', () => {
       await waitFor(() => expect(requested()).toHaveValue('7500000.00'));
       expect(overtaken()).toBeNull();
     });
+  });
+
+  describe('when somebody else was first', () => {
+    const deal = opportunityDetailFixture();
+    const refused = (detail: string): MockResponse => ({
+      status: 409,
+      body: refusalFixture(409, detail),
+    });
+
+    it('shows the name an answer about a conflict was held back for, so that the next answer counts', async () => {
+      const conflict = {
+        ...dossierFixture().conflicts,
+        checks: [],
+        matches: [matchFixture()],
+        readsRestrictedNames: true,
+      };
+      const late = matchFixture({
+        entity: 'restricted_name',
+        entityId: DOSSIER_ID.restricted,
+        name: 'Dune Logistics',
+        where: 'We sit on its board',
+        recordId: null,
+      });
+      const matches = [...conflict.matches, late];
+      const state = stateful(dossierFixture({ opportunityId: deal.id, conflicts: conflict }));
+      const path = DEAL_PATHS.conflictChecks(deal.id);
+      open(['approver'], deal, {
+        [DEAL_PATHS.dossier(deal.id)]: state.get,
+        [path]: (_url, _method, body) => {
+          const isSeen = (body as { seen: unknown[] }).seen.length === matches.length;
+          const checks = isSeen ? [checkFixture()] : [];
+          const answer = state.set(
+            dossierFixture({
+              opportunityId: deal.id,
+              conflicts: { ...conflict, matches, checks },
+            }),
+          );
+          return isSeen ? answer : refused('another name on record is the same: look at it');
+        },
+      });
+      const card = await screen.findByTestId('deal-conflict', {}, TIMEOUT);
+      expect(card).not.toHaveTextContent('We sit on its board');
+      await userEvent.click(within(card).getByRole('combobox', { name: /Is there a conflict/ }));
+      await userEvent.click(await screen.findByRole('option', { name: 'No conflict' }, TIMEOUT));
+      await userEvent.click(within(card).getByRole('button', { name: 'Record it' }));
+      expect(await screen.findByTestId('opportunity-action-status')).toHaveTextContent(
+        /Record the conflict check: .*Another name on record is the same: look at it/,
+      );
+      await waitFor(() => expect(card).toHaveTextContent('We sit on its board'));
+
+      // What was chosen still stands, and now it is said of both names.
+      await userEvent.click(within(card).getByRole('button', { name: 'Record it' }));
+      await waitFor(() =>
+        expect(screen.getByTestId('opportunity-action-status')).toHaveTextContent(
+          'Conflict check recorded: No conflict',
+        ),
+      );
+      expect(sentPosts().map(([, body]) => (body as { seen: unknown[] }).seen.length)).toEqual([
+        1, 2,
+      ]);
+    }, 30_000);
+
+    it('shows both when they wrote the same part of a paper, and loses neither', async () => {
+      const part = paperPartFixture({
+        words: null,
+        writtenBy: null,
+        writtenAt: null,
+        rowVersion: 1,
+      });
+      const papers = (now: Partial<typeof part>) =>
+        dossierFixture({
+          opportunityId: deal.id,
+          papers: { parts: [{ ...part, ...now }], versions: [] },
+        });
+      const state = stateful(papers({}));
+      const path = DEAL_PATHS.paperPart(deal.id, part.part);
+      const theirs = {
+        words: 'Their words',
+        writtenBy: PEOPLE.HEAD,
+        writtenAt: '2025-06-20T09:00:00Z',
+        rowVersion: 2,
+      };
+      open(['deal_team'], deal, {
+        [DEAL_PATHS.dossier(deal.id)]: state.get,
+        [path]: (_url, _method, body) => {
+          const { words, basedOn } = body as { words: string; basedOn: number };
+          if (basedOn === 2) return state.set(papers({ ...theirs, words, rowVersion: 3 }));
+          state.set(papers(theirs));
+          return refused('paper part: another command changed the record first');
+        },
+      });
+      await userEvent.click(
+        await screen.findByRole('button', { name: `Write, ${part.title}` }, TIMEOUT),
+      );
+      const field = screen.getByRole('textbox', { name: part.title });
+      fireEvent.change(field, { target: { value: 'My words' } });
+      await userEvent.click(button('Save'));
+      const both = await screen.findByTestId(`paper-part-overtaken-${part.part}`, {}, TIMEOUT);
+      expect(both).toHaveTextContent('wrote this part while you were typing. It says now:');
+      expect(both).toHaveTextContent('Their words');
+      expect(field).toHaveValue('My words');
+      await userEvent.click(within(both).getByRole('button', { name: 'Keep mine in its place' }));
+      await userEvent.click(button('Save'));
+      expect(await screen.findByText('My words')).toBeInTheDocument();
+      expect(screen.queryByText('Their words')).toBeNull();
+    }, 30_000);
+
+    it('keeps the page and what is typed in it when a save reached nobody', async () => {
+      const part = paperPartFixture({ words: null, writtenBy: null, writtenAt: null });
+      const papers = { parts: [part], versions: [] };
+      let isDown = false;
+      const unless = (answer: MockResponse) => (): MockResponse => {
+        if (isDown) throw new TypeError('Failed to fetch');
+        return answer;
+      };
+      open(['deal_team'], deal, {
+        [PIPE_PATHS.opportunity(deal.id)]: unless(ok(deal)),
+        [DEAL_PATHS.dossier(deal.id)]: unless(
+          ok(dossierFixture({ opportunityId: deal.id, papers })),
+        ),
+        [DEAL_PATHS.paperPart(deal.id, part.part)]: unless(ok(null)),
+      });
+      await userEvent.click(
+        await screen.findByRole('button', { name: `Write, ${part.title}` }, TIMEOUT),
+      );
+      fireEvent.change(screen.getByRole('textbox', { name: part.title }), {
+        target: { value: 'My words' },
+      });
+      isDown = true;
+      await userEvent.click(button('Save'));
+      expect(await screen.findByTestId('opportunity-action-status')).toHaveTextContent(
+        `Save ${part.title}: `,
+      );
+      // Long enough for a second read, had one been asked for.
+      await new Promise((resolve) => setTimeout(resolve, 3_000));
+      expect(screen.getByRole('textbox', { name: part.title })).toHaveValue('My words');
+    }, 30_000);
   });
 
   it('shows a viewer the closing deal read only with every action naming its role', async () => {
@@ -1021,6 +1422,7 @@ describe('opportunity page', () => {
         closing: closingSummaryFixture({ itemsOpen: 2, itemsRequiredOpen: 0 }),
         gates: {
           diligence: { requiredOpen: 0, ok: true, carriedOver: 0 },
+          conflict: { required: true, ok: true, result: 'none' },
           icDecision: { ok: true },
           closing: {
             checklistComplete: true,
@@ -1041,6 +1443,7 @@ describe('opportunity page', () => {
     const waiting = within(screen.getByTestId('opportunity-gates')).getAllByRole('listitem');
     expect(waiting.map((l) => l.textContent)).toEqual([
       'ClearEvery diligence task required for IC is done or waived.',
+      'ClearSomebody other than the deal lead found no conflict.',
       'ClearAn IC decision is recorded.',
       'ClearEvery required closing item is received or waived.',
       'ClearThe received amounts tie to the closing commitment.',
@@ -1080,8 +1483,9 @@ describe('opportunity page', () => {
       true,
       true,
       true,
+      true,
     ]);
-    expect(clear[4]).toHaveTextContent('Operations confirmed the closing.');
+    expect(clear[5]).toHaveTextContent('Operations confirmed the closing.');
     const live = button('Advance to Closed, Project Cove');
     expect(live).toBeEnabled();
     expect(live).not.toHaveAttribute('title');
@@ -1117,6 +1521,11 @@ describe('opportunity page', () => {
       confirmedOpportunityFixture({ stage: 'Closed', investmentId: PIPE_ID.investment }),
     );
     await screen.findByTestId('opportunity-detail');
+    // The decision stays with its minute; the form that recorded it is of no use any more.
+    const decided = screen.getByTestId('ic-decisions');
+    expect(within(decided).getByRole('table', { name: 'IC decisions' })).toBeInTheDocument();
+    expect(within(decided).queryByTestId('ic-decision-form')).toBeNull();
+    expect(within(decided).queryByTestId('no-committee')).toBeNull();
     const closed = screen.getByTestId('allocations-editor');
     expect(within(closed).queryByRole('button', { name: 'Save allocations' })).toBeNull();
     expect(within(closed).getByTestId('allocations-lock')).toHaveTextContent(
@@ -1138,6 +1547,7 @@ describe('opportunity page', () => {
       }),
       gates: {
         diligence: { requiredOpen: 1, ok: false, carriedOver: 2 },
+        conflict: { required: true, ok: true, result: 'none' },
         icDecision: { ok: true },
         closing: { checklistComplete: true, allocationTiedOut: false, confirmed: true, ok: false },
         fundCommitment: null,
@@ -1147,7 +1557,7 @@ describe('opportunity page', () => {
     await screen.findByTestId('opportunity-detail');
     const lines = within(screen.getByTestId('opportunity-gates')).getAllByRole('listitem');
     expect(lines[0]).toHaveTextContent(
-      '1 diligence task required for IC is still open; the advance to IC waits for them (an approver may override with a reason). 2 were done or waived before the deal was reopened.',
+      'Open1 diligence task required for IC is still open: the deal went to IC without it. 2 were done or waived before the deal was reopened.',
     );
     expect(screen.getByTestId('diligence-tasks')).toHaveTextContent(
       '4 tasks, 1 required task open; 2 were done or waived before the deal was reopened',

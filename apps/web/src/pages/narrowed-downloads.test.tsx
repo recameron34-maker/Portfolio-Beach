@@ -7,6 +7,11 @@ import { ClientLookThrough } from '../components/ClientLookThrough.js';
 import { failing, mockApi, ok } from '../test/api-mock.js';
 import type { MockRoutes } from '../test/api-mock.js';
 import { noticePageFixture } from '../test/fixtures-capital.js';
+import {
+  closingMonthFixture,
+  decisionListFixture,
+  offerLogFixture,
+} from '../test/fixtures-dossier.js';
 import { exceptionPageFixture } from '../test/fixtures-exceptions.js';
 import { clientListFixture, opportunityPageFixture } from '../test/fixtures-pipeline.js';
 import { suggestionPageFixture, suggestionsFlagFixture } from '../test/fixtures-suggestions.js';
@@ -17,6 +22,7 @@ import { investmentFixture, investmentPageFixture } from '../test/fixtures.js';
 import { renderWithQuery } from '../test/render.js';
 import { setSearch } from '../test/router-mock.js';
 import { PortfolioPage } from './Portfolio.js';
+import { OffersTab } from './analytics/OffersTab.js';
 import { CapitalActivityPage } from './capital/CapitalActivity.js';
 import { DocumentsPage } from './documents/Documents.js';
 import { ExpectedDocumentsPage } from './documents/ExpectedDocuments.js';
@@ -26,6 +32,8 @@ import { ExtractionPage } from './extraction/Extraction.js';
 import { runPageFixture } from './extraction/test-fixtures.js';
 import { MonitoringPage } from './monitoring/Monitoring.js';
 import { boardFixture } from './monitoring/fixtures.js';
+import { ClosingMonthPage } from './pipeline/ClosingMonth.js';
+import { DecisionsPage } from './pipeline/Decisions.js';
 import { PipelinePage } from './pipeline/Pipeline.js';
 import { VehiclesPage } from './portfolio/Vehicles.js';
 import { SponsorsPage } from './sponsors/Sponsors.js';
@@ -68,12 +76,27 @@ const NARROWED = [
   narrowed('sponsors', <SponsorsPage />, sponsorPageFixture(), { q: 'some' }, { q: 'refused' }),
   narrowed('clients', <ClientLookThrough />, clientListFixture(), { q: 'some' }, { q: 'refused' }),
   narrowed('deals', <PipelinePage />, opportunityPageFixture(), { q: 'some' }, { q: 'refused' }),
+  narrowed('decisions', <DecisionsPage />, decisionListFixture(), { q: 'some' }, { q: 'refused' }),
   narrowed(
-    'passed',
-    <PipelinePage />,
-    opportunityPageFixture(),
-    { passed: 'some' },
-    { passed: 'refused' },
+    'offers.by_sponsor',
+    <OffersTab />,
+    offerLogFixture(),
+    { from: '2024-01-01' },
+    { from: '2025-01-01' },
+  ),
+  narrowed(
+    'offers',
+    <OffersTab />,
+    offerLogFixture(),
+    { from: '2024-01-01' },
+    { from: '2025-01-01' },
+  ),
+  narrowed(
+    'closings',
+    <ClosingMonthPage />,
+    closingMonthFixture(),
+    { month: '2025-03' },
+    { month: '2025-01' },
   ),
   narrowed(
     'notices',

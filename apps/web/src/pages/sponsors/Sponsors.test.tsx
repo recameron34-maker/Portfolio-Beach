@@ -20,6 +20,7 @@ import {
   sponsorPageFixture,
   VS_ID,
 } from '../../test/fixtures-vehicles-sponsors.js';
+import { comingBackFixture, DEAL_PATHS, offerLogFixture } from '../../test/fixtures-dossier.js';
 import { sentPosts } from '../../test/fixtures-valuations.js';
 import { pageOfNotes } from '../../test/notes-api.js';
 import { renderWithQuery } from '../../test/render.js';
@@ -192,6 +193,8 @@ describe('sponsor 360', () => {
       [sponsorPath(VS_ID.sponsorKelpwood)]: ok(sponsorDetailFixture()),
       [`${sponsorPath(VS_ID.sponsorKelpwood)}/contacts`]: ok({ items: [] }),
       [`${sponsorPath(VS_ID.sponsorKelpwood)}/interactions`]: ok(pageOfNotes([])),
+      [DEAL_PATHS.offers]: ok(offerLogFixture()),
+      [DEAL_PATHS.comingBack]: ok(comingBackFixture({ items: [] })),
     });
     renderWithQuery(<SponsorDetailPage />);
     const banner = await screen.findByTestId('sponsor-banner');
@@ -311,8 +314,9 @@ describe('sponsor 360', () => {
     expect(screen.getByTestId('sponsor-calc-version')).toHaveTextContent(
       'Figures use calculation rules version 0.1.0.',
     );
-    // Funds first, then our positions and the NAV of each, the commitments, what the funds hold and
-    // the contacts.
+    // Funds first, then our positions and the NAV of each, the commitments, what it offered us, what
+    // the funds hold and the contacts. It is expected to raise nothing: no section speaks of that.
+    expect(await screen.findByRole('table', { name: 'Offers and answers' })).toBeVisible();
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((h) => h.firstChild?.textContent),
     ).toEqual([
@@ -320,6 +324,7 @@ describe('sponsor 360', () => {
       'Our positions',
       'Exposure',
       'Commitments',
+      'Offers and answers',
       'What its funds hold',
       'Contacts',
       'Interactions',

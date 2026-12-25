@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { AnyColumn, SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
+import { UTC } from '@pb/calc';
 import type {
   BookKind,
   BookRecord,
@@ -69,6 +70,8 @@ export interface Asked {
   where: SQL | undefined;
   orderBy: SQL[];
   limit: number;
+  /** The time zone the days of the portal are counted in. */
+  zone: string;
 }
 export type Ask = (list: {
   sort: SQL;
@@ -99,7 +102,7 @@ async function rowsOf(tx: Tx, kind: BookKind, ask: Ask): Promise<RecordRow[]> {
 const CURSOR = /^([^\n]*)\|([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
 const asked =
-  (page: RecordPage, ids?: readonly string[]): Ask =>
+  (page: RecordPage, zone: string, ids?: readonly string[]): Ask =>
   (list) => {
     const { q = '' } = page;
     const conditions: SQL[] = q.trim() === '' ? [] : [namesHold(list.names, q)];
@@ -115,6 +118,7 @@ const asked =
       where: and(...conditions),
       orderBy: [sql`${list.sort}`, sql`${list.id}`],
       limit: page.limit + 1,
+      zone,
     };
   };
 
@@ -123,8 +127,9 @@ export async function loadRecords(
   kind: BookKind,
   page: RecordPage,
   lists: BookLists,
+  zone: string,
 ): Promise<BookRecordList> {
-  const rows = await rowsOf(tx, kind, asked(page));
+  const rows = await rowsOf(tx, kind, asked(page, zone));
   const shown = rows.slice(0, page.limit);
   const last = shown.at(-1);
   return {
@@ -135,12 +140,16 @@ export async function loadRecords(
   };
 }
 
-/** Asks a kind's list for one row that says how many it would have, in place of what it is sorted by. */
+/**
+ * Asks a kind's list for one row that says how many it would have, in place of what it is sorted
+ * by. No day of it is read, so any zone will do.
+ */
 const counted: Ask = ({ id }) => ({
   sort: sql<string>`(count(*) over ())::text`,
   where: undefined,
   orderBy: [sql`${id}`],
   limit: 1,
+  zone: UTC,
 });
 
 /**
@@ -162,8 +171,9 @@ export async function loadRecordOf(
   kind: BookKind,
   id: string,
   lists: BookLists,
+  zone: string,
 ): Promise<BookRecord | null> {
-  const rows = await rowsOf(tx, kind, asked({ limit: 1 }, [id]));
+  const rows = await rowsOf(tx, kind, asked({ limit: 1 }, zone, [id]));
   return (await toRecords(tx, kind, rows, lists))[0] ?? null;
 }
 
@@ -179,9 +189,11 @@ export async function loadValuesOf(
   tx: Tx,
   kind: BookKind,
   ids: readonly string[],
+  zone: string,
 ): Promise<ReadonlyMap<string, BookValues>> {
   if (ids.length === 0) return new Map();
-  const rows = await withNotes(tx, kind, await rowsOf(tx, kind, asked({ limit: ids.length }, ids)));
+  const ask = asked({ limit: ids.length }, zone, ids);
+  const rows = await withNotes(tx, kind, await rowsOf(tx, kind, ask));
   return new Map(rows.map(({ id, values }) => [id, everyField(kind, values)]));
 }
 

@@ -166,6 +166,7 @@ export function verifyDataset(
   for (const [inv, n] of entryCounts) must(n === 1, `investment ${inv} has ${n} entry snapshots`);
 
   verifyControls(d, controls, must);
+  verifyNext(d, must);
   verifyUnderwriting(d, must, tolerances);
   verifySecurities(d, must);
 
@@ -509,6 +510,20 @@ function verifyControls(d: SyntheticDataset, c: ControlsDataset, must: Must): vo
       `${who}: dated after the as-of date`,
     );
   }
+}
+
+/** What comes next (docs/14 section 10): said of a deal that is live and of a fund on record. */
+function verifyNext(d: SyntheticDataset, must: Must): void {
+  const live = new Set(
+    (d.opportunities ?? [])
+      .filter((o) => o.stage !== 'Passed' && o.stage !== 'Closed')
+      .map((o) => o.id),
+  );
+  const funds = new Set(d.sponsorFunds.map((f) => f.id));
+  for (const { opportunityId: id } of d.nextOfDeals ?? [])
+    must(live.has(id), `what comes next on a deal that is not live: ${id}`);
+  for (const { sponsorFundId: id } of d.nextOfFunds ?? [])
+    must(funds.has(id), `when a manager comes back for an unknown fund: ${id}`);
 }
 
 const blank = (text: string | null): boolean => text === null || text.trim().length === 0;

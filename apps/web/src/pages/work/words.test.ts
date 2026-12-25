@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { workKind, workStep } from '@pb/contracts';
+import type { WorkLine } from '@pb/contracts';
 import { CLIENT, DEAL, MANAGER, POSITION, workLine } from './fixtures.js';
 import { kindWord, kindWords, noteOf, placeOf, stepWords, titleOf, withWords } from './words.js';
 
@@ -100,6 +101,50 @@ describe('the words of a line', () => {
         facts: { code: 'change_type.add_on', text: 'A second plant' },
       }),
       'Add on: A second plant',
+      null,
+    ],
+    ...(
+      [
+        ['answer_deal', { text: 'Ask for the model' }, 'The sponsor waits for our answer'],
+        ['look_again', { text: 'Ask for the model' }, 'To look at again'],
+        ['close_deal', { text: 'Ask for the model' }, 'Expected to close'],
+      ] as const
+    ).map(([step, facts, title]): [WorkLine, string, string | null] => [
+      workLine({ kind: 'deal', step, about: DEAL, facts }),
+      title,
+      'Next step: Ask for the model',
+    ]),
+    ...(
+      [
+        ['answer_deal', {}, 'The sponsor waits for our answer', null],
+        ['take_next_step', { text: 'Ask for the model' }, 'Ask for the model', null],
+        ['look_for_conflict', {}, 'Is there a conflict?', null],
+        ['cast_vote', {}, 'A vote on the deal', null],
+        ['record_decision', {}, 'Decision of the committee', null],
+        ['move_deal', { code: 'approved' }, 'The committee approved it', null],
+        ['move_deal', { code: 'declined' }, 'The committee declined it', null],
+        ['move_deal', { code: 'no_closing' }, 'Approved, with no closing yet', null],
+        ['move_deal', { code: 'closing_confirmed' }, 'Its closing is confirmed', null],
+        [
+          'approve_split',
+          { amount: '12500000.00', currency: 'USD' },
+          'Shares between our vehicles',
+          '$12.5M',
+        ],
+      ] as const
+    ).map(([step, facts, title, note]): [WorkLine, string, string | null] => [
+      workLine({ kind: 'deal', step, about: DEAL, facts }),
+      title,
+      note,
+    ]),
+    [
+      workLine({
+        kind: 'diligence',
+        step: 'record_check',
+        about: DEAL,
+        facts: { text: 'Background check: sponsor' },
+      }),
+      'Background check: sponsor',
       null,
     ],
     [
@@ -261,6 +306,23 @@ describe('where a line leads', () => {
     [{ kind: 'task' as const }, `/portfolio/${POSITION.id}`],
   ])('%#: %o', (line, to) => {
     expect(place(line)).toEqual({ to });
+  });
+
+  it.each([
+    ['answer_deal', undefined],
+    ['take_next_step', undefined],
+    ['move_deal', undefined],
+    ['look_for_conflict', 'deal-conflict'],
+    ['cast_vote', 'deal-decision'],
+    ['record_decision', 'deal-decision'],
+    ['approve_split', 'deal-split'],
+    ['record_check', 'deal-background'],
+  ] as const)('leads the step %s of a deal to its part of the page: %s', (step, hash) => {
+    const kind = step === 'record_check' ? 'diligence' : 'deal';
+    expect(place({ kind, step, about: DEAL })).toEqual({
+      to: `/pipeline/${DEAL.id}`,
+      ...(hash === undefined ? {} : { hash }),
+    });
   });
 
   it('leads whom a comment names to what was said, and not to the top of a long page', () => {

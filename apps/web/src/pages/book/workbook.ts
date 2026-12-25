@@ -196,8 +196,11 @@ export function fieldsGiven(
   ];
 }
 
-export const bookSheets = (onRecord: OnRecord): StyledSheetInput[] =>
-  BOOK_KIND_ORDER.flatMap((kind) => {
+export const bookSheets = (
+  onRecord: OnRecord,
+  kinds: readonly BookKind[] = BOOK_KIND_ORDER,
+): StyledSheetInput[] =>
+  kinds.flatMap((kind) => {
     const records = onRecord[kind] ?? [];
     if (records.length === 0 && isRelationKind(kind)) return [];
     const fields = fieldsGiven(kind, records);
@@ -215,8 +218,11 @@ const written = (sheets: readonly StyledSheetInput[], facts: FileFacts): Uint8Ar
     headings: HEADING_SHADES,
   });
 
-export const bookWorkbook = (records: OnRecord, facts: FileFacts): Uint8Array =>
-  written(bookSheets(records), facts);
+export const bookWorkbook = (
+  records: OnRecord,
+  facts: FileFacts,
+  kinds?: readonly BookKind[],
+): Uint8Array => written(bookSheets(records, kinds), facts);
 
 /* ---- What is missing (decision 0041, D17) ---- */
 

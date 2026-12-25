@@ -338,6 +338,25 @@ describe('My work', () => {
           ({ state }) => state !== 'Applied' && state !== 'Rejected',
         ) ?? null,
       ),
+    deal: async (who) => {
+      const lines: string[] = [];
+      const read = await deals(who);
+      if (read === null) return null;
+      for (const { id, stage, due, nextStep, gates, closing } of read) {
+        if (stage === 'Closed' || stage === 'Passed') continue;
+        // What our answer or its closing has settled asks for nothing more.
+        const isSettled = due?.what === 'close' && (stage === 'Approved' || stage === 'Closing');
+        if (nextStep !== null || (due !== null && !isSettled)) lines.push(id);
+        if (due?.isParked === true) continue;
+        const asks =
+          stage === 'IC' ||
+          stage === 'Approved' ||
+          closing?.state === 'OpsConfirmed' ||
+          (stage === 'Diligence' && gates.conflict.result === null);
+        if (asks) lines.push(id);
+      }
+      return lines;
+    },
     closing: async (who) => {
       const open = await deals(who);
       if (open === null) return null;

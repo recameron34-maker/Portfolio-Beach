@@ -22,6 +22,7 @@ export const LONG_TEXTS: ReadonlySet<string> = new Set([
   'description',
   'commentary',
   'summary',
+  'wantedToSee',
 ]);
 
 const MAX_TEXT = 4000;

@@ -107,6 +107,13 @@ export function opportunityRowFixture(overrides: Partial<OpportunityRow> = {}): 
     passReasonCode: null,
     investmentId: null,
     rowVersion: 3,
+    answerBy: null,
+    expectedClose: null,
+    nextStep: null,
+    parkedUntil: null,
+    due: null,
+    outcome: null,
+    decidedOn: null,
     ...overrides,
   };
 }
@@ -229,6 +236,7 @@ export function diligenceTaskFixture(overrides: Partial<DiligenceTask> = {}): Di
     requiredForIc: true,
     evidenceDocumentId: PIPE_ID.document,
     waivedReason: null,
+    isBackgroundCheck: false,
     comments: 0,
     ...overrides,
   };
@@ -393,6 +401,7 @@ export function opportunityDetailFixture(
     positions: [],
     gates: {
       diligence: { requiredOpen: 1, ok: false, carriedOver: 0 },
+      conflict: { required: true, ok: true, result: 'none' },
       icDecision: { ok: false },
       closing: { checklistComplete: false, allocationTiedOut: false, confirmed: false, ok: false },
       fundCommitment: null,
@@ -429,6 +438,7 @@ export function closingOpportunityFixture(
     closing: closingSummaryFixture(),
     gates: {
       diligence: { requiredOpen: 0, ok: true, carriedOver: 0 },
+      conflict: { required: true, ok: true, result: 'none' },
       icDecision: { ok: true },
       closing: { checklistComplete: false, allocationTiedOut: true, confirmed: false, ok: false },
       fundCommitment: null,
@@ -451,6 +461,7 @@ export function confirmedOpportunityFixture(
     }),
     gates: {
       diligence: { requiredOpen: 0, ok: true, carriedOver: 0 },
+      conflict: { required: true, ok: true, result: 'none' },
       icDecision: { ok: true },
       closing: { checklistComplete: true, allocationTiedOut: true, confirmed: true, ok: true },
       fundCommitment: null,
@@ -468,6 +479,8 @@ export function closingItemFixture(overrides: Partial<ClosingItem> = {}): Closin
     documentId: PIPE_ID.document,
     status: 'received',
     waivedReason: null,
+    signedBy: null,
+    signedOn: null,
     ...overrides,
   };
 }

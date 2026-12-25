@@ -13,6 +13,7 @@ export { PacingTab } from './PacingTab.js';
 export { PerformanceAnalyticsTab } from './PerformanceTab.js';
 export { CreditTab } from './CreditTab.js';
 export { RealizationsTab } from './RealizationsTab.js';
+export { OffersTab } from './OffersTab.js';
 
 /*
  * The Value creation and Entry metrics tabs load on demand, as one chunk: they are the only

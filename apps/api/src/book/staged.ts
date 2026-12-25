@@ -80,6 +80,7 @@ export const TARGET_ENTITY: Readonly<Record<BookKind, NamedKind>> = {
   base_case: 'mon.underwriting_case',
   base_case_year: 'mon.underwriting_case_point',
   commitment_plan: 'mon.pacing_plan',
+  restricted_name: 'core.restricted_name',
   exchange_rate: 'core.exchange_rate',
   ...TABLE_OF_RELATION,
 };
@@ -622,5 +623,9 @@ export function readingToKeep(
   return walled ? withoutCells(reading) : reading;
 }
 
-/** "Holding form": what a form's file is called. */
-export const formName = (kind: BookKind): string => `${BOOK_KIND_SPECS[kind].label} form`;
+/**
+ * "Holding form": what a form's file is called. Everyone who keeps the book sees the files, so one
+ * for records that only some of them read is not called after those.
+ */
+export const formName = (kind: BookKind): string =>
+  `${BOOK_KIND_SPECS[kind].readBy === undefined ? BOOK_KIND_SPECS[kind].label : 'Record'} form`;

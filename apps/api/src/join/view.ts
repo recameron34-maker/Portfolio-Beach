@@ -154,10 +154,16 @@ function titled(keys: Iterable<RowKey>, { rows, names }: Read): string {
   ]);
 }
 
-const TWICE: Readonly<Record<string, string>> = {
-  'core.commitment': 'Both have a commitment to the same fund in the same place',
-  'core.lp_commitment': 'Both have a commitment to the same vehicle',
-  'deal.allocation': 'Both have a share of the same deal',
+const TAKE_ONE_BACK = 'Take back the one that was entered twice';
+/** What two rows are that would say one thing twice, and what a person does about it first. */
+const TWICE: Readonly<Record<string, readonly [both: string, first: string]>> = {
+  'core.commitment': ['Both have a commitment to the same fund in the same place', TAKE_ONE_BACK],
+  'core.lp_commitment': ['Both have a commitment to the same vehicle', TAKE_ONE_BACK],
+  'deal.allocation': ['Both have a share of the same deal', TAKE_ONE_BACK],
+  'deal.background_check': [
+    'Both have an open background check for the same deal',
+    'Cancel one of them on the page of the deal',
+  ],
 };
 const NEVER_CHANGED: Readonly<Record<string, readonly [that: string, both: string]>> = {
   'rpt.package': [
@@ -184,8 +190,11 @@ function stopInWords({ kind, stays, leaves }: JoinPlan, stop: Stop, read: Read):
       const which = names.every((name) => name !== undefined) ? ` (${joinWords(names)})` : '';
       return `The two ${many} are with two sponsors${which}. If those are one, join the sponsors first.`;
     }
-    case 'both':
-      return `${TWICE[table ?? ''] ?? 'Both have the same thing'} (${titled(there ?? [], read)}). Take back the one that was entered twice, then join them.`;
+    case 'both': {
+      const what = (there ?? []).some((key) => read.rows.has(key)) ? TWICE[table ?? ''] : undefined;
+      const [both, first] = what ?? ['Both have the same thing', TAKE_ONE_BACK];
+      return `${both} (${titled(there ?? [], read)}). ${first}, then join them.`;
+    }
     case 'differ':
       return `They say two different things ${table === 'rel.client_person' ? 'of one person' : 'for one day'} (${titled(there ?? [], read)}). Correct the one that is wrong, then join them.`;
     case 'name':

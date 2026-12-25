@@ -2,6 +2,7 @@ import { D } from '@pb/calc';
 import definitions from '../../../../../config/definitions.json';
 import templatesConfig from '../../../../../config/diligence_templates.json';
 import {
+  OFFER_TERMS,
   allocationsPutBody,
   asOfQuery,
   clientList,
@@ -23,11 +24,16 @@ import {
 } from '@pb/contracts';
 import type {
   AllocationRow,
+  DealOffer,
   DealPosition,
   DiligenceTask,
+  DiligenceTaskCommandBody,
   DiligenceTemplates,
+  IcConditionInput,
+  IcDecision,
   InvestmentDetail,
   OpportunityBoardRow,
+  OpportunityCreateBody,
   OpportunityDetail,
   OpportunityGates,
   OpportunityPage,
@@ -35,28 +41,34 @@ import type {
 } from '@pb/contracts';
 import {
   ALLOCATIONS_FIXED_REFUSAL,
+  BACKGROUND_TASK_REFUSAL,
   CLOSING_NOT_CONFIRMED_REFUSAL,
   CLOSING_REENTERED_REASON,
+  DECISION_TO_COME_REFUSAL,
   FUND_COMMITMENT_DEAL_TYPE,
   attempt,
   closingGate,
   closingMachine,
+  conflictGate,
   dealEntry,
   dealEntryRefusal,
   dealStageMachine,
+  decisionRefusal,
   diligenceGate,
   fitFlagApplies,
   fundCommitmentGate,
   icConditionTasks,
-  icDecisionApproved,
   isDealEntryStage,
   largestShare,
+  offSplitRefusal,
   opportunityMatches,
   tieOutFromTotals,
   totalsForReader,
   vehicleShares,
+  voteRoundMachine,
 } from '@pb/workflows';
 import type { FundCommitmentGate, StageMove } from '@pb/workflows';
+import { BOOK_CURRENCY } from '../../lib/currency-words.js';
 import { dayOf } from '../../lib/day.js';
 import { getKey } from '../keys.js';
 import { recordMiss } from '../monitor.js';
@@ -69,6 +81,7 @@ import {
   ensureOpportunities,
   eventKey,
   nextEventKey,
+  nothingSaid,
   readAny,
 } from '../state.js';
 import type { SimActor, SimClosing, SimOpportunity } from '../state.js';
@@ -81,7 +94,6 @@ import {
 } from './closings.js';
 import {
   NOT_VISIBLE,
-  canOpenDeal,
   decodeCursor,
   defineSimRoute,
   documentRefusal,
@@ -92,6 +104,19 @@ import {
   staleIfMatch,
 } from './common.js';
 import type { SimContext } from './common.js';
+import {
+  byText,
+  decisionInForce,
+  decisionsInOrder,
+  dueOf,
+  opportunityFor,
+  opportunityVisibleTo,
+  precondition,
+  stageMoves,
+  tooManyDecimals,
+  validation,
+  voteRoundOf,
+} from './deal-record.js';
 import { commentsCounted } from './tasks.js';
 
 /**
@@ -113,57 +138,24 @@ import { commentsCounted } from './tasks.js';
 /** Where a condition of an IC approval is filed as a task (config/definitions.json, rule 9). */
 const IC_CONDITION_TASK = definitions.pipeline.icConditionTask;
 
-const NOT_FOUND = 'Opportunity not found';
 const TASK_NOT_FOUND = 'Diligence task not found';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** The status moves a task command makes; a command from any other status is a 409. */
 const TASK_MOVES: Record<
-  'complete' | 'waive' | 'reopen',
+  DiligenceTaskCommandBody['command'],
   { from: readonly string[]; to: DiligenceTask['status'] }
 > = {
   complete: { from: ['open'], to: 'done' },
   waive: { from: ['open'], to: 'waived' },
   reopen: { from: ['done', 'waived'], to: 'open' },
+  assign: { from: ['open'], to: 'open' },
 };
-
-const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
-const validation = (instance: string, path: string, message: string): Response =>
-  problem(400, 'validation', 'Invalid body', {
-    instance,
-    simulated: true,
-    errors: [{ path, message }],
-  });
-
-const precondition = (instance: string, detail: string): Response =>
-  problem(422, 'workflow-precondition', detail, { instance, simulated: true });
-
-/** A money value from a body must fit the record's two decimals; more is a validation problem. */
-const tooManyDecimals = (value: string | undefined): boolean =>
-  value !== undefined && D(value).decimalPlaces() > 2;
 
 /** The templates: the book's copy when the preview carries one, else the bundled config. */
 export function templatesOf(ctx: SimContext): DiligenceTemplates {
   return ctx.book?.diligenceTemplates ?? diligenceTemplates.parse(templatesConfig);
 }
-
-/** Whether the credential may see the deal: created this session (no wall), or its own recorded detail answered 200. */
-export function opportunityVisibleTo(
-  ctx: SimContext,
-  credential: string,
-  sim: SimOpportunity,
-): boolean {
-  return canOpenDeal(ctx, credential, sim.row.id);
-}
-
-/** The stage history with the session's order key of each row, as the gate rules read it. */
-const stageMoves = (sim: SimOpportunity): StageMove[] =>
-  sim.stageHistory.map((h, i) => ({
-    fromStage: h.fromStage,
-    toStage: h.toStage,
-    at: sim.order.history[i] ?? eventKey(0),
-  }));
 
 /**
  * The gate of a deal into a fund, with the vehicles on it that already have a commitment of their
@@ -199,6 +191,18 @@ function fundGateOf(
   return fundCommitmentGate({ ...deal, committed: [...new Set(names)].sort(byText) });
 }
 
+/** The gate of the look for a conflict: a deal of the preview is never called otherwise. */
+const conflictGateOf = (
+  { row, said }: SimOpportunity,
+  history: StageMove[],
+): OpportunityGates['conflict'] =>
+  conflictGate(
+    row.stage,
+    said.conflict === null ? null : { result: said.conflict, isOfNow: true },
+    history,
+    definitions.pipeline.conflictCheck.requiredForIc,
+  );
+
 const gatesOf = (ctx: SimContext, sim: SimOpportunity, actor: SimActor): OpportunityGates => {
   const closing =
     sim.closingId === null
@@ -214,17 +218,8 @@ const gatesOf = (ctx: SimContext, sim: SimOpportunity, actor: SimActor): Opportu
       })),
       history,
     ),
-    icDecision: {
-      ok: icDecisionApproved(
-        sim.decisions.map((d) => ({
-          id: d.id,
-          decisionDate: d.decisionDate,
-          decision: d.decision,
-          recordedAt: sim.order.decisions.get(d.id) ?? eventKey(0),
-        })),
-        history,
-      ),
-    },
+    conflict: conflictGateOf(sim, history),
+    icDecision: { ok: decisionInForce(sim)?.decision === 'approved' },
     closing: closingGate(
       closing === undefined
         ? null
@@ -281,19 +276,6 @@ const lockedHere = (ctx: SimContext, investmentId: string): boolean =>
     ({ row }) => row.investmentId === investmentId && row.state === 'Locked',
   );
 
-/** The deal for a command, or the 404 answer when the credential cannot see it. */
-function opportunityFor(
-  ctx: SimContext,
-  credential: string,
-  id: string,
-  instance: string,
-): SimOpportunity | Response {
-  const sim = ensureOpportunities(ctx.state, ctx.recordings).get(id);
-  if (sim === undefined || !opportunityVisibleTo(ctx, credential, sim))
-    return problem(404, 'not-found', NOT_FOUND, { instance, simulated: true });
-  return sim;
-}
-
 const answer = (ctx: SimContext, actor: SimActor, sim: SimOpportunity, status = 200): Response =>
   jsonResponse(status, opportunityDetailOf(ctx, sim, actor), {
     simulated: true,
@@ -302,7 +284,7 @@ const answer = (ctx: SimContext, actor: SimActor, sim: SimOpportunity, status = 
 
 /**
  * GET /api/v1/opportunities: the board's rows the credential can see, newest received first, by
- * stage and deal lead, and searched as the pass log asks by the shared rule (opportunityMatches).
+ * stage and deal lead, and searched as the route asks by the shared rule (opportunityMatches).
  */
 export const opportunitiesRoute = defineSimRoute({
   method: 'GET',
@@ -406,7 +388,29 @@ export const opportunityFitRoute = defineSimRoute({
   },
 });
 
-/** POST /api/v1/opportunities (deal team): a new deal at the stage it stands at, led by the creator, with its first stage history row. */
+/** The terms a new deal was given, each with where it was read. */
+function offerGiven(body: OpportunityCreateBody, on: string): DealOffer {
+  const from = body.termsFrom ?? null;
+  return {
+    strategy: body.strategy ?? null,
+    roundSize: body.roundSize ?? null,
+    offeredAmount: body.offeredAmount ?? null,
+    offeredFee: body.offeredFee ?? null,
+    offeredCarry: body.offeredCarry ?? null,
+    offeredCostShare: body.offeredCostShare ?? null,
+    termsFrom: from,
+    sources: OFFER_TERMS.filter((term) => body[term] !== undefined).map((term) => ({
+      term,
+      from,
+      fileName: null,
+      sheet: null,
+      row: null,
+      on,
+    })),
+  };
+}
+
+/** POST /api/v1/opportunities (deal team): a new deal at the stage it stands at, led by the creator or whom they name, with its first stage history row. */
 export const createOpportunityRoute = defineSimRoute({
   method: 'POST',
   path: '/api/v1/opportunities',
@@ -416,12 +420,14 @@ export const createOpportunityRoute = defineSimRoute({
   handle: (req, ctx) => {
     const instance = req.url.pathname;
     const body = req.body;
-    if (tooManyDecimals(body.targetCommitment))
-      return validation(instance, 'targetCommitment', 'At most two decimal places');
+    for (const path of ['targetCommitment', 'roundSize', 'offeredAmount'] as const)
+      if (tooManyDecimals(body[path]))
+        return validation(instance, path, 'At most two decimal places');
     for (const [path, code] of [
       ['dealType', body.dealType],
       ['sector', body.sector],
       ['geography', body.geography],
+      ['strategy', body.strategy],
     ] as const) {
       if (code !== undefined && !knownCode(ctx, req.credential, code))
         return validation(instance, path, 'Unknown code');
@@ -436,10 +442,18 @@ export const createOpportunityRoute = defineSimRoute({
         : ctx.book?.sponsorFunds.find((f) => f.id === body.sponsorFundId);
     if (body.sponsorFundId !== undefined && ctx.book !== null && fund?.sponsorId !== body.sponsorId)
       return validation(instance, 'sponsorFundId', 'Not a fund of the sponsor');
+    const { previousFundId = null } = body;
+    const previous = ctx.book?.sponsorFunds.find((f) => f.id === previousFundId);
+    if (previousFundId !== null && ctx.book !== null && previous?.sponsorId !== body.sponsorId)
+      return validation(instance, 'previousFundId', 'Not a fund of the sponsor');
+    const lead = ctx.recordings.users.find((u) => u.userId === body.ownerId);
+    if (body.ownerId !== undefined && lead === undefined)
+      return validation(instance, 'ownerId', 'Unknown user');
     const stage = body.stage ?? 'Sourced';
     if (!isDealEntryStage(stage)) return precondition(instance, dealEntryRefusal(stage));
-    const { reason, passReasonCode, passNote } = dealEntry(stage, body.note ?? null);
+    const { reason, ...entered } = dealEntry(stage, body.note ?? null);
     const now = ctx.env.now();
+    const today = dayOf(now);
     const row: OpportunityRow = {
       id: ctx.env.newId(),
       name: body.name,
@@ -453,22 +467,30 @@ export const createOpportunityRoute = defineSimRoute({
       sector: body.sector ?? null,
       geography: body.geography ?? null,
       stage,
-      owner: personOf(req.actor),
+      owner: lead === undefined ? personOf(req.actor) : { id: lead.userId, name: lead.displayName },
       receivedDate: body.receivedDate,
       targetCommitment: body.targetCommitment ?? null,
-      currency: 'USD',
+      currency: body.currency ?? BOOK_CURRENCY,
       // The first stage history row is written with the deal, today.
-      stageEnteredOn: dayOf(now),
+      stageEnteredOn: today,
       broughtIn: stage !== 'Sourced',
       daysInStage: 0,
-      passReasonCode,
+      passReasonCode: entered.passReasonCode,
       investmentId: null,
       rowVersion: 1,
+      answerBy: body.answerBy ?? null,
+      expectedClose: body.expectedClose ?? null,
+      nextStep: body.nextStep ?? null,
+      parkedUntil: body.parkedUntil ?? null,
+      due: null,
+      outcome: entered.outcome,
+      decidedOn: null,
     };
+    row.due = dueOf(ctx, row, 'created', null);
     const sim: SimOpportunity = {
       row,
       source: body.source ?? null,
-      passNote,
+      passNote: entered.passNote,
       stageHistory: [
         {
           fromStage: null,
@@ -486,6 +508,7 @@ export const createOpportunityRoute = defineSimRoute({
       closingId: null,
       positions: [],
       order: { count: 1, history: [eventKey(1)], tasks: new Map(), decisions: new Map() },
+      said: { ...nothingSaid(), given: { offer: offerGiven(body, today), previousFundId } },
       origin: 'created',
       changed: true,
     };
@@ -521,6 +544,7 @@ function createTemplateTasks(ctx: SimContext, sim: SimOpportunity): number {
       requiredForIc: t.requiredForIc,
       evidenceDocumentId: null,
       waivedReason: null,
+      isBackgroundCheck: false,
       comments: 0,
     });
     sim.order.tasks.set(id, at);
@@ -684,6 +708,7 @@ export const opportunityCommandRoute = defineSimRoute({
       ...(reason !== undefined ? { reason } : {}),
       record: {
         requiredTasksDone: gates.diligence.ok,
+        conflictCleared: gates.conflict.ok,
         icDecisionRecorded: gates.icDecision.ok,
         closingChecklistComplete: gates.closing.checklistComplete,
         allocationTiedOut: gates.closing.allocationTiedOut,
@@ -716,6 +741,10 @@ export const opportunityCommandRoute = defineSimRoute({
     } else if (body.command === 'reopen') {
       next.passReasonCode = null;
       passNote = null;
+      // The answer a deal was brought in with is taken back, and a conflict is looked for anew.
+      next.outcome = null;
+      next.decidedOn = null;
+      sim.said.conflict = null;
     } else if (from === 'Approved' && to === 'Closing') {
       if (body.closeDate === undefined || body.commitmentAmount === undefined)
         return precondition(instance, 'a close date and commitment are required to open closing');
@@ -768,6 +797,8 @@ export const opportunityCommandRoute = defineSimRoute({
             documentId: null,
             status: 'open',
             waivedReason: null,
+            signedBy: null,
+            signedOn: null,
           })),
           legalTerms: [],
           allocations: [],
@@ -796,6 +827,8 @@ export const opportunityCommandRoute = defineSimRoute({
     }
     if (to === 'Diligence') createTemplateTasks(ctx, sim);
 
+    const closes = sim.closingId === null ? undefined : closings.get(sim.closingId);
+    next.due = dueOf(ctx, next, sim.origin, closes?.closeDate ?? null);
     sim.row = next;
     sim.passNote = passNote;
     sim.stageHistory.push({
@@ -850,6 +883,7 @@ export const createDiligenceTaskRoute = defineSimRoute({
       requiredForIc: body.requiredForIc,
       evidenceDocumentId: null,
       waivedReason: null,
+      isBackgroundCheck: false,
       comments: 0,
     };
     sim.tasks.push(task);
@@ -882,6 +916,7 @@ export const diligenceTaskCommandRoute = defineSimRoute({
     const task = UUID.test(taskId) ? sim.tasks.find((t) => t.id === taskId) : undefined;
     if (task === undefined)
       return problem(404, 'not-found', TASK_NOT_FOUND, { instance, simulated: true });
+    if (task.isBackgroundCheck) return precondition(instance, BACKGROUND_TASK_REFUSAL);
     const body = req.body;
     const move = TASK_MOVES[body.command];
     if (!move.from.includes(task.status))
@@ -895,6 +930,14 @@ export const diligenceTaskCommandRoute = defineSimRoute({
       const refusal = documentRefusal(ctx, req.credential, body.evidenceDocumentId, sim.row.id);
       if (refusal !== null) return precondition(instance, `evidenceDocumentId: ${refusal}`);
       task.evidenceDocumentId = body.evidenceDocumentId;
+    }
+    if (body.command === 'assign') {
+      const owner = ctx.recordings.users.find((u) => u.userId === body.ownerId);
+      if (typeof body.ownerId === 'string' && owner === undefined)
+        return validation(instance, 'ownerId', 'Unknown user');
+      if (body.ownerId !== undefined)
+        task.owner = owner === undefined ? null : { id: owner.userId, name: owner.displayName };
+      if (body.dueDate !== undefined) task.dueDate = body.dueDate;
     }
     const before = task.status;
     task.status = move.to;
@@ -913,9 +956,16 @@ export const diligenceTaskCommandRoute = defineSimRoute({
   },
 });
 
+/** A condition as it was given: its words, and who sees to it by when, where somebody said so. */
+const conditionOf = (
+  given: IcConditionInput,
+): { text: string; ownerId?: string | undefined; dueDate?: string | undefined } =>
+  typeof given === 'string' ? { text: given } : given;
+
 /**
  * POST /api/v1/opportunities/{id}/ic-decisions (approver): the committee's decision while the deal
- * is at IC; one per date. The conditions of an approval become open diligence tasks with it.
+ * is at IC; one per date, and where the team has a committee the one its votes carry, on any date
+ * (docs/18 section 4.2). The conditions of an approval become open diligence tasks with it.
  */
 export const icDecisionRoute = defineSimRoute({
   method: 'POST',
@@ -933,9 +983,29 @@ export const icDecisionRoute = defineSimRoute({
         instance,
         'an IC decision is recorded while the deal is at IC (docs/18 section 4)',
       );
+    if (body.decisionDate > dayOf(ctx.env.now()))
+      return validation(instance, 'decisionDate', DECISION_TO_COME_REFUSAL);
     if (tooManyDecimals(body.amount))
       return validation(instance, 'amount', 'At most two decimal places');
-    if (sim.decisions.some((d) => d.decisionDate === body.decisionDate))
+    const round = voteRoundOf(ctx, req.credential, sim);
+    if (round !== null) {
+      const says = decisionRefusal(round.rule, round.tally, body.decision);
+      const result = attempt(
+        voteRoundMachine,
+        round.isDecided ? 'Decided' : 'Voting',
+        body.decision === 'deferred' ? 'defer' : 'decide',
+        {
+          actorId: req.actor.userId,
+          actorRoles: req.actor.roles,
+          record: { votesCarry: says === null, votesSay: says },
+        },
+      );
+      if (!result.ok) return workflowProblem(result, { instance, simulated: true });
+    }
+    const conditions = body.conditions.map(conditionOf);
+    const isSameDay = ({ id, decisionDate }: IcDecision): boolean =>
+      decisionDate === body.decisionDate && !sim.said.decided.has(id);
+    if (round === null && sim.decisions.some(isSameDay))
       return problem(
         409,
         'conflict',
@@ -951,15 +1021,17 @@ export const icDecisionRoute = defineSimRoute({
       decisionDate: body.decisionDate,
       decision: body.decision,
       amount: body.amount ?? null,
-      conditions: body.conditions,
+      conditions: conditions.map((c) => c.text),
       memoDocumentId: body.memoDocumentId ?? null,
       recordedBy: personOf(req.actor),
     };
-    // Latest first: the newest decision date leads, and among one date the one recorded last.
-    sim.decisions = [decision, ...sim.decisions].sort((a, b) =>
-      byText(b.decisionDate, a.decisionDate),
-    );
+    sim.decisions = [decision, ...sim.decisions];
     sim.order.decisions.set(decision.id, nextEventKey(sim.order));
+    if (round !== null) {
+      const { for: ayes, against, abstain, aside } = round.tally;
+      sim.said.decided.set(decision.id, { for: ayes, against, abstain, aside });
+    }
+    sim.decisions = decisionsInOrder(sim);
     sim.changed = true;
     recordActivity(ctx, req.actor, {
       action: 'ic_decision.record',
@@ -969,24 +1041,28 @@ export const icDecisionRoute = defineSimRoute({
       from: null,
       to: body.decision,
     });
-    // The conditions of an approval become open tasks of the deal lead, once only, by the rule
-    // the API follows (icConditionTasks, decision 0033); each is recorded as a task created.
+    // The conditions of an approval become open tasks of whoever they name, else of the deal lead,
+    // once only, by the rule the API follows (icConditionTasks, decision 0033); each is recorded as
+    // a task created.
     const made = icConditionTasks(
-      body,
+      decision,
       sim.tasks.map((t) => t.title),
       IC_CONDITION_TASK,
     );
-    for (const { title } of made) {
+    for (const { title, condition } of made) {
+      const { ownerId, dueDate } = conditions[condition] ?? {};
+      const owner = ctx.recordings.users.find((u) => u.userId === ownerId);
       const task: DiligenceTask = {
         id: ctx.env.newId(),
         workstream: IC_CONDITION_TASK.workstream,
         title,
-        owner: sim.row.owner,
-        dueDate: null,
+        owner: owner === undefined ? sim.row.owner : { id: owner.userId, name: owner.displayName },
+        dueDate: dueDate ?? null,
         status: 'open',
         requiredForIc: false,
         evidenceDocumentId: null,
         waivedReason: null,
+        isBackgroundCheck: false,
         comments: 0,
       };
       sim.tasks.push(task);
@@ -1025,6 +1101,19 @@ export const putAllocationsRoute = defineSimRoute({
         ? undefined
         : ensureClosings(ctx.state, ctx.recordings).get(sim.closingId);
     if (closing?.state === 'OpsConfirmed') return closingConfirmed(instance);
+    const shares = sim.said.splits.find((s) => s.state === 'Approved')?.lines;
+    const off =
+      shares === undefined
+        ? null
+        : offSplitRefusal(
+            shares.map((s) => ({
+              vehicleId: s.vehicle.id,
+              name: s.vehicle.name,
+              amount: s.amount,
+            })),
+            req.body.allocations,
+          );
+    if (off !== null) return precondition(instance, off);
     const vehicles = ctx.recordings.read(req.credential, '/api/v1/vehicles', vehicleList)?.items;
     const clients = ctx.recordings.read(req.credential, '/api/v1/clients', clientList)?.items;
     const seen = new Set<string>();

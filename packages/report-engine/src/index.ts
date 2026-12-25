@@ -133,6 +133,15 @@ export type {
 export { bindTemplate, fileNotes } from './bind.js';
 export { contentVehicles, vehicleContent } from './vehicles.js';
 export type { ContentVehicle } from './vehicles.js';
+export { paperDeck, paperDocument, paperLook } from './deal-paper.js';
+export type {
+  DealPaper,
+  PaperBlock,
+  PaperColumn,
+  PaperLook,
+  PaperLookCodes,
+  PaperSection,
+} from './deal-paper.js';
 export { DOCX_CHARACTER, DOCX_MEDIA_TYPE, bindDocument, documentGeometry } from './document.js';
 export type { DocumentBlockGeometry, DocumentGeometry, DocumentPlace } from './document.js';
 export type { DocumentPage } from './document-page.js';
@@ -142,12 +151,16 @@ export { deckGeometry } from './deck-geometry.js';
 export type { DeckGeometry } from './deck-geometry.js';
 export type { FileContent, FileLock, FileNote, FileWords, KeptLock, ReviewLock } from './bind.js';
 export {
+  ANSWER_WORDS,
   BASIS_WORDS,
+  FIT_NAMES,
   HELD_WORDS,
   LABEL_WORDS,
   MARK_WORDS,
+  OFFER_TERM_NAMES,
   REALIZATION_WORDS,
   REVIEW_COPY_WORDS,
+  VOTE_WORDS,
   codeWords,
   isRealization,
   listCodeWords,

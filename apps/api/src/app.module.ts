@@ -26,6 +26,7 @@ import {
   ACCOUNTING_LAYOUT,
   BOOK_READER,
   CLOSING_CHECKLIST,
+  DEAL_PAPERS,
   DILIGENCE_TEMPLATES,
   LOOKTHROUGH_MAPPING,
   OPS_DROP_TEMPLATES,
@@ -45,6 +46,9 @@ import {
 } from './common/tokens.js';
 import type { Runtime } from './composition.js';
 import { DataController } from './data/data.controller.js';
+import { DealListsService } from './deals/deal-lists.service.js';
+import { DealsController } from './deals/deals.controller.js';
+import { DealsService } from './deals/deals.service.js';
 import { DbService } from './db/db.service.js';
 import { DisclosuresController } from './disclosures/disclosures.controller.js';
 import { DisclosuresService } from './disclosures/disclosures.service.js';
@@ -165,6 +169,7 @@ export const CONTROLLERS = [
   ExtractionController,
   MonitoringController,
   PipelineController,
+  DealsController,
   ClosingController,
   SearchController,
   ExportsController,
@@ -192,6 +197,7 @@ export class AppModule implements NestModule {
         { provide: BOOK_READER, useValue: runtime.bookReader },
         { provide: CLOSING_CHECKLIST, useValue: runtime.closingChecklist },
         { provide: DILIGENCE_TEMPLATES, useValue: runtime.diligenceTemplates },
+        { provide: DEAL_PAPERS, useValue: runtime.dealPapers },
         { provide: PACING_CONFIG, useValue: runtime.pacing },
         { provide: SECURITIES_CONFIG, useValue: runtime.securities },
         { provide: REPORT_TEMPLATES, useValue: runtime.reportTemplates },
@@ -245,6 +251,8 @@ export class AppModule implements NestModule {
         ExtractionReviewService,
         MonitoringService,
         PipelineService,
+        DealsService,
+        DealListsService,
         ClosingService,
         SearchService,
         ExportsService,

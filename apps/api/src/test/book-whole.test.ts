@@ -2,12 +2,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { alignedQuarterEnd } from '@pb/calc';
 import { investmentPage } from '@pb/contracts';
 import type { BookValues } from '@pb/contracts';
-import { BOOK_KIND_ORDER } from '@pb/validation';
 import { bookAs, confirmCases, effectsOf, problemsOf, rowsReader } from './book-kit.js';
 import type { BookAs, GivenRow } from './book-kit.js';
 import { startHarness } from './harness.js';
 import type { Harness } from './harness.js';
-import { everythingOf, laterCases, recordsOf, startEmpty } from './whole-kit.js';
+import { everythingOf, KINDS, laterCases, recordsOf, startEmpty } from './whole-kit.js';
 
 /*
  * A whole portfolio, taken out of one book kind by kind and put into an empty one (decision 0041,
@@ -50,7 +49,7 @@ describe('a whole portfolio put into an empty book', () => {
     await confirmCases(empty, 'head.one');
 
     const asOne = (values: BookValues): string => JSON.stringify(Object.entries(values).sort());
-    for (const kind of BOOK_KIND_ORDER) {
+    for (const kind of KINDS) {
       const before = given.filter((row) => row.kind === kind).map(({ values }) => values);
       const numbered = new Set(before.map((values) => values.investmentNumber ?? null));
       const back = (await recordsOf(to, kind)).map((values) =>

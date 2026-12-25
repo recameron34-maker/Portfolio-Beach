@@ -1,10 +1,13 @@
 import { addDays, addMonths, containingQuarterEnd, nextQuarterEnd } from '@pb/calc';
 import { isSettled } from './controls-capital.js';
+import { closesByClosing, isTakenUp } from './controls-deal.js';
+import type { DealDates } from './controls-deal.js';
 import { reportDaysFor } from './controls-expected.js';
 import type { ReportDays } from './controls-expected.js';
+import { hasOurAnswer, isLiveStage } from './controls-pipeline.js';
 import { scheduleTimes } from './controls-schedule.js';
 import type { ScheduleDays, ScheduleKind } from './controls-schedule.js';
-import { closingMachine, dealStageMachine, nextStepMachine, taskMachine } from './machines.js';
+import { closingMachine, nextStepMachine, taskMachine } from './machines.js';
 import type {
   CapitalNoticeState,
   ClosingState,
@@ -43,6 +46,7 @@ export const CALENDAR_DAYS = [
   'notice_due',
   'answer_by',
   'expected_close',
+  'look_again',
   'close',
   'papers_due',
   'quarter_end',
@@ -188,7 +192,7 @@ export const noticeDay = <A extends CalendarAbout>(notice: {
     done: isSettled(notice.state),
   });
 
-/** A deal on the day its closing says. One that was passed closes on no day. */
+/** A deal on the day its closing says. One that does not close by it (closesByClosing) closes on no day of it. */
 export const closeDay = <A extends CalendarAbout>(closing: {
   id: string;
   about: A | null;
@@ -197,41 +201,32 @@ export const closeDay = <A extends CalendarAbout>(closing: {
   dealStage: DealStage | null;
   closeDate: string;
 }): CalendarEntry<A> | null =>
-  closing.dealStage === 'Passed'
+  closing.dealStage !== null && !closesByClosing(closing.dealStage)
     ? null
     : entryOf('deal', 'close', closing.closeDate, closing, {
         done: closing.state !== closingMachine.initial,
       });
 
-/** The stage a deal is at once the committee has said yes: its answer is given. */
-const ANSWERED = dealStageMachine.states.indexOf('Approved');
-
 /**
- * When a deal has to be answered and when somebody expects it to close, where that is on record.
- * Once it has a closing, the date there is the one that counts.
+ * When a deal has to be answered, when somebody expects it to close and when it is looked at again
+ * after it was set aside, where that is on record. Once it has a closing, the date there is the one
+ * that counts.
  */
-export function dealDays<A extends CalendarAbout>(deal: {
-  id: string;
-  about: A | null;
-  stage: DealStage;
-  answerBy: string | null;
-  expectedClose: string | null;
-  hasClosing: boolean;
-}): CalendarEntry<A>[] {
-  if (deal.stage === 'Passed') return [];
-  const answered = dealStageMachine.states.indexOf(deal.stage) >= ANSWERED;
-  return [
-    ...(deal.answerBy === null
-      ? []
-      : [entryOf('deal', 'answer_by', deal.answerBy, deal, { done: answered })]),
-    ...(deal.expectedClose === null || deal.hasClosing
-      ? []
-      : [
-          entryOf('deal', 'expected_close', deal.expectedClose, deal, {
-            done: deal.stage === 'Closed',
-          }),
-        ]),
+export function dealDays<A extends CalendarAbout>(
+  deal: DealDates & { id: string; about: A | null },
+  today: string,
+): CalendarEntry<A>[] {
+  const { stage, answerBy, expectedClose, closeDate, parkedUntil } = deal;
+  if (stage === 'Passed') return [];
+  const hasClosing = closeDate !== null && closesByClosing(stage);
+  const days: [what: CalendarDay, on: string | null, done: boolean][] = [
+    ['answer_by', answerBy, hasOurAnswer(stage)],
+    ['expected_close', hasClosing ? null : expectedClose, stage === 'Closed'],
+    ['look_again', parkedUntil, !isLiveStage(stage) || isTakenUp(deal, today)],
   ];
+  return days.flatMap(([what, on, done]) =>
+    on === null ? [] : [entryOf('deal', what, on, deal, { done })],
+  );
 }
 
 /**

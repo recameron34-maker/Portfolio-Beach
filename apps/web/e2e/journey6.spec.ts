@@ -141,17 +141,19 @@ test('a deal moves from Sourced to Closed through the diligence gate and the clo
     .getByTestId('pipeline-column-Sourced')
     .getByTestId(`opportunity-card-${sourcedId}`);
   await expect(card).toContainText(deal.companyName);
-  // A deal whose fit sits at a floor says so on its card, as a draft (decision 0033), and the pass
-  // log under the board is searched through the route: by a name nobody has, then cleared.
+  // A deal whose fit sits at a floor says so on its card, as a draft (decision 0033), and the
+  // decisions, passes among them, are searched through the route: by a name nobody has, then cleared.
   await expect(page.getByTestId('pipeline-board').getByTestId('fit-flag').first()).toContainText(
     'Draft fit flag:',
   );
-  const passLog = page.getByTestId('pass-log');
-  await expect(passLog.getByRole('table', { name: 'Pass log' })).toBeVisible();
-  await passLog.getByLabel('Deal or company').fill('no deal is called this');
-  await expect(passLog.getByTestId('pass-log-empty')).toBeVisible();
-  await passLog.getByRole('button', { name: 'Clear search' }).click();
-  await expect(passLog.getByRole('table', { name: 'Pass log' })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Pipeline' }).getByText('Decisions').click();
+  const decisions = page.getByTestId('decisions');
+  await expect(decisions.getByRole('table', { name: 'Decisions' })).toContainText('Passed');
+  await decisions.getByLabel('Deal, company or words').fill('no deal is called this');
+  await expect(decisions.getByTestId('decisions-none-found')).toBeVisible();
+  await decisions.getByRole('button', { name: 'Clear search' }).click();
+  await expect(decisions.getByRole('table', { name: 'Decisions' })).toBeVisible();
+  await page.goto('/pipeline');
   await card.getByRole('link', { name: deal.name }).click();
   await expect(page).toHaveURL(new RegExp(`/pipeline/${sourcedId}$`));
   const banner = page.getByTestId('opportunity-banner');
@@ -217,10 +219,31 @@ test('a deal moves from Sourced to Closed through the diligence gate and the clo
     'Every diligence task required for IC is done or waived.',
   );
 
-  // Diligence > IC, then the decision gate: the approver records an approved decision.
-  await advance(page, 'IC');
+  // The tasks are in and the deal still waits: somebody other than its lead looks for a conflict
+  // first (docs/18 section 4.1), on the page and at the API.
+  await expect(advanceButton(page)).toHaveAttribute('title', /whether there is a conflict/);
+  await expect(advanceButton(page)).toBeDisabled();
+  const notLooked = await refusal(page, `/api/v1/opportunities/${sourcedId}/commands`, 'deal.one', {
+    command: 'advance',
+  });
+  expect(notLooked.status).toBe(422);
+  expect(notLooked.detail).toMatch(/somebody other than the deal lead/);
   await switchTo(page, 'head.one', d);
   await page.goto(`/pipeline/${sourcedId}`);
+  const conflictForm = page.getByTestId('conflict-form');
+  await choose(
+    page,
+    conflictForm.getByRole('combobox', { name: /^Is there a conflict/ }),
+    'No conflict',
+  );
+  await conflictForm.getByRole('button', { name: 'Record it', exact: true }).click();
+  await expect(opportunityStatus(page)).toContainText('Conflict check recorded');
+  await expect(page.getByTestId('opportunity-gates')).toContainText(
+    'Somebody other than the deal lead found no conflict.',
+  );
+
+  // Diligence > IC, then the decision gate: the approver records an approved decision.
+  await advance(page, 'IC');
   await expect(banner).toContainText('IC');
   await expect(advanceButton(page)).toHaveAttribute('title', 'An IC decision record is required');
   await expect(advanceButton(page)).toBeDisabled();
@@ -493,9 +516,12 @@ test('a deal moves from Sourced to Closed through the diligence gate and the clo
   );
   await expectFilesOf(page, [
     'Positions',
+    'Looks for a conflict',
     'Diligence tasks',
     'IC decisions',
     'Allocations',
+    'Earlier deals',
+    'Our positions with the sponsor',
     'Stage history',
   ]);
 

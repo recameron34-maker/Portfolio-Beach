@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { Button, Switch } from '@fluentui/react-components';
 import { UTC } from '@pb/calc';
-import { EVERYTHING, LISTS } from '@pb/contracts';
+import { EVERYTHING, FORMER_LISTS, LISTS } from '@pb/contracts';
 import type {
   AuditEventRow,
   AuditPage,
@@ -104,7 +104,7 @@ function ToTheTwo({ pair }: { pair: RecordPair }): ReactNode {
 
 const LISTED: Readonly<Record<string, ListDefinition>> = LISTS;
 const titleOf = (list: string): string =>
-  list === EVERYTHING.list ? EVERYTHING.title : (LISTED[list]?.title ?? list);
+  list === EVERYTHING.list ? EVERYTHING.title : (LISTED[list]?.title ?? FORMER_LISTS[list] ?? list);
 /** Which list was taken away, and how much of it. */
 function TakenLines({ taken }: Pick<AuditEventRow, 'taken'>): ReactNode {
   if (taken === null) return null;

@@ -99,6 +99,48 @@ describe('new opportunity form', () => {
     expect(navigate).toHaveBeenCalledWith({ to: '/pipeline/$id', params: { id: OPP_ID.sourced } });
   }, 30_000);
 
+  it('takes a deal in another currency, and says every amount in it', async () => {
+    mockApi(routes(['deal_team']));
+    renderWithQuery(<NewOpportunityPage />);
+    const form = await screen.findByTestId('new-opportunity-form');
+    expect(within(form).getByLabelText('Target commitment (dollars)')).toBeInTheDocument();
+    await userEvent.type(within(form).getByLabelText(/Deal name/), 'Project Dune');
+    await userEvent.type(within(form).getByLabelText(/Company name/), 'Dune Logistics Holdings');
+    await pick(/Sponsor$/, 'Kelpwood Capital Partners');
+    await pick(/Deal type/, 'Co-investment (equity)');
+    fireEvent.change(within(form).getByLabelText(/Received date/), {
+      target: { value: '2025-03-10' },
+    });
+    const currency = within(form).getByRole('combobox', { name: /Currency/ });
+    expect(currency).toHaveValue('USD');
+    await userEvent.clear(currency);
+    await userEvent.type(currency, 'eu');
+    await userEvent.type(within(form).getByLabelText(/Target commitment/), '15000000');
+    await userEvent.click(within(form).getByRole('button', { name: 'Log opportunity' }));
+    expect(form).toHaveTextContent('Type the three-letter code, such as USD.');
+    expect(sentPosts()).toEqual([]);
+    await userEvent.type(currency, 'r');
+    await userEvent.tab();
+    expect(currency).toHaveValue('EUR');
+    expect(within(form).getByLabelText('Target commitment (EUR)')).toBeInTheDocument();
+    expect(form).toHaveTextContent('Reads as EUR 15.0M.');
+    await userEvent.click(within(form).getByText(/^What is offered/));
+    await userEvent.type(within(form).getByLabelText('Offered to us (EUR)'), '20000000');
+    expect(form).toHaveTextContent('Reads as EUR 20.0M.');
+    await userEvent.click(within(form).getByRole('button', { name: 'Log opportunity' }));
+    expect(await screen.findByText(/Project Dune logged at Sourced/)).toBeInTheDocument();
+    expect(sentPosts()).toEqual([
+      [
+        PIPE_PATHS.create,
+        expect.objectContaining({
+          currency: 'EUR',
+          targetCommitment: '15000000',
+          offeredAmount: '20000000',
+        }),
+      ],
+    ]);
+  }, 30_000);
+
   it('brings in a deal at the stage it stands at, and one that was passed with why', async () => {
     mockApi(
       routes(['deal_team'], {
@@ -123,6 +165,11 @@ describe('new opportunity form', () => {
     await userEvent.click(screen.getByRole('option', { name: 'Diligence' }));
     expect(form).toHaveTextContent('Starts at Diligence, with the standard diligence tasks');
     await pick(/Stage/, 'Passed');
+    // Nothing is said for whoever says nothing: no reason of the list is given to it.
+    expect(form).toHaveTextContent(
+      'Stands under Decisions as passed, with no reason until somebody gives one.',
+    );
+    expect(form).not.toHaveTextContent(/pass log|the reason Other/);
     await userEvent.type(within(form).getByLabelText(/Deal name/), 'Project Dune');
     await userEvent.type(within(form).getByLabelText(/Company name/), 'Dune Logistics');
     await pick(/Sponsor$/, 'Kelpwood Capital Partners');
@@ -131,6 +178,9 @@ describe('new opportunity form', () => {
       target: { value: '2025-03-10' },
     });
     await userEvent.type(within(form).getByLabelText(/Why it was passed/), 'Price above our range');
+    expect(form).toHaveTextContent(
+      'Stands under Decisions as passed, with these words as its reason.',
+    );
     await userEvent.click(within(form).getByRole('button', { name: 'Log opportunity' }));
     expect(await screen.findByText(/logged at Passed/)).toBeInTheDocument();
     expect(sentPosts().map(([, body]) => body)).toEqual([
@@ -203,6 +253,44 @@ describe('new opportunity form', () => {
     expect(form).toHaveTextContent('Use digits with an optional decimal point, above zero');
     expect(sentPosts()).toEqual([]);
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('goes to the first field that holds it back, after each try', async () => {
+    mockApi(routes(['deal_team']));
+    renderWithQuery(<NewOpportunityPage />);
+    const form = await screen.findByRole('form', { name: 'New opportunity' });
+    // The button stands at the foot of a long form, out of sight of what it waits for.
+    const send = within(form).getByRole('button', { name: 'Log opportunity' });
+    await userEvent.click(send);
+    const name = within(form).getByRole('textbox', { name: /^Deal name/ });
+    expect(name).toHaveFocus();
+    await userEvent.type(name, 'Project Example');
+    await userEvent.click(send);
+    expect(within(form).getByRole('combobox', { name: /^Deal type/ })).toHaveFocus();
+  });
+
+  it('unfolds the terms when one of them holds the form back, until the person folds them again', async () => {
+    mockApi(routes(['deal_team']));
+    renderWithQuery(<NewOpportunityPage />);
+    const offer = await screen.findByTestId<HTMLDetailsElement>('new-opportunity-offer');
+    const fold = (): Promise<void> => userEvent.click(within(offer).getByText(/^What is offered/));
+    const fee = within(offer).getByLabelText(/Fee offered/);
+    await fold();
+    await userEvent.type(fee, 'one');
+    await fold();
+    expect(offer.open).toBe(false);
+    await userEvent.click(screen.getByRole('button', { name: 'Log opportunity' }));
+    expect(offer.open).toBe(true);
+    expect(offer).toHaveTextContent('Use a percentage from 0 to 100, such as 1.25.');
+    expect(sentPosts()).toEqual([]);
+    await fold();
+    expect(offer.open).toBe(true);
+    // Put right, it does not shut under the hands of whoever is typing in it.
+    await userEvent.clear(fee);
+    await userEvent.type(fee, '1.25');
+    expect(offer.open).toBe(true);
+    await fold();
+    expect(offer.open).toBe(false);
   });
 
   it('shows the form read only to other roles and names the role it needs', async () => {

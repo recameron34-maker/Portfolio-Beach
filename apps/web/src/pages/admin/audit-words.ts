@@ -1,9 +1,11 @@
 import type { AuditChange, AuditEventRow, BookKind } from '@pb/contracts';
+import { VOTE_WORDS } from '@pb/report-engine';
 import { bookField } from '@pb/validation';
 import type { BookField } from '@pb/validation';
 import { formatDate } from '../../lib/format.js';
 import { pageOfRecord } from '../../lib/record-path.js';
 import { isAmount, valueText } from '../book/book.js';
+import { CONFLICT_RESULT } from '../pipeline/deal-words.js';
 
 /*
  * The audit trail in words: what was done, to what, and what a figure was before. The trail keeps
@@ -15,6 +17,7 @@ const ABOUT: Record<string, string> = {
   analytics: 'Analytics',
   'analytics.value_creation': 'Value creation',
   app_user: 'Person on the team',
+  background_check: 'Background check',
   capital_notice: 'Capital notice',
   capital_table: 'Shares outstanding',
   cash_flow: 'Cash flow',
@@ -31,6 +34,8 @@ const ABOUT: Record<string, string> = {
   closing: 'Closing',
   closing_item: 'Closing item',
   comment: 'Comment',
+  committee: 'Investment committee',
+  conflict_check: 'Conflict check',
   commitment: 'Fund commitment',
   company: 'Company',
   contact: 'Contact',
@@ -53,6 +58,8 @@ const ABOUT: Record<string, string> = {
   fund_holding_value: 'Figures of a fund holding',
   holding_movement: 'Shares held',
   ic_decision: 'Committee decision',
+  'ic_decision.minute': 'Minute of a committee decision',
+  ic_vote: 'Committee vote',
   intake: 'File',
   intake_file: 'File',
   investment: 'Investment',
@@ -69,18 +76,24 @@ const ABOUT: Record<string, string> = {
   note: 'Note',
   opportunity: 'Deal',
   'opportunity.allocations': 'Allocation of a deal',
+  'opportunity.dossier': 'What is known of a deal',
   'opportunity.fit': 'Fit of a deal',
   pacing_plan: 'Commitment plan',
+  paper: 'Paper of a deal',
+  paper_part: 'Part of the papers of a deal',
+  pass_follow_up: 'What became of a deal we passed on',
   position_statement: 'Statement',
   quarterly_performance: 'Company quarter',
   realization_outlook: 'Realization outlook',
   relationships: 'Relationship activity',
   report_package: 'Client package',
+  restricted_name: 'Restricted name',
   schedule_entry: 'Entry of the team schedule',
   security_class: 'Class of securities',
   security_right: 'Right of a class',
   security_terms: 'Terms of a class',
   sponsor: 'Sponsor',
+  split: 'Split of a deal',
   statistic: 'Approved statistic',
   task: 'Task',
   trade_ticket: 'Trade ticket',
@@ -103,7 +116,9 @@ const DONE: Record<string, string> = {
   apply: 'applied',
   applyToDraft: 'used for the draft',
   approve: 'approved',
+  assign: 'given an owner and a due date',
   cancel: 'dropped',
+  cast: 'cast',
   change: 'changed',
   changeCloseDate: 'given another close date',
   classify: 'given its type',
@@ -116,6 +131,7 @@ const DONE: Record<string, string> = {
   dealTeamApprove: 'approved by the deal team',
   dismiss: 'dismissed',
   done: 'done',
+  draft_download: 'downloaded as a draft',
   draftTicket: 'given a trade ticket',
   edit: 'changed',
   export: 'downloaded',
@@ -128,6 +144,9 @@ const DONE: Record<string, string> = {
   keep: 'kept',
   link_position: 'linked to its investment',
   lock: 'locked',
+  memo_download: 'written up as a memo',
+  minute_download: 'downloaded',
+  month_confirm: 'confirmed for its month',
   open: 'opened for work',
   overrideQa: 'passed over a failed check',
   pass: 'passed on',
@@ -145,23 +164,28 @@ const DONE: Record<string, string> = {
   remove: 'taken back',
   rename: 'given another name',
   reopen: 'reopened',
+  request: 'asked for',
   replace: 'replaced',
   retire: 'retired',
   retry: 'tried again',
+  return: 'sent back',
   review: 'reviewed',
   review_copy: 'copied for review',
   route: 'sent on',
   scheduleRetry: 'set to be tried again',
+  send: 'sent',
   sendBack: 'sent back',
   send_back: 'sent back',
   set: 'changed',
   set_ticket: 'given a ticket number',
   settle: 'settled by its payment',
+  sign: 'given its signature',
   start: 'started',
   submit: 'sent for review',
   succeed: 'finished',
   supersede: 'replaced by a newer one',
   update: 'changed',
+  use: 'proposed by the policy and used',
   verify: 'verified',
   waive: 'waived',
   withdraw: 'withdrawn',
@@ -306,6 +330,7 @@ const FORM: Record<string, BookKind> = {
   'mon.security_right': 'security_right',
   'rel.contact': 'contact',
   'deal.opportunity': 'deal',
+  'core.restricted_name': 'restricted_name',
   'doc.extraction_run': 'quarter',
 };
 
@@ -369,6 +394,13 @@ const NOT_ASKED: Readonly<Record<string, Worded>> = {
   'ticket.amount': { label: 'Ticket amount', type: 'amount' },
   docType: { label: 'Type of document', type: 'term' },
   passReasonCode: { label: 'Pass reason', type: 'term' },
+  result: { label: 'Answer', type: 'term' },
+};
+
+/** What the pages call a value that is no code of the taxonomy, by the fact it is kept under. */
+const CALLED: Readonly<Record<string, ReadonlyMap<string, string>>> = {
+  result: new Map(Object.entries(CONFLICT_RESULT).map(([code, { text }]) => [code, text])),
+  vote: new Map(Object.entries(VOTE_WORDS)),
 };
 
 /** What a value nobody has worded is, where it can be nothing else. */
@@ -437,7 +469,8 @@ export function changeLines(event: Event): string[] {
       const shown = (value: string | null, kept: string): string =>
         value === null
           ? 'none'
-          : valueText(field, unsigned ? value.replace(/^-/, '') : value, kept);
+          : (CALLED[key]?.get(value) ??
+            valueText(field, unsigned ? value.replace(/^-/, '') : value, kept));
       return `${label}${on === undefined ? '' : `, on ${formatDate(on)}`}: ${shown(after, currency.after)}, was ${shown(before, currency.before)}`;
     });
 }

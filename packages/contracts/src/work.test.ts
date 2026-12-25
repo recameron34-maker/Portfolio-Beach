@@ -54,6 +54,7 @@ describe('what a reader finds on the calendar', () => {
     expect(hiddenDays(['platform_admin'])).toEqual([
       'answer_by',
       'expected_close',
+      'look_again',
       'close',
       'client_reports_due',
       'diligence_due',

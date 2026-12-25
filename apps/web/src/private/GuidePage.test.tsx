@@ -13,6 +13,7 @@ import {
   DOCUMENTS_TABS,
   NAV_GROUPS,
   NOT_IN_PRIVATE,
+  PIPELINE_TABS,
   PORTFOLIO_TABS,
   REPORTING_TABS,
   VALUATION_TABS,
@@ -77,6 +78,15 @@ describe('the guide of the private portal', () => {
       'Put the logos in',
     ]);
     expect(steps('As things happen').slice(0, 2)).toEqual(['What waits for you', 'What is due']);
+    const [first, last] = ['A new deal', 'Deals you answered before'];
+    const deals = steps('As things happen');
+    expect(deals.slice(deals.indexOf(first), deals.indexOf(last) + 1)).toEqual([
+      first,
+      'Before the committee',
+      'The decision',
+      'A deal that closes',
+      last,
+    ]);
     expect(steps('Each quarter')).toEqual([
       'Statements and reports',
       'What is late',
@@ -113,6 +123,9 @@ describe('the guide of the private portal', () => {
     ['Something added by mistake', 'Once somebody else approves it'],
     ['Something added by mistake', 'the page offers you Take a second look'],
     ['The same one twice', 'Once somebody else approves it'],
+    ['Before the committee', 'somebody other than its lead'],
+    ['The decision', 'One recorded decision is enough'],
+    ['Deals you answered before', 'each with its outcome'],
     ['Values', 'Locked as soon as it is added'],
     ['Client packages', 'an approver accepts it with a reason'],
     ['Anything by its name', 'the beginning of its text'],
@@ -134,6 +147,7 @@ describe('the guide of the private portal', () => {
       [
         NAV_GROUPS,
         PORTFOLIO_TABS,
+        PIPELINE_TABS,
         DOCUMENTS_TABS,
         VALUATION_TABS,
         CAPITAL_TABS,
@@ -167,6 +181,7 @@ describe('the guide of the private portal', () => {
     ['Replaced by a later one', 'pages/documents/other-papers.ts'],
     ['Ask to join them', 'pages/book/DoublePair.tsx'],
     ['New opportunity', 'pages/pipeline/Pipeline.tsx'],
+    ['Send to the committee', 'pages/pipeline/DealPapers.tsx'],
     ['Edit', 'pages/book/RecordButton.tsx'],
     ['Add quarter', 'pages/book/InvestmentActions.tsx'],
     ['Add a document', 'pages/documents/AddDocument.tsx'],

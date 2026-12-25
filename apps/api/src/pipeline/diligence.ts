@@ -7,7 +7,7 @@ import type {
 } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
-import { diligenceGate as gateOf } from '@pb/workflows';
+import { BACKGROUND_TASK_REFUSAL, diligenceGate as gateOf } from '@pb/workflows';
 import type { DiligenceGate } from '@pb/workflows';
 import { ProblemError } from '../common/problem.js';
 import { requireUuid } from '../common/validate.js';
@@ -35,6 +35,7 @@ const MOVES: Record<DiligenceTaskCommandBody['command'], { from: readonly string
     complete: { from: ['open'], to: 'done' },
     waive: { from: ['open'], to: 'waived' },
     reopen: { from: ['done', 'waived'], to: 'open' },
+    assign: { from: ['open'], to: 'open' },
   };
 
 export type { DiligenceGate } from '@pb/workflows';
@@ -138,7 +139,10 @@ export async function createTask(
   });
 }
 
-/** complete (evidence optional), waive (reason) or reopen a task of the opportunity; audited with the status before and after. */
+/**
+ * complete (evidence optional), waive (reason) or reopen a task of the opportunity, or give an open
+ * one to somebody else or another day; audited with what stood before and after.
+ */
 export async function taskCommand(
   tx: Tx,
   audit: (entry: AuditEntry) => Promise<void>,
@@ -154,12 +158,17 @@ export async function taskCommand(
         status: task.status,
         evidenceDocumentId: task.evidenceDocumentId,
         requiredForIc: task.requiredForIc,
+        backgroundCheckId: task.backgroundCheckId,
+        ownerId: task.ownerId,
+        dueDate: task.dueDate,
       })
       .from(task)
       .where(and(eq(task.id, taskId), eq(task.opportunityId, opportunityId)))
       .for('update')
   )[0];
   if (locked === undefined) throw new ProblemError(404, 'not-found', NOT_FOUND);
+  if (locked.backgroundCheckId !== null)
+    throw new ProblemError(422, 'workflow-precondition', BACKGROUND_TASK_REFUSAL);
   const move = MOVES[body.command];
   if (!move.from.includes(locked.status))
     throw new ProblemError(
@@ -181,8 +190,15 @@ export async function taskCommand(
     patch.waivedReason = null;
   } else if (body.command === 'waive') {
     patch.waivedReason = body.reason;
-  } else {
+  } else if (body.command === 'reopen') {
     patch.waivedReason = null;
+  } else {
+    // Somebody else may have said the other of the two meanwhile: what is left out stays.
+    const { ownerId = locked.ownerId, dueDate = locked.dueDate } = body;
+    if (ownerId !== null && ownerId !== locked.ownerId)
+      await requireAppUser(tx, ownerId, 'ownerId');
+    patch.ownerId = ownerId;
+    patch.dueDate = dueDate;
   }
   const updated = await tx
     .update(task)
@@ -208,6 +224,12 @@ export async function taskCommand(
         before: locked.evidenceDocumentId,
         after: patch.evidenceDocumentId ?? locked.evidenceDocumentId,
       },
+      ...(body.command === 'assign'
+        ? {
+            ownerId: { before: locked.ownerId, after: patch.ownerId },
+            dueDate: { before: locked.dueDate, after: patch.dueDate },
+          }
+        : {}),
     },
   });
 }

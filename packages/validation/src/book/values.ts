@@ -549,7 +549,20 @@ const decimalText = (value: ReturnType<typeof D>, places: number): string => {
 };
 
 /** Shares of a whole, which is all they can be: what we own, and what a fund takes or gives first. */
-const OF_THE_WHOLE = new Set(['ownership', 'managementFee', 'carriedInterest', 'preferredReturn']);
+const OF_THE_WHOLE = new Set([
+  'ownership',
+  'managementFee',
+  'carriedInterest',
+  'preferredReturn',
+  'offeredFee',
+  'offeredCarry',
+  'offeredCostShare',
+]);
+/** What a fee is asked for each year, as a share. */
+const FEES = new Set(['managementFee', 'offeredFee']);
+/** The most a share can be; null for a return. A fund that invests again what came back passes 100%. */
+const mostOf = (field: string): number | null =>
+  OF_THE_WHOLE.has(field) ? 1 : field === 'investedShare' ? 2 : null;
 
 function readShare(field: BookField, cell: BookCell, style: ColumnStyle): CellReading {
   const { text, kind } = cell;
@@ -568,13 +581,15 @@ function readShare(field: BookField, cell: BookCell, style: ColumnStyle): CellRe
     if (style.share === null) return { value: null, question: 'percentStyle' };
     if (style.share === 'points') share = share.div(100);
   }
-  const whole = OF_THE_WHOLE.has(field.key);
-  if (whole ? share.gt(1) || share.isNegative() : share.lt(-1)) {
+  const most = mostOf(field.key);
+  if (most === null ? share.lt(-1) : share.gt(most) || share.isNegative()) {
+    // The file keeps 4.5 for a cell that shows 450%.
+    const shown = quoted(cell.percent ? `${decimalText(share.times(100), RATE_PLACES)}%` : text);
     return problem(
       'out_of_range',
-      whole
-        ? `${quoted(text)} is not a share between 0% and 100%. Put it right in the file, or leave the column out.`
-        : `${quoted(text)} is a return below minus 100%, which cannot be. Put it right in the file, or leave the column out.`,
+      most === null
+        ? `${shown} is a return below minus 100%, which cannot be. Put it right in the file, or leave the column out.`
+        : `${shown} is not a share between 0% and ${String(most * 100)}%. Put it right in the file, or leave the column out.`,
     );
   }
   return withNotes({ value: decimalText(share, RATE_PLACES) }, saidBeside(parts, text));
@@ -751,7 +766,7 @@ export function shareStyleOf(
     }
   }
   if (above + below === 0) return null;
-  if (above === 0) return fieldKey !== 'managementFee' || isFee ? 'fraction' : null;
+  if (above === 0) return !FEES.has(fieldKey) || isFee ? 'fraction' : null;
   if (below === 0 || OF_THE_WHOLE.has(fieldKey)) return 'points';
   if (above >= below * 2) return 'points';
   return below >= above * 2 ? 'fraction' : null;
@@ -1047,11 +1062,16 @@ const NOT_EXITED = new Set(
 
 const NOT_DATE = 'Write it as 2026-09-30 or 30 Sep 2026.';
 
+/** A day somebody expects is known only so well: a month, a quarter or a year stands for its last day. */
+const EXPECTED_DAYS: ReadonlySet<string> = new Set(['expectedClose', 'nextRaise']);
+export const isExpected = ({ key }: Pick<BookField, 'key'>): boolean => EXPECTED_DAYS.has(key);
+
 function readDate(field: BookField, cell: BookCell, style: ColumnStyle): CellReading {
   const { text, kind, shown } = cell;
   if (kind === 'error') return errorCell(text);
   const quarter = field.type === 'quarter_end';
-  const takesPeriod = quarter || field.key === 'asOf';
+  const isOfFigures = quarter || field.key === 'asOf';
+  const takesPeriod = isOfFigures || isExpected(field);
   const lastDayOf = (day: string, said: string): CellReading => ({
     value: day,
     notes: [
@@ -1107,7 +1127,7 @@ function readDate(field: BookField, cell: BookCell, style: ColumnStyle): CellRea
     const ofYear = kind === 'flag' ? null : dayOfNoYear(bare);
     if (ofYear === null)
       return problem('not_date', `${quoted(text)} is not a date this can read. ${NOT_DATE}`);
-    if (!takesPeriod || style.upTo === undefined)
+    if (!isOfFigures || style.upTo === undefined)
       return problem('no_year', `${quoted(text)} names no year. ${NOT_DATE}`);
     const day = lastTime(ofYear, style.upTo.day);
     const read = settle(day);

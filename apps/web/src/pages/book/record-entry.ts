@@ -33,11 +33,27 @@ export type SaidNames = Readonly<Record<string, string | null>>;
 const ASKED_ONCE: Readonly<Partial<Record<BookKind, readonly string[]>>> = {
   deal: ['stage', 'note'],
 };
+/**
+ * How a deal ended. One that is on record is passed and closed on its page, so its form asks for
+ * none of this until it is over: then the answer it was brought in with can be put right.
+ */
+const HOW_IT_ENDED: readonly string[] = [
+  'outcome',
+  'decidedOn',
+  'passReason',
+  'askedAmount',
+  'receivedAmount',
+];
+
+/** Whether a form for a record on record still asks for a field. */
+const isStillAsked = (kind: BookKind, { values }: BookRecord, key: string): boolean =>
+  ASKED_ONCE[kind]?.includes(key) !== true &&
+  !(kind === 'deal' && HOW_IT_ENDED.includes(key) && (values.outcome ?? null) === null);
 
 /** The fields a form asks for: those the kind, or the record it changes, has a place for and nothing has settled. */
 export const fieldsShown = (kind: BookKind, fixed: Facts, record: BookRecord | null): BookField[] =>
   fieldsUsed(kind, record === null ? [] : [record]).filter(
-    ({ key }) => !(key in fixed) && (record === null || ASKED_ONCE[kind]?.includes(key) !== true),
+    ({ key }) => !(key in fixed) && (record === null || isStillAsked(kind, record, key)),
   );
 
 /**

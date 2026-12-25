@@ -72,7 +72,7 @@ Sample Clinic Software | Mock Ridge Capital | 640 | 200 | 40 | IC | 2026-09-30`)
   it('knows the words for what is of the whole deal, and for what is on offer', () => {
     expect(
       allOf(
-        'Deal size | Target size | Expected size | EV | Total equity | Equity need | Equity required | Equity raise | Round size',
+        'Deal size | Target size | Expected size | EV | Total equity | Equity need | Equity required | Equity raise',
       ),
     ).toEqual([WHOLE]);
     expect(
@@ -80,6 +80,24 @@ Sample Clinic Software | Mock Ridge Capital | 640 | 200 | 40 | IC | 2026-09-30`)
         'Available | Amount available | Co-invest available | Available co-invest | Co-invest size | Co-invest opportunity ($mm) | Equity available | Target co-invest size | Co-invest on offer',
       ),
     ).toEqual([ON_OFFER]);
+  });
+
+  it('keeps the size of the round and what we were offered under their own names', () => {
+    expect(allOf('Round size | Raise size | Total raise')).toEqual(['roundSize strong']);
+    expect(allOf('Offered to us | Amount offered | Available to us')).toEqual([
+      'offeredAmount strong',
+    ]);
+    // Beside either of them a "Co-invest" is as likely what all investors can have.
+    for (const beside of ['Round size ($m)', 'Offered to us ($m)']) {
+      const { rows, said } = amountsOf(`
+Deal | Sponsor | ${beside} | Co-invest ($m) | Stage | Received
+Trial Birch Holdings | Example Growth Partners | 500 | 125 | Closing | 2026-08-14
+Sample Clinic Software | Mock Ridge Capital | 1,250 | 200 | IC | 2026-09-30`);
+      expect(rows, beside).toEqual(['2: none  USD', '3: none  USD']);
+      expect(said, beside).toEqual([
+        `warning D1: Column D, "Co-invest ($m)", is not read: ${OPEN}. It holds 2 cells.`,
+      ]);
+    }
   });
 
   it('takes nothing from an equity or a co-invest beside the size of the deal, and says how to', () => {

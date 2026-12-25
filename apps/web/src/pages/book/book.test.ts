@@ -46,6 +46,7 @@ import {
   valueText,
   wasWords,
   whatItIs,
+  whyForApprover,
 } from './book.js';
 import { thingsToSettle } from './settle.js';
 
@@ -563,6 +564,17 @@ describe('what can be added', () => {
     const forApprover = addable(rows, ['operations', 'approver']);
     expect(forApprover.rows.map((r) => r.row)).toEqual([5, 6, 8]);
     expect(forApprover.forApprover).toEqual([]);
+  });
+
+  it('leaves a restricted name for an approver, and says which rows wait for which reason', () => {
+    const name = row({ row: 10, kind: 'restricted_name' });
+    const left = addable([...rows, name], ['operations', 'deal_team']).forApprover;
+    expect(left.map((r) => r.row)).toEqual([8, 10]);
+    expect(whyForApprover(left)).toEqual({
+      locked: [locked],
+      ofKind: [{ n: 1, words: '1 restricted name' }],
+    });
+    expect(addable([name], ['approver']).rows).toEqual([name]);
   });
 
   it('leaves a base case for the deal team, which alone records one', () => {

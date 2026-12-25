@@ -344,6 +344,8 @@ function controlsDataset(): ParsedSyntheticDataset {
     intakeFiles: [],
     securityClasses: [],
     classListStatements: [],
+    nextOfDeals: [],
+    nextOfFunds: [],
   };
 }
 
@@ -1282,5 +1284,73 @@ describe('the seed loader and the classes of shares (migrations 0060 to 0062)', 
       securityClasses: [],
       classListStatements: [],
     });
+  });
+});
+
+describe('the seed loader and what comes next (migration 0108)', () => {
+  const read = async (raw: SyntheticDataset): Promise<unknown> => {
+    const handle = await createTestDb();
+    try {
+      await loadSyntheticDataset(handle, raw);
+      return await handle.query(
+        `select o.answer_by::text as answer_by, o.expected_close::text as expected_close,
+           o.next_step, o.parked_until::text as parked_until, f.next_raise_on::text as next_raise_on,
+           f.invested_share::text as invested_share, f.wanted_to_see
+         from deal.opportunity o join core.sponsor_fund f on f.id = o.sponsor_fund_id`,
+      );
+    } finally {
+      await handle.close();
+    }
+  };
+
+  it('lays what is said onto the deal and the fund it is said of', async () => {
+    const said: SyntheticDataset = {
+      ...controlsDataset(),
+      nextOfDeals: [
+        {
+          opportunityId: OPPORTUNITY,
+          answerBy: null,
+          expectedClose: '2025-07-15',
+          nextStep: 'Confirm the wire instructions',
+          parkedUntil: null,
+        },
+      ],
+      nextOfFunds: [
+        {
+          sponsorFundId: SPONSOR_FUND,
+          nextRaiseOn: '2026-03-01',
+          investedShare: '0.72',
+          investedAsOf: '2025-03-31',
+          decidedBy: 'Head One',
+          wantedToSee: 'Two exits',
+        },
+      ],
+    };
+    expect(await read(said)).toEqual([
+      {
+        answer_by: null,
+        expected_close: '2025-07-15',
+        next_step: 'Confirm the wire instructions',
+        parked_until: null,
+        next_raise_on: '2026-03-01',
+        invested_share: '0.72000000',
+        wanted_to_see: 'Two exits',
+      },
+    ]);
+  });
+
+  it('loads a dataset made before it, whose deals and funds say nothing', async () => {
+    const { nextOfDeals: _deals, nextOfFunds: _funds, ...before } = controlsDataset();
+    expect(await read(before)).toEqual([
+      {
+        answer_by: null,
+        expected_close: null,
+        next_step: null,
+        parked_until: null,
+        next_raise_on: null,
+        invested_share: null,
+        wanted_to_see: null,
+      },
+    ]);
   });
 });

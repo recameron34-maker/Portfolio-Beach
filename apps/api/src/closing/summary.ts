@@ -124,6 +124,8 @@ export async function loadClosingItems(
       documentId: item.documentId,
       status: item.status,
       waivedReason: item.waivedReason,
+      signedBy: item.signedBy,
+      signedOn: item.signedOn,
     })
     .from(item)
     .where(eq(item.closingId, closingId))
@@ -139,6 +141,8 @@ export async function loadClosingItems(
       documentId: r.documentId,
       status: closingItemStatus.parse(r.status),
       waivedReason: r.waivedReason,
+      signedBy: r.signedBy,
+      signedOn: r.signedOn,
     }));
 }
 

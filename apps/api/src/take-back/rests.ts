@@ -12,6 +12,7 @@ import { saidByOthers, textOf } from './said.js';
 import { keyOf, mayBeTakenOut, partsOfKey } from './tables.js';
 import type { RowKey } from './tables.js';
 import { enteredUnder } from './under.js';
+import type { Under } from './under.js';
 
 /*
  * What later work rests on what a file wrote (decision 0041 D39): anything on record that names a
@@ -589,12 +590,17 @@ export async function whatRests(tx: Tx, fileId: string, all: Written): Promise<R
         ],
   );
   const { since: enteredSince, tied } = await enteredUnder(tx, written);
-  const under = enteredSince.map(({ on, table, id, at }): Rest => {
+  const restSince = ({ on, table, id, at }: Under): Rest => {
     const join = written.joins.find((one) => one.at === at);
     return join === undefined
       ? { on, table, id, fileId: fileAt.get(at) ?? null }
       : byJoin(on, join.id);
-  });
+  };
+  const under = enteredSince.map(restSince);
+  // Of what says something only together, a part was given another value since (together.ts).
+  const bound = [...changed.values()].flatMap(({ key, table, id, boundSince: at }) =>
+    at === null ? [] : [restSince({ on: key, table, id, at })],
+  );
   for (const [key, keys] of tied) together.set(key, [...(together.get(key) ?? []), ...keys]);
   const everyRow: (Row | ChangedRow)[] = [...added.values(), ...changed.values()];
   const about = await positionsOf(tx, everyRow);
@@ -608,6 +614,7 @@ export async function whatRests(tx: Tx, fileId: string, all: Written): Promise<R
       ...naming,
       ...since,
       ...under,
+      ...bound,
       ...saidToo,
       ...(await plansSince(tx, written)),
       ...(await preparedValues(tx, about, written)),

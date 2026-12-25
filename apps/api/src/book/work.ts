@@ -168,16 +168,28 @@ export class Work {
     });
   }
 
-  /** One event for each row that brings facts of the record, with each fact before and after. */
-  changeEvents(action: string, entity: NamedKind, id: string, facts: readonly NewFact[]): void {
+  /**
+   * One event for each row that brings facts of the record, with each fact before and after. What
+   * was written with them and stands in no row is told with the last of them.
+   */
+  changeEvents(
+    action: string,
+    entity: NamedKind,
+    id: string,
+    facts: readonly NewFact[],
+    along: Readonly<Record<string, Change>> = {},
+  ): void {
     const byRow = new Map<ApprovedRow, Record<string, Change>>();
     for (const { write, row } of facts) {
       const details = byRow.get(row) ?? {};
       details[write.field] = { before: write.before, after: write.after };
       byRow.set(row, details);
     }
-    for (const [row, details] of byRow)
-      this.event(action, entity, id, row, forTheTrail(entity, details));
+    const last = facts.at(-1)?.row;
+    for (const [row, details] of byRow) {
+      const told = row === last ? { ...details, ...along } : details;
+      this.event(action, entity, id, row, forTheTrail(entity, told));
+    }
   }
 
   /** For what is written by a part of the app that has its own events: they join the others, with the reason. */
@@ -215,13 +227,14 @@ function dependsOn(entity: Entity): Entity[] {
     case 'client_record':
       return named(entity.client);
     case 'deal':
-      return named(entity.sponsor, entity.fund);
+      return named(entity.sponsor, entity.fund, entity.previousFund);
     case 'security_class':
       return [entity.position];
     case 'vehicle':
     case 'sponsor':
     case 'company':
     case 'client':
+    case 'restricted_name':
       return [];
   }
 }

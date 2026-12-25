@@ -4,13 +4,9 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Label, Option } from '@fluentui/react-components';
 import { Add16Regular } from '@fluentui/react-icons';
-import type {
-  DealStage,
-  OpportunityBoardRow,
-  OpportunityPage,
-  OpportunityRow,
-} from '@pb/contracts';
+import type { DealStage, OpportunityBoardRow, OpportunityRow } from '@pb/contracts';
 import { dealStageMachine } from '@pb/workflows';
+import { PIPELINE_TABS } from '../../app/nav.js';
 import { meQuery } from '../../app/queries.js';
 import { FilterField } from '../../components/FilterFields.js';
 import { ListBar } from '../../components/ListBar.js';
@@ -29,18 +25,19 @@ import {
   PageSkeleton,
   SectionHeader,
   Subhead,
+  TabNav,
 } from '../../components/ui.js';
 import { WorkflowSpec } from '../../components/WorkflowSpec.js';
 import { formatMoneyMIn, labelOf, MISSING, plural } from '../../lib/format.js';
 import { useListAddress } from '../../lib/list-address.js';
 import { humanizeState } from '../../lib/states.js';
-import { everyRow, isBehind } from '../../lib/pages.js';
+import { isBehind } from '../../lib/pages.js';
 import { tableFile, underFilters } from '../../lib/table-file.js';
 import { blockedTitle } from '../../lib/workflow.js';
 import { balanceTiles } from '../../lib/tiles.js';
 import { AddFilesLine } from '../book/AddFilesLine.js';
-import { opportunitiesPage, opportunitiesQuery } from './api.js';
-import { PassLog } from './PassLog.js';
+import { everyOpportunityQuery, opportunitiesFoundQuery } from './api.js';
+import { DueLine } from './DealNext.js';
 import {
   agingHint,
   broughtInHint,
@@ -53,6 +50,7 @@ import {
   fitFlagText,
   groupByStage,
   isAging,
+  isUndated,
   mayUse,
   ownerOptions,
   PIPELINE_ROLES,
@@ -62,9 +60,9 @@ import {
 import './pipeline.css';
 
 const META =
-  'Every deal from first look to close: one column a stage in flight, then the closed deals. Passed deals keep their reason code in the pass log, searched by name, sponsor, reason and date.';
+  'Every deal from first look to close: one column a stage in flight, with the deal that is due first on top, then the closed deals. The deals we passed on stand under Decisions with their reason.';
 
-/** The stages drawn as columns, Sourced through Closing; Closed and Passed follow the board as a table. */
+/** The stages drawn as columns, Sourced through Closing; closed deals follow as a table, passed ones stand under Decisions. */
 const BOARD_STAGES: readonly DealStage[] = STAGES.filter((s) => s !== 'Closed' && s !== 'Passed');
 
 /** The deals as the page draws them, and as its file lists them: stage by stage, then the closed ones. */
@@ -125,10 +123,11 @@ function DaysInStage({ row }: { row: OpportunityRow }): ReactNode {
 
 /**
  * A deal on the board: the same rows on every card, in the same order, so cards compare down a
- * column: the deal, the company, the sponsor and fund, the deal type, the deal lead, then the
- * figures (the target on the left, the days in stage on the right), and last the fund-fit flag
- * when the API answered one (a draft measure, decision 0033). Each line wraps rather than being
- * cut short, so nothing on a card is lost at any width. The whole card opens the deal.
+ * column: the deal, what it is due first and its next step where they are on record, the company,
+ * the sponsor and fund, the deal type, the deal lead, then the figures (the target on the left, the
+ * days in stage on the right), and last the fund-fit flag when the API answered one (a draft
+ * measure, decision 0033). Each line wraps rather than being cut short, so nothing on a card is
+ * lost at any width. The whole card opens the deal.
  */
 function OpportunityCard({ row }: { row: OpportunityBoardRow }): ReactNode {
   const flag = fitFlagText(row.fitFlags);
@@ -142,6 +141,16 @@ function OpportunityCard({ row }: { row: OpportunityBoardRow }): ReactNode {
       <Link className="pb-pipe-card-name" to="/pipeline/$id" params={{ id: row.id }}>
         {row.name}
       </Link>
+      {row.due === null ? null : (
+        <span className="pb-pipe-card-line" data-testid="card-due">
+          <DueLine due={row.due} />
+        </span>
+      )}
+      {row.nextStep === null ? null : (
+        <span className="pb-pipe-card-line" data-testid="card-next">
+          Next: {row.nextStep}
+        </span>
+      )}
       <span className="pb-pipe-card-line">{row.companyName}</span>
       <span className="pb-pipe-card-line">{sponsorText(row)}</span>
       <span className="pb-pipe-card-line">{labelOf(row.dealType)}</span>
@@ -196,9 +205,10 @@ function Column({
 
 /**
  * The closed deals, with the fields of a card, as one open table after the board; the passed ones
- * are the pass log. A deal's days count from the move to Closed, not from the closing's close
+ * stand under Decisions. A deal's days count from the move to Closed, not from the closing's close
  * date, which can differ, and a deal closed years ago is not stalled: the column says what it
- * counts. A deal with no target commitment shows the placeholder with its reason.
+ * counts. A deal brought in finished counts from its decision, and one without a decision date has
+ * no days. A deal with no target commitment shows the placeholder with its reason.
  */
 function ClosedTable({ rows }: { rows: readonly OpportunityRow[] }): ReactNode {
   return (
@@ -214,7 +224,7 @@ function ClosedTable({ rows }: { rows: readonly OpportunityRow[] }): ReactNode {
               <th>Deal type</th>
               <th className="num">Target</th>
               <th>Deal lead</th>
-              <th className="num">Days since moved to Closed</th>
+              <th className="num">Days since closed</th>
             </tr>
           </thead>
           <tbody>
@@ -237,7 +247,14 @@ function ClosedTable({ rows }: { rows: readonly OpportunityRow[] }): ReactNode {
                   <NumCell>{formatMoneyMIn(r.targetCommitment, r.currency)}</NumCell>
                 )}
                 <td className="pb-nowrap">{r.owner === null ? 'No deal lead' : r.owner.name}</td>
-                <NumCell>{String(r.daysInStage)}</NumCell>
+                {isUndated(r) ? (
+                  <td className="num is-missing">
+                    <span aria-hidden="true">{MISSING}</span>
+                    <span className="pb-cell-sub">No decision date</span>
+                  </td>
+                ) : (
+                  <NumCell>{String(r.daysInStage)}</NumCell>
+                )}
               </tr>
             ))}
           </tbody>
@@ -266,34 +283,40 @@ function counts(rows: readonly OpportunityRow[]): Counts {
   return c;
 }
 
-function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[] }): ReactNode {
+function Board({
+  deals,
+  roles,
+}: {
+  deals: readonly OpportunityBoardRow[];
+  roles: readonly string[];
+}): ReactNode {
   const navigate = useNavigate();
   const [address, narrowBy] = useListAddress('deals');
-  const search = { q: address.q };
-  // With no words this is the page itself, asked once: the tiles count every deal either way.
+  // With no words these are the deals themselves, asked once: the tiles count every deal either way.
   const found = useQuery({
-    ...opportunitiesQuery(search),
+    ...opportunitiesFoundQuery(address.q),
     placeholderData: keepPreviousData,
   });
-  const shown = found.data ?? page;
   const canCreate = mayUse(roles, PIPELINE_ROLES.createOpportunity);
   const newBlocked = blockedTitle({ allowed: canCreate, roles: PIPELINE_ROLES.createOpportunity });
   const newReasonId = useId();
-  // The card draws the deals in flight and the closed ones; the passed ones are the pass log's, so
-  // neither the card's count nor its filters read them.
-  const drawn = page.items.filter((r) => r.stage !== 'Passed');
-  const board = (deals: readonly OpportunityBoardRow[]): OpportunityBoardRow[] =>
-    filterOpportunities(
-      deals.filter((r) => r.stage !== 'Passed'),
-      address,
-    );
-  const rows = board(shown.items);
+  // The card draws the deals in flight and the closed ones; the passed ones stand under Decisions,
+  // so neither the card's count nor its filters read them.
+  const onBoard = (every: readonly OpportunityBoardRow[]): OpportunityBoardRow[] =>
+    every.filter((r) => r.stage !== 'Passed');
+  const drawn = onBoard(deals);
+  const asked = found.data?.items ?? deals;
+  const rows = filterOpportunities(onBoard(asked), address);
+  // Of those the words find, once they are found: until then every deal there is stands here.
+  const passedToo =
+    address.q === undefined || found.data === undefined
+      ? 0
+      : filterOpportunities(found.data.items, address).length - rows.length;
   const { columns, closed } = drawnOf(rows);
   const owners = ownerOptions(drawn);
   const dealTypes = dealTypeOptions(drawn);
   const owner = owners.find((o) => o.id === address.lead);
-  const c = counts(page.items);
-  const partial = page.nextCursor !== null;
+  const c = counts(deals);
   return (
     <>
       <PageHeader
@@ -322,27 +345,17 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
           </>
         }
       />
+      <TabNav label="Pipeline" items={PIPELINE_TABS} />
       <div ref={balanceTiles} className="pb-tiles" data-testid="pipeline-tiles">
-        <CountTile
-          label="In pipeline"
-          count={c.live}
-          hint="Sourced through Closing"
-          partial={partial}
-        />
+        <CountTile label="In pipeline" count={c.live} hint="Sourced through Closing" />
         <CountTile
           label="Aging"
           count={c.aging}
           hint="Longer in a stage than its guide"
           tone={c.aging > 0 ? 'watch' : undefined}
-          partial={partial}
         />
-        <CountTile
-          label="At closing"
-          count={c.closing}
-          hint="Checklist and tie-out in progress"
-          partial={partial}
-        />
-        <CountTile label="Passed" count={c.passed} hint="With a reason code" partial={partial} />
+        <CountTile label="At closing" count={c.closing} hint="Checklist and tie-out in progress" />
+        <CountTile label="Passed" count={c.passed} hint="With their reason under Decisions" />
       </div>
       <Card testId="pipeline-card">
         <SectionHeader
@@ -358,12 +371,7 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
               : tableFile(
                   'deals',
                   BOARD_FILE,
-                  async () => {
-                    const every = drawnOf(
-                      board(await everyRow([shown], (cursor) => opportunitiesPage(search, cursor))),
-                    );
-                    return [...every.columns.values(), every.closed].flat();
-                  },
+                  [...columns.values(), closed].flat(),
                   underFilters('deals', address, { lead: () => owner?.name }),
                 )
           }
@@ -405,7 +413,7 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
             errorTitle="The search could not be done"
             testId="pipeline-search-unavailable"
           />
-        ) : page.items.length === 0 ? (
+        ) : deals.length === 0 ? (
           <>
             <EmptyState
               title="No opportunities yet"
@@ -417,7 +425,7 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
         ) : drawn.length === 0 ? (
           <EmptyState
             title="No deal is in flight or closed"
-            detail="Every deal on record was passed: the pass log below lists them."
+            detail="Every deal on record was passed: Decisions lists them with their reason."
             testId="pipeline-empty"
           />
         ) : rows.length === 0 ? (
@@ -441,14 +449,19 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
             {closed.length === 0 ? null : <ClosedTable rows={closed} />}
           </>
         )}
-        {partial ? (
-          <p className="pb-meta pb-pipe-note" data-testid="pipeline-truncated">
-            Showing the first {page.items.length} deals; more exist, so the counts above read{' '}
-            {MISSING}.
+        {address.q === undefined || passedToo === 0 ? null : (
+          <p className="pb-meta pb-pipe-note" data-testid="pipeline-passed-too">
+            {passedToo === 1
+              ? 'One deal we passed on matches too'
+              : `${passedToo} deals we passed on match too`}
+            : see{' '}
+            <Link to="/pipeline/decisions" search={{ q: address.q, decision: 'passed' }}>
+              Decisions
+            </Link>
+            .
           </p>
-        ) : null}
+        )}
       </Card>
-      <PassLog />
       <WorkflowSpec
         machine={dealStageMachine}
         title="Deal stages"
@@ -463,12 +476,12 @@ function Board({ page, roles }: { page: OpportunityPage; roles: readonly string[
  * The pipeline board (docs/04 M5): one column per live stage in the order of docs/18 section 4, a
  * card per deal with its days in stage against the aging guide, then the closed deals as a table
  * with the same fields; filters by deal lead and deal type over both, the way in to a new
- * opportunity for the deal team, the pass log with its search, and how a deal moves between
- * stages, folded.
+ * opportunity for the deal team, and how a deal moves between stages, folded. The deals that were
+ * passed stand under Decisions.
  */
 export function PipelinePage(): ReactNode {
   const me = useQuery(meQuery);
-  const board = useQuery(opportunitiesQuery({ q: undefined }));
+  const board = useQuery(everyOpportunityQuery);
   if (board.isPending) return <PageSkeleton tiles={4} rows={8} />;
   if (board.isError) {
     return (
@@ -484,5 +497,5 @@ export function PipelinePage(): ReactNode {
       </>
     );
   }
-  return <Board page={board.data} roles={me.data?.roles ?? []} />;
+  return <Board deals={board.data.items} roles={me.data?.roles ?? []} />;
 }

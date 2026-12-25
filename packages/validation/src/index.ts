@@ -26,6 +26,7 @@ export * from './book/value-kinds.js';
 export * from './book/security-terms.js';
 export {
   ENTRY_EXPLAINS,
+  SECOND_WAY,
   entryHeading,
   laterColumnsOf,
   laterSheets,
@@ -38,7 +39,6 @@ export { COUNTRY_NAMES, countryNameOf, countryOf } from './book/countries.js';
 export { placeOf } from './book/cities.js';
 export type { Place } from './book/cities.js';
 export * from './book/grids.js';
-export { SECOND_WAY } from './book/entry-workbook.js';
 export { typedAnswer } from './book/answer.js';
 export type { TypedAnswer } from './book/answer.js';
 export { BOOK_ANSWERS, answerTo, scaleOf } from './book/questions.js';

@@ -497,8 +497,8 @@ const FILES: readonly Kept[] = [
         G EV ($m): none
         H Our size ($m): targetCommitment
         I Rec’d: receivedDate
-        J Exp. close: none
-        K Status / next step: none
+        J Exp. close: expectedClose
+        K Status / next step: nextStep
         currency is USD, from the heading in H3
         not row 1: It stands over the table.
         not row 2: It is empty.
@@ -506,18 +506,17 @@ const FILES: readonly Kept[] = [
         not row 7: It is a heading over the rows under it, and says how far they are, not what they are of.
         note F3: Column F, "Type", is read as the deal type. Check that this is right.
         note G3: Column G, "EV ($m)", is not read: it is the size of the whole deal, not our part of it.
-        note J3: Column J, "Exp. close", is not read: the pipeline keeps the stage a deal is at, not what may come next.
-        note K3: Column K, "Status / next step", is not read: the pipeline keeps the stage a deal is at, not what may come next.
         note: Column E: "US" is read as North America.
         note: Column F: "Co-invest" is read as Co-investment (equity). 1 more cell is like it.
+        note: Column J: "Q1 2027" is read as its last day, Mar 31, 2027. 1 more cell is like it.
         note: Column D: "Industrial tech" is read as Industrials.
         note: Column E: "UK" is read as Europe.
         note: Column E: "DACH" is read as Europe.
         note: Column F: "CV" is read as Continuation vehicle (single asset).
-        row 5 deal: name Project Maple A5, company Trial Maple Co B5, sponsor Example Growth Partners C5, sector sector.software D5, geography geography.north_america E5, dealType deal_type.co_invest_equity F5, targetCommitment none H5, receivedDate 2026-11-03 I5
+        row 5 deal: name Project Maple A5, company Trial Maple Co B5, sponsor Example Growth Partners C5, sector sector.software D5, geography geography.north_america E5, dealType deal_type.co_invest_equity F5, targetCommitment none H5, receivedDate 2026-11-03 I5, expectedClose 2027-03-31 J5, nextStep IC memo K5
           warning H5: "10-15" is not an amount this can read. Put one number in the cell, or leave it empty.
-        row 6 deal: name Project Birch A6, company Trial Birch Ltd B6, sponsor Example Capital C6, sector sector.industrials D6, geography geography.europe E6, dealType deal_type.co_invest_equity F6, targetCommitment 15000000.00 H6, receivedDate 2026-11-20 I6, currency USD
-        row 8 deal: name Project Ash A8, company Trial Ash Group B8, sponsor Example Capital C8, sector sector.healthcare D8, geography geography.europe E8, dealType deal_type.cv_single_asset F8, targetCommitment none H8, receivedDate 2026-12-01 I8
+        row 6 deal: name Project Birch A6, company Trial Birch Ltd B6, sponsor Example Capital C6, sector sector.industrials D6, geography geography.europe E6, dealType deal_type.co_invest_equity F6, targetCommitment 15000000.00 H6, receivedDate 2026-11-20 I6, expectedClose 2027-03-31 J6, nextStep Call Friday K6, currency USD
+        row 8 deal: name Project Ash A8, company Trial Ash Group B8, sponsor Example Capital C8, sector sector.healthcare D8, geography geography.europe E8, dealType deal_type.cv_single_asset F8, targetCommitment none H8, receivedDate 2026-12-01 I8, expectedClose none, nextStep none
     `,
   },
   {

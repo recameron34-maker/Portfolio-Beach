@@ -545,6 +545,29 @@ export async function fetchDocumentFile(
   };
 }
 
+/** The name a file is sent under (RFC 6266): the full one where a plain one could not hold it. */
+function nameOfFile(disposition: string | null): string | null {
+  const full = /filename\*=UTF-8''([^;]+)/i.exec(disposition ?? '')?.[1];
+  if (full !== undefined) return decodeURIComponent(full);
+  return /filename="([^"]+)"/i.exec(disposition ?? '')?.[1] ?? null;
+}
+
+export interface NamedFile {
+  bytes: Uint8Array;
+  mediaType: string;
+  fileName: string;
+}
+
+/** A file the API makes when it is asked for, under the name the API gives it. */
+export async function fetchNamedFile(path: string, fallbackName: string): Promise<NamedFile> {
+  const res = await fetchRaw(path, '*/*');
+  return {
+    bytes: reportFileBytes.parse(new Uint8Array(await res.arrayBuffer())),
+    mediaType: res.headers.get('content-type') ?? UNKNOWN_MEDIA_TYPE,
+    fileName: nameOfFile(res.headers.get('content-disposition')) ?? fallbackName,
+  };
+}
+
 /** The same as a file of this tab, for the paper beside its figures. */
 export const fetchDocumentPaper = async (id: string): Promise<Blob> =>
   new Blob([(await fetchDocumentFile(id)).bytes as BlobPart]);

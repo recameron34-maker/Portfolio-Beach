@@ -141,19 +141,23 @@ describe('what stands on a day', () => {
       '2025-07-31 close Project Sample done',
     );
     expect(brief(closeDay({ ...closing, state: 'Open', dealStage: null }))).toContain('open');
-    expect(closeDay({ ...closing, state: 'Open', dealStage: 'Passed' })).toBeNull();
+    // One that was passed, or begins again at an earlier stage, keeps it on record and closes on no day of it.
+    for (const dealStage of ['Passed', 'Diligence', 'Approved'] as const)
+      expect(closeDay({ ...closing, state: 'Open', dealStage }), dealStage).toBeNull();
   });
 
   it('is when a deal has to be answered and is expected to close, where somebody said so', () => {
     const deal = {
       id: 'd',
       about: about('Project Sample'),
+      stageEnteredOn: '2025-06-02',
       answerBy: '2025-07-10',
       expectedClose: '2025-08-29',
-      hasClosing: false,
+      parkedUntil: null,
+      closeDate: null,
     };
     const days = (over: Partial<Parameters<typeof dealDays>[0]>): (string | null)[] =>
-      dealDays({ ...deal, stage: 'Diligence', ...over }).map(brief);
+      dealDays({ ...deal, stage: 'Diligence', ...over }, '2025-06-30').map(brief);
     expect(days({})).toEqual([
       '2025-07-10 answer_by Project Sample open',
       '2025-08-29 expected_close Project Sample open',
@@ -163,11 +167,35 @@ describe('what stands on a day', () => {
       '2025-07-10 answer_by Project Sample done',
       '2025-08-29 expected_close Project Sample open',
     ]);
-    expect(days({ stage: 'Closing', hasClosing: true })).toEqual([
+    expect(days({ stage: 'Closing', closeDate: '2025-09-12' })).toEqual([
       '2025-07-10 answer_by Project Sample done',
     ]);
+    // The closing of a round before says nothing of this one.
+    expect(days({ closeDate: '2025-03-14' })).toEqual(days({}));
     expect(days({ stage: 'Passed' })).toEqual([]);
     expect(days({ answerBy: null, expectedClose: null })).toEqual([]);
+  });
+
+  it('is when a deal that was set aside is looked at again, until its stage has moved since', () => {
+    const deal = {
+      id: 'd',
+      about: about('Project Sample'),
+      stageEnteredOn: '2025-06-02',
+      answerBy: null,
+      expectedClose: null,
+      parkedUntil: '2025-09-15',
+      closeDate: null,
+    };
+    const days = (over: Partial<Parameters<typeof dealDays>[0]>, today = '2025-09-20') =>
+      dealDays({ ...deal, stage: 'Screening', ...over }, today).map(brief);
+    expect(days({})).toEqual(['2025-09-15 look_again Project Sample open']);
+    const moved = { stage: 'Diligence', stageEnteredOn: '2025-09-15' } as const;
+    expect(days(moved)).toEqual(['2025-09-15 look_again Project Sample done']);
+    expect(days(moved, '2025-09-10')).toEqual(['2025-09-15 look_again Project Sample open']);
+    expect(days({ stage: 'Closed', stageEnteredOn: '2025-08-01' })).toEqual([
+      '2025-09-15 look_again Project Sample done',
+    ]);
+    expect(days({ stage: 'Passed' })).toEqual([]);
   });
 
   it('is the papers of a quarter by the day and the kind they are due, how many and how many are out', () => {

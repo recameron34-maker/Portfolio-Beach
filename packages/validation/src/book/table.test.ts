@@ -222,6 +222,50 @@ describe('the row of headings', () => {
     expect(tablesOf(people)).toHaveLength(1);
   });
 
+  it('is not found again in a row whose cells are words that head a column on other lists', () => {
+    const pipeline = [
+      ['Deal', 'Company', 'Sponsor', 'Date received', 'Stage', 'Role', 'Next step'],
+      ['Project Alder', 'Trial Alder', 'Example Partners', '2026-03-02', 'IC', 'Lead', 'Follow up'],
+      [
+        'Project Birch',
+        'Trial Birch',
+        'Example Partners',
+        '2026-03-05',
+        'Term sheet',
+        '',
+        'Revisit',
+      ],
+      ['Project Cedar', 'Trial Cedar', 'Sample Capital', '2026-03-09', 'LOI', 'Lead', 'Decision'],
+      ['Project Dogwood', 'Trial Dogwood', 'Sample Capital', '2026-03-11', 'Offer', '', 'Deadline'],
+      ['Project Elm', 'Trial Elm', 'Sample Capital', '2026-03-12', 'Closing', 'Lead', 'Bid'],
+    ];
+    expect(seen(gridOf('Pipeline', pipeline))).toEqual([
+      expect.objectContaining({ name: 'Pipeline', header: 1, to: 6 }),
+    ]);
+  });
+
+  it('is not found in the initials of a person who goes, on a calendar of meetings', () => {
+    const meetings = [
+      ['Fund', 'Event', 'Start', 'End', 'City', 'LPAC seat', 'Going', 'RSVP by'],
+      ['Example Fund VII', 'Meeting', '2027-05-12', '2027-05-13', 'Boston', 'Yes', 'SA, TW', ''],
+      ['Mock Growth III', 'Meeting', '2027-04-20', '2027-04-21', 'Austin', '', 'DO', '2027-03-31'],
+      ['Demo Buyout II', 'LPAC call', '2027-02-24', '2027-02-24', '', 'Yes', 'DO', '2027-02-17'],
+      ['Sample Fund V', 'Meeting', 'tbc', '', 'Austin', 'No', 'SA', ''],
+    ];
+    expect(tablesOf(gridOf('2027', meetings))).toHaveLength(1);
+  });
+
+  it('is found by the next step beside a company, whatever else a list of open points has', () => {
+    const points = [
+      ['Open points'],
+      ['Written down after each meeting'],
+      ['Company', 'Topic', 'Said at', 'Place', 'Paper', 'Next step'],
+      ['Trial Alder', 'Budget', 'Board', 'Example City', 'Pack', 'Ask for the October figures'],
+      ['Trial Birch', 'Prices', 'Call', 'None', 'None', 'Send our view'],
+    ];
+    expect(seen(gridOf('Points', points))).toEqual([expect.objectContaining({ header: 3 })]);
+  });
+
   it('is not made up where there is none', () => {
     expect(tablesOf(gridOf('Notes', [['Read this first'], ['Fill in the yellow cells']]))).toEqual(
       [],

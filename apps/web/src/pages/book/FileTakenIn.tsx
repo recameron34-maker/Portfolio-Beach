@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Button } from '@fluentui/react-components';
 import { mayRecordKind } from '@pb/contracts';
 import type { BookCommandBody, BookFile, BookRow } from '@pb/contracts';
+import { BOOK_KIND_SPECS } from '@pb/validation';
 import { ApiError } from '../../api/client.js';
 import { previewMode, privateMode } from '../../app/env.js';
 import { fetchDocumentPaper, meQuery } from '../../app/queries.js';
@@ -39,6 +40,7 @@ import {
   rowsText,
   rowsToSettle,
   turnedDownBy,
+  whyForApprover,
 } from './book.js';
 import { CouldNotLoad, MayBeBehind, UntilKnown } from './CouldNotLoad.js';
 import { DownloadButton } from './DownloadButton.js';
@@ -279,9 +281,11 @@ function RowCommands({
       <PanelRefusal words={failed === null ? [] : [failed]} />
       {waiting && !ready ? (
         <p className="pb-meta">
-          {mayRecordKind(row.kind, roles)
-            ? `It changes a value that is locked, so it is added by the ${rolesLabel(BOOK_ROLES.unlock)} role, with a reason.`
-            : `A base case is added by the ${rolesLabel(['deal_team'])} role.`}
+          {!mayRecordKind(row.kind, roles)
+            ? `A base case is added by the ${rolesLabel(['deal_team'])} role.`
+            : changesLocked(row)
+              ? `It changes a value that is locked, so it is added by the ${rolesLabel(BOOK_ROLES.unlock)} role, with a reason.`
+              : `A ${lowerFirst(BOOK_KIND_SPECS[row.kind].label)} is added by the ${rolesLabel(BOOK_ROLES.unlock)} role.`}
         </p>
       ) : null}
       <span className="pb-actions">
@@ -468,6 +472,7 @@ function WhatIsLeft({
 }): ReactNode {
   const { pending, issue } = useCommands(file, { open: [], settled: () => Promise.resolve() });
   const { forApprover, forDealTeam } = addable(file.rows.filter(isWaiting), roles);
+  const { locked, ofKind } = whyForApprover(forApprover);
   const toSettle = rowsToSettle(file);
   // What is settled is added from the file as it is taken in then: the rows here stay as they were.
   const later = useOthersOfThisName(file, toSettle.length > 0 && canUse(roles, 'list')).find(
@@ -476,15 +481,20 @@ function WhatIsLeft({
   const down = turnedDownBy(toSettle, roles);
   return (
     <>
-      {forApprover.length === 0 ? null : (
+      {locked.length === 0 ? null : (
         <Notice tone="watch" testId="for-approver">
-          {rowsText(forApprover.length)}{' '}
-          {forApprover.length === 1
+          {rowsText(locked.length)}{' '}
+          {locked.length === 1
             ? 'changes a value that is locked. It is'
             : 'change values that are locked. They are'}{' '}
           added by the {rolesLabel(BOOK_ROLES.unlock)} role, with a reason.
         </Notice>
       )}
+      {ofKind.map(({ n, words }) => (
+        <Notice key={words} tone="watch" testId="for-approver-kind">
+          {words} {n === 1 ? 'is' : 'are'} added by the {rolesLabel(BOOK_ROLES.unlock)} role.
+        </Notice>
+      ))}
       {forDealTeam.length === 0 ? null : (
         <Notice tone="watch" testId="for-deal-team">
           {rowsText(forDealTeam.length)}{' '}

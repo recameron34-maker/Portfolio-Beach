@@ -41,6 +41,7 @@ import {
   staleIfMatch,
 } from './common.js';
 import type { SimContext } from './common.js';
+import { dueOf } from './deal-record.js';
 
 /**
  * The closing workflow (docs/04 M8, M22, docs/18 section 12, decision 0013) simulated the way
@@ -72,10 +73,12 @@ const ITEM_CODE = /^[a-z0-9_]{1,64}$/;
 
 /** The status moves an item command makes; a command from any other status is a 409. */
 const ITEM_MOVES: Record<
-  'receive' | 'waive' | 'reopen',
+  'receive' | 'sign' | 'waive' | 'reopen',
   { from: readonly string[]; to: ClosingItem['status'] }
 > = {
   receive: { from: ['open', 'waived'], to: 'received' },
+  // Who signed a paper that is in, said later or put right.
+  sign: { from: ['received'], to: 'received' },
   waive: { from: ['open'], to: 'waived' },
   reopen: { from: ['received', 'waived'], to: 'open' },
 };
@@ -193,6 +196,15 @@ function closingFor(
   return closing;
 }
 
+/** A closing on another day, and with it the day its deal is due to close. */
+function closeOn(ctx: SimContext, closing: SimClosing, closeDate: string): void {
+  closing.closeDate = closeDate;
+  const sim = ensureOpportunities(ctx.state, ctx.recordings).get(closing.opportunityId);
+  if (sim === undefined) return;
+  sim.row = { ...sim.row, due: dueOf(ctx, sim.row, sim.origin, closeDate) };
+  sim.changed = true;
+}
+
 /** GET /api/v1/closings/{id}: the record with its checklist, legal terms and the allocation tie-out. */
 export const closingRoute = defineSimRoute({
   method: 'GET',
@@ -211,7 +223,8 @@ export const closingRoute = defineSimRoute({
 
 /**
  * POST /api/v1/closings/{id}/items/{itemCode}/commands: receive (with a visible hub document),
- * waive (with a reason) or reopen one item; refused while the closing is confirmed.
+ * waive (with a reason) or reopen one item; refused while the closing is confirmed. sign says who
+ * signed a paper that is in and when, which changes nothing operations confirmed.
  */
 export const closingItemCommandRoute = defineSimRoute({
   method: 'POST',
@@ -227,8 +240,9 @@ export const closingItemCommandRoute = defineSimRoute({
     const item = ITEM_CODE.test(code) ? closing.items.find((i) => i.itemCode === code) : undefined;
     if (item === undefined)
       return problem(404, 'not-found', ITEM_NOT_FOUND, { instance, simulated: true });
-    if (closing.state === 'OpsConfirmed') return closingConfirmed(instance);
     const body = req.body;
+    if (closing.state === 'OpsConfirmed' && body.command !== 'sign')
+      return closingConfirmed(instance);
     const move = ITEM_MOVES[body.command];
     if (!move.from.includes(item.status))
       return problem(
@@ -246,8 +260,12 @@ export const closingItemCommandRoute = defineSimRoute({
         });
     }
     const before = item.status;
+    const isSigned = body.command === 'receive' || body.command === 'sign';
     item.status = move.to;
-    item.documentId = body.command === 'receive' ? body.documentId : null;
+    item.signedBy = isSigned ? (body.signedBy ?? null) : null;
+    item.signedOn = isSigned ? (body.signedOn ?? null) : null;
+    if (body.command !== 'sign')
+      item.documentId = body.command === 'receive' ? body.documentId : null;
     item.waivedReason = body.command === 'waive' ? body.reason : null;
     closing.changed = true;
     recordActivity(ctx, req.actor, {
@@ -293,7 +311,7 @@ export const closingCommandRoute = defineSimRoute({
       });
     if (body.command === 'changeCloseDate' && from === 'Open') {
       const before = closing.closeDate;
-      closing.closeDate = body.closeDate;
+      closeOn(ctx, closing, body.closeDate);
       closing.rowVersion += 1;
       closing.changed = true;
       recordActivity(ctx, req.actor, {
@@ -336,7 +354,7 @@ export const closingCommandRoute = defineSimRoute({
       closing.opsConfirmedBy = personOf(req.actor);
       closing.opsConfirmedAt = ctx.env.now();
     } else {
-      if (body.command === 'changeCloseDate') closing.closeDate = body.closeDate;
+      if (body.command === 'changeCloseDate') closeOn(ctx, closing, body.closeDate);
       closing.opsConfirmedBy = null;
       closing.opsConfirmedAt = null;
     }

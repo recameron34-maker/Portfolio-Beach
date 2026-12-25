@@ -22,7 +22,7 @@ import { dialogSurfaceMotion, useReducedMotion } from '../../components/motion.j
 import { formatDateTime, joinList, plural } from '../../lib/format.js';
 import { useActionLog } from '../../lib/workflow.js';
 import type { ActionLog } from '../../lib/workflow.js';
-import { COMMENTS, commentsOn, isAskedFor } from './anchors.js';
+import { COMMENTS, commentsOn, isAskedFor, useAskedPart } from './anchors.js';
 import { commentsQuery, openComments, peopleQuery, useAddComment } from './api.js';
 import { namedIn, namesNobody, namingAt, peopleFor, tooManyNamed, withName } from './mentions.js';
 import './work.css';
@@ -271,12 +271,7 @@ export function RecordComments({ about: { entity, id } }: { about: RecordKey }):
   // A page may hand in all it knows of the record: a request names it by its kind and id alone.
   const about = { entity, id };
   const q = useComments(about);
-  const read = q.data !== undefined;
-  useEffect(() => {
-    // The comments come after the page does, so the address could not lead to them by itself.
-    if (read && isAskedFor(COMMENTS))
-      document.getElementById(COMMENTS)?.scrollIntoView({ block: 'start' });
-  }, [read]);
+  useAskedPart(q.data !== undefined);
   if (q.error instanceof ApiError && (q.error.status === 403 || q.error.status === 404))
     return null;
   const count = q.data?.items.length ?? 0;

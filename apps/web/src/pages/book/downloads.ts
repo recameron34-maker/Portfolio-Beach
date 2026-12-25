@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { LISTS, WORKBOOK_MEDIA_TYPE } from '@pb/contracts';
 import type { BookFile, BookKind, BookRecord, ExportCommand, MissingData } from '@pb/contracts';
-import { BOOK_KIND_ORDER, BOOK_KIND_SPECS } from '@pb/validation';
+import { BOOK_KIND_SPECS } from '@pb/validation';
 import type { FileFacts } from '@pb/report-engine';
 import { describeActionError } from '../../app/mutations.js';
 import { taxonomyQuery } from '../../app/queries.js';
@@ -63,13 +63,17 @@ async function facts(
 type Everything = readonly (readonly [BookKind, readonly BookRecord[]])[];
 
 /**
- * Everything on record, asked for again when it is wanted. A workbook that is missing a kind would
- * look like all there is, so when one cannot be loaded none is made.
+ * Everything on record of the kinds the person reads, asked for again when it is wanted. A workbook
+ * that is missing a kind would look like all there is, so when one cannot be loaded none is made;
+ * a kind they do not read has no sheet, which an empty one would say is empty.
  */
-export const everythingOnRecord = (queryClient: QueryClient): MadeFile<Everything> => ({
+export const everythingOnRecord = (
+  queryClient: QueryClient,
+  read: readonly BookKind[],
+): MadeFile<Everything> => ({
   read: () =>
     Promise.all(
-      BOOK_KIND_ORDER.map(async (kind): Promise<[BookKind, BookRecord[]]> => {
+      read.map(async (kind): Promise<[BookKind, BookRecord[]]> => {
         try {
           return [kind, await queryClient.fetchQuery(everyRecordQuery(kind))];
         } catch (error) {
@@ -91,7 +95,11 @@ export const everythingOnRecord = (queryClient: QueryClient): MadeFile<Everythin
     );
     const fileName = fileNameOf('all records', about.made);
     const { bookWorkbook } = await import('./workbook.js');
-    downloadBytes(fileName, bookWorkbook(Object.fromEntries(kinds), about), WORKBOOK_MEDIA_TYPE);
+    downloadBytes(
+      fileName,
+      bookWorkbook(Object.fromEntries(kinds), about, read),
+      WORKBOOK_MEDIA_TYPE,
+    );
     return `${downloadStartedWords(fileName)}, ${count(rows)} ${rows === 1 ? 'record' : 'records'}.`;
   },
 });

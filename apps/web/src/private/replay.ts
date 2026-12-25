@@ -151,7 +151,8 @@ export function decidesOn({ method, path, body }: EngineRequest): string[] {
   // Up to the record in it, or to the second of a pair: what stands under a record is read with it.
   const parts = address.split('/');
   const first = parts.findIndex(isId);
-  if (first < 0) return [];
+  // What the portal has once, such as who votes on deals, is put and read at its own address.
+  if (first < 0) return method === 'PUT' ? [address] : [];
   const under = parts.findIndex((part, at) => at > first && !isId(part));
   return [parts.slice(0, under < 0 ? parts.length : under).join('/')];
 }

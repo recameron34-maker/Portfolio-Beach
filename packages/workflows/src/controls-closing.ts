@@ -31,6 +31,10 @@ export const POSITION_EXISTS_REFUSAL =
 /** 422 for Closing to Closed while operations have not confirmed the closing. */
 export const CLOSING_NOT_CONFIRMED_REFUSAL = 'the closing is not confirmed by operations (M8)';
 
+/** 422 for a look at a closing its deal does not close by any more (closesByClosing). */
+export const CLOSING_NOT_IN_FORCE_REFUSAL =
+  'the deal is not at its closing now: it was passed, or begins again at an earlier stage';
+
 /** The reason on record when a confirmed closing returns to Open because its deal came back to Closing. */
 export const CLOSING_REENTERED_REASON =
   'The deal reached Closing again with a new close date and commitment; operations confirm again';
@@ -255,16 +259,17 @@ export function latestReopen(history: readonly StageMove[]): string | null {
   return latest(history.filter((h) => h.fromStage === 'Passed').map((h) => h.at));
 }
 
+/** When each IC round began: the moves into IC, and the reopens from Passed. */
+const roundStarts = (history: readonly StageMove[]): string[] =>
+  history.filter((h) => h.toStage === 'IC' || h.fromStage === 'Passed').map((h) => h.at);
+
 /**
  * The instant the current IC round began: the latest move into IC, or a later reopen from Passed
  * (no decision can follow that one until the deal is at IC again, since a decision is recorded
  * only at IC). Null when the deal never reached IC.
  */
-export function icRoundStart(history: readonly StageMove[]): string | null {
-  return latest(
-    history.filter((h) => h.toStage === 'IC' || h.fromStage === 'Passed').map((h) => h.at),
-  );
-}
+export const icRoundStart = (history: readonly StageMove[]): string | null =>
+  latest(roundStarts(history));
 
 /* ---- The diligence gate (M7) ---- */
 
@@ -321,42 +326,49 @@ export interface RoundDecision {
   /** approved, declined or deferred. */
   decision: string;
   recordedAt: string;
+  /** Whether it stands on the votes of a committee (docs/18 section 4.2). */
+  onVotes: boolean;
 }
 
 const descending = (a: string, b: string): number => (a < b ? 1 : a > b ? -1 : 0);
 
 /**
- * The decision the gate reads: the latest of the current IC round, by decision date, then by the
- * instant it was recorded, then by id. A round starts when the deal enters IC; a deal that was
- * passed and reopened walks to IC again, and what the committee decided before the pass is
- * history, not the gate: only a decision recorded since the round began counts, and from a reopen
- * until the next IC none does. "Since" compares the instant the record was written, not the
- * decision date an approver types: that date may rightly be the day the committee met, a day or
- * two before the record moved. Null when the round has no decision.
+ * The decisions of a deal, the one that counts first: by round, and within one by the day that was
+ * decided, then the instant it was recorded, then the id. The day an approver types may rightly be
+ * the one the committee met, a day or two before the record moved. A round in which a committee
+ * voted goes by the instant first: a deferral begins the votes again whatever day it names, so
+ * what was recorded after it took its place.
+ */
+export function decisionsNewestFirst<T extends RoundDecision>(
+  decisions: readonly T[],
+  history: readonly StageMove[],
+): T[] {
+  const starts = roundStarts(history);
+  const roundOf = (d: T): number => starts.filter((at) => at <= d.recordedAt).length;
+  const voted = new Set(decisions.filter((d) => d.onVotes).map(roundOf));
+  const byDay = (a: T, b: T): number => descending(a.decisionDate, b.decisionDate);
+  const byRecord = (a: T, b: T): number => descending(a.recordedAt, b.recordedAt);
+  return [...decisions].sort((a, b) => {
+    const [first, then] = voted.has(roundOf(a)) ? [byRecord, byDay] : [byDay, byRecord];
+    return roundOf(b) - roundOf(a) || first(a, b) || then(a, b) || descending(a.id, b.id);
+  });
+}
+
+/**
+ * The decision the gate reads: the first of that order, where it is of the current IC round. A
+ * round starts when the deal enters IC; a deal that was passed and reopened walks to IC again, and
+ * what the committee decided before the pass is history, not the gate: only a decision recorded
+ * since the round began counts, and from a reopen until the next IC none does. Null when the round
+ * has no decision.
  */
 export function icGateDecision<T extends RoundDecision>(
   decisions: readonly T[],
   history: readonly StageMove[],
 ): T | null {
   const start = icRoundStart(history);
-  if (start === null) return null;
-  return (
-    decisions
-      .filter((d) => d.recordedAt >= start)
-      .sort(
-        (a, b) =>
-          descending(a.decisionDate, b.decisionDate) ||
-          descending(a.recordedAt, b.recordedAt) ||
-          descending(a.id, b.id),
-      )[0] ?? null
-  );
+  const [last] = decisionsNewestFirst(decisions, history);
+  return start === null || last === undefined || last.recordedAt < start ? null : last;
 }
-
-/** The gate from IC to Approved: the latest decision of the current IC round is an approval. */
-export const icDecisionApproved = (
-  decisions: readonly RoundDecision[],
-  history: readonly StageMove[],
-): boolean => icGateDecision(decisions, history)?.decision === 'approved';
 
 /* ---- What a deal becomes when it closes (docs/18 section 4) ---- */
 
@@ -387,6 +399,21 @@ export function vehicleShares(
     .map(({ vehicle, amount }) => ({ vehicle, amount: amount.toFixed(2) }))
     .sort((a, b) => byText(a.vehicle.name, b.vehicle.name) || byText(a.vehicle.id, b.vehicle.id));
 }
+
+/**
+ * The vehicles of a closing by name: each that is on its deal, but for one that received nothing.
+ * One whose share nobody has given yet is named, because it may still take part.
+ */
+export const vehiclesTakingPart = (
+  lines: readonly (ReceivedLine & { vehicle: string })[],
+): string[] =>
+  [
+    ...new Set(
+      lines
+        .filter(({ received }) => received === null || D(received).gt(ZERO))
+        .map((line) => line.vehicle),
+    ),
+  ].sort(byText);
 
 /**
  * The share whose position the deal and its closing name: the largest, the first by name where two

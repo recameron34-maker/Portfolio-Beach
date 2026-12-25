@@ -41,6 +41,8 @@ const CURRENCY =
   'currency|currency code|curr|cur|iso currency|local currency|base currency|reporting currency|fund currency|investment currency|deal currency|transaction currency|functional currency|denomination|waehrung|wahrung|devise|moneda|valuta|divisa';
 const NOTE =
   'note|comment|remark|commentary|review note|additional comment|additional note|observation|memo|other information|anmerkung|bemerkung|commentaire|nota';
+const WHY_PASSED =
+  'pass reason|reason passed|reason for passing|passed reason|why passed|why we passed|reason declined|reason for decline|reason dead|reason for pass|decline reason|dead reason';
 /** What a team writes of how a company or a fund is doing. */
 const NEWS =
   'update|status update|latest update|quarterly update|business update|investment update|company update|operational update|operating update|performance update|key update|highlight|key highlight|key development|recent development|recent performance|performance summary|performance commentary|quarterly commentary|management commentary|narrative|update commentary|investment commentary';
@@ -462,6 +464,20 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
     preferredReturn: [
       'preferred return|pref|preferred return rate|preferred rate of return|hurdle|hurdle rate|preferred',
     ],
+    nextRaise: [
+      'next raise|next fundraise|next fundraising|next fund date|next fund expected|expected next fund|expected next raise|expected raise|back in market|back in the market|back to market|coming back to market|return to market|next in market|raising next',
+      'next fund',
+    ],
+    investedShare: [
+      'percent invested|percent of fund invested|invested percent|share of fund invested|percent deployed|percent of fund deployed',
+      'invested|deployed|deployment|fund invested',
+    ],
+    investedAsOf: ['invested as of|invested at|deployed as of|date of percent invested'],
+    decidedBy: ['decided by|who decided|decision maker|decision makers|approved by|ic lead'],
+    wantedToSee: [
+      'wanted to see|what we wanted to see|what we want to see|want to see|conditions for next fund|conditions for the next fund|open points|watch points|what must happen',
+      'conditions|condition',
+    ],
   },
   company: {
     company: [`name|${COMPANY}|legal name`, 'target name'],
@@ -551,9 +567,72 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
       'stage|deal stage|deal status|pipeline stage|pipeline status|current stage|stage of deal|deal phase|process stage',
       'status|current status|phase|decision|ic decision|committee decision|our decision|final decision|outcome|ic outcome|result',
     ],
-    note: [
-      `${NOTE}|reason passed|reason for passing|pass reason|passed reason|why passed|reason declined|reason for decline|reason dead|reason for pass`,
-      'reason|feedback|detail|summary|status note|why|rationale',
+    // Why a deal was passed is a reason of the list or a sentence: its cells decide (`recognize.ts`).
+    note: [`${NOTE}|${WHY_PASSED}`, 'reason|feedback|detail|summary|status note|why|rationale'],
+    answerBy: [
+      `${each('answer|reply|response|respond|bid|ioi|loi|indication|decision|feedback', 'due|due date|due by|by|deadline|needed by|required by')}|deadline|bid date|final bid date|due to sponsor|due to gp`,
+      'due|due date|due by|next deadline',
+    ],
+    expectedClose: [
+      `${each('expected|exp|target|targeted|estimated|est|anticipated|projected|planned', 'closing|closing date|date of closing|transaction close')}`,
+      'closing|closing date',
+    ],
+    nextStep: [
+      'next step|status next step|next action|next step status|next thing to do|follow up',
+      'action|action item',
+    ],
+    owner: [
+      'deal lead|lead|deal owner|deal captain|captain|deal team lead|team lead|owner|responsible|person responsible|led by|lead person|coverage',
+      'deal team|team|assigned to|assigned|analyst|who',
+    ],
+    parkedUntil: [
+      'parked until|parked to|on hold until|hold until|revisit|revisit on|revisit date|revisit in|look again on|check back|check back on|paused until',
+    ],
+    strategy: [
+      'strategy|deal strategy|investment strategy|fund strategy',
+      'style|investment style',
+    ],
+    roundSize: [
+      'round size|size of round|total round|total round size|raise size|total raise|amount raising|offering size|fund size|target fund size|size of the raise',
+      'round|raise',
+    ],
+    offeredAmount: [
+      'amount offered|offered amount|size offered|offered size|allocation offered|offered allocation|amount offered to us|size offered to us|on offer to us|available to us',
+      'offered|offer',
+    ],
+    offeredFee: [
+      each('management|mgmt|annual|annual management|offered|coinvest', 'fee|fee rate|fee offered'),
+      'fee|fee terms',
+    ],
+    offeredCarry: [
+      'carry|carried interest|carried interest offered|carry rate|carried interest rate|promote|performance fee|incentive fee|carry terms',
+    ],
+    offeredCostShare: [
+      'share of costs|share of cost|share of deal costs|our share of deal costs|cost share|costs share|percent of costs|share of expenses|our share of expenses|broken deal cost share|share of broken deal costs|our share of broken deal costs',
+    ],
+    termsFrom: [
+      'terms from|terms per|source of terms|terms source|terms according to|terms document',
+    ],
+    previousFund: [
+      'fund before it|fund before|previous fund|prior fund|predecessor|predecessor fund|last fund|earlier fund',
+    ],
+    // A committee that approved a deal has not closed it, so its decision is no outcome for certain.
+    outcome: [
+      'outcome|deal outcome|final outcome|taken or passed',
+      'result|decision|final decision|our decision|ic decision|committee decision|answer|our answer',
+    ],
+    decidedOn: [
+      'date decided|decided on|decided|date of decision|date passed|passed on|date declined|ic date|date of ic|committee date|answered on|answer date|date of outcome|outcome date',
+      'decision|final decision|our decision|ic decision|committee decision',
+    ],
+    passReason: [WHY_PASSED, 'reason'],
+    askedAmount: [
+      'amount asked|asked amount|our ask|amount we asked for|our bid',
+      'asked for|we asked for|asked|bid amount',
+    ],
+    receivedAmount: [
+      'amount allocated|allocated amount|allocation received|received allocation|final allocation|amount given|amount awarded|we received|amount taken|taken amount|amount closed',
+      'allocated|awarded',
     ],
   },
   // Its figures are the whole fund's: our part of them is left out below.
@@ -771,6 +850,24 @@ export const BY_KIND: Readonly<Record<BookKind, Readonly<Record<string, Words>>>
   client_interest: {},
   client_date: {},
   client_answer: {},
+  restricted_name: {
+    name: [
+      'restricted name|restricted party|restricted company|restricted issuer|restricted entity|restricted security|name restricted|name on restricted list',
+      'name|company|company name|issuer|entity|party|manager',
+    ],
+    reason: [
+      'reason|reason restricted|reason for restriction|why restricted|restriction reason|nature of restriction|basis of restriction',
+      'restriction|why|note|comment',
+    ],
+    startsOn: [
+      'from|restricted from|restricted since|since|start|start date|starts on|starting|effective from|effective date|restriction start|date restricted',
+      'date|date added|added|added on',
+    ],
+    endsOn: [
+      'to|until|restricted until|restricted to|end|end date|ends on|ending|expires|expiry|expiry date|expiration date|lifted|lifted on|date lifted|restriction end|date removed',
+      'removed|released',
+    ],
+  },
 };
 
 /* ---- What is known and left out ---- */
@@ -1009,15 +1106,18 @@ export const STILL_RAISING =
 /** Said of our own figures on a list of what the companies earn and owe. */
 export const OF_OUR_HOLDING =
   'it is of our investment and not of the company: load the file once more with these rows read as holdings to have it';
+/**
+ * Words of a pipeline that head a column wherever they stand. Its other words for a lead, a step or
+ * an answer stand in the cells of a list as well, so they make no row of headings.
+ */
+export const HEADS_A_COLUMN =
+  'next step|status next step|next step status|round|raise|offered|offer|on offer';
 export const LEFT_OUT: Partial<Record<BookKind, readonly (readonly [string, string])[]>> = {
   holding: [OF_THE_WHOLE_FUND],
   commitment: [OF_THE_WHOLE_FUND],
   client_commitment: [OF_THE_WHOLE_FUND],
   deal: [
-    [
-      'next step|status next step|probability|likelihood|expected closing|expected closing date|exp closing|exp closing date|target closing|target closing date|estimated closing|est closing|closing date|anticipated closing',
-      'the pipeline keeps the stage a deal is at, not what may come next',
-    ],
+    ['probability|likelihood', 'the pipeline keeps the stage a deal is at, not how likely it is'],
     [
       `deal size|size of deal|transaction size|transaction value|enterprise value|ev|total equity|${each(
         'target|expected|estimated|indicative|total',
@@ -1242,4 +1342,6 @@ export const SHEET_NAMES: Readonly<Record<BookKind, string>> = {
   client_interest: '',
   client_date: '',
   client_answer: '',
+  restricted_name:
+    'restricted name|restricted list|restricted|restricted party|restricted company|restricted issuer|restriction|restriction list|no trade list|do not trade list',
 };

@@ -70,6 +70,8 @@ export interface Read {
   tx: Tx;
   asOf: string;
   today: string;
+  /** The time zone a moment on record becomes a day in. */
+  zone: string;
   /** How far a period end may sit from its quarter end (definitions.priorYearPeriodEndToleranceDays). */
   toleranceDays: number;
   lists: BookLists;
@@ -93,11 +95,13 @@ type Column<Row> = readonly [
 export interface Sheet extends DataSheet {
   /** The list of the portal whose readers read this sheet, by its route. */
   route: string;
+  /** The kind of record it holds: not everyone who reads the records reads each of them. */
+  kind?: BookKind;
   lines: (read: Read) => Promise<(string | null)[][]>;
 }
 
 function sheetOf<Row>(
-  { name, says, route }: Pick<Sheet, 'name' | 'says' | 'route'>,
+  { name, says, route, kind }: Pick<Sheet, 'name' | 'says' | 'route' | 'kind'>,
   columns: readonly Column<Row>[],
   rowsOf: (read: Read) => Promise<readonly Row[]> | readonly Row[],
 ): Sheet {
@@ -105,6 +109,7 @@ function sheetOf<Row>(
     name,
     says,
     route,
+    ...(kind === undefined ? {} : { kind }),
     columns: columns.map(([column, kind, holds]) => ({ name: column, kind, says: holds })),
     lines: async (read) =>
       (await rowsOf(read)).map((row) =>
@@ -1017,6 +1022,8 @@ type RecordColumn = readonly [name: string, says?: string];
 interface RecordNames {
   name: string;
   columns: Readonly<Record<string, RecordColumn>>;
+  /** Those that came once the sheet was released: they stand last, so that none of the others moves. */
+  later?: Readonly<Record<string, RecordColumn>>;
   /** Fields only a file or a form has: on record they never hold anything. */
   onlyAsked?: readonly string[];
   /** What else its column "Came from" says. */
@@ -1085,6 +1092,13 @@ const RECORD_NAMES: Readonly<Partial<Record<BookKind, RecordNames>>> = {
       ],
       investmentPeriodEnd: ['Investment period end', INVESTMENT_PERIOD_END],
       termEnd: ['Term end', TERM_END],
+    },
+    later: {
+      nextRaise: ['Expected to raise next', 'When its manager should be in the market again.'],
+      investedShare: ['Share invested', 'How much of the fund is invested.'],
+      investedAsOf: ['Invested as of', 'The day of that share.'],
+      decidedBy: ['Who decided last time', 'Who took the decision on this fund here.'],
+      wantedToSee: ['What they wanted to see', 'What has to have happened before the next fund.'],
     },
   },
   company: {
@@ -1302,6 +1316,26 @@ const RECORD_NAMES: Readonly<Partial<Record<BookKind, RecordNames>>> = {
       stage: ['Stage', 'Where it stands in the pipeline, a term of the taxonomy.'],
       note: ['Note', 'What was said when it came to that stage.'],
     },
+    later: {
+      answerBy: ['Answer by', 'The day the manager wants to hear from us.'],
+      expectedClose: ['Expected close', 'When somebody expects it to close.'],
+      nextStep: ['Next step', 'What happens next.'],
+      owner: ['Deal lead', 'Who leads it.'],
+      parkedUntil: ['Parked until', 'The day we look at it again.'],
+      strategy: ['Strategy'],
+      roundSize: ['Size of the round', 'The whole round, or the whole fund.'],
+      offeredAmount: ['Offered to us', 'How much of it we may take.'],
+      offeredFee: ['Fee offered', 'The management fee a year.'],
+      offeredCarry: ['Carry offered', "The manager's share of our profit."],
+      offeredCostShare: ['Our share of costs', "How much of the deal's costs we would carry."],
+      termsFrom: ['Terms from', 'The letter or the paper that says so.'],
+      previousFund: ['Fund before it', "The same manager's fund before this one, for a new fund."],
+      outcome: ['Outcome', 'How it ended: taken or passed. Empty while it is open.'],
+      decidedOn: ['Decision date', 'The day it was taken or passed.'],
+      passReason: ['Pass reason', 'Why we passed on it, a term of the taxonomy.'],
+      askedAmount: ['Amount asked for', 'What we asked for.'],
+      receivedAmount: ['Amount received', 'What we were given of it.'],
+    },
   },
   base_case: {
     name: 'Base cases',
@@ -1445,6 +1479,15 @@ const RECORD_NAMES: Readonly<Partial<Record<BookKind, RecordNames>>> = {
       note: ['Note', IN_WORDS],
     },
   },
+  restricted_name: {
+    name: 'Restricted names',
+    columns: {
+      name: ['Name', 'What nobody may invest in before an approver has looked at it.'],
+      reason: ['Reason', IN_WORDS],
+      startsOn: ['From', 'The first day it holds. Empty when it always did.'],
+      endsOn: ['To', 'The last day it holds. Empty when it has no end.'],
+    },
+  },
 };
 
 /** What a field holds where nothing here says more: by what it is. */
@@ -1480,14 +1523,16 @@ function recordSheet(kind: BookKind): Sheet {
   const {
     name,
     columns,
+    later = {},
     onlyAsked = [],
     cameFrom,
   }: RecordNames = RECORD_NAMES[kind] ?? {
     name: spec.plural,
     columns: {},
   };
+  const names = { ...columns, ...later };
   const column = (field: BookField): Column<BookRecord> => {
-    const named = columns[field.key];
+    const named = names[field.key];
     const holds = HOLDS[field.type](field);
     return [
       named?.[0] ?? field.label,
@@ -1497,14 +1542,16 @@ function recordSheet(kind: BookKind): Sheet {
       ({ values }, read) => recordValue(field, values[field.key] ?? null, read),
     ];
   };
+  const columnsOf = (keys: readonly string[]): Column<BookRecord>[] =>
+    keys.flatMap((key) => {
+      const field = bookField(kind, key);
+      return field === undefined ? [] : [column(field)];
+    });
   return sheetOf<BookRecord>(
-    { name, says: spec.says, route: RECORDS_ROUTE },
+    { name, says: spec.says, route: RECORDS_ROUTE, kind },
     [
       ['Key', 'text', KEY_SAYS, ({ id }) => id],
-      ...Object.keys(columns).flatMap((key) => {
-        const field = bookField(kind, key);
-        return field === undefined ? [] : [column(field)];
-      }),
+      ...columnsOf(Object.keys(columns)),
       [
         'Came from',
         'text',
@@ -1522,16 +1569,18 @@ function recordSheet(kind: BookKind): Sheet {
         'When the record was last changed.',
         ({ updatedAt }) => updatedAt,
       ],
+      ...columnsOf(Object.keys(later)),
       // A field that has no name of its own here yet stands after those that have, so none moves.
       ...spec.fields
-        .filter(({ key }) => !Object.hasOwn(columns, key) && !onlyAsked.includes(key))
+        .filter(({ key }) => !Object.hasOwn(names, key) && !onlyAsked.includes(key))
         .map(column),
     ],
-    async ({ tx, lists }) => {
+    async ({ tx, lists, zone }) => {
       const records: BookRecord[] = [];
       let cursor: string | undefined;
       do {
-        const page = await loadRecords(tx, kind, { limit: BOOK_RECORDS_AT_ONCE, cursor }, lists);
+        const asked = { limit: BOOK_RECORDS_AT_ONCE, cursor };
+        const page = await loadRecords(tx, kind, asked, lists, zone);
         records.push(...page.items);
         cursor = page.nextCursor ?? undefined;
       } while (cursor !== undefined);
@@ -1541,7 +1590,7 @@ function recordSheet(kind: BookKind): Sheet {
 }
 
 /** Kinds of record that came after the file: their sheets stand after those it had. */
-const CAME_LATER: readonly BookKind[] = ['exchange_rate', ...RELATION_KINDS];
+const CAME_LATER: readonly BookKind[] = ['exchange_rate', ...RELATION_KINDS, 'restricted_name'];
 /** Each kind of record that has a sheet, in the order of the sheets. */
 export const RECORDS: readonly BookKind[] = [
   ...BOOK_KIND_ORDER.filter((kind) => !CAME_LATER.includes(kind)),

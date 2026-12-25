@@ -37,6 +37,7 @@ export const isoDate = z
   .refine((value) => !ISO_DATE.test(value) || isCalendarDate(value), 'Not a real calendar date')
   .meta({ format: 'date' });
 export const uuid = z.string().uuid();
+export const currencyCode = z.string().regex(/^[A-Z]{3}$/, 'A three-letter currency code');
 /**
  * Whoever did something. The portal itself is among them, under an id that no generator gave it, so
  * this is held to the form of a UUID and not to its version.

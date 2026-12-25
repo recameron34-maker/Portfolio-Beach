@@ -29,7 +29,7 @@ Stage | IC
 Expected closing | 2026-12-11`);
     expect(sheetOf(reading).kind).toBe('deal');
     expect(rowLines(reading)).toEqual([
-      '2 deal: company Trial Birch Holdings B3, sponsor Example Growth Partners B4, fund Example Growth Partners V B5, sector sector.industrials B6, geography geography.north_america B7, dealType deal_type.co_invest_equity B8, targetCommitment 60000000.00 B11, stage deal_stage.ic B13, name Trial Birch Holdings B3, currency USD',
+      '2 deal: company Trial Birch Holdings B3, sponsor Example Growth Partners B4, fund Example Growth Partners V B5, sector sector.industrials B6, geography geography.north_america B7, dealType deal_type.co_invest_equity B8, targetCommitment 60000000.00 B11, stage deal_stage.ic B13, expectedClose 2026-12-11 B14, name Trial Birch Holdings B3, currency USD',
     ]);
   });
 
@@ -62,15 +62,15 @@ Trial Larkspur Ventures III | Trial Larkspur Ventures | Venture | Sample Beach P
     );
     const sheet = sheetOf(reading);
     expect(sheet.kind).toBe('deal');
-    expect(columnLines(sheet)[2]).toBe('C Strategy: none');
+    expect(columnLines(sheet)[2]).toBe('C Strategy: strategy');
     expect(rowLines(reading).map((line) => line.replace(/, stage.*(?=, target)/, ''))).toEqual([
-      '2 deal: fund Example Growth Partners VI A2, sponsor Example Growth Partners B2, targetCommitment 25000000.00 F2, name Example Growth Partners VI A2, currency USD',
-      '3 deal: fund Trial Larkspur Ventures III A3, sponsor Trial Larkspur Ventures B3, targetCommitment 10000000.00 F3, name Trial Larkspur Ventures III A3, currency USD',
+      '2 deal: fund Example Growth Partners VI A2, sponsor Example Growth Partners B2, strategy strategy.buyout C2, targetCommitment 25000000.00 F2, name Example Growth Partners VI A2, currency USD',
+      '3 deal: fund Trial Larkspur Ventures III A3, sponsor Trial Larkspur Ventures B3, strategy none C3, targetCommitment 10000000.00 F3, name Trial Larkspur Ventures III A3, currency USD',
     ]);
     expect(saidLines(sheet)).toContain(
       'note: No column names the deals, so each is named after the fund.',
     );
-    expect(sheet.needs.map(({ field }) => field)).toEqual(['receivedDate']);
+    expect(sheet.needs.map(({ field }) => field)).toEqual(['receivedDate', 'strategy:venture']);
   });
 });
 

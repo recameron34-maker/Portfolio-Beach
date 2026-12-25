@@ -17,7 +17,7 @@ import { LOGOS_LINK } from '../../private/nav.js';
 import type { ActionLog } from '../../lib/workflow.js';
 import { AddFilesLine } from './AddFilesLine.js';
 import { recordCountsQuery } from './api.js';
-import { canUse, count, lowerFirst } from './book.js';
+import { canUse, count, kindsRead, lowerFirst } from './book.js';
 import { CouldNotLoad, UntilKnown } from './CouldNotLoad.js';
 import { DoublesLine } from './DoublesLine.js';
 import { DownloadButton } from './DownloadButton.js';
@@ -108,8 +108,9 @@ const noneWords = (kinds: readonly BookKind[]): string => {
   return more < 2 ? joinList(names) : joinList([...names.slice(0, NAMED), `${String(more)} more`]);
 };
 
-function Kinds({ log }: { log: ActionLog }): ReactNode {
+function Kinds({ roles, log }: { roles: readonly string[]; log: ActionLog }): ReactNode {
   const queryClient = useQueryClient();
+  const kinds = kindsRead(roles);
   const counts = useQuery(recordCountsQuery);
   const onRecord = new Map(counts.data?.kinds.map((kind) => [kind.kind, kind.count]));
   const isEmpty = counts.data?.kinds.every((kind) => kind.count === 0) ?? false;
@@ -117,11 +118,11 @@ function Kinds({ log }: { log: ActionLog }): ReactNode {
   const none =
     counts.data === undefined || isEmpty
       ? []
-      : ORDER.filter((kind) => (onRecord.get(kind) ?? 0) === 0);
-  const groups = RECORD_GROUPS.map(({ name, kinds }) => ({
-    name,
-    kinds: kinds.filter((kind) => !none.includes(kind)),
-  })).filter(({ kinds }) => kinds.length > 0);
+      : ORDER.filter((kind) => kinds.includes(kind) && (onRecord.get(kind) ?? 0) === 0);
+  const groups = RECORD_GROUPS.map((group) => ({
+    name: group.name,
+    kinds: group.kinds.filter((kind) => kinds.includes(kind) && !none.includes(kind)),
+  })).filter((group) => group.kinds.length > 0);
   const lineOf = (kind: BookKind): ReactNode => (
     <KindLine
       key={kind}
@@ -141,7 +142,7 @@ function Kinds({ log }: { log: ActionLog }): ReactNode {
           isEmpty ? undefined : (
             <DownloadButton
               label="Download everything as Excel"
-              file={everythingOnRecord(queryClient)}
+              file={everythingOnRecord(queryClient, kinds)}
               onSaid={log.record}
             />
           )
@@ -215,7 +216,7 @@ function Records(): ReactNode {
   const me = useQuery(meQuery);
   const log = useActionLog();
   if (me.data === undefined) return <UntilKnown me={me} rows={8} />;
-  if (canUse(me.data.roles, 'records')) return <Kinds log={log} />;
+  if (canUse(me.data.roles, 'records')) return <Kinds roles={me.data.roles} log={log} />;
   return (
     <>
       <PageHeader title="Records" />

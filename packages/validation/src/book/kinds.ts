@@ -1,5 +1,5 @@
 import { RELATION_KINDS, isRelationKind } from '@pb/contracts';
-import type { BookKind, BookParty, RelationKind } from '@pb/contracts';
+import type { AppRole, BookKind, BookParty, RelationKind } from '@pb/contracts';
 import { CLIENT_SHEETS, isTermList } from './client-sheets.js';
 import type { ClientColumn, ClientSheetName } from './client-sheets.js';
 import { FIELD_TEXTS, LATER_COLUMNS, LATER_SHEETS } from './guide.js';
@@ -73,6 +73,12 @@ export interface BookField {
   /** The workbook given out on 2026-12-22 has no column for it: in a workbook it stands behind the ones that has. */
   added?: true;
   /**
+   * Any list of work has a column for it, an owner or a next step, so it says nothing of what the
+   * rows are, and its heading means it only over cells that can be it. Its words stand in the cells
+   * of other lists as well, so they make no row of headings.
+   */
+  common?: true;
+  /**
    * Known by its heading in the workbook of investor relations alone: a list of the team's own is
    * not read for it, and the entry workbook has no column for it.
    */
@@ -96,6 +102,8 @@ export interface BookFormPart {
   label: string;
   /** By key; a form asks for them in the order of the kind's own list. */
   fields: readonly string[];
+  /** Most records go without it: a form folds it away while nothing stands in it. */
+  folded?: true;
 }
 
 export interface BookKindSpec {
@@ -108,6 +116,11 @@ export interface BookKindSpec {
   says: string;
   /** True when a row carries a number a client could see (CLAUDE.md rules 5 and 6). */
   figures: boolean;
+  /**
+   * The only roles that read it, when not everyone who keeps the book does. A row of it that
+   * somebody else brings waits for an approver, and they are not told what is on record.
+   */
+  readBy?: readonly AppRole[];
   /** At least one field of each group must be given, beyond the required ones. */
   oneOf?: readonly (readonly string[])[];
   /** The 'term' field that gives the type of a record, where the other fields differ by it. */
@@ -185,6 +198,10 @@ const as = (field: BookField, change: Partial<BookField>): BookField => ({ ...fi
 const part = (label: string, fields: string): BookFormPart => ({
   label,
   fields: fields.split('|'),
+});
+const folded = (label: string, fields: string): BookFormPart => ({
+  ...part(label, fields),
+  folded: true,
 });
 
 /** The columns of a sheet of investor relations as the fields of a record (client-sheets.ts). */
@@ -497,6 +514,49 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
       },
       investmentPeriodEnd,
       termEnd,
+      {
+        key: 'nextRaise',
+        label: 'Expected to raise next',
+        type: 'date',
+        help: 'The day its manager should be in the market again, as near as anybody knows.',
+        added: true,
+        common: true,
+      },
+      {
+        key: 'investedShare',
+        label: 'Share invested',
+        type: 'percent',
+        help: 'How much of the fund is invested.',
+        added: true,
+        common: true,
+      },
+      { key: 'investedAsOf', label: 'Invested as of', type: 'date', added: true, common: true },
+      {
+        key: 'decidedBy',
+        label: 'Who decided last time',
+        type: 'text',
+        help: 'Who took the decision on this fund here.',
+        added: true,
+        common: true,
+      },
+      {
+        key: 'wantedToSee',
+        label: 'What they wanted to see',
+        type: 'text',
+        help: 'What has to have happened before the next fund.',
+        added: true,
+        common: true,
+      },
+    ],
+    parts: [
+      part(
+        'The fund',
+        'fund|sponsor|vintage|strategy|sizeTarget|sizeHardCap|sizeFinal|currency|managementFee|carriedInterest|preferredReturn|investmentPeriodEnd|termEnd',
+      ),
+      folded(
+        'When its manager comes back',
+        'nextRaise|investedShare|investedAsOf|decidedBy|wantedToSee',
+      ),
     ],
   },
   company: {
@@ -599,6 +659,139 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
         type: 'text',
         help: 'Kept with that stage. For a deal that was passed, say why.',
       },
+      {
+        key: 'answerBy',
+        label: 'Answer by',
+        type: 'date',
+        help: 'The day the sponsor wants to hear from us.',
+        added: true,
+        common: true,
+      },
+      { key: 'expectedClose', label: 'Expected close', type: 'date', added: true },
+      {
+        key: 'nextStep',
+        label: 'Next step',
+        type: 'text',
+        help: 'What happens next, in a few words.',
+        added: true,
+        common: true,
+      },
+      {
+        key: 'owner',
+        label: 'Deal lead',
+        type: 'text',
+        help: 'Somebody of the team, by the name this portal shows. Whoever adds a deal leads it until then.',
+        added: true,
+        common: true,
+      },
+      {
+        key: 'parkedUntil',
+        label: 'Parked until',
+        type: 'date',
+        help: 'It stands last on the board until that day.',
+        added: true,
+        common: true,
+      },
+      {
+        key: 'strategy',
+        label: 'Strategy',
+        type: 'term',
+        domain: 'strategy',
+        added: true,
+        common: true,
+      },
+      {
+        key: 'roundSize',
+        label: 'Size of the round',
+        type: 'amount',
+        help: 'The whole round, or the whole fund.',
+        added: true,
+      },
+      {
+        key: 'offeredAmount',
+        label: 'Offered to us',
+        type: 'amount',
+        help: 'How much of it we may take.',
+        added: true,
+      },
+      {
+        key: 'offeredFee',
+        label: 'Fee offered',
+        type: 'percent',
+        help: 'The management fee each year. A deal without one has 0.',
+        added: true,
+        common: true,
+      },
+      {
+        key: 'offeredCarry',
+        label: 'Carry offered',
+        type: 'percent',
+        help: "The manager's share of our profit. A deal without one has 0.",
+        added: true,
+        common: true,
+      },
+      {
+        key: 'offeredCostShare',
+        label: 'Our share of costs',
+        type: 'percent',
+        help: "How much of the deal's costs we would carry.",
+        added: true,
+      },
+      {
+        key: 'termsFrom',
+        label: 'Terms from',
+        type: 'text',
+        help: 'The letter or the paper that says so, with its date.',
+        added: true,
+        common: true,
+      },
+      {
+        key: 'previousFund',
+        label: 'Fund before it',
+        type: 'text',
+        help: "For a new fund: the same manager's fund before this one.",
+        added: true,
+        common: true,
+      },
+      {
+        key: 'outcome',
+        label: 'Outcome',
+        type: 'term',
+        domain: 'deal_outcome',
+        help: 'Only for a deal from before this portal, which is over: taken or passed.',
+        added: true,
+        common: true,
+      },
+      { key: 'decidedOn', label: 'Decision date', type: 'date', added: true, common: true },
+      {
+        key: 'passReason',
+        label: 'Pass reason',
+        type: 'term',
+        domain: 'pass_reason',
+        help: 'The nearest of the list. The note says it in your own words.',
+        added: true,
+      },
+      { key: 'askedAmount', label: 'Amount asked for', type: 'amount', added: true, common: true },
+      {
+        key: 'receivedAmount',
+        label: 'Amount received',
+        type: 'amount',
+        help: 'What we were given of it.',
+        added: true,
+        common: true,
+      },
+    ],
+    parts: [
+      part(
+        'The deal',
+        'name|company|sponsor|fund|dealType|sector|geography|receivedDate|targetCommitment|currency|source|stage|note',
+      ),
+      folded('What comes next', 'answerBy|expectedClose|nextStep|owner|parkedUntil'),
+      folded(
+        'What is offered',
+        'strategy|roundSize|offeredAmount|offeredFee|offeredCarry|offeredCostShare|termsFrom|previousFund',
+      ),
+      folded('How it ended', 'outcome|decidedOn|passReason|askedAmount|receivedAmount'),
     ],
   },
   fund_holding: {
@@ -1082,6 +1275,43 @@ const SPECS: Readonly<Record<BookKind, BookKindSpec>> = {
     'Question and answer',
     'A question investors ask again and again, with the answer our firm has approved.',
   ),
+  restricted_name: {
+    kind: 'restricted_name',
+    label: 'Restricted name',
+    plural: 'Restricted names',
+    says: 'A name we may not invest in before somebody has looked at it.',
+    figures: false,
+    readBy: ['approver', 'auditor'],
+    fields: [
+      need({
+        key: 'name',
+        label: 'Name',
+        type: 'text',
+        help: 'A company, a manager or a fund, as a deal would name it. Every new deal is compared with it.',
+      }),
+      need({
+        key: 'reason',
+        label: 'Reason',
+        type: 'text',
+        help: 'Why it is restricted, in a few words.',
+        common: true,
+      }),
+      {
+        key: 'startsOn',
+        label: 'From',
+        type: 'date',
+        help: 'Leave it out when it always was.',
+        common: true,
+      },
+      {
+        key: 'endsOn',
+        label: 'To',
+        type: 'date',
+        help: 'The last day it holds, if there is one.',
+        common: true,
+      },
+    ],
+  },
 };
 
 /** What a field is. One that was a column of the workbook before it was a field says what that said. */
@@ -1130,6 +1360,7 @@ export const BOOK_KIND_ORDER: readonly BookKind[] = [
   'security',
   'security_right',
   ...RELATION_KINDS,
+  'restricted_name',
 ];
 
 /**

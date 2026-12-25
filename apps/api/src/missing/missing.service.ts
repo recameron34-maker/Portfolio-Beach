@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { eq, lte } from 'drizzle-orm';
-import type { Principal } from '@pb/adapters';
+import type { AdapterSet, Principal } from '@pb/adapters';
 import { USEFUL_NEEDS } from '@pb/contracts';
 import type { BookKind, BookNeed, BookValues, MissingData, MissingRecord } from '@pb/contracts';
 import { schema } from '@pb/db';
@@ -9,7 +9,7 @@ import { loadOperatingRows } from '../analytics/analytics.service.js';
 import { everyField, loadValuesOf } from '../book/records.js';
 import { configInteger } from '../common/definitions.js';
 import { compareText } from '../common/order.js';
-import { DEFINITIONS } from '../common/tokens.js';
+import { ADAPTERS, DEFINITIONS } from '../common/tokens.js';
 import { DbService } from '../db/db.service.js';
 import { loadCommitments } from '../portfolio/commitments.js';
 import { loadInvestmentsWithMetrics } from '../portfolio/loaders.js';
@@ -52,6 +52,7 @@ interface Settings {
 export class MissingService {
   constructor(
     private readonly db: DbService,
+    @Inject(ADAPTERS) private readonly adapters: AdapterSet,
     @Inject(DEFINITIONS) private readonly definitions: Definitions,
   ) {}
 
@@ -79,6 +80,7 @@ export class MissingService {
       const recordOf = await loadWanted(
         tx,
         needs.flatMap(({ gaps }) => gaps),
+        this.adapters.clock.zone,
       );
       const heldBackBy = (gaps: readonly Gap[]): number =>
         gaps.reduce((sum, { holdsBack }) => sum + holdsBack.length, 0);
@@ -211,6 +213,7 @@ const NAMED_BY: Record<HolderRecord['kind'], readonly string[]> = {
 async function loadWanted(
   tx: Tx,
   gaps: readonly Gap[],
+  zone: string,
 ): Promise<(gap: Gap) => MissingRecord | null> {
   const ids = new Map<BookKind, Set<string>>();
   for (const { record } of gaps) {
@@ -220,7 +223,8 @@ async function loadWanted(
     ids.set(named.kind, (ids.get(named.kind) ?? new Set()).add(named.id));
   }
   const values = new Map<BookKind, ReadonlyMap<string, BookValues>>();
-  for (const [kind, wanted] of ids) values.set(kind, await loadValuesOf(tx, kind, [...wanted]));
+  for (const [kind, wanted] of ids)
+    values.set(kind, await loadValuesOf(tx, kind, [...wanted], zone));
 
   const known = (wanted: RecordWanted, number: string | null): BookValues | null => {
     if (wanted.id !== null) return values.get(wanted.kind)?.get(wanted.id) ?? null;

@@ -33,12 +33,15 @@ import {
   FUND_COMMITMENT_DEAL_TYPE,
   caseWork,
   changeRequestWork,
+  checkWork,
   closingWork,
+  dealWork,
   diligenceWork,
   disclosureWork,
   documentWork,
   exceptionWork,
   fileWork,
+  isLiveStage,
   lateByManager,
   lateWork,
   mentionWork,
@@ -49,11 +52,13 @@ import {
   readersDay,
   rowsOfPosition,
   runWork,
+  splitWork,
   statisticWork,
   suggestionWork,
   taskWork,
   valuationWork,
   valuesToPropose,
+  waitsForConflict,
   wireWork,
   workList,
   workShown,
@@ -63,9 +68,18 @@ import { dayOf } from '../../lib/day.js';
 import definitions from '../../../../../config/definitions.json';
 import { LIST_LIMIT } from '../../app/queries.js';
 import { jsonResponse, problem } from '../problems.js';
-import { CHANGE_REQUESTS_PATH, OPPORTUNITIES_PATH, VALUATIONS_PATH, WIRES_PATH } from '../state.js';
+import {
+  CHANGE_REQUESTS_PATH,
+  OPPORTUNITIES_PATH,
+  VALUATIONS_PATH,
+  WIRES_PATH,
+  ensureOpportunities,
+} from '../state.js';
+import type { SimOpportunity } from '../state.js';
 import { canOpen, defineSimRoute, personOf } from './common.js';
 import type { SimContext, SimRequest } from './common.js';
+import { committeeOf, decisionInForce, voteRoundOf } from './deal-record.js';
+import { READS_BACKGROUND } from './deals.js';
 import { DISCLOSURES_PATH } from './disclosures.js';
 import { documentSettings } from './documents.js';
 import { TOLERANCE_DAYS } from './expected.js';
@@ -349,15 +363,72 @@ async function changeRequests(at: At): Promise<(Found | null)[]> {
     );
 }
 
-/** The deals as their own pages show them: the tasks and the closing are there. */
-async function dealsOf(at: At): Promise<OpportunityDetail[]> {
+/** A deal as its own page shows it, the tasks and the closing with it, and as the session keeps it. */
+interface Deal {
+  page: OpportunityDetail;
+  sim: SimOpportunity;
+}
+
+async function dealsOf(at: At): Promise<Deal[]> {
   const listed = (await at.records.ask(OPPORTUNITIES_PATH, opportunityPage))?.items ?? [];
-  const pages = await Promise.all(
+  const kept = ensureOpportunities(at.ctx.state, at.ctx.recordings);
+  const found = await Promise.all(
     listed
       .filter(({ investmentId }) => asked(at, investmentId))
-      .map(({ id }) => at.records.ask(pagePath('opportunities', id), opportunityDetail)),
+      .map(async ({ id }): Promise<Deal[]> => {
+        const page = await at.records.ask(pagePath('opportunities', id), opportunityDetail);
+        const sim = kept.get(id);
+        return page === null || sim === undefined ? [] : [{ page, sim }];
+      }),
   );
-  return pages.filter((page) => page !== null);
+  return found.flat();
+}
+
+/** The live deals: what each is due next, and what the tables of its stage ask before it goes on. */
+async function deals(at: At): Promise<(Found | null)[]> {
+  const { ctx, req, today } = at;
+  const members = new Map(committeeOf(ctx, req.credential).members.map((m) => [m.id, m]));
+  return (await dealsOf(at)).flatMap(({ page, sim }): (Found | null)[] => {
+    if (!isLiveStage(page.stage)) return [];
+    const about = key('deal.opportunity', page.id);
+    const round = voteRoundOf(ctx, req.credential, sim);
+    const said = decisionInForce(sim)?.decision ?? null;
+    const steps = dealWork(
+      {
+        ...page,
+        about,
+        closeDate: page.closing?.closeDate ?? null,
+        lead: page.owner,
+        conflict: waitsForConflict(page.stage) ? page.gates.conflict : null,
+        committee:
+          page.stage !== 'IC'
+            ? null
+            : {
+                votes:
+                  round === null
+                    ? null
+                    : {
+                        waiting: round.tally.waiting.flatMap((id) => members.get(id) ?? []),
+                        carries: round.tally.carries !== null,
+                      },
+                decision: said === 'approved' || said === 'declined' ? said : null,
+              },
+        confirmedClose: page.closing?.state === 'OpsConfirmed' ? page.closing.closeDate : null,
+      },
+      today,
+    );
+    const shares = sim.said.splits.map((split) =>
+      splitWork({
+        ...split,
+        about,
+        currency: page.currency,
+        preparedBy: split.preparedBy.id,
+        answerBy: page.answerBy,
+        since: dayOf(split.preparedAt),
+      }),
+    );
+    return [...steps, ...shares];
+  });
 }
 
 async function closings(at: At): Promise<(Found | null)[]> {
@@ -366,7 +437,7 @@ async function closings(at: At): Promise<(Found | null)[]> {
     allocations: rolesOfStep('settle_allocations'),
   };
   const lines: Found[] = [];
-  for (const deal of await dealsOf(at)) {
+  for (const { page: deal } of await dealsOf(at)) {
     if (deal.closing?.state !== 'Open') continue;
     const closing = await at.records.ask(pagePath('closings', deal.closing.id), closingDetail);
     if (closing === null) continue;
@@ -386,19 +457,31 @@ async function closings(at: At): Promise<(Found | null)[]> {
   return lines;
 }
 
-const diligence = async (at: At): Promise<(Found | null)[]> =>
-  (await dealsOf(at)).flatMap((deal) =>
-    deal.diligenceTasks
+const diligence = async (at: At): Promise<(Found | null)[]> => {
+  const readsChecks = at.req.actor.roles.some((role) => READS_BACKGROUND.includes(role));
+  return (await dealsOf(at)).flatMap(({ page, sim }) =>
+    page.diligenceTasks
       .filter(({ status }) => status === 'open')
-      .map((task) =>
-        diligenceWork({
+      .map((task) => {
+        const of = {
           ...task,
-          about: key('deal.opportunity', deal.id),
-          dealStage: deal.stage,
+          about: key('deal.opportunity', page.id),
+          dealStage: page.stage,
           since: null,
-        }),
-      ),
+        };
+        if (!task.isBackgroundCheck) return diligenceWork(of);
+        const check = sim.said.background.find(({ id }) => id === task.id);
+        return check === undefined || !readsChecks
+          ? null
+          : checkWork({
+              ...of,
+              state: check.state,
+              requestedBy: check.requestedBy.id,
+              answerBy: page.answerBy,
+            });
+      }),
   );
+};
 
 /* ---- Reports to clients ---- */
 
@@ -523,6 +606,7 @@ export const WORK_SOURCES: readonly Source[] = [
   { kinds: ['late_documents'], ofPosition: true, read: latePapers },
   { kinds: ['exception'], ofPosition: true, read: exceptions },
   { kinds: ['change_request'], ofPosition: true, read: changeRequests },
+  { kinds: ['deal'], ofPosition: false, read: deals },
   { kinds: ['closing'], ofPosition: true, read: closings },
   { kinds: ['diligence'], ofPosition: true, read: diligence },
   { kinds: ['package'], ofPosition: false, read: packages },

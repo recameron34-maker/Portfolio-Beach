@@ -260,4 +260,19 @@ describe('what the page cannot show', () => {
     expect(await screen.findByText(/Records are kept by operations/)).toBeInTheDocument();
     expect(lists()).toEqual([]);
   });
+
+  it('asks for no restricted name for a role that does not read them, and says who does', async () => {
+    show('restricted_name', { roles: ['operations', 'deal_team'] });
+    expect(
+      await screen.findByText(/Approvers and auditors read the restricted names/),
+    ).toBeInTheDocument();
+    expect(lists()).toEqual([]);
+  });
+
+  it('lets an approver open the restricted names and add one', async () => {
+    show('restricted_name', { roles: ['approver'] });
+    expect(await screen.findByText(/No restricted names on record yet/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add restricted name' })).toBeInTheDocument();
+    expect(lists()).toHaveLength(1);
+  });
 });

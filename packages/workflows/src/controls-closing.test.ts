@@ -9,9 +9,9 @@ import {
   checklistCounts,
   closingGate,
   confirmRefusal,
+  decisionsNewestFirst,
   diligenceGate,
   fundCommitmentGate,
-  icDecisionApproved,
   icGateDecision,
   icRoundStart,
   largestShare,
@@ -24,6 +24,7 @@ import {
   tieOutFromTotals,
   totalsForReader,
   vehicleShares,
+  vehiclesTakingPart,
 } from './controls-closing.js';
 import type { ChecklistItem, GateTask, RoundDecision, StageMove } from './controls-closing.js';
 
@@ -407,8 +408,12 @@ describe('the IC decision gate (M7)', () => {
     decisionDate: string,
     outcome: string,
     recordedAt: string,
-  ): RoundDecision => ({ id, decisionDate, decision: outcome, recordedAt });
+    onVotes = false,
+  ): RoundDecision => ({ id, decisionDate, decision: outcome, recordedAt, onVotes });
   const atIc: StageMove[] = [{ fromStage: 'Diligence', toStage: 'IC', at: '03' }];
+  /** The gate from IC to Approved: the decision it reads is an approval. */
+  const icDecisionApproved = (...of: Parameters<typeof icGateDecision>): boolean =>
+    icGateDecision(...of)?.decision === 'approved';
 
   it('reads the latest decision of the current round: by decision date, then the record, then the id', () => {
     expect(icGateDecision([], atIc)).toBeNull();
@@ -463,6 +468,45 @@ describe('the IC decision gate (M7)', () => {
     // A deal that never reached IC has no round: nothing counts.
     expect(icDecisionApproved([before], [])).toBe(false);
   });
+
+  it('takes the one recorded last where a committee votes, whatever day was typed: a deferral begins the votes again', () => {
+    const approved = decision('a', '2025-06-20', 'approved', '04', true);
+    // Deferred after that, with a day before it.
+    const deferred = decision('b', '2025-06-18', 'deferred', '05', true);
+    expect(icGateDecision([approved, deferred], atIc)).toBe(deferred);
+    // The votes given since carry it, and the day the committee met is the day before the deferral.
+    const again = decision('c', '2025-06-17', 'approved', '06', true);
+    expect(icGateDecision([deferred, again, approved], atIc)).toBe(again);
+    // One recorded before the committee was set gives way as well, whatever its day.
+    const single = decision('d', '2025-07-30', 'approved', '03.5');
+    expect(icGateDecision([single, deferred], atIc)).toBe(deferred);
+  });
+
+  it('puts the decisions of a deal in one order for every page: the round, then the one in force first', () => {
+    const history: StageMove[] = [
+      ...atIc,
+      { fromStage: 'Approved', toStage: 'Passed', at: '06' },
+      { fromStage: 'Passed', toStage: 'Screening', at: '07' },
+      { fromStage: 'Diligence', toStage: 'IC', at: '09' },
+    ];
+    const first = decision('a', '2025-06-20', 'deferred', '04');
+    const later = decision('b', '2025-06-10', 'approved', '05');
+    // The second round says a day before the first: it is the decision of the deal all the same.
+    const second = decision('c', '2025-06-01', 'approved', '10', true);
+    const last = decision('d', '2025-05-30', 'approved', '11', true);
+    const order = decisionsNewestFirst([first, second, later, last], history);
+    expect(order.map((d) => d.id)).toEqual(['d', 'c', 'a', 'b']);
+    expect(icGateDecision([first, second, later, last], history)).toBe(last);
+    // Recorded in the same instant: the later day, then the higher id.
+    const same = (id: string, day: string): RoundDecision =>
+      decision(id, day, 'approved', '12', true);
+    expect(
+      decisionsNewestFirst(
+        [same('e', '2025-06-01'), same('g', '2025-06-02'), same('f', '2025-06-02')],
+        history,
+      ).map((d) => d.id),
+    ).toEqual(['g', 'f', 'e']);
+  });
 });
 
 describe('what a deal becomes when it closes (docs/18 section 4)', () => {
@@ -484,6 +528,19 @@ describe('what a deal becomes when it closes (docs/18 section 4)', () => {
       { vehicle: cedar, amount: '100.30' },
     ]);
     expect(vehicleShares([])).toEqual([]);
+  });
+
+  it('names the vehicles of a closing: each on the deal, but for one that received nothing', () => {
+    const line = (vehicle: string, received: string | null) => ({ vehicle, received });
+    const lines = [
+      line('Trial Vehicle III', null),
+      line('Trial Vehicle II', '0.00'),
+      line('Trial Vehicle II', '0'),
+      line('Trial Vehicle I', '0.00'),
+      line('Trial Vehicle I', '0.01'),
+    ];
+    expect(vehiclesTakingPart(lines)).toEqual(['Trial Vehicle I', 'Trial Vehicle III']);
+    expect(vehiclesTakingPart([])).toEqual([]);
   });
 
   it('names the largest share, the first by name where two are equal', () => {

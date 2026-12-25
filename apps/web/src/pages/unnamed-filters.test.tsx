@@ -6,6 +6,7 @@ import type { ListAddress, ListName } from '@pb/contracts';
 import { mockApi, ok } from '../test/api-mock.js';
 import type { MockRoutes } from '../test/api-mock.js';
 import { commitmentListFixture, noticePageFixture } from '../test/fixtures-capital.js';
+import { decisionListFixture, offerLogFixture } from '../test/fixtures-dossier.js';
 import { packageListFixture } from '../test/fixtures-packages.js';
 import { opportunityPageFixture } from '../test/fixtures-pipeline.js';
 import {
@@ -18,8 +19,10 @@ import { investmentFixture, investmentPageFixture } from '../test/fixtures.js';
 import { renderWithQuery } from '../test/render.js';
 import { setSearch } from '../test/router-mock.js';
 import { PortfolioPage } from './Portfolio.js';
+import { OffersTab } from './analytics/OffersTab.js';
 import { CapitalActivityPage } from './capital/CapitalActivity.js';
 import { CommitmentsPage } from './capital/Commitments.js';
+import { DecisionsPage } from './pipeline/Decisions.js';
 import { PipelinePage } from './pipeline/Pipeline.js';
 import { PackagesPage } from './reporting/packages/Packages.js';
 import { ChangeRequestsPage } from './valuations/ChangeRequests.js';
@@ -64,7 +67,8 @@ const VEHICLES: MockRoutes = { '/api/v1/vehicles': ok(vehicleListFixture()) };
 it.each([
   named('positions', 'vehicle', <PortfolioPage />, investmentPageFixture([investmentFixture()])),
   named('deals', 'lead', <PipelinePage />, opportunityPageFixture()),
-  named('passed', 'sponsor', <PipelinePage />, opportunityPageFixture()),
+  named('decisions', 'sponsor', <DecisionsPage />, decisionListFixture()),
+  named('offers', 'sponsor', <OffersTab />, offerLogFixture()),
   named('notices', 'vehicle', <CapitalActivityPage />, noticePageFixture()),
   named('commitments', 'vehicle', <CommitmentsPage />, commitmentListFixture()),
   named('valuations', 'vehicle', <ValuationsPage />, valuationPageFixture()),

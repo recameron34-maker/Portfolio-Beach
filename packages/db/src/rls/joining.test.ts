@@ -209,6 +209,7 @@ describe('two records that are one (migration 0095)', () => {
         ('core.investment', 'portfolio_company_id'), ('core.lp_commitment', 'client_id'),
         ('core.record_alias', 'sponsor_id'), ('core.record_alias', 'client_id'),
         ('core.sponsor_fund', 'sponsor_id'), ('deal.allocation', 'client_id'),
+        ('deal.background_check', 'contact_id'), ('deal.opportunity', 'previous_fund_id'),
         ('deal.opportunity', 'sponsor_id'), ('deal.opportunity', 'sponsor_fund_id'),
         ('deal.opportunity', 'portfolio_company_id'), ('doc.document', 'sponsor_id'),
         ('doc.document', 'sponsor_fund_id'), ('doc.expected_document', 'sponsor_fund_id'),
@@ -226,7 +227,7 @@ describe('two records that are one (migration 0095)', () => {
              to_regclass(m.name || '_history') is null or exists (
                select 1 from pg_trigger t where t.tgrelid = m.name::regclass and t.tgname = 'put_back_only') as held
         from moved m order by 1`);
-    expect(rows).toHaveLength(37);
+    expect(rows).toHaveLength(39);
     expect(rows.filter((row) => !row.granted || !row.let || !row.held)).toEqual([]);
   });
 
@@ -249,6 +250,7 @@ describe('two records that are one (migration 0095)', () => {
         from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace
        where t.tgname = 'moved_by_a_correction' order by 1`);
     expect(guarded.map(({ table }) => table)).toEqual([
+      'deal.background_check',
       'doc.expected_reminder',
       'mon.capital_event',
       'mon.capital_table',
@@ -267,6 +269,7 @@ describe('two records that are one (migration 0095)', () => {
       'rel.interaction_attendee',
     ]);
     const link = new Map([
+      ['deal.background_check', ['contact_id']],
       ['doc.expected_reminder', ['sponsor_id', 'sponsor_fund_id', 'contact_id']],
       ['ops.comment', ['entity_id']],
       ['ops.data_exception', ['entity_id']],

@@ -76,6 +76,7 @@ import {
 } from './sponsor-ui.js';
 import { FundCompaniesCard } from './FundCompanies.js';
 import { SponsorRelationships } from './Relationships.js';
+import { SponsorComingBackCard, SponsorOffersCard } from './SponsorOffers.js';
 import './sponsors.css';
 import { balanceTiles } from '../../lib/tiles.js';
 
@@ -651,9 +652,11 @@ export function SponsorDetailPage(): ReactNode {
       <SponsorTiles sponsor={s} />
       <TablesOf id={s.id} name={s.name}>
         <FundsCard sponsor={s} />
+        <SponsorComingBackCard id={s.id} />
         <PositionsCard sponsor={s} />
         {s.positions.length > 0 ? <ExposureCard sponsor={s} /> : null}
         <CommitmentsCard sponsor={s} />
+        <SponsorOffersCard id={s.id} name={s.name} />
         <FundCompaniesCard sponsor={s} />
         <SponsorRelationships sponsor={s} />
       </TablesOf>

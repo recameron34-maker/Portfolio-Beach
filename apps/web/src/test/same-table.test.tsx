@@ -196,6 +196,32 @@ describe('whether a file is the table it was made from', () => {
     ]);
   });
 
+  it('holds the sums of several currencies each to the one the page shows in it', () => {
+    const headings = ['Sponsor', 'We asked for', 'Currency'];
+    const table = shown(
+      <tr>
+        <td>Kelpwood Capital Partners</td>
+        <td>
+          <span>EUR 5.0M</span>
+          <span>$20.0M</span>
+        </td>
+      </tr>,
+      headings.slice(0, 2),
+    );
+    const heldTo = (sums: string): string[] =>
+      differences(table, {
+        headings,
+        rows: [[text('Kelpwood Capital Partners'), text(sums), text('EUR; USD')]],
+      });
+    expect(heldTo('EUR 5000000.00; USD 19975000.50')).toEqual([]);
+    expect(heldTo('EUR 20000000.00; USD 5000000.00')).toEqual([
+      'row 1, We asked for: "EUR 5.0M $20.0M" is not "EUR 20000000.00; USD 5000000.00"',
+    ]);
+    expect(heldTo('EUR 5000000.00; GBP 20000000.00')).toEqual([
+      'row 1, We asked for: "EUR 5.0M $20.0M" is not "EUR 5000000.00; GBP 20000000.00"',
+    ]);
+  });
+
   it('asks the file for no column of what can be done, and for one that also says something', () => {
     const headings = ['Vehicle', 'Confirm', <span className="pb-visually-hidden">Open it</span>];
     const row = (says: ReactNode): ReactNode => (

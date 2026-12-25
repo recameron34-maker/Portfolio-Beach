@@ -68,7 +68,7 @@ interface Known {
   kind: BookKind | null;
   /** The field under each heading, or null for one without a place. */
   headings: ReadonlyMap<string, string | null>;
-  /** How many headings the sheet has. */
+  /** How many headings the sheet has had from the start: one from before has none that were added since. */
   size: number;
 }
 function sheetWith(kind: BookKind, fields: readonly BookField[]): Known {
@@ -80,7 +80,10 @@ function sheetWith(kind: BookKind, fields: readonly BookField[]): Known {
       ...later.map(({ label }) => [keyOf(label), null] as const),
       ...fields.map((field) => [keyOf(entryHeading(kind, field)), field.key] as const),
     ]),
-    size: later.length + fields.length - (SECOND_WAY[kind]?.length ?? 0),
+    size:
+      later.length +
+      fields.filter(({ added }) => added !== true).length -
+      (SECOND_WAY[kind]?.length ?? 0),
   };
 }
 /**
@@ -169,6 +172,9 @@ function notKept(name: string, { rows }: BookGrid, header: number): BookFinding 
       );
 }
 
+/** Told by the name of its sheet alone: a list of who is away has a name, a reason and two days too. */
+const TOLD_BY_NAME: BookKind = 'restricted_name';
+
 /** Of the sheets a grid can be, the one with more of its headings here; null when it can be none. */
 function fullest(sheets: readonly EntrySheet[]): EntrySheet | null {
   const held = ({ columns }: EntrySheet): number => Object.keys(columns).length;
@@ -185,7 +191,7 @@ function fullest(sheets: readonly EntrySheet[]): EntrySheet | null {
 export const entryByHeadings = (grid: BookGrid): EntrySheet | null =>
   fullest(
     [...KNOWN.values()].flat().flatMap((known) => {
-      const sheet = sheetBy(grid, known, false);
+      const sheet = known.kind === TOLD_BY_NAME ? null : sheetBy(grid, known, false);
       return sheet?.isTold === true ? [sheet] : [];
     }),
   );

@@ -125,6 +125,7 @@ export const IDENTITY: Readonly<Record<BookKind, readonly string[]>> = {
   client_interest: ['client'],
   client_date: ['client'],
   client_answer: ['question'],
+  restricted_name: ['name'],
 };
 
 /** The fields that name an investment, or the fund it is in. */

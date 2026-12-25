@@ -1,0 +1,149 @@
+import type { ReactNode } from 'react';
+import { Link } from '@tanstack/react-router';
+import type { OfferLog, OfferRow, OfferSummary } from '@pb/contracts';
+import { ANSWER_WORDS } from '@pb/report-engine';
+import { TableWrap } from '../../components/TableWrap.js';
+import { Badge, NumCell } from '../../components/ui.js';
+import { formatDate, formatMoneyMIn, labelOf, MISSING, plural } from '../../lib/format.js';
+import type { TableFile } from '../../lib/table-file.js';
+import { answerTone, clientWords, followUpWords, passWords } from './deal-words.js';
+import { SumsCell } from './SumsCell.js';
+
+/** What was asked for or received, and how many deals it is short of. */
+const Sums = ({
+  amounts,
+  of,
+  short = 0,
+}: {
+  amounts: OfferSummary['amounts'];
+  of: 'asked' | 'received';
+  short?: number;
+}): ReactNode => (
+  <SumsCell sums={amounts.map((a) => ({ currency: a.currency, amount: a[of] }))}>
+    {short === 0 ? null : (
+      <span className="pb-cell-sub">Without {plural(short, 'deal')} we took</span>
+    )}
+  </SumsCell>
+);
+
+/** What each sponsor offered and what we answered, a row for each. */
+export function OffersBySponsor({
+  sponsors,
+  busy,
+}: {
+  sponsors: OfferLog['sponsors'];
+  busy: boolean;
+}): ReactNode {
+  return (
+    <TableWrap label="Offers by sponsor" busy={busy} file="above">
+      <table className="pb-table" aria-label="Offers by sponsor">
+        <thead>
+          <tr>
+            <th>Sponsor</th>
+            <th className="num">Offers</th>
+            <th className="num">Taken</th>
+            <th className="num">Passed</th>
+            <th className="num">Open</th>
+            <th className="num">Median days to answer</th>
+            <th className="num">We asked for</th>
+            <th className="num">We received</th>
+          </tr>
+        </thead>
+        <tbody>
+          {sponsors.map(({ sponsor, summary }) => (
+            <tr key={sponsor.id}>
+              <th scope="row">
+                <Link to="/sponsors/$id" params={{ id: sponsor.id }}>
+                  {sponsor.name}
+                </Link>
+              </th>
+              <NumCell>{String(summary.offers)}</NumCell>
+              <NumCell>{String(summary.taken)}</NumCell>
+              <NumCell>{String(summary.passed)}</NumCell>
+              <NumCell>{String(summary.open)}</NumCell>
+              <NumCell>
+                {summary.medianDays === null ? MISSING : String(summary.medianDays)}
+              </NumCell>
+              <Sums amounts={summary.amounts} of="asked" />
+              <Sums amounts={summary.amounts} of="received" short={summary.takenWithoutAmount} />
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableWrap>
+  );
+}
+
+/** What each deal was offered at and what became of it, newest first. */
+export function OfferRows({
+  rows,
+  withSponsor,
+  file,
+  busy = false,
+}: {
+  rows: readonly OfferRow[];
+  withSponsor: boolean;
+  file: TableFile;
+  /** Whether other filters were chosen and their offers are not here yet. */
+  busy?: boolean;
+}): ReactNode {
+  return (
+    <TableWrap label="Offers and answers" tall={rows.length > 12} busy={busy} file={file}>
+      <table className="pb-table" aria-label="Offers and answers">
+        <thead>
+          <tr>
+            <th className="pb-col-fit">Offered on</th>
+            <th>Deal</th>
+            {withSponsor ? <th>Sponsor</th> : null}
+            <th className="pb-col-fit">Answer</th>
+            <th className="num">Days to answer</th>
+            <th>Why we passed, and what became of it</th>
+            <th className="num">We asked for</th>
+            <th className="num">We received</th>
+            <th>Clients</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.opportunityId} data-testid={`offer-row-${r.opportunityId}`}>
+              <td className="pb-col-fit">{formatDate(r.offeredOn)}</td>
+              <td className="pb-col-text">
+                <Link to="/pipeline/$id" params={{ id: r.opportunityId }}>
+                  {r.name}
+                </Link>
+                <span className="pb-cell-sub">
+                  {r.companyName}, {labelOf(r.dealType)}
+                </span>
+              </td>
+              {withSponsor ? (
+                <td className="pb-col-text">
+                  <Link to="/sponsors/$id" params={{ id: r.sponsor.id }}>
+                    {r.sponsor.name}
+                  </Link>
+                </td>
+              ) : null}
+              <td className="pb-col-fit">
+                <Badge tone={answerTone[r.answer]}>{ANSWER_WORDS[r.answer]}</Badge>
+                {r.answer === 'open' ? null : (
+                  <span className="pb-cell-sub">
+                    {r.answeredOn === null ? 'Decision date not given' : formatDate(r.answeredOn)}
+                  </span>
+                )}
+              </td>
+              <NumCell>{r.days === null ? MISSING : String(r.days)}</NumCell>
+              <td className="pb-col-text">
+                {r.answer === 'passed' ? passWords(r) : ''}
+                {r.followUp === null ? null : (
+                  <span className="pb-cell-sub">Since then: {followUpWords(r.followUp)}</span>
+                )}
+              </td>
+              <NumCell>{formatMoneyMIn(r.asked, r.currency)}</NumCell>
+              <NumCell>{formatMoneyMIn(r.received, r.currency)}</NumCell>
+              <td className="pb-col-text">{clientWords(r)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableWrap>
+  );
+}

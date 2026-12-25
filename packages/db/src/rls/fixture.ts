@@ -61,7 +61,12 @@ import type { AppRole } from '../roles.js';
  * the company only the walled ones stand for, about nothing and about client Beta, a comment on the
  * open position, on the walled one, on the open deal and on client Alpha, two of them naming
  * somebody, the statement the walled commitment waits for, and one reminder inside and one outside
- * the wall; two views that are kept (migration 0100): one of the deal team's own, which its page
+ * the wall;
+ * what a deal carries with it (migration 0108): on the open and on the walled deal one of each of
+ * what became of it, a conflict check, a background check, a written part and a sent paper, a
+ * vote, a split with its line and a confirmed closing; one restricted name, which both checks
+ * compared, and one committee;
+ * two views that are kept (migration 0100): one of the deal team's own, which its page
  * shows the deal team first, and one operations shares. Loaded as the owner, outside RLS.
  */
 export const ids = {
@@ -234,6 +239,31 @@ export const ids = {
   contactWalled: 'e1000000-0000-4000-8000-000000000003',
   interactionOpen: 'e1000000-0000-4000-8000-000000000004',
   interactionWalled: 'e1000000-0000-4000-8000-000000000005',
+  // What a deal carries with it (migration 0108), on the open deal and on the walled one.
+  restrictedName: 'b1000000-0000-4000-8000-000000000001',
+  followUpOpen: 'b1000000-0000-4000-8000-000000000002',
+  followUpWalled: 'b1000000-0000-4000-8000-000000000003',
+  conflictCheckOpen: 'b1000000-0000-4000-8000-000000000004',
+  conflictCheckWalled: 'b1000000-0000-4000-8000-000000000005',
+  conflictMatchOpenPosition: 'b1000000-0000-4000-8000-000000000006',
+  conflictMatchOpenWalledDeal: 'b1000000-0000-4000-8000-000000000007',
+  conflictMatchOpenRestricted: 'b1000000-0000-4000-8000-000000000008',
+  conflictMatchWalledRestricted: 'b1000000-0000-4000-8000-000000000009',
+  backgroundCheckOpen: 'b1000000-0000-4000-8000-00000000000a',
+  backgroundCheckWalled: 'b1000000-0000-4000-8000-00000000000b',
+  paperPartOpen: 'b1000000-0000-4000-8000-00000000000c',
+  paperPartWalled: 'b1000000-0000-4000-8000-00000000000d',
+  paperOpen: 'b1000000-0000-4000-8000-00000000000e',
+  paperWalled: 'b1000000-0000-4000-8000-00000000000f',
+  committee: 'b1000000-0000-4000-8000-000000000010',
+  voteOpen: 'b1000000-0000-4000-8000-000000000011',
+  voteWalled: 'b1000000-0000-4000-8000-000000000012',
+  splitOpen: 'b1000000-0000-4000-8000-000000000013',
+  splitWalled: 'b1000000-0000-4000-8000-000000000014',
+  splitLineOpen: 'b1000000-0000-4000-8000-000000000015',
+  splitLineWalled: 'b1000000-0000-4000-8000-000000000016',
+  closingConfirmationOpen: 'b1000000-0000-4000-8000-000000000017',
+  closingConfirmationWalled: 'b1000000-0000-4000-8000-000000000018',
   underwritingCaseOpen: 'd0000000-0000-4000-8000-000000000001',
   underwritingCaseWalled: 'd0000000-0000-4000-8000-000000000002',
   underwritingCaseWalledDraft: 'd0000000-0000-4000-8000-000000000003',
@@ -1241,5 +1271,48 @@ export async function loadFixture(handle: DbHandle): Promise<void> {
       ('${ids.scheduleOpen}', '${u.dealTeam}'),
       ('${ids.scheduleWalled}', '${u.wallMember}'),
       ('${ids.scheduleClientB}', '${u.operations}');
+  `);
+  // What a deal carries with it (migration 0108): one of each on the open deal and on the walled one.
+  const paperBytes = "'\\x504b0304', 4, repeat('c', 64), '{\"blocks\": []}'";
+  await handle.exec(`
+    insert into deal.pass_follow_up (id, opportunity_id, known_on, what, source, recorded_by) values
+      ('${ids.followUpOpen}', '${ids.opportunityOpen}', '2024-10-02', 'Another investor took our share of the round.', 'A call with the sponsor', '${u.dealTeam}'),
+      ('${ids.followUpWalled}', '${ids.opportunityWalled}', '2024-10-03', 'The round closed at half its size.', 'A call with the sponsor', '${u.wallMember}');
+    insert into core.restricted_name (id, name, reason, starts_on) values
+      ('${ids.restrictedName}', 'Tidewater Diagnostics', 'A client holds shares of the company directly.', '2024-01-01');
+    insert into deal.conflict_check (id, opportunity_id, company_name, result, conditions, checked_by)
+      select c.id::uuid, o.id, o.company_name, c.result, c.conditions, '${u.approver}'
+      from deal.opportunity o join (values
+        ('${ids.conflictCheckOpen}', '${ids.opportunityOpen}', 'cleared_with_conditions', 'The deal lead sees no papers of the other position.'),
+        ('${ids.conflictCheckWalled}', '${ids.opportunityWalled}', 'none', null)
+      ) as c (id, opportunity_id, result, conditions) on c.opportunity_id::uuid = o.id;
+    insert into deal.conflict_match (id, conflict_check_id, entity, entity_id) values
+      ('${ids.conflictMatchOpenPosition}', '${ids.conflictCheckOpen}', 'investment', '${ids.investment1}'),
+      ('${ids.conflictMatchOpenWalledDeal}', '${ids.conflictCheckOpen}', 'opportunity', '${ids.opportunityWalled}'),
+      ('${ids.conflictMatchOpenRestricted}', '${ids.conflictCheckOpen}', 'restricted_name', '${ids.restrictedName}'),
+      ('${ids.conflictMatchWalledRestricted}', '${ids.conflictCheckWalled}', 'restricted_name', '${ids.restrictedName}');
+    insert into deal.background_check (id, opportunity_id, subject_kind, contact_id, company_name, state, made_by, made_on, outcome, requested_by, reviewed_by) values
+      ('${ids.backgroundCheckOpen}', '${ids.opportunityOpen}', 'contact', '${ids.contactOpen}', null, 'Open', null, null, null, '${u.dealTeam}', null),
+      ('${ids.backgroundCheckWalled}', '${ids.opportunityWalled}', 'company', null, 'Tidewater Diagnostics', 'Recorded', 'Sample Checks Ltd', '2024-09-01', 'clear', '${u.wallMember}', '${u.approver}');
+    insert into deal.paper_part (id, opportunity_id, part, words) values
+      ('${ids.paperPartOpen}', '${ids.opportunityOpen}', 'why_now', 'The company sells to the same customers for ten years.'),
+      ('${ids.paperPartWalled}', '${ids.opportunityWalled}', 'why_now', 'The company doubled its sites in two years.');
+    insert into deal.paper (id, opportunity_id, kind, version, file_name, media_type, bytes, byte_size, sha256, content, names, sent_by) values
+      ('${ids.paperOpen}', '${ids.opportunityOpen}', 'committee', 1, 'committee-paper-1.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ${paperBytes}, '[{"entity": "sponsor", "id": "${ids.sponsor}"}, {"entity": "investment", "id": "${ids.investment1}"}]', '${u.dealTeam}'),
+      ('${ids.paperWalled}', '${ids.opportunityWalled}', 'committee', 1, 'committee-paper-1.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ${paperBytes}, '[{"entity": "investment", "id": "${ids.investmentWalled}"}]', '${u.wallMember}');
+    insert into deal.committee (id, members, quorum, set_by) values
+      ('${ids.committee}', array['${u.approver}', '${u.dealTeam}', '${u.wallMember}']::uuid[], 2, '${u.approver}');
+    insert into deal.ic_vote (id, opportunity_id, member_id, vote, comment, paper_id) values
+      ('${ids.voteOpen}', '${ids.opportunityOpen}', '${u.approver}', 'for', 'The terms are better than last time.', '${ids.paperOpen}'),
+      ('${ids.voteWalled}', '${ids.opportunityWalled}', '${u.wallMember}', 'for', 'The price leaves room.', '${ids.paperWalled}');
+    insert into deal.split (id, opportunity_id, version, amount, basis, follows_policy, reason, state, prepared_by) values
+      ('${ids.splitOpen}', '${ids.opportunityOpen}', 1, 10000000, 'asked', false, 'The vehicle holds the same company already.', 'Sent', '${u.dealTeam}'),
+      ('${ids.splitWalled}', '${ids.opportunityWalled}', 1, 8000000, 'asked', true, null, 'Approved', '${u.wallMember}');
+    insert into deal.split_line (id, split_id, vehicle_id, asked, proposed, amount) values
+      ('${ids.splitLineOpen}', '${ids.splitOpen}', '${ids.vehicle}', 10000000, 9000000, 10000000),
+      ('${ids.splitLineWalled}', '${ids.splitWalled}', '${ids.vehicle}', 8000000, 8000000, 8000000);
+    insert into deal.closing_confirmation (id, closing_id, closed_on, commitment_amount, confirmed_by) values
+      ('${ids.closingConfirmationOpen}', '${ids.closingOpen}', '2024-10-31', 10000000, '${u.operations}'),
+      ('${ids.closingConfirmationWalled}', '${ids.closingWalled}', '2024-11-15', 8000000, '${u.operations}');
   `);
 }

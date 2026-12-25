@@ -1,6 +1,8 @@
 import type { z } from 'zod';
 import { BOOK_KINDS } from './book.js';
+import { calendarMonth } from './calendar.js';
 import { changeRequestState } from './controls.js';
+import { decisionWord } from './deals.js';
 import { EXPOSURE_DIMENSIONS } from './pacing.js';
 import { reportPackageState } from './reporting.js';
 import {
@@ -42,6 +44,7 @@ export type ListFilterKind =
   /** The id of a person who uses the portal. */
   | 'person'
   | 'date'
+  | 'month'
   | 'year'
   /** A name the portal gives, such as the action of an event. */
   | 'name';
@@ -89,6 +92,8 @@ const ofPackage = of('rpt.package', '/report-packages/{id}');
 const ofNotice = of('mon.capital_notice', '/capital-notices/{id}');
 const ofRun = of('doc.extraction_run', '/extraction/runs/{id}');
 const ofDeal = of('deal.opportunity', '/opportunities/{id}');
+/** What stands beside a deal. */
+const besideDeal = of('deal.opportunity', '/opportunities/{id}/dossier');
 const ofFile = of('stg.intake_file', '/intake/files/{id}');
 const ofValuation = of('mon.valuation', '/valuations/{id}');
 
@@ -125,6 +130,13 @@ const onTheMap = {
   status: choice('Status', ['realized', 'all']),
   vehicle: record('Vehicle'),
   sector: code('Sector'),
+} as const satisfies Record<string, ListFilter>;
+
+/** What the log of offers and its sums by sponsor are narrowed by. */
+const offered = {
+  sponsor: record('Sponsor'),
+  from: day('Offered from'),
+  to: day('Offered to'),
 } as const satisfies Record<string, ListFilter>;
 
 /** What the positions can be put under a heading by. */
@@ -273,18 +285,37 @@ export const LISTS = {
       dealType: code('Deal type'),
     },
   },
-  passed: {
-    title: 'Pass log',
-    route: '/opportunities',
-    page: '/pipeline',
+  decisions: {
+    title: 'Decisions',
+    route: '/deals/decisions',
+    page: '/pipeline/decisions',
     filters: {
-      /** Its own words: the page's search is the board's. */
-      passed: { label: 'Deal or company', kind: 'words' },
+      q: search,
+      decision: choice('Decision', decisionWord.options),
       sponsor: record('Sponsor'),
-      reason: code('Reason'),
-      from: day('Passed from'),
-      to: day('Passed to'),
+      reason: code('Reason of a pass'),
+      from: day('Decided from'),
+      to: day('Decided to'),
     },
+  },
+  coming_back: { title: 'Funds coming back', route: '/deals/coming-back' },
+  closings: {
+    title: 'Closings of a month',
+    route: '/closings',
+    /** Absent, the newest month with a closing to confirm. */
+    filters: { month: { label: 'Month', kind: 'month' } },
+  },
+  'offers.by_sponsor': {
+    title: 'Offers by sponsor',
+    route: '/deals/offers',
+    page: '/analytics/offers',
+    filters: offered,
+  },
+  offers: {
+    title: 'Offers and answers',
+    route: '/deals/offers',
+    page: '/analytics/offers',
+    filters: offered,
   },
   'opportunity.stages': ofDeal('Stage history'),
   'opportunity.tasks': ofDeal('Diligence tasks'),
@@ -294,6 +325,15 @@ export const LISTS = {
   'opportunity.checklist': ofDeal('Closing checklist', '/closings/{id}'),
   'opportunity.terms': ofDeal('Legal terms', '/closings/{id}'),
   'opportunity.documents': ofDeal('Documents', '/documents'),
+  'opportunity.earlier_deals': besideDeal('Earlier deals'),
+  'opportunity.sponsor_positions': besideDeal('Our positions with the sponsor'),
+  'opportunity.earlier_funds': besideDeal('Earlier funds'),
+  'opportunity.conflict_looks': besideDeal('Looks for a conflict'),
+  'opportunity.background_checks': besideDeal('Background checks'),
+  'opportunity.votes': besideDeal('Votes'),
+  'opportunity.papers': besideDeal('Papers sent'),
+  'opportunity.split': besideDeal('Shares between our vehicles'),
+  'opportunity.follow_ups': besideDeal('What became of it'),
   notices: {
     title: 'Capital notices',
     route: '/capital-notices',
@@ -490,6 +530,8 @@ export const LISTS = {
   'sponsor.commitments': ofSponsor('Commitments'),
   'sponsor.fund_companies': ofSponsor('What its funds hold'),
   'sponsor.contacts': ofSponsor('Contacts', '/sponsors/{id}/contacts'),
+  'sponsor.coming_back': ofSponsor('Coming back', '/deals/coming-back'),
+  'sponsor.offers': ofSponsor('Offers and answers', '/deals/offers'),
   'client.vehicles': ofClient('Share of each vehicle'),
   'client.commitments': ofClient('Own commitments'),
   'client.records': ofClient('What is kept of a client'),
@@ -550,6 +592,9 @@ export const LISTS = {
   'deal.sponsor_positions': ofInvestment('Other positions', '/sponsors/{id}'),
 } as const satisfies Record<string, ListDefinition>;
 
+/** What the lists were called that are no more: the audit trail holds downloads of them. */
+export const FORMER_LISTS: Readonly<Record<string, string>> = { passed: 'Pass log' };
+
 export type ListName = keyof typeof LISTS;
 export const LIST_NAMES = Object.keys(LISTS) as [ListName, ...ListName[]];
 type FiltersOf<L extends ListName> = (typeof LISTS)[L] extends { filters: infer F } ? F : never;
@@ -568,6 +613,7 @@ const SHAPES: Readonly<Record<ListFilterKind, z.ZodType<string>>> = {
   record: uuid,
   person: actorId,
   date: isoDate,
+  month: calendarMonth,
   year: filterText.regex(/^(?:19|20)\d{2}$/),
   name: filterText.max(LONGEST_NAME),
 };

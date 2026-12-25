@@ -60,6 +60,14 @@ import {
   lookthroughRunQuery,
   lookthroughRunsQuery,
 } from '../pages/lookthrough/lookthrough-queries.js';
+import {
+  closingMonthQuery,
+  comingBackQuery,
+  committeeQuery,
+  decisionsQuery,
+  dossierQuery,
+  offerLogQuery,
+} from '../pages/pipeline/deal-api.js';
 import { reportPackageQuery, reportPackagesQuery } from '../pages/reporting/packages/api.js';
 import { weeklyIssueQuery, weeklyIssuesQuery } from '../pages/reporting/weekly-issues.js';
 import { calendarQuery } from '../pages/calendar/api.js';
@@ -480,6 +488,36 @@ describe('the recording plan', () => {
     expect(simulatedGet('/api/v1/reports/weekly')).toBe(false);
   });
 
+  it('records nothing of what stands beside a deal, nor of the lists of all deals: the shim works them out', async () => {
+    const reads = [
+      dossierQuery(OPP),
+      offerLogQuery(),
+      offerLogQuery({ sponsorId: SPO }),
+      decisionsQuery(),
+      committeeQuery,
+      closingMonthQuery(''),
+      closingMonthQuery('2025-06'),
+    ];
+    for (const read of reads) {
+      const path = await pathOf(read);
+      expect(simulatedGet(path), path).toBe(true);
+      expect(planned.has(keyOf(path)), path).toBe(false);
+    }
+    // They are worked out from these, which are recorded for every user. The list of funds that
+    // come back is answered by the shim as well, with what its recording says of each fund.
+    const comingBack = await pathOf(comingBackQuery);
+    expect(simulatedGet(comingBack)).toBe(true);
+    for (const path of [
+      comingBack,
+      OPPORTUNITIES_PATH,
+      `/api/v1/sponsors/${SPO}`,
+      `/api/v1/sponsors/${SPO}/contacts`,
+      '/api/v1/clients',
+      `/api/v1/closings/${CLOSING}`,
+    ])
+      expect(planned.has(keyOf(path)), path).toBe(true);
+  });
+
   it('records the disclosure library for every user: the session seeds from it and the shim answers it', () => {
     const library = '/api/v1/disclosures';
     expect(planned.has(keyOf(library))).toBe(true);
@@ -553,6 +591,7 @@ describe('the recording plan', () => {
       OPPORTUNITIES_PATH,
       `/api/v1/opportunities/${OPP}`,
       `/api/v1/opportunities/${OPP}/fit`,
+      '/api/v1/deals/coming-back',
     ]);
     expect(paths('closings')).toEqual([`/api/v1/closings/${CLOSING}`]);
     expect(plan.families.map((f) => f.name)).not.toContain('intake');

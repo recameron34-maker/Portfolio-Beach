@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { goesBackTo } from './stack.js';
+import { goesBackByEntry, goesBackTo } from './stack.js';
 import type { Step, TakenBack } from './stack.js';
 
 /** A value that was `first` and became each of the others at the time given with it. */
@@ -168,5 +168,39 @@ describe('what a value goes back to', () => {
         });
       }
     expect(told).toBeGreaterThan(15_000);
+  });
+});
+
+describe('what a column goes back to that keeps one thing for each of several', () => {
+  const said = (of: Record<string, string>): string => JSON.stringify(of);
+  const [first, second, third] = [
+    said({ fee: 'letter one', carry: 'letter one' }),
+    said({ fee: 'letter two', carry: 'letter two' }),
+    said({ fee: 'letter two', carry: 'a call' }),
+  ];
+
+  it('is that of each by itself: what a later file gave stays beside it', () => {
+    const steps = story(first, [10, second], [20, third]);
+    expect(goesBackByEntry(steps, of(10), [])).toEqual({
+      what: 'back',
+      from: third,
+      to: said({ fee: 'letter one', carry: 'a call' }),
+    });
+    expect(goesBackByEntry(steps, of(20), [])).toEqual({ what: 'back', from: third, to: second });
+  });
+
+  it('leaves out what was not there before the file', () => {
+    const steps = story('null', [10, said({ fee: 'letter two' })]);
+    expect(goesBackByEntry(steps, of(10), [])).toEqual({
+      what: 'back',
+      from: said({ fee: 'letter two' }),
+      to: said({}),
+    });
+  });
+
+  it('is nothing where all of it was given again since, and says when', () => {
+    const steps = story(first, [10, second], [20, said({ fee: 'a call', carry: 'a call' })]);
+    expect(goesBackByEntry(steps, of(10), [])).toMatchObject({ what: 'keeps', since: 20 });
+    expect(goesBackByEntry(story(first, [10, first]), of(10), [])).toEqual({ what: 'nothing' });
   });
 });

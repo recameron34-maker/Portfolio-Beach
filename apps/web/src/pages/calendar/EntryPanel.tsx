@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -8,6 +8,7 @@ import { scheduleTimes } from '@pb/workflows';
 import { meQuery } from '../../app/queries.js';
 import { UnavailableState } from '../../components/UnavailableState.js';
 import { KeyValueTable, RowsSkeleton, Subhead } from '../../components/ui.js';
+import { useFirstProblem } from '../../lib/first-problem.js';
 import { formatDate } from '../../lib/format.js';
 import { recordPath } from '../../lib/record-path.js';
 import type { ActionLog } from '../../lib/workflow.js';
@@ -271,11 +272,7 @@ export function EntryPanel({
   const marked = Object.keys(problems).length;
   const nothing = entry !== null && writing !== null && !touched;
 
-  // To the first field that needs another look, after each try and each answer.
-  useEffect(() => {
-    if (tries > 0)
-      document.getElementById(formId)?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-  }, [tries, refused, formId]);
+  useFirstProblem(formId, tries, refused);
 
   /** Sends a write, says on the page what came of it and closes the panel; a refusal stays here. */
   const send = (

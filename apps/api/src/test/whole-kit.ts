@@ -10,6 +10,9 @@ import type { Harness } from './harness.js';
 
 /* A whole portfolio out of one book, kind by kind, as the rows of a file for another one. */
 
+/** The restricted names are read by an approver and the auditor alone, so no such file has them. */
+export const KINDS = BOOK_KIND_ORDER.filter((kind) => kind !== 'restricted_name');
+
 export const recordsOf = async (book: BookAs, kind: BookKind): Promise<BookValues[]> => {
   const { items, nextCursor } = await book.records(kind, '?limit=200');
   expect(nextCursor).toBeNull();
@@ -20,7 +23,9 @@ export const recordsOf = async (book: BookAs, kind: BookKind): Promise<BookValue
  * What the committee decided of a deal is not brought in from another book (docs/18 section 4):
  * such a deal comes in at IC, and is approved here.
  */
-const ENTRIES = new Set<string | null | undefined>(DEAL_ENTRY_STAGES.map(dealStageCode));
+const ENTRIES = new Set<string | null | undefined>(
+  [...DEAL_ENTRY_STAGES, 'Closed' as const].map(dealStageCode),
+);
 const asBroughtIn = (kind: BookKind, values: BookValues): BookValues =>
   kind === 'deal' && !ENTRIES.has(values.stage)
     ? { ...values, stage: dealStageCode('IC') }
@@ -29,7 +34,7 @@ const asBroughtIn = (kind: BookKind, values: BookValues): BookValues =>
 /** What a book holds, as its forms show it, a sheet for each kind. */
 export async function everythingOf(book: BookAs): Promise<GivenRow[]> {
   const out: GivenRow[] = [];
-  for (const kind of BOOK_KIND_ORDER)
+  for (const kind of KINDS)
     for (const values of await recordsOf(book, kind))
       out.push({ kind, sheet: kind, values: asBroughtIn(kind, values) });
   return out;

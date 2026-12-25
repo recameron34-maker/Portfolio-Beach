@@ -54,6 +54,7 @@ export const OUT_TABLES = {
     partOf: [{ column: 'position_id', table: 'core.investment' }],
   },
   'core.investment': { called: ['investment', 'investments'] },
+  'core.restricted_name': { called: ['restricted name', 'restricted names'] },
   'core.exchange_rate': {
     called: ['exchange rate', 'exchange rates'],
     slot: { of: 'rate', columns: ['currency', 'rate_date'] },
@@ -181,6 +182,7 @@ export const TABLE_OF: Readonly<Record<BookKind, OutTableName>> = {
   exchange_rate: 'core.exchange_rate',
   security: 'mon.security_class',
   security_right: 'mon.security_right',
+  restricted_name: 'core.restricted_name',
   ...TABLE_OF_RELATION,
 };
 
@@ -193,6 +195,9 @@ export const BOOKKEEPING = [
   'row_version',
   'taken_out_by',
 ] as const;
+
+/** Columns the app fills by itself once a record is there: nobody's later work. */
+export const FILLED: readonly string[] = ['hq_latitude', 'hq_longitude', 'calc_version'];
 
 /** A row of one table, as a key. */
 export type RowKey = `${string}|${string}`;

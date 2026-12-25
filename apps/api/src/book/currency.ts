@@ -104,19 +104,23 @@ const SAYS_WHAT_IT_IS: ReadonlySet<BookKind> = new Set([
   'base_case_year',
 ]);
 
+const AMOUNTS_OF_A_DEAL = bookFieldsOf('deal').filter(({ type }) => type === 'amount');
+/** The amounts a deal has on file that a row of a later file does not give again. */
+const leftOut = (row: DraftRow, deal: Entity): string[] =>
+  AMOUNTS_OF_A_DEAL.filter(
+    ({ key }) => (deal.facts[key] ?? null) !== null && (row.values[key] ?? null) === null,
+  ).map(({ label }) => label);
+
 /**
  * Whether the row may say what its record is in: a new one, or in the form of the record itself. A
- * file changes no record on file, but for a deal, whose one amount it gives again beside it.
+ * file changes no record on file, but for a deal, where it gives every amount of it again.
  */
 function maySay(row: DraftRow, subject: Entity): boolean {
   const isLeft = row.kind === 'fund' && row.unsaid !== null;
   if (!(SAYS_WHAT_IT_IS.has(row.kind) || isLeft) || saidBy(row) === null) return false;
   if (!subject.onRecord) return true;
   if (row.recordId !== null) return row.kind !== 'base_case_year' && row.given.has('currency');
-  return (
-    subject.kind === 'deal' &&
-    (row.given.has('targetCommitment') || (subject.facts.targetCommitment ?? null) === null)
-  );
+  return subject.kind === 'deal' && leftOut(row, subject).length === 0;
 }
 
 async function state(plan: Plan, rows: readonly DraftRow[]): Promise<void> {
@@ -356,6 +360,7 @@ function followedBy(plan: Plan, entity: Entity, file: Told): Taken | null {
     case 'client':
     case 'contact':
     case 'client_record':
+    case 'restricted_name':
       return null;
   }
 }
@@ -537,7 +542,7 @@ function aboutOf(
         ...own('the deal'),
         isSaid: isKnown(row, owner),
         refuse: (given) =>
-          `This is in ${given}, and the deal is on record in ${currency}. ${AS_GIVEN}: give it in ${currency}, or change the currency in the deal\u2019s own form.`,
+          `This is in ${given}, and the deal is on record in ${currency}. ${AS_GIVEN}: give it in ${currency}, or give every amount of the deal in ${given}. This row leaves out: ${leftOut(row, owner).join(', ')}.`,
       };
     case 'vehicle':
     case 'fund':
@@ -548,6 +553,7 @@ function aboutOf(
     case 'client':
     case 'contact':
     case 'client_record':
+    case 'restricted_name':
       return null;
   }
 }

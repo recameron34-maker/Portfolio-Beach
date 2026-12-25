@@ -2,6 +2,7 @@ import { STALE_ROW_VERSION_CODE } from '@pb/contracts';
 import type { BookChange, BookFinding, BookKind, BookValues } from '@pb/contracts';
 import { opensAloneInForm } from '@pb/validation';
 import type { BookLists } from '@pb/validation';
+import { DEAL_TAKEN } from '@pb/workflows';
 import { ProblemError } from '../common/problem.js';
 import { FLOW_FIELDS } from './flows.js';
 import { NAMING, POSITION_FIGURES } from './model.js';
@@ -62,6 +63,7 @@ export function rowOfForm(
         : value;
   if (POSITION_FIGURES.has(kind)) nameAnew(values, given);
   if (kind === 'security') inStep(values, given);
+  if (kind === 'deal') endsAnew(values, given);
   // What the record itself lacks is no fault of the form, unless the form is there to add it.
   const lacked = new Set(another ? [] : lacks(held).map((f) => f.message));
   const missing = lacks(values, checked.findings);
@@ -103,6 +105,20 @@ function inStep(values: BookValues, given: ReadonlySet<string>): void {
   if (given.has('sharesHeld') && !says('sharesHeld')) drop('cost');
   if (says('conversionPrice')) drop('conversionRatio');
   if (says('conversionRatio')) drop('conversionPrice');
+}
+
+/**
+ * How a deal ended is said by its outcome and by its stage: the one the form leaves as it was gives
+ * way to the one it says. With another outcome goes what was said of the last one: the note of its
+ * step, and why it was passed or what we received.
+ */
+function endsAnew(values: BookValues, given: ReadonlySet<string>): void {
+  const drop = (fields: readonly string[]): void => {
+    for (const field of fields) if (!given.has(field)) values[field] = null;
+  };
+  if (given.has('outcome'))
+    drop(['stage', 'note', values.outcome === DEAL_TAKEN ? 'passReason' : 'receivedAmount']);
+  else if (given.has('stage')) drop(['outcome']);
 }
 
 /**

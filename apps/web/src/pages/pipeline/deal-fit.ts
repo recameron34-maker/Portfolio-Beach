@@ -1,5 +1,6 @@
 import { D, toDecimalString } from '@pb/calc';
 import type { FitMeasure, FitMeasureKey, OpportunityFit } from '@pb/contracts';
+import { FIT_NAMES } from '@pb/report-engine';
 import { FUND_COMMITMENT_DEAL_TYPE } from '@pb/workflows';
 import {
   formatMoic,
@@ -47,14 +48,15 @@ export interface FitRow {
   rule: string;
 }
 
-const NAMES: Record<FitMeasureKey, { axis: string; name: string }> = {
-  sponsor_relationship: { axis: 'Sponsor tier', name: 'Sponsor relationship' },
-  track_record: { axis: 'Track record', name: 'Track record with the sponsor' },
-  fund_relationship: { axis: 'Fund commitment', name: 'Fund relationship' },
-  sector_room: { axis: 'Sector room', name: 'Room in the sector' },
-  sponsor_room: { axis: 'Sponsor room', name: 'Room with the sponsor' },
-  geography_room: { axis: 'Geography room', name: 'Room in the geography' },
-  size_fit: { axis: 'Deal size', name: 'Deal size' },
+/** Two short words for each measure, for the chart's axis; its full name is the one a paper prints. */
+const AXES: Record<FitMeasureKey, string> = {
+  sponsor_relationship: 'Sponsor tier',
+  track_record: 'Track record',
+  fund_relationship: 'Fund commitment',
+  sector_room: 'Sector room',
+  sponsor_room: 'Sponsor room',
+  geography_room: 'Geography room',
+  size_fit: 'Deal size',
 };
 
 /** A score from 0 to 100 as a whole number; the missing placeholder for none. */
@@ -223,7 +225,8 @@ export function fitRows(fit: OpportunityFit, deal: FitDeal): FitRow[] {
     const display = fitScore(measure.score);
     return {
       key: measure.key,
-      ...NAMES[measure.key],
+      axis: AXES[measure.key],
+      name: FIT_NAMES[measure.key],
       value: display === MISSING ? null : Number(display),
       display,
       basis: basisOf(measure, fit, deal),

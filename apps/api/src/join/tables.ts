@@ -53,6 +53,7 @@ const LINKS: Readonly<Record<DoubleKind, readonly string[]>> = {
     'core.fund_holding.sponsor_fund_id',
     'core.investment.sponsor_fund_id',
     'deal.opportunity.sponsor_fund_id',
+    'deal.opportunity.previous_fund_id',
     'doc.document.sponsor_fund_id',
     'doc.expected_document.sponsor_fund_id',
     'doc.expected_reminder.sponsor_fund_id',
@@ -82,7 +83,11 @@ const LINKS: Readonly<Record<DoubleKind, readonly string[]>> = {
     'rel.client_person.client_id',
     'rel.client_record.client_id',
   ],
-  contact: ['doc.expected_reminder.contact_id', 'rel.interaction_attendee.contact_id'],
+  contact: [
+    'deal.background_check.contact_id',
+    'doc.expected_reminder.contact_id',
+    'rel.interaction_attendee.contact_id',
+  ],
 };
 export const linksOf = (kind: DoubleKind): Link[] => [...LINKS[kind], ...NOTED].map(link);
 
@@ -150,7 +155,16 @@ export const MEETINGS: Readonly<Record<DoubleKind, readonly Meeting[]>> = {
       where: 'email is not null',
     },
   ],
-  contact: [{ table: 'rel.interaction_attendee', beside: ['interaction_id'], then: 'stays' }],
+  contact: [
+    // Two checks on one person for one deal, both on their way: a person settles which one is made.
+    {
+      table: 'deal.background_check',
+      beside: ['opportunity_id'],
+      then: 'never',
+      where: "state = 'Open'",
+    },
+    { table: 'rel.interaction_attendee', beside: ['interaction_id'], then: 'stays' },
+  ],
 };
 /** What two rows have to say alike to be one: the same figure, or the same person. */
 export const SAYS: Readonly<Record<string, readonly string[]>> = {
@@ -220,6 +234,16 @@ export const FIELDS: Readonly<Record<DoubleKind, readonly FieldGroup[]>> = {
       fields: { investmentPeriodEnd: ['investment_period_end'], termEnd: ['term_end'] },
       inOrder: ['investment_period_end', 'term_end'],
     },
+    // A share without the day it was told of would be a figure of today.
+    {
+      choice: 'investedShare',
+      fields: { investedShare: ['invested_share'], investedAsOf: ['invested_as_of'] },
+    },
+    ...each({
+      nextRaise: 'next_raise_on',
+      decidedBy: 'decided_by',
+      wantedToSee: 'wanted_to_see',
+    }),
   ],
   company: [
     ...each({ sector: 'sector', geography: 'geography', description: 'description' }),
@@ -263,6 +287,7 @@ export const NEVER_EMPTY: ReadonlySet<string> = new Set(['currency']);
 /** What the rows of the tables a file never writes are called, for one and for many; null for a part of another. */
 const CALLED: Readonly<Record<string, readonly [string, string] | null>> = {
   'deal.allocation': ['share of a deal', 'shares of deals'],
+  'deal.background_check': ['background check', 'background checks'],
   'mon.capital_event': ['change to the securities', 'changes to the securities'],
   'mon.class_list_statement': ['word on the list of classes', 'words on the list of classes'],
   'mon.vehicle_interest': ["vehicle's share", "vehicles' shares"],

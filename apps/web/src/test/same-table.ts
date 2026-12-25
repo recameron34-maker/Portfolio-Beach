@@ -158,6 +158,23 @@ function figuresIn(shown: string): { value: number; within: number }[] {
   });
 }
 
+/** Whether the figure in full rounds to one the page shows. */
+const roundsTo = (full: number, { value, within }: { value: number; within: number }): boolean =>
+  Math.abs(value - full) <= within * (1 + 1e-9);
+
+/** The sum of one currency among those of others, which a file has in one line: "EUR 5000000.00". */
+const OWN_SUM = /^([A-Z]{3}) (-?\d+(?:\.\d+)?)$/;
+function showsSum(seen: string, part: string): boolean {
+  const [, currency, sum] = OWN_SUM.exec(part) ?? [];
+  if (currency === undefined) return false;
+  const [, ...after] = seen.split(currency === 'USD' ? '$' : `${currency} `);
+  return after.some((figure) =>
+    figuresIn(figure)
+      .slice(0, 1)
+      .some((shown) => roundsTo(Number(sum), shown)),
+  );
+}
+
 const plain = (text: string): string => text.replaceAll(/\s+/g, ' ').trim();
 /** The words alone: two that a cell has on lines of their own stand in its text without a space. */
 const bare = (text: string): string => text.replaceAll(/\s+/g, '').toLowerCase();
@@ -182,7 +199,9 @@ function difference(shown: string, { text, format }: FileCell, holdsMore: boolea
       : `the page says "${seen}", the file nothing`;
   if (format === 'text') {
     // What the page stacks in a cell, the file has in one line.
-    const isSaid = text.split('; ').every((part) => bare(seen).includes(bare(part)));
+    const isSaid = text
+      .split('; ')
+      .every((part) => bare(seen).includes(bare(part)) || showsSum(seen, part));
     return isSaid || (text === ON_RECORD && TO_A_PAPER.test(seen))
       ? null
       : `"${seen}" is not "${plain(text)}"`;
@@ -198,10 +217,7 @@ function difference(shown: string, { text, format }: FileCell, holdsMore: boolea
   const full = Number(text) * (format.endsWith('%') ? 100 : 1);
   const figures = figuresIn(seen);
   if (figures.length === 0) return `"${seen}" shows no figure, the file has ${text}`;
-  // The figure in full rounds to the one the page shows.
-  return (holdsMore ? figures : figures.slice(0, 1)).some(
-    ({ value, within }) => Math.abs(value - full) <= within * (1 + 1e-9),
-  )
+  return (holdsMore ? figures : figures.slice(0, 1)).some((figure) => roundsTo(full, figure))
     ? null
     : `"${seen}" is not ${text}`;
 }
@@ -261,8 +277,13 @@ const HELD_IN: Readonly<Record<string, readonly (readonly string[])[]>> = {
   Notice: [['Type', 'Company or fund']],
   Plan: [['Dates of its plan']],
   Position: [['Inv #', 'Company', 'Vehicle'], SUBJECT],
+  'Signed by and on': [['Signed by', 'Signed on']],
   Submitted: [['Submitted by', 'Submitted at']],
   'Target range': [['Target from', 'Target to']],
+  'What was decided, and what we wanted to see': [
+    ['What was decided', 'What we wanted to see', 'Next one expected'],
+  ],
+  'Why we passed, and what became of it': [['Why we passed', 'What became of it']],
   Terms: [
     ['Management fee', 'Carried interest', 'Preferred return', 'Investment period end', 'Term end'],
   ],

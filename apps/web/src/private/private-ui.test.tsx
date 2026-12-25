@@ -415,6 +415,10 @@ describe('while the portal is open', () => {
     // The button in the bar knows of it, and the keyboard is on the page and not lost.
     expect(screen.getByRole('button', { name: 'Back to my seat' })).toBeInTheDocument();
     expect(page.queryByRole('button')).toBeNull();
+    // What was entered from the second seat is confirmed from the first one, and the page says so.
+    expect(screen.getByRole('main')).toHaveTextContent(
+      `${said} Go back to your seat to do it yourself.`,
+    );
     expect(screen.getByRole('main')).toHaveFocus();
   });
 

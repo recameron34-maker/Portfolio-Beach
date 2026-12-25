@@ -28,7 +28,7 @@ import { ensureOpportunities } from '../state.js';
 import { NOT_VISIBLE, byText, defineSimRoute } from './common.js';
 import type { SimContext } from './common.js';
 import { documentsFound } from './documents.js';
-import { opportunityVisibleTo } from './pipeline.js';
+import { opportunityVisibleTo } from './deal-record.js';
 import { investmentsOf, recordsOf } from './records.js';
 import type { ReaderRecords } from './records.js';
 

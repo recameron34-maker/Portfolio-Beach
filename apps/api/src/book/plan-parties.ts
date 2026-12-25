@@ -1,11 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { D } from '@pb/calc';
 import type { BookKind } from '@pb/contracts';
 import { normalizeName, placeOf } from '@pb/validation';
-import { dealEntryRefusal, dealStageCode, dealStageMachine, isDealEntryStage } from '@pb/workflows';
-import type { DealStage } from '@pb/workflows';
 import { fmtDate } from '../common/dates.js';
-import { fmtShare, joinList } from '../common/format.js';
+import { joinList } from '../common/format.js';
 import { CLIENT_COLUMNS } from './client-columns.js';
 import { factNow, finding, labelOf, mention } from './model.js';
 import type {
@@ -17,8 +14,9 @@ import type {
   FundHolding,
   Party,
   PartyKind,
-  Text,
+  RestrictedName,
 } from './model.js';
+import { DEAL_FACTS, leadOf, offeredShares, standingOf } from './plan-deals.js';
 import { compareHeld } from './plan-held.js';
 import type { KindPlanner, Plan } from './plan.js';
 
@@ -51,12 +49,24 @@ const FACTS: Readonly<Record<PartyKind, readonly string[]>> = {
     ...CHARGES,
     'investmentPeriodEnd',
     'termEnd',
+    'nextRaise',
+    'investedShare',
+    'investedAsOf',
+    'decidedBy',
+    'wantedToSee',
   ],
   company: ['sector', 'geography', 'description', 'headOfficeCity', 'headOfficeCountry'],
   client: Object.keys(CLIENT_COLUMNS),
 };
 /** A fact its table cannot leave empty: a form that empties it is told so. */
-const NEVER_EMPTY = new Set(['vehicleType', 'tier', 'currency', 'dealType', 'receivedDate']);
+const NEVER_EMPTY = new Set([
+  'vehicleType',
+  'tier',
+  'currency',
+  'dealType',
+  'receivedDate',
+  'reason',
+]);
 
 /** The new record of a kind that is no party and no position. */
 const opened = <T extends Entity>(
@@ -107,6 +117,7 @@ export const PARTY_PLANNERS = {
   fund_holding: { link: linkFundHolding, compare: compareHeld },
   contact: { link: linkContact },
   deal: { link: linkDeal },
+  restricted_name: { link: linkRestrictedName },
 } satisfies Partial<Record<BookKind, KindPlanner>>;
 
 function linkParty(plan: Plan, row: DraftRow, kind: PartyKind): void {
@@ -116,7 +127,10 @@ function linkParty(plan: Plan, row: DraftRow, kind: PartyKind): void {
   const sponsor = kind === 'fund' ? plan.party(row, 'sponsor') : null;
   if (party === null) return;
   facts(plan, row, party, FACTS[kind]);
-  if (kind === 'fund') charges(plan, row);
+  if (kind === 'fund') {
+    charges(plan, row);
+    investedOnADay(plan, row, party);
+  }
   endsInOrder(plan, row, party);
   if (sponsor !== null) fundSponsor(plan, row, party, sponsor, row.recordId !== null);
   if (kind === 'company' || kind === 'client') otherNames(plan, row, party);
@@ -157,30 +171,10 @@ function onTheMap(row: DraftRow, company: Party): void {
   );
 }
 
-/** A share of more than all of it is refused; one far above or below what funds charge is asked about. */
+/** What a fund takes is a share, held against what funds usually take. */
 function charges(plan: Plan, row: DraftRow): void {
-  for (const field of CHARGES) {
-    plan.share(row, field);
-    const share = D(row.values[field] ?? '0');
-    if (share.isNegative() || share.isZero() || share.gt(1)) continue;
-    const usual = plan.input.unusualTerms[field];
-    const full = share.times('100');
-    // 0.015 in a column of 2, 1.5 and 1.75 is read as 0.015%, which no fund charges.
-    const says = share.gt(usual)
-      ? "is far above the usual. Check it against the fund's documents."
-      : full.lte(usual)
-        ? `is far below the usual. If ${fmtShare(full.toFixed())} is meant, correct the figure.`
-        : null;
-    if (says === null) continue;
-    const name = labelOf(row, field).toLowerCase();
-    finding(
-      row,
-      'warning',
-      'unusual_term',
-      `A ${name} of ${fmtShare(share.toFixed())} ${says}`,
-      field,
-    );
-  }
+  for (const field of CHARGES)
+    plan.charge(row, field, plan.input.unusualTerms[field], "the fund's documents");
 }
 
 /** What ends, by the field that says when. */
@@ -228,6 +222,20 @@ function endsInOrder(plan: Plan, row: DraftRow, party: Party): void {
         field,
       );
   }
+}
+
+/** A fund that invests again what came back passes the whole of it, and none does so twice over. */
+const MOST_INVESTED = 2;
+
+/** How much of a fund is invested is true of a day: without one nobody can tell how old it is. */
+function investedOnADay(plan: Plan, row: DraftRow, fund: Party): void {
+  plan.share(row, 'investedShare', MOST_INVESTED);
+  plan.notYet(row, 'investedAsOf');
+  if ((row.values.investedShare ?? null) === null) return;
+  if (factNow(fund, 'investedAsOf', row) !== null) return;
+  const message =
+    'No day is given for the share invested, so nobody can tell how old it is. Give it in "Invested as of".';
+  finding(row, 'warning', 'no_day_of_share', message, 'investedAsOf');
 }
 
 /** The record a form changes, under its new name when the form gives one. Its old name is kept as another name. */
@@ -486,6 +494,55 @@ function linkContact(plan: Plan, row: DraftRow): void {
   facts(plan, row, contact, ['fullName', ...(isAnother ? [] : ['email']), 'title']);
 }
 
+/**
+ * A restricted name is known by the name itself, once on the register: one that is restricted again
+ * gets other days and another reason, and its history keeps the ones before.
+ */
+function linkRestrictedName(plan: Plan, row: DraftRow): void {
+  const name = row.values.name ?? null;
+  if (name === null) return;
+  const key = normalizeName(name);
+  const all = plan.input.record.restrictedNames;
+  const byName = all.find((held) => normalizeName(held.facts.name ?? '') === key);
+  const found = row.recordId === null ? byName : all.find((held) => held.id === row.recordId);
+  if (byName !== undefined && found !== byName)
+    return finding(
+      row,
+      'error',
+      'name_taken',
+      `"${name}" is on the register already. Change that entry.`,
+      'name',
+    );
+  const again = plan.newPairs.get(`restricted|${key}`);
+  const held =
+    found ??
+    (again?.kind === 'restricted_name'
+      ? again
+      : opened<RestrictedName>(row, { kind: 'restricted_name' }));
+  if (!held.onRecord) {
+    row.opens.add(held);
+    plan.newPairs.set(`restricted|${key}`, held);
+  }
+  row.subject = held;
+  // A file that writes a name in another way means the entry it finds, and does not rename it.
+  const isRenamed = row.recordId !== null || !held.onRecord;
+  facts(plan, row, held, [...(isRenamed ? ['name'] : []), 'reason', 'startsOn', 'endsOn']);
+  // Whoever does not read the register is not told what stands on it, nor that a name does: only
+  // the two days of the row are held against each other. The others are once its approver reads it.
+  const isRead = !plan.input.sees.closedKinds.has('restricted_name');
+  const day = (field: 'startsOn' | 'endsOn'): string | null =>
+    isRead ? factNow(held, field) : (row.values[field] ?? null);
+  const [starts, ends] = [day('startsOn'), day('endsOn')];
+  if (starts !== null && ends !== null && ends < starts)
+    finding(
+      row,
+      'error',
+      'days_in_order',
+      'It ends before it begins. Correct one of the days.',
+      'endsOn',
+    );
+}
+
 /** A deal is known by its name and its sponsor. A file adds what it knows of one, and never moves it. */
 function linkDeal(plan: Plan, row: DraftRow): void {
   plan.notYet(row, 'receivedDate');
@@ -524,7 +581,16 @@ function linkDeal(plan: Plan, row: DraftRow): void {
   }
   const again = plan.newPairs.get(key);
   const deal =
-    found ?? (again?.kind === 'deal' ? again : opened<Deal>(row, { kind: 'deal', sponsor, fund }));
+    found ??
+    (again?.kind === 'deal'
+      ? again
+      : opened<Deal>(row, {
+          kind: 'deal',
+          sponsor,
+          fund,
+          previousFund: null,
+          ended: null,
+        }));
   if (!deal.onRecord) {
     row.opens.add(deal);
     plan.newPairs.set(key, deal);
@@ -539,12 +605,15 @@ function linkDeal(plan: Plan, row: DraftRow): void {
     'receivedDate',
     'targetCommitment',
     'source',
+    ...DEAL_FACTS,
   ]);
   if (fund !== null || (deal.onRecord && plan.speaks(row, 'fund')))
     plan.fact(row, deal, 'fund', { after: fund?.name ?? null, points: fund });
-  if (deal.onRecord) staysAtItsStage(row, deal);
-  else {
-    entersPipeline(plan, row, deal);
+  offeredShares(plan, row);
+  leadOf(plan, row, deal);
+  fundBefore(plan, row, deal, sponsor, fund);
+  standingOf(plan, row, deal);
+  if (!deal.onRecord) {
     if ((row.values.receivedDate ?? null) === null)
       finding(
         row,
@@ -564,33 +633,23 @@ function linkDeal(plan: Plan, row: DraftRow): void {
   }
 }
 
-const STAGES = new Map(dealStageMachine.states.map((stage) => [dealStageCode(stage), stage]));
-/** A stage as the pipeline names it: "Diligence". */
-const stageOf = (code: Text): DealStage | null => STAGES.get(code ?? '') ?? null;
-
-/** Where a new deal starts (docs/18 section 4): at the stage it stands at, unless that takes a decision made here. */
-function entersPipeline(plan: Plan, row: DraftRow, deal: Deal): void {
-  const stage = stageOf(row.values.stage ?? null);
-  if (stage !== null && !isDealEntryStage(stage))
-    finding(row, 'error', 'decided_here', dealEntryRefusal(stage), 'stage');
-  facts(plan, row, deal, ['stage', 'note']);
-}
-
-/** What a file says of the stage of a deal on record: it is told where the deal is, and nothing moves. */
-function staysAtItsStage(row: DraftRow, deal: Deal): void {
-  const [here, there] = [stageOf(deal.facts.stage ?? null), stageOf(row.values.stage ?? null)];
-  if (here !== null && there !== null && here !== there) {
-    const message = `This deal is at ${here} here, and only the pipeline moves it. If it has reached ${there}, take it there on its page.`;
-    finding(row, 'warning', 'stage_not_moved', message, 'stage');
+/** The fund of the same manager before the one a deal is for. */
+function fundBefore(
+  plan: Plan,
+  row: DraftRow,
+  deal: Deal,
+  sponsor: Party,
+  fund: Party | null,
+): void {
+  if (!plan.speaks(row, 'previousFund')) return;
+  const before = plan.party(row, 'fund', 'previousFund', deal.previousFund);
+  // A name that is a question is asked first.
+  if (before === null && (row.values.previousFund ?? null) !== null) return;
+  if (before !== null && before === (fund ?? deal.fund)) {
+    const message = 'The fund before it is the fund the deal is for. Give the one before that.';
+    finding(row, 'error', 'same_fund', message, 'previousFund');
     return;
   }
-  const note = row.values.note ?? null;
-  if (note !== null && note !== (deal.facts.note ?? null))
-    finding(
-      row,
-      'note',
-      'note_not_taken',
-      'The note is not kept: it goes with the step that brought the deal to its stage, and the deal has not moved.',
-      'note',
-    );
+  if (before !== null && !fundSponsor(plan, row, before, sponsor, false)) return;
+  plan.fact(row, deal, 'previousFund', { after: before?.name ?? null, points: before });
 }

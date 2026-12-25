@@ -33,6 +33,11 @@ export const LISTS: BookLists = new Map([
     'sourced=Sourced|screening=Screening|prescreen=Prescreen|diligence=Diligence|ic=IC|approved=Approved|closing=Closing|closed=Closed|passed=Passed',
   ),
   list('strategy', 'buyout=Buyout|growth=Growth|credit=Private credit|secondaries=Secondaries'),
+  list('deal_outcome', 'taken=Taken|passed=Passed'),
+  list(
+    'pass_reason',
+    'valuation=Valuation|fund_fit=Fund fit|sponsor=Sponsor|sector=Sector|timing=Timing|lost_to_competitor=Lost to a competitor|diligence_findings=Diligence findings|other=Other',
+  ),
   list(
     'sector',
     'software=Software|healthcare=Healthcare|industrials=Industrials|consumer=Consumer|business_services=Business services|financials=Financial services|energy_transition=Energy transition',

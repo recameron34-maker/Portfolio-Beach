@@ -29,8 +29,19 @@ import type { Harness } from './harness.js';
 
 let h: Harness;
 
+/** One name on the register, which operations and the deal team do not read. */
+const RESTRICTED = {
+  name: 'Trial Juniper Works',
+  reason: 'A family interest of ours',
+  endsOn: '2030-12-31',
+};
+
 beforeAll(async () => {
   h = await startHarness();
+  await h.runtime.db.query(
+    'insert into core.restricted_name (name, reason, ends_on) values ($1, $2, $3)',
+    [RESTRICTED.name, RESTRICTED.reason, RESTRICTED.endsOn],
+  );
 }, 120_000);
 afterAll(async () => {
   await h.close();
@@ -339,7 +350,8 @@ describe('the data workbook as a file to take in', () => {
         .filter(({ lines }) => lines.length > 0)
         .map(({ name }) => name),
     );
-    for (const kind of RECORDS) {
+    // The restricted names are not theirs to read, so their file has none to give back.
+    for (const kind of RECORDS.filter((k) => BOOK_KIND_SPECS[k].readBy === undefined)) {
       const { items } = bookRecordList.parse(
         await get('ops.one', `/book/records/${kind}?limit=2000`),
       );
@@ -386,6 +398,27 @@ describe('who takes it', () => {
     expect(file.sheets.filter(({ isRead }) => isRead).map(({ name }) => name)).toEqual(
       SHEETS.slice(0, -RECORDS.length).map(({ name }) => name),
     );
+  });
+
+  it('has the restricted names for whoever reads them, and tells anybody else that they do not', async () => {
+    for (const who of ['ops.one', 'deal.one']) {
+      const file = await fileOf(who);
+      expect(file.sheets.find(({ name }) => name === 'Restricted names')).toMatchObject({
+        isRead: false,
+        lines: [],
+      });
+      expect(JSON.stringify(file)).not.toContain(RESTRICTED.name);
+      // The other sheets of records are theirs.
+      expect(file.sheets.filter(({ isRead }) => !isRead)).toHaveLength(1);
+    }
+    expect(rowsOf(await fileOf('head.one'), 'Restricted names')).toEqual([
+      expect.objectContaining({
+        Name: RESTRICTED.name,
+        Reason: RESTRICTED.reason,
+        From: null,
+        To: RESTRICTED.endsOn,
+      }),
+    ]);
   });
 
   it('is on the trail once, with how many rows of each sheet and with no word of them', async () => {

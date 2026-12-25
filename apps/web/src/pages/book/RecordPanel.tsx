@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button, Field as FluentField, Input } from '@fluentui/react-components';
 import { useQueryClient } from '@tanstack/react-query';
@@ -7,10 +7,11 @@ import type { BookKind, BookRecord } from '@pb/contracts';
 import { BOOK_KIND_SPECS } from '@pb/validation';
 import { ApiError } from '../../api/client.js';
 import { dayOf } from '../../lib/day.js';
+import { useFirstProblem } from '../../lib/first-problem.js';
 import { formatDate } from '../../lib/format.js';
 import { isReason, MIN_REASON_LENGTH } from '../../lib/workflow.js';
 import { oneRecordQuery, useEnterRecord } from './api.js';
-import { lowerFirst, nameKey } from './book.js';
+import { lowerFirst, nameKey, saysOf } from './book.js';
 import { alsoCalled } from './doubles.js';
 import { ToDoubles } from './DoublesLine.js';
 import { useIsHere } from './is-here.js';
@@ -226,12 +227,7 @@ export function RecordPanel({
   const nothing = record !== null && Object.keys(read.values).length === 0;
 
   // To the first field that needs another look, or to the reason, after each try and each answer.
-  useEffect(() => {
-    if (tries === 0) return;
-    const form = document.getElementById(formId);
-    const first = form?.querySelector<HTMLElement>('[aria-invalid="true"]');
-    (first ?? document.getElementById(reasonId))?.focus();
-  }, [tries, refused, formId, reasonId]);
+  useFirstProblem(formId, tries, refused, reasonId);
 
   const { leaving, mayClose, stay, goOn } = useLeaveQuestion(
     () => !enter.isPending && isTouched({ ...start, ...begin }, typed),
@@ -302,7 +298,7 @@ export function RecordPanel({
       title={title}
       meta={
         record === null ? (
-          (about ?? spec.says)
+          (about ?? saysOf(kind))
         ) : (
           <>
             <AboutRecord kind={kind} record={record} mayClose={mayClose} />

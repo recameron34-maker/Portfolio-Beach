@@ -12,8 +12,9 @@ import type {
 } from '@pb/contracts';
 import type { z } from 'zod';
 import type { Tx } from '@pb/db';
+import { BOOK_KIND_ORDER } from '@pb/validation';
 import { isNamed, isOnRecord } from '../audit/records.js';
-import { loadLists } from '../book/record.js';
+import { loadLists, readsKind } from '../book/record.js';
 import { countRecords } from '../book/records.js';
 import { bookSettingsOf } from '../book/settings.js';
 import type { BookDefinitions } from '../book/settings.js';
@@ -74,7 +75,11 @@ export class ExportsService {
    */
   async record(principal: Principal, requestId: string, input: ExportInput): Promise<ExportRecord> {
     const { title, route, of }: ListDefinition = LISTS[input.list];
-    if (!mayCall(principal.roles, 'GET', route))
+    const kind = BOOK_KIND_ORDER.find((known) => known === input.filters.kind);
+    if (
+      !mayCall(principal.roles, 'GET', route) ||
+      (route === RECORDS_ROUTE && kind !== undefined && !readsKind(kind, principal.roles))
+    )
       throw new ProblemError(403, 'forbidden', `${title}: your role does not read this list.`);
     return this.db.run(principal, requestId, async (tx, audit) => {
       const { record } = input;
@@ -111,6 +116,7 @@ export class ExportsService {
           tx,
           asOf,
           today,
+          zone: this.adapters.clock.zone,
           toleranceDays: bookSettingsOf(this.definitions).quarterTolerance,
           lists: await loadLists(tx),
           terms: await loadTerms(tx),
@@ -119,8 +125,8 @@ export class ExportsService {
           commitments: await loadCommitments(tx, asOf, inBook),
         };
         const sheets: Everything['sheets'] = [];
-        for (const { route, lines, ...sheet } of SHEETS) {
-          const isRead = reads(route);
+        for (const { route, kind, lines, ...sheet } of SHEETS) {
+          const isRead = reads(route) && (kind === undefined || readsKind(kind, principal.roles));
           sheets.push({ ...sheet, isRead, lines: isRead ? await lines(read) : [] });
         }
         const made = await this.keep(tx, audit, principal, requestId, {

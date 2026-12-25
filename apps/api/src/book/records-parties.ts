@@ -1,13 +1,16 @@
 import { and, eq, notInArray, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import type { BookKind } from '@pb/contracts';
 import { schema } from '@pb/db';
 import type { Tx } from '@pb/db';
 import { namesOf } from '../common/names.js';
+import { loadEnds } from '../deals/ended.js';
 import { FUND_STAND_IN_DESCRIPTION } from '../portfolio/commitment-position.js';
 import { stageCode, stageNote } from '../pipeline/rows.js';
 import { FUND_TERMS, fundTermsOf } from '../portfolio/fund-terms.js';
 import { CLIENT_COLUMNS, valuesHeld } from './client-columns.js';
+import { DEAL_COLUMNS, dealFacts } from './deal-columns.js';
 import { NOT_STATED, namedSponsor } from './model.js';
 import type { Text } from './model.js';
 import { companiesPastWalls, plain } from './record.js';
@@ -50,6 +53,9 @@ const lp = schema.lpCommitment;
 const h = schema.fundHolding;
 const ct = schema.contact;
 const o = schema.opportunity;
+const rn = schema.restrictedName;
+/** The fund before the one a deal is for. */
+const before = alias(schema.sponsorFund, 'previous_fund');
 
 /** Leaves out a company the reader may not know is held, in whatever list it is named. */
 export async function mayBeNamed(tx: Tx): Promise<SQL | undefined> {
@@ -118,6 +124,11 @@ export const PARTY_RECORDS = {
         sizeFinal: f.sizeFinal,
         currency: f.currency,
         ...FUND_TERMS,
+        nextRaise: f.nextRaiseOn,
+        investedShare: f.investedShare,
+        investedAsOf: f.investedAsOf,
+        decidedBy: f.decidedBy,
+        wantedToSee: f.wantedToSee,
         otherNames: FUND_NAMES,
       })
       .from(f)
@@ -131,6 +142,7 @@ export const PARTY_RECORDS = {
         ...fundTermsOf(g),
         sponsor: namedSponsor(g.sponsor),
         vintage: year(g.vintage),
+        investedShare: plain(g.investedShare),
       })),
     );
   },
@@ -314,10 +326,46 @@ export const PARTY_RECORDS = {
         source: o.source,
         stage: stageCode,
         note: stageNote,
+        owner: schema.appUser.displayName,
+        previousFund: before.name,
+        ...DEAL_COLUMNS,
       })
       .from(o)
       .innerJoin(s, eq(s.id, o.sponsorId))
       .leftJoin(f, eq(f.id, o.sponsorFundId))
+      // Two entries of one fund that were joined can leave a deal with its own fund before it.
+      .leftJoin(
+        before,
+        and(
+          eq(before.id, o.previousFundId),
+          sql`${o.previousFundId} is distinct from ${o.sponsorFundId}`,
+        ),
+      )
+      .leftJoin(schema.appUser, eq(schema.appUser.id, o.ownerId))
+      .where(list.where)
+      .orderBy(...list.orderBy)
+      .limit(list.limit);
+    const ends = await loadEnds(
+      tx,
+      list.zone,
+      rows.map(({ id }) => id),
+    );
+    return rows.map((row) => rowOf(row, (g) => ({ ...dealFacts(g), ...ends.get(row.id) })));
+  },
+
+  restricted_name: async (tx, ask) => {
+    const list = ask({ sort: sql`lower(${rn.name})`, id: rn.id, names: [rn.name] });
+    const rows = await tx
+      .select({
+        id: rn.id,
+        sort: list.sort,
+        updatedAt: rn.updatedAt,
+        name: rn.name,
+        reason: rn.reason,
+        startsOn: rn.startsOn,
+        endsOn: rn.endsOn,
+      })
+      .from(rn)
       .where(list.where)
       .orderBy(...list.orderBy)
       .limit(list.limit);

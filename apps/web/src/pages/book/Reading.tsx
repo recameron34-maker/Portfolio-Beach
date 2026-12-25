@@ -155,7 +155,9 @@ function whyBlocked(
       ? 'What is in it is added by others: an approver, and the deal team. Send it for review.'
       : 'It only holds base cases. Send it for review: the deal team adds them.';
   if (forApprover.length > 0)
-    return 'It only changes values that are locked. Send it for review: an approver adds it.';
+    return forApprover.every(changesLocked)
+      ? 'It only changes values that are locked. Send it for review: an approver adds it.'
+      : 'What it holds is for an approver to add. Send it for review.';
   if (thingsToSettle(reading, file.choices) > 0 || toSettle.length > 0)
     return 'Settle what is below first.';
   return reading.rows.length === 0

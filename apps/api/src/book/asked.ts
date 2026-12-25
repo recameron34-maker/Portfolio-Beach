@@ -11,7 +11,7 @@ import type { DraftRow, Facts, Holder, Position, Text } from './model.js';
 import { PAID_TO_US } from './paper.js';
 import { heldBeside, signWords } from './plan-flows.js';
 import type { Plan } from './plan.js';
-import { readsAll } from './record.js';
+import { readsRow } from './record.js';
 import { namedOnes } from './unlisted.js';
 import type { Unlisted } from './unlisted.js';
 
@@ -190,8 +190,7 @@ export class Asked {
     ): OpenQuestion[] => {
       const sheets = new Map<string, DraftRow[]>();
       for (const row of this.open[field])
-        if (readsAll(row.about, sees))
-          sheets.set(row.sheet, [...(sheets.get(row.sheet) ?? []), row]);
+        if (readsRow(row, sees)) sheets.set(row.sheet, [...(sheets.get(row.sheet) ?? []), row]);
       return [...sheets].map(([sheet, rows]) => {
         for (const row of rows) settledBy(row, 'sign_differs', field);
         return { sheet, field, ...words(rows), rows: rows.map((row) => row.row) };
@@ -214,9 +213,7 @@ export class Asked {
   /** Asked once for the file, under the first sheet that names one of them. */
   private whetherToOpen(): OpenQuestion[] {
     const { sees } = this.plan.input;
-    const shown = this.unlisted.filter(({ rows }) =>
-      rows.every((row) => readsAll(row.about, sees)),
-    );
+    const shown = this.unlisted.filter(({ rows }) => rows.every((row) => readsRow(row, sees)));
     const rows = shown.flatMap((one) => one.rows).sort((a, b) => a.no - b.no);
     const [first] = rows;
     if (first === undefined) return [];

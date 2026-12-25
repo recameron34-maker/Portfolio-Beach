@@ -43,6 +43,7 @@ export const BOOK_KINDS = [
   'client_interest',
   'client_date',
   'client_answer',
+  'restricted_name',
 ] as const;
 export const bookKind = z.enum(BOOK_KINDS);
 export type BookKind = z.infer<typeof bookKind>;

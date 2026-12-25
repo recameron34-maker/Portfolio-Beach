@@ -135,7 +135,12 @@ describe('pipeline and closing controls (docs/18 sections 4 and 12): reopened de
       ).body,
     );
   };
-  /** Sourced to IC: the template tasks required for IC are completed on the way. */
+  /** The second person's look for a conflict, which the gate to the committee needs. */
+  const lookForConflict = (id: string, cast: Cast = CAST) =>
+    post(cast.approver, `/api/v1/opportunities/${id}/conflict-checks`, { result: 'none' }).expect(
+      201,
+    );
+  /** Sourced to IC: the template tasks required for IC are completed and a conflict looked for on the way. */
   const toIc = async (id: string, cast: Cast = CAST): Promise<OpportunityDetail> => {
     await advance(cast.team, id);
     await advance(cast.team, id);
@@ -147,14 +152,15 @@ describe('pipeline and closing controls (docs/18 sections 4 and 12): reopened de
       await post(cast.team, `/api/v1/opportunities/${id}/diligence-tasks/${task.id}/commands`, {
         command: 'complete',
       }).expect(200);
+    await lookForConflict(id, cast);
     const ic = await advance(cast.team, id);
     expect(ic.stage).toBe('IC');
     return ic;
   };
-  /** Sourced to Approved, the decision dated the day before the as-of date. */
+  /** Sourced to Approved, decided two days before the as-of date: a later round has days of its own. */
   const toApproved = async (id: string, cast: Cast = CAST): Promise<OpportunityDetail> => {
     await toIc(id, cast);
-    await decide(cast.approver, id, addDays(h.dataset.asOf, -1)).expect(201);
+    await decide(cast.approver, id, addDays(h.dataset.asOf, -2)).expect(201);
     const approved = await advance(cast.approver, id);
     expect(approved.stage).toBe('Approved');
     return approved;
@@ -218,6 +224,8 @@ describe('pipeline and closing controls (docs/18 sections 4 and 12): reopened de
     expect(reopened.stage).toBe('Screening');
     await advance(CAST.team, id);
     await advance(CAST.team, id);
+    // The look from before the pass no longer counts: names may have changed since.
+    await lookForConflict(id);
     const ic = await advance(CAST.team, id);
     expect(ic.stage).toBe('IC');
     return ic;
@@ -264,14 +272,14 @@ describe('pipeline and closing controls (docs/18 sections 4 and 12): reopened de
       expect((await detail(CAST.team, id)).stage).toBe('IC');
 
       // A decision of this round opens the gate again; a declined one does not.
-      await decide(CAST.approver, id, h.dataset.asOf, 'declined').expect(201);
+      await decide(CAST.approver, id, addDays(h.dataset.asOf, -1), 'declined').expect(201);
       expectProblem(
         await command(CAST.approver, id, { command: 'advance' }),
         422,
         'workflow-precondition',
       );
       const decided = opportunityDetail.parse(
-        (await decide(CAST.approver, id, addDays(h.dataset.asOf, 1)).expect(201)).body,
+        (await decide(CAST.approver, id, h.dataset.asOf).expect(201)).body,
       );
       expect(decided.icDecisions).toHaveLength(3);
       expect(decided.gates.icDecision.ok).toBe(true);

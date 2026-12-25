@@ -90,6 +90,11 @@ describe('POST /exports', () => {
     expect(refused.body).toMatchObject({ detail: 'Records: your role does not read this list.' });
     await take('ops.one', { list: 'records', filters: { kind: 'vehicle' }, rows: 1 }).expect(201);
     expect(await events()).toBe(before + 1);
+    // Whoever keeps the records reads every kind but the restricted names (SEC-5.3).
+    const restricted = { list: 'records', filters: { kind: 'restricted_name' }, rows: 1 };
+    await take('ops.one', restricted).expect(403);
+    expect(await events()).toBe(before + 1);
+    await take('head.one', restricted).expect(201);
   });
 
   it('asks what a large file is for, and keeps the reason with the event', async () => {

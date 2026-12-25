@@ -29,7 +29,7 @@ import type {
 } from './model.js';
 import type { OpenQuestion } from './asked.js';
 import type { Plan } from './plan.js';
-import { readsAll } from './record.js';
+import { readsRow } from './record.js';
 import { titleOf } from './titles.js';
 
 /*
@@ -97,11 +97,11 @@ export function finishRows(plan: Plan): Planned {
   shareWalls(rows);
   const planned = rows.map((row): PlannedRow => {
     row.title = titleOf(row, record.lists);
-    return Object.assign(row, { effect: effectOf(row), needsApprover: changesLocked(row) });
+    return Object.assign(row, { effect: effectOf(row), needsApprover: isForApprover(row) });
   });
   return {
     rows: planned,
-    opens: opensOf(planned.filter((row) => counts(row) && readsAll(row.about, sees))),
+    opens: opensOf(planned.filter((row) => counts(row) && readsRow(row, sees))),
     findings: currencyTaken(plan, rows),
     asks: [],
     behindWalls: new Map(
@@ -128,6 +128,10 @@ export const changesLocked = (row: DraftRow): boolean =>
       (write.what === 'value' && write.replaces !== null) ||
       (write.what === 'quarter' && write.putsRight),
   );
+
+/** An approver takes in what changes a locked figure, and what only some of the people may read. */
+const isForApprover = (row: DraftRow): boolean =>
+  changesLocked(row) || BOOK_KIND_SPECS[row.kind].readBy !== undefined;
 
 function effectOf(row: DraftRow): BookEffect {
   if (hasError(row)) return 'problem';
@@ -326,7 +330,8 @@ function completeNew(plan: Plan, rows: readonly DraftRow[], counts: Counts): voi
 
 function pointTo(entity: Entity, field: string, party: Party | null): void {
   if (entity.kind === 'fund' && field === 'sponsor') entity.sponsor = party;
-  if (entity.kind === 'deal' && field === 'fund') entity.fund = party;
+  if (entity.kind === 'deal' && (field === 'fund' || field === 'previousFund'))
+    entity[field] = party;
   if (entity.kind !== 'investment') return;
   if (field === 'sponsor' || field === 'fund') entity[field] = party;
 }
@@ -509,7 +514,7 @@ function gatherWalls(plan: Plan, row: DraftRow): void {
 /** Whether the reader may read a row, as far as it is known what it is about: a comparison may add to that. */
 export function isReadable(plan: Plan, row: DraftRow): boolean {
   gatherWalls(plan, row);
-  return readsAll(row.about, plan.input.sees);
+  return readsRow(row, plan.input.sees);
 }
 
 /**

@@ -41,6 +41,7 @@ import {
   firstWord,
   headingKey,
   idsUnder,
+  isOfPipeline,
   kindOfSheetName,
   knownHeading,
   namesFigure,
@@ -52,6 +53,7 @@ import { isInPipeline } from './in-pipeline.js';
 import { takeInKind } from './in-kind.js';
 import { amountIn, isLedger, standApart, standTogether } from './ledger-form.js';
 import { READ_KINDS, BOOK_KIND_SPECS, bookField } from './kinds.js';
+import type { BookField } from './kinds.js';
 import { markReported } from './local-for-information.js';
 import { namesAre } from './names-alone.js';
 import { formOf } from './names-by-form.js';
@@ -63,7 +65,7 @@ import type { FileNames } from './names.js';
 import { countCarry } from './net-of-carry.js';
 import { leaveNextFund } from './next-fund.js';
 import { takeNewValue } from './new-value.js';
-import { TICKS, whyNoAmount } from './no-amounts.js';
+import { TICKS, whyNoAmount, whyNoShare } from './no-amounts.js';
 import { columnOfNobody } from './no-names.js';
 import { sayWhereCostGoes, whyNoPlace, withArticle } from './no-place.js';
 import { areTicks, NET_OF_BOTH, NUMBERS_THEM, numbersThem, readEachOnce } from './one-payment.js';
@@ -326,15 +328,19 @@ const SHOWS: Readonly<Record<BookKind, readonly (readonly string[])[]>> = {
   client_interest: [],
   client_date: [],
   client_answer: [],
+  // A name and a reason stand on many lists: all four together are this one.
+  restricted_name: [['name'], ['reason'], ['startsOn'], ['endsOn']],
 };
 /**
- * What the heading has to say outright, unless the sheet is called by the kind: an "Exit date"
- * beside a multiple is as much of an exit that happened.
+ * What a heading has to say outright, unless the sheet is called by the kind: an "Exit date" beside
+ * a multiple is as much of an exit that happened, and a list of who is away has a name, a reason
+ * and two days too.
  */
-const SAID_OUTRIGHT: Partial<Record<BookKind, string>> = {
-  base_case: 'plannedExit',
-  commitment_plan: 'planned',
-  exchange_rate: 'dollars',
+const SAID_OUTRIGHT: Partial<Record<BookKind, (use: ColumnUse) => boolean>> = {
+  base_case: ({ field, strength }) => field === 'plannedExit' && strength !== 'weak',
+  commitment_plan: ({ field, strength }) => field === 'planned' && strength !== 'weak',
+  exchange_rate: ({ field, strength }) => field === 'dollars' && strength !== 'weak',
+  restricted_name: ({ column }) => /\brestrict/.test(column.heading.key),
 };
 
 /** Another way to show it: remarks and dates are of a company only beside its name. */
@@ -357,6 +363,7 @@ const SHOWS_WHEN_NAMED: Partial<Record<BookKind, readonly (readonly string[])[]>
   exchange_rate: SHOWS.exchange_rate,
   security: [['securityClass'], ['securityType', 'sharesHeld', 'cost', 'costPerShare']],
   security_right: [['securityClass', 'company'], ['rightType'], ['summary']],
+  restricted_name: [['name']],
 };
 
 /** What moves, each sort in a column of its own: a further one of the same sort is a row of its own. */
@@ -373,6 +380,8 @@ const WEIGHT: Readonly<Record<HeadingMatch['strength'], number>> = {
   near: 0.5,
 };
 const RANK: Readonly<Record<HeadingMatch['strength'], number>> = { strong: 0, weak: 2, near: 4 };
+/** What a column speaks for a kind that knows it and leaves it out. */
+const LEFT_OUT_HERE = 0.25;
 /** What is kept of companies and never of a fund. A deal can be in either. */
 const OF_COMPANIES: ReadonlySet<BookKind> = new Set([
   'company',
@@ -638,12 +647,22 @@ class Trial {
           use.reason ??= noAmount;
           return [];
         }
+        const noShare = whyNoShare(field, heading, cellsUnder(this.table, use.column));
+        if (noShare !== null) {
+          Object.assign(use, { unknown: true, reason: use.reason ?? noShare });
+          return [];
+        }
         const certain = match.strength === 'strong' && match.pieced !== true;
         if (match.field === 'vintage' && areNoVintages(kind, this.table, use.column)) {
           use.reason ??= 'it gives one name more than one year, and a vintage is one';
           return [];
         }
         const fitting = isId || fits(field, contents, certain, this.context);
+        // An owner and a deadline are on any list of work: "LOI" over "sent" is no day to answer by.
+        if (field.common === true && !fitting) {
+          if (certain) Object.assign(use, { unknown: true, reason: noneOf(kind, field) });
+          return [];
+        }
         // "Cost | Sold" over amounts, or over nothing, is not the day of a sale.
         const isDay = field.type === 'date' && !certain && heading.groups !== undefined;
         if (isDay && (contents.filled === 0 || !fitting)) return [];
@@ -667,8 +686,7 @@ class Trial {
               field.key === 'name' &&
               (heading.percent || isHowMany(heading, contents));
         if (isCount || (!fitting && !certain)) {
-          if (!oneFits)
-            use.reason ??= `its cells are not what ${withArticle(kind)} keeps as ${inSentence(field.label)}`;
+          if (!oneFits) use.reason ??= noneOf(kind, field);
           continue;
         }
         // The funds of sponsors under "Investment" are no companies.
@@ -834,6 +852,7 @@ class Trial {
       claim.rank = -1;
       claim.match = { ...claim.match, strength: 'strong' };
     }
+    if (kind === 'deal') this.preferByHowItEnded(claims, texts);
     // Of two columns that can each name the fund, the one with our own vehicles says whose it is.
     const funds = claimsOf('fund');
     for (const claim of claimsOf('vehicle')) {
@@ -859,6 +878,43 @@ class Trial {
         );
         if (beside && !this.isOfSponsor(claim.at, claimsOf('sponsor'), texts)) claim.rank = -0.5;
       }
+    }
+  }
+
+  /** What only the words and the amounts of a list of deals tell: how far one is, or how it ended. */
+  private preferByHowItEnded(claims: Claim[], texts: (at: number) => readonly string[]): void {
+    const claimsOf = (field: string): Claim[] =>
+      claims.filter(({ match }) => match.field === field);
+    const besides = (claim: Claim, field: string): Claim | undefined =>
+      claimsOf(field).find(({ at }) => at === claim.at);
+    const listed = (field: string, at: number): number =>
+      readAsTerms(new Set(texts(at)), bookField('deal', field)?.domain ?? '', this.context);
+    // "Passed" is a stage and an outcome, "IC" only a stage: the list with more of the words is meant.
+    for (const claim of claimsOf('outcome')) {
+      const stage = besides(claim, 'stage');
+      if (stage === undefined) continue;
+      const isStage = listed('stage', claim.at) > listed('outcome', claim.at);
+      claim.rank = isStage ? stage.rank + 0.5 : Math.min(claim.rank, stage.rank - 0.05);
+    }
+    // Why a deal was passed is a reason of the list, or else a sentence: a sentence is its note.
+    for (const claim of claimsOf('passReason')) {
+      const note = besides(claim, 'note');
+      if (note === undefined) continue;
+      const isListed = listed('passReason', claim.at) * 2 >= new Set(texts(claim.at)).size;
+      claim.rank = note.rank + (isListed ? -0.05 : 0.5);
+    }
+    // "Our ask" is what we asked for where most of the deals are over, and else what we would commit.
+    const rows = Math.max(0, ...[...this.contents.values()].map(({ filled }) => filled));
+    const isOver =
+      claimsOf('receivedAmount').length > 0 ||
+      claimsOf('outcome').some((claim) => {
+        const column = this.table.columns[claim.at];
+        const isStage = claim.rank > (besides(claim, 'stage')?.rank ?? Infinity);
+        return column !== undefined && !isStage && this.contentsOf(column).filled * 2 > rows;
+      });
+    for (const claim of claimsOf('askedAmount')) {
+      const ours = besides(claim, 'targetCommitment');
+      if (ours !== undefined) claim.rank = ours.rank + (isOver ? -0.05 : 0.5);
     }
   }
 
@@ -1244,17 +1300,18 @@ class Trial {
           fitting &&
           (field.type !== 'term' || fits(field, contents, false, this.context)) &&
           contents.filled > 0;
-        score += WEIGHT[use.strength] * (fitting ? 1 : 0.4);
+        // What any list of work has speaks for no kind, and against it where it is known of another.
+        if (field?.common !== true) score += WEIGHT[use.strength] * (fitting ? 1 : 0.4);
+        else if (isOfPipeline(use.column.heading)) score += LEFT_OUT_HERE;
+        else if (knownHeading(use.column.heading) === 'certain') score -= NOT_KNOWN_HERE;
       } else if ((use.unknown === true || use.settled === true) && use.column.heading.text !== '') {
         if (knownHeading(use.column.heading) === 'certain') score -= NOT_KNOWN_HERE;
-      } else if (use.reason !== null) score += 0.25;
+      } else if (use.reason !== null) score += LEFT_OUT_HERE;
     }
     if (kind === 'commitment') score += this.fundsAmong(columns);
     if (kind === 'client_commitment') score += this.clientsAmong(columns);
     const outright = SAID_OUTRIGHT[kind];
-    const isSaid =
-      outright === undefined ||
-      columns.some(({ field, strength }) => field === outright && strength !== 'weak');
+    const isSaid = outright === undefined || columns.some(outright);
     const shown =
       (isSaid &&
         SHOWS[kind].every(gives) &&
@@ -1311,6 +1368,9 @@ class Trial {
   }
 }
 
+/** Why a column is not read whose heading means a field that its cells are not. */
+const noneOf = (kind: BookKind, { label }: BookField): string =>
+  `its cells are not what ${withArticle(kind)} keeps as ${inSentence(label)}`;
 /** "holdings", "sponsor funds", in the middle of a sentence. */
 const manyOf = (kind: BookKind): string => BOOK_KIND_SPECS[kind].plural.toLowerCase();
 

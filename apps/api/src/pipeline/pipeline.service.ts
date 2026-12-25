@@ -17,6 +17,7 @@ import type {
   OpportunityFit,
   OpportunityGates,
   OpportunityPage,
+  OpportunityRow,
   opportunityListQuery,
 } from '@pb/contracts';
 import { schema } from '@pb/db';
@@ -53,7 +54,9 @@ import {
   loadAllocationTotals,
   loadVehicleShares,
   replaceAllocations,
+  requireLinesOpen,
 } from './allocations.js';
+import { loadConflictGate } from './conflict-check.js';
 import { convertDeal } from './convert.js';
 import type { Conversion } from './convert.js';
 import { loadDealPositions, loadFundCommitmentGate } from './deal-positions.js';
@@ -61,7 +64,9 @@ import { fitFlagFloorsOf, fitOf, fitThresholdsOf, loadFitBook, loadOpportunityFi
 import { createTask, createTemplateTasks, diligenceGate, taskCommand } from './diligence.js';
 import { icConditionTaskConfigOf, latestDecisionApproved, recordDecision } from './ic.js';
 import { openOpportunities } from './open.js';
-import { requireTaxonomyCodes } from './refs.js';
+import type { DealMore } from './open.js';
+import { sourcesOf } from './offer.js';
+import { requireAppUser, requireTaxonomyCodes } from './refs.js';
 import {
   ENTITY,
   NOT_FOUND,
@@ -77,6 +82,8 @@ import {
   toOpportunityRow,
 } from './rows.js';
 import type { LoadedOpportunity, LockedOpportunity } from './rows.js';
+import { conflictCheckRequired, dueSoonDaysOf } from './settings.js';
+import { requireSplitInForce } from './split.js';
 
 /*
  * The pipeline (docs/04 M5 skeleton, docs/18 section 4, decision 0013): opportunities with their
@@ -109,6 +116,39 @@ const CLOSING_REENTERED = CLOSING_REENTERED_REASON;
 const validation = (path: string, message: string): ProblemError =>
   new ProblemError(400, 'validation', 'Invalid body', [{ path, message }]);
 
+/** What a deal keeps of the answer it was brought in with: gone when the deal is live again. */
+const BROUGHT_IN_WITH = ['outcome', 'decidedOn', 'askedAmount', 'receivedAmount'] as const;
+
+/** What comes next and what is offered, as the form gives it: each term typed here has that said of it. */
+function offeredBy(body: OpportunityCreateBody, today: string): DealMore & { ownerId?: string } {
+  const terms = {
+    strategy: body.strategy ?? null,
+    roundSize: body.roundSize ?? null,
+    offeredAmount: body.offeredAmount ?? null,
+    offeredFee: body.offeredFee ?? null,
+    offeredCarry: body.offeredCarry ?? null,
+    offeredCostShare: body.offeredCostShare ?? null,
+  };
+  const termsFrom = body.termsFrom ?? null;
+  return {
+    ...terms,
+    termsFrom,
+    termSources: sourcesOf(terms, {
+      from: termsFrom,
+      fileName: null,
+      sheet: null,
+      row: null,
+      on: today,
+    }),
+    answerBy: body.answerBy ?? null,
+    expectedClose: body.expectedClose ?? null,
+    nextStep: body.nextStep ?? null,
+    parkedUntil: body.parkedUntil ?? null,
+    previousFundId: body.previousFundId ?? null,
+    ...(body.ownerId === undefined ? {} : { ownerId: body.ownerId }),
+  };
+}
+
 @Injectable()
 export class PipelineService {
   constructor(
@@ -120,9 +160,14 @@ export class PipelineService {
     private readonly definitions: CurrencyDefinitions & { dealFit?: unknown; pipeline?: unknown },
   ) {}
 
+  /** A deal as its row, with what it is due today. */
+  private rowOf(row: LoadedOpportunity): OpportunityRow {
+    return toOpportunityRow(row, this.adapters.clock.today(), dueSoonDaysOf(this.definitions));
+  }
+
   /**
    * The board's rows, newest received first, paged on (receivedDate, id), filtered by stage and
-   * deal lead and searched as the pass log asks (name, sponsor, pass reason, day the stage was entered).
+   * deal lead and searched by name, sponsor, pass reason and the day the stage was entered.
    */
   async list(
     principal: Principal,
@@ -158,7 +203,7 @@ export class PipelineService {
       const page = rows.slice(0, opts.limit);
       const last = page[page.length - 1];
       // The fund-fit flag of every deal in flight, from one read of the book the caller may see
-      // today; a page of settled deals (the pass log) reads no book at all.
+      // today; a page of settled deals reads no book at all.
       const inFlight = page.filter((r) => fitFlagApplies(r.stage));
       const book = inFlight.length === 0 ? null : await loadFitBook(tx, today, asked, inFlight);
       const flagsOf = (r: (typeof page)[number]): FitMeasureKey[] | null =>
@@ -166,7 +211,7 @@ export class PipelineService {
           ? null
           : fundFitFlags(fitOf(book, r, thresholds).measures, floors, r.dealType);
       return {
-        items: page.map((r) => ({ ...toOpportunityRow(r, today), fitFlags: flagsOf(r) })),
+        items: page.map((r) => ({ ...this.rowOf(r), fitFlags: flagsOf(r) })),
         nextCursor:
           rows.length > opts.limit && last !== undefined
             ? encodeCursor([last.receivedDate, last.id])
@@ -207,13 +252,14 @@ export class PipelineService {
     });
   }
 
-  /** A new deal at the stage it stands at, led by the creator, with its first stage history row. */
+  /** A new deal at the stage it stands at, led by the creator unless another is named, with its first stage history row. */
   async create(
     principal: Principal,
     requestId: string,
     body: OpportunityCreateBody,
   ): Promise<OpportunityDetail> {
-    requireMoney(body.targetCommitment, 'targetCommitment');
+    for (const field of ['targetCommitment', 'roundSize', 'offeredAmount'] as const)
+      requireMoney(body[field], field);
     const stage = body.stage ?? 'Sourced';
     if (!isDealEntryStage(stage))
       throw new ProblemError(422, 'workflow-precondition', dealEntryRefusal(stage));
@@ -222,7 +268,9 @@ export class PipelineService {
         { code: body.dealType, path: 'dealType' },
         { code: body.sector, path: 'sector' },
         { code: body.geography, path: 'geography' },
+        { code: body.strategy, path: 'strategy' },
       ]);
+      if (body.ownerId !== undefined) await requireAppUser(tx, body.ownerId, 'ownerId');
       const sponsor = (
         await tx
           .select({ id: schema.sponsor.id })
@@ -231,17 +279,7 @@ export class PipelineService {
           .limit(1)
       )[0];
       if (sponsor === undefined) throw validation('sponsorId', 'Unknown sponsor');
-      if (body.sponsorFundId !== undefined) {
-        const fund = (
-          await tx
-            .select({ sponsorId: schema.sponsorFund.sponsorId })
-            .from(schema.sponsorFund)
-            .where(eq(schema.sponsorFund.id, body.sponsorFundId))
-            .limit(1)
-        )[0];
-        if (fund?.sponsorId !== body.sponsorId)
-          throw validation('sponsorFundId', 'Not a fund of the sponsor');
-      }
+      await this.requireFundsOf(tx, body);
       const id = randomUUID();
       await openOpportunities(
         tx,
@@ -258,11 +296,11 @@ export class PipelineService {
             geography: body.geography ?? null,
             receivedDate: body.receivedDate,
             targetCommitment: body.targetCommitment ?? null,
-            // The board's form asks for no currency; a deal in another has its own form (docs/18).
-            currency: bookCurrencyOf(this.definitions),
+            currency: body.currency ?? bookCurrencyOf(this.definitions),
             source: body.source ?? null,
             stage,
             note: body.note ?? null,
+            ...offeredBy(body, this.adapters.clock.today()),
           },
         ],
         principal.userId,
@@ -270,6 +308,24 @@ export class PipelineService {
       );
       return this.loadDetail(tx, id);
     });
+  }
+
+  /** The fund a deal is for, and the one before it, are funds of its sponsor, and not the same one. */
+  private async requireFundsOf(tx: Tx, body: OpportunityCreateBody): Promise<void> {
+    const fund = schema.sponsorFund;
+    for (const path of ['sponsorFundId', 'previousFundId'] as const) {
+      const id = body[path];
+      if (id === undefined) continue;
+      const found = await tx
+        .select({ sponsorId: fund.sponsorId })
+        .from(fund)
+        .where(eq(fund.id, id))
+        .limit(1);
+      if (found[0]?.sponsorId !== body.sponsorId)
+        throw validation(path, 'Not a fund of the sponsor');
+    }
+    if (body.previousFundId !== undefined && body.previousFundId === body.sponsorFundId)
+      throw validation('previousFundId', 'The fund before it is the fund the deal is for');
   }
 
   /**
@@ -295,8 +351,10 @@ export class PipelineService {
       const gate = await diligenceGate(tx, id);
       const icApproved = await latestDecisionApproved(tx, id);
       const closingGate = closingGateOf(closing);
+      const conflicts = await loadConflictGate(tx, locked, conflictCheckRequired(this.definitions));
       const record = {
         requiredTasksDone: gate.ok,
+        conflictCleared: conflicts.ok,
         icDecisionRecorded: icApproved,
         closingChecklistComplete: closingGate.checklistComplete,
         allocationTiedOut: closingGate.allocationTiedOut,
@@ -328,11 +386,19 @@ export class PipelineService {
         patch.passReasonCode = body.passReasonCode;
         patch.passNote = body.note ?? null;
         details.passReasonCode = { before: locked.passReasonCode, after: body.passReasonCode };
+        details.passNote = { before: locked.passNote, after: patch.passNote };
       } else if (body.command === 'reopen') {
         // The pass stays on record in the stage history and the audit trail; the live record is a deal again.
         patch.passReasonCode = null;
         patch.passNote = null;
         details.passReasonCode = { before: locked.passReasonCode, after: null };
+        details.passNote = { before: locked.passNote, after: null };
+        // So does the answer a finished deal was brought in with (docs/18 section 4.5).
+        if (locked.outcome !== null)
+          for (const field of BROUGHT_IN_WITH) {
+            patch[field] = null;
+            details[field] = { before: locked[field], after: null };
+          }
       } else if (from === 'Approved' && to === 'Closing') {
         if (body.closeDate === undefined || body.commitmentAmount === undefined)
           throw new ProblemError(
@@ -425,8 +491,9 @@ export class PipelineService {
   }
 
   /**
-   * The committee's decision, recorded by an approver while the deal is at IC; the conditions of
-   * an approval become open diligence tasks in the same write.
+   * The committee's decision, recorded by an approver while the deal is at IC, on the votes of the
+   * committee where the team has one (docs/18 section 4.2); the conditions of an approval become
+   * open diligence tasks in the same write.
    */
   async recordIcDecision(
     principal: Principal,
@@ -438,12 +505,13 @@ export class PipelineService {
     const config = icConditionTaskConfigOf(this.definitions);
     return this.db.run(principal, requestId, async (tx, audit) => {
       const locked = await lockOpportunity(tx, id);
-      await recordDecision(tx, audit, locked, body, principal.userId, config);
+      const today = this.adapters.clock.today();
+      await recordDecision(tx, audit, locked, body, principal, config, today);
       return this.loadDetail(tx, id);
     });
   }
 
-  /** The whole allocation list at once (M22): what is sent replaces what was there. */
+  /** The whole allocation list at once (M22): what is sent replaces what was there, within the split in force. */
   async putAllocations(
     principal: Principal,
     requestId: string,
@@ -453,6 +521,9 @@ export class PipelineService {
     requireUuid(id, NOT_FOUND);
     return this.db.run(principal, requestId, async (tx, audit) => {
       const locked = await lockOpportunity(tx, id);
+      // Where no line changes any more, that is said, and not that a new split would change one.
+      await requireLinesOpen(tx, locked);
+      await requireSplitInForce(tx, id, body);
       await replaceAllocations(tx, audit, locked, body);
       return this.loadDetail(tx, id);
     });
@@ -489,9 +560,10 @@ export class PipelineService {
       icDecision: { ok: icApproved },
       closing: closingGateOf(closing),
       fundCommitment: await loadFundCommitmentGate(tx, row),
+      conflict: await loadConflictGate(tx, row, conflictCheckRequired(this.definitions)),
     };
     return {
-      ...toOpportunityRow(row, this.adapters.clock.today()),
+      ...this.rowOf(row),
       source: row.source,
       passNote: row.passNote,
       stageHistory,

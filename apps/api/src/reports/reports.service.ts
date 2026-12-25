@@ -54,7 +54,7 @@ import type {
   WeeklyFileRenderer,
   WeeklyNotes,
 } from '@pb/report-engine';
-import { attempt, dealStageMachine, isLiveStage, weeklyIssueMachine } from '@pb/workflows';
+import { attempt, weeklyIssueMachine } from '@pb/workflows';
 import { DUE_ORDER, buildNoticeRows } from '../capital/notices.js';
 import { fmtDate } from '../common/dates.js';
 import {
@@ -75,7 +75,13 @@ import {
 } from '../common/tokens.js';
 import { requireUuid } from '../common/validate.js';
 import { DbService } from '../db/db.service.js';
-import { NOT_VISIBLE, instantOf, loadOpportunities, stageOf } from '../pipeline/rows.js';
+import {
+  LIVE_STAGES,
+  NOT_VISIBLE,
+  instantOf,
+  loadOpportunities,
+  stageOf,
+} from '../pipeline/rows.js';
 import {
   figuresInput,
   heldOn,
@@ -111,9 +117,6 @@ type Position = LoadedPosition;
 type Mover = WeeklyReport['movers'][number];
 type Stale = WeeklyReport['staleValuations'][number];
 type VehicleRow = WeeklyReport['byVehicle'][number];
-
-/** The stages of a live deal in pipeline order: the pipeline section counts and ages these. */
-const LIVE_STAGES: readonly DealStage[] = dealStageMachine.states.filter(isLiveStage);
 
 /**
  * `pipeline.stageAgingDays` with a whole number of days for every live stage; a stage left out
@@ -914,7 +917,9 @@ export class ReportsService {
    * The pipeline section (decision 0031, As built: S38): every deal received on or before the
    * as-of date as the reader reads it, under their own row-level security (roles and the wall on
    * a deal, SEC-5.3), with its stage history and the labels of its deal type and pass reason.
-   * The engine reads each deal's stage on the as-of date from that history.
+   * The engine reads each deal's stage on the as-of date from that history. A deal brought in with
+   * its answer (docs/18 section 4.5) has no history here: it was settled on the day it was decided,
+   * and before that day it was open at a stage nobody recorded, so it is left out until then.
    */
   private async pipeline(
     tx: Tx,
@@ -923,10 +928,11 @@ export class ReportsService {
     agingDays: Record<string, number>,
   ): Promise<WeeklyReport['pipeline']> {
     const { clock } = this.adapters;
-    const deals = await loadOpportunities(tx, {
+    const received = await loadOpportunities(tx, {
       zone: clock.zone,
       where: lte(schema.opportunity.receivedDate, asOf),
     });
+    const deals = received.filter((d) => d.decidedOn === null || d.decidedOn <= asOf);
     const h = schema.opportunityStageHistory;
     const history =
       deals.length === 0
@@ -986,7 +992,11 @@ export class ReportsService {
         targetCommitment: d.targetCommitment,
         currency: d.currency,
         passReasonLabel: d.passReasonCode === null ? null : labelOf(d.passReasonCode),
-        moves: moves.get(d.id) ?? [],
+        decidedOn: d.decidedOn,
+        moves:
+          d.decidedOn === null
+            ? (moves.get(d.id) ?? [])
+            : [{ on: d.decidedOn, fromStage: null, toStage: stageOf(d.stage) }],
       })),
       { asOf, activityDays, liveStages: LIVE_STAGES, agingDays },
     );

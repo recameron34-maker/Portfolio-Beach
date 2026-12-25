@@ -64,6 +64,14 @@ export const sponsorFund = core.table('sponsor_fund', {
   preferredReturn: numeric('preferred_return', { precision: 12, scale: 8 }),
   investmentPeriodEnd: date('investment_period_end'),
   termEnd: date('term_end'),
+  /** The day its manager is expected to raise the next one. */
+  nextRaiseOn: date('next_raise_on'),
+  /** How much of the fund was invested, and on which day that was so. */
+  investedShare: numeric('invested_share', { precision: 12, scale: 8 }),
+  investedAsOf: date('invested_as_of'),
+  /** Who decided on it last time, and what they wanted to see before the next. */
+  decidedBy: text('decided_by'),
+  wantedToSee: text('wanted_to_see'),
   ...takenOut,
   ...standardColumns,
 });
@@ -307,3 +315,17 @@ export const walledRecord = core.table(
   },
   (t) => [primaryKey({ columns: [t.entity, t.entityId, t.wallId] })],
 );
+
+/**
+ * A name nobody may invest in unasked (docs/18 section 4.1, migration 0108). Read by those who
+ * clear a conflict and by auditors only: that a name is here is itself something to know.
+ */
+export const restrictedName = core.table('restricted_name', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  reason: text('reason').notNull(),
+  startsOn: date('starts_on'),
+  endsOn: date('ends_on'),
+  ...takenOut,
+  ...standardColumns,
+});
