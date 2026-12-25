@@ -84,6 +84,10 @@ function layersOf(steps: readonly Step[], corrections: readonly TakenBack[]): La
   return layers;
 }
 
+/** The value a column has today, as far as its changes tell. */
+const standsAt = (steps: readonly Step[], corrections: readonly TakenBack[]): string =>
+  layersOf(steps, corrections).at(-1)?.value ?? 'null';
+
 /** When the value a column has today was given to it, or null when it is the first one again. */
 export const standsSince = (
   steps: readonly Step[],
@@ -110,4 +114,44 @@ export function goesBackTo(
   return under === undefined || under.value === inForce.value
     ? { what: 'nothing' }
     : { what: 'back', from: inForce.value, to: under.value };
+}
+
+type Entries = Readonly<Record<string, unknown>>;
+const entriesOf = (json: string): Entries => (JSON.parse(json) as Entries | null) ?? {};
+
+/**
+ * The same for a column that keeps one thing for each of several, such as where each term of a deal
+ * was read: each entry goes back by itself, so that one a later file gave stays beside one that
+ * this file did.
+ */
+export function goesBackByEntry(
+  steps: readonly Step[],
+  mine: ReadonlySet<number>,
+  corrections: readonly TakenBack[],
+): GoesBack {
+  const names = new Set(
+    steps.flatMap(({ before, after }) =>
+      [before, after ?? 'null'].flatMap((json) => Object.keys(entriesOf(json))),
+    ),
+  );
+  const [from, to]: [Record<string, unknown>, Record<string, unknown>] = [{}, {}];
+  let latest: GoesBack = { what: 'nothing' };
+  let isBack = false;
+  for (const name of names) {
+    const said = (json: string): string => JSON.stringify(entriesOf(json)[name] ?? null);
+    const own = steps.map(({ at, before, after }) => ({
+      at,
+      before: said(before),
+      after: after === null ? null : said(after),
+    }));
+    const goes = goesBackTo(own, mine, corrections);
+    const now = standsAt(own, corrections);
+    const then = goes.what === 'back' ? goes.to : now;
+    if (now !== 'null') from[name] = JSON.parse(now);
+    if (then !== 'null') to[name] = JSON.parse(then);
+    if (goes.what === 'back') isBack = true;
+    if (goes.what === 'keeps' && (latest.what !== 'keeps' || goes.since > latest.since))
+      latest = goes;
+  }
+  return isBack ? { what: 'back', from: JSON.stringify(from), to: JSON.stringify(to) } : latest;
 }

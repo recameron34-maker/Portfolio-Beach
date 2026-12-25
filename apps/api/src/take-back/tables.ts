@@ -196,6 +196,9 @@ export const BOOKKEEPING = [
   'taken_out_by',
 ] as const;
 
+/** Columns the app fills by itself once a record is there: nobody's later work. */
+export const FILLED: readonly string[] = ['hq_latitude', 'hq_longitude', 'calc_version'];
+
 /** A row of one table, as a key. */
 export type RowKey = `${string}|${string}`;
 export const keyOf = (table: string, id: string): RowKey => `${table}|${id}`;

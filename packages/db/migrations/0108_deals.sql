@@ -8,8 +8,9 @@
 -- Everything here is added. Two checks are made again to let more in: a deal is Closed with its
 -- position, or because it was brought in as taken, and Passed with its reason, or because it was
 -- brought in as passed. The policies of the tables that exist stay as they are; stg.intake_row
--- gets one more that only narrows it. A deal that was brought in as passed before now gets its
--- answer where the ones brought in from now on have it; nobody's words are changed.
+-- and audit.event get one more each that only narrows them. A deal that was brought in as passed
+-- before now gets its answer where the ones brought in from now on have it; nobody's words are
+-- changed. The pass log is the page Decisions now, and the views kept of it go there.
 -- The read rules are written as migration 0068 says: what is the same for every row is asked once,
 -- and a child is read by whoever reads its parent, asked of the parent's table. Each such question
 -- ends in "offset 0", for the reason migration 0096 gives: without it the planner works out two
@@ -17,7 +18,8 @@
 -- of one row, through the functions that ask it of one.
 -- A restricted name comes with a file or a form, so it can be taken back with it (0092); the fund a
 -- deal comes after and the person a background check is on follow when two records are joined (0095).
--- Rollback note: drop the policy restricted_names on stg.intake_row; drop the columns added to
+-- Rollback note: drop the policies restricted_names on stg.intake_row and audit.event; drop the
+-- views of the page /pipeline/decisions; drop the columns added to
 -- deal.opportunity, deal.diligence_task, deal.ic_decision, deal.closing_item and
 -- core.sponsor_fund with their checks, and give deal.opportunity its two checks of migration 0013
 -- again and deal.ic_decision its one decision a day (where a committee decided twice on one, that
@@ -468,6 +470,12 @@ call pb.add_write_policies('core.restricted_name', array['approver', 'service'],
 -- refused wherever the rules of their files ask about them in the open, as before migration 0068.
 create policy restricted_names on stg.intake_row as restrictive for select to pb_app
   using (target_entity <> 'core.restricted_name' or pb.restricted_name_readable());
+-- Nor is what the trail says of the register itself: that a name went onto it, changed or left it.
+-- That somebody sent a form, who and when, is the event of the form's own file, which its readers
+-- see as before. A correction reads every event, as migration 0092 has it.
+create policy restricted_names on audit.event as restrictive for select to pb_app
+  using (entity <> 'core.restricted_name' or (select pb.restricted_name_readable())
+    or (select pb.in_correction()));
 
 create policy read_visible on deal.conflict_check for select to pb_app
   using (exists (select 1 from deal.opportunity o where o.id = conflict_check.opportunity_id offset 0));
@@ -575,3 +583,47 @@ create policy confirm_it on deal.closing_confirmation for insert to pb_app
 call pb.may_be_taken_out('core.restricted_name');
 call pb.may_be_moved('deal.opportunity', 'previous_fund_id');
 call pb.may_be_moved('deal.background_check', 'contact_id');
+
+----------------------------------------------------------------------------------------------
+-- The views kept of the pass log (0100). It stood below the board, with its filters in the address
+-- of the pipeline, and is the page Decisions now. A view that narrowed it goes along under its
+-- name: with the words it had, which are the search of the new page, and with the passed deals
+-- only, since the page holds the other decisions too. Whoever had the page of the pipeline open on
+-- it has the new page open on it. One that narrowed the board as well stays there with that part,
+-- and the rest of it goes along.
+----------------------------------------------------------------------------------------------
+alter table ops.kept_view no force row level security;
+alter table ops.first_view no force row level security;
+do $$
+declare
+  of_the_log constant text[] := array['passed', 'sponsor', 'reason', 'from', 'to'];
+  kept record;
+  readers uuid[];
+  moved uuid;
+begin
+  for kept in
+    select v.id, v.owner_id, v.name, v.is_shared, v.filters - of_the_log as of_the_board,
+      jsonb_strip_nulls(jsonb_build_object('decision', 'passed', 'q', v.filters->'passed',
+        'sponsor', v.filters->'sponsor', 'reason', v.filters->'reason',
+        'from', v.filters->'from', 'to', v.filters->'to')) as decisions
+      from ops.kept_view v where v.page = '/pipeline' and v.filters ?| of_the_log
+  loop
+    select coalesce(array_agg(f.user_id), '{}') into readers
+      from ops.first_view f where f.view_id = kept.id;
+    if kept.of_the_board = '{}' then
+      delete from ops.first_view where view_id = kept.id;
+      update ops.kept_view set page = '/pipeline/decisions', filters = kept.decisions
+        where id = kept.id;
+      moved := kept.id;
+    else
+      update ops.kept_view set filters = kept.of_the_board where id = kept.id;
+      insert into ops.kept_view (owner_id, page, name, filters, is_shared)
+        values (kept.owner_id, '/pipeline/decisions', kept.name, kept.decisions, kept.is_shared)
+        returning id into moved;
+    end if;
+    insert into ops.first_view (user_id, page, view_id)
+      select reader, '/pipeline/decisions', moved from unnest(readers) as reader;
+  end loop;
+end $$;
+alter table ops.kept_view force row level security;
+alter table ops.first_view force row level security;

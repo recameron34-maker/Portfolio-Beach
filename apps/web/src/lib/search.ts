@@ -244,8 +244,8 @@ function listOf(kind: SearchKind, q: string, roles: readonly string[]): Place | 
     case 'contact':
       return recordList(kind, q, roles);
     case 'deal':
-      // The passed ones stand in their own list on the same page, with its own words.
-      return { to: '/pipeline', search: { q, passed: q } };
+      // The board says how many of them were passed, and leads to those.
+      return { to: '/pipeline', search: { q } };
     case 'notice':
       return { to: '/capital-activity', search: { q } };
     case 'document':

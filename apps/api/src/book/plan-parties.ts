@@ -527,7 +527,12 @@ function linkRestrictedName(plan: Plan, row: DraftRow): void {
   // A file that writes a name in another way means the entry it finds, and does not rename it.
   const isRenamed = row.recordId !== null || !held.onRecord;
   facts(plan, row, held, [...(isRenamed ? ['name'] : []), 'reason', 'startsOn', 'endsOn']);
-  const [starts, ends] = [factNow(held, 'startsOn'), factNow(held, 'endsOn')];
+  // Whoever does not read the register is not told what stands on it, nor that a name does: only
+  // the two days of the row are held against each other. The others are once its approver reads it.
+  const isRead = !plan.input.sees.closedKinds.has('restricted_name');
+  const day = (field: 'startsOn' | 'endsOn'): string | null =>
+    isRead ? factNow(held, field) : (row.values[field] ?? null);
+  const [starts, ends] = [day('startsOn'), day('endsOn')];
   if (starts !== null && ends !== null && ends < starts)
     finding(
       row,

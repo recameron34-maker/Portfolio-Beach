@@ -725,7 +725,11 @@ async function loadDeals(tx: Tx, find: Find, zone: string): Promise<Deal[]> {
     id,
     sponsor: known(find.sponsor, sponsorId, 'sponsor'),
     fund: fundId === null ? null : known(find.fund, fundId, 'fund'),
-    previousFund: previousFundId === null ? null : known(find.fund, previousFundId, 'fund'),
+    // Its own fund is not the one before it: a join of two entries of one fund leaves it so.
+    previousFund:
+      previousFundId === null || previousFundId === fundId
+        ? null
+        : known(find.fund, previousFundId, 'fund'),
     ended: ends.get(id) ?? null,
     ...kept(dealFacts(facts)),
   }));

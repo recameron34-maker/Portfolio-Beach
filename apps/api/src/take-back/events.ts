@@ -48,6 +48,8 @@ const COLUMNS: Readonly<Partial<Record<OutTableName, Readonly<Record<string, str
     stage: 'stage',
     decidedOn: 'decided_on',
     passReason: 'pass_reason_code',
+    // The team passes on a deal in words of its own (pipeline/pipeline.service.ts).
+    passReasonCode: 'pass_reason_code',
     passNote: 'pass_note',
     askedAmount: 'asked_amount',
     receivedAmount: 'received_amount',
@@ -65,6 +67,8 @@ const COLUMNS: Readonly<Partial<Record<OutTableName, Readonly<Record<string, str
 };
 const CHANGES = [
   'opportunity.update',
+  'opportunity.pass',
+  'opportunity.reopen',
   'contact.update',
   'document.link',
   'document.classify',
@@ -215,6 +219,13 @@ async function recordsNamed(
 }
 
 /**
+ * Events of a record that left it as it was: somebody opened it, or took a list, a draft or a file
+ * of it away. The shares asked for a deal are rows of their own, asked for by the deal they name for
+ * as long as there are any (rests.ts).
+ */
+const LEFT_IT_AS_IT_WAS = ['%.read', '%\\_download', 'list.export', 'opportunity.allocations.%'];
+
+/**
  * Of the deals and people a file added, those that somebody did something with since: when last, and
  * what the file said where the record says something else today. What a correction put back is as
  * if it had never been, and so is what a join did: that is held against the join itself.
@@ -229,7 +240,7 @@ export async function changedOnTrail(
   const events = await eventsWhere(
     tx,
     sql`e.entity = ${table} and e.entity_id = any(${asArray(ids)}::uuid[])
-      and e.action not like '%.read'
+      and not (e.action like any(${asArray(LEFT_IT_AS_IT_WAS)}::text[]))
       and (e.action not like 'record.%' or e.action = any(${CHANGING}))`,
   );
   const later = events.filter(({ at }) => Number(at) > last);

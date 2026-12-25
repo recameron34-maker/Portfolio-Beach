@@ -17,10 +17,19 @@ import {
   writtenElsewhere,
 } from './catalog.js';
 import { asOnRecord, changedOnTrail, changesByEvents } from './events.js';
-import { goesBackTo, ofRecord, standsSince } from './stack.js';
+import { goesBackByEntry, goesBackTo, ofRecord, standsSince } from './stack.js';
 import type { Correction, GoesBack, Step, TakenBack } from './stack.js';
-import { BOOKKEEPING, OUT_TABLE_NAMES, keyOf, mayBeTakenOut, partsOfKey } from './tables.js';
+import {
+  BOOKKEEPING,
+  FILLED,
+  OUT_TABLE_NAMES,
+  keyOf,
+  mayBeTakenOut,
+  partsOfKey,
+} from './tables.js';
 import type { OutTableName, RowKey } from './tables.js';
+import { boundSince } from './together.js';
+import type { Standing } from './together.js';
 
 /*
  * What a file wrote (decision 0041 D39), found by when it was written. Everything one approval
@@ -48,6 +57,8 @@ export interface AddedRow extends Row {
 }
 export interface ChangedRow extends Row {
   columns: ReadonlyMap<string, GoesBack>;
+  /** Since when something that goes with a value of the file says another one, if anything does (together.ts). */
+  boundSince: number | null;
 }
 /** A row an approval took out of a draft, as it was: the years of a plan are written again whole. */
 export interface LostRow {
@@ -150,8 +161,6 @@ export const hasBegun = (table: string): table is keyof typeof BEGAN => table in
 const list = (columns: readonly string[]): SQL =>
   sql.raw(columns.map((column) => `'${column}'`).join(', '));
 const SAYS_NOTHING = list(BOOKKEEPING);
-/** Columns the app fills by itself once a record is there: nobody's later work. */
-const FILLED = ['hq_latitude', 'hq_longitude', 'calc_version'];
 const FILLED_LATER = list(FILLED);
 /**
  * What a person said since of a row `t` and of nothing else, by the column `e.key`: it leaves with
@@ -309,6 +318,9 @@ async function stepsOf(
   return out;
 }
 
+/** The columns that keep one thing for each of several, by which each of them goes back. */
+const BY_ENTRY: ReadonlySet<string> = new Set(['term_sources']);
+
 /** What the changed columns of a record go back to; nothing is left of one that needs no change. */
 export function outcomeOf(
   steps: ReadonlyMap<string, readonly Step[]>,
@@ -317,7 +329,7 @@ export function outcomeOf(
   const mine = new Set(times);
   const out = new Map<string, GoesBack>();
   for (const [column, all] of steps) {
-    const goes = goesBackTo(all, mine, corrections);
+    const goes = (BY_ENTRY.has(column) ? goesBackByEntry : goesBackTo)(all, mine, corrections);
     if (goes.what !== 'nothing') out.set(column, goes);
   }
   return out;
@@ -404,6 +416,7 @@ export async function gather(tx: Tx, fileId: string): Promise<Written> {
   const leftNothing = new Set(undone.flatMap(({ at, undoneAt }) => [at, undoneAt ?? at]));
   for (const [table, byId] of steps) {
     const ids = [...byId.keys()].filter((id) => !added.has(keyOf(table, id)));
+    const standing = new Map<string, Standing>();
     const rows = (await rowsOf(tx, table, ids, joins)).map((row) => {
       const at = table === CASE ? later.get(row.id) : undefined;
       const mine = at === undefined ? times : [...times, at];
@@ -413,11 +426,15 @@ export async function gather(tx: Tx, fileId: string): Promise<Written> {
           all.filter((step) => !leftNothing.has(step.at)),
         ]),
       );
-      const columns = outcomeOf(said, { times: mine, corrections: ofRecord(corrections, row.id) });
-      return { ...row, columns };
+      const own = ofRecord(corrections, row.id);
+      standing.set(row.id, (column) => standsSince(said.get(column) ?? [], own));
+      const columns = outcomeOf(said, { times: mine, corrections: own });
+      return { ...row, columns, boundSince: null };
     });
-    for (const row of byEvents.has(table) ? await asOnRecord(tx, table, rows, joins) : rows)
-      if (row.columns.size > 0) changed.set(row.key, row);
+    for (const row of byEvents.has(table) ? await asOnRecord(tx, table, rows, joins) : rows) {
+      const since = boundSince(table, row.columns, standing.get(row.id) ?? (() => null));
+      if (row.columns.size > 0) changed.set(row.key, { ...row, boundSince: since });
+    }
   }
   return {
     times,

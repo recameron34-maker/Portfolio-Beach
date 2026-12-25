@@ -386,11 +386,13 @@ export class PipelineService {
         patch.passReasonCode = body.passReasonCode;
         patch.passNote = body.note ?? null;
         details.passReasonCode = { before: locked.passReasonCode, after: body.passReasonCode };
+        details.passNote = { before: locked.passNote, after: patch.passNote };
       } else if (body.command === 'reopen') {
         // The pass stays on record in the stage history and the audit trail; the live record is a deal again.
         patch.passReasonCode = null;
         patch.passNote = null;
         details.passReasonCode = { before: locked.passReasonCode, after: null };
+        details.passNote = { before: locked.passNote, after: null };
         // So does the answer a finished deal was brought in with (docs/18 section 4.5).
         if (locked.outcome !== null)
           for (const field of BROUGHT_IN_WITH) {

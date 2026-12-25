@@ -333,7 +333,14 @@ export const PARTY_RECORDS = {
       .from(o)
       .innerJoin(s, eq(s.id, o.sponsorId))
       .leftJoin(f, eq(f.id, o.sponsorFundId))
-      .leftJoin(before, eq(before.id, o.previousFundId))
+      // Two entries of one fund that were joined can leave a deal with its own fund before it.
+      .leftJoin(
+        before,
+        and(
+          eq(before.id, o.previousFundId),
+          sql`${o.previousFundId} is distinct from ${o.sponsorFundId}`,
+        ),
+      )
       .leftJoin(schema.appUser, eq(schema.appUser.id, o.ownerId))
       .where(list.where)
       .orderBy(...list.orderBy)

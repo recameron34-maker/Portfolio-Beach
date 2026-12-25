@@ -14,13 +14,13 @@ import {
 } from '../../test/fixtures-pipeline.js';
 import { rolePrincipal } from '../../test/fixtures-valuations.js';
 import { renderWithQuery } from '../../test/render.js';
-import { navigate } from '../../test/router-mock.js';
+import { navigate, setSearch } from '../../test/router-mock.js';
 import { PipelinePage } from './Pipeline.js';
 
 // Actions are live in the preview today and in every build once W1's workflow.ts lands.
 vi.mock('../../app/env.js', () => ({ previewMode: true, privateMode: false }));
 vi.mock('@tanstack/react-router', async () =>
-  (await import('../../test/router-mock.js')).routerMock(),
+  (await import('../../test/router-mock.js')).routerMockWithSearch(),
 );
 
 const EM_DASH = String.fromCharCode(0x2014);
@@ -296,6 +296,45 @@ describe('pipeline board', () => {
     await userEvent.click(await screen.findByRole('option', { name: 'All deal types' }, TIMEOUT));
     expect(await screen.findByText('7 of 8 deals')).toBeInTheDocument();
     expect(screen.queryByTestId(`opportunity-card-${OPP_ID.sourced}`)).toBeNull();
+  });
+
+  it('says how many of the deals found were passed, and leads to them', async () => {
+    const every = opportunityBoardRows();
+    const passed = every.filter((r) => r.stage === 'Passed');
+    setSearch({ q: 'project' });
+    const find = async (rows: readonly OpportunityBoardRow[]): Promise<void> => {
+      cleanup();
+      vi.restoreAllMocks();
+      mockApi(
+        routes(['viewer'], {
+          [`${PIPE_PATHS.board}&q=project`]: ok(opportunityPageFixture([...rows])),
+        }),
+      );
+      renderWithQuery(<PipelinePage />);
+      await screen.findByText(`${rows.filter((r) => r.stage !== 'Passed').length} of 8 deals`);
+    };
+    const saysToo = async (): Promise<string | null> =>
+      (await screen.findByTestId('pipeline-passed-too')).textContent;
+    await find(every);
+    expect(await saysToo()).toBe('One deal we passed on matches too: see Decisions.');
+    expect(
+      within(screen.getByTestId('pipeline-passed-too')).getByRole('link', { name: 'Decisions' }),
+    ).toHaveAttribute('href', '/pipeline/decisions?q=project&decision=passed');
+    // Also where nothing on the board matches.
+    const [one] = passed;
+    const two = one === undefined ? [] : [one, { ...one, id: OPP_ID.sourced }];
+    await find(two);
+    expect(await saysToo()).toBe('2 deals we passed on match too: see Decisions.');
+    expect(screen.getByText('No deals match these filters')).toBeInTheDocument();
+    await find(every.filter((r) => r.stage !== 'Passed').slice(0, 3));
+    expect(screen.queryByTestId('pipeline-passed-too')).toBeNull();
+    // Without a search the tile counts them.
+    cleanup();
+    setSearch({});
+    mockApi(routes(['viewer']));
+    renderWithQuery(<PipelinePage />);
+    await screen.findByText('8 of 8 deals');
+    expect(screen.queryByTestId('pipeline-passed-too')).toBeNull();
   });
 
   it('says so when nothing matches and when the board is empty, and reads every page there is', async () => {

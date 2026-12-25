@@ -305,7 +305,13 @@ function Board({
   const onBoard = (every: readonly OpportunityBoardRow[]): OpportunityBoardRow[] =>
     every.filter((r) => r.stage !== 'Passed');
   const drawn = onBoard(deals);
-  const rows = filterOpportunities(onBoard(found.data?.items ?? deals), address);
+  const asked = found.data?.items ?? deals;
+  const rows = filterOpportunities(onBoard(asked), address);
+  // Of those the words find, once they are found: until then every deal there is stands here.
+  const passedToo =
+    address.q === undefined || found.data === undefined
+      ? 0
+      : filterOpportunities(found.data.items, address).length - rows.length;
   const { columns, closed } = drawnOf(rows);
   const owners = ownerOptions(drawn);
   const dealTypes = dealTypeOptions(drawn);
@@ -442,6 +448,18 @@ function Board({
             ) : null}
             {closed.length === 0 ? null : <ClosedTable rows={closed} />}
           </>
+        )}
+        {address.q === undefined || passedToo === 0 ? null : (
+          <p className="pb-meta pb-pipe-note" data-testid="pipeline-passed-too">
+            {passedToo === 1
+              ? 'One deal we passed on matches too'
+              : `${passedToo} deals we passed on match too`}
+            : see{' '}
+            <Link to="/pipeline/decisions" search={{ q: address.q, decision: 'passed' }}>
+              Decisions
+            </Link>
+            .
+          </p>
         )}
       </Card>
       <WorkflowSpec

@@ -4,6 +4,7 @@ import {
   committee,
   dealDossier,
   decisionList,
+  keptViews,
   offerLog,
   opportunityDetail,
   peopleList,
@@ -33,6 +34,9 @@ const ID = {
   committee: '00000000-0000-4000-8000-00000000d003',
   passed: '00000000-0000-4000-8000-00000000d004',
   broughtIn: '00000000-0000-4000-8000-00000000d005',
+  tooDear: '00000000-0000-4000-8000-00000000e001',
+  both: '00000000-0000-4000-8000-00000000e002',
+  board: '00000000-0000-4000-8000-00000000e003',
 } as const;
 const at = (id: string, rest = ''): string => `/api/v1/opportunities/${id}${rest}`;
 
@@ -69,7 +73,12 @@ describe('a book saved before deals knew their next step', () => {
         ('${ID.passed}', 'Screening', 'Passed', 'pass', ${lead}, '2026-07-12T09:00:00Z'),
         ('${ID.broughtIn}', null, 'IC', 'create', ${lead}, '2026-10-21T09:00:00Z');
       insert into deal.diligence_task (opportunity_id, workstream, title, owner_id, status, required_for_ic) values
-        ('${ID.diligence}', 'diligence_workstream.commercial', 'Commercial view', ${lead}, 'done', true);`);
+        ('${ID.diligence}', 'diligence_workstream.commercial', 'Commercial view', ${lead}, 'done', true);
+      insert into ops.kept_view (id, owner_id, page, name, filters) values
+        ('${ID.tooDear}', ${lead}, '/pipeline', 'Too dear', '{"passed": "dune", "reason": "pass_reason.valuation", "from": "2026-01-01"}'),
+        ('${ID.both}', ${lead}, '/pipeline', 'Equity', '{"dealType": "deal_type.co_invest_equity", "sponsor": "${ID.sponsor}"}'),
+        ('${ID.board}', ${lead}, '/pipeline', 'With works', '{"q": "works"}');
+      insert into ops.first_view (user_id, page, view_id) values (${lead}, '/pipeline', '${ID.tooDear}');`);
     book = await writeBook(db);
     await db.close();
     engine = await Engine.start(
@@ -98,7 +107,7 @@ describe('a book saved before deals knew their next step', () => {
   };
 
   it('opens with every deal as it was, with nothing said that nobody said', async () => {
-    for (const id of Object.values(ID).filter((one) => one !== ID.sponsor)) {
+    for (const id of [ID.screening, ID.diligence, ID.committee, ID.passed, ID.broughtIn]) {
       expect(await detail(id)).toMatchObject({ answerBy: null, nextStep: null, due: null });
       const dossier = dealDossier.parse(await read(at(id, '/dossier')));
       expect(dossier).toMatchObject({
@@ -118,6 +127,46 @@ describe('a book saved before deals knew their next step', () => {
     const { items } = decisionList.parse(await read('/api/v1/deals/decisions'));
     expect(items).toMatchObject([
       { dealName: 'Project Dune', decision: 'passed', decidedOn: '2026-07-12', note: 'Too dear' },
+    ]);
+  });
+
+  it('has the views that were kept of the pass log on the page Decisions, where it is now', async () => {
+    const { items } = keptViews.parse(await read('/api/v1/views'));
+    const of = (page: string): unknown[] =>
+      items
+        .filter((view) => view.page === page)
+        .map(({ id, name, filters, first, leftOut }) => ({ id, name, filters, first, leftOut }));
+    // One that narrowed the board as well is two now, each with its own part under the same name.
+    expect(of('/pipeline')).toEqual([
+      {
+        id: ID.both,
+        name: 'Equity',
+        filters: { dealType: 'deal_type.co_invest_equity' },
+        first: false,
+        leftOut: 0,
+      },
+      { id: ID.board, name: 'With works', filters: { q: 'works' }, first: false, leftOut: 0 },
+    ]);
+    expect(of('/pipeline/decisions')).toEqual([
+      {
+        id: expect.any(String),
+        name: 'Equity',
+        filters: { decision: 'passed', sponsor: ID.sponsor },
+        first: false,
+        leftOut: 0,
+      },
+      {
+        id: ID.tooDear,
+        name: 'Too dear',
+        filters: {
+          decision: 'passed',
+          q: 'dune',
+          reason: 'pass_reason.valuation',
+          from: '2026-01-01',
+        },
+        first: true,
+        leftOut: 0,
+      },
     ]);
   });
 

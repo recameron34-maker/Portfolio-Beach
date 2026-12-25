@@ -25,6 +25,7 @@ import {
 import { ProblemError } from '../common/problem.js';
 import { DbService } from '../db/db.service.js';
 import { ExportsService } from '../exports/exports.service.js';
+import { filesHeldBack } from '../intake/stage.js';
 import { changesIn, isAnId, pairIn, recordsHolding, recordsOf, takenIn } from './records.js';
 
 export type AuditListOptions = z.output<typeof auditQuery>;
@@ -133,6 +134,15 @@ async function readEvents(
   );
   const told = (value: string | null): string | null =>
     value === null ? null : (named.get(value)?.name ?? value);
+  // Everyone sees that a file was taken in, and what somebody said of it may be about a row that is
+  // not shown to them.
+  const heldBack = await filesHeldBack(tx, [
+    ...new Set(
+      part.flatMap(({ event: { entity, entityId, reason } }) =>
+        entity === 'stg.intake_file' && entityId !== null && reason !== null ? [entityId] : [],
+      ),
+    ),
+  ]);
   return {
     items: part.map(({ event, details }, i) => {
       const record = named.get(event.entityId ?? '') ?? null;
@@ -140,7 +150,7 @@ async function readEvents(
       const changes = record === null ? [] : (facts[i] ?? []);
       return {
         ...event,
-        reason: unseen ? null : event.reason,
+        reason: unseen || heldBack.has(event.entityId ?? '') ? null : event.reason,
         record,
         changes: changes.map((one) => ({
           ...one,

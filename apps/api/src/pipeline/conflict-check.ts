@@ -6,6 +6,7 @@ import type { Tx } from '@pb/db';
 import { normalizeName } from '@pb/validation';
 import { conflictGate, conflictInForce } from '@pb/workflows';
 import { grouped } from '../common/grouped.js';
+import { standsNowFor } from '../join/closed.js';
 import { FUND_COMMITMENT_DEAL_TYPE } from '../portfolio/commitment-position.js';
 import { instantOf, loadMovesOf } from './rows.js';
 import type { LoadedOpportunity } from './rows.js';
@@ -59,10 +60,15 @@ export async function loadConflictGates(
     })
     .from(check)
     .where(inArray(check.opportunityId, ids));
+  // A fund that was joined with another since is that one now, and was looked at all the same.
+  const now = await standsNowFor(
+    tx,
+    checks.flatMap(({ sponsorFundId }) => sponsorFundId ?? []),
+  );
   const said = grouped(
     checks,
     (one) => one.id,
-    (one) => one,
+    (one) => ({ ...one, sponsorFundId: now.get(one.sponsorFundId ?? '') ?? one.sponsorFundId }),
   );
   const moves = await loadMovesOf(tx, ids);
   return new Map(
