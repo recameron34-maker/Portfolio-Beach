@@ -81,6 +81,37 @@ describe('the main navigation', () => {
   });
 });
 
+describe('the menu in a low window (decision 0046)', () => {
+  beforeEach(() => {
+    setCredential('viewer.one');
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } }),
+    );
+  });
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    clearCredential();
+  });
+
+  it('scrolls the areas alone: a person finds their preferences at its foot at once', () => {
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <AppShell />
+      </QueryClientProvider>,
+    );
+    const menu = screen.getByRole('navigation', { name: 'Main' });
+    const areas = menu.querySelector('.pb-nav-areas');
+    expect(areas).toContainElement(within(menu).getByText('Portfolio'));
+    expect(areas).toContainElement(within(menu).getByText('Taxonomy'));
+    const own = within(menu).getByText('Preferences');
+    expect(areas).not.toContainElement(own);
+    expect(menu.lastElementChild).toContainElement(own);
+  });
+});
+
 describe('the main navigation for a role (config/role_focus.json)', () => {
   const signInAs = (role: string): void => {
     setCredential('someone.one');

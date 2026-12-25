@@ -27,12 +27,16 @@ const ground = (page: Page): Promise<string> =>
     getComputedStyle(document.documentElement).getPropertyValue('--pb-bg').trim().toUpperCase(),
   );
 
-/** From the menu, as a person gets there. */
+/** From the menu, as a person gets there: in sight at its foot, however low the window is. */
 async function openPreferences(page: Page): Promise<void> {
-  await page
+  const link = page
     .getByRole('navigation', { name: 'Main' })
-    .getByRole('link', { name: 'Preferences' })
-    .click();
+    .getByRole('link', { name: 'Preferences' });
+  const size = page.viewportSize() ?? { width: 1280, height: 720 };
+  await page.setViewportSize({ width: size.width, height: 480 });
+  await expect(link).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize(size);
+  await link.click();
   await page.getByRole('heading', { level: 1, name: 'Preferences' }).waitFor();
 }
 

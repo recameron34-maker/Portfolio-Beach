@@ -233,8 +233,6 @@ p:last-child {
   flex-direction: column;
   max-height: 100vh;
   max-height: 100dvh;
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
 .pb-rail-brand {
   flex: none;
@@ -243,8 +241,23 @@ p:last-child {
   height: var(--pb-header-h);
   padding: 0 var(--pb-space-5);
 }
+/* In a window lower than the menu its areas scroll, under a bar in the menu's own colour at the
+   rail's edge, and what is the person's own stays in sight below them. */
 .pb-rail .pb-nav {
-  padding: var(--pb-space-3) var(--pb-space-3) var(--pb-space-5);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--pb-space-3);
+}
+.pb-rail .pb-nav-areas {
+  position: relative;
+  min-height: 0;
+  margin-right: calc(-1 * var(--pb-space-3));
+  padding-right: var(--pb-space-3);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--pb-menu-bar) transparent;
 }
 
 /* The wordmark: the product's stamp (components/marks, which colour it), then the name in the
@@ -296,6 +309,12 @@ p:last-child {
 }
 .pb-nav-group + .pb-nav-group {
   margin-top: var(--pb-space-5);
+}
+.pb-nav-areas + .pb-nav-group {
+  flex: none;
+  margin-top: var(--pb-space-3);
+  padding-top: var(--pb-space-3);
+  border-top: 1px solid var(--pb-menu-edge);
 }
 .pb-nav-group-label {
   display: block;

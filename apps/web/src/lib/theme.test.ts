@@ -191,6 +191,10 @@ describe.each(LOOKS)('the look "$name"', ({ key }) => {
       expect(contrastRatio(menu.current, open)).toBeGreaterThanOrEqual(7);
       expect(contrastRatio(menu.words, under)).toBeGreaterThanOrEqual(6);
       expect(contrastRatio(open, ground)).toBeGreaterThanOrEqual(1.1);
+      // The bar it scrolls under: to be seen, and quieter than the icons beside it.
+      const bar = contrastRatio(laid(menu.icon, ground, menu.bar), ground);
+      expect(bar).toBeGreaterThanOrEqual(2);
+      expect(bar).toBeLessThanOrEqual(4);
       // Its focus ring is the open item's icon colour, on each of the three.
       for (const behind of [ground, open, under])
         expect(contrastRatio(menu.currentIcon, behind)).toBeGreaterThanOrEqual(3);
@@ -244,6 +248,21 @@ describe('the menu in the styles (decision 0046)', () => {
     expect(css).toMatch(
       /\.pb-nav-item:focus-visible \{[^}]*outline-color: var\(--pb-menu-current-icon\);/,
     );
+  });
+
+  it('scrolls its areas under a bar of its own colour, never one of the page', () => {
+    // On Windows a bar takes its place beside the words, and is light where the page is.
+    const rule = (selector: string): string =>
+      new RegExp(`(?:^|\\})\\s*${selector.replace(/[.]/g, '\\.')} \\{([^}]*)\\}`).exec(css)?.[1] ??
+      '';
+    expect(rule('.pb-rail .pb-nav-areas')).toMatch(/overflow-y: auto;/);
+    expect(rule('.pb-rail .pb-nav-areas')).toMatch(/scrollbar-width: thin;/);
+    expect(rule('.pb-rail .pb-nav-areas')).toMatch(
+      /scrollbar-color: var\(--pb-menu-bar\) transparent;/,
+    );
+    // Nothing around them scrolls as well.
+    expect(rule('.pb-rail-inner')).toMatch(/max-height: 100dvh;/);
+    expect(rule('.pb-rail-inner')).not.toMatch(/overflow/);
   });
 
   it('keeps its colours to itself', () => {

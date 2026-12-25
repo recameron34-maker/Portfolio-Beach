@@ -72,7 +72,7 @@ function paletteFrom(look: LookConfig) {
     ui: { ...brand.colors.ui, ...look.colors.ui },
     status: { ...brand.colors.status, ...look.colors.status },
     chartSeries: (look.colors.chartSeries ?? brand.colors.chartSeries) as string[],
-    chartMuted: (look.colors.chartMuted ?? brand.colors.chartMuted) as string,
+    chartMuted: look.colors.chartMuted ?? brand.colors.chartMuted,
   };
   const page = hexToRgb(colours.ui.bg);
   const far: Rgb = look.dark ? [255, 255, 255] : [0, 0, 0];
@@ -136,8 +136,9 @@ function paletteFrom(look: LookConfig) {
           ? `0 0 0 1px ${derived.hairline}, 0 10px 30px -26px rgba(${cast}, ${wide})`
           : `0 1px 2px rgba(${cast}, ${near}), 0 18px 40px -28px rgba(${cast}, ${wide})`,
     },
-    /** The menu's ground from its head to its foot, its words, and the two washes behind an item. */
-    menu: { ...look.menu, under: 0.08, open: look.dark ? 0.14 : 0.18 },
+    /** The menu's ground from its head to its foot, its words, the washes behind an item (under the
+     *  pointer, open), and how much of an icon's colour the bar it scrolls under has. */
+    menu: { ...look.menu, under: 0.08, open: look.dark ? 0.14 : 0.18, bar: 0.55 },
     ramp: { page, far },
   };
 }
@@ -472,6 +473,7 @@ function variablesOf(palette: Palette): string {
     ['menu-label', menu.label],
     ['menu-current', menu.current],
     ['menu-current-icon', menu.currentIcon],
+    ['menu-bar', `rgba(${rgbTriplet(menu.icon)}, ${menu.bar})`],
     ['menu-under', `rgba(${rgbTriplet(menu.words)}, ${menu.under})`],
     ['menu-open', `rgba(${rgbTriplet(menu.wash)}, ${menu.open})`],
   ];

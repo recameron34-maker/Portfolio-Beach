@@ -343,23 +343,27 @@ export function AppShell(): ReactNode {
   }
   const navigation = (onNavigate?: () => void): ReactNode => (
     <nav className="pb-nav" aria-label="Main">
-      <NavGroup
-        id="pb-nav-focus"
-        label={nav.area}
-        links={PRIVATE === null ? nav.focus : [...nav.focus, RELATIONS_LINK]}
-        onNavigate={onNavigate}
-      />
-      <NavGroup id="pb-nav-more" label="More" links={nav.more} onNavigate={onNavigate} />
-      <NavGroup id="pb-nav-data" label="Data" links={nav.data} onNavigate={onNavigate} />
-      {PRIVATE === null ? null : (
+      <div className="pb-nav-areas">
         <NavGroup
-          id="pb-nav-private"
-          label="Private portal"
-          links={PORTAL_LINKS}
+          id="pb-nav-focus"
+          label={nav.area}
+          links={PRIVATE === null ? nav.focus : [...nav.focus, RELATIONS_LINK]}
           onNavigate={onNavigate}
         />
-      )}
-      {nav.seldom.length === 0 ? null : <SeldomGroup links={nav.seldom} onNavigate={onNavigate} />}
+        <NavGroup id="pb-nav-more" label="More" links={nav.more} onNavigate={onNavigate} />
+        <NavGroup id="pb-nav-data" label="Data" links={nav.data} onNavigate={onNavigate} />
+        {PRIVATE === null ? null : (
+          <NavGroup
+            id="pb-nav-private"
+            label="Private portal"
+            links={PORTAL_LINKS}
+            onNavigate={onNavigate}
+          />
+        )}
+        {nav.seldom.length === 0 ? null : (
+          <SeldomGroup links={nav.seldom} onNavigate={onNavigate} />
+        )}
+      </div>
       <NavGroup id="pb-nav-own" label={null} links={[PREFERENCES_LINK]} onNavigate={onNavigate} />
     </nav>
   );
