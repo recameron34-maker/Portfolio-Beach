@@ -103,18 +103,19 @@ const columnsOf = (db: DbHandle): Promise<{ table: string; column: string; type:
       where c.relkind = 'r' and a.attnum > 0 and not a.attisdropped order by 1, 2`);
 
 /**
- * A book with these rows as a version saved it that had none of the steps `without`, and none of
- * the later ones either. The loader writes the columns of today, so the tables are lent those of the
+ * A book with these rows as a version saved it that had none of the steps `without`, and none from
+ * `later` on either. The loader writes the columns of today, so the tables are lent those of the
  * missing steps while it runs.
  */
 async function earlierBook(
   without: readonly string[],
   rows: Parameters<typeof loadSyntheticDataset>[1],
+  later = LATER,
 ): Promise<DbHandle> {
   const db = keep(await createDb({ kind: 'pglite' }));
   await migrate(
     db,
-    all.filter((m) => m.id < LATER && !without.includes(m.id)),
+    all.filter((m) => m.id < later && !without.includes(m.id)),
   );
   const tables = new Set((await contentOf(db)).keys());
   const had = new Set((await columnsOf(db)).map(({ table, column }) => `${table}.${column}`));
@@ -586,12 +587,8 @@ describe('a saved book', () => {
   });
 
   it('opens one saved before views were kept (0100) with nothing of it changed, and has the views from then on', async () => {
-    const db = keep(await createDb({ kind: 'pglite' }));
-    await migrate(
-      db,
-      all.filter((m) => m.id !== '0100'),
-    );
-    await loadSyntheticDataset(db, generateDataset({ profile: 'small', seed: 42 }));
+    // Nor the steps after it: 0108 carries kept views over from a page to the one in its place.
+    const db = await earlierBook([], generateDataset({ profile: 'small', seed: 42 }), '0100');
     const schemas = ['audit', 'core', 'deal', 'doc', 'mon', 'ops', 'rel', 'rpt', 'stg'];
     const heldBy = await byColumnsOf(db, schemas);
     const before = await heldBy(db);
